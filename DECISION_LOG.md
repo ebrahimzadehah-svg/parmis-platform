@@ -191,7 +191,7 @@
 - **تصمیم:** نام محصول **Pax** (فارسی: **پکس**). نام Parmis فقط برای اشاره به **نرم‌افزار قدیمی** در اسناد تحلیل Phase 0 و ابزارهای مسیر Legacy می‌ماند (آن نرم‌افزار واقعاً با این نام وجود دارد).
 - **اعمال‌شده:** نام در پیکربندی `Brand`؛ نام بسته‌ها `@pax/*`؛ تابع `createPaxTheme`؛ کوکی‌ها `__Host-pax_sid` و `__Host-pax_admin_sid` (CONVENTIONS)؛ نام ریشه‌ی Monorepo `pax-platform`.
 - **مانده (با تصمیم مالک):** نام مخزن GitHub و پوشه‌ی محلی (`parmis-platform`). تغییر نام مخزن در GitHub پیوندهای قدیمی را خودکار منتقل می‌کند ولی GitHub Desktop باید دوباره به آن وصل شود؛ عجله‌ای ندارد.
-- **لوگو:** سه طرح در `packages/ui/src/Logo.tsx`؛ انتخاب با مالک (VISUAL_IDENTITY).
+- **لوگو:** لوگوی اصلی مالک (فایل مرجع `docs/phase2/assets/pax-logo-reference.png`) به‌صورت برداری با همان مختصات بازسازی شد (`packages/ui/src/Logo.tsx`، دقت ۹۶٪ و ۹۹٪). زیرنویس: «Platform for Administration & eXecution».
 
 ## تصمیم‌های Phase 1
 

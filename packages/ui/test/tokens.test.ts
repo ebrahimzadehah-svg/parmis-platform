@@ -26,7 +26,7 @@ describe.each(Object.values(DIRECTIONS))('direction $id', d => {
 
 describe('brand is configuration, not code (Master Prompt §6, TD-17)', () => {
   it('a second brand changes name, colours and fonts with no code change', () => {
-    const other: Brand = { productName: { fa: 'سازه‌یار', en: 'Sazeyar' }, mark: 'S', logo: 'solid', direction: 'violet', fontFa: 'estedad', fontEn: 'geist' };
+    const other: Brand = { productName: { fa: 'سازه‌یار', en: 'Sazeyar' }, mark: 'S', logo: 'pax', direction: 'violet', fontFa: 'estedad', fontEn: 'geist' };
     const a = createPaxTheme(DEFAULT_BRAND, 'fa');
     const b = createPaxTheme(other, 'en');
     expect((a.other as any).brand.productName.en).toBe('Pax');

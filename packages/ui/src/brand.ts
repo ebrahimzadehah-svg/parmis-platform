@@ -19,7 +19,7 @@ export interface Brand {
 export const DEFAULT_BRAND: Brand = {
   productName: { fa: 'پکس', en: 'Pax' },
   mark: 'P',
-  logo: 'outline',
+  logo: 'pax',
   direction: 'teal26',
   fontFa: 'estedad',
   fontEn: 'geist',

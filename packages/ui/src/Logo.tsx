@@ -1,80 +1,71 @@
-/* Pax logo: a wordmark only. Letters drawn as vector paths on a 100-unit grid (not typed in a font: unique and
-   licence-free). Two styles, owner's references of 1405/09/05:
-     outline (default) - P and A as outlined letters (both contours traced, a double-line look); the X is one outlined
-                         beam crossed by a solid accent beam
-     solid             - all letters filled with a vertical teal-to-blue gradient
-   PaxMonogram is the "P" alone on a rounded tile: favicon, app icon, avatar. */
-import { useId } from 'react';
+/* Pax logo: vector trace of the owner's original logo file (1405/09/05, docs/phase2/assets/pax-logo-reference.png,
+   1408 x 800 px). Coordinates are in that file's pixel space, measured from the image (stroke centre lines):
+     outline 12 px, colour #0F2533 (dark navy); solid beam #5DAEF4 (sky blue).
+   P  - one closed outline with a slanted cut at the top-left; outer bowl ellipse rx 172 ry 186, inner rx 102.5 ry 108.25
+   A  - no crossbar: outer apex (739.5,34), inner apex (739.25,239.5), the right leg stops at y 409 with a foot
+   X  - the descending beam is an outline broken around the solid blue rising beam
+   Checked against the original by pixel overlap in the browser (see VISUAL_IDENTITY).
+   Tagline (optional): "Platform for Administration & eXecution" (owner, 1405/09/05). */
 
-export type LogoConcept = 'outline' | 'solid';
+export type LogoConcept = 'pax';
 
 export const LOGO_COLORS = {
-  /** ink = outline colour, accent = the solid X beam */
-  outline: { dark: { ink: '#ffffff', accent: '#5a8dfa' }, light: { ink: '#16132b', accent: '#2563eb' } },
-  /** gradient stops top -> bottom */
-  solid: { dark: ['#3aa89e', '#4d6fcc'], light: ['#23847d', '#2f4c9c'] },
+  light: { ink: '#0f2533', accent: '#5daef4' },
+  dark: { ink: '#ffffff', accent: '#5daef4' },
 } as const;
 
-/* Glyph outlines (100 units tall, letter body 16 units: slim, as in the owner's reference).
-   P and A carry their counters as sub-paths. */
-const P = 'M0 100V24Q0 0 24 0H56Q82 0 82 26V38Q82 64 56 64H16V100ZM16 48H54Q66 48 66 36V28Q66 16 54 16H28Q16 16 16 28Z';
-const A = 'M92 100L123 0H141L172 100H155L148 77H116L109 100ZM121 61H143L132 25Z';
-const X_BACK = 'M184 0H203L264 100H245Z';
-const X_FRONT = 'M245 0H264L203 100H184Z';
+export const LOGO_TAGLINE = 'Platform for Administration & eXecution';
+
+const P = 'M43.3 37H340.5A172 186 0 0 1 512 223A172 186 0 0 1 342.5 409H116V610H34V330H330.5A102.5 108.25 0 0 0 433 221.75A102.5 108.25 0 0 0 330.5 113.5H132.2Z';
+const A = 'M451.5 610L739.5 34L927 409H824L739.25 239.5L554 610Z';
+const X_UPPER = 'M1071.8 305L898.1 34H1003.6L1124.1 222';
+const X_LOWER = 'M1145.5 420L1267.3 610H1372.8L1198.5 338';
+const X_SOLID = 'M1268.8 32H1373.8L1002.2 610H898.2Z';
 
 interface WordmarkProps {
-  /** Height in pixels; width follows. */
+  /** Height in pixels of the letters (the tagline adds about 27%). */
   height?: number;
-  variant?: LogoConcept;
   /** Background the logo sits on. */
   on?: 'light' | 'dark';
-  /** Single-colour override (prints, photos): every part in this colour. */
+  /** Single-colour version (print, photos). */
   mono?: string;
+  tagline?: boolean;
   title?: string;
 }
 
-export function PaxWordmark({ height = 28, variant = 'outline', on = 'light', mono, title = 'Pax' }: WordmarkProps) {
-  const id = useId().replace(/:/g, '');
-  const w = height * (278 / 110);
-  if (variant === 'solid') {
-    const [from, to] = LOGO_COLORS.solid[on];
-    const paint = mono || `url(#g${id})`;
-    return (
-      <svg height={height} width={w} viewBox="-7 -5 278 110" role="img" aria-label={title} style={{ display: 'block', flexShrink: 0 }}>
-        <title>{title}</title>
-        {!mono && <defs><linearGradient id={`g${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={from} /><stop offset="1" stopColor={to} /></linearGradient></defs>}
-        <path d={`${P}${A}`} fill={paint} fillRule="evenodd" />
-        {/* X with nonzero fill: with evenodd the crossing of the two beams would be cut out */}
-        <path d={`${X_BACK}${X_FRONT}`} fill={paint} fillRule="nonzero" />
-      </svg>
-    );
-  }
-  const { ink, accent } = LOGO_COLORS.outline[on];
+export function PaxWordmark({ height = 28, on = 'light', mono, tagline = false, title = 'Pax' }: WordmarkProps) {
+  const { ink, accent } = LOGO_COLORS[on];
+  const vbH = tagline ? 772 : 608;
   return (
-    <svg height={height} width={w} viewBox="-7 -5 278 110" role="img" aria-label={title} style={{ display: 'block', flexShrink: 0 }}>
+    <svg height={height * (vbH / 608)} width={height * (1376 / 608)} viewBox={`16 14 1376 ${vbH}`} role="img"
+      aria-label={tagline ? `${title}: ${LOGO_TAGLINE}` : title} style={{ display: 'block', flexShrink: 0 }}>
       <title>{title}</title>
-      <g fill="none" stroke={mono || ink} strokeWidth="6" strokeLinejoin="round">
-        <path d={P} /><path d={A} /><path d={X_BACK} />
+      <g fill="none" stroke={mono || ink} strokeWidth="12" strokeLinejoin="miter" strokeMiterlimit="8">
+        <path d={P} /><path d={A} /><path d={X_UPPER} /><path d={X_LOWER} />
       </g>
-      <path d={X_FRONT} fill={mono || accent} />
+      <path d={X_SOLID} fill={mono || accent} />
+      {tagline && (
+        <text x="34" y="764" textLength="1342" lengthAdjust="spacing" fill={mono || accent}
+          style={{ font: '400 54px "Geist Variable", "Inter Variable", system-ui, sans-serif' }}>{LOGO_TAGLINE}</text>
+      )}
     </svg>
   );
 }
 
-export function PaxMonogram({ size = 32, tile = '#2b0c4e' }: { size?: number; tile?: string }) {
+/** The P alone on a rounded tile: favicon, app icon, avatar. */
+export function PaxMonogram({ size = 32, tile = '#0f2533' }: { size?: number; tile?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Pax" style={{ display: 'block', flexShrink: 0 }}>
       <title>Pax</title>
       <rect width="48" height="48" rx="11" fill={tile} />
-      <g transform="translate(13.4 10) scale(0.28)">
-        <path d={P} fill="none" stroke="#ffffff" strokeWidth={size < 24 ? 8 : 5.5} strokeLinejoin="round" />
-        <path d="M60 70L84 100H70L52 78Z" fill={LOGO_COLORS.outline.dark.accent} />
+      <g transform="translate(8.6 5.8) scale(0.0565)">
+        <path d={P} fill="none" stroke="#ffffff" strokeWidth={size < 24 ? 46 : 30} strokeLinejoin="miter" />
       </g>
     </svg>
   );
 }
 
 /** Logo as used in app headers: picks the colour pair from the colour scheme. */
-export function Logo({ height = 26, scheme = 'light', name = 'Pax', variant = 'outline' }: { height?: number; scheme?: 'light' | 'dark'; name?: string; variant?: LogoConcept }) {
-  return <PaxWordmark height={height} on={scheme} title={name} variant={variant} />;
+export function Logo({ height = 24, scheme = 'light', name = 'Pax' }: { height?: number; scheme?: 'light' | 'dark'; name?: string }) {
+  return <PaxWordmark height={height} on={scheme} title={name} />;
 }
