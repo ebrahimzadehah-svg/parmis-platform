@@ -5,6 +5,10 @@ import type { Direction, FontEn, FontFa } from './tokens';
 
 export interface Brand {
   productName: { fa: string; en: string };
+  /** Category line under the name (DESIGN.md §2). */
+  descriptor: { fa: string; en: string; fr: string };
+  /** Slogan (DESIGN.md §2). */
+  slogan: { fa: string; en: string; fr: string };
   /** One or two letters shown in the logo mark until a real logo exists. */
   mark: string;
   /** URL of a logo image (optional); when absent the mark is drawn from `mark` and the primary colour. */
@@ -17,10 +21,12 @@ export interface Brand {
 }
 
 export const DEFAULT_BRAND: Brand = {
-  productName: { fa: 'پکس', en: 'Pax' },
+  productName: { fa: 'PAX', en: 'PAX' },
+  descriptor: { fa: 'پلتفرم یکپارچه‌ی مدیریت سازمانی', en: 'Unified Enterprise Management Platform', fr: 'Plateforme unifiée de gestion d’entreprise' },
+  slogan: { fa: 'از راهبرد تا اجرا.', en: 'From Strategy to Execution.', fr: 'De la stratégie à l’exécution.' },
   mark: 'P',
   logo: 'pax',
-  direction: 'teal26',
-  fontFa: 'estedad',
-  fontEn: 'geist',
+  direction: 'pax',
+  fontFa: 'vazirmatn',
+  fontEn: 'inter',
 };

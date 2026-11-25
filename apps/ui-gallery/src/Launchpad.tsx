@@ -11,10 +11,11 @@ import {
   IconAlertTriangle, IconBell, IconCalendarStats, IconChecklist, IconChevronDown, IconClipboardCheck, IconFileInvoice,
   IconHelp, IconMail, IconPencil, IconReceipt, IconSearch, IconShoppingCart, IconTable, IconUsersGroup, IconCash,
 } from '@tabler/icons-react';
-import { DIRECTIONS, Logo, type Brand, type Locale } from '@pax/ui';
+import { DIRECTIONS, Logo, type Brand } from '@pax/ui';
 import { useState, type ReactNode } from 'react';
 import { LP } from './launchpad-messages';
 
+type Locale = 'fa' | 'en';
 const nf = (l: Locale, d = 0) => new Intl.NumberFormat(l === 'fa' ? 'fa-IR' : 'en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
 const TILE_ICONS = [IconClipboardCheck, IconChecklist, IconCalendarStats, IconFileInvoice, IconReceipt, IconShoppingCart, IconCash, IconUsersGroup, IconMail];
 

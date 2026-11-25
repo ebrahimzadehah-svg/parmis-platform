@@ -8,12 +8,14 @@ import {
   IconHome, IconInfoCircle, IconLayoutGrid, IconMoodEmpty, IconReportMoney, IconSearch, IconSettings, IconUsers,
   IconCloudOff, IconRefresh,
 } from '@tabler/icons-react';
-import { createPaxTheme, DEFAULT_BRAND, DIRECTIONS, FONT_EN, FONT_FA, Logo, type Direction, type FontEn, type FontFa, type Locale } from '@pax/ui';
+import { createPaxTheme, DEFAULT_BRAND, Logo, paxCssVariablesResolver } from '@pax/ui';
 import { Drawer } from '@mantine/core';
 import { IconAdjustments } from '@tabler/icons-react';
 import { BrandBoard } from './BrandBoard';
 import { useEffect, useMemo, useState } from 'react';
 import { MESSAGES, type Msg } from './messages';
+/* The gallery has Persian and English text; French arrives with the i18n catalogue in Phase 3 (DESIGN.md §9). */
+type Locale = 'fa' | 'en';
 import { Launchpad } from './Launchpad';
 
 /* Locale-aware formatting through CLDR (Intl), as TECH_STACK and D-13 require: Persian calendar and digits for fa. */
@@ -41,14 +43,11 @@ function DirSync({ dir }: { dir: 'rtl' | 'ltr' }) {
 }
 
 export function App() {
-  const [dirId, setDirId] = useState<Direction['id']>('teal26');
   const [scheme, setScheme] = useState<'light' | 'dark'>('light');
   const [locale, setLocale] = useState<Locale>('fa');
   const [view, setView] = useState<'home' | 'module' | 'brand'>('brand');
-  const [fontFa, setFontFa] = useState<FontFa>('estedad');
-  const [fontEn, setFontEn] = useState<FontEn>('geist');
   const [open, setOpen] = useState(false);
-  const brand = useMemo(() => ({ ...DEFAULT_BRAND, direction: dirId, fontFa, fontEn }), [dirId, fontFa, fontEn]);
+  const brand = DEFAULT_BRAND;
   const theme = useMemo(() => createPaxTheme(brand, locale), [brand, locale]);
   const dir = locale === 'fa' ? 'rtl' : 'ltr';
   useEffect(() => { document.documentElement.dir = dir; document.documentElement.lang = locale; }, [dir, locale]);
@@ -56,7 +55,7 @@ export function App() {
   return (
     <DirectionProvider initialDirection={dir} detectDirection={false}>
       <DirSync dir={dir} />
-      <MantineProvider theme={theme} forceColorScheme={scheme}>
+      <MantineProvider theme={theme} forceColorScheme={scheme} cssVariablesResolver={paxCssVariablesResolver}>
         <Button pos="fixed" bottom={16} leftSection={<IconAdjustments size={18} />} onClick={() => setOpen(true)} style={{ insetInlineEnd: 16, zIndex: 300, boxShadow: "var(--mantine-shadow-md)" }}>{t.gallery}</Button>
         <Drawer opened={open} onClose={() => setOpen(false)} position={dir === 'rtl' ? 'left' : 'right'} title={t.gallery} size={360}>
           <Stack gap="md">
@@ -68,13 +67,7 @@ export function App() {
               <div key={label}><Text size="sm" fw={600} mb={4}>{label}</Text>
                 <SegmentedControl fullWidth size="xs" value={value} onChange={(v: string) => (set as (x: any) => void)(v)} data={data as any} /></div>
             ))}
-            <Select label={t.direction} value={dirId} onChange={v => v && setDirId(v as Direction['id'])} allowDeselect={false}
-              data={Object.values(DIRECTIONS).map(d => ({ value: d.id, label: d.name[locale] }))} />
-            <Select label={t.fontFa} value={fontFa} onChange={v => v && setFontFa(v as FontFa)} allowDeselect={false}
-              data={Object.entries(FONT_FA).map(([k, f]) => ({ value: k, label: f.name }))} />
-            <Select label={t.fontEn} value={fontEn} onChange={v => v && setFontEn(v as FontEn)} allowDeselect={false}
-              data={Object.entries(FONT_EN).map(([k, f]) => ({ value: k, label: f.name }))} />
-            <Text size="xs" c="dimmed">{DIRECTIONS[dirId].idea[locale]} — {t.note}</Text>
+            <Text size="xs" c="dimmed">{t.note}</Text>
           </Stack>
         </Drawer>
         {view === 'brand' ? <BrandBoard brand={brand} locale={locale} /> : view === 'home' ? <Launchpad brand={brand} locale={locale} /> : (

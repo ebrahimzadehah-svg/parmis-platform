@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, createPaxTheme, DEFAULT_BRAND, DIRECTIONS, luminance, type Brand } from '../src';
+import { BRAND_COLORS, contrast, createPaxTheme, DEFAULT_BRAND, DIRECTIONS, luminance, type Brand } from '../src';
 
 const AA = 4.5;
 
@@ -25,16 +25,36 @@ describe.each(Object.values(DIRECTIONS))('direction $id', d => {
 });
 
 describe('brand is configuration, not code (Master Prompt §6, TD-17)', () => {
-  it('a second brand changes name, colours and fonts with no code change', () => {
-    const other: Brand = { productName: { fa: 'سازه‌یار', en: 'Sazeyar' }, mark: 'S', logo: 'pax', direction: 'violet', fontFa: 'estedad', fontEn: 'geist' };
+  it('a second brand changes name and fonts follow the locale, with no code change', () => {
+    const other: Brand = { ...DEFAULT_BRAND, productName: { fa: 'سازه‌یار', en: 'Sazeyar' } };
     const a = createPaxTheme(DEFAULT_BRAND, 'fa');
     const b = createPaxTheme(other, 'en');
-    expect((a.other as any).brand.productName.en).toBe('Pax');
+    const c = createPaxTheme(other, 'fr');
+    expect((a.other as any).brand.productName.en).toBe('PAX');
     expect((b.other as any).brand.productName.en).toBe('Sazeyar');
-    expect(a.colors!.brand![7]).not.toBe(b.colors!.brand![7]);
-    expect(a.fontFamily).toMatch(/^"Estedad Variable"/);
-    expect(b.fontFamily).toMatch(/^"Geist Variable"/);
-    expect(b.fontFamily).toContain('"Estedad Variable"');
+    expect(a.fontFamily).toMatch(/^"Vazirmatn Variable"/);
+    expect(b.fontFamily).toMatch(/^"Inter Variable"/);
+    expect(c.fontFamily).toMatch(/^"Inter Variable"/);
+  });
+});
+
+describe('owner palette (ADR-015)', () => {
+  it('uses the five brief colours unchanged', () => {
+    const d = DIRECTIONS.pax;
+    expect(d.primary[6]).toBe(BRAND_COLORS.emerald);
+    expect(d.neutral[1]).toBe(BRAND_COLORS.snow);
+    expect(d.neutral[5]).toBe(BRAND_COLORS.steel);
+    expect(d.neutral[9]).toBe(BRAND_COLORS.graphite);
+    expect(d.dark[6]).toBe(BRAND_COLORS.graphite);
+    expect(d.dark[7]).toBe(BRAND_COLORS.carbon);
+  });
+  it('dark-mode accent is readable on Graphite cards too', () => {
+    const d = DIRECTIONS.pax;
+    expect(contrast(d.primary[d.primaryShadeDark], d.dark[6])).toBeGreaterThanOrEqual(AA);
+  });
+  it('Steel is not used for text on light surfaces (3.08:1), secondary text step is', () => {
+    expect(contrast(BRAND_COLORS.steel, '#ffffff')).toBeLessThan(AA);
+    expect(contrast(DIRECTIONS.pax.neutral[6], BRAND_COLORS.snow)).toBeGreaterThanOrEqual(AA);
   });
 });
 

@@ -1,22 +1,23 @@
 /* Brand board for the owner's choice (1405/09/05): Pax logo concepts, colour directions and Persian fonts side by side. */
 import { Badge, Box, Card, Group, SimpleGrid, Stack, Text, Title, useComputedColorScheme } from '@mantine/core';
-import { DIRECTIONS, FONT_EN, FONT_FA, PaxMonogram, PaxWordmark, type Brand, type Locale } from '@pax/ui';
+import { BRAND_COLORS, contrast, DIRECTIONS, PaxMonogram, PaxWordmark, type Brand } from '@pax/ui';
 /* Owner's original logo file, used only to check the vector trace against it */
 import REF from '../../../docs/phase2/assets/pax-logo-reference.png';
 
+type Locale = 'fa' | 'en';
 const T = {
   fa: {
-    title: 'هویت Pax', sub: 'لوگوی نوشتاری، پنج رنگ و پنج قلم فارسی؛ از تنظیمات نمونه (دکمه‌ی پایین صفحه) هر ترکیب را روی صفحه‌های واقعی ببینید.',
-    logos: 'لوگو', logoNote: 'لوگوی اصلی شما (فایل مرجع در docs/phase2/assets) به‌صورت برداری (SVG) دقیقاً با مختصات همان فایل بازسازی شد: رنگ سرمه‌ای #0F2533 و آبی #5DAEF4، ضخامت خط ۱۲. زیرنویس: Platform for Administration & eXecution. نسخه‌ی تیره برای زمینه‌ی سرمه‌ای و بنفش.', compare: 'مقایسه با فایل اصلی (قرمز: نسخه‌ی برداری روی فایل اصلی)',
-    onLight: 'روی زمینه‌ی روشن', alt: 'نسخه‌ی دوم: توپر با شیب رنگ', mono: 'تک‌رنگ', monogram: 'نشانه‌ی کوچک (Favicon و آیکون برنامه)', colours: 'رنگ‌ها', fonts: 'قلم‌های فارسی', current: 'انتخاب فعلی', onDark: 'روی زمینه‌ی تیره', inColours: 'در پنج رنگ',
+    title: 'هویت PAX', sub: 'لوگو، پنج رنگ برند و دو قلم طبق DESIGN.md؛ صفحه‌های واقعی از دکمه‌ی «تنظیمات نمونه».',
+    logos: 'لوگو', steps: 'بالا: پله‌های زمردی (کادر = رنگ برند #168575). پایین: خاکستری‌ها از Snow تا Graphite. پله‌های میانی فقط جایی اضافه شده‌اند که معیار WCAG 2.2 AA لازم داشت (DESIGN.md بخش ۳-۱).', use: { carbon: 'زمینه‌ی حالت تیره', graphite: 'متن اصلی؛ کارت‌های حالت تیره', snow: 'زمینه‌ی حالت روشن', steel: 'آیکون، خط جداکننده، متن کم‌رنگ حالت تیره', emerald: 'تأکید: دکمه‌ی اصلی، پیوند، انتخاب' }, logoNote: 'لوگوی اصلی شما (فایل مرجع در docs/phase2/assets) به‌صورت برداری (SVG) دقیقاً با مختصات همان فایل بازسازی شد: رنگ سرمه‌ای #0F2533 و آبی #5DAEF4، ضخامت خط ۱۲. زیرنویس: Platform for Administration & eXecution. نسخه‌ی تیره برای زمینه‌ی سرمه‌ای و بنفش.', compare: 'مقایسه با فایل اصلی (قرمز: نسخه‌ی برداری روی فایل اصلی)',
+    onLight: 'روی زمینه‌ی روشن', alt: 'نسخه‌ی دوم: توپر با شیب رنگ', mono: 'تک‌رنگ', monogram: 'نشانه‌ی کوچک (Favicon و آیکون برنامه)', colours: 'رنگ‌ها', fonts: 'حروف‌نگاری', current: 'انتخاب فعلی', onDark: 'روی زمینه‌ی تیره', inColours: 'در پنج رنگ',
     sample: 'گزارش روزانه‌ی پروژه‌ی ساختمان اداری تأیید شد و پیشرفت فیزیکی به ۴۲٫۵٪ رسید.',
     sample2: 'صورت‌وضعیت شماره‌ی ۴ — مبلغ ۱۷۹٬۶۰۰٬۰۰۰٬۰۰۰ ریال — مهلت پرداخت ۱۴۰۵/۰۱/۱۵',
     free: 'رایگان (OFL)',
   },
   en: {
-    title: 'Pax identity', sub: 'Wordmark logo, five colours and five Persian fonts; use Sample settings (button at the bottom) to see any combination on the real screens.',
-    logos: 'Logo', logoNote: 'Your original logo (reference file in docs/phase2/assets) rebuilt as a vector (SVG) on the exact coordinates of that file: navy #0F2533, blue #5DAEF4, 12 px outline. Tagline: Platform for Administration & eXecution. Dark version for navy and purple backgrounds.', compare: 'Check against the original (red: vector over the original file)',
-    onLight: 'On light', alt: 'Second version: solid with gradient', mono: 'Single colour', monogram: 'Monogram (favicon and app icon)', colours: 'Colours', fonts: 'Persian fonts', current: 'Current choice', onDark: 'On dark', inColours: 'In five colours',
+    title: 'PAX identity', sub: 'Logo, the five brand colours and two typefaces per DESIGN.md; real screens via Sample settings.',
+    logos: 'Logo', steps: 'Top: emerald steps (outlined = brand #168575). Bottom: neutrals from Snow to Graphite. In-between steps exist only where WCAG 2.2 AA required them (DESIGN.md §3.1).', use: { carbon: 'Dark-mode background', graphite: 'Primary text; dark-mode cards', snow: 'Light-mode background', steel: 'Icons, dividers, dark-mode secondary text', emerald: 'Accent: primary button, links, selection' }, logoNote: 'Your original logo (reference file in docs/phase2/assets) rebuilt as a vector (SVG) on the exact coordinates of that file: navy #0F2533, blue #5DAEF4, 12 px outline. Tagline: Platform for Administration & eXecution. Dark version for navy and purple backgrounds.', compare: 'Check against the original (red: vector over the original file)',
+    onLight: 'On light', alt: 'Second version: solid with gradient', mono: 'Single colour', monogram: 'Monogram (favicon and app icon)', colours: 'Colours', fonts: 'Typography', current: 'Current choice', onDark: 'On dark', inColours: 'In five colours',
     sample: 'گزارش روزانه‌ی پروژه‌ی ساختمان اداری تأیید شد و پیشرفت فیزیکی به ۴۲٫۵٪ رسید.',
     sample2: 'صورت‌وضعیت شماره‌ی ۴ — مبلغ ۱۷۹٬۶۰۰٬۰۰۰٬۰۰۰ ریال — مهلت پرداخت ۱۴۰۵/۰۱/۱۵',
     free: 'Free (OFL)',
@@ -58,31 +59,45 @@ export function BrandBoard({ brand, locale }: { brand: Brand; locale: Locale }) 
           <Group gap="md" align="end" justify="center" mt="md" dir="ltr">{[16, 24, 32, 48, 64].map(n => <PaxMonogram key={n} size={n} tile="#5daef4" />)}</Group></Card>
       </SimpleGrid>
 
+      <Group mt={40} gap="xl" align="center" dir="ltr">
+        <PaxWordmark height={44} on={scheme} />
+        <div><Text fw={600}>{brand.descriptor[locale === 'fa' ? 'fa' : 'en']}</Text><Text c="dimmed">{brand.slogan[locale === 'fa' ? 'fa' : 'en']}</Text></div>
+      </Group>
+
       <Title order={3} mt={48} mb="md">{t.colours}</Title>
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing="md">
-        {Object.values(DIRECTIONS).map(d => (
-          <Card key={d.id} padding="md" withBorder style={brand.direction === d.id ? { outline: `2px solid ${d.primary[d.primaryShadeLight]}` } : undefined}>
-            <Box h={64} style={{ borderRadius: 10, background: `linear-gradient(135deg, ${d.primary[d.primaryShadeLight]}, ${d.primary[4]})` }} />
-            <Group gap={3} mt="sm">{d.primary.map((x, i) => <Box key={i} w={18} h={18} style={{ background: x, borderRadius: 4 }} />)}</Group>
-            <Text fw={700} mt="sm">{d.name[locale]}</Text>
-            <Text size="xs" c="dimmed">{d.idea[locale]}</Text>
+      <SimpleGrid cols={{ base: 2, sm: 3, lg: 5 }} spacing="md">
+        {(Object.entries(BRAND_COLORS) as [keyof typeof BRAND_COLORS, string][]).map(([k, hex]) => (
+          <Card key={k} padding={0} style={{ overflow: 'hidden' }}>
+            <Box h={88} style={{ background: hex, borderBottom: '1px solid var(--mantine-color-default-border)' }} />
+            <Box p="md">
+              <Text fw={600} tt="capitalize">{k}</Text>
+              <Text size="xs" ff="monospace" c="dimmed" dir="ltr" ta="start">{hex}</Text>
+              <Text size="xs" mt={6}>{t.use[k]}</Text>
+              <Text size="xs" c="dimmed" mt={4} ff="monospace" dir="ltr">{contrast(hex, '#FFFFFF').toFixed(2)} : white · {contrast(hex, BRAND_COLORS.carbon).toFixed(2)} : carbon</Text>
+            </Box>
           </Card>
         ))}
       </SimpleGrid>
+      <Group gap={4} mt="md" dir="ltr">{DIRECTIONS.pax.primary.map((x, i) => <Box key={i} w={36} h={20} title={x} style={{ background: x, borderRadius: 3, outline: i === 6 ? '2px solid var(--mantine-color-text)' : undefined, outlineOffset: 1 }} />)}</Group>
+      <Group gap={4} mt={6} dir="ltr">{DIRECTIONS.pax.neutral.map((x, i) => <Box key={i} w={36} h={20} title={x} style={{ background: x, borderRadius: 3, border: '1px solid var(--mantine-color-default-border)' }} />)}</Group>
+      <Text size="xs" c="dimmed" mt="xs" maw={820}>{t.steps}</Text>
 
       <Title order={3} mt={48} mb="md">{t.fonts}</Title>
-      <Stack gap="md">
-        {Object.entries(FONT_FA).map(([k, f]) => (
-          <Card key={k} padding="lg" withBorder style={brand.fontFa === k ? { outline: '2px solid var(--mantine-primary-color-filled)' } : undefined}>
-            <Group justify="space-between" mb="xs"><Text fw={700} ff={`${FONT_EN.inter.family}, sans-serif`}>{f.name}</Text><Badge variant="light" color="gray">{t.free}</Badge></Group>
-            <div dir="rtl" style={{ fontFamily: `${f.family}, sans-serif` }}>
-              <Text fz={30} fw={700} lh={1.4}>پکس — مدیریت یکپارچه‌ی پروژه‌های ساخت</Text>
-              <Text fz={17} lh={1.8} mt={4}>{t.sample}</Text>
-              <Text fz={14} lh={1.8} c="dimmed">{t.sample2}</Text>
-            </div>
-          </Card>
-        ))}
-      </Stack>
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+        <Card dir="ltr"><Text size="xs" c="dimmed" mb="sm">Inter — English, Français</Text>
+          <div style={{ fontFamily: '"Inter Variable", sans-serif' }}>
+            <Text fz={32} fw={600} lh={1.15} style={{ letterSpacing: '-0.02em' }}>From Strategy to Execution.</Text>
+            <Text fz={18} fw={500} mt="xs" style={{ letterSpacing: '-0.01em' }}>De la stratégie à l’exécution.</Text>
+            <Text fz={14} mt="sm" c="dimmed">Schedule performance index 0.90 · Statement #4 approved · 1,796,000,000 IRR</Text>
+            <Text fz={13} mt={4} ff="monospace" c="dimmed">A-120 · 2026-03-15 · 42.5%</Text>
+          </div></Card>
+        <Card dir="rtl"><Text size="xs" c="dimmed" mb="sm">Vazirmatn — فارسی</Text>
+          <div style={{ fontFamily: '"Vazirmatn Variable", sans-serif' }}>
+            <Text fz={30} fw={600} lh={1.5}>از راهبرد تا اجرا.</Text>
+            <Text fz={18} fw={500} mt={4}>پلتفرم یکپارچه‌ی مدیریت سازمانی</Text>
+            <Text fz={14} mt="sm" lh={1.8} c="dimmed">شاخص عملکرد زمانی ۰٫۹۰ · صورت‌وضعیت شماره‌ی ۴ تأیید شد · ۱٬۷۹۶٬۰۰۰٬۰۰۰ ریال</Text>
+          </div></Card>
+      </SimpleGrid>
     </Box>
   );
 }
