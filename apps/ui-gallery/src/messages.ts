@@ -20,7 +20,7 @@ export const MESSAGES = {
     states: 'حالت‌های صفحه', emptyTitle: 'هنوز گزارشی ثبت نشده', emptyBody: 'اولین گزارش روزانه‌ی این پروژه را بسازید.', emptyAction: 'گزارش تازه',
     errorTitle: 'این بخش بارگذاری نشد', errorBody: 'مشکل از ما است، نه از شما. چند لحظه‌ی دیگر دوباره تلاش کنید.', retry: 'تلاش دوباره',
     loading: 'در حال بارگذاری', palette: 'رنگ‌ها', typography: 'اندازه‌ی متن', sample: 'متن نمونه برای سنجش خوانایی در اندازه‌های مختلف',
-    idea: 'ایده', note: 'همه‌ی داده‌های این صفحه ساختگی است.',
+    idea: 'ایده', note: 'همه‌ی داده‌های این صفحه ساختگی است.', viewHome: 'میز کار شرکت', viewModule: 'صفحه‌ی ماژول',
   },
   en: {
     gallery: 'Design System gallery', direction: 'Visual direction', scheme: 'Mode', light: 'Light', dark: 'Dark', language: 'Language',
@@ -42,7 +42,7 @@ export const MESSAGES = {
     states: 'Page states', emptyTitle: 'No reports yet', emptyBody: 'Create the first daily report for this project.', emptyAction: 'New report',
     errorTitle: 'This section could not load', errorBody: 'The problem is on our side, not yours. Try again in a moment.', retry: 'Try again',
     loading: 'Loading', palette: 'Colours', typography: 'Type scale', sample: 'Sample text to judge legibility at different sizes',
-    idea: 'Idea', note: 'All data on this page is synthetic.',
+    idea: 'Idea', note: 'All data on this page is synthetic.', viewHome: 'Company home', viewModule: 'Module page',
   },
 } as const;
 

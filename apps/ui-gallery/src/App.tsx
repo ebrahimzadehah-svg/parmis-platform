@@ -11,6 +11,7 @@ import {
 import { createParmisTheme, DEFAULT_BRAND, DIRECTIONS, type Direction, type Locale } from '@parmis/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { MESSAGES, type Msg } from './messages';
+import { Launchpad } from './Launchpad';
 
 /* Locale-aware formatting through CLDR (Intl), as TECH_STACK and D-13 require: Persian calendar and digits for fa. */
 const fmtDate = (iso: string, l: Locale) =>
@@ -40,6 +41,7 @@ export function App() {
   const [dirId, setDirId] = useState<Direction['id']>('steel');
   const [scheme, setScheme] = useState<'light' | 'dark'>('light');
   const [locale, setLocale] = useState<Locale>('fa');
+  const [view, setView] = useState<'home' | 'module'>('home');
   const brand = useMemo(() => ({ ...DEFAULT_BRAND, direction: dirId }), [dirId]);
   const theme = useMemo(() => createParmisTheme(brand, locale), [brand, locale]);
   const dir = locale === 'fa' ? 'rtl' : 'ltr';
@@ -49,6 +51,20 @@ export function App() {
     <DirectionProvider initialDirection={dir} detectDirection={false}>
       <DirSync dir={dir} />
       <MantineProvider theme={theme} forceColorScheme={scheme}>
+        <Paper withBorder shadow="md" p="sm" pos="fixed" bottom={16} style={{ insetInlineEnd: 16, zIndex: 300, maxWidth: 'calc(100vw - 32px)' }}>
+          <Group gap="sm" wrap="wrap" justify="flex-end">
+            <Text size="xs" fw={700} c="dimmed">{t.gallery}</Text>
+            <SegmentedControl size="xs" value={view} onChange={v => setView(v as 'home' | 'module')} aria-label="view"
+              data={[{ value: 'home', label: t.viewHome }, { value: 'module', label: t.viewModule }]} />
+            <SegmentedControl size="xs" value={dirId} onChange={v => setDirId(v as Direction['id'])} aria-label={t.direction}
+              data={Object.values(DIRECTIONS).map(d => ({ value: d.id, label: d.name[locale] }))} />
+            <SegmentedControl size="xs" value={scheme} onChange={v => setScheme(v as 'light' | 'dark')} aria-label={t.scheme}
+              data={[{ value: 'light', label: t.light }, { value: 'dark', label: t.dark }]} />
+            <SegmentedControl size="xs" value={locale} onChange={v => setLocale(v as Locale)} aria-label={t.language}
+              data={[{ value: 'fa', label: 'فارسی' }, { value: 'en', label: 'English' }]} />
+          </Group>
+        </Paper>
+        {view === 'home' ? <Launchpad brand={brand} locale={locale} /> : (
         <AppShell header={{ height: 60 }} navbar={{ width: 250, breakpoint: 'sm' }} padding="lg">
           <AppShell.Header px="md">
             <Group h="100%" justify="space-between" wrap="nowrap">
@@ -79,20 +95,6 @@ export function App() {
 
           <AppShell.Main>
             <Stack gap="xl" maw={1200}>
-              <Paper withBorder p="md">
-                <Group justify="space-between" wrap="wrap" gap="md">
-                  <Title order={4}>{t.gallery}</Title>
-                  <Group gap="lg" wrap="wrap">
-                    <SegmentedControl value={dirId} onChange={v => setDirId(v as Direction['id'])} aria-label={t.direction}
-                      data={Object.values(DIRECTIONS).map(d => ({ value: d.id, label: d.name[locale] }))} />
-                    <SegmentedControl value={scheme} onChange={v => setScheme(v as 'light' | 'dark')} aria-label={t.scheme}
-                      data={[{ value: 'light', label: t.light }, { value: 'dark', label: t.dark }]} />
-                    <SegmentedControl value={locale} onChange={v => setLocale(v as Locale)} aria-label={t.language}
-                      data={[{ value: 'fa', label: 'فارسی' }, { value: 'en', label: 'English' }]} />
-                  </Group>
-                </Group>
-                <Text size="sm" c="dimmed" mt="sm"><b>{t.idea}:</b> {DIRECTIONS[dirId].idea[locale]} — {t.note}</Text>
-              </Paper>
 
               <div>
                 <Title order={2}>{t.pageTitle}</Title>
@@ -189,6 +191,7 @@ export function App() {
             </Stack>
           </AppShell.Main>
         </AppShell>
+        )}
       </MantineProvider>
     </DirectionProvider>
   );

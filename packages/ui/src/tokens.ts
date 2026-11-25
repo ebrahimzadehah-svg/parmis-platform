@@ -71,3 +71,11 @@ export const FONTS = {
   en: '"Inter", "Vazirmatn", system-ui, sans-serif',
   mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
 };
+
+/* Chart series colours (categorical, fixed order, never cycled). Slot 1 is the brand teal, re-stepped so it reads as
+   a colour and not grey. Validated with the data-viz six checks (lightness band, chroma floor, CVD and normal-vision
+   separation, contrast) on white and on dark[7]: all pass. Max three series per chart (all-pairs safe); more -> "Other". */
+export const CHART = {
+  light: ['#0f9488', '#eb6834', '#2a78d6'],
+  dark: ['#1aa396', '#d95926', '#3987e5'],
+} as const;
