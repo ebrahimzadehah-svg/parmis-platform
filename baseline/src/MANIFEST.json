@@ -1,0 +1,298 @@
+{
+ "source": "parmis-offline-20261125-1736.html",
+ "sha256": "8416b6344538d4af812d29f28c89bdb5a7c7a95f7b32c207fc201de334bbec5c",
+ "sanitized": [
+  [
+   "SAMPLE (data.js)",
+   741,
+   "replaced with fictional sample"
+  ],
+  [
+   "Company identity (crDefCfg)",
+   17715,
+   "name, national id, reg. no, CEO, address, phone removed"
+  ],
+  [
+   "CR_SEED",
+   17727,
+   "emptied"
+  ],
+  [
+   "QTY_SEED",
+   3548,
+   "emptied"
+  ],
+  [
+   "RES_SEED",
+   3686,
+   "emptied"
+  ],
+  [
+   "DL_SEED",
+   4305,
+   "emptied (lines 4305-4312)"
+  ],
+  [
+   "Real price proposal seed (es_auger1)",
+   21423,
+   "lines 21423-21442"
+  ],
+  [
+   "fix.js #9: WBS/estimate/RFQ revision of a real project",
+   35463,
+   "lines 35463-35555"
+  ],
+  [
+   "fix.js: MTO comment patch of a real project",
+   35728,
+   "lines 35728-35734"
+  ],
+  [
+   "fix.js #26: real document-review comments",
+   36146,
+   "lines 36146-36258"
+  ],
+  [
+   "fix.js #27: comment clean-up of a real project",
+   36281,
+   "lines 36281-36292"
+  ],
+  [
+   "fix.js #58: real cable estimate + market rate sheet",
+   39226,
+   "lines 39226-39259"
+  ],
+  [
+   "UI text",
+   null,
+   "real site names and real-sample descriptions replaced"
+  ]
+ ],
+ "blocks": [
+  {
+   "order": 0,
+   "file": "00-script-2.js",
+   "lines": [
+    2,
+    2
+   ],
+   "bytes": 70
+  },
+  {
+   "order": 1,
+   "file": "01-style-7.css",
+   "lines": [
+    7,
+    23
+   ],
+   "bytes": 272949
+  },
+  {
+   "order": 2,
+   "file": "02-app.css",
+   "lines": [
+    24,
+    617
+   ],
+   "bytes": 45802
+  },
+  {
+   "order": 3,
+   "file": null,
+   "lines": [
+    620,
+    620
+   ],
+   "note": "real data dump, not extracted"
+  },
+  {
+   "order": 4,
+   "file": "04-parmis-offline-storage.js",
+   "lines": [
+    621,
+    648
+   ],
+   "bytes": 1611
+  },
+  {
+   "order": 5,
+   "file": "05-parmis-offline-runtime.js",
+   "lines": [
+    649,
+    736
+   ],
+   "bytes": 9097
+  },
+  {
+   "order": 6,
+   "file": "06-data.js",
+   "lines": [
+    738,
+    743
+   ],
+   "bytes": 5640
+  },
+  {
+   "order": 7,
+   "file": "07-app.js",
+   "lines": [
+    744,
+    34919
+   ],
+   "bytes": 4925304
+  },
+  {
+   "order": 8,
+   "file": "08-fix.js",
+   "lines": [
+    34920,
+    44041
+   ],
+   "bytes": 1230021
+  },
+  {
+   "order": 9,
+   "file": "09-parmis-letter-wrap.js",
+   "lines": [
+    44042,
+    44251
+   ],
+   "bytes": 13028
+  },
+  {
+   "order": 10,
+   "file": "10-parmis-pay.js",
+   "lines": [
+    44252,
+    45230
+   ],
+   "bytes": 64242
+  },
+  {
+   "order": 11,
+   "file": "11-script-45232.js",
+   "lines": [
+    45232,
+    45445
+   ],
+   "bytes": 12351
+  },
+  {
+   "order": 12,
+   "file": "12-script-45446.js",
+   "lines": [
+    45446,
+    45646
+   ],
+   "bytes": 11800
+  },
+  {
+   "order": 13,
+   "file": "13-script-45647.js",
+   "lines": [
+    45647,
+    46037
+   ],
+   "bytes": 27779
+  },
+  {
+   "order": 14,
+   "file": "14-script-46038.js",
+   "lines": [
+    46038,
+    46468
+   ],
+   "bytes": 40953
+  },
+  {
+   "order": 15,
+   "file": "15-script-46469.js",
+   "lines": [
+    46469,
+    46664
+   ],
+   "bytes": 13658
+  },
+  {
+   "order": 16,
+   "file": "16-script-46665.js",
+   "lines": [
+    46665,
+    46728
+   ],
+   "bytes": 4142
+  },
+  {
+   "order": 17,
+   "file": "17-script-46729.js",
+   "lines": [
+    46729,
+    47463
+   ],
+   "bytes": 63495
+  },
+  {
+   "order": 18,
+   "file": "18-script-47464.js",
+   "lines": [
+    47464,
+    47843
+   ],
+   "bytes": 30508
+  },
+  {
+   "order": 19,
+   "file": "19-script-47844.js",
+   "lines": [
+    47844,
+    47956
+   ],
+   "bytes": 13322
+  },
+  {
+   "order": 20,
+   "file": "20-script-47957.js",
+   "lines": [
+    47957,
+    48391
+   ],
+   "bytes": 46153
+  },
+  {
+   "order": 21,
+   "file": "21-script-48392.js",
+   "lines": [
+    48392,
+    48963
+   ],
+   "bytes": 75294
+  },
+  {
+   "order": 22,
+   "file": "22-script-48964.js",
+   "lines": [
+    48964,
+    49183
+   ],
+   "bytes": 24555
+  },
+  {
+   "order": 23,
+   "file": "23-script-49184.js",
+   "lines": [
+    49184,
+    49297
+   ],
+   "bytes": 10851
+  },
+  {
+   "order": 24,
+   "file": "24-parmis-sti.js",
+   "lines": [
+    49298,
+    49991
+   ],
+   "bytes": 76469
+  }
+ ]
+}

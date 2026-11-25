@@ -1,0 +1,10 @@
+# Never commit the baseline export: it contains real company data
+*.html
+!docs/**/*.html
+baseline/*.html
+.env
+.env.*
+work/
+.DS_Store
+.claude/
+__pycache__/

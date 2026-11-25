@@ -1,0 +1,1 @@
+document.documentElement.lang="fa";document.documentElement.dir="rtl";

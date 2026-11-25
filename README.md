@@ -1,0 +1,45 @@
+# Parmis Platform (working name)
+
+مخزن مستندات و کد پروژه‌ی تبدیل نرم‌افزار Parmis به یک **Modular Multi-Tenant Enterprise SaaS Platform**.
+
+نام Parmis نام کاری است و نام تجاری نهایی باید قابل تغییر بماند.
+
+## وضعیت
+
+**Phase 0 (Discovery & Reverse Engineering): گذر اولیه انجام شده، تحلیل کامل در جریان است.** جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+## چهار مسیر کار
+
+اسناد این مخزن به چهار مسیر جدا تعلق دارند: Legacy Baseline Testing، Business Logic Preservation، Target SaaS Architecture و New SaaS Implementation. جزئیات: [docs/TRACKS.md](docs/TRACKS.md). اصطلاح «دفتر مرکزی» فقط در اسناد نسخه‌ی قدیمی به کار می‌رود.
+
+## از کجا شروع کنیم
+
+| سند | محتوا |
+|---|---|
+| [docs/phase0/PHASE0_INITIAL_REPORT.md](docs/phase0/PHASE0_INITIAL_REPORT.md) | گزارش اولیه‌ی Phase 0 (۱۴ بند) |
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | وضعیت فازها و آنچه بررسی شده یا نشده |
+| [NEXT_STEPS.md](NEXT_STEPS.md) | کارهای بعدی و تصمیم‌های لازم |
+| [MODULE_REGISTRY.md](MODULE_REGISTRY.md) | فهرست ماژول‌ها و صفحه‌های نسخه‌ی فعلی |
+| [INTEGRATION_MATRIX.md](INTEGRATION_MATRIX.md) | ارتباطات بین ماژول‌ها |
+| [PERMISSION_MATRIX.md](PERMISSION_MATRIX.md) | مدل دسترسی فعلی |
+| [FEATURE_PARITY_MATRIX.md](FEATURE_PARITY_MATRIX.md) | وضعیت هر قابلیت در انتقال |
+| [RISK_REGISTER.md](RISK_REGISTER.md) · [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | ریسک‌ها و بدهی فنی |
+| [MISSING_INFORMATION.md](MISSING_INFORMATION.md) · [HOSTING_ASSESSMENT.md](HOSTING_ASSESSMENT.md) | اطلاعات لازم |
+| [DECISION_LOG.md](DECISION_LOG.md) | تصمیم‌ها (ADR) |
+| [docs/phase0/CODE_SECTIONS.md](docs/phase0/CODE_SECTIONS.md) | ۲۴۲ بخش کد فعلی با شماره‌ی خط |
+| [docs/phase0/FUNCTION_MAP.md](docs/phase0/FUNCTION_MAP.md) | توابعی که چند بار بازتعریف شده‌اند و نسخه‌ی فعال هرکدام |
+| [docs/phase0/RUNTIME_OBSERVATIONS.md](docs/phase0/RUNTIME_OBSERVATIONS.md) | رفتار برنامه در اجرا با داده‌ی ساختگی |
+| [BUSINESS_LOGIC_REGISTER.md](BUSINESS_LOGIC_REGISTER.md) | قواعد کسب‌وکار شناسایی‌شده |
+| [docs/phase0/LEGACY_ACCESS_TEST.md](docs/phase0/LEGACY_ACCESS_TEST.md) | آزمون دسترسی نسخه‌ی قدیمی با ۵ کاربر ساختگی |
+| `tools/` | ابزارهای استخراج، نقشه‌ی توابع و ساخت نسخه‌ی ساختگی |
+| [baseline/BASELINE.md](baseline/BASELINE.md) | مشخصات نسخه‌ی مبنا |
+| [docs/target/TARGET_STRUCTURE.md](docs/target/TARGET_STRUCTURE.md) | ساختار هدف: Tenant، Company Core، Company Management، Scope ماژول‌ها |
+| [docs/target/LEGACY_TO_TARGET_HQ_MAPPING.md](docs/target/LEGACY_TO_TARGET_HQ_MAPPING.md) | نگاشت ۵۶ قابلیت دفتر مرکزی به معماری جدید |
+
+## قواعد این مخزن
+
+- مستندات قابل بررسی به فارسی؛ نام‌های فنی (کد، API، Schema) به انگلیسی.
+- **هیچ داده‌ی واقعی** در این مخزن نیست (ADR-004). فایل HTML نسخه‌ی فعلی (که داده‌ی واقعی دارد) فقط با هش ثبت می‌شود و خودش commit نمی‌شود؛ همه‌ی ابزارها پیش از هر کاری آن را با `tools/sanitize.py` پاک می‌کنند.
+- محصول جدید از صفر و بدون داده ساخته می‌شود؛ ورود داده‌ی قبلی، اگر خواسته شود، بعداً به‌صورت Import انجام می‌شود.
+- وضعیت قابلیت‌ها در Feature Parity Matrix فقط با شاهد تغییر می‌کند.
+- هیچ تغییری در محیط عملیاتی فعلی بدون تأیید صریح مالک پروژه انجام نمی‌شود.
