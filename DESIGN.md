@@ -49,7 +49,7 @@ The logo is the owner's original file (`docs/phase2/assets/pax-logo-reference.pn
 | Clear space | Height of the A's inner apex gap (≈ 0.35 × letter height) on all sides. |
 | Minimum size | 16 px letter height on screen (wordmark); below that use the **P monogram** (`PaxMonogram`: P on a Graphite tile, 16–64 px). |
 | Direction | The wordmark is always LTR, including in Persian UI; it is never mirrored or translated. |
-| Don't | Recolour the beam to Emerald, add gradients or shadows, outline the solid beam, stretch, rotate, place on busy photos without a solid plate. |
+| Don't | Recolour the beam (it stays Sky `#5DAEF4`, owner decision 1405/09/05), add gradients or shadows, outline the solid beam, stretch, rotate, place on busy photos without a solid plate. |
 
 ---
 
@@ -293,6 +293,6 @@ Changing a token is a one-file change that every surface inherits; a new compone
 
 ## 15. Open questions for the owner
 
-1. **Logo beam colour vs. accent:** the logo's beam is Sky `#5DAEF4`, the UI accent is Emerald. Keep both (recommended: the logo stays as the owner's file; Emerald stays the interaction colour), or recolour the beam to Emerald for a single-accent brand?
+1. ~~**Logo beam colour vs. accent**~~ **Decided (owner, 1405/09/05):** the beam stays Sky `#5DAEF4` exactly as in the owner's file; Emerald remains the interaction colour. Sky is a logo colour only and is not used in the UI.
 2. **French:** full product UI in French at launch, or website only first?
 3. **Domain naming** for the website and app (`pax-parmis.fr` today) — affects the header lockup and e-mail templates; DNS changes are asked separately.
