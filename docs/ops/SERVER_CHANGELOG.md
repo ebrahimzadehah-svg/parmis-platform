@@ -8,6 +8,7 @@
 | ۱۴۰۵/۰۹/۰۴ | ساخت زیردامنه‌ی `staging.pax-parmis.fr` با ریشه‌ی وب `~/sites/staging/public` (با `uapi SubDomain addsubdomain`). رکورد DNS را خود o2switch ساخت | مالک («Yes, both») | حذف زیردامنه در cPanel ← Domains؛ حذف پوشه‌ی `~/sites/staging` |
 | ۱۴۰۵/۰۹/۰۴ | صفحه‌ی موقت `index.html` و `.htaccess` در ریشه‌ی وب Staging (سرتیتر `X-Robots-Tag: noindex` و `Options -Indexes`) | همان | حذف دو فایل |
 | ۱۴۰۵/۰۹/۰۴ | (مالک) صدور و نصب گواهی Let's Encrypt برای `pax-parmis.fr` + `www` + `mail`، و برای `staging.pax-parmis.fr` + `www.staging`؛ روش http-01، کلید RSA 2048؛ تمدید خودکار با ابزار cPanel | مالک، خودش انجام داد | حذف گواهی در ابزار Let's Encrypt در cPanel |
+| ۱۴۰۵/۰۹/۰۴ | ساخت موقت یک پایگاه داده و یک کاربر PostgreSQL (با رمز تصادفی که جایی ذخیره یا نمایش داده نشد) برای خواندن نسخه‌ی سرور؛ **هر دو بلافاصله حذف شدند** و فهرست پایگاه‌ها و کاربران PostgreSQL دوباره خالی است | مالک («yes») | — (چیزی باقی نمانده) |
 
 ## وضعیت فعلی
 
