@@ -35,7 +35,7 @@ export function Launchpad({ brand, locale }: { brand: Brand; locale: Locale }) {
       <Paper radius={0} withBorder px="lg" py={10}>
         <Group justify="space-between" wrap="nowrap" gap="lg">
           <Group gap="sm" wrap="nowrap">
-            <Logo concept={brand.logo} name={brand.productName[locale]} size={30} />
+            <Logo height={22} scheme={scheme} name={brand.productName[locale]} />
             <Menu>
               <Menu.Target><UnstyledButton px="xs"><Group gap={4}><Text fw={500}>{t.home}</Text><IconChevronDown size={14} /></Group></UnstyledButton></Menu.Target>
               <Menu.Dropdown><Menu.Item>{t.tabs[0]}</Menu.Item></Menu.Dropdown>

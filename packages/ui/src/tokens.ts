@@ -6,7 +6,7 @@
 export type Shades = readonly [string, string, string, string, string, string, string, string, string, string];
 
 export interface Direction {
-  id: 'steel' | 'blue' | 'violet' | 'emerald' | 'ember';
+  id: 'teal26' | 'steel' | 'blue' | 'violet' | 'emerald' | 'ember';
   name: { fa: string; en: string };
   idea: { fa: string; en: string };
   /** Brand colour. */
@@ -33,6 +33,22 @@ const ZINC_DARK: Shades = ['#e4e4e7', '#c4c4cc', '#9a9aa4', '#6b6b75', '#46464f'
 const REF_CHART = { light: ['#2a78d6', '#eb6834', '#1baf7a'], dark: ['#3987e5', '#d95926', '#199e70'] } as const;
 
 export const DIRECTIONS: Record<Direction['id'], Direction> = {
+  /* 2026 trend direction (owner request, 1405/09/05), from the year's two reference colour forecasts:
+     WGSN x Coloro Colour of the Year 2026 "Transformative Teal" (Coloro 092-37-14, a deep blue-green, used here as
+     the brand colour), Pantone Color of the Year 2026 "Cloud Dancer" (PANTONE 11-4201, #F0EEE9, the light page
+     background), WGSN key colour "Fresh Purple" (chart accent), and a dark-first navy (#0b1622) matching the logo. */
+  teal26: {
+    id: 'teal26',
+    name: { fa: 'فیروزه‌ای ۲۰۲۶', en: 'Teal 2026' },
+    idea: { fa: 'رنگ‌های سال ۲۰۲۶: Transformative Teal (رنگ سال WGSN و Coloro) با Cloud Dancer (رنگ سال Pantone) و سرمه‌ای تیره، هم‌خانواده با لوگو', en: 'The 2026 colours: Transformative Teal (WGSN x Coloro colour of the year) with Cloud Dancer (Pantone colour of the year) and deep navy, matching the logo' },
+    primary: ['#e7f6f4', '#c6eae5', '#99d8cf', '#66c2b7', '#38a99e', '#1a9087', '#11766f', '#0e5f5a', '#0c4b48', '#093735'],
+    primaryShadeLight: 6, primaryShadeDark: 4,
+    /* warm neutrals built on Cloud Dancer (#f0eee9 = shade 1) */
+    neutral: ['#faf9f6', '#f0eee9', '#e3e0d9', '#cfcac1', '#a8a297', '#78726a', '#57524b', '#403c37', '#2a2724', '#1a1816'],
+    dark: ['#d3dbe4', '#aeb9c7', '#808ea0', '#596779', '#3b4859', '#263344', '#172232', '#0b1622', '#08111a', '#050b11'],
+    radius: 'lg',
+    chart: { light: ['#0f9488', '#8a4fd8', '#c9671c'], dark: ['#1aa396', '#9672ec', '#d4742a'] },
+  },
   steel: {
     id: 'steel',
     name: { fa: 'فولاد و فیروزه‌ای', en: 'Steel & Teal' },

@@ -9,7 +9,7 @@ export interface Brand {
   mark: string;
   /** URL of a logo image (optional); when absent the mark is drawn from `mark` and the primary colour. */
   logoUrl?: string;
-  /** Drawn logo concept used when there is no logo file. */
+  /** Drawn logo used when there is no logo file (Pax wordmark). */
   logo: LogoConcept;
   direction: Direction['id'];
   fontFa: FontFa;
@@ -19,8 +19,8 @@ export interface Brand {
 export const DEFAULT_BRAND: Brand = {
   productName: { fa: 'پکس', en: 'Pax' },
   mark: 'P',
-  logo: 'brace',
-  direction: 'steel',
-  fontFa: 'vazirmatn',
-  fontEn: 'inter',
+  logo: 'outline',
+  direction: 'teal26',
+  fontFa: 'estedad',
+  fontEn: 'geist',
 };

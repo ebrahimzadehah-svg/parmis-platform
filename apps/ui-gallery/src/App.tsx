@@ -8,7 +8,7 @@ import {
   IconHome, IconInfoCircle, IconLayoutGrid, IconMoodEmpty, IconReportMoney, IconSearch, IconSettings, IconUsers,
   IconCloudOff, IconRefresh,
 } from '@tabler/icons-react';
-import { createPaxTheme, DEFAULT_BRAND, DIRECTIONS, FONT_EN, FONT_FA, Logo, type Direction, type FontEn, type FontFa, type Locale, type LogoConcept } from '@pax/ui';
+import { createPaxTheme, DEFAULT_BRAND, DIRECTIONS, FONT_EN, FONT_FA, Logo, type Direction, type FontEn, type FontFa, type Locale } from '@pax/ui';
 import { Drawer } from '@mantine/core';
 import { IconAdjustments } from '@tabler/icons-react';
 import { BrandBoard } from './BrandBoard';
@@ -41,15 +41,14 @@ function DirSync({ dir }: { dir: 'rtl' | 'ltr' }) {
 }
 
 export function App() {
-  const [dirId, setDirId] = useState<Direction['id']>('blue');
+  const [dirId, setDirId] = useState<Direction['id']>('teal26');
   const [scheme, setScheme] = useState<'light' | 'dark'>('light');
   const [locale, setLocale] = useState<Locale>('fa');
   const [view, setView] = useState<'home' | 'module' | 'brand'>('brand');
   const [fontFa, setFontFa] = useState<FontFa>('estedad');
   const [fontEn, setFontEn] = useState<FontEn>('geist');
-  const [logo, setLogo] = useState<LogoConcept>('brace');
   const [open, setOpen] = useState(false);
-  const brand = useMemo(() => ({ ...DEFAULT_BRAND, direction: dirId, fontFa, fontEn, logo }), [dirId, fontFa, fontEn, logo]);
+  const brand = useMemo(() => ({ ...DEFAULT_BRAND, direction: dirId, fontFa, fontEn }), [dirId, fontFa, fontEn]);
   const theme = useMemo(() => createPaxTheme(brand, locale), [brand, locale]);
   const dir = locale === 'fa' ? 'rtl' : 'ltr';
   useEffect(() => { document.documentElement.dir = dir; document.documentElement.lang = locale; }, [dir, locale]);
@@ -65,7 +64,6 @@ export function App() {
               [t.view, view, setView, [{ value: 'brand', label: t.viewBrand }, { value: 'home', label: t.viewHome }, { value: 'module', label: t.viewModule }]],
               [t.language, locale, setLocale, [{ value: 'fa', label: 'فارسی' }, { value: 'en', label: 'English' }]],
               [t.scheme, scheme, setScheme, [{ value: 'light', label: t.light }, { value: 'dark', label: t.dark }]],
-              [t.logo, logo, setLogo, [{ value: 'brace', label: t.logoBrace }, { value: 'blocks', label: t.logoBlocks }, { value: 'gantt', label: t.logoGantt }]],
             ] as const).map(([label, value, set, data]) => (
               <div key={label}><Text size="sm" fw={600} mb={4}>{label}</Text>
                 <SegmentedControl fullWidth size="xs" value={value} onChange={(v: string) => (set as (x: any) => void)(v)} data={data as any} /></div>
@@ -84,7 +82,7 @@ export function App() {
           <AppShell.Header px="md">
             <Group h="100%" justify="space-between" wrap="nowrap">
               <Group gap="sm" wrap="nowrap">
-                <Logo concept={brand.logo} name={brand.productName[locale]} size={30} />
+                <Logo height={22} scheme={scheme} name={brand.productName[locale]} />
                 <Select aria-label={t.company} data={[t.company, t.otherCompany]} defaultValue={t.company} key={'c' + locale} w={200} leftSection={<IconBuilding size={16} />} allowDeselect={false} />
                 <Button variant="subtle" leftSection={<IconLayoutGrid size={18} />}>{t.modules}</Button>
               </Group>
