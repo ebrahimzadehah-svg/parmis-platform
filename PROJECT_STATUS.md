@@ -1,11 +1,11 @@
 # وضعیت پروژه
 
-آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۰۴ (2026-11-25)
+آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۰۵ (2026-11-25)
 
 | فاز | وضعیت |
 |---|---|
 | Phase 0 — Discovery & Reverse Engineering | ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
-| Phase 1 — Target SaaS Architecture | **در جریان** ([برنامه](docs/phase1/PHASE1_PLAN.md))؛ Stack، مدل Tenant و سبک معماری منتظر تأیید |
+| Phase 1 — Target SaaS Architecture | **در جریان** ([برنامه](docs/phase1/PHASE1_PLAN.md))؛ Stack، مدل Tenant و سبک معماری **تأییدشده**؛ آزمایش امکان‌سنجی روی Staging ✅ ([نتایج](docs/phase1/FEASIBILITY_SPIKE.md)) |
 | Phase 2 تا 10 | شروع نشده |
 
 ## Phase 0 — جزئیات
@@ -172,3 +172,14 @@
 - **انجام‌شده:** بررسی سرور (Node.js 22 و 24 و PHP 8.4 موجود؛ ساخت برنامه‌ی Node از خط فرمان ممکن). نوشته شد: `docs/phase1/PHASE1_PLAN.md`، `TECH_STACK.md`، `TENANCY_MODEL.md`، `ARCHITECTURE_BLUEPRINT.md` (لایه‌ها، ۱۵ ماژول و سرویس با Scope و وابستگی، Data Ownership Matrix، رویدادهای اصلی، نگاشت منوی قدیمی).
 - **پیشنهادهای منتظر تأیید:** ADR-009 (Modular Monolith)، ADR-010 (TypeScript سراسری، مشروط به آزمایش امکان‌سنجی)، ADR-011 (پایگاه داده‌ی مشترک، آماده برای ترکیبی).
 - **مرحله‌ی بعد:** پس از تأیید، آزمایش امکان‌سنجی روی Staging؛ هم‌زمان DATA_MODEL، PERMISSION_MODEL، WORKFLOW_ENGINE، SUBSCRIPTION_MODEL، API_STRATEGY، SECURITY_ARCHITECTURE، ROADMAP.
+
+## Handover Summary — جلسه‌ی ۱۴ (۱۴۰۵/۰۹/۰۵)
+
+- **مالک ADR-009، ADR-010، ADR-011 و آزمایش امکان‌سنجی را تأیید کرد** («Approve all»).
+- **آزمایش امکان‌سنجی موفق بود** ([FEASIBILITY_SPIKE.md](docs/phase1/FEASIBILITY_SPIKE.md)) و ADR-010 قطعی شد:
+  - کد: Monorepo با npm workspaces؛ `packages/domain` (CPM تایپ‌شده در `cpm.ts`، تاریخ و پیشرفت عین کد قدیمی با `tools/legacy/extract_domain_core.py`)؛ `apps/api` (برنامه‌ی آزمایشی NestJS + Fastify + Kysely).
+  - هر ۴ تست مرجع هسته با Vitest روی Node 22 در سرور می‌گذرند (Mac فعلاً Node ندارد)؛ Type check strict بدون خطا.
+  - روی `https://staging.pax-parmis.fr/api`: Migration، Cron هر دقیقه (هر کار زیر ۲۰ میلی‌ثانیه)، پاسخ گرم ۰٫۲۱–۰٫۲۶ ثانیه (در حد شبکه)، شروع سرد ۱٫۵–۲ ثانیه، CPM روی سرور ۶ میلی‌ثانیه، رد ارجاع بین دو Tenant در خود پایگاه داده.
+- **یافته‌ها و قیدهای تازه** (TECH_STACK بخش ۷): سقف ۴۰۰ فرایند Threadها را هم می‌شمارد ← Thread و Worker کم؛ Passenger فقط یک `listen()` می‌پذیرد؛ لاگ Passenger خواندنی نیست ← لاگ خود برنامه.
+- **تغییرهای سرور** همه در `docs/ops/SERVER_CHANGELOG.md` با راه برگشت. `/api` در Staging فقط از IP مالک باز است.
+- **مرحله‌ی بعد:** DATA_MODEL، PERMISSION_MODEL، WORKFLOW_ENGINE، SUBSCRIPTION_MODEL، API_STRATEGY، SECURITY_ARCHITECTURE، ROADMAP.

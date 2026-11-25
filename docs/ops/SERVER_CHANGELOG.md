@@ -9,6 +9,12 @@
 | ۱۴۰۵/۰۹/۰۴ | صفحه‌ی موقت `index.html` و `.htaccess` در ریشه‌ی وب Staging (سرتیتر `X-Robots-Tag: noindex` و `Options -Indexes`) | همان | حذف دو فایل |
 | ۱۴۰۵/۰۹/۰۴ | (مالک) صدور و نصب گواهی Let's Encrypt برای `pax-parmis.fr` + `www` + `mail`، و برای `staging.pax-parmis.fr` + `www.staging`؛ روش http-01، کلید RSA 2048؛ تمدید خودکار با ابزار cPanel | مالک، خودش انجام داد | حذف گواهی در ابزار Let's Encrypt در cPanel |
 | ۱۴۰۵/۰۹/۰۴ | ساخت موقت یک پایگاه داده و یک کاربر PostgreSQL (با رمز تصادفی که جایی ذخیره یا نمایش داده نشد) برای خواندن نسخه‌ی سرور؛ **هر دو بلافاصله حذف شدند** و فهرست پایگاه‌ها و کاربران PostgreSQL دوباره خالی است | مالک («yes») | — (چیزی باقی نمانده) |
+| ۱۴۰۵/۰۹/۰۵ | **آزمایش امکان‌سنجی** ([FEASIBILITY_SPIKE.md](../phase1/FEASIBILITY_SPIKE.md)): پایگاه داده‌ی MariaDB `wiwa7789_stg` و کاربر `wiwa7789_stgapp` با دسترسی فقط به همین پایگاه داده؛ رمز تصادفی فقط در `~/sites/staging/.env` (دسترسی ۶۰۰، خارج از ریشه‌ی وب) | مالک («Approve all») | حذف پایگاه داده و کاربر در cPanel؛ حذف `.env` |
+| ۱۴۰۵/۰۹/۰۵ | Migration `0001_spike` روی `wiwa7789_stg`: Collation پایگاه داده `utf8mb4_unicode_ci`؛ جدول‌های `spike_tenants`، `spike_items`، `spike_jobs` و جدول‌های داخلی Kysely | همان | حذف پایگاه داده |
+| ۱۴۰۵/۰۹/۰۵ | پوشه‌ی ساخت `~/build/parmis-platform` (کد مخزن بدون داده + `node_modules`) | همان | حذف پوشه |
+| ۱۴۰۵/۰۹/۰۵ | برنامه‌ی Node 22 با `cloudlinux-selector create` (ریشه `~/sites/staging/api`، نشانی `staging.pax-parmis.fr/api`، حالت production، فایل شروع `dist/main.js`). CloudLinux خودش `~/nodevenv/sites/staging/api/22` و `~/sites/staging/public/api/.htaccess` را ساخت | همان | `cloudlinux-selector destroy --json --interpreter nodejs --app-root sites/staging/api`؛ حذف `~/sites/staging/api` |
+| ۱۴۰۵/۰۹/۰۵ | محدودیت IP برای `/api` در `~/sites/staging/public/api/.htaccess` (بلوک `PARMIS STAGING ACCESS`، فقط IP فعلی مالک)؛ نسخه‌ی قبلی فایل در `~/sites/staging/api-htaccess.bak` | همان (اصلاح امنیتی، ADR-008) | حذف بلوک |
+| ۱۴۰۵/۰۹/۰۵ | Cron هر دقیقه: `dist/cron.js` با برچسب `# parmis-staging-spike` (Crontab پیش از این خالی بود). خروجی در `~/sites/staging/logs/cron.log` | همان | حذف همان خط با `crontab -e` |
 
 ## وضعیت فعلی
 
@@ -16,4 +22,5 @@
 - **SSL نصب است و از بیرون بررسی شد:** `https://pax-parmis.fr`، `https://www.pax-parmis.fr`، `https://staging.pax-parmis.fr` و `https://www.staging.pax-parmis.fr` همه با گواهی معتبر Let's Encrypt پاسخ 200 می‌دهند (اعتبار تا ۲۳ فوریه ۲۰۲۷). ابزار Let's Encrypt این هاست فقط از صفحه‌ی وب cPanel کار می‌کند؛ برای هر زیردامنه‌ی تازه، صدور گواهی را مالک در cPanel انجام می‌دهد.
 - تغییر مسیر خودکار از `http` به `https` هنوز تنظیم نشده (همراه با اولین استقرار اضافه می‌شود).
 - ساختار پوشه‌ها: کد هر محیط در `~/sites/<env>/` و فقط `public/` از وب در دسترس است. `public_html` (دامنه‌ی اصلی) دست‌نخورده و خالی است.
-- Staging هنوز رمز ندارد؛ تا وقتی فقط صفحه‌ی موقت دارد مشکلی نیست. پیش از استقرار هر نسخه‌ی آزمایشی باید محافظت با رمز (Directory Privacy در cPanel، توسط مالک) یا محدودیت IP اضافه شود.
+- Staging رمز ندارد؛ صفحه‌ی اصلی فقط صفحه‌ی موقت است و مسیر `/api` (برنامه‌ی آزمایشی) **فقط از IP مالک** باز است (۴۰۳ از جای دیگر، بررسی شد). اگر IP مالک عوض شود، این خط باید به‌روز شود. پیش از استقرار نسخه‌ی آزمایشی کامل: محافظت با رمز (Directory Privacy در cPanel، توسط مالک) یا ورود برنامه.
+- برنامه‌ی آزمایشی Node روی `https://staging.pax-parmis.fr/api` در حال اجراست و Cron هر دقیقه کار صف را انجام می‌دهد. پس از جمع‌بندی Phase 1 یا حفظ می‌شود (پایه‌ی Phase 3) یا با گام‌های بخش ۹ FEASIBILITY_SPIKE کامل حذف می‌شود.

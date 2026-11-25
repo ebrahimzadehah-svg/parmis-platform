@@ -1,0 +1,12 @@
+{
+  "name": "parmis-platform",
+  "private": true,
+  "description": "Modular multi-tenant SaaS platform (working name Parmis). See README.md.",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

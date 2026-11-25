@@ -8,3 +8,6 @@ work/
 .DS_Store
 .claude/
 __pycache__/
+node_modules/
+dist/
+*.tsbuildinfo

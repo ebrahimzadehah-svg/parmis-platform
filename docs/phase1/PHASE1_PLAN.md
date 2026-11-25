@@ -18,8 +18,8 @@
 
 | # | خروجی | سند | وضعیت |
 |---|---|---|---|
-| 1 | Technology Stack Recommendation | [TECH_STACK.md](TECH_STACK.md) | پیشنهاد؛ منتظر تأیید |
-| 2 | Tenant Isolation Design | [TENANCY_MODEL.md](TENANCY_MODEL.md) | پیشنهاد؛ منتظر تأیید |
+| 1 | Technology Stack Recommendation | [TECH_STACK.md](TECH_STACK.md) | ✅ تأییدشده (ADR-010) و آزموده |
+| 2 | Tenant Isolation Design | [TENANCY_MODEL.md](TENANCY_MODEL.md) | ✅ تأییدشده (ADR-011)؛ قید کلید خارجی ترکیبی روی MariaDB آزموده شد |
 | 3 | Target Architecture Blueprint + System و Module Architecture Diagram | [ARCHITECTURE_BLUEPRINT.md](ARCHITECTURE_BLUEPRINT.md) | پیش‌نویس |
 | 4 | Data Ownership Matrix | ARCHITECTURE_BLUEPRINT بخش ۴ | پیش‌نویس |
 | 5 | Database ERD و Schema اولیه | `DATA_MODEL.md` | بعدی |
@@ -31,7 +31,7 @@
 | 11 | Hosting Assessment | [../../HOSTING_ASSESSMENT.md](../../HOSTING_ASSESSMENT.md) | ✅ |
 | 12 | Migration Roadmap و Rollback Strategy | `ROADMAP.md` | بعدی |
 | 13 | Architecture Decision Records | [../../DECISION_LOG.md](../../DECISION_LOG.md) | در جریان |
-| 14 | آزمایش امکان‌سنجی Stack روی Staging | `FEASIBILITY_SPIKE.md` | منتظر تأیید |
+| 14 | آزمایش امکان‌سنجی Stack روی Staging | [FEASIBILITY_SPIKE.md](FEASIBILITY_SPIKE.md) | ✅ موفق |
 
 ## Acceptance Criteria
 
@@ -61,4 +61,4 @@
 
 ## Completion Status
 
-در جریان. وضعیت هر خروجی در جدول بالا.
+در جریان. وضعیت هر خروجی در جدول بالا. معیار «انتقال آزمایشی CPM و گذراندن `02` و `03`» برآورده شد (FEASIBILITY_SPIKE). خروجی‌های بعدی: ۵ تا ۱۰ و ۱۲.

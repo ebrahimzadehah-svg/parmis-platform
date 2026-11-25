@@ -23,7 +23,7 @@
 | H-02 | محدودیت‌های منابع (LVE) | CPU: 100 (واحد CloudLinux)؛ **حافظه: ۴۸ گیگابایت**؛ **تعداد فرایند: ۴۰۰**؛ IOPS: 2048؛ I/O: ۴۲ مگابایت بر ثانیه؛ فایل باز هم‌زمان در Shell: 1024 | ✅ |
 | H-03 | دیسک | دیسک سرور ۳٫۶ ترابایت با ۱۵٪ مصرف؛ مصرف حساب ناچیز | ✅ |
 | H-04 | PHP | نسخه‌های 5.4 تا **8.5** (و `alt-php` تا 8.6) با انتخاب‌گر CloudLinux؛ CLI پیش‌فرض 8.1.35. افزونه‌ها: `pdo_mysql`، `pdo_pgsql`، `mysqli`، `pgsql`، `redis`، `memcached`، `intl`، `mbstring`، `gd`، `zip`، `curl`، `openssl`، `sodium`، `bcmath`، `pcntl`، `posix`، `sockets`، `fileinfo`، `xml`، `json` | ✅ |
-| H-05 | Node.js | انتخاب‌گر CloudLinux (Passenger) با نسخه‌های 6 تا **24** (از جمله 18، 20، 22، 24)؛ در PATH پیش‌فرض Shell نیست و با «Setup Node.js App» فعال می‌شود | ✅ |
+| H-05 | Node.js | انتخاب‌گر CloudLinux (Passenger) با نسخه‌های 6 تا **24** (از جمله 18، 20، 22، 24)؛ در PATH پیش‌فرض Shell نیست و با «Setup Node.js App» یا `cloudlinux-selector` فعال می‌شود. **آزموده شد (۱۴۰۵/۰۹/۰۵):** برنامه‌ی NestJS زیر Passenger، شروع سرد ۱٫۵–۲ ثانیه، پاسخ گرم در حد شبکه؛ Threadها در سقف ۴۰۰ فرایند حساب می‌شوند (FEASIBILITY_SPIKE) | ✅ |
 | H-06 | Python | انتخاب‌گر با نسخه‌های 2.7 تا **3.13**؛ پیش‌فرض سیستم 3.6.8 | ✅ |
 | H-07 | SSH | فعال؛ فقط از IP های مجازشده در ابزار «Autorisation SSH» (پورت 22). احراز با کلید | ✅ |
 | H-08 | Git | نسخه‌ی 2.56 و قابلیت Version Control در cPanel | ✅ |
