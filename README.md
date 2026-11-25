@@ -43,6 +43,7 @@
 | [baseline/BASELINE.md](baseline/BASELINE.md) | مشخصات نسخه‌ی مبنا |
 | [docs/target/TARGET_STRUCTURE.md](docs/target/TARGET_STRUCTURE.md) | ساختار هدف: Tenant، Company Core، Company Management، Scope ماژول‌ها |
 | [docs/target/LEGACY_TO_TARGET_HQ_MAPPING.md](docs/target/LEGACY_TO_TARGET_HQ_MAPPING.md) | نگاشت ۵۶ قابلیت دفتر مرکزی به معماری جدید |
+| [docs/target/DEVIATION_REGISTER.md](docs/target/DEVIATION_REGISTER.md) | اصلاح ایرادهای نسخه‌ی قدیمی بر پایه‌ی استانداردهای بین‌المللی |
 
 ## قواعد این مخزن
 
