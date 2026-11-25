@@ -31,7 +31,8 @@ export function BrandBoard({ brand, locale }: { brand: Brand; locale: Locale }) 
 
       <Title order={3} mt={40} mb="md">{t.logos}</Title>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-        <Box dir="ltr" style={{ borderRadius: 20, padding: '64px 24px', display: 'flex', justifyContent: 'center', background: '#2a0e4f' }}>
+        <Box dir="ltr" style={{ borderRadius: 20, padding: '64px 24px', display: 'flex', justifyContent: 'center', background: '#2b0c4e',
+          backgroundImage: 'radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px)', backgroundSize: '6px 6px' }}>
           <PaxWordmark height={110} on="dark" />
         </Box>
         <Box dir="ltr" style={{ borderRadius: 20, padding: '64px 24px', display: 'flex', justifyContent: 'center', background: '#0b1622',
