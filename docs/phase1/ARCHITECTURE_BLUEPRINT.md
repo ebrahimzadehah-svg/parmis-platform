@@ -1,6 +1,6 @@
 # Target Architecture Blueprint
 
-- **وضعیت:** پیش‌نویس؛ سبک معماری (Modular Monolith) منتظر تأیید مالک
+- **وضعیت:** سبک معماری (Modular Monolith) **تأییدشده** (ADR-009، ۱۴۰۵/۰۹/۰۵)؛ جزئیات ماژول‌ها پیش‌نویس و در طراحی تفصیلی هر ماژول کامل می‌شود. قراردادهای مشترک: [CONVENTIONS.md](CONVENTIONS.md)
 - **مبنا:** Master Prompt بند ۵، ۱۰ تا ۱۷؛ ADR-005 تا ADR-008؛ [TARGET_STRUCTURE](../target/TARGET_STRUCTURE.md)
 
 ## ۱. سبک معماری: Modular Monolith
@@ -150,3 +150,5 @@ Platform Owner Console برنامه‌ی جداست (نشانی، نشست و ن
 | تنظیمات | company-core (شرکت)، تنظیمات هر ماژول در خود ماژول |
 
 قابلیت‌های دفتر مرکزی: طبق [LEGACY_TO_TARGET_HQ_MAPPING](../target/LEGACY_TO_TARGET_HQ_MAPPING.md).
+
+**تفاوت با پیش‌نویس [TARGET_STRUCTURE](../target/TARGET_STRUCTURE.md):** آن سند «ریسک»، «تأخیر و لایحه» و «HSE» و «کیفیت» را ماژول‌های جدا فرض کرده بود. این سند (مبنای فعلی) ریسک پروژه و تأخیر و لایحه را داخل `project-controls` و HSE و کیفیت را یک ماژول `hse-quality` می‌گیرد تا ماژول‌های فروشی کمتر و وابستگی‌ها ساده‌تر باشند. اگر بازار به فروش جداگانه‌ی آن‌ها نیاز داشت، با Entitlement ویژگی (`project-controls:claims`) فروخته می‌شوند، نه ماژول تازه. تعهدات (C-134) مال `finance` است (بخش ۴)، با وجود گروه‌بندی آن زیر خرید در CALCULATION_REGISTER.

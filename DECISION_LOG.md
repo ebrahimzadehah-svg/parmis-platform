@@ -107,7 +107,7 @@
 ## ADR-010 — Technology Stack: TypeScript سراسری
 
 - **وضعیت:** تأییدشده توسط مالک (۱۴۰۵/۰۹/۰۵)، مشروط به موفقیت آزمایش امکان‌سنجی روی Staging. **شرط برآورده شد (۱۴۰۵/۰۹/۰۵):** برنامه زیر Passenger اجرا شد، Migration و Cron کار کردند، پاسخ گرم در حد شبکه و شروع سرد ۱٫۵–۲ ثانیه، و هر ۴ تست مرجع هسته با CPM تایپ‌شده گذشتند ([FEASIBILITY_SPIKE.md](docs/phase1/FEASIBILITY_SPIKE.md)). تصمیم قطعی است؛ گزینه‌ی B کنار گذاشته شد. قیدهای اجرایی تازه در TECH_STACK بخش ۷
-- **تصمیم:** Node.js 22 LTS + NestJS (Fastify) + Kysely + MariaDB 11.4 + Redis؛ React + TypeScript + Vite؛ Astro برای وب‌سایت عمومی؛ Vitest و Playwright؛ Monorepo با pnpm.
+- **تصمیم:** Node.js 22 LTS + NestJS (Fastify) + Kysely + MariaDB 11.4 + Redis؛ React + TypeScript + Vite؛ Astro برای وب‌سایت عمومی؛ Vitest و Playwright؛ Monorepo با npm workspaces (اصلاح ۱۴۰۵/۰۹/۰۵ در آزمایش امکان‌سنجی: pnpm روی هاست نصب نیست و npm همراه Node است؛ TECH_STACK بخش ۵).
 - **چرا:** ۱۰۸ محاسبه‌ی نسخه‌ی قدیمی به JavaScript است؛ با TypeScript بدون ترجمه منتقل و با همان ۱۲ تست مرجع سنجیده می‌شوند؛ همان منطق در سرور (منبع حقیقت) و مرورگر (پیش‌نمایش) اجرا می‌شود. جایگزین: Laravel (امتیاز ۴۵ در برابر ۴۷).
 - **جزئیات:** [docs/phase1/TECH_STACK.md](docs/phase1/TECH_STACK.md)
 
@@ -117,9 +117,11 @@
 - **تصمیم:** یک پایگاه داده با `tenant_id`؛ جداسازی در سه لایه‌ی مستقل (Tenant فقط از نشست؛ Data Access با Scope اجباری؛ کلید اصلی و همه‌ی کلیدهای خارجی ترکیبی با `tenant_id` در خود پایگاه داده)؛ Tenant Registry با محل داده برای انتقال مشتری Enterprise به پایگاه داده‌ی اختصاصی.
 - **جزئیات:** [docs/phase1/TENANCY_MODEL.md](docs/phase1/TENANCY_MODEL.md)
 
-## تصمیم‌هایی که در Phase 1 گرفته می‌شوند (هنوز باز)
+## تصمیم‌های Phase 1
 
-- مدل Multi-Tenant (Shared DB + RLS، Schema per Tenant، DB per Tenant، Hybrid)
-- Technology Stack
-- مرز ماژول‌های تجاری
+- ~~مدل Multi-Tenant~~ ← ADR-011 (پایگاه داده‌ی مشترک با جداسازی سه‌لایه، آماده برای ترکیبی)
+- ~~Technology Stack~~ ← ADR-010 (قطعی پس از آزمایش امکان‌سنجی)
+- ~~سبک معماری و مرز ماژول‌ها~~ ← ADR-009 و ARCHITECTURE_BLUEPRINT بخش ۳
 - ~~محل میزبانی~~ ← ADR-007 (فعلاً o2switch؛ بازبینی پیش از تجاری‌سازی)
+- قراردادهای مشترک (شناسه، نام‌گذاری، نشست، API): [docs/phase1/CONVENTIONS.md](docs/phase1/CONVENTIONS.md)
+- سؤال‌های باز هر سند Phase 1 در بخش آخر همان سند؛ فهرست تجمیعی در PROJECT_STATUS

@@ -1,11 +1,11 @@
 # وضعیت پروژه
 
-آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۰۵ (2026-11-25)
+آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۰۵ (2026-11-25)، جلسه‌ی ۱۵
 
 | فاز | وضعیت |
 |---|---|
 | Phase 0 — Discovery & Reverse Engineering | ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
-| Phase 1 — Target SaaS Architecture | **در جریان** ([برنامه](docs/phase1/PHASE1_PLAN.md))؛ Stack، مدل Tenant و سبک معماری **تأییدشده**؛ آزمایش امکان‌سنجی روی Staging ✅ ([نتایج](docs/phase1/FEASIBILITY_SPIKE.md)) |
+| Phase 1 — Target SaaS Architecture | **همه‌ی خروجی‌ها پیش‌نویس شد؛ منتظر بازبینی مالک** ([برنامه](docs/phase1/PHASE1_PLAN.md)، [تصمیم‌های لازم](NEXT_STEPS.md))؛ Stack، مدل Tenant و سبک معماری تأییدشده؛ آزمایش امکان‌سنجی ✅ |
 | Phase 2 تا 10 | شروع نشده |
 
 ## Phase 0 — جزئیات
@@ -183,3 +183,14 @@
 - **یافته‌ها و قیدهای تازه** (TECH_STACK بخش ۷): سقف ۴۰۰ فرایند Threadها را هم می‌شمارد ← Thread و Worker کم؛ Passenger فقط یک `listen()` می‌پذیرد؛ لاگ Passenger خواندنی نیست ← لاگ خود برنامه.
 - **تغییرهای سرور** همه در `docs/ops/SERVER_CHANGELOG.md` با راه برگشت. `/api` در Staging فقط از IP مالک باز است.
 - **مرحله‌ی بعد:** DATA_MODEL، PERMISSION_MODEL، WORKFLOW_ENGINE، SUBSCRIPTION_MODEL، API_STRATEGY، SECURITY_ARCHITECTURE، ROADMAP.
+
+## Handover Summary — جلسه‌ی ۱۵ (۱۴۰۵/۰۹/۰۵)
+
+- **انجام‌شده:** همه‌ی خروجی‌های باقی‌مانده‌ی Phase 1 به‌صورت پیش‌نویس، با هفت کار موازی و سپس بازبینی هم‌ترازی:
+  - [CONVENTIONS](docs/phase1/CONVENTIONS.md) (قراردادهای مشترک: شناسه UUIDv7، پیشوند جدول هر ماژول، نشست سمت سرور، ۴۰۴ برای خارج از Tenant یا Scope، camelCase در JSON)
+  - [DATA_MODEL](docs/phase1/DATA_MODEL.md) (۳۳۹ جدول، ۱۱ نمودار ERD، نگاشت همه‌ی کلیدهای داده‌ی قدیمی)
+  - [PERMISSION_MODEL](docs/phase1/PERMISSION_MODEL.md)، [WORKFLOW_ENGINE](docs/phase1/WORKFLOW_ENGINE.md)، [SUBSCRIPTION_MODEL](docs/phase1/SUBSCRIPTION_MODEL.md)، [API_STRATEGY](docs/phase1/API_STRATEGY.md)، [SECURITY_ARCHITECTURE](docs/phase1/SECURITY_ARCHITECTURE.md)، [ROADMAP](docs/phase1/ROADMAP.md)، [LOGIC_OWNERSHIP](docs/phase1/LOGIC_OWNERSHIP.md)
+- **Master Prompt** در `docs/MASTER_PROMPT.md` ذخیره شد تا همه‌ی سندها به شماره‌ی بندهایش ارجاع دهند.
+- **هم‌ترازی:** نام جدول‌ها و ستون‌های مشترک، کدهای خطای API و وضعیت‌های اشتراک بین سندها یکی شد؛ ناهمخوانی‌های قدیمی (pnpm، فهرست تصمیم‌های باز، TRACKS، تفاوت ماژول‌های TARGET_STRUCTURE) اصلاح شد.
+- **یافته:** `parseDate` در `packages/domain` لایه‌ی اولیه است؛ نسخه‌ی نهایی در `dpfix.js` (خط ۳۰۴۱۷ فایل مبنا) دو قالب ورود دستی اضافه می‌کند. در محاسبات استفاده نمی‌شود؛ هشدار در README بسته و LOGIC_OWNERSHIP.
+- **مرحله‌ی بعد:** بازبینی مالک و پاسخ به [NEXT_STEPS](NEXT_STEPS.md)؛ سپس Phase 2.
