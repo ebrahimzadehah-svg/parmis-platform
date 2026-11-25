@@ -1,5 +1,5 @@
 /* Builds the Mantine theme from a Brand and a locale (DESIGN.md §3, §4). Components only ever read the theme. */
-import { createTheme, type CSSVariablesResolver, type MantineColorsTuple, type MantineThemeOverride } from '@mantine/core';
+import { createTheme, defaultVariantColorsResolver, type CSSVariablesResolver, type MantineColorsTuple, type MantineThemeOverride, type VariantColorsResolver } from '@mantine/core';
 import type { Brand } from './brand';
 import { BREAKPOINTS, DIRECTIONS, FONT_MONO, fontStack, type Direction } from './tokens';
 
@@ -16,9 +16,10 @@ export function createPaxTheme(brand: Brand, locale: Locale): MantineThemeOverri
   return createTheme({
     primaryColor: 'brand',
     primaryShade: { light: d.primaryShadeLight as any, dark: d.primaryShadeDark as any },
-    /* Filled buttons pick dark or light text from the background: white on Emerald (light), Carbon on #22A690 (dark) */
     autoContrast: true,
     luminanceThreshold: 0.25,
+    /* Primary filled buttons: the exact logo blue with Carbon text in both modes (ADR-016) */
+    variantColorResolver: skyButtons(d.primary, d.buttonShade),
     colors: { brand: tuple(d.primary), gray: tuple(d.neutral), dark: tuple(d.dark) },
     white: '#FFFFFF',
     black: '#08090A',
@@ -64,6 +65,17 @@ export function createPaxTheme(brand: Brand, locale: Locale): MantineThemeOverri
     },
     other: { brand, locale, direction: d.id },
   });
+}
+
+function skyButtons(primary: readonly string[], shade: number): VariantColorsResolver {
+  return input => {
+    const base = defaultVariantColorsResolver(input);
+    const isPrimary = !input.color || input.color === 'brand' || input.color === input.theme.primaryColor;
+    if (input.variant === 'filled' && isPrimary) {
+      return { ...base, background: primary[shade], hover: primary[shade - 1], color: '#08090A', hoverColor: '#08090A', border: '1px solid transparent' };
+    }
+    return base;
+  };
 }
 
 /** Page background Snow in light mode, Carbon in dark mode; borders from the neutral scale (DESIGN.md §3.1). */

@@ -4,9 +4,14 @@ import { BRAND_COLORS, contrast, createPaxTheme, DEFAULT_BRAND, DIRECTIONS, lumi
 const AA = 4.5;
 
 describe.each(Object.values(DIRECTIONS))('direction $id', d => {
-  it('filled buttons and links are readable in light mode (white text, white page)', () => {
+  it('links and indicators are readable in light mode (white and Snow pages)', () => {
     const c = d.primary[d.primaryShadeLight];
     expect(contrast(c, '#ffffff')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(c, '#F7F8FA')).toBeGreaterThanOrEqual(AA);
+  });
+  it('filled buttons: Carbon text on the button shade', () => {
+    expect(contrast(d.primary[d.buttonShade], '#08090A')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(d.primary[d.buttonShade - 1], '#08090A')).toBeGreaterThanOrEqual(AA);
   });
   it('primary colour is readable on the dark-mode page', () => {
     expect(contrast(d.primary[d.primaryShadeDark], d.dark[7])).toBeGreaterThanOrEqual(AA);
@@ -38,10 +43,11 @@ describe('brand is configuration, not code (Master Prompt §6, TD-17)', () => {
   });
 });
 
-describe('owner palette (ADR-015)', () => {
-  it('uses the five brief colours unchanged', () => {
+describe('owner palette (ADR-015, ADR-016)', () => {
+  it('uses the brief colours and the logo blue unchanged', () => {
     const d = DIRECTIONS.pax;
-    expect(d.primary[6]).toBe(BRAND_COLORS.emerald);
+    expect(d.primary[4]).toBe(BRAND_COLORS.sky);
+    expect(d.primary[d.buttonShade]).toBe(BRAND_COLORS.sky);
     expect(d.neutral[1]).toBe(BRAND_COLORS.snow);
     expect(d.neutral[5]).toBe(BRAND_COLORS.steel);
     expect(d.neutral[9]).toBe(BRAND_COLORS.graphite);

@@ -4,12 +4,12 @@
 
 | | |
 |---|---|
-| Status | Approved direction (owner brief, 1405/09/05 = 2026-11-25; ADR-015). Living document: change by ADR. |
+| Status | Approved direction (owner brief, 1405/09/05 = 2026-11-25; ADR-015; accent changed to the logo blue by ADR-016). Living document: change by ADR. |
 | Applies to | Public Website · Platform Owner Console · Company Workspace · Module Workspaces · Project Workspace |
 | Implementation | Tokens and theme: `packages/ui` (`tokens.ts`, `theme.ts`, `brand.ts`, `Logo.tsx`). Reference gallery: `apps/ui-gallery`. Component library: Mantine 9 + TanStack Table, themed only through these tokens. |
 | Scope limit | Visual layer only. Business logic, calculations, workflows, permissions and security architecture are **not** changed by this document. |
 
-> **خلاصه‌ی فارسی:** این سند زبان بصری PAX را برای همه‌ی بخش‌ها تعیین می‌کند: پنج رنگ (کربن، گرافیت، برفی، فولادی، زمردی)، دو قلم (Inter برای انگلیسی و فرانسوی، Vazirmatn برای فارسی)، فاصله‌گذاری ۴ پیکسلی، گوشه‌های کم‌گرد، خط‌های نازک به‌جای سایه، حرکت کوتاه و کاربردی، ناوبری ماژولار، پشتیبانی کامل راست‌به‌چپ و چپ‌به‌راست، حالت روشن و تیره و هدف دسترس‌پذیری WCAG 2.2 AA. هیچ منطق کسب‌وکار، محاسبه، گردش کار یا امنیتی با این سند تغییر نمی‌کند.
+> **خلاصه‌ی فارسی:** این سند زبان بصری PAX را برای همه‌ی بخش‌ها تعیین می‌کند: رنگ‌های کربن، گرافیت، برفی و فولادی با آبی لوگو (`#5DAEF4`) به‌عنوان رنگ تأکید، دو قلم (Inter برای انگلیسی و فرانسوی، Vazirmatn برای فارسی)، فاصله‌گذاری ۴ پیکسلی، گوشه‌های کم‌گرد، خط‌های نازک به‌جای سایه، حرکت کوتاه و کاربردی، ناوبری ماژولار، پشتیبانی کامل راست‌به‌چپ و چپ‌به‌راست، حالت روشن و تیره و هدف دسترس‌پذیری WCAG 2.2 AA. هیچ منطق کسب‌وکار، محاسبه، گردش کار یا امنیتی با این سند تغییر نمی‌کند.
 
 ---
 
@@ -18,7 +18,7 @@
 | Principle | Means in practice |
 |---|---|
 | **Precise** | Every element sits on the 4-px grid. Numbers are tabular and aligned. Labels say exactly what a value is (unit, period, currency). |
-| **Restrained** | ~90% of any screen is neutral (Snow, white, Graphite, Steel). Emerald is an accent for the one primary action, the current selection and links, never decoration. |
+| **Restrained** | ~90% of any screen is neutral (Snow, white, Graphite, Steel). Sky, the logo blue, is the accent for the one primary action, the current selection and links, never decoration. |
 | **Engineered** | Structure over ornament: 1-px borders instead of shadows, small radii, no gradients, no illustrations inside the product. |
 | **Dense but calm** | Enterprise users work in tables for hours. 14-px body, 32–40-px rows, generous whitespace *around* groups rather than inside controls. |
 | **Honest** | Product previews on the website are real screens with synthetic data. Nothing is shown that the product cannot do (Master Prompt §6). |
@@ -65,18 +65,18 @@ The logo is the owner's original file (`docs/phase2/assets/pax-logo-reference.pn
 | Graphite | `#15181D` | **Primary text** | **Surfaces**: cards, inputs, sidebars | 17.79 : white |
 | Snow | `#F7F8FA` | **Page background** | Primary text alternative | 18.75 : Carbon |
 | Steel | `#8B949E` | Icons, dividers, disabled — **never text** (3.08 : white) | **Secondary text** (6.48 : Carbon) | |
-| Emerald | `#168575` | **Accent**: primary button (white text 4.52), links, selection, focus ring | Accent via the dark step `#22A690` (see below) | 4.52 : white |
+| Sky (logo blue) | `#5DAEF4` | **Accent** (ADR-016): primary button **with Carbon text** (8.38), selection tint, active indicators on dark surfaces — **never text on light surfaces** (2.38 : white) | **Accent everywhere**: links, focus ring, indicators, buttons (8.38 : Carbon, 7.48 : Graphite) | 2.38 : white |
 
 **Derived steps (only where WCAG 2.2 AA requires them):**
 
 | Step | Hex | Why |
 |---|---|---|
-| Emerald 5 (dark accent) | `#22A690` | Emerald on Carbon is 4.41 (fails AA for text). `#22A690` gives 6.57 on Carbon, 5.87 on Graphite. Filled buttons in dark mode use **Carbon text** on it (automatic contrast). |
-| Emerald 7 (link on Snow) | `#127A6C` | Emerald on Snow is 4.25; links on Snow surfaces use this step (5.22 on white, ≈ 4.9 on Snow). |
+| Sky 7 (light-mode link, focus, indicators) | `#1C64A8` | Sky on white is 2.38. Links, focus ring, tab indicators, progress bars and checkboxes in light mode use this darker step of the same blue (6.11 on white, 5.75 on Snow). |
+| Sky 3 (button hover) | `#8CC4F7` | Hover of the Sky button, Carbon text stays (10.77). |
 | Steel 6 (secondary text, light) | `#5E6A75` | Steel is 3.08 on white; secondary text needs 4.5 (5.53 on white, 5.15 on Snow). |
 | Neutral 3 / Dark 4 (borders) | `#E2E5EA` / `#2A2F37` | 1-px borders: visible but quiet; ≥ 3 : 1 is **not** required for decorative separators, it **is** for input boundaries (inputs use Neutral 4 `#C9CED6` / Dark 3 `#4B535D`). |
 
-Full scales (lightest → darkest) live in `tokens.ts`: `primary` (Emerald 0–9, brand = 6), `neutral` (Snow = 1, Steel = 5, Graphite = 9), `dark` (text 0, Steel 2, Graphite 6, Carbon 7).
+Full scales (lightest → darkest) live in `tokens.ts`: `primary` (Sky 0–9, logo blue = 4), `neutral` (Snow = 1, Steel = 5, Graphite = 9), `dark` (text 0, Steel 2, Graphite 6, Carbon 7).
 
 **Semantic status** (never used as chart series; always icon + label, never colour alone):
 
@@ -88,7 +88,7 @@ Full scales (lightest → darkest) live in `tokens.ts`: `primary` (Emerald 0–9
 | Info | submitted, in progress, system notice | blue |
 | Neutral | draft, not started, archived | gray |
 
-**Proportions:** neutrals ≈ 90%, Emerald ≤ 5–10%, status colours only where state exists. One filled Emerald button per view region.
+**Proportions:** neutrals ≈ 90%, Sky ≤ 5–10%, status colours only where state exists. One filled Sky button per view region.
 
 ### 3.2 Typography
 
@@ -117,7 +117,7 @@ Rules: weights 400 / 500 / 600 only (no 300, no 800+). Never all-caps Persian. M
 
 ### 3.3 Iconography
 
-Tabler Icons (MIT), outline style, **1.5 px stroke**, sizes **16** (inline, tables), **18–20** (buttons, navigation), **24** (empty states). Icons take the text colour of their context (Steel / dimmed by default, Graphite when active, Emerald only when the item is selected). One icon per concept across the product (an icon registry in `packages/ui`). In RTL, mirror only icons that imply direction (arrows, chevrons, "back", send, undo/redo, indent); never mirror clocks, checkmarks, media controls or logos.
+Tabler Icons (MIT), outline style, **1.5 px stroke**, sizes **16** (inline, tables), **18–20** (buttons, navigation), **24** (empty states). Icons take the text colour of their context (Steel / dimmed by default, Graphite when active, Sky (Sky 7 in light mode) only when the item is selected). One icon per concept across the product (an icon registry in `packages/ui`). In RTL, mirror only icons that imply direction (arrows, chevrons, "back", send, undo/redo, indent); never mirror clocks, checkmarks, media controls or logos.
 
 ### 3.4 Spacing and layout
 
@@ -138,7 +138,7 @@ Tabler Icons (MIT), outline style, **1.5 px stroke**, sizes **16** (inline, tabl
 
 ### 3.6 Borders and elevation
 
-Surfaces are separated by **1-px borders** and background steps (Snow page → white card in light; Carbon page → Graphite card in dark), not by shadows. Shadows exist only for floating layers: `md` for menus/popovers/tooltips, `lg` for dialogs and drawers. Focus: 2-px Emerald ring with 2-px offset (`:focus-visible` only).
+Surfaces are separated by **1-px borders** and background steps (Snow page → white card in light; Carbon page → Graphite card in dark), not by shadows. Shadows exist only for floating layers: `md` for menus/popovers/tooltips, `lg` for dialogs and drawers. Focus: 2-px ring, Sky 7 in light mode and Sky in dark mode, with 2-px offset (`:focus-visible` only).
 
 ### 3.7 Motion
 
@@ -156,16 +156,16 @@ All components come from `packages/ui` (Mantine themed by tokens); apps do not s
 
 | Component | Specification |
 |---|---|
-| **Button** | Variants: *Primary* (filled Emerald; one per region), *Secondary* (default: white/Graphite surface + border), *Subtle* (text only, hover fill Neutral 2), *Danger* (red, for destructive confirmation only), *Link*. Sizes 32/36/40. Icon 16–18 at inline-start. Loading: spinner replaces icon, label stays. Disabled: 40% opacity + `not-allowed`, still focusable when it needs an explanation tooltip. |
-| **Input / Select / Textarea** | Label above (never placeholder-as-label), required mark `*`, help text 12 px Steel 6, error text red with icon replaces help. Border Neutral 4 → Emerald on focus. Numbers right-aligned with unit suffix; amounts show currency code. |
+| **Button** | Variants: *Primary* (filled Sky `#5DAEF4` with Carbon text in both modes; one per region), *Secondary* (default: white/Graphite surface + border), *Subtle* (text only, hover fill Neutral 2), *Danger* (red, for destructive confirmation only), *Link*. Sizes 32/36/40. Icon 16–18 at inline-start. Loading: spinner replaces icon, label stays. Disabled: 40% opacity + `not-allowed`, still focusable when it needs an explanation tooltip. |
+| **Input / Select / Textarea** | Label above (never placeholder-as-label), required mark `*`, help text 12 px Steel 6, error text red with icon replaces help. Border Neutral 4 → Sky 7 (light) / Sky (dark) on focus. Numbers right-aligned with unit suffix; amounts show currency code. |
 | **Date input** | Calendar follows the user setting (Solar Hijri or Gregorian), stored as ISO date; typed input accepts both formats (legacy `dpfix` behaviours, LOGIC_OWNERSHIP §5). |
-| **Data table** | TanStack Table. Header 12 px 500 Steel 6, sticky. Rows 36, zebra off, hover Neutral 2, selected Emerald 0 + inline-start 2-px Emerald bar. Numeric columns end-aligned, tabular. Column resize, pin, hide, density switch, saved views. Row actions in a trailing menu (never 4+ icon buttons). Empty / loading (skeleton rows) / error states built in. Pagination by cursor; "n of total" when known. |
+| **Data table** | TanStack Table. Header 12 px 500 Steel 6, sticky. Rows 36, zebra off, hover Neutral 2, selected Sky 0 + inline-start 2-px Smerald bar. Numeric columns end-aligned, tabular. Column resize, pin, hide, density switch, saved views. Row actions in a trailing menu (never 4+ icon buttons). Empty / loading (skeleton rows) / error states built in. Pagination by cursor; "n of total" when known. |
 | **Card / Panel** | White (light) / Graphite (dark), 1-px border, radius 8, padding 24 (16 dense). Title H4 + optional description + trailing actions. No shadow, no coloured headers. |
 | **KPI tile** | Label (13, dimmed) · value (28–32, tabular) · comparison (target, deviation with sign and unit) · optional sparkline. A single number is a tile, not a chart. Status shown with icon + label. |
 | **Badge / Status** | Height 20, radius 4 (or pill for status), light variant, icon or dot + label. Fixed mapping per §3.1. |
-| **Tabs** | Underline style, 2-px Emerald indicator, 500 weight for active, Steel 6 inactive. Overflow → "More" menu. |
+| **Tabs** | Underline style, 2-px Sky indicator (Sky 7 in light mode), 500 weight for active, Steel 6 inactive. Overflow → "More" menu. |
 | **Segmented control** | For 2–4 mutually exclusive view modes (Light/Dark, Day/Week/Month). |
-| **Navigation item** | 32 high, icon 18 + label, radius 6; active = Neutral 2 fill + Graphite text + Emerald icon (light); Dark 5 fill (dark). |
+| **Navigation item** | 32 high, icon 18 + label, radius 6; active = Neutral 2 fill + Graphite text + Sky 7 icon (light); Dark 5 fill (dark). |
 | **Menu / Command palette** | Menus: radius 6, shadow md, items 32 high, shortcuts end-aligned. **Command palette (⌘K / Ctrl K)**: global search across modules, projects, documents and actions, keyboard-first. |
 | **Dialog / Drawer** | Dialog max 560 (forms 720), title + body + footer actions (primary at inline-end). Drawer from inline-end for record detail, 480–640 wide. Esc closes; focus trapped and restored. |
 | **Toast** | Bottom inline-end, 4 s (errors persist), max 3 stacked, with undo where possible. |
@@ -173,7 +173,7 @@ All components come from `packages/ui` (Mantine themed by tokens); apps do not s
 | **Empty state** | Icon 24 in a 48 tile, title, one sentence, one primary action. No illustrations in the product. |
 | **Loading** | Skeletons matching the final layout; spinners only inside buttons and for < 1 s waits. |
 | **Error state** | What happened, whether data is safe, what to do; retry action; request id for support. |
-| **Approval timeline** | Vertical steps: actor, role, decision, time (relative + absolute on hover), comment; current step highlighted with Emerald dot. Read-only from the workflow engine; no visual change to the workflow logic. |
+| **Approval timeline** | Vertical steps: actor, role, decision, time (relative + absolute on hover), comment; current step highlighted with a Sky dot. Read-only from the workflow engine; no visual change to the workflow logic. |
 | **Charts** | §6. |
 
 ---
@@ -196,7 +196,7 @@ Navigation never shows a module the tenant is not entitled to or the user may no
 ## 6. Data visualization
 
 - Form follows the question: trend → line/area; comparison → bars; part-to-whole (≤ 3 parts) → stacked bar or donut; a single headline → KPI tile.
-- Categorical series in **fixed order, never cycled**, max 3 per chart (more → "Other" or small multiples). Light: `#14907F`, `#3B6FD4`, `#C9671C`; dark: `#22A690`, `#5B8DEF`, `#D4742A` — validated (lightness band, chroma, colour-blind and normal-vision separation for all pairs, contrast) on white, Graphite and Carbon.
+- Categorical series in **fixed order, never cycled**, max 3 per chart (more → "Other" or small multiples). Light: `#2A78D6`, `#EB6834`, `#1BAF7A`; dark: `#3987E5`, `#D95926`, `#199E70` (reference palette, blue first) — validated (lightness band, chroma, colour-blind and normal-vision separation for all pairs, contrast) on white, Graphite and Carbon.
 - One y-axis only. Gridlines horizontal, dashed, Neutral 3 / Dark 4. Bars: max width 22, 4-px rounded data end, 2-px gaps. Lines 2 px, dots ≥ 8 px when shown.
 - Legend whenever ≥ 2 series; direct labels for ≤ 4. Text in text colours, never in series colours.
 - Hover tooltip on every mark; each chart offers a **table view** (accessibility).
@@ -238,7 +238,7 @@ Touch targets ≥ 24 × 24 px (WCAG 2.2 2.5.8), 40 px for primary actions on tou
 
 ## 10. Light and dark mode
 
-Both are designed, not inverted: each has its own steps from the same scales, validated separately. Default follows the OS (`prefers-color-scheme`); user choice persists per user. Dark: Carbon page, Graphite surfaces, Steel secondary text, Emerald `#22A690` accent with Carbon text on filled buttons. Charts use the dark chart palette. The logo switches to its dark version automatically.
+Both are designed, not inverted: each has its own steps from the same scales, validated separately. Default follows the OS (`prefers-color-scheme`); user choice persists per user. Dark: Carbon page, Graphite surfaces, Steel secondary text, Sky `#5DAEF4` accent (links, focus, buttons with Carbon text). Charts use the dark chart palette. The logo switches to its dark version automatically.
 
 ---
 
@@ -247,7 +247,7 @@ Both are designed, not inverted: each has its own steps from the same scales, va
 | Requirement | How |
 |---|---|
 | Text contrast ≥ 4.5 (≥ 3 large) | Tokens tested in CI (`packages/ui/test`) |
-| Non-text contrast ≥ 3 | Input borders Neutral 4 / Dark 3, focus ring Emerald |
+| Non-text contrast ≥ 3 | Input borders Neutral 4 / Dark 3, focus ring Sky 7 (light) / Sky (dark) |
 | Focus visible, not obscured (2.4.11) | 2-px ring, sticky headers never cover focused rows |
 | Target size ≥ 24 px (2.5.8) | Control heights ≥ 32 |
 | Keyboard | Every action reachable; ⌘K; skip link; dialogs trap and restore focus |
@@ -293,6 +293,6 @@ Changing a token is a one-file change that every surface inherits; a new compone
 
 ## 15. Open questions for the owner
 
-1. ~~**Logo beam colour vs. accent**~~ **Decided (owner, 1405/09/05):** the beam stays Sky `#5DAEF4` exactly as in the owner's file; Emerald remains the interaction colour. Sky is a logo colour only and is not used in the UI.
+1. ~~**Logo beam colour vs. accent**~~ **Decided (owner, 1405/09/05):** the beam stays Sky `#5DAEF4` exactly as in the owner's file. **Then (ADR-016) the owner made Sky the UI accent too**, replacing the brief's Emerald: one blue for logo and interface.
 2. **French:** full product UI in French at launch, or website only first?
 3. **Domain naming** for the website and app (`pax-parmis.fr` today) — affects the header lockup and e-mail templates; DNS changes are asked separately.
