@@ -97,6 +97,26 @@
   5. همچنان نیازمند تأیید مالک: حذف یک قابلیت، هر چیز هزینه‌دار، و تغییری که اثر حقوقی یا مالیاتی برای مشتری دارد.
 - **مراجع اصلی:** PMI (PMBOK و Practice Standard for Scheduling و for Earned Value Management)، AACE International Recommended Practices، DCMA 14-Point Schedule Assessment، ISO 21508 (Earned Value Management)، ANSI/EIA-748، FIDIC Conditions of Contract، ISO 4217 (ارز)، ISO 8601 (تاریخ)، Unicode CLDR (قالب‌های منطقه‌ای)، OWASP ASVS (امنیت).
 
+## ADR-009 — سبک معماری: Modular Monolith
+
+- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک** (Master Prompt بند ۳۱)
+- **تصمیم:** یک برنامه با ماژول‌های مرزدار؛ بدون دسترسی مستقیم بین جدول‌های ماژول‌ها؛ ارتباط با رابط عمومی و رویداد دامنه (Outbox)؛ Manifest برای هر ماژول؛ منطق خالص در کتابخانه‌ی دامنه‌ی مشترک.
+- **چرا:** تیم کوچک، یک پایگاه داده، هاست اشتراکی؛ Microservices زودهنگام هزینه دارد و سودی ندارد (Master Prompt بند ۵). مرزها امکان جداسازی سرویس در آینده را حفظ می‌کنند.
+- **جزئیات:** [docs/phase1/ARCHITECTURE_BLUEPRINT.md](docs/phase1/ARCHITECTURE_BLUEPRINT.md)
+
+## ADR-010 — Technology Stack: TypeScript سراسری
+
+- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک**، مشروط به موفقیت آزمایش امکان‌سنجی روی Staging
+- **تصمیم:** Node.js 22 LTS + NestJS (Fastify) + Kysely + MariaDB 11.4 + Redis؛ React + TypeScript + Vite؛ Astro برای وب‌سایت عمومی؛ Vitest و Playwright؛ Monorepo با pnpm.
+- **چرا:** ۱۰۸ محاسبه‌ی نسخه‌ی قدیمی به JavaScript است؛ با TypeScript بدون ترجمه منتقل و با همان ۱۲ تست مرجع سنجیده می‌شوند؛ همان منطق در سرور (منبع حقیقت) و مرورگر (پیش‌نمایش) اجرا می‌شود. جایگزین: Laravel (امتیاز ۴۵ در برابر ۴۷).
+- **جزئیات:** [docs/phase1/TECH_STACK.md](docs/phase1/TECH_STACK.md)
+
+## ADR-011 — مدل Multi-Tenant: پایگاه داده‌ی مشترک، آماده برای ترکیبی
+
+- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک**
+- **تصمیم:** یک پایگاه داده با `tenant_id`؛ جداسازی در سه لایه‌ی مستقل (Tenant فقط از نشست؛ Data Access با Scope اجباری؛ کلید اصلی و همه‌ی کلیدهای خارجی ترکیبی با `tenant_id` در خود پایگاه داده)؛ Tenant Registry با محل داده برای انتقال مشتری Enterprise به پایگاه داده‌ی اختصاصی.
+- **جزئیات:** [docs/phase1/TENANCY_MODEL.md](docs/phase1/TENANCY_MODEL.md)
+
 ## تصمیم‌هایی که در Phase 1 گرفته می‌شوند (هنوز باز)
 
 - مدل Multi-Tenant (Shared DB + RLS، Schema per Tenant، DB per Tenant، Hybrid)

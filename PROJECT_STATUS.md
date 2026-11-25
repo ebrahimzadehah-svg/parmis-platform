@@ -4,8 +4,8 @@
 
 | فاز | وضعیت |
 |---|---|
-| Phase 0 — Discovery & Reverse Engineering | **کامل؛ منتظر تأیید مالک برای ورود به Phase 1** ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
-| Phase 1 — Target SaaS Architecture | شروع نشده؛ نیازمند تأیید پایان Phase 0 |
+| Phase 0 — Discovery & Reverse Engineering | ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
+| Phase 1 — Target SaaS Architecture | **در جریان** ([برنامه](docs/phase1/PHASE1_PLAN.md))؛ Stack، مدل Tenant و سبک معماری منتظر تأیید |
 | Phase 2 تا 10 | شروع نشده |
 
 ## Phase 0 — جزئیات
@@ -165,3 +165,10 @@
 - **یافته‌های تأییدشده با تست:** ثبت دوباره‌ی پرداخت پیمانکار در حسابداری؛ از کار افتادن شرط‌های مسیر پرداخت.
 - **منتظر مالک:** تأیید ورود به Phase 1.
 - **برای ادامه:** گزارش نهایی Phase 0 بخش ۸ ورودی‌های Phase 1 را فهرست کرده است.
+
+## Handover Summary — جلسه‌ی ۱۳ (۱۴۰۵/۰۹/۰۵)
+
+- **مالک ورود به Phase 1 را تأیید کرد.**
+- **انجام‌شده:** بررسی سرور (Node.js 22 و 24 و PHP 8.4 موجود؛ ساخت برنامه‌ی Node از خط فرمان ممکن). نوشته شد: `docs/phase1/PHASE1_PLAN.md`، `TECH_STACK.md`، `TENANCY_MODEL.md`، `ARCHITECTURE_BLUEPRINT.md` (لایه‌ها، ۱۵ ماژول و سرویس با Scope و وابستگی، Data Ownership Matrix، رویدادهای اصلی، نگاشت منوی قدیمی).
+- **پیشنهادهای منتظر تأیید:** ADR-009 (Modular Monolith)، ADR-010 (TypeScript سراسری، مشروط به آزمایش امکان‌سنجی)، ADR-011 (پایگاه داده‌ی مشترک، آماده برای ترکیبی).
+- **مرحله‌ی بعد:** پس از تأیید، آزمایش امکان‌سنجی روی Staging؛ هم‌زمان DATA_MODEL، PERMISSION_MODEL، WORKFLOW_ENGINE، SUBSCRIPTION_MODEL، API_STRATEGY، SECURITY_ARCHITECTURE، ROADMAP.

@@ -12,7 +12,7 @@
 
 ## وضعیت
 
-**Phase 0 (Discovery & Reverse Engineering): کامل؛ منتظر تأیید ورود به Phase 1.** گزارش نهایی: [docs/phase0/PHASE0_FINAL_REPORT.md](docs/phase0/PHASE0_FINAL_REPORT.md). جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Phase 0:** ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)). **Phase 1 (Target SaaS Architecture):** در جریان ([برنامه](docs/phase1/PHASE1_PLAN.md)). جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## چهار مسیر کار
 
@@ -22,6 +22,7 @@
 
 | سند | محتوا |
 |---|---|
+| [docs/phase1/](docs/phase1/PHASE1_PLAN.md) | **Phase 1:** برنامه، Stack، مدل Tenant، نقشه‌ی معماری |
 | [docs/phase0/PHASE0_FINAL_REPORT.md](docs/phase0/PHASE0_FINAL_REPORT.md) | **گزارش نهایی Phase 0** |
 | [docs/phase0/PHASE0_INITIAL_REPORT.md](docs/phase0/PHASE0_INITIAL_REPORT.md) | گزارش اولیه‌ی Phase 0 (۱۴ بند) |
 | [WORKFLOW_REGISTER.md](WORKFLOW_REGISTER.md) | گردش‌های کار نسخه‌ی قدیمی |
