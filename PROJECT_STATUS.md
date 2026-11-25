@@ -4,7 +4,7 @@
 
 | فاز | وضعیت |
 |---|---|
-| Phase 0 — Discovery & Reverse Engineering | **در جریان** (گام‌های 0.1 و 0.2 انجام شده، 0.3 و 0.4 شروع شده) |
+| Phase 0 — Discovery & Reverse Engineering | **کامل؛ منتظر تأیید مالک برای ورود به Phase 1** ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
 | Phase 1 — Target SaaS Architecture | شروع نشده؛ نیازمند تأیید پایان Phase 0 |
 | Phase 2 تا 10 | شروع نشده |
 
@@ -16,12 +16,12 @@
 | 0.2 نقشه‌ی توابع و بازتعریف‌ها | ✅ انجام شد | `baseline/src/` (۲۴ فایل)، `docs/phase0/FUNCTION_MAP.md`، `function_map.json` |
 | 0.3 اجرای برنامه با داده‌ی ساختگی | 🔶 بخشی انجام شد: یک پروژه‌ی ساختگی، منوی اجرا، باز شدن ۶۲ صفحه | `docs/phase0/RUNTIME_OBSERVATIONS.md` |
 | 0.4 مدل داده | 🔶 ساختار شیء پروژه (۵۳ کلید) ثبت شد | `RUNTIME_OBSERVATIONS.md` بخش ۴ |
-| 0.5 منطق محاسباتی | 🔶 زمان‌بندی، پیشرفت، صورت‌وضعیت، فهرست بها، رسیدگی کارفرما، پیمانکار جزء و حقوق استاندارد Verified (۸۵ محاسبه، ۸ تست مرجع)؛ حسابداری، ارز، کارکرد و حضور، خرید تا پرداخت باقی است | `CALCULATION_REGISTER.md`، `tests/characterization/` |
-| 0.6 گردش‌های کار و قواعد | ⏳ | — |
+| 0.5 منطق محاسباتی | ✅ ۱۰۸ محاسبه، ۱۲ تست مرجع | `CALCULATION_REGISTER.md`، `tests/characterization/` |
+| 0.6 گردش‌های کار و قواعد | ✅ | `WORKFLOW_REGISTER.md`، `BUSINESS_LOGIC_REGISTER.md` |
 | 0.7 تأیید ارتباطات | ⏳ | — |
 | 0.8 مدل دسترسی کامل | 🔶 آزمون اجرایی با ۵ کاربر ساختگی انجام شد | `docs/phase0/LEGACY_ACCESS_TEST.md` |
 | 0.9 کد سرور و هاست | 🔶 هاست جدید بررسی شد؛ کد نسخه‌ی سروری قدیمی هنوز در دسترس نیست | `HOSTING_ASSESSMENT.md` |
-| 0.10 گزارش نهایی Phase 0 | ⏳ | — |
+| 0.10 گزارش نهایی Phase 0 | ✅ | `docs/phase0/PHASE0_FINAL_REPORT.md` |
 
 ## خروجی‌های الزامی Phase 0 و وضعیتشان
 
@@ -32,7 +32,7 @@
 | Feature Inventory | اولیه ([FEATURE_PARITY_MATRIX.md](FEATURE_PARITY_MATRIX.md)) |
 | Business Logic Register | شروع شد: ۳۰ قاعده ([BUSINESS_LOGIC_REGISTER.md](BUSINESS_LOGIC_REGISTER.md)) |
 | Calculation Register | هسته‌ی زمان‌بندی و پیشرفت Verified با تست مشخصه ([CALCULATION_REGISTER.md](CALCULATION_REGISTER.md)) |
-| Workflow Register | فقط ساختار موتور |
+| Workflow Register | ✅ ([WORKFLOW_REGISTER.md](WORKFLOW_REGISTER.md)) |
 | Data Model Inventory | سطح مجموعه‌ها + ساختار شیء پروژه |
 | Integration Matrix | اولیه، از توضیحات کد ([INTEGRATION_MATRIX.md](INTEGRATION_MATRIX.md)) |
 | Module Dependency Map | اولیه (در Integration Matrix) |
@@ -157,3 +157,11 @@
 - **نیازمند کارشناس (نه تصمیم فنی):** درستی حقوقی جدول‌های ۱۴۰۵ و دو قاعده‌ی D-48.
 - **در اجرا تأیید نشده:** D-29 (ثابت‌سازی صورت‌وضعیت خودکار) و D-53 (پرداخت دسته‌ای)؛ هر دو به داده‌ی گزارش روزانه و گردش کامل نیاز دارند.
 - **مرحله‌ی بعد:** حسابداری (`acc.js`)، ارز، کارکرد و حضور (`hrSheet`)، خرید تا پرداخت؛ سپس گزارش نهایی Phase 0.
+
+## Handover Summary — جلسه‌ی ۱۲ (۱۴۰۵/۰۹/۰۵)
+
+- **انجام‌شده:** چهار تحلیل موازی دیگر (حسابداری و ارز، کارکرد و حضور، خرید تا پرداخت، گردش کار و فرم‌ها) در `docs/phase0/analysis/`. سناریوی هر کدام در برنامه‌ی قدیمی اجرا شد و با محاسبه‌ی دستی یکی بود. چهار تست مرجع تازه (`09` تا `12`).
+- **جمع Phase 0:** ۱۰۸ محاسبه، ۷۱ اصلاح، ۸ سند تحلیلی، ۱۲ تست مرجع (۴ هسته + ۸ مرورگری)، همه `OK`. `WORKFLOW_REGISTER.md` و `docs/phase0/PHASE0_FINAL_REPORT.md` نوشته شدند.
+- **یافته‌های تأییدشده با تست:** ثبت دوباره‌ی پرداخت پیمانکار در حسابداری؛ از کار افتادن شرط‌های مسیر پرداخت.
+- **منتظر مالک:** تأیید ورود به Phase 1.
+- **برای ادامه:** گزارش نهایی Phase 0 بخش ۸ ورودی‌های Phase 1 را فهرست کرده است.

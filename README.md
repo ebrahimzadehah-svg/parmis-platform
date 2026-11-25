@@ -12,7 +12,7 @@
 
 ## وضعیت
 
-**Phase 0 (Discovery & Reverse Engineering): گذر اولیه انجام شده، تحلیل کامل در جریان است.** جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Phase 0 (Discovery & Reverse Engineering): کامل؛ منتظر تأیید ورود به Phase 1.** گزارش نهایی: [docs/phase0/PHASE0_FINAL_REPORT.md](docs/phase0/PHASE0_FINAL_REPORT.md). جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## چهار مسیر کار
 
@@ -22,7 +22,10 @@
 
 | سند | محتوا |
 |---|---|
+| [docs/phase0/PHASE0_FINAL_REPORT.md](docs/phase0/PHASE0_FINAL_REPORT.md) | **گزارش نهایی Phase 0** |
 | [docs/phase0/PHASE0_INITIAL_REPORT.md](docs/phase0/PHASE0_INITIAL_REPORT.md) | گزارش اولیه‌ی Phase 0 (۱۴ بند) |
+| [WORKFLOW_REGISTER.md](WORKFLOW_REGISTER.md) | گردش‌های کار نسخه‌ی قدیمی |
+| [docs/phase0/analysis/](docs/phase0/analysis/) | هشت تحلیل تفصیلی با ارجاع خط‌به‌خط |
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | وضعیت فازها و آنچه بررسی شده یا نشده |
 | [NEXT_STEPS.md](NEXT_STEPS.md) | کارهای بعدی و تصمیم‌های لازم |
 | [MODULE_REGISTRY.md](MODULE_REGISTRY.md) | فهرست ماژول‌ها و صفحه‌های نسخه‌ی فعلی |
