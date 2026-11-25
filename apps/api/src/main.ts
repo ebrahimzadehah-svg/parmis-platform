@@ -3,7 +3,7 @@ import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { sql, type Kysely } from 'kysely';
-import { compute, dn2iso, iso2dn } from '@parmis/domain';
+import { compute, dn2iso, iso2dn } from '@pax/domain';
 import { loadEnv } from './env';
 import { createDb, migrator } from './db';
 import { demoProject } from './demo-project';

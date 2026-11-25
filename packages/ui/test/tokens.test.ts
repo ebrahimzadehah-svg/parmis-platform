@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, createParmisTheme, DEFAULT_BRAND, DIRECTIONS, luminance, type Brand } from '../src';
+import { contrast, createPaxTheme, DEFAULT_BRAND, DIRECTIONS, luminance, type Brand } from '../src';
 
 const AA = 4.5;
 
@@ -26,20 +26,21 @@ describe.each(Object.values(DIRECTIONS))('direction $id', d => {
 
 describe('brand is configuration, not code (Master Prompt §6, TD-17)', () => {
   it('a second brand changes name, colours and fonts with no code change', () => {
-    const other: Brand = { productName: { fa: 'سازه‌یار', en: 'Sazeyar' }, mark: 'S', direction: 'indigo' };
-    const a = createParmisTheme(DEFAULT_BRAND, 'fa');
-    const b = createParmisTheme(other, 'en');
-    expect((a.other as any).brand.productName.en).toBe('Parmis');
+    const other: Brand = { productName: { fa: 'سازه‌یار', en: 'Sazeyar' }, mark: 'S', logo: 'gantt', direction: 'violet', fontFa: 'estedad', fontEn: 'geist' };
+    const a = createPaxTheme(DEFAULT_BRAND, 'fa');
+    const b = createPaxTheme(other, 'en');
+    expect((a.other as any).brand.productName.en).toBe('Pax');
     expect((b.other as any).brand.productName.en).toBe('Sazeyar');
     expect(a.colors!.brand![7]).not.toBe(b.colors!.brand![7]);
-    expect(a.fontFamily).toMatch(/^"Vazirmatn"/);
-    expect(b.fontFamily).toMatch(/^"Inter"/);
+    expect(a.fontFamily).toMatch(/^"Vazirmatn Variable"/);
+    expect(b.fontFamily).toMatch(/^"Geist Variable"/);
+    expect(b.fontFamily).toContain('"Estedad Variable"');
   });
 });
 
 describe('theme overrides never contain undefined values', () => {
   it.each(['fa', 'en'] as const)('locale %s', l => {
-    const th = createParmisTheme(DEFAULT_BRAND, l) as Record<string, unknown>;
+    const th = createPaxTheme(DEFAULT_BRAND, l) as Record<string, unknown>;
     for (const [k, v] of Object.entries(th)) expect(v, k).not.toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 /* Run by Cron every minute (no persistent worker on this host, ADR-007):
    enqueue a heartbeat job, then process pending jobs and exit. */
-import { compute, iso2dn } from '@parmis/domain';
+import { compute, iso2dn } from '@pax/domain';
 import { loadEnv } from './env';
 import { createDb } from './db';
 import { demoProject } from './demo-project';

@@ -1,6 +1,7 @@
 /* Brand configuration (Master Prompt §6: the product must be renamable without wide code changes; TD-17).
-   "Parmis" is only the working name. A deployment or a white-label customer supplies its own Brand. */
-import type { Direction } from './tokens';
+   Product name: Pax (owner, 1405/09/05, ADR-014). A deployment or a white-label customer supplies its own Brand. */
+import type { LogoConcept } from './Logo';
+import type { Direction, FontEn, FontFa } from './tokens';
 
 export interface Brand {
   productName: { fa: string; en: string };
@@ -8,11 +9,18 @@ export interface Brand {
   mark: string;
   /** URL of a logo image (optional); when absent the mark is drawn from `mark` and the primary colour. */
   logoUrl?: string;
+  /** Drawn logo concept used when there is no logo file. */
+  logo: LogoConcept;
   direction: Direction['id'];
+  fontFa: FontFa;
+  fontEn: FontEn;
 }
 
 export const DEFAULT_BRAND: Brand = {
-  productName: { fa: 'پارمیس', en: 'Parmis' },
+  productName: { fa: 'پکس', en: 'Pax' },
   mark: 'P',
+  logo: 'brace',
   direction: 'steel',
+  fontFa: 'vazirmatn',
+  fontEn: 'inter',
 };

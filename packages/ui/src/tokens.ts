@@ -6,7 +6,7 @@
 export type Shades = readonly [string, string, string, string, string, string, string, string, string, string];
 
 export interface Direction {
-  id: 'steel' | 'earth' | 'indigo';
+  id: 'steel' | 'blue' | 'violet' | 'emerald' | 'ember';
   name: { fa: string; en: string };
   idea: { fa: string; en: string };
   /** Brand colour. */
@@ -19,42 +19,55 @@ export interface Direction {
   neutral: Shades;
   /** Dark-mode surfaces, lightest to darkest (Mantine `dark` tuple). */
   dark: Shades;
-  radius: 'xs' | 'sm' | 'md';
+  radius: 'sm' | 'md' | 'lg';
+  /** Chart series, fixed order, validated with the data-viz checks (VISUAL_IDENTITY §4). */
+  chart: { light: readonly [string, string, string]; dark: readonly [string, string, string] };
 }
+
+/* Neutral sets shared by several directions */
+const SLATE: Shades = ['#f8fafc', '#f1f5f9', '#e2e8f0', '#cbd5e1', '#94a3b8', '#64748b', '#475569', '#334155', '#1e293b', '#0f172a'];
+const SLATE_DARK: Shades = ['#c9d1db', '#a7b1bf', '#7c8899', '#566273', '#3a4554', '#2a3340', '#1f2731', '#171e26', '#11171e', '#0b1015'];
+const ZINC: Shades = ['#fafafa', '#f4f4f5', '#e4e4e7', '#d4d4d8', '#a1a1aa', '#71717a', '#52525b', '#3f3f46', '#27272a', '#18181b'];
+const ZINC_DARK: Shades = ['#e4e4e7', '#c4c4cc', '#9a9aa4', '#6b6b75', '#46464f', '#2e2e35', '#232328', '#18181c', '#111114', '#0a0a0c'];
+/* Reference chart palette, first three slots (all-pairs safe in both modes) */
+const REF_CHART = { light: ['#2a78d6', '#eb6834', '#1baf7a'], dark: ['#3987e5', '#d95926', '#199e70'] } as const;
 
 export const DIRECTIONS: Record<Direction['id'], Direction> = {
   steel: {
     id: 'steel',
     name: { fa: 'فولاد و فیروزه‌ای', en: 'Steel & Teal' },
-    idea: { fa: 'آرام، فنی و قابل اعتماد؛ مناسب کاربر مالی و مدیریتی که ساعت‌ها با جدول کار می‌کند', en: 'Calm, technical and trustworthy; suits finance and management users who work with tables for hours' },
+    idea: { fa: 'آرام و فنی؛ انتخاب قبلی (ADR-013)', en: 'Calm and technical; the previous choice (ADR-013)' },
     primary: ['#e6f6f5', '#c4eae7', '#9cdad5', '#6cc6be', '#40b2a8', '#209c91', '#15847a', '#106b63', '#0d544e', '#093d39'],
-    primaryShadeLight: 7,
-    primaryShadeDark: 4,
-    neutral: ['#f8fafc', '#f1f5f9', '#e2e8f0', '#cbd5e1', '#94a3b8', '#64748b', '#475569', '#334155', '#1e293b', '#0f172a'],
-    dark: ['#c9d1db', '#a7b1bf', '#7c8899', '#566273', '#3a4554', '#2a3340', '#1f2731', '#171e26', '#11171e', '#0b1015'],
-    radius: 'sm',
+    primaryShadeLight: 7, primaryShadeDark: 4, neutral: SLATE, dark: SLATE_DARK, radius: 'md',
+    chart: { light: ['#0f9488', '#eb6834', '#2a78d6'], dark: ['#1aa396', '#d95926', '#3987e5'] },
   },
-  earth: {
-    id: 'earth',
-    name: { fa: 'خاک و کهربا', en: 'Earth & Amber' },
-    idea: { fa: 'گرم و نزدیک به کارگاه و مصالح؛ هویت متمایز صنعت ساخت، با رنگ اصلی تیره برای خوانایی', en: 'Warm and close to the site and its materials; a distinct construction identity, with a dark main colour for legibility' },
-    primary: ['#fdf4e8', '#f9e2c4', '#f2c992', '#eaab5a', '#e09030', '#c97a1a', '#a96415', '#874f12', '#673d10', '#4a2c0c'],
-    primaryShadeLight: 7,
-    primaryShadeDark: 4,
-    neutral: ['#fafaf9', '#f5f5f4', '#e7e5e4', '#d6d3d1', '#a8a29e', '#78716c', '#57534e', '#44403c', '#292524', '#1c1917'],
-    dark: ['#d6d3d1', '#b5afa9', '#8a837c', '#625b55', '#47413c', '#35302c', '#292521', '#1f1c19', '#171513', '#100e0d'],
-    radius: 'xs',
+  blue: {
+    id: 'blue',
+    name: { fa: 'آبی برقی', en: 'Electric Blue' },
+    idea: { fa: 'زنده و امروزی، رایج در محصولات SaaS جدید؛ زمینه‌ی خاکستری سرد', en: 'Vivid and current, common in new SaaS products; cool grey base' },
+    primary: ['#eff4ff', '#dbe6fe', '#bfd3fe', '#93b4fd', '#6090fa', '#3b6ef6', '#2552eb', '#1d41d8', '#1e36af', '#1e318a'],
+    primaryShadeLight: 6, primaryShadeDark: 4, neutral: ZINC, dark: ZINC_DARK, radius: 'lg', chart: REF_CHART,
   },
-  indigo: {
-    id: 'indigo',
-    name: { fa: 'نیلی دقیق', en: 'Precision Indigo' },
-    idea: { fa: 'شفاف و امروزی، نزدیک به محصولات SaaS بین‌المللی؛ کمترین ریسک برای بازار خارجی', en: 'Clear and contemporary, close to international SaaS products; the lowest-risk choice for foreign markets' },
-    primary: ['#eef0fb', '#d7dbf5', '#b4bcec', '#8b98e1', '#6877d6', '#4b5bcb', '#3c4ab4', '#303b92', '#262f72', '#1c2253'],
-    primaryShadeLight: 6,
-    primaryShadeDark: 3,
-    neutral: ['#f9fafb', '#f3f4f6', '#e5e7eb', '#d1d5db', '#9ca3af', '#6b7280', '#4b5563', '#374151', '#1f2937', '#111827'],
-    dark: ['#d1d5db', '#adb3bd', '#818896', '#5a6170', '#404654', '#2f3440', '#232731', '#1a1d25', '#13151b', '#0c0e12'],
-    radius: 'md',
+  violet: {
+    id: 'violet',
+    name: { fa: 'بنفش', en: 'Violet' },
+    idea: { fa: 'متمایز و خلاق؛ در صنعت ساخت کمتر دیده می‌شود، پس به یاد می‌ماند', en: 'Distinct and creative; rare in construction software, so memorable' },
+    primary: ['#f5f3ff', '#ede9fe', '#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', '#6d28d9', '#5b21b6', '#4c1d95'],
+    primaryShadeLight: 6, primaryShadeDark: 4, neutral: ZINC, dark: ZINC_DARK, radius: 'lg', chart: REF_CHART,
+  },
+  emerald: {
+    id: 'emerald',
+    name: { fa: 'زمردی', en: 'Emerald' },
+    idea: { fa: 'تازه و مثبت؛ تداعی رشد و پیشرفت پروژه', en: 'Fresh and positive; suggests growth and progress' },
+    primary: ['#ecfdf5', '#d1fae5', '#a7f3d0', '#6ee7b7', '#34d399', '#10b981', '#059669', '#047857', '#065f46', '#064e3b'],
+    primaryShadeLight: 7, primaryShadeDark: 4, neutral: SLATE, dark: SLATE_DARK, radius: 'lg', chart: REF_CHART,
+  },
+  ember: {
+    id: 'ember',
+    name: { fa: 'نارنجی آتشین', en: 'Ember' },
+    idea: { fa: 'پرانرژی و نزدیک به رنگ ایمنی کارگاه؛ با زمینه‌ی تیره‌ی جوهری', en: 'Energetic, close to site-safety orange; on an ink-dark base' },
+    primary: ['#fff7ed', '#ffedd5', '#fed7aa', '#fdba74', '#fb923c', '#f97316', '#ea580c', '#c2410c', '#9a3412', '#7c2d12'],
+    primaryShadeLight: 7, primaryShadeDark: 4, neutral: ZINC, dark: ZINC_DARK, radius: 'md', chart: REF_CHART,
   },
 };
 
@@ -66,16 +79,24 @@ export const STATUS = {
   info: 'blue',
 } as const;
 
-export const FONTS = {
-  fa: '"Vazirmatn", "Inter", system-ui, sans-serif',
-  en: '"Inter", "Vazirmatn", system-ui, sans-serif',
-  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-};
-
-/* Chart series colours (categorical, fixed order, never cycled). Slot 1 is the brand teal, re-stepped so it reads as
-   a colour and not grey. Validated with the data-viz six checks (lightness band, chroma floor, CVD and normal-vision
-   separation, contrast) on white and on dark[7]: all pass. Max three series per chart (all-pairs safe); more -> "Other". */
-export const CHART = {
-  light: ['#0f9488', '#eb6834', '#2a78d6'],
-  dark: ['#1aa396', '#d95926', '#3987e5'],
+/* Font options. All OFL (free for commercial use), self-hosted from npm, full Persian coverage (U+0600-06FF). */
+export const FONT_FA = {
+  vazirmatn: { name: 'Vazirmatn', family: '"Vazirmatn Variable"' },
+  estedad: { name: 'Estedad', family: '"Estedad Variable"' },
+  plex: { name: 'IBM Plex Sans Arabic', family: '"IBM Plex Sans Arabic"' },
+  readex: { name: 'Readex Pro', family: '"Readex Pro Variable"' },
+  alexandria: { name: 'Alexandria', family: '"Alexandria Variable"' },
 } as const;
+export const FONT_EN = {
+  inter: { name: 'Inter', family: '"Inter Variable"' },
+  geist: { name: 'Geist', family: '"Geist Variable"' },
+} as const;
+export type FontFa = keyof typeof FONT_FA;
+export type FontEn = keyof typeof FONT_EN;
+
+export function fontStack(locale: 'fa' | 'en', fa: FontFa, en: FontEn): string {
+  const [first, second] = locale === 'fa' ? [FONT_FA[fa].family, FONT_EN[en].family] : [FONT_EN[en].family, FONT_FA[fa].family];
+  return `${first}, ${second}, system-ui, sans-serif`;
+}
+
+export const FONT_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';

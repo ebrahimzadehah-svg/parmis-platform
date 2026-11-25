@@ -1,7 +1,7 @@
 /* UI text lives in message files, never in components (Master Prompt §20). Synthetic sample content only. */
 export const MESSAGES = {
   fa: {
-    gallery: 'نمونه‌ی Design System', direction: 'جهت بصری', scheme: 'حالت', light: 'روشن', dark: 'تیره', language: 'زبان',
+    gallery: 'تنظیمات نمونه', direction: 'جهت بصری', scheme: 'حالت', light: 'روشن', dark: 'تیره', language: 'زبان',
     company: 'شرکت نمونه‌ی الف', otherCompany: 'شرکت نمونه‌ی ب', modules: 'ماژول‌ها', search: 'جست‌وجو در همه‌ی بخش‌ها…',
     project: 'پروژه', projectA: 'پروژه‌ی نمونه‌ی الف — ساختمان اداری', projectB: 'پروژه‌ی نمونه‌ی ب — پل',
     navHome: 'میز کار شرکت', navPc: 'کنترل پروژه', navSite: 'گزارش روزانه و کارگاه', navContracts: 'قرارداد و صورت‌وضعیت',
@@ -20,10 +20,10 @@ export const MESSAGES = {
     states: 'حالت‌های صفحه', emptyTitle: 'هنوز گزارشی ثبت نشده', emptyBody: 'اولین گزارش روزانه‌ی این پروژه را بسازید.', emptyAction: 'گزارش تازه',
     errorTitle: 'این بخش بارگذاری نشد', errorBody: 'مشکل از ما است، نه از شما. چند لحظه‌ی دیگر دوباره تلاش کنید.', retry: 'تلاش دوباره',
     loading: 'در حال بارگذاری', palette: 'رنگ‌ها', typography: 'اندازه‌ی متن', sample: 'متن نمونه برای سنجش خوانایی در اندازه‌های مختلف',
-    idea: 'ایده', note: 'همه‌ی داده‌های این صفحه ساختگی است.', viewHome: 'میز کار شرکت', viewModule: 'صفحه‌ی ماژول',
+    idea: 'ایده', note: 'همه‌ی داده‌های این صفحه ساختگی است.', viewHome: 'میز کار شرکت', viewModule: 'صفحه‌ی ماژول', viewBrand: 'هویت', view: 'نما', logo: 'لوگو', logoBrace: 'مهاربند', logoBlocks: 'ماژول‌ها', logoGantt: 'گانت', fontFa: 'قلم فارسی', fontEn: 'قلم لاتین',
   },
   en: {
-    gallery: 'Design System gallery', direction: 'Visual direction', scheme: 'Mode', light: 'Light', dark: 'Dark', language: 'Language',
+    gallery: 'Sample settings', direction: 'Visual direction', scheme: 'Mode', light: 'Light', dark: 'Dark', language: 'Language',
     company: 'Sample Company A', otherCompany: 'Sample Company B', modules: 'Modules', search: 'Search everything…',
     project: 'Project', projectA: 'Sample Project A — Office building', projectB: 'Sample Project B — Bridge',
     navHome: 'Company workspace', navPc: 'Project controls', navSite: 'Daily reports & site', navContracts: 'Contracts & statements',
@@ -42,7 +42,7 @@ export const MESSAGES = {
     states: 'Page states', emptyTitle: 'No reports yet', emptyBody: 'Create the first daily report for this project.', emptyAction: 'New report',
     errorTitle: 'This section could not load', errorBody: 'The problem is on our side, not yours. Try again in a moment.', retry: 'Try again',
     loading: 'Loading', palette: 'Colours', typography: 'Type scale', sample: 'Sample text to judge legibility at different sizes',
-    idea: 'Idea', note: 'All data on this page is synthetic.', viewHome: 'Company home', viewModule: 'Module page',
+    idea: 'Idea', note: 'All data on this page is synthetic.', viewHome: 'Company home', viewModule: 'Module page', viewBrand: 'Brand', view: 'View', logo: 'Logo', logoBrace: 'Brace', logoBlocks: 'Blocks', logoGantt: 'Gantt', fontFa: 'Persian font', fontEn: 'Latin font',
   },
 } as const;
 

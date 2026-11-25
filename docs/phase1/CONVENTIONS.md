@@ -58,7 +58,7 @@
 
 | موضوع | تصمیم |
 |---|---|
-| نشست مرورگر | **نشست سمت سرور** با شناسه‌ی تصادفی در کوکی `__Host-parmis_sid` (`HttpOnly`، `Secure`، `SameSite=Lax`، `Path=/`)؛ نه JWT در مرورگر |
+| نشست مرورگر | **نشست سمت سرور** با شناسه‌ی تصادفی در کوکی `__Host-pax_sid` (`HttpOnly`، `Secure`، `SameSite=Lax`، `Path=/`)؛ نه JWT در مرورگر |
 | Tenant فعال | در خود نشست؛ تغییر Company = صدور نشست تازه (Session Rotation) |
 | CSRF | توکن هم‌گام با نشست در سرتیتر `X-CSRF-Token` برای همه‌ی درخواست‌های تغییردهنده + بررسی `Origin` |
 | کاربران پلتفرم | **جدا** از کاربران مشتری (`plat_staff_users`)، نشانی جدا (`admin.`)، کوکی جدا، MFA اجباری |
@@ -67,7 +67,7 @@
 | دسترسی ماشین به ماشین (بعدی) | API Key یا OAuth 2.0 Client Credentials با Scope، هر کلید متعلق به یک Tenant |
 | پاسخ به رکورد Tenant دیگر **یا رکورد خارج از Scope کاربر در همان Tenant** | **۴۰۴**، نه ۴۰۳ (TENANCY_MODEL بخش ۶؛ PERMISSION_MODEL). ۴۰۳ فقط وقتی کاربر رکورد را می‌بیند ولی اجازه‌ی آن عمل را ندارد |
 | ذخیره‌ی نشست | **پایگاه داده منبع حقیقت** (فقط Hash شناسه ذخیره می‌شود)؛ Redis فقط Cache اختیاری (SECURITY_ARCHITECTURE) |
-| کوکی Console | `__Host-parmis_admin_sid`، برنامه‌ی Passenger جدا روی `admin.` (API_STRATEGY) |
+| کوکی Console | `__Host-pax_admin_sid`، برنامه‌ی Passenger جدا روی `admin.` (API_STRATEGY) |
 
 ## ۶. API
 

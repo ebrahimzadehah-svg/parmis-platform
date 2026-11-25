@@ -1,5 +1,5 @@
 /* Fictional project used by the spike endpoints (same network as golden scenario 03 A_basic). */
-import type { Project } from '@parmis/domain';
+import type { Project } from '@pax/domain';
 const T = (id: string, lvl: number, name: string, o: object = {}) => Object.assign({ id, lvl, name, ms: false, d: 5, pr: [], it: '', pct: 0, as: null, af: null }, o);
 const pr = (id: string) => ({ id, t: 'FS', lag: 0 });
 export const demoProject = (): Project & Record<string, unknown> => ({

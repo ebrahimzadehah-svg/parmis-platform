@@ -1,5 +1,5 @@
 {
-  "name": "@parmis/api",
+  "name": "@pax/api",
   "version": "0.0.1",
   "private": true,
   "description": "Backend (NestJS on Fastify). Feasibility spike for ADR-010; not product code yet.",
@@ -11,7 +11,7 @@
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-fastify": "^11.0.0",
-    "@parmis/domain": "*",
+    "@pax/domain": "*",
     "kysely": "^0.28.0",
     "mysql2": "^3.11.0",
     "reflect-metadata": "^0.2.2",

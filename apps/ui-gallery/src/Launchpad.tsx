@@ -11,7 +11,7 @@ import {
   IconAlertTriangle, IconBell, IconCalendarStats, IconChecklist, IconChevronDown, IconClipboardCheck, IconFileInvoice,
   IconHelp, IconMail, IconPencil, IconReceipt, IconSearch, IconShoppingCart, IconTable, IconUsersGroup, IconCash,
 } from '@tabler/icons-react';
-import { CHART, type Brand, type Locale } from '@parmis/ui';
+import { DIRECTIONS, Logo, type Brand, type Locale } from '@pax/ui';
 import { useState, type ReactNode } from 'react';
 import { LP } from './launchpad-messages';
 
@@ -21,7 +21,7 @@ const TILE_ICONS = [IconClipboardCheck, IconChecklist, IconCalendarStats, IconFi
 export function Launchpad({ brand, locale }: { brand: Brand; locale: Locale }) {
   const t = LP[locale];
   const scheme = useComputedColorScheme('light');
-  const S = CHART[scheme];
+  const S = DIRECTIONS[brand.direction].chart[scheme];
   const n0 = nf(locale), n1 = nf(locale, 1);
 
   const progress = t.months.map((m, i) => ({ month: m, actual: [18, 26, 34, 42.5][i], planned: [20, 29, 38, 47][i] }));
@@ -35,8 +35,7 @@ export function Launchpad({ brand, locale }: { brand: Brand; locale: Locale }) {
       <Paper radius={0} withBorder px="lg" py={10}>
         <Group justify="space-between" wrap="nowrap" gap="lg">
           <Group gap="sm" wrap="nowrap">
-            <ThemeIcon size={34} radius="sm" aria-hidden><Text fw={700} c="white">{brand.mark}</Text></ThemeIcon>
-            <Text fw={700} size="lg">{brand.productName[locale]}</Text>
+            <Logo concept={brand.logo} name={brand.productName[locale]} size={30} />
             <Menu>
               <Menu.Target><UnstyledButton px="xs"><Group gap={4}><Text fw={500}>{t.home}</Text><IconChevronDown size={14} /></Group></UnstyledButton></Menu.Target>
               <Menu.Dropdown><Menu.Item>{t.tabs[0]}</Menu.Item></Menu.Dropdown>

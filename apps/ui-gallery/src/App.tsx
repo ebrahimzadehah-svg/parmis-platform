@@ -8,7 +8,10 @@ import {
   IconHome, IconInfoCircle, IconLayoutGrid, IconMoodEmpty, IconReportMoney, IconSearch, IconSettings, IconUsers,
   IconCloudOff, IconRefresh,
 } from '@tabler/icons-react';
-import { createParmisTheme, DEFAULT_BRAND, DIRECTIONS, type Direction, type Locale } from '@parmis/ui';
+import { createPaxTheme, DEFAULT_BRAND, DIRECTIONS, FONT_EN, FONT_FA, Logo, type Direction, type FontEn, type FontFa, type Locale, type LogoConcept } from '@pax/ui';
+import { Drawer } from '@mantine/core';
+import { IconAdjustments } from '@tabler/icons-react';
+import { BrandBoard } from './BrandBoard';
 import { useEffect, useMemo, useState } from 'react';
 import { MESSAGES, type Msg } from './messages';
 import { Launchpad } from './Launchpad';
@@ -38,12 +41,16 @@ function DirSync({ dir }: { dir: 'rtl' | 'ltr' }) {
 }
 
 export function App() {
-  const [dirId, setDirId] = useState<Direction['id']>('steel');
+  const [dirId, setDirId] = useState<Direction['id']>('blue');
   const [scheme, setScheme] = useState<'light' | 'dark'>('light');
   const [locale, setLocale] = useState<Locale>('fa');
-  const [view, setView] = useState<'home' | 'module'>('home');
-  const brand = useMemo(() => ({ ...DEFAULT_BRAND, direction: dirId }), [dirId]);
-  const theme = useMemo(() => createParmisTheme(brand, locale), [brand, locale]);
+  const [view, setView] = useState<'home' | 'module' | 'brand'>('brand');
+  const [fontFa, setFontFa] = useState<FontFa>('estedad');
+  const [fontEn, setFontEn] = useState<FontEn>('geist');
+  const [logo, setLogo] = useState<LogoConcept>('brace');
+  const [open, setOpen] = useState(false);
+  const brand = useMemo(() => ({ ...DEFAULT_BRAND, direction: dirId, fontFa, fontEn, logo }), [dirId, fontFa, fontEn, logo]);
+  const theme = useMemo(() => createPaxTheme(brand, locale), [brand, locale]);
   const dir = locale === 'fa' ? 'rtl' : 'ltr';
   useEffect(() => { document.documentElement.dir = dir; document.documentElement.lang = locale; }, [dir, locale]);
   const t: Msg = MESSAGES[locale];
@@ -51,26 +58,33 @@ export function App() {
     <DirectionProvider initialDirection={dir} detectDirection={false}>
       <DirSync dir={dir} />
       <MantineProvider theme={theme} forceColorScheme={scheme}>
-        <Paper withBorder shadow="md" p="sm" pos="fixed" bottom={16} style={{ insetInlineEnd: 16, zIndex: 300, maxWidth: 'calc(100vw - 32px)' }}>
-          <Group gap="sm" wrap="wrap" justify="flex-end">
-            <Text size="xs" fw={700} c="dimmed">{t.gallery}</Text>
-            <SegmentedControl size="xs" value={view} onChange={v => setView(v as 'home' | 'module')} aria-label="view"
-              data={[{ value: 'home', label: t.viewHome }, { value: 'module', label: t.viewModule }]} />
-            <SegmentedControl size="xs" value={dirId} onChange={v => setDirId(v as Direction['id'])} aria-label={t.direction}
+        <Button pos="fixed" bottom={16} leftSection={<IconAdjustments size={18} />} onClick={() => setOpen(true)} style={{ insetInlineEnd: 16, zIndex: 300, boxShadow: "var(--mantine-shadow-md)" }}>{t.gallery}</Button>
+        <Drawer opened={open} onClose={() => setOpen(false)} position={dir === 'rtl' ? 'left' : 'right'} title={t.gallery} size={360}>
+          <Stack gap="md">
+            {([
+              [t.view, view, setView, [{ value: 'brand', label: t.viewBrand }, { value: 'home', label: t.viewHome }, { value: 'module', label: t.viewModule }]],
+              [t.language, locale, setLocale, [{ value: 'fa', label: 'فارسی' }, { value: 'en', label: 'English' }]],
+              [t.scheme, scheme, setScheme, [{ value: 'light', label: t.light }, { value: 'dark', label: t.dark }]],
+              [t.logo, logo, setLogo, [{ value: 'brace', label: t.logoBrace }, { value: 'blocks', label: t.logoBlocks }, { value: 'gantt', label: t.logoGantt }]],
+            ] as const).map(([label, value, set, data]) => (
+              <div key={label}><Text size="sm" fw={600} mb={4}>{label}</Text>
+                <SegmentedControl fullWidth size="xs" value={value} onChange={(v: string) => (set as (x: any) => void)(v)} data={data as any} /></div>
+            ))}
+            <Select label={t.direction} value={dirId} onChange={v => v && setDirId(v as Direction['id'])} allowDeselect={false}
               data={Object.values(DIRECTIONS).map(d => ({ value: d.id, label: d.name[locale] }))} />
-            <SegmentedControl size="xs" value={scheme} onChange={v => setScheme(v as 'light' | 'dark')} aria-label={t.scheme}
-              data={[{ value: 'light', label: t.light }, { value: 'dark', label: t.dark }]} />
-            <SegmentedControl size="xs" value={locale} onChange={v => setLocale(v as Locale)} aria-label={t.language}
-              data={[{ value: 'fa', label: 'فارسی' }, { value: 'en', label: 'English' }]} />
-          </Group>
-        </Paper>
-        {view === 'home' ? <Launchpad brand={brand} locale={locale} /> : (
+            <Select label={t.fontFa} value={fontFa} onChange={v => v && setFontFa(v as FontFa)} allowDeselect={false}
+              data={Object.entries(FONT_FA).map(([k, f]) => ({ value: k, label: f.name }))} />
+            <Select label={t.fontEn} value={fontEn} onChange={v => v && setFontEn(v as FontEn)} allowDeselect={false}
+              data={Object.entries(FONT_EN).map(([k, f]) => ({ value: k, label: f.name }))} />
+            <Text size="xs" c="dimmed">{DIRECTIONS[dirId].idea[locale]} — {t.note}</Text>
+          </Stack>
+        </Drawer>
+        {view === 'brand' ? <BrandBoard brand={brand} locale={locale} /> : view === 'home' ? <Launchpad brand={brand} locale={locale} /> : (
         <AppShell header={{ height: 60 }} navbar={{ width: 250, breakpoint: 'sm' }} padding="lg">
           <AppShell.Header px="md">
             <Group h="100%" justify="space-between" wrap="nowrap">
               <Group gap="sm" wrap="nowrap">
-                <ThemeIcon size={34} radius="sm" variant="filled" aria-hidden><Text fw={700} c="white">{brand.mark}</Text></ThemeIcon>
-                <Text fw={700} size="lg">{brand.productName[locale]}</Text>
+                <Logo concept={brand.logo} name={brand.productName[locale]} size={30} />
                 <Select aria-label={t.company} data={[t.company, t.otherCompany]} defaultValue={t.company} key={'c' + locale} w={200} leftSection={<IconBuilding size={16} />} allowDeselect={false} />
                 <Button variant="subtle" leftSection={<IconLayoutGrid size={18} />}>{t.modules}</Button>
               </Group>

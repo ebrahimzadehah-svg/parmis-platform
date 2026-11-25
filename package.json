@@ -1,5 +1,5 @@
 {
-  "name": "parmis-platform",
+  "name": "pax-platform",
   "private": true,
   "description": "Modular multi-tenant SaaS platform (working name Parmis). See README.md.",
   "workspaces": ["packages/*", "apps/*"],

@@ -24,7 +24,7 @@
 
 | سطح | میزبان و مسیر | احراز هویت | مصرف‌کننده | یادداشت |
 |---|---|---|---|---|
-| (الف) App API | `app.<domain>/api/v1/<module>/<resource>` | نشست سرور، کوکی `__Host-parmis_sid` + `X-CSRF-Token` (CONVENTIONS بخش ۵) | برنامه‌ی React | هم‌مبدأ (Same-Origin)؛ CORS لازم نیست |
+| (الف) App API | `app.<domain>/api/v1/<module>/<resource>` | نشست سرور، کوکی `__Host-pax_sid` + `X-CSRF-Token` (CONVENTIONS بخش ۵) | برنامه‌ی React | هم‌مبدأ (Same-Origin)؛ CORS لازم نیست |
 | (ب) Platform Console API | `admin.<domain>/api/v1/platform/...` | نشست جدای کارکنان پلتفرم (`plat_staff_users`)، کوکی جدا، MFA اجباری | Console مالک پلتفرم | **برنامه‌ی Passenger جدا** (فایل ورودی جدا `admin.js`) با فقط ماژول‌های مدیریتی؛ در فرایند App API هیچ مسیر Console ثبت نمی‌شود. دسترسی به داده‌ی عملیاتی فقط با Support Access (TENANCY_MODEL بخش ۵) |
 | (پ) Public API | `app.<domain>/api/v1/platform/{signup-requests, demo-requests, contact-messages}` | بدون احراز؛ علامت `@Public()` روی Endpoint | وب‌سایت Astro (`www`) | CORS فقط برای همین مسیرها و فقط مبدأ `www`؛ بدون Credentials؛ ضد سوءاستفاده در بخش ۸-۲ |
 | (ت) External / Integration API (بعدی) | همان مسیرهای (الف) | `Authorization: Bearer` با API Key یا توکن OAuth 2.0 Client Credentials؛ هر اعتبار متعلق به **یک Tenant** (CONVENTIONS بخش ۵) | سیستم‌های مشتری | همان قرارداد و همان خط لوله‌ی مجوز؛ Webhook خروجی امضاشده (۲-۲) |
