@@ -66,10 +66,10 @@
 | SPF و DKIM | صفحه‌ی Email Deliverability در cPanel |
 | معنی دقیق «CPU: 100» | مستندات o2switch (تعداد هسته‌ی معادل) |
 
-## اقدام‌هایی که نیازمند تأیید مالک‌اند (هیچ‌کدام انجام نشده)
+## اقدام‌هایی که نیازمند تأیید مالک‌اند
 
-1. نصب گواهی SSL (Let's Encrypt) برای `pax-parmis.fr`.
-2. ساخت زیردامنه‌های `staging`، `app`، `demo`، `admin` (بدون تغییر در DNS بیرونی؛ DNS روی خود o2switch است).
+1. نصب گواهی SSL (Let's Encrypt) برای `pax-parmis.fr` و `staging.pax-parmis.fr`: **تأیید شد**؛ باید توسط مالک در صفحه‌ی Let's Encrypt در cPanel صادر شود (از خط فرمان ممکن نیست).
+2. زیردامنه‌ی `staging`: ✅ ساخته شد (۱۴۰۵/۰۹/۰۴، [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md)). زیردامنه‌های `app`، `demo`، `admin` هنوز ساخته نشده‌اند.
 3. ساخت پایگاه داده‌ی آزمایشی برای تأیید نسخه‌ی PostgreSQL.
 4. نصب Composer در پوشه‌ی حساب.
 5. ثبت نام Dynamic DNS برای SSH.
