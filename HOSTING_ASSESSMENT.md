@@ -30,7 +30,7 @@
 | H-09 | پایگاه داده | **MariaDB 11.4.14** (محلی). **PostgreSQL فعال است** (با phpPgAdmin)، ولی کلاینت نصب‌شده نسخه‌ی **9.6.22** است؛ نسخه‌ی سرور PostgreSQL هنوز تأیید نشده | ⚠️ |
 | H-10 | Cron | فعال؛ هیچ کار زمان‌بندی‌شده‌ای تعریف نشده | ✅ |
 | H-11 | فرایند دائمی، Redis، WebSocket | ابزار مدیریت **Redis** و **Memcached** متعلق به o2switch فعال است (افزونه‌های PHP هم نصب‌اند). Docker، Supervisor و pm2 وجود ندارند. فرایند دائمی فقط به‌صورت برنامه‌ی Passenger (Node/Python/Ruby) یا با Cron. WebSocket **تأیید نشده** | ⚠️ |
-| H-12 | SSL | ابزار SSL فعال است، ولی برای `pax-parmis.fr` **گواهی معتبر نصب نشده** (HTTPS فعلاً گواهی خودامضا دارد؛ HTTP پاسخ 200) | ⚠️ نیازمند اقدام (با تأیید) |
+| H-12 | SSL | گواهی Let's Encrypt برای `pax-parmis.fr` (+www، +mail) و `staging.pax-parmis.fr` (+www) نصب و از بیرون تأیید شد (۱۴۰۵/۰۹/۰۴). صدور فقط از صفحه‌ی cPanel ممکن است؛ تمدید خودکار | ✅ |
 | H-13 | زیردامنه و DNS | ساخت زیردامنه و ویرایش Zone فعال است؛ قابلیت Dynamic DNS هم وجود دارد | ✅ |
 | H-14 | محدودیت‌های PHP (CLI) | `memory_limit` 4096M، `upload_max_filesize` 512M، `post_max_size` 512M، `max_execution_time` نامحدود (مقادیر وب ممکن است فرق کند) | ✅ CLI، ⚠️ وب |
 | H-15 | پشتیبان | در فهرست قابلیت‌های حساب مورد مشخصی با نام Backup دیده نشد؛ سیاست پشتیبان‌گیری o2switch **تأیید نشده** | ⚠️ |
@@ -68,7 +68,7 @@
 
 ## اقدام‌هایی که نیازمند تأیید مالک‌اند
 
-1. نصب گواهی SSL (Let's Encrypt) برای `pax-parmis.fr` و `staging.pax-parmis.fr`: **تأیید شد**؛ باید توسط مالک در صفحه‌ی Let's Encrypt در cPanel صادر شود (از خط فرمان ممکن نیست).
+1. گواهی SSL برای `pax-parmis.fr` و `staging.pax-parmis.fr`: ✅ نصب شد (توسط مالک در cPanel، ۱۴۰۵/۰۹/۰۴).
 2. زیردامنه‌ی `staging`: ✅ ساخته شد (۱۴۰۵/۰۹/۰۴، [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md)). زیردامنه‌های `app`، `demo`، `admin` هنوز ساخته نشده‌اند.
 3. ساخت پایگاه داده‌ی آزمایشی برای تأیید نسخه‌ی PostgreSQL.
 4. نصب Composer در پوشه‌ی حساب.
