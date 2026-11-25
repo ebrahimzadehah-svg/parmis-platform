@@ -6,7 +6,7 @@
 |---|---|
 | Phase 0 — Discovery & Reverse Engineering | ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
 | Phase 1 — Target SaaS Architecture | ✅ کامل ([برنامه](docs/phase1/PHASE1_PLAN.md)؛ تصمیم‌های بازبینی در ADR-012) |
-| Phase 2 — Product Website & Design System | آماده‌ی شروع ([برنامه](docs/phase2/PHASE2_PLAN.md)) |
+| Phase 2 — Product Website & Design System | **در جریان** ([برنامه](docs/phase2/PHASE2_PLAN.md))؛ سه جهت بصری منتظر انتخاب مالک |
 | Phase 3 تا 10 | شروع نشده |
 
 ## Phase 0 — جزئیات
@@ -204,3 +204,9 @@
 - **Phase 2:** برنامه در `docs/phase2/PHASE2_PLAN.md` (Mantine، Vazirmatn و Inter روی سرور خودمان، Astro، صفحه‌ی نمونه به‌جای Storybook).
 - **Mac:** مالک Node نصب کرد (نسخه‌ی 26)؛ `npm ci`، Typecheck، ۴ تست مرجع و ساخت روی Mac گذشتند. سرور و CI روی Node 22 مرجع می‌مانند.
 - **منتظر مالک:** فعال‌سازی Redis در cPanel (اختیاری، پیش از Phase 3)؛ Push.
+
+## Handover Summary — جلسه‌ی ۱۷ (۱۴۰۵/۰۹/۰۵)
+
+- **Phase 2 شروع شد.** `packages/ui`: Design Tokens، پیکربندی نام تجاری، سازنده‌ی تم Mantine، محاسبه‌ی کنتراست WCAG؛ ۱۸ تست. `apps/ui-gallery`: صفحه‌ی نمونه با سه جهت بصری، روشن و تیره، فارسی (راست‌به‌چپ، تقویم شمسی) و انگلیسی؛ پیش‌نمایش با `.claude/launch.json` ← `ui-gallery`.
+- **باگ پیدا و رفع شد:** کلید تهی `lineHeights` در تم انگلیسی صفحه را خالی می‌کرد؛ تست برگشت اضافه شد.
+- **منتظر مالک:** انتخاب یکی از سه جهت ([VISUAL_IDENTITY](docs/phase2/VISUAL_IDENTITY.md)؛ پیشنهاد: فولاد و فیروزه‌ای).
