@@ -1,6 +1,6 @@
 # Workflow & Approval Engine — طراحی سرویس‌های مشترک `workflow` و `forms`
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** Master Prompt بندهای ۱۳-۶، ۱۴، ۱۵، ۱۶، ۱۷ و ۲۸ (سناریوهای ۹، ۱۰، ۱۲، ۱۳)؛ [CONVENTIONS](CONVENTIONS.md)؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md) بخش‌های ۳-۲، ۴ و ۵؛ [TENANCY_MODEL](TENANCY_MODEL.md)؛ [TECH_STACK](TECH_STACK.md) بخش ۷؛ [FEASIBILITY_SPIKE](FEASIBILITY_SPIKE.md) بخش ۵؛ ADR-005، ADR-007 تا ADR-011؛ [WORKFLOW_REGISTER](../../WORKFLOW_REGISTER.md)؛ [workflow_and_forms](../phase0/analysis/workflow_and_forms.md)؛ [DEVIATION_REGISTER](../target/DEVIATION_REGISTER.md) (D-04، D-28، D-29، D-58، D-65، D-66، D-69 تا D-74، D-76 تا D-80)؛ [procurement_p2p](../phase0/analysis/procurement_p2p.md) (F-01 تا F-03، F-14)
 - **نشانه‌ها:** `wff §N` = بخش N از `docs/phase0/analysis/workflow_and_forms.md`؛ `07:N` و `08:N` و `10:N` = ارجاع خط همان سند به کد قدیمی؛ «gap N» = ردیف N جدول بخش ۹ همان سند.
 
@@ -374,6 +374,8 @@ Endpointها (API_STRATEGY): `/api/v1/workflow/requests/{id}`، `/api/v1/workflo
 | فرم‌ها | ۲۹ الگو بارگذاری و اعتبارسنجی می‌شوند؛ طرح Compile‌شده در سرور و مرورگر یک نتیجه؛ ثبت به نسخه سنجاق؛ شماره‌ی هم‌زمان یکتا و پیاپی (D-74) |
 
 ## ۱۳. پرسش‌های باز برای مالک
+
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
 
 1. آیا `WF_OWN_ONLY = true` (08:1862، کامنت «فعلاً») عمدی بود؟ هدف آن را حذف می‌کند (D-70). آیا برای شرکت‌های کوچک الگوی آماده‌ی «یک تأییدکننده = مدیر شرکت» (بدون تأیید خودکار درخواست خود) لازم است؟
 2. شرط‌های `sc` / `nsc` / `scA` مسیر پرداخت مطابق طراحی (مسیر جدا برای پیمانکار جزء) احیا شوند یا حذف؟ پیشنهاد: احیا (D-77). احیا یعنی بعضی پرداخت‌ها مراحل کمتری می‌روند.

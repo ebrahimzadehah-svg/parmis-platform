@@ -1,6 +1,6 @@
 # Migration Roadmap و Rollback Strategy
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** Master Prompt بند ۳ (اصول ۱، ۲ و ۱۶)، بندهای ۱۶، ۲۵، ۲۶، ۲۸ (مخصوصاً سناریوهای ۱۶ و ۱۷)، ۲۹، ۳۰، ۳۱؛ ADR-001 تا ADR-011؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md)، [TECH_STACK](TECH_STACK.md)، [FEASIBILITY_SPIKE](FEASIBILITY_SPIKE.md)، [TENANCY_MODEL](TENANCY_MODEL.md)؛ مالکیت هر محاسبه و هر اصلاح: [LOGIC_OWNERSHIP](LOGIC_OWNERSHIP.md)
 - **قراردادهای مشترک:** [CONVENTIONS](CONVENTIONS.md) (شناسه‌ی ماژول‌ها، Migration فقط رو به جلو، نام Feature Flag)
 - **خروجی Phase 1:** شماره‌ی ۱۲ در PHASE1_PLAN (Migration Roadmap و Rollback Strategy)
@@ -318,6 +318,8 @@ Importer فقط اگر مالک بخواهد ساخته می‌شود (تصمی�
 | `parseDate` در `packages/domain` نسخه‌ی اولیه‌ی قدیمی است، نه نسخه‌ی جایگزین‌شده‌ی بعدی (CALCULATION_REGISTER) | نسخه‌ی نهایی شناسایی شد (`dpfix.js`، خط ۳۰۴۱۷ فایل مبنا؛ LOGIC_OWNERSHIP بخش ۵). پیش از استفاده در Import یا فرم‌ها، هر دو لایه با تست مرجع منتقل شوند |
 
 ### ۹-۲. تصمیم‌های لازم مالک و زمانشان
+
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
 
 | زمان | تصمیم |
 |---|---|

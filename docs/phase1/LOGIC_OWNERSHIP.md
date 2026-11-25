@@ -1,6 +1,6 @@
 # مالکیت هدف منطق: محاسبات و اصلاح‌ها
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** معیار پذیرش Phase 1 («هر یک از ۱۰۸ محاسبه‌ی Calculation Register و هر ردیف Deviation Register یک مالک هدف دارد»، [PHASE1_PLAN](PHASE1_PLAN.md))؛ [CALCULATION_REGISTER](../../CALCULATION_REGISTER.md)؛ [DEVIATION_REGISTER](../target/DEVIATION_REGISTER.md)؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md) بخش ۳ و ۴ (ماژول‌ها و Data Ownership Matrix)؛ [CONVENTIONS](CONVENTIONS.md) بخش ۱ (شناسه‌ی ماژول‌ها)؛ `packages/domain/` و `tests/characterization/` در وضعیت Commit `04e1c8a`؛ روش انتقال و ترتیب فازها: [ROADMAP](ROADMAP.md)
 
 ## ۱. قواعد این سند

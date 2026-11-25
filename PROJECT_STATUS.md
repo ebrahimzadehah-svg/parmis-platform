@@ -5,8 +5,9 @@
 | فاز | وضعیت |
 |---|---|
 | Phase 0 — Discovery & Reverse Engineering | ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
-| Phase 1 — Target SaaS Architecture | **همه‌ی خروجی‌ها پیش‌نویس شد؛ منتظر بازبینی مالک** ([برنامه](docs/phase1/PHASE1_PLAN.md)، [تصمیم‌های لازم](NEXT_STEPS.md))؛ Stack، مدل Tenant و سبک معماری تأییدشده؛ آزمایش امکان‌سنجی ✅ |
-| Phase 2 تا 10 | شروع نشده |
+| Phase 1 — Target SaaS Architecture | ✅ کامل ([برنامه](docs/phase1/PHASE1_PLAN.md)؛ تصمیم‌های بازبینی در ADR-012) |
+| Phase 2 — Product Website & Design System | آماده‌ی شروع ([برنامه](docs/phase2/PHASE2_PLAN.md)) |
+| Phase 3 تا 10 | شروع نشده |
 
 ## Phase 0 — جزئیات
 
@@ -194,3 +195,11 @@
 - **هم‌ترازی:** نام جدول‌ها و ستون‌های مشترک، کدهای خطای API و وضعیت‌های اشتراک بین سندها یکی شد؛ ناهمخوانی‌های قدیمی (pnpm، فهرست تصمیم‌های باز، TRACKS، تفاوت ماژول‌های TARGET_STRUCTURE) اصلاح شد.
 - **یافته:** `parseDate` در `packages/domain` لایه‌ی اولیه است؛ نسخه‌ی نهایی در `dpfix.js` (خط ۳۰۴۱۷ فایل مبنا) دو قالب ورود دستی اضافه می‌کند. در محاسبات استفاده نمی‌شود؛ هشدار در README بسته و LOGIC_OWNERSHIP.
 - **مرحله‌ی بعد:** بازبینی مالک و پاسخ به [NEXT_STEPS](NEXT_STEPS.md)؛ سپس Phase 2.
+
+## Handover Summary — جلسه‌ی ۱۶ (۱۴۰۵/۰۹/۰۵)
+
+- **مالک همه‌ی پیشنهادها را پذیرفت** («با نظر تو موافقم و کاری که فکر می‌کنی درست است انجام بده») ← **ADR-012** با ۲۶ تصمیم صریح؛ مرز تأیید: هزینه، پرداخت واقعی، DNS، Production و داده‌ی واقعی همچنان جدا پرسیده می‌شوند. Phase 1 بسته شد.
+- **CI:** `.github/workflows/ci.yml` (نگهبان فایل‌های ممنوع، Typecheck، تست‌های مرجع، ساخت؛ بدون Secret).
+- **آزمایش‌های Staging:** Timeout پروکسی تا ۲۸۰ ثانیه دیده نشد؛ بدنه‌ی ۱۶ MB؛ SSE بدون Buffer کار می‌کند (پس SSE به‌جای Polling)؛ Redis روی حساب فعال نیست. نقطه‌های آزمایشی حذف شدند.
+- **Phase 2:** برنامه در `docs/phase2/PHASE2_PLAN.md` (Mantine، Vazirmatn و Inter روی سرور خودمان، Astro، صفحه‌ی نمونه به‌جای Storybook).
+- **منتظر مالک:** نصب Node 22 روی Mac (برای پیش‌نمایش سریع طراحی)؛ فعال‌سازی Redis در cPanel (اختیاری، پیش از Phase 3)؛ Push دو commit.

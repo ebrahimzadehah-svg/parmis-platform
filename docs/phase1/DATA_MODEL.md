@@ -1,6 +1,6 @@
 # مدل داده (ERD و Schema اولیه)
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** Master Prompt بندهای ۱۶، ۱۸ و ۲۰؛ [CONVENTIONS](CONVENTIONS.md) (الزام‌آور؛ این سند آن را تکرار نمی‌کند)؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md) بخش ۳ تا ۵؛ [TENANCY_MODEL](TENANCY_MODEL.md)؛ ADR-004، ADR-005، ADR-006، ADR-011؛ ساختار داده‌ی نسخه‌ی قدیمی از [RUNTIME_OBSERVATIONS](../phase0/RUNTIME_OBSERVATIONS.md) بخش ۴، [PHASE0_INITIAL_REPORT](../phase0/PHASE0_INITIAL_REPORT.md) بخش ۹ و بخش «Data model» سندهای [analysis/](../phase0/analysis/)؛ اصلاح‌ها از [DEVIATION_REGISTER](../target/DEVIATION_REGISTER.md)
 - **ادغام‌شده از سندهای هم‌سطح:** [PERMISSION_MODEL](PERMISSION_MODEL.md) بخش ۱۱، [WORKFLOW_ENGINE](WORKFLOW_ENGINE.md) بخش ۱۰، [SUBSCRIPTION_MODEL](SUBSCRIPTION_MODEL.md) بخش ۹، [API_STRATEGY](API_STRATEGY.md) بخش ۱۴، [SECURITY_ARCHITECTURE](SECURITY_ARCHITECTURE.md) بخش‌های ۳، ۵، ۸ و ۱۵. ستون‌های کامل جدول‌های آن سندها همان‌جا می‌ماند؛ اینجا فقط کلیدها، روابط و تصمیم‌های هم‌ترازی آمده است.
 - **ارجاع به کد قدیمی:** `07:N` = `baseline/src/07-app.js` خط N، `08:N` = `08-fix.js`، `10:N` = `10-parmis-pay.js`؛ `P.x` = کلید شیء پروژه، `x/…` = مجموعه‌ی پایگاه داده‌ی قدیمی.
@@ -1095,6 +1095,8 @@ ADR-004: انتقال داده اختیاری و بعدی است و ابزار �
 بعدی (بیرون از جمع): `fin_fx_revaluations`، `fin_period_balances`، `rpt_saved_reports`، `srch_index_entries`.
 
 ## ۱۳. پرسش‌های باز برای مالک
+
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
 
 | # | پرسش | پیش‌فرض پیشنهادی |
 |---|---|---|

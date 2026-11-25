@@ -1,6 +1,6 @@
 # مدل اشتراک و Entitlement (Subscription & Entitlement Model)
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** Master Prompt بندهای ۴، ۷، ۸، ۱۳-۶، ۱۵، ۱۷، ۲۳ و ۲۸ (سناریوهای ۱ تا ۶)؛ ADR-001، ADR-003، ADR-005، ADR-006، ADR-007، ADR-011؛ [CONVENTIONS](CONVENTIONS.md)؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md) بخش ۳-۳؛ [TENANCY_MODEL](TENANCY_MODEL.md)؛ [TARGET_STRUCTURE](../target/TARGET_STRUCTURE.md)؛ [HOSTING_ASSESSMENT](../../HOSTING_ASSESSMENT.md)
 - **ماژول مالک:** `platform` (پیشوند جدول `plat_`)
 - **نسخه‌ی قدیمی:** در خروجی‌های Phase 0 هیچ سازوکار اشتراک، مجوز فروش یا محدودیت مصرف ثبت نشده است؛ این طراحی کاملاً تازه است و Golden Master ندارد.
@@ -435,6 +435,8 @@ interface Quotas {
 | DATA_MODEL | نام ستون `tenant_id` در جدول‌های سطح پلتفرم؛ جای Audit رویدادهای سطح پلتفرم (جدول `aud_` با `tenant_id` است)؛ شماره‌گذاری فاکتور پلتفرم در `plat_number_counters` (حل شد)؛ Audit سطح پلتفرم در `aud_platform_events` (حل شد)؛ ادغام فهرست جدول‌های بخش ۹ |
 
 ## ۱۳. پرسش‌های باز برای مالک
+
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
 
 | # | پرسش | پیش‌فرض پیشنهادی |
 |---|---|---|

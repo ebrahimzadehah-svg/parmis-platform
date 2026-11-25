@@ -1,6 +1,6 @@
 # مدل دسترسی هدف (Permission Model و Permission Matrix)
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** Master Prompt بندهای ۳، ۹، ۱۳ (کامل، از جمله ترتیب ده‌گانه‌ی کنترل در ۱۳-۶)، ۱۴، ۱۹ و ۲۸ (سناریوهای ۷، ۸، ۱۱)؛ [CONVENTIONS](CONVENTIONS.md) (شناسه‌ها، پیشوندها، قالب مجوز، Scopeها)؛ [TENANCY_MODEL](TENANCY_MODEL.md) (ADR-011)؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md)؛ ADR-005، ADR-006، ADR-008؛ [PERMISSION_MATRIX](../../PERMISSION_MATRIX.md) (As-Is)؛ [LEGACY_ACCESS_TEST](../phase0/LEGACY_ACCESS_TEST.md)؛ [DEVIATION_REGISTER](../target/DEVIATION_REGISTER.md) (D-30، D-69 تا D-80)؛ BUSINESS_LOGIC_REGISTER (BL-060 تا BL-062)؛ [workflow_and_forms](../phase0/analysis/workflow_and_forms.md)؛ [procurement_p2p](../phase0/analysis/procurement_p2p.md)
 - **خارج از این سند (فقط رابط):** طراحی مسیر گردش کار و جدول‌های Approval Authority و جانشینی (WORKFLOW_ENGINE)، وضعیت اشتراک و Entitlement (SUBSCRIPTION_MODEL)، کدهای خطای API (API_STRATEGY)، احراز هویت، MFA و رمزنگاری (SECURITY_ARCHITECTURE)، جدول‌های نهایی (DATA_MODEL)
 
@@ -430,6 +430,8 @@ ownership: { 'site.daily-report': ['created_by'] },
 | DATA_MODEL | جدول‌های بخش ۱۱؛ ستون‌های Scope و مالکیت روی هر جدول تجاری؛ ایندکس‌های `(tenant_id, project_id)` و `(tenant_id, org_unit_id)` |
 
 ## ۱۵. پرسش‌های باز برای مالک
+
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
 
 1. **منع صریح:** فقط به‌صورت استثنای فردی (پیشنهاد) یا داخل نقش هم؟
 2. **مدیر شرکت و داده‌ی حساس:** آیا `company-admin` به‌طور پیش‌فرض حقوق، کد ملی و حساب بانکی را ببیند؟ پیشنهاد: نه؛ می‌تواند به خودش بدهد، با Audit و اعلان به مدیران دیگر (SOD-08). آیا «تأیید مدیر دوم» اجباری شود؟

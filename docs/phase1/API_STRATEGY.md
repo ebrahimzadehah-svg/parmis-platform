@@ -1,6 +1,6 @@
 # API Strategy
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** [CONVENTIONS.md](CONVENTIONS.md) بخش ۳، ۵، ۶ و ۷ (الزامی؛ این سند آن‌ها را **تفصیل** می‌کند و نقض نمی‌کند)؛ Master Prompt بندهای ۵، ۹، ۱۳-۶، ۱۵، ۱۷، ۱۸، ۱۹، ۲۰، ۲۷؛ [ARCHITECTURE_BLUEPRINT](ARCHITECTURE_BLUEPRINT.md)؛ [TENANCY_MODEL](TENANCY_MODEL.md)؛ [TECH_STACK](TECH_STACK.md) بخش ۵ و ۷؛ [FEASIBILITY_SPIKE](FEASIBILITY_SPIKE.md)؛ [HOSTING_ASSESSMENT](../../HOSTING_ASSESSMENT.md)؛ ADR-007، ADR-009 تا ADR-011
 - **سندهای هم‌زمان که باید با این سند هم‌راستا شوند:** SECURITY_ARCHITECTURE، DATA_MODEL، PERMISSION_MODEL، SUBSCRIPTION_MODEL، WORKFLOW_ENGINE
 
@@ -16,7 +16,7 @@
 | هم‌زمانی | `ETag` قوی از ستون `version`؛ `If-Match` اجباری برای تغییر؛ ۴۱۲ / ۴۲۸ | ۶ |
 | Idempotency | سرتیتر `Idempotency-Key`؛ جدول `sys_idempotency_keys` در **همان تراکنش** عملیات؛ TTL ۲۴ ساعت | ۶ |
 | کار طولانی | `202 Accepted` + منبع `jobs/operations/{id}`؛ اجرا با Cron | ۳-۶ |
-| زمان واقعی | Polling ارزان با `If-None-Match` اکنون؛ SSE پس از آزمایش روی Staging؛ WebSocket پس از تغییر زیرساخت | ۹ |
+| زمان واقعی | **SSE** (روی Staging آزموده شد، بدون Buffer) با Polling ارزان `If-None-Match` به‌عنوان پشتیبان؛ WebSocket فقط در صورت نیاز به ارتباط دوطرفه | ۹ |
 
 ## ۲. سطح‌های API
 
@@ -317,7 +317,7 @@ Content-Type: application/problem+json
 | پیشرفت عملیات طولانی | jobs | Polling `jobs/operations/{id}` با `Retry-After` |
 | حضور کاربران روی یک سند (نسخه‌ی قدیمی `parmis-presence.js` داشته؛ کد در دسترس نیست) | — | اختیاری؛ فعلاً فقط هشدار ۴۱۲ هنگام ذخیره |
 
-ترتیب: **(۱) Polling** از روز اول (بی‌خطر روی Passenger)؛ **(۲) SSE** (`GET /api/v1/notification/stream`، `text/event-stream`) پس از آزمایش روی Staging: بافر کردن پاسخ در Apache/Passenger، نگه داشتن اتصال باز و اثر آن بر سقف فرایند و Thread ناشناخته است؛ **(۳) WebSocket** فقط پس از تغییر زیرساخت (ADR-007: «اعلان‌های زنده بدون وابستگی به WebSocket»). کلاینت پشت یک رابط «منبع رویداد» نوشته می‌شود تا جابه‌جایی بین این سه بدون تغییر صفحه‌ها باشد.
+ترتیب (به‌روز شد پس از آزمایش Staging، FEASIBILITY_SPIKE بخش ۸: SSE کار می‌کند): **(۱) Polling** فقط به‌عنوان پشتیبان؛ **(۲) SSE** از Phase 3 (`GET /api/v1/notification/stream`، `text/event-stream`) پس از آزمایش روی Staging: بافر کردن پاسخ در Apache/Passenger، نگه داشتن اتصال باز و اثر آن بر سقف فرایند و Thread ناشناخته است؛ **(۳) WebSocket** فقط پس از تغییر زیرساخت (ADR-007: «اعلان‌های زنده بدون وابستگی به WebSocket»). کلاینت پشت یک رابط «منبع رویداد» نوشته می‌شود تا جابه‌جایی بین این سه بدون تغییر صفحه‌ها باشد.
 
 ## ۱۰. آفلاین و همگام‌سازی گزارش روزانه
 
@@ -405,6 +405,8 @@ Content-Type: application/problem+json
 
 ## ۱۵. سؤال‌های باز برای مالک
 
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
+
 1. ~~نام فیلدهای JSON~~ **تصمیم‌شده:** `camelCase` (CONVENTIONS بند ۶).
 2. ~~Console پلتفرم~~ **تصمیم‌شده:** برنامه‌ی Passenger جدا روی `admin.` (CONVENTIONS بند ۵؛ هزینه حدود ۱۰۰ MB حافظه و ۷ Thread بیشتر، در برابر جداسازی کامل نشست و سطح حمله).
 3. **Demo:** استقرار و پایگاه داده‌ی جدا (پیشنهاد) یا یک Tenant دمو در Production؟
@@ -414,4 +416,4 @@ Content-Type: application/problem+json
 7. **Captcha فرم‌های عمومی:** Proof-of-Work خودمیزبان (پیشنهاد، بدون شخص ثالث) یا هیچ (فقط Honeypot و Rate Limit)؟
 8. ~~۴۰۴ یا ۴۰۳ برای رکورد خارج از Scope~~ **تصمیم‌شده:** ۴۰۴ (CONVENTIONS بند ۵).
 9. **اسکن ویروس فایل‌ها:** ClamAV روی هاست اشتراکی در دسترس نیست؛ تا تغییر زیرساخت بدون اسکن با فهرست مجاز نوع فایل، یا سرویس بیرونی (هزینه‌دار و ارسال داده به شخص ثالث)؟
-10. **اجازه‌ی آزمایش در Staging:** اندازه‌گیری Timeout پروکسی Apache/Passenger، سقف بدنه‌ی درخواست، رفتار SSE و اتصال Redis از Node (تغییر سرور، ثبت در SERVER_CHANGELOG).
+10. ~~اجازه‌ی آزمایش در Staging~~ **انجام شد** (FEASIBILITY_SPIKE بخش ۸): Timeout پروکسی تا ۲۸۰ ثانیه دیده نشد؛ بدنه‌ی ۱۶ MB پذیرفته شد؛ **SSE بدون Buffer کار می‌کند** (پس SSE از Phase 3 به‌جای Polling)؛ Redis روی حساب فعال نیست.

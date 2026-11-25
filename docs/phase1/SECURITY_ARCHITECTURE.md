@@ -1,6 +1,6 @@
 # معماری امنیت (Security Architecture)
 
-- **وضعیت:** پیش‌نویس؛ منتظر بازبینی مالک
+- **وضعیت:** **تأییدشده** با تصمیم‌های ADR-012 (۱۴۰۵/۰۹/۰۵)؛ جزئیات هر ماژول در طراحی تفصیلی همان ماژول کامل می‌شود
 - **مبنا:** Master Prompt بندهای ۳ (اصل ۱۲)، ۹، ۱۳-۶، ۱۹، ۲۴، ۲۵، ۲۶، ۲۸؛ [CONVENTIONS](CONVENTIONS.md) بخش ۵ (الزام‌آور)؛ ADR-007، ADR-008، ADR-010، ADR-011؛ [TENANCY_MODEL](TENANCY_MODEL.md)؛ [TECH_STACK](TECH_STACK.md) بخش ۴ و ۷؛ [FEASIBILITY_SPIKE](FEASIBILITY_SPIKE.md) بخش ۷؛ [HOSTING_ASSESSMENT](../../HOSTING_ASSESSMENT.md)؛ [SERVER_CHANGELOG](../ops/SERVER_CHANGELOG.md)؛ R-02، R-13؛ TD-05، TD-06، TD-14 تا TD-18؛ D-30 تا D-34، D-63، D-69، D-70، D-72، D-80؛ [LEGACY_ACCESS_TEST](../phase0/LEGACY_ACCESS_TEST.md)؛ [PERMISSION_MATRIX](../../PERMISSION_MATRIX.md)
 - **سندهای هم‌سطح (فقط ارجاع به نام):** API_STRATEGY، DATA_MODEL، PERMISSION_MODEL، WORKFLOW_ENGINE، SUBSCRIPTION_MODEL
 - **ادعای انطباق:** این سند «طراحی بر پایه‌ی» OWASP ASVS 5.0 سطح ۲ است، **نه** ادعای انطباق یا گواهی (Master Prompt بند ۱۹؛ R-13). انطباق واقعی فقط پس از بازبینی مستقل و آزمون نفوذ اعلام می‌شود.
@@ -571,6 +571,8 @@ Export کامل داده‌ی یک Tenant (JSON/CSV برای هر ماژول + �
 | WORKFLOW_ENGINE | قاعده‌ی چهار چشم، ثبت صلاحیت در لحظه‌ی اقدام، Audit هر اقدام |
 
 ## ۱۶. پرسش‌های باز برای مالک
+
+> **تصمیم (ADR-012، ۱۴۰۵/۰۹/۰۵):** مالک پیشنهادهای این بخش را پذیرفت. هر جا پیش‌فرض پیشنهادی آمده، همان اجرا می‌شود؛ تصمیم صریح موارد بدون پیش‌فرض و مواردی که هنوز با مالک یا کارشناس است در [DECISION_LOG](../../DECISION_LOG.md) ADR-012.
 
 | # | پرسش |
 |---|---|

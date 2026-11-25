@@ -15,6 +15,7 @@
 | ۱۴۰۵/۰۹/۰۵ | برنامه‌ی Node 22 با `cloudlinux-selector create` (ریشه `~/sites/staging/api`، نشانی `staging.pax-parmis.fr/api`، حالت production، فایل شروع `dist/main.js`). CloudLinux خودش `~/nodevenv/sites/staging/api/22` و `~/sites/staging/public/api/.htaccess` را ساخت | همان | `cloudlinux-selector destroy --json --interpreter nodejs --app-root sites/staging/api`؛ حذف `~/sites/staging/api` |
 | ۱۴۰۵/۰۹/۰۵ | محدودیت IP برای `/api` در `~/sites/staging/public/api/.htaccess` (بلوک `PARMIS STAGING ACCESS`، فقط IP فعلی مالک)؛ نسخه‌ی قبلی فایل در `~/sites/staging/api-htaccess.bak` | همان (اصلاح امنیتی، ADR-008) | حذف بلوک |
 | ۱۴۰۵/۰۹/۰۵ | Cron هر دقیقه: `dist/cron.js` با برچسب `# parmis-staging-spike` (Crontab پیش از این خالی بود). خروجی در `~/sites/staging/logs/cron.log` | همان | حذف همان خط با `crontab -e` |
+| ۱۴۰۵/۰۹/۰۵ | آزمایش‌های تکمیلی Staging (ADR-012 بند ۱۵): استقرار موقت سه نقطه‌ی پایانی `/api/probe/*` برای Timeout، حجم بدنه و SSE؛ **پس از اندازه‌گیری حذف شدند** و برنامه دوباره راه‌اندازی شد (`/api/probe/sse` اکنون ۴۰۴) | مالک (ADR-012) | — (چیزی باقی نمانده) |
 
 ## وضعیت فعلی
 
