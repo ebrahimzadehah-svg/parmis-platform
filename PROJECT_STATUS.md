@@ -202,4 +202,5 @@
 - **CI:** `.github/workflows/ci.yml` (نگهبان فایل‌های ممنوع، Typecheck، تست‌های مرجع، ساخت؛ بدون Secret).
 - **آزمایش‌های Staging:** Timeout پروکسی تا ۲۸۰ ثانیه دیده نشد؛ بدنه‌ی ۱۶ MB؛ SSE بدون Buffer کار می‌کند (پس SSE به‌جای Polling)؛ Redis روی حساب فعال نیست. نقطه‌های آزمایشی حذف شدند.
 - **Phase 2:** برنامه در `docs/phase2/PHASE2_PLAN.md` (Mantine، Vazirmatn و Inter روی سرور خودمان، Astro، صفحه‌ی نمونه به‌جای Storybook).
-- **منتظر مالک:** نصب Node 22 روی Mac (برای پیش‌نمایش سریع طراحی)؛ فعال‌سازی Redis در cPanel (اختیاری، پیش از Phase 3)؛ Push دو commit.
+- **Mac:** مالک Node نصب کرد (نسخه‌ی 26)؛ `npm ci`، Typecheck، ۴ تست مرجع و ساخت روی Mac گذشتند. سرور و CI روی Node 22 مرجع می‌مانند.
+- **منتظر مالک:** فعال‌سازی Redis در cPanel (اختیاری، پیش از Phase 3)؛ Push.
