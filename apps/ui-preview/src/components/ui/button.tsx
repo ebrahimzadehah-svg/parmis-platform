@@ -1,0 +1,43 @@
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
+import { Slot } from '@radix-ui/react-slot';
+import { cn } from '@/lib/cn';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'subtle' | 'danger' | 'link';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'icon' | 'icon-sm' | 'icon-xs';
+
+const base =
+  'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors ' +
+  'disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus ' +
+  '[&_svg]:pointer-events-none [&_svg]:shrink-0';
+
+const variants: Record<ButtonVariant, string> = {
+  primary: 'bg-accent text-on-accent hover:bg-accent-hover',
+  secondary: 'border border-line bg-surface text-fg hover:bg-surface-2 shadow-[0_1px_0_rgb(0_0_0/0.03)]',
+  ghost: 'text-fg-2 hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2 data-[state=open]:text-fg',
+  subtle: 'bg-surface-2 text-fg hover:bg-surface-3',
+  danger: 'border border-line bg-surface text-danger hover:bg-danger-soft',
+  link: 'text-accent-text underline-offset-2 hover:underline px-0! h-auto!',
+};
+
+const sizes: Record<ButtonSize, string> = {
+  xs: 'h-6 rounded-sm px-2 text-xs',
+  sm: 'h-7 rounded-md px-2.5 text-xs',
+  md: 'h-ctl rounded-md px-3 text-sm',
+  icon: 'size-ctl rounded-md',
+  'icon-sm': 'size-7 rounded-md',
+  'icon-xs': 'size-6 rounded-sm',
+};
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  asChild?: boolean;
+}
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'secondary', size = 'md', asChild, className, type, ...props },
+  ref,
+) {
+  const Comp = asChild ? Slot : 'button';
+  return <Comp ref={ref} type={asChild ? undefined : (type ?? 'button')} className={cn(base, variants[variant], sizes[size], className)} {...props} />;
+});

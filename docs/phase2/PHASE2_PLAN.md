@@ -61,4 +61,4 @@ Playwright (RTL و LTR، تصویر مرجع)، axe، Lighthouse CI، تست ت�
 
 ## Completion Status
 
-در جریان (۱۴۰۵/۰۹/۰۵). گام بعد پس از انتخاب جهت بصری: مؤلفه‌های `packages/ui`، Sitemap و اسکلت وب‌سایت.
+در جریان. ۱۴۰۵/۰۹/۰۶: بازطراحی اساسی رابط نرم‌افزار به خواست مالک؛ سه گزینه در `apps/ui-preview` ([UI_OPTIONS](UI_OPTIONS.md)) منتظر انتخاب مالک. Sitemap نوشته شد ([SITEMAP](SITEMAP.md))؛ اسکلت وب‌سایت متوقف تا پس از انتخاب.

@@ -1,0 +1,258 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------------------------------------
+   PAX UI preview — design tokens.
+   Every colour is a CSS variable on <html>, switched live by data attributes:
+     data-theme   = light | dark
+     data-accent  = emerald | sky
+     data-density = compact | comfortable
+     data-option  = A | B | C        (type scale differs per option)
+   Tailwind utilities read the variables through `@theme inline`, so `bg-surface`, `text-fg-2`,
+   `border-line`, `bg-accent` … follow the current theme without re-rendering.
+   ------------------------------------------------------------------------------------------------ */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  /* neutrals (owner palette, light) */
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;          /* hover, zebra, inset */
+  --surface-3: #ececee;          /* pressed, selected neutral */
+  --sidebar: #f4f4f5;
+  --sidebar-hover: #e9e9ec;
+  --sidebar-active: #e4e4e7;
+  --line: #e4e4e7;
+  --line-strong: #c9c9cf;        /* hover borders, scrollbars (decorative) */
+  --line-input: #8f8f98;         /* form-control boundaries: WCAG 1.4.11 needs >= 3:1 */
+  --fg: #18181b;
+  --fg-2: #6b6b73;               /* secondary text: owner's #71717A is 4.4:1 on #F4F4F5, this step passes on every light surface */
+  --fg-2-sidebar: #63636b;       /* secondary text on the #F4F4F5 sidebar (#71717A is only 4.4:1 there) */
+  --fg-3: #a1a1aa;               /* icons and decoration only, never text */
+  --overlay: rgb(9 9 11 / 0.32);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -4px rgb(0 0 0 / 0.12);
+
+  /* status (always paired with an icon or dot + label) */
+  --success: #15803d;  --success-soft: #ecfdf3;
+  --warning: #b45309;  --warning-soft: #fff7e6;
+  --danger: #c42b2b;   --danger-soft: #fdf0f0;
+  --info: #1d5fbf;     --info-soft: #eef4fd;
+  --neutral: #63636b;  --neutral-soft: #f4f4f5;
+  --purple: #7342c7;   --purple-soft: #f4effc;
+
+  /* accent: Emerald (default) */
+  --accent: #168575;
+  --accent-hover: #127a6c;
+  --on-accent: #ffffff;
+  --accent-text: #127a6c;        /* small accent text on #FAFAFA / white */
+  --accent-soft: #e7f3f1;        /* selection tint */
+  --accent-soft-strong: #cfe8e3;
+  --focus: #168575;
+  --chart-1: #14907f;
+  --chart-2: #3b6fd4;
+  --chart-3: #c9671c;
+
+  /* density */
+  --row-h: 36px;
+  --ctl-h: 32px;
+  --cell-px: 12px;
+
+  /* type scale (option A default) */
+  --fs-body: 14px;
+  --fs-table: 13px;
+
+  color-scheme: light;
+}
+
+[data-accent="sky"] {
+  --accent: #5daef4;
+  --accent-hover: #8cc4f7;
+  --on-accent: #18181b;          /* Sky is 2.38:1 on white: never text on light; buttons carry dark text */
+  --accent-text: #1c64a8;
+  --accent-soft: #e6f2fd;
+  --accent-soft-strong: #cbe4fb;
+  --focus: #1c64a8;
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+}
+
+[data-theme="dark"] {
+  --bg: #09090b;
+  --surface: #111113;
+  --surface-2: #18181b;
+  --surface-3: #222226;
+  --sidebar: #0c0c0e;
+  --sidebar-hover: #18181b;
+  --sidebar-active: #212125;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --line-input: #6b6b74;
+  --fg: #fafafa;
+  --fg-2: #a1a1aa;
+  --fg-2-sidebar: #a1a1aa;
+  --fg-3: #63636b;
+  --overlay: rgb(0 0 0 / 0.56);
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 0.06), 0 12px 32px -4px rgb(0 0 0 / 0.6);
+
+  --success: #4ade80;  --success-soft: #0f2418;
+  --warning: #fbbf24;  --warning-soft: #2a1f08;
+  --danger: #f87171;   --danger-soft: #2c1213;
+  --info: #6ea8fe;     --info-soft: #0f1d33;
+  --neutral: #a1a1aa;  --neutral-soft: #1c1c1f;
+  --purple: #b195f5;   --purple-soft: #1f1730;
+
+  --accent: #22a690;
+  --accent-hover: #2bb9a1;
+  --on-accent: #09090b;
+  --accent-text: #2bb9a1;
+  --accent-soft: #0e2622;
+  --accent-soft-strong: #13362f;
+  --focus: #22a690;
+  --chart-1: #22a690;
+  --chart-2: #5b8def;
+  --chart-3: #d4742a;
+  color-scheme: dark;
+}
+
+[data-theme="dark"][data-accent="sky"] {
+  --accent: #5daef4;
+  --accent-hover: #8cc4f7;
+  --on-accent: #09090b;
+  --accent-text: #5daef4;
+  --accent-soft: #0f2133;
+  --accent-soft-strong: #143050;
+  --focus: #5daef4;
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+}
+
+[data-density="compact"] {
+  --row-h: 30px;
+  --ctl-h: 28px;
+  --cell-px: 10px;
+}
+
+/* Option B is the compact, keyboard-first one: 13 px base everywhere. */
+[data-option="B"] {
+  --fs-body: 13px;
+  --fs-table: 13px;
+}
+[data-option="B"][data-density="comfortable"] { --row-h: 36px; }
+[data-option="B"][data-density="compact"] { --row-h: 30px; }
+
+@theme inline {
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-input: var(--line-input);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-2s: var(--fg-2-sidebar);
+  --color-fg-3: var(--fg-3);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-strong: var(--accent-soft-strong);
+  --color-focus: var(--focus);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-neutral: var(--neutral);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-purple: var(--purple);
+  --color-purple-soft: var(--purple-soft);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+
+  --font-sans: "Inter Variable", "Vazirmatn Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* 4-px type ramp in px so option B can change body size without touching spacing */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --shadow-float: var(--shadow-float);
+
+  --spacing-row: var(--row-h);
+  --spacing-ctl: var(--ctl-h);
+  --spacing-cell: var(--cell-px);
+
+  --animate-in: pax-in 140ms ease-out;
+  --animate-sheet-in: pax-sheet-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes pax-in {
+  from { opacity: 0; transform: translateY(2px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pax-sheet-in {
+  from { transform: translateX(var(--sheet-from, 16px)); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+[dir="rtl"] { --sheet-from: -16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: var(--fs-body);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  html[lang="en"] body { font-feature-settings: "cv11", "ss01"; }
+  html[lang="fa"] body { line-height: 1.6; }
+  * { border-color: var(--line); }
+  ::selection { background: var(--accent-soft-strong); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 4px; }
+  button, [role="button"] { cursor: default; }
+  input::placeholder, textarea::placeholder { color: var(--fg-2); opacity: 1; }
+}
+
+@layer utilities {
+  /* tabular figures wherever numbers are compared */
+  .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum", "cv11", "ss01"; }
+  .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .flip-rtl:dir(rtl) { transform: scaleX(-1); }
+  .text-pretty { text-wrap: pretty; }
+}
