@@ -44,7 +44,12 @@ for b in files:
             n = m.group(1)
             if n in ('const', 'let', 'var', 'return') or n in wrapped: continue
             if re.search(rf'(?:const|let|var)\s+{re.escape(n)}\s*=', line): continue
-            defs[n].append(('replace', b['file'], orig))
+            # A reassignment still CHAINS to the previous version when that version was
+            # captured in a variable shortly before (e.g. `const c0 = hrCalc;` ... `hrCalc = function`).
+            cap = re.compile(rf'(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*{re.escape(n)}\s*[;,]')
+            back = text[max(0, k - 40):k + 1]
+            kind = 'wrap' if any(cap.search(x[:4000]) for x in back) else 'replace'
+            defs[n].append((kind, b['file'], orig))
         for m in WINASSIGN.finditer(line):
             defs[m.group(1)].append(('window', b['file'], orig))
         m = VIEW.match(line)
@@ -62,7 +67,7 @@ data = {'functions': {n: v for n, v in defs.items()}, 'views': views, 'actions':
 
 L = ['# Function Map — نسخه‌ی فعلی (تولید خودکار)', '',
      f"منبع: فایل‌های استخراج‌شده در `baseline/src` از فایل مبنا (SHA-256 `{man['sha256'][:16]}…`). شماره‌ی خط‌ها مربوط به فایل HTML اصلی است.", '',
-     'روش: جست‌وجوی الگو (Regex)، پس **تقریبی** است. الگوهای شناسایی‌شده: تعریف تابع، `x = function`، الگوی بسته‌بندی `const x0 = x; x = function` (wrap: نسخه‌ی قبلی را صدا می‌زند)، جایگزینی کامل (replace: نسخه‌ی قبلی را دور می‌ریزد)، `window.x = …`، `VIEWS.x = …`، `ACT[\'x\'] = …`. توابعی که داخل closure تعریف شده‌اند هم شمرده می‌شوند، پس ممکن است چند «تعریف» هم‌نام در واقع دو تابع محلی جدا باشند.', '',
+     'روش: جست‌وجوی الگو (Regex)، پس **تقریبی** است. الگوهای شناسایی‌شده: تعریف تابع، `x = function`، بسته‌بندی (wrap: نسخه‌ی قبلی در متغیری نگه داشته و صدا زده می‌شود؛ یعنی **همه‌ی لایه‌ها فعال‌اند** و باید به ترتیب منتقل شوند؛ تشخیص: نگه‌داشتن نسخه‌ی قبلی در ۴۰ خط پیش از بازتعریف)، جایگزینی کامل (replace: نسخه‌ی قبلی نگه داشته نشده)، `window.x = …`، `VIEWS.x = …`، `ACT[\'x\'] = …`. توابعی که داخل closure تعریف شده‌اند هم شمرده می‌شوند، پس ممکن است چند «تعریف» هم‌نام در واقع دو تابع محلی جدا باشند.', '',
      'داده‌ی کامل (همه‌ی توابع) در `function_map.json`.', '',
      '## آمار', '',
      f'- نام‌های تابع شناسایی‌شده: **{len(defs)}**',
