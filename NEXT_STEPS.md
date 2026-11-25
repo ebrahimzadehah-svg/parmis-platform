@@ -2,7 +2,7 @@
 
 ## منتظر شما
 
-1. **پوشه‌ی دائمی** برای این مخزن و ساخت مخزن Git در آن (پوشه‌ی فعلی موقت است).
+1. ~~پوشه‌ی دائمی و مخزن Git~~ ✅ انجام شد: `~/parmis-platform` و مخزن خصوصی GitHub.
 2. **اطلاعات هاست:** [HOSTING_ASSESSMENT.md](HOSTING_ASSESSMENT.md) (فقط تصویر، بدون رمز).
 3. **فایل‌های نسخه‌ی سروری و موارد دیگر:** [MISSING_INFORMATION.md](MISSING_INFORMATION.md)، مخصوصاً M-01، M-03 و M-05.
 

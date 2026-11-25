@@ -4,6 +4,12 @@
 
 نام Parmis نام کاری است و نام تجاری نهایی باید قابل تغییر بماند.
 
+## مخزن
+
+- **GitHub (Private):** `ebrahimzadehah-svg/parmis-platform`
+- **پوشه‌ی محلی:** `~/parmis-platform`
+- Push و Pull فعلاً از طریق GitHub Desktop انجام می‌شود (ترمینال این Mac اعتبارنامه‌ی GitHub ندارد).
+
 ## وضعیت
 
 **Phase 0 (Discovery & Reverse Engineering): گذر اولیه انجام شده، تحلیل کامل در جریان است.** جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
