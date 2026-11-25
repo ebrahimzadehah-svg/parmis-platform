@@ -1,0 +1,1638 @@
+{
+ "inputs": {
+  "A_basic": {
+   "baseline": null,
+   "cals": [],
+   "fin": {
+    "margin": 15
+   },
+   "info": {
+    "cal": "all",
+    "cpmV": 2,
+    "holidays": [],
+    "start": "2026-01-03"
+   },
+   "items": [],
+   "tasks": [
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "S",
+     "it": "",
+     "lvl": 1,
+     "ms": false,
+     "name": "Project",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "M0",
+     "it": "",
+     "lvl": 2,
+     "ms": true,
+     "name": "Start",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 10,
+     "id": "A",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Design",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "M0",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 20,
+     "id": "B",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Procure",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 7,
+     "id": "C",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Site prep",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "M0",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 12,
+     "id": "D",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Install",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "B",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "C",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "E",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Docs",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "M1",
+     "it": "",
+     "lvl": 2,
+     "ms": true,
+     "name": "Handover",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "D",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "E",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    }
+   ]
+  },
+  "B_relations": {
+   "baseline": null,
+   "cals": [],
+   "fin": {
+    "margin": 15
+   },
+   "info": {
+    "cal": "thufri",
+    "cpmV": 2,
+    "holidays": [
+     "2026-01-13"
+    ],
+    "start": "2026-01-03"
+   },
+   "items": [],
+   "tasks": [
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "S",
+     "it": "",
+     "lvl": 1,
+     "ms": false,
+     "name": "Project",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "A",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "A",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 4,
+     "id": "B",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "B FS+2",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 2,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 6,
+     "id": "C",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "C SS+3",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 3,
+       "t": "SS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "D",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "D FF+1",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "B",
+       "lag": 1,
+       "t": "FF"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 2,
+     "id": "E",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "E SF+4",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "C",
+       "lag": 4,
+       "t": "SF"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "F",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "F FS-2",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "B",
+       "lag": -2,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 2,
+     "id": "G",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "G FSM+1",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 1,
+       "t": "FSM"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "H",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "H two preds",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "D",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "F",
+       "lag": 1,
+       "t": "SS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "Z",
+     "it": "",
+     "lvl": 2,
+     "ms": true,
+     "name": "End",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "E",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "G",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "H",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    }
+   ]
+  },
+  "C_constraints": {
+   "baseline": null,
+   "cals": [],
+   "fin": {
+    "margin": 15
+   },
+   "info": {
+    "cal": "fri",
+    "cpmV": 2,
+    "holidays": [],
+    "mfb": "2026-03-15",
+    "start": "2026-01-03"
+   },
+   "items": [],
+   "tasks": [
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "S",
+     "it": "",
+     "lvl": 1,
+     "ms": false,
+     "name": "Project",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "A",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "A",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "cs": "2026-01-20",
+     "ct": "SNET",
+     "d": 4,
+     "id": "B",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "B SNET",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "cs": "2026-01-25",
+     "ct": "FNLT",
+     "d": 6,
+     "id": "C",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "C FNLT",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "cs": "2026-02-01",
+     "ct": "MS",
+     "d": 3,
+     "id": "D",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "D MS",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "B",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "cs": "2026-02-10",
+     "ct": "MF",
+     "d": 4,
+     "id": "E",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "E MF",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "ct": "ALAP",
+     "d": 2,
+     "id": "F",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "F ALAP",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "cs": "2026-01-12",
+     "d": 3,
+     "id": "G",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "G legacy cs only",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "MS1",
+     "it": "",
+     "lvl": 2,
+     "mk": "s",
+     "ms": true,
+     "name": "Start milestone",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "SS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "MF1",
+     "it": "",
+     "lvl": 2,
+     "mk": "f",
+     "ms": true,
+     "name": "Finish milestone",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "D",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "E",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "F",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "C",
+       "lag": 0,
+       "t": "FS"
+      },
+      {
+       "id": "G",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    }
+   ]
+  },
+  "D_hierarchy": {
+   "baseline": null,
+   "cals": [
+    {
+     "hol": [],
+     "id": "c7",
+     "mode": "all"
+    }
+   ],
+   "fin": {
+    "margin": 15
+   },
+   "info": {
+    "cal": "thufri",
+    "cpmV": 2,
+    "holidays": [],
+    "start": "2026-01-03"
+   },
+   "items": [],
+   "tasks": [
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "P",
+     "it": "",
+     "lvl": 1,
+     "ms": false,
+     "name": "Project",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "E",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Engineering",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 8,
+     "id": "E1",
+     "it": "",
+     "lvl": 3,
+     "ms": false,
+     "name": "Basic",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 12,
+     "id": "E2",
+     "it": "",
+     "lvl": 3,
+     "ms": false,
+     "name": "Detail",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "E1",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "C",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Construction",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 15,
+     "id": "C1",
+     "it": "",
+     "lvl": 3,
+     "ms": false,
+     "name": "Civil",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "E",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "cal": "c7",
+     "d": 10,
+     "id": "C2",
+     "it": "",
+     "lvl": 3,
+     "ms": false,
+     "name": "Mechanical (7-day calendar)",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "C1",
+       "lag": 5,
+       "t": "SS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 0,
+     "id": "C3",
+     "it": "",
+     "lvl": 3,
+     "ms": false,
+     "name": "Zero duration",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "C2",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 2,
+     "id": "C4",
+     "it": "",
+     "lvl": 3,
+     "ms": false,
+     "name": "Unknown predecessor",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "NOPE",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "X",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "Close-out",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "C",
+       "lag": 1,
+       "t": "FS"
+      }
+     ]
+    }
+   ]
+  },
+  "E_cycle": {
+   "baseline": null,
+   "cals": [],
+   "fin": {
+    "margin": 15
+   },
+   "info": {
+    "cal": "all",
+    "cpmV": 2,
+    "holidays": [],
+    "start": "2026-01-03"
+   },
+   "items": [],
+   "tasks": [
+    {
+     "af": null,
+     "as": null,
+     "d": 5,
+     "id": "S",
+     "it": "",
+     "lvl": 1,
+     "ms": false,
+     "name": "Project",
+     "pct": 0,
+     "pr": []
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "A",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "A",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "C",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "B",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "B",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "A",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 3,
+     "id": "C",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "C",
+     "pct": 0,
+     "pr": [
+      {
+       "id": "B",
+       "lag": 0,
+       "t": "FS"
+      }
+     ]
+    },
+    {
+     "af": null,
+     "as": null,
+     "d": 2,
+     "id": "D",
+     "it": "",
+     "lvl": 2,
+     "ms": false,
+     "name": "D",
+     "pct": 0,
+     "pr": []
+    }
+   ]
+  }
+ },
+ "outputs": {
+  "A_basic": {
+   "errors": [],
+   "finish": "2026-02-13",
+   "projEnd": "2026-02-13",
+   "tasks": [
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 42,
+     "ef": "2026-02-13",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "S",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 0,
+     "ef": "2026-01-03",
+     "es": "2026-01-03",
+     "ff": 0,
+     "id": "M0",
+     "lf": "2026-01-03",
+     "lp": true,
+     "ls": "2026-01-03",
+     "mk": "s",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.1"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 10,
+     "ef": "2026-01-12",
+     "es": "2026-01-03",
+     "ff": 0,
+     "id": "A",
+     "lf": "2026-01-12",
+     "lp": true,
+     "ls": "2026-01-03",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.2"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 20,
+     "ef": "2026-02-01",
+     "es": "2026-01-13",
+     "ff": 0,
+     "id": "B",
+     "lf": "2026-02-01",
+     "lp": true,
+     "ls": "2026-01-13",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.3"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 7,
+     "ef": "2026-01-09",
+     "es": "2026-01-03",
+     "ff": 23,
+     "id": "C",
+     "lf": "2026-02-01",
+     "lp": false,
+     "ls": "2026-01-26",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 23,
+     "wbs": "1.4"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 12,
+     "ef": "2026-02-13",
+     "es": "2026-02-02",
+     "ff": 0,
+     "id": "D",
+     "lf": "2026-02-13",
+     "lp": true,
+     "ls": "2026-02-02",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.5"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 3,
+     "ef": "2026-01-15",
+     "es": "2026-01-13",
+     "ff": 29,
+     "id": "E",
+     "lf": "2026-02-13",
+     "lp": false,
+     "ls": "2026-02-11",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 29,
+     "wbs": "1.6"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 0,
+     "ef": "2026-02-13",
+     "es": "2026-02-13",
+     "ff": 0,
+     "id": "M1",
+     "lf": "2026-02-13",
+     "lp": true,
+     "ls": "2026-02-13",
+     "mk": "f",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.7"
+    }
+   ]
+  },
+  "A_impact": {
+   "deltaDays": 0,
+   "fin0": "2026-02-13",
+   "fin1": "2026-02-13"
+  },
+  "A_impact_beyond_float": {
+   "deltaDays": 7,
+   "fin0": "2026-02-13",
+   "fin1": "2026-02-20"
+  },
+  "B_relations": {
+   "errors": [],
+   "finish": "2026-02-08",
+   "projEnd": "2026-02-08",
+   "tasks": [
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 37,
+     "ef": "2026-02-08",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "S",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 5,
+     "ef": "2026-01-07",
+     "es": "2026-01-03",
+     "ff": 0,
+     "id": "A",
+     "lf": "2026-01-07",
+     "lp": true,
+     "ls": "2026-01-03",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.1"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 4,
+     "ef": "2026-01-18",
+     "es": "2026-01-12",
+     "ff": 0,
+     "id": "B",
+     "lf": "2026-02-02",
+     "lp": false,
+     "ls": "2026-01-28",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 11,
+     "wbs": "1.2"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 6,
+     "ef": "2026-01-14",
+     "es": "2026-01-06",
+     "ff": 0,
+     "id": "C",
+     "lf": "2026-02-08",
+     "lp": false,
+     "ls": "2026-02-01",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 17,
+     "wbs": "1.3"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 3,
+     "ef": "2026-01-19",
+     "es": "2026-01-17",
+     "ff": 0,
+     "id": "D",
+     "lf": "2026-02-03",
+     "lp": false,
+     "ls": "2026-02-01",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 11,
+     "wbs": "1.4"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 2,
+     "ef": "2026-01-11",
+     "es": "2026-01-10",
+     "ff": 19,
+     "id": "E",
+     "lf": "2026-02-08",
+     "lp": false,
+     "ls": "2026-02-07",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 19,
+     "wbs": "1.5"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 5,
+     "ef": "2026-01-21",
+     "es": "2026-01-17",
+     "ff": 2,
+     "id": "F",
+     "lf": "2026-02-08",
+     "lp": false,
+     "ls": "2026-02-02",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 12,
+     "wbs": "1.6"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 2,
+     "ef": "2026-02-08",
+     "es": "2026-02-07",
+     "ff": 0,
+     "id": "G",
+     "lf": "2026-02-08",
+     "lp": true,
+     "ls": "2026-02-07",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.7"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 3,
+     "ef": "2026-01-24",
+     "es": "2026-01-20",
+     "ff": 11,
+     "id": "H",
+     "lf": "2026-02-08",
+     "lp": false,
+     "ls": "2026-02-04",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 11,
+     "wbs": "1.8"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 0,
+     "ef": "2026-02-08",
+     "es": "2026-02-08",
+     "ff": 0,
+     "id": "Z",
+     "lf": "2026-02-08",
+     "lp": true,
+     "ls": "2026-02-08",
+     "mk": "f",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.9"
+    }
+   ]
+  },
+  "C_constraints": {
+   "errors": [],
+   "finish": "2026-02-10",
+   "projEnd": "2026-02-10",
+   "tasks": [
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 39,
+     "ef": "2026-02-10",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "S",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 5,
+     "ef": "2026-01-07",
+     "es": "2026-01-03",
+     "ff": 0,
+     "id": "A",
+     "lf": "2026-01-18",
+     "lp": false,
+     "ls": "2026-01-13",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 9,
+     "wbs": "1.1"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 4,
+     "ef": "2026-01-24",
+     "es": "2026-01-20",
+     "ff": 6,
+     "id": "B",
+     "lf": "2026-01-31",
+     "lp": false,
+     "ls": "2026-01-27",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 6,
+     "wbs": "1.2"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 6,
+     "ef": "2026-01-14",
+     "es": "2026-01-08",
+     "ff": 9,
+     "id": "C",
+     "lf": "2026-01-25",
+     "lp": false,
+     "ls": "2026-01-19",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 9,
+     "wbs": "1.3"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 3,
+     "ef": "2026-02-03",
+     "es": "2026-02-01",
+     "ff": 0,
+     "id": "D",
+     "lf": "2026-02-03",
+     "lp": false,
+     "ls": "2026-02-01",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.4"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 4,
+     "ef": "2026-02-10",
+     "es": "2026-02-07",
+     "ff": 0,
+     "id": "E",
+     "lf": "2026-02-10",
+     "lp": true,
+     "ls": "2026-02-07",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.5"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 2,
+     "ef": "2026-02-10",
+     "es": "2026-02-09",
+     "ff": 0,
+     "id": "F",
+     "lf": "2026-03-15",
+     "lp": true,
+     "ls": "2026-03-14",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 28,
+     "wbs": "1.6"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 3,
+     "ef": "2026-01-14",
+     "es": "2026-01-12",
+     "ff": 23,
+     "id": "G",
+     "lf": "2026-03-15",
+     "lp": false,
+     "ls": "2026-03-12",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 51,
+     "wbs": "1.7"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 0,
+     "ef": "2026-01-03",
+     "es": "2026-01-03",
+     "ff": 62,
+     "id": "MS1",
+     "lf": "2026-03-16",
+     "lp": false,
+     "ls": "2026-03-16",
+     "mk": "s",
+     "near": false,
+     "sum": false,
+     "tf": 62,
+     "wbs": "1.8"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 0,
+     "ef": "2026-02-10",
+     "es": "2026-02-10",
+     "ff": 28,
+     "id": "MF1",
+     "lf": "2026-03-15",
+     "lp": true,
+     "ls": "2026-03-15",
+     "mk": "f",
+     "near": false,
+     "sum": false,
+     "tf": 28,
+     "wbs": "1.9"
+    }
+   ]
+  },
+  "D_hierarchy": {
+   "errors": [],
+   "finish": "2026-02-24",
+   "projEnd": "2026-02-24",
+   "tasks": [
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 53,
+     "ef": "2026-02-24",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "P",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 26,
+     "ef": "2026-01-28",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "E",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1.1"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 8,
+     "ef": "2026-01-12",
+     "es": "2026-01-03",
+     "ff": 0,
+     "id": "E1",
+     "lf": "2026-01-12",
+     "lp": true,
+     "ls": "2026-01-03",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.1.1"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 12,
+     "ef": "2026-01-28",
+     "es": "2026-01-13",
+     "ff": 0,
+     "id": "E2",
+     "lf": "2026-01-28",
+     "lp": true,
+     "ls": "2026-01-13",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.1.2"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 47,
+     "ef": "2026-02-18",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "C",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1.2"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 15,
+     "ef": "2026-02-18",
+     "es": "2026-01-31",
+     "ff": 0,
+     "id": "C1",
+     "lf": "2026-02-18",
+     "lp": true,
+     "ls": "2026-01-31",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.2.1"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 10,
+     "ef": "2026-02-14",
+     "es": "2026-02-05",
+     "ff": 0,
+     "id": "C2",
+     "lf": "2026-02-17",
+     "lp": false,
+     "ls": "2026-02-08",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 3,
+     "wbs": "1.2.2"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 1,
+     "ef": "2026-02-15",
+     "es": "2026-02-15",
+     "ff": 3,
+     "id": "C3",
+     "lf": "2026-02-18",
+     "lp": false,
+     "ls": "2026-02-18",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 3,
+     "wbs": "1.2.3"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 2,
+     "ef": "2026-01-04",
+     "es": "2026-01-03",
+     "ff": 33,
+     "id": "C4",
+     "lf": "2026-02-18",
+     "lp": false,
+     "ls": "2026-02-17",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 33,
+     "wbs": "1.2.4"
+    },
+    {
+     "crit": true,
+     "cyc": false,
+     "dur": 3,
+     "ef": "2026-02-24",
+     "es": "2026-02-22",
+     "ff": 0,
+     "id": "X",
+     "lf": "2026-02-24",
+     "lp": true,
+     "ls": "2026-02-22",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.3"
+    }
+   ]
+  },
+  "E_cycle": {
+   "errors": [
+    {
+     "id": "A",
+     "msg": "وابستگی حلقه‌ای"
+    },
+    {
+     "id": "B",
+     "msg": "وابستگی حلقه‌ای"
+    },
+    {
+     "id": "C",
+     "msg": "وابستگی حلقه‌ای"
+    }
+   ],
+   "finish": "2026-01-04",
+   "projEnd": "2026-01-11",
+   "tasks": [
+    {
+     "crit": true,
+     "cyc": true,
+     "dur": 2,
+     "ef": "2026-01-04",
+     "es": "2026-01-03",
+     "ff": null,
+     "id": "S",
+     "lf": null,
+     "lp": false,
+     "ls": null,
+     "mk": "",
+     "near": false,
+     "sum": true,
+     "tf": 0,
+     "wbs": "1"
+    },
+    {
+     "crit": false,
+     "cyc": true,
+     "dur": 3,
+     "ef": "2026-01-05",
+     "es": "2026-01-03",
+     "ff": 6,
+     "id": "A",
+     "lf": "2026-01-11",
+     "lp": false,
+     "ls": "2026-01-09",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 6,
+     "wbs": "1.1"
+    },
+    {
+     "crit": false,
+     "cyc": true,
+     "dur": 3,
+     "ef": "2026-01-08",
+     "es": "2026-01-06",
+     "ff": 3,
+     "id": "B",
+     "lf": "2026-01-11",
+     "lp": false,
+     "ls": "2026-01-09",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 3,
+     "wbs": "1.2"
+    },
+    {
+     "crit": true,
+     "cyc": true,
+     "dur": 3,
+     "ef": "2026-01-11",
+     "es": "2026-01-09",
+     "ff": 0,
+     "id": "C",
+     "lf": "2026-01-11",
+     "lp": true,
+     "ls": "2026-01-09",
+     "mk": "",
+     "near": false,
+     "sum": false,
+     "tf": 0,
+     "wbs": "1.3"
+    },
+    {
+     "crit": false,
+     "cyc": false,
+     "dur": 2,
+     "ef": "2026-01-04",
+     "es": "2026-01-03",
+     "ff": 7,
+     "id": "D",
+     "lf": "2026-01-11",
+     "lp": false,
+     "ls": "2026-01-10",
+     "mk": "",
+     "near": true,
+     "sum": false,
+     "tf": 7,
+     "wbs": "1.4"
+    }
+   ]
+  }
+ }
+}

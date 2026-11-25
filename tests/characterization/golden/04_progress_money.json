@@ -1,0 +1,3570 @@
+{
+ "inputs": {
+  "after_plan_end": {
+   "P": {
+    "baseline": null,
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "start": "2026-01-03"
+    },
+    "items": [
+     {
+      "amount": 1200,
+      "code": "R1",
+      "title": "Engineering"
+     },
+     {
+      "amount": 9000,
+      "budget": 7000,
+      "code": "R2",
+      "title": "Procurement"
+     },
+     {
+      "amount": 3800,
+      "code": "R3",
+      "title": "Construction"
+     }
+    ],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2026-06-01"
+  },
+  "before_start": {
+   "P": {
+    "baseline": null,
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "start": "2026-01-03"
+    },
+    "items": [
+     {
+      "amount": 1200,
+      "code": "R1",
+      "title": "Engineering"
+     },
+     {
+      "amount": 9000,
+      "budget": 7000,
+      "code": "R2",
+      "title": "Procurement"
+     },
+     {
+      "amount": 3800,
+      "code": "R3",
+      "title": "Construction"
+     }
+    ],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2025-12-31"
+  },
+  "no_items": {
+   "P": {
+    "baseline": null,
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "start": "2026-01-03"
+    },
+    "items": [],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2026-02-01"
+  },
+  "progress_override": {
+   "P": {
+    "baseline": null,
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "oos": "po",
+     "start": "2026-01-03"
+    },
+    "items": [
+     {
+      "amount": 1200,
+      "code": "R1",
+      "title": "Engineering"
+     },
+     {
+      "amount": 9000,
+      "budget": 7000,
+      "code": "R2",
+      "title": "Procurement"
+     },
+     {
+      "amount": 3800,
+      "code": "R3",
+      "title": "Construction"
+     }
+    ],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2026-02-01"
+  },
+  "remaining_and_resume": {
+   "P": {
+    "baseline": null,
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "start": "2026-01-03"
+    },
+    "items": [
+     {
+      "amount": 1200,
+      "code": "R1",
+      "title": "Engineering"
+     },
+     {
+      "amount": 9000,
+      "budget": 7000,
+      "code": "R2",
+      "title": "Procurement"
+     },
+     {
+      "amount": 3800,
+      "code": "R3",
+      "title": "Construction"
+     }
+    ],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "rem": 3
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "res": "2026-02-10",
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2026-02-01"
+  },
+  "retained_logic": {
+   "P": {
+    "baseline": null,
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "start": "2026-01-03"
+    },
+    "items": [
+     {
+      "amount": 1200,
+      "code": "R1",
+      "title": "Engineering"
+     },
+     {
+      "amount": 9000,
+      "budget": 7000,
+      "code": "R2",
+      "title": "Procurement"
+     },
+     {
+      "amount": 3800,
+      "code": "R3",
+      "title": "Construction"
+     }
+    ],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2026-02-01"
+  },
+  "with_baseline": {
+   "P": {
+    "baseline": {
+     "t": {
+      "C1": [
+       20479,
+       20489
+      ],
+      "E1": [
+       20456,
+       20463
+      ],
+      "E2": [
+       20464,
+       20478
+      ]
+     }
+    },
+    "cals": [],
+    "fin": {
+     "margin": 15
+    },
+    "info": {
+     "cal": "all",
+     "cpmV": 2,
+     "holidays": [],
+     "start": "2026-01-03"
+    },
+    "items": [
+     {
+      "amount": 1200,
+      "code": "R1",
+      "title": "Engineering"
+     },
+     {
+      "amount": 9000,
+      "budget": 7000,
+      "code": "R2",
+      "title": "Procurement"
+     },
+     {
+      "amount": 3800,
+      "code": "R3",
+      "title": "Construction"
+     }
+    ],
+    "tasks": [
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P",
+      "it": "",
+      "lvl": 1,
+      "ms": false,
+      "name": "Project",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "ENG",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Engineering",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": "2026-01-13",
+      "as": "2026-01-03",
+      "d": 10,
+      "id": "E1",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Basic design",
+      "pct": 1,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": "2026-01-14",
+      "d": 20,
+      "id": "E2",
+      "it": "R1",
+      "lvl": 3,
+      "ms": false,
+      "name": "Detail design",
+      "pct": 0.6,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "PRC",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Procurement",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "P1",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Order",
+      "pct": 1,
+      "pr": [
+       {
+        "id": "E1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": "2026-01-20",
+      "d": 30,
+      "id": "P2",
+      "it": "R2",
+      "lvl": 3,
+      "ms": false,
+      "name": "Manufacture (double weight)",
+      "pct": 0.25,
+      "pr": [
+       {
+        "id": "P1",
+        "lag": 0,
+        "t": "FS"
+       }
+      ],
+      "wf": 2
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "CON",
+      "it": "",
+      "lvl": 2,
+      "ms": false,
+      "name": "Construction",
+      "pct": 0,
+      "pr": []
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 15,
+      "id": "C1",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Civil",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "E2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 12,
+      "id": "C2",
+      "it": "R3",
+      "lvl": 3,
+      "ms": false,
+      "name": "Install",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C1",
+        "lag": 0,
+        "t": "FS"
+       },
+       {
+        "id": "P2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 4,
+      "id": "C3",
+      "it": "",
+      "lvl": 3,
+      "ms": false,
+      "name": "Unlinked to any item",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C2",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     },
+     {
+      "af": null,
+      "as": null,
+      "d": 5,
+      "id": "M",
+      "it": "",
+      "lvl": 2,
+      "ms": true,
+      "name": "Handover",
+      "pct": 0,
+      "pr": [
+       {
+        "id": "C3",
+        "lag": 0,
+        "t": "FS"
+       }
+      ]
+     }
+    ]
+   },
+   "asOf": "2026-02-01"
+  }
+ },
+ "outputs": {
+  "after_plan_end": {
+   "asOf": "2026-06-01",
+   "earned": {
+    "cost": 2901.846154,
+    "rev": 3649.230769
+   },
+   "forecastEnd": "2026-07-10",
+   "itemBudget": {
+    "R1": 1020,
+    "R2": 7000,
+    "R3": 3230
+   },
+   "items": {
+    "R1": {
+     "act": 880,
+     "actPct": 0.733333,
+     "amount": 1200,
+     "plan": 1200,
+     "planPct": 1,
+     "w": 1200
+    },
+    "R2": {
+     "act": 2769.230769,
+     "actPct": 0.307692,
+     "amount": 9000,
+     "plan": 9000,
+     "planPct": 1,
+     "w": 9000
+    },
+    "R3": {
+     "act": 0,
+     "actPct": 0,
+     "amount": 3800,
+     "plan": 3800,
+     "planPct": 1,
+     "w": 3800
+    }
+   },
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.260659,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 1,
+     "slip": 0.739341,
+     "st": "late",
+     "sum": true,
+     "w": 14000,
+     "wc": 11250,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-07-10",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 1,
+     "slip": 0.266667,
+     "st": "late",
+     "sum": true,
+     "w": 1200,
+     "wc": 1020,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-06-09",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-12",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 400,
+     "wc": 340,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-13",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 1,
+     "slip": 0.4,
+     "st": "late",
+     "sum": false,
+     "w": 800,
+     "wc": 680,
+     "wd": 20,
+     "xcrit": true,
+     "xf": "2026-06-09",
+     "xs": "2026-01-14",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.307692,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 1,
+     "slip": 0.692308,
+     "st": "late",
+     "sum": true,
+     "w": 9000,
+     "wc": 7000,
+     "wd": 35,
+     "xcrit": true,
+     "xf": "2026-06-24",
+     "xs": "2026-01-13",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 692.307692,
+     "wc": 538.461538,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2026-01-17",
+     "xs": "2026-01-13",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 1,
+     "slip": 0.75,
+     "st": "late",
+     "sum": false,
+     "w": 8307.692308,
+     "wc": 6461.538462,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-06-24",
+     "xs": "2026-01-20",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-02-02",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 1,
+     "slip": 1,
+     "st": "latestart",
+     "sum": true,
+     "w": 3800,
+     "wc": 3230,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-07-10",
+     "xs": "2026-06-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-02-02",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 1,
+     "slip": 1,
+     "st": "latestart",
+     "sum": false,
+     "w": 2111.111111,
+     "wc": 1794.444444,
+     "wd": 15,
+     "xcrit": true,
+     "xf": "2026-06-24",
+     "xs": "2026-06-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 1,
+     "slip": 1,
+     "st": "latestart",
+     "sum": false,
+     "w": 1688.888889,
+     "wc": 1435.555556,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-07-06",
+     "xs": "2026-06-25",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 1,
+     "slip": 1,
+     "st": "latestart",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-07-10",
+     "xs": "2026-07-07",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 1,
+     "slip": 1,
+     "st": "latestart",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-07-10",
+     "xs": "2026-07-10",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 11250,
+    "rev": 14000
+   }
+  },
+  "before_start": {
+   "asOf": "2025-12-31",
+   "earned": {
+    "cost": 2901.846154,
+    "rev": 3649.230769
+   },
+   "forecastEnd": "2026-02-21",
+   "itemBudget": {
+    "R1": 1020,
+    "R2": 7000,
+    "R3": 3230
+   },
+   "items": {
+    "R1": {
+     "act": 880,
+     "actPct": 0.733333,
+     "amount": 1200,
+     "plan": 0,
+     "planPct": 0,
+     "w": 1200
+    },
+    "R2": {
+     "act": 2769.230769,
+     "actPct": 0.307692,
+     "amount": 9000,
+     "plan": 0,
+     "planPct": 0,
+     "w": 9000
+    },
+    "R3": {
+     "act": 0,
+     "actPct": 0,
+     "amount": 3800,
+     "plan": 0,
+     "planPct": 0,
+     "w": 3800
+    }
+   },
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.260659,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 0,
+     "slip": -0.260659,
+     "st": "prog",
+     "sum": true,
+     "w": 14000,
+     "wc": 11250,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-02-21",
+     "xs": "2025-12-31",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 0,
+     "slip": -0.733333,
+     "st": "prog",
+     "sum": true,
+     "w": 1200,
+     "wc": 1020,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-01-21",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-12",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 0,
+     "slip": -1,
+     "st": "done",
+     "sum": false,
+     "w": 400,
+     "wc": 340,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-13",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 0,
+     "slip": -0.6,
+     "st": "prog",
+     "sum": false,
+     "w": 800,
+     "wc": 680,
+     "wd": 20,
+     "xcrit": true,
+     "xf": "2026-01-21",
+     "xs": "2026-01-14",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.307692,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 0,
+     "slip": -0.307692,
+     "st": "prog",
+     "sum": true,
+     "w": 9000,
+     "wc": 7000,
+     "wd": 35,
+     "xcrit": false,
+     "xf": "2026-01-25",
+     "xs": "2025-12-31",
+     "xtf": 11
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 0,
+     "slip": -1,
+     "st": "done",
+     "sum": false,
+     "w": 692.307692,
+     "wc": 538.461538,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2025-12-31",
+     "xs": "2025-12-31",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 0,
+     "slip": -0.25,
+     "st": "prog",
+     "sum": false,
+     "w": 8307.692308,
+     "wc": 6461.538462,
+     "wd": 30,
+     "xcrit": false,
+     "xf": "2026-01-25",
+     "xs": "2026-01-03",
+     "xtf": 11
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-02-02",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": true,
+     "w": 3800,
+     "wc": 3230,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-02-21",
+     "xs": "2026-01-22",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-02-02",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 2111.111111,
+     "wc": 1794.444444,
+     "wd": 15,
+     "xcrit": true,
+     "xf": "2026-02-05",
+     "xs": "2026-01-22",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 1688.888889,
+     "wc": 1435.555556,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-02-17",
+     "xs": "2026-02-06",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-02-21",
+     "xs": "2026-02-18",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-02-21",
+     "xs": "2026-02-21",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 0,
+    "rev": 0
+   }
+  },
+  "no_items": {
+   "asOf": "2026-02-01",
+   "earned": {
+    "cost": 0,
+    "rev": 0
+   },
+   "forecastEnd": "2026-03-12",
+   "itemBudget": {},
+   "items": {},
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.359375,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 0.520833,
+     "slip": 0.161458,
+     "st": "prog",
+     "sum": true,
+     "w": 0,
+     "wc": 0,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 1,
+     "slip": 0.266667,
+     "st": "prog",
+     "sum": true,
+     "w": 0,
+     "wc": 0,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-12",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-13",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 1,
+     "slip": 0.4,
+     "st": "prog",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 20,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-14",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.357143,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 0.571429,
+     "slip": 0.214286,
+     "st": "prog",
+     "sum": true,
+     "w": 0,
+     "wc": 0,
+     "wd": 35,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-13",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2026-01-17",
+     "xs": "2026-01-13",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 0.5,
+     "slip": 0.25,
+     "st": "prog",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-20",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-02-02",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": true,
+     "w": 0,
+     "wc": 0,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-02-02",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 15,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-03-08",
+     "xs": "2026-02-25",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-09",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-12",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 0,
+    "rev": 0
+   }
+  },
+  "plan_at_dates": [
+   {
+    "d": "2026-01-03",
+    "engineering": 0.033333,
+    "project": 0.002857
+   },
+   {
+    "d": "2026-01-20",
+    "engineering": 0.6,
+    "project": 0.16022
+   },
+   {
+    "d": "2026-02-10",
+    "engineering": 1,
+    "project": 0.700366
+   },
+   {
+    "d": "2026-03-10",
+    "engineering": 1,
+    "project": 1
+   }
+  ],
+  "progress_override": {
+   "asOf": "2026-02-01",
+   "earned": {
+    "cost": 2901.846154,
+    "rev": 3649.230769
+   },
+   "forecastEnd": "2026-03-12",
+   "itemBudget": {
+    "R1": 1020,
+    "R2": 7000,
+    "R3": 3230
+   },
+   "items": {
+    "R1": {
+     "act": 880,
+     "actPct": 0.733333,
+     "amount": 1200,
+     "plan": 1200,
+     "planPct": 1,
+     "w": 1200
+    },
+    "R2": {
+     "act": 2769.230769,
+     "actPct": 0.307692,
+     "amount": 9000,
+     "plan": 4846.153846,
+     "planPct": 0.538462,
+     "w": 9000
+    },
+    "R3": {
+     "act": 0,
+     "actPct": 0,
+     "amount": 3800,
+     "plan": 0,
+     "planPct": 0,
+     "w": 3800
+    }
+   },
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.260659,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 0.431868,
+     "slip": 0.171209,
+     "st": "prog",
+     "sum": true,
+     "w": 14000,
+     "wc": 11250,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 1,
+     "slip": 0.266667,
+     "st": "prog",
+     "sum": true,
+     "w": 1200,
+     "wc": 1020,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-12",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 400,
+     "wc": 340,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-13",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 1,
+     "slip": 0.4,
+     "st": "prog",
+     "sum": false,
+     "w": 800,
+     "wc": 680,
+     "wd": 20,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-14",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.307692,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 0.538462,
+     "slip": 0.230769,
+     "st": "prog",
+     "sum": true,
+     "w": 9000,
+     "wc": 7000,
+     "wd": 35,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-13",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 692.307692,
+     "wc": 538.461538,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2026-01-17",
+     "xs": "2026-01-13",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 0.5,
+     "slip": 0.25,
+     "st": "prog",
+     "sum": false,
+     "w": 8307.692308,
+     "wc": 6461.538462,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-20",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-02-02",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": true,
+     "w": 3800,
+     "wc": 3230,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-02-02",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 2111.111111,
+     "wc": 1794.444444,
+     "wd": 15,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 1688.888889,
+     "wc": 1435.555556,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-03-08",
+     "xs": "2026-02-25",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-09",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-12",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 4789.230769,
+    "rev": 6046.153846
+   }
+  },
+  "remaining_and_resume": {
+   "asOf": "2026-02-01",
+   "earned": {
+    "cost": 2901.846154,
+    "rev": 3649.230769
+   },
+   "forecastEnd": "2026-03-20",
+   "itemBudget": {
+    "R1": 1020,
+    "R2": 7000,
+    "R3": 3230
+   },
+   "items": {
+    "R1": {
+     "act": 880,
+     "actPct": 0.733333,
+     "amount": 1200,
+     "plan": 1200,
+     "planPct": 1,
+     "w": 1200
+    },
+    "R2": {
+     "act": 2769.230769,
+     "actPct": 0.307692,
+     "amount": 9000,
+     "plan": 4846.153846,
+     "planPct": 0.538462,
+     "w": 9000
+    },
+    "R3": {
+     "act": 0,
+     "actPct": 0,
+     "amount": 3800,
+     "plan": 0,
+     "planPct": 0,
+     "w": 3800
+    }
+   },
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.260659,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 0.431868,
+     "slip": 0.171209,
+     "st": "prog",
+     "sum": true,
+     "w": 14000,
+     "wc": 11250,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-03-20",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 1,
+     "slip": 0.266667,
+     "st": "prog",
+     "sum": true,
+     "w": 1200,
+     "wc": 1020,
+     "wd": 30,
+     "xcrit": false,
+     "xf": "2026-02-04",
+     "xs": "2026-01-03",
+     "xtf": 13
+    },
+    {
+     "bf": "2026-01-12",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 400,
+     "wc": 340,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-13",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 1,
+     "slip": 0.4,
+     "st": "prog",
+     "sum": false,
+     "w": 800,
+     "wc": 680,
+     "wd": 20,
+     "xcrit": false,
+     "xf": "2026-02-04",
+     "xs": "2026-01-14",
+     "xtf": 13
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.307692,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 0.538462,
+     "slip": 0.230769,
+     "st": "prog",
+     "sum": true,
+     "w": 9000,
+     "wc": 7000,
+     "wd": 35,
+     "xcrit": true,
+     "xf": "2026-03-04",
+     "xs": "2026-01-13",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 692.307692,
+     "wc": 538.461538,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2026-01-17",
+     "xs": "2026-01-13",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 0.5,
+     "slip": 0.25,
+     "st": "prog",
+     "sum": false,
+     "w": 8307.692308,
+     "wc": 6461.538462,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-03-04",
+     "xs": "2026-01-20",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-02-02",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": true,
+     "w": 3800,
+     "wc": 3230,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-03-20",
+     "xs": "2026-02-05",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-02-02",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 2111.111111,
+     "wc": 1794.444444,
+     "wd": 15,
+     "xcrit": false,
+     "xf": "2026-02-19",
+     "xs": "2026-02-05",
+     "xtf": 13
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 1688.888889,
+     "wc": 1435.555556,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-03-16",
+     "xs": "2026-03-05",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-03-20",
+     "xs": "2026-03-17",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-03-20",
+     "xs": "2026-03-20",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 4789.230769,
+    "rev": 6046.153846
+   }
+  },
+  "retained_logic": {
+   "asOf": "2026-02-01",
+   "earned": {
+    "cost": 2901.846154,
+    "rev": 3649.230769
+   },
+   "forecastEnd": "2026-03-12",
+   "itemBudget": {
+    "R1": 1020,
+    "R2": 7000,
+    "R3": 3230
+   },
+   "items": {
+    "R1": {
+     "act": 880,
+     "actPct": 0.733333,
+     "amount": 1200,
+     "plan": 1200,
+     "planPct": 1,
+     "w": 1200
+    },
+    "R2": {
+     "act": 2769.230769,
+     "actPct": 0.307692,
+     "amount": 9000,
+     "plan": 4846.153846,
+     "planPct": 0.538462,
+     "w": 9000
+    },
+    "R3": {
+     "act": 0,
+     "actPct": 0,
+     "amount": 3800,
+     "plan": 0,
+     "planPct": 0,
+     "w": 3800
+    }
+   },
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.260659,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 0.431868,
+     "slip": 0.171209,
+     "st": "prog",
+     "sum": true,
+     "w": 14000,
+     "wc": 11250,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 1,
+     "slip": 0.266667,
+     "st": "prog",
+     "sum": true,
+     "w": 1200,
+     "wc": 1020,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-12",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 400,
+     "wc": 340,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-01",
+     "bs": "2026-01-13",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 1,
+     "slip": 0.4,
+     "st": "prog",
+     "sum": false,
+     "w": 800,
+     "wc": 680,
+     "wd": 20,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-14",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.307692,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 0.538462,
+     "slip": 0.230769,
+     "st": "prog",
+     "sum": true,
+     "w": 9000,
+     "wc": 7000,
+     "wd": 35,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-13",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 692.307692,
+     "wc": 538.461538,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2026-01-17",
+     "xs": "2026-01-13",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 0.5,
+     "slip": 0.25,
+     "st": "prog",
+     "sum": false,
+     "w": 8307.692308,
+     "wc": 6461.538462,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-20",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-02-02",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": true,
+     "w": 3800,
+     "wc": 3230,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-02-02",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 2111.111111,
+     "wc": 1794.444444,
+     "wd": 15,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 1688.888889,
+     "wc": 1435.555556,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-03-08",
+     "xs": "2026-02-25",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-09",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-12",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 4789.230769,
+    "rev": 6046.153846
+   }
+  },
+  "s_curve_8pts": [
+   {
+    "cost": 0,
+    "d": "2026-01-02",
+    "p": 0,
+    "rev": 0
+   },
+   {
+    "cost": 272,
+    "d": "2026-01-10",
+    "p": 0.022857,
+    "rev": 320
+   },
+   {
+    "cost": 1297.846154,
+    "d": "2026-01-18",
+    "p": 0.114945,
+    "rev": 1609.230769
+   },
+   {
+    "cost": 3292.923077,
+    "d": "2026-01-26",
+    "p": 0.296044,
+    "rev": 4144.615385
+   },
+   {
+    "cost": 5459.259259,
+    "d": "2026-02-03",
+    "p": 0.491534,
+    "rev": 6881.481481
+   },
+   {
+    "cost": 8139.373219,
+    "d": "2026-02-11",
+    "p": 0.730199,
+    "rev": 10222.792023
+   },
+   {
+    "cost": 10173.333333,
+    "d": "2026-02-19",
+    "p": 0.909524,
+    "rev": 12733.333333
+   },
+   {
+    "cost": 11130.37037,
+    "d": "2026-02-27",
+    "p": 0.989947,
+    "rev": 13859.259259
+   },
+   {
+    "cost": 11250,
+    "d": "2026-03-04",
+    "p": 1,
+    "rev": 14000
+   }
+  ],
+  "with_baseline": {
+   "asOf": "2026-02-01",
+   "earned": {
+    "cost": 2901.846154,
+    "rev": 3649.230769
+   },
+   "forecastEnd": "2026-03-12",
+   "itemBudget": {
+    "R1": 1020,
+    "R2": 7000,
+    "R3": 3230
+   },
+   "items": {
+    "R1": {
+     "act": 880,
+     "actPct": 0.733333,
+     "amount": 1200,
+     "plan": 1200,
+     "planPct": 1,
+     "w": 1200
+    },
+    "R2": {
+     "act": 2769.230769,
+     "actPct": 0.307692,
+     "amount": 9000,
+     "plan": 4846.153846,
+     "planPct": 0.538462,
+     "w": 9000
+    },
+    "R3": {
+     "act": 0,
+     "actPct": 0,
+     "amount": 3800,
+     "plan": 1343.434343,
+     "planPct": 0.353535,
+     "w": 3800
+    }
+   },
+   "nodes": [
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-03",
+     "ef": "2026-03-04",
+     "eff": 0.260659,
+     "es": "2026-01-03",
+     "id": "P",
+     "plan": 0.527828,
+     "slip": 0.267168,
+     "st": "prog",
+     "sum": true,
+     "w": 14000,
+     "wc": 11250,
+     "wd": 96,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-25",
+     "bs": "2026-01-03",
+     "ef": "2026-02-01",
+     "eff": 0.733333,
+     "es": "2026-01-03",
+     "id": "ENG",
+     "plan": 1,
+     "slip": 0.266667,
+     "st": "prog",
+     "sum": true,
+     "w": 1200,
+     "wc": 1020,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-03",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-10",
+     "bs": "2026-01-03",
+     "ef": "2026-01-12",
+     "eff": 1,
+     "es": "2026-01-03",
+     "id": "E1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 400,
+     "wc": 340,
+     "wd": 10,
+     "xcrit": false,
+     "xf": "2026-01-13",
+     "xs": "2026-01-03",
+     "xtf": null
+    },
+    {
+     "bf": "2026-01-25",
+     "bs": "2026-01-11",
+     "ef": "2026-02-01",
+     "eff": 0.6,
+     "es": "2026-01-13",
+     "id": "E2",
+     "plan": 1,
+     "slip": 0.4,
+     "st": "prog",
+     "sum": false,
+     "w": 800,
+     "wc": 680,
+     "wd": 20,
+     "xcrit": true,
+     "xf": "2026-02-09",
+     "xs": "2026-01-14",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-13",
+     "ef": "2026-02-16",
+     "eff": 0.307692,
+     "es": "2026-01-13",
+     "id": "PRC",
+     "plan": 0.538462,
+     "slip": 0.230769,
+     "st": "prog",
+     "sum": true,
+     "w": 9000,
+     "wc": 7000,
+     "wd": 35,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-13",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-01-17",
+     "bs": "2026-01-13",
+     "ef": "2026-01-17",
+     "eff": 1,
+     "es": "2026-01-13",
+     "id": "P1",
+     "plan": 1,
+     "slip": 0,
+     "st": "done",
+     "sum": false,
+     "w": 692.307692,
+     "wc": 538.461538,
+     "wd": 5,
+     "xcrit": false,
+     "xf": "2026-01-17",
+     "xs": "2026-01-13",
+     "xtf": null
+    },
+    {
+     "bf": "2026-02-16",
+     "bs": "2026-01-18",
+     "ef": "2026-02-16",
+     "eff": 0.25,
+     "es": "2026-01-18",
+     "id": "P2",
+     "plan": 0.5,
+     "slip": 0.25,
+     "st": "prog",
+     "sum": false,
+     "w": 8307.692308,
+     "wc": 6461.538462,
+     "wd": 30,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-01-20",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-01-26",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "CON",
+     "plan": 0.353535,
+     "slip": 0.353535,
+     "st": "notstarted",
+     "sum": true,
+     "w": 3800,
+     "wc": 3230,
+     "wd": 31,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-05",
+     "bs": "2026-01-26",
+     "ef": "2026-02-16",
+     "eff": 0,
+     "es": "2026-02-02",
+     "id": "C1",
+     "plan": 0.636364,
+     "slip": 0.636364,
+     "st": "notstarted",
+     "sum": false,
+     "w": 2111.111111,
+     "wc": 1794.444444,
+     "wd": 15,
+     "xcrit": true,
+     "xf": "2026-02-24",
+     "xs": "2026-02-10",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-02-28",
+     "bs": "2026-02-17",
+     "ef": "2026-02-28",
+     "eff": 0,
+     "es": "2026-02-17",
+     "id": "C2",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 1688.888889,
+     "wc": 1435.555556,
+     "wd": 12,
+     "xcrit": true,
+     "xf": "2026-03-08",
+     "xs": "2026-02-25",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-01",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-01",
+     "id": "C3",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 4,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-09",
+     "xtf": 0
+    },
+    {
+     "bf": "2026-03-04",
+     "bs": "2026-03-04",
+     "ef": "2026-03-04",
+     "eff": 0,
+     "es": "2026-03-04",
+     "id": "M",
+     "plan": 0,
+     "slip": 0,
+     "st": "notstarted",
+     "sum": false,
+     "w": 0,
+     "wc": 0,
+     "wd": 0,
+     "xcrit": true,
+     "xf": "2026-03-12",
+     "xs": "2026-03-12",
+     "xtf": 0
+    }
+   ],
+   "planEnd": "2026-03-04",
+   "planned": {
+    "cost": 5931.149961,
+    "rev": 7389.58819
+   }
+  }
+ }
+}

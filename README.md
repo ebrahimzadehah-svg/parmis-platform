@@ -36,6 +36,8 @@
 | [docs/phase0/FUNCTION_MAP.md](docs/phase0/FUNCTION_MAP.md) | توابعی که چند بار بازتعریف شده‌اند و نسخه‌ی فعال هرکدام |
 | [docs/phase0/RUNTIME_OBSERVATIONS.md](docs/phase0/RUNTIME_OBSERVATIONS.md) | رفتار برنامه در اجرا با داده‌ی ساختگی |
 | [BUSINESS_LOGIC_REGISTER.md](BUSINESS_LOGIC_REGISTER.md) | قواعد کسب‌وکار شناسایی‌شده |
+| [CALCULATION_REGISTER.md](CALCULATION_REGISTER.md) | فرمول محاسبات نسخه‌ی قدیمی و وضعیت تأیید هرکدام |
+| [tests/characterization/](tests/characterization/README.md) | تست‌های مشخصه: خروجی ثبت‌شده‌ی کد قدیمی با ورودی ساختگی |
 | [docs/phase0/LEGACY_ACCESS_TEST.md](docs/phase0/LEGACY_ACCESS_TEST.md) | آزمون دسترسی نسخه‌ی قدیمی با ۵ کاربر ساختگی |
 | `tools/` | ابزارهای استخراج، نقشه‌ی توابع و ساخت نسخه‌ی ساختگی |
 | [baseline/BASELINE.md](baseline/BASELINE.md) | مشخصات نسخه‌ی مبنا |

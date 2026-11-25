@@ -16,7 +16,7 @@
 | 0.2 نقشه‌ی توابع و بازتعریف‌ها | ✅ انجام شد | `baseline/src/` (۲۴ فایل)، `docs/phase0/FUNCTION_MAP.md`، `function_map.json` |
 | 0.3 اجرای برنامه با داده‌ی ساختگی | 🔶 بخشی انجام شد: یک پروژه‌ی ساختگی، منوی اجرا، باز شدن ۶۲ صفحه | `docs/phase0/RUNTIME_OBSERVATIONS.md` |
 | 0.4 مدل داده | 🔶 ساختار شیء پروژه (۵۳ کلید) ثبت شد | `RUNTIME_OBSERVATIONS.md` بخش ۴ |
-| 0.5 منطق محاسباتی | ⏳ | — |
+| 0.5 منطق محاسباتی | 🔶 هسته‌ی زمان‌بندی و پیشرفت کامل شد (۶ بخش Verified)؛ صورت‌وضعیت، حقوق، حسابداری و ارز باقی است | `CALCULATION_REGISTER.md`، `tests/characterization/` |
 | 0.6 گردش‌های کار و قواعد | ⏳ | — |
 | 0.7 تأیید ارتباطات | ⏳ | — |
 | 0.8 مدل دسترسی کامل | 🔶 آزمون اجرایی با ۵ کاربر ساختگی انجام شد | `docs/phase0/LEGACY_ACCESS_TEST.md` |
@@ -31,7 +31,7 @@
 | Module Inventory | اولیه ([MODULE_REGISTRY.md](MODULE_REGISTRY.md)) |
 | Feature Inventory | اولیه ([FEATURE_PARITY_MATRIX.md](FEATURE_PARITY_MATRIX.md)) |
 | Business Logic Register | شروع شد: ۳۰ قاعده ([BUSINESS_LOGIC_REGISTER.md](BUSINESS_LOGIC_REGISTER.md)) |
-| Calculation Register | فقط فهرست محل‌ها |
+| Calculation Register | هسته‌ی زمان‌بندی و پیشرفت Verified با تست مشخصه ([CALCULATION_REGISTER.md](CALCULATION_REGISTER.md)) |
 | Workflow Register | فقط ساختار موتور |
 | Data Model Inventory | سطح مجموعه‌ها + ساختار شیء پروژه |
 | Integration Matrix | اولیه، از توضیحات کد ([INTEGRATION_MATRIX.md](INTEGRATION_MATRIX.md)) |
@@ -126,3 +126,14 @@
 - **روی سرور هیچ تغییری داده نشد.**
 - **منتظر تأیید مالک:** SSL برای دامنه، زیردامنه‌های Staging و بقیه، پایگاه داده‌ی آزمایشی برای تأیید نسخه‌ی PostgreSQL، Composer، Dynamic DNS.
 - **مرحله‌ی بعد:** ادامه‌ی Phase 0 (Calculation Register و تست‌های مشخصه)؛ سپس Phase 1 با این بررسی به‌عنوان ورودی انتخاب Stack.
+
+## Handover Summary — جلسه‌ی ۹ (۱۴۰۵/۰۹/۰۴)
+
+- **تصمیم:** ADR-007، ساخت روی هاست فعلی (o2switch + MariaDB 11.4)؛ بازبینی امنیتی و زیرساختی پیش از تجاری‌سازی کامل. معماری مستقل از هاست می‌ماند.
+- **انجام‌شده (Business Logic Preservation):**
+  - هسته‌ی محاسباتی نسخه‌ی قدیمی (`core.js`) خط‌به‌خط خوانده شد: تاریخ و تقویم شمسی، تقویم کاری، موتور CPM (۵ نوع رابطه، ۹ نوع قید، ALAP، مهلت پروژه، تقویم اختصاصی)، وزن‌دهی، پیشرفت، برنامه‌ی جاری، ارزش برنامه‌ای و کسب‌شده.
+  - [CALCULATION_REGISTER.md](CALCULATION_REGISTER.md): ۴۲ محاسبه با فرمول و محل (C-01 تا C-53) و ۶ پرسش باز (Q-01 تا Q-06).
+  - ابزار تست مشخصه `tools/legacy/run_core.py`: کد دست‌نخورده‌ی قدیمی را در موتور JavaScript داخلی macOS اجرا می‌کند (بدون نصب چیزی).
+  - ۴ سناریو و فایل مرجع در `tests/characterization/`؛ اجرای مقایسه‌ای: هر ۴ `OK`.
+  - یافته: هیچ‌کدام از ۲۴ تابع این هسته در لایه‌های بعدی بازتعریف نشده‌اند.
+- **مرحله‌ی بعد:** پیشرفت فیزیکی (`phys.js`)، صورت‌وضعیت مقطوع و کسورات، سپس حقوق؛ این‌ها به وضعیت برنامه وابسته‌اند و در مرورگر روی نسخه‌ی آزمایشی ثبت می‌شوند.

@@ -12,6 +12,6 @@
 ## وضعیت فعلی
 
 - مسیر ۱: فعال (Phase 0).
-- مسیر ۲: شروع شده (۳۰ قاعده، ۲۸ ارتباط، ۸۰ قابلیت).
+- مسیر ۲: شروع شده (۳۰ قاعده، ۲۸ ارتباط، ۸۰ قابلیت، ۴۲ محاسبه‌ی هسته با ۴ تست مشخصه).
 - مسیر ۳: پیش‌نویس اولیه: [TARGET_STRUCTURE.md](target/TARGET_STRUCTURE.md)، [LEGACY_TO_TARGET_HQ_MAPPING.md](target/LEGACY_TO_TARGET_HQ_MAPPING.md).
 - مسیر ۴: **هیچ کدی نوشته نشده است.**
