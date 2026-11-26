@@ -35,8 +35,9 @@ export const fa: Dict = {
     common: 'بیش از حد رایج یا ساده است.', 'contains-context': 'نباید از نام یا ایمیل شما ساخته شده باشد.', hint: 'یک عبارت بلند به کار ببرید: دست‌کم ۱۵ نویسه. مدیر گذرواژه کمک می‌کند.',
   },
   auth: {
-    connected: 'متصل با هوشمندی.', sessionExpired: 'نشست شما پایان یافته است. برای ادامه دوباره وارد شوید.', design: 'طرح', designA: 'A · مینیمال', designB: 'B · فناوری', designC: 'C · دوبخشی', designNote: 'پیش‌نمایش طرح در Staging: طرح صفحهٔ ورود را انتخاب کنید',
-    signInTitle: 'ورود به PAX', signInSub: 'با ایمیلی که شرکت‌تان ثبت کرده وارد شوید.', password: 'گذرواژه', signIn: 'ورود', signingIn: 'در حال ورود…',
+    showPassword: 'نمایش گذرواژه', hidePassword: 'پنهان کردن گذرواژه', emailPlaceholder: 'you@company.com', newToPax: 'تازه با PAX آشنا می‌شوید؟', requestDemo: 'درخواست دمو', privacy: 'حریم خصوصی', terms: 'شرایط استفاده', support: 'پشتیبانی', kicker: 'سازمانِ متصل', oneLine: 'یک پلتفرم. همه‌ی تیم‌ها. هوشمندیِ متصل.',
+    connected: 'متصل با هوشمندی.', sessionExpired: 'نشست شما پایان یافته است. برای ادامه دوباره وارد شوید.', design: 'طرح', designA: 'A · مینیمال', designB: 'B · فناوری', designC: 'C · دوبخشی', designD: 'D · کارت ماژول‌ها', designNote: 'پیش‌نمایش طرح در Staging: طرح صفحهٔ ورود را انتخاب کنید',
+    signInTitle: 'خوش آمدید', signInSub: 'به فضای کاری PAX خود وارد شوید.', password: 'گذرواژه', signIn: 'ورود', signingIn: 'در حال ورود…',
     forgot: 'گذرواژه را فراموش کرده‌اید؟', forgotTitle: 'بازنشانی گذرواژه', forgotSub: 'پیوندی به ایمیل شما می‌فرستیم که ۳۰ دقیقه اعتبار دارد.',
     sendLink: 'ارسال پیوند', linkSent: 'اگر حسابی با این نشانی باشد، پیوند در راه است. صندوق ایمیل (و پوشهٔ هرزنامه) را ببینید.', backToSignIn: 'بازگشت به ورود',
     mfaTitle: 'ورود دومرحله‌ای', mfaSub: 'کد ۶ رقمی برنامهٔ احراز هویت را وارد کنید.', codeLabel: 'کد', useRecovery: 'به‌جای آن از کد بازیابی استفاده کنید',

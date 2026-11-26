@@ -1,7 +1,7 @@
 /* App-level building blocks on @pax/ui: form fields, problem messages, toasts, confirmation and the step-up dialog
    (SECURITY_ARCHITECTURE 3-4: sensitive actions need a password confirmed within 10 minutes). */
 import { createContext, useCallback, useContext, useId, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Info } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input, cn } from '@pax/ui';
 import { api, ApiError } from './api';
 import type { Dict } from '@/i18n/en';
@@ -22,12 +22,15 @@ export function errorText(t: Dict, e: unknown): string {
   return (t.errors as Record<string, string>)[e.code] ?? t.errors.generic;
 }
 
-export function Field({ label, hint, error, children, optional }: { label: string; hint?: ReactNode; error?: string; children: (id: string) => ReactNode; optional?: boolean }) {
+export function Field({ label, hint, error, children, optional, labelEnd }: { label: string; hint?: ReactNode; error?: string; children: (id: string) => ReactNode; optional?: boolean; labelEnd?: ReactNode }) {
   const id = useId();
   const { t } = useT();
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-fg">{label}{optional && <span className="ms-1 text-xs font-normal text-fg-2">({t.common.optional})</span>}</label>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium text-fg">{label}{optional && <span className="ms-1 text-xs font-normal text-fg-2">({t.common.optional})</span>}</label>
+        {labelEnd}
+      </div>
       {children(id)}
       {hint && !error && <p className="text-xs text-fg-2">{hint}</p>}
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
@@ -35,14 +38,33 @@ export function Field({ label, hint, error, children, optional }: { label: strin
   );
 }
 
-export function TextField({ label, value, onChange, type = 'text', autoComplete, hint, error, optional, required, inputMode, dir, autoFocus, maxLength, placeholder }: {
+const LARGE_INPUT = 'h-11 w-full rounded-lg border border-line-input bg-surface px-3.5 text-[15px] text-fg outline-none transition-colors placeholder:text-fg-3 ' +
+  'focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus/30';
+
+/* Text field. `large`: the 44-px fields of the sign-in screens. A password field can show its text (eye button); the
+   value never leaves the field, the button only switches the input type. */
+export function TextField({ label, value, onChange, type = 'text', autoComplete, hint, error, optional, required, inputMode, dir, autoFocus, maxLength, placeholder, large, labelEnd }: {
   label: string; value: string; onChange: (v: string) => void; type?: string; autoComplete?: string; hint?: ReactNode; error?: string; optional?: boolean; required?: boolean;
-  inputMode?: 'numeric' | 'email' | 'text'; dir?: 'ltr' | 'rtl' | 'auto'; autoFocus?: boolean; maxLength?: number; placeholder?: string;
+  inputMode?: 'numeric' | 'email' | 'text'; dir?: 'ltr' | 'rtl' | 'auto'; autoFocus?: boolean; maxLength?: number; placeholder?: string; large?: boolean; labelEnd?: ReactNode;
 }) {
+  const { t } = useT();
+  const [shown, setShown] = useState(false);
+  const password = type === 'password';
+  const common = {
+    value, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value), type: password && shown ? 'text' : type, autoComplete, required, inputMode,
+    dir, autoFocus, maxLength, placeholder, 'aria-invalid': error ? true : undefined,
+  } as const;
   return (
-    <Field label={label} hint={hint} error={error} optional={optional}>
-      {(id) => <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} type={type} autoComplete={autoComplete} required={required} inputMode={inputMode}
-        dir={dir} autoFocus={autoFocus} maxLength={maxLength} placeholder={placeholder} aria-invalid={error ? true : undefined} />}
+    <Field label={label} hint={hint} error={error} optional={optional} labelEnd={labelEnd}>
+      {(id) => (password ? (
+        <div className="relative">
+          {large ? <input id={id} {...common} className={cn(LARGE_INPUT, 'pe-11')} /> : <Input id={id} {...common} className="pe-9" />}
+          <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? t.auth.hidePassword : t.auth.showPassword} aria-pressed={shown}
+            className={cn('absolute inset-y-0 end-0 flex items-center justify-center rounded-e-lg text-fg-2 outline-none hover:text-fg focus-visible:outline-2 focus-visible:outline-focus', large ? 'w-11' : 'w-9')}>
+            {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </div>
+      ) : large ? <input id={id} {...common} className={LARGE_INPUT} /> : <Input id={id} {...common} />)}
     </Field>
   );
 }
@@ -51,7 +73,7 @@ export function Alert({ tone = 'danger', children }: { tone?: 'danger' | 'succes
   return (
     <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('flex items-start gap-2 rounded-md border px-3 py-2 text-sm',
       tone === 'danger' ? 'border-line bg-danger-soft text-fg' : tone === 'success' ? 'border-line bg-success-soft text-fg' : 'border-line bg-surface-2 text-fg')}>
-      {tone === 'danger' ? <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />}
+      {tone === 'danger' ? <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" /> : tone === 'info' ? <Info className="mt-0.5 size-4 shrink-0 text-fg-2" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />}
       <div className="min-w-0">{children}</div>
     </div>
   );

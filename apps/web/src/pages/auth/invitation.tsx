@@ -57,10 +57,10 @@ export function AcceptInvitationPage({ token }: { token: string | null }) {
     <AuthLayout title={t.auth.inviteTitle} sub={t.auth.inviteSub}
       footer={<LinkButton onClick={() => { sessionStorage.setItem(PENDING_INVITE, token); navigate('/sign-in'); }}>{t.auth.inviteHaveAccount}</LinkButton>}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void accept({ displayName: name.trim(), password: pw }); }}>
-        <TextField label={t.auth.displayName} value={name} onChange={setName} autoComplete="name" required autoFocus maxLength={200} />
-        <TextField label={t.auth.password} type="password" autoComplete="new-password" value={pw} onChange={setPw} required hint={t.policy.hint} />
+        <TextField large label={t.auth.displayName} value={name} onChange={setName} autoComplete="name" required autoFocus maxLength={200} />
+        <TextField large label={t.auth.password} type="password" autoComplete="new-password" value={pw} onChange={setPw} required hint={t.policy.hint} />
         {error && <Alert>{error}</Alert>}
-        <Button variant="primary" type="submit" size="lg" disabled={busy || !name.trim() || !pw}>{t.auth.accept}</Button>
+        <Button variant="primary" type="submit" size="lg" className="h-12 rounded-lg text-[15px]" disabled={busy || !name.trim() || !pw}>{t.auth.accept}</Button>
       </form>
     </AuthLayout>
   );

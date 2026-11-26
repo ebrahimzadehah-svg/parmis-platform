@@ -1,6 +1,7 @@
 /* Frame of every screen before the shell: sign-in, second factor, forgot and new password, invitation, company choice.
    Three designs for the owner's choice (staging preview, docs/phase3/AUTH_DESIGN.md):
-     A  premium minimal, light enterprise      B  graphite technology, subtle light      C  split screen with the module map
+     A  premium minimal, light enterprise      B  graphite technology, subtle light
+     C  split screen with the circular module map      D  split screen with module cards around the core (owner's reference)
    Same content, same form, same security in all three; only the frame differs. */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Languages, Moon, Sun } from 'lucide-react';
@@ -8,10 +9,11 @@ import { Button, DEFAULT_BRAND, PaxWordmark, Select, cn } from '@pax/ui';
 import { LANG_NAMES, useT } from '@/lib/i18n';
 import { LANGS, usePrefs, type Lang } from '@/lib/prefs';
 import { Ecosystem } from './designs/ecosystem';
+import { ModuleHub } from './designs/hub';
 
-export type AuthDesign = 'a' | 'b' | 'c';
+export type AuthDesign = 'a' | 'b' | 'c' | 'd';
 const KEY = 'pax.web.authDesign';
-const DESIGNS: AuthDesign[] = ['a', 'b', 'c'];
+const DESIGNS: AuthDesign[] = ['a', 'b', 'c', 'd'];
 
 function readDesign(): AuthDesign {
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '').get('design');
@@ -58,7 +60,7 @@ function DesignSwitcher() {
         {DESIGNS.map((x) => (
           <button key={x} type="button" role="radio" aria-checked={d === x} onClick={() => set(x)}
             className={cn('rounded-full px-2.5 py-1 font-medium outline-none focus-visible:outline-2 focus-visible:outline-focus', d === x ? 'bg-fg text-surface' : 'text-fg hover:bg-surface-2')}>
-            {t.auth[`design${x.toUpperCase() as 'A' | 'B' | 'C'}`]}
+            {t.auth[`design${x.toUpperCase() as 'A' | 'B' | 'C' | 'D'}`]}
           </button>
         ))}
       </div>
@@ -68,11 +70,11 @@ function DesignSwitcher() {
 
 interface Props { title: string; sub?: ReactNode; children: ReactNode; footer?: ReactNode }
 
-function Heading({ title, sub, size = 'md' }: { title: string; sub?: ReactNode; size?: 'md' | 'lg' }) {
+function Heading({ title, sub, size = 'md' }: { title: string; sub?: ReactNode; size?: 'md' | 'lg' | 'xl' }) {
   return (
     <div>
-      <h1 className={cn('font-semibold tracking-[-0.02em] text-fg', size === 'lg' ? 'text-[26px] leading-8' : 'text-[22px] leading-7')}>{title}</h1>
-      {sub && <p className="mt-1.5 text-sm leading-6 text-fg-2">{sub}</p>}
+      <h1 className={cn('font-semibold tracking-[-0.02em] text-fg', size === 'xl' ? 'text-[32px] leading-10' : size === 'lg' ? 'text-[26px] leading-8' : 'text-[22px] leading-7')}>{title}</h1>
+      {sub && <p className={cn('mt-1.5 leading-6 text-fg-2', size === 'xl' ? 'text-[15px]' : 'text-sm')}>{sub}</p>}
     </div>
   );
 }
@@ -131,39 +133,61 @@ function DesignB({ title, sub, children, footer }: Props) {
   );
 }
 
-/* ---------------------------------------------------------------- C: split screen with the module map */
-function DesignC({ title, sub, children, footer }: Props) {
+/* ---------------------------------------------------------------- C: split screen with the module hub */
+function FooterLinks() {
+  const { t, lang } = useT();
+  const site = (path: string) => `/${lang}/${path}/`;
+  return (
+    <nav aria-label="PAX" className="flex items-center justify-center gap-2 text-xs text-fg-2">
+      <a className="hover:text-fg hover:underline" href={site('privacy')}>{t.auth.privacy}</a><span aria-hidden>·</span>
+      <a className="hover:text-fg hover:underline" href={site('terms')}>{t.auth.terms}</a><span aria-hidden>·</span>
+      <a className="hover:text-fg hover:underline" href={site('help')}>{t.auth.support}</a>
+    </nav>
+  );
+}
+
+function SplitDesign({ title, sub, children, footer, visual }: Props & { visual: 'map' | 'hub' }) {
   const { lang, t } = useT();
   const prefs = usePrefs();
   return (
     <div className="flex min-h-full bg-surface">
-      <section className="flex min-h-full w-full flex-col lg:w-[46%] lg:min-w-[440px] lg:max-w-[600px]">
+      {/* form: the start side (right in Persian) */}
+      <section className="flex min-h-full w-full flex-col md:w-[52%] xl:w-[46%]">
         <header className="flex h-16 items-center justify-between px-5 sm:px-10">
-          <PaxWordmark height={22} on={prefs.dark ? 'dark' : 'light'} title="PAX" />
+          <PaxWordmark height={24} on={prefs.dark ? 'dark' : 'light'} title="PAX" />
           <Controls tone="auto" />
         </header>
-        {/* compact brand strip where the panel does not fit */}
-        <div className="mx-5 mb-2 rounded-xl bg-[linear-gradient(135deg,#0f2533,#123f4a)] px-4 py-3 text-white sm:mx-10 lg:hidden">
-          <div className="text-xs text-white/70">{DEFAULT_BRAND.descriptor[lang]}</div>
-          <div className="text-sm font-medium">{DEFAULT_BRAND.slogan[lang]} {t.auth.connected}</div>
+        {/* phones: a short brand band instead of the panel */}
+        <div className="relative mx-5 mb-2 overflow-hidden rounded-2xl bg-[radial-gradient(120%_120%_at_80%_0%,#1d4a4c_0%,#13232c_55%,#0e1a21_100%)] px-5 py-4 text-white md:hidden">
+          <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#7fd8c6]">{visual === 'hub' ? t.auth.kicker : DEFAULT_BRAND.descriptor[lang]}</div>
+          <div className="mt-1 text-lg font-semibold leading-6">{DEFAULT_BRAND.slogan[lang]}</div>
+          <div className="mt-0.5 text-xs text-white/60">{visual === 'hub' ? t.auth.oneLine : t.auth.connected}</div>
         </div>
-        <main className="flex flex-1 items-center justify-center px-5 pb-24 pt-6 sm:px-10">
-          <div className="auth-enter w-full max-w-[380px]">
-            <Heading title={title} sub={sub} size="lg" />
-            <div className="mt-7">{children}</div>
+        <main className="flex flex-1 items-center justify-center px-5 pb-10 pt-6 sm:px-10">
+          <div className="auth-enter w-full max-w-[400px]">
+            <Heading title={title} sub={sub} size="xl" />
+            <div className="mt-8">{children}</div>
             {footer && <div className="mt-6 text-center text-sm">{footer}</div>}
           </div>
         </main>
+        <div className="pb-20 md:pb-16"><FooterLinks /></div>
       </section>
-      <aside aria-hidden className="relative hidden flex-1 overflow-hidden bg-[radial-gradient(120%_90%_at_70%_10%,#174a57_0%,#0f2533_45%,#0a1822_100%)] text-white lg:flex lg:flex-col">
-        <div className="absolute inset-0 opacity-40 [background-image:radial-gradient(rgba(255,255,255,0.10)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
-        <div className="relative px-12 pt-14 xl:px-16">
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-[#7fd8c6]">{DEFAULT_BRAND.descriptor[lang]}</p>
-          <h2 className="mt-4 max-w-[520px] text-[34px] font-semibold leading-[1.15] tracking-[-0.02em]">{DEFAULT_BRAND.slogan[lang]}<br /><span className="text-white/60">{t.auth.connected}</span></h2>
+      {/* brand panel: the end side */}
+      <aside aria-hidden className="relative hidden flex-1 flex-col overflow-hidden bg-[radial-gradient(90%_70%_at_50%_55%,#173638_0%,#111e25_55%,#0b151b_100%)] text-white md:flex">
+        <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.10)_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_72%)]" />
+        <div className="relative px-10 pt-12 xl:px-14">
+          <p className="text-xs font-medium uppercase tracking-[0.18em] text-[#7fd8c6]">{visual === 'hub' ? t.auth.kicker : DEFAULT_BRAND.descriptor[lang]}</p>
+          {visual === 'hub' ? <>
+            <h2 className="mt-4 text-[clamp(28px,3vw,40px)] font-semibold leading-[1.15] tracking-[-0.02em]">{DEFAULT_BRAND.slogan[lang]}</h2>
+            <p className="mt-3 text-[15px] text-white/65">{t.auth.oneLine}</p>
+          </> : (
+            <h2 className="mt-4 max-w-[560px] text-[clamp(28px,3vw,38px)] font-semibold leading-[1.15] tracking-[-0.02em]">{DEFAULT_BRAND.slogan[lang]}<br /><span className="text-white/60">{t.auth.connected}</span></h2>
+          )}
         </div>
-        <div className="relative flex flex-1 items-center justify-center px-8 pb-10">
-          <Ecosystem className="h-auto w-full max-w-[560px] text-white" />
+        <div className="relative flex flex-1 items-center justify-center px-8 py-6 xl:px-14">
+          {visual === 'hub' ? <ModuleHub className="max-w-[min(560px,62vh)]" /> : <Ecosystem className="h-auto w-full max-w-[min(580px,66vh)] text-white" />}
         </div>
+        {visual === 'hub' && <p className="relative px-10 pb-12 text-[15px] font-medium text-[#7fd8c6] xl:px-14">{t.auth.connected}</p>}
       </aside>
     </div>
   );
@@ -173,7 +197,7 @@ export function AuthLayout(props: Props) {
   const [design] = useAuthDesign();
   return (
     <>
-      {design === 'a' ? <DesignA {...props} /> : design === 'b' ? <DesignB {...props} /> : <DesignC {...props} />}
+      {design === 'a' ? <DesignA {...props} /> : design === 'b' ? <DesignB {...props} /> : <SplitDesign {...props} visual={design === 'd' ? 'hub' : 'map'} />}
       <DesignSwitcher />
     </>
   );

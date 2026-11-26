@@ -22,10 +22,10 @@ export function MfaPage() {
         try { await completeMfa(recovery ? { recoveryCode: value.trim() } : { code: value }); } catch (err) { setError(errorText(t, err)); setValue(''); } finally { setBusy(false); }
       }}>
         {recovery
-          ? <TextField key="r" label={t.auth.recoveryLabel} value={value} onChange={setValue} autoComplete="off" dir="ltr" autoFocus maxLength={20} />
-          : <TextField key="c" label={t.auth.codeLabel} value={value} onChange={(v) => setValue(v.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus />}
+          ? <TextField large key="r" label={t.auth.recoveryLabel} value={value} onChange={setValue} autoComplete="off" dir="ltr" autoFocus maxLength={20} />
+          : <TextField large key="c" label={t.auth.codeLabel} value={value} onChange={(v) => setValue(v.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus />}
         {error && <Alert>{error}</Alert>}
-        <Button variant="primary" type="submit" size="lg" disabled={busy || !ok}>{busy ? t.common.loading : t.auth.verify}</Button>
+        <Button variant="primary" type="submit" size="lg" className="h-12 rounded-lg text-[15px]" disabled={busy || !ok}>{busy ? t.common.loading : t.auth.verify}</Button>
         <div className="flex justify-center"><LinkButton onClick={() => { setRecovery(!recovery); setValue(''); setError(null); }}>{recovery ? t.auth.useApp : t.auth.useRecovery}</LinkButton></div>
       </form>
     </AuthLayout>

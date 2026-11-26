@@ -23,3 +23,14 @@ body { background: var(--bg); color: var(--fg); }
   .auth-enter, .eco-pulse, .eco-spin, .eco-breathe, .glow-drift { animation: none !important; }
   .eco-pulse { stroke-opacity: 0; }
 }
+@keyframes hub-pulse { from { stroke-dashoffset: 62.5; } to { stroke-dashoffset: 0; } }
+.hub-pulse { animation: hub-pulse 5.4s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+@keyframes hub-orbit { to { transform: rotate(360deg); } }
+.hub-orbit { transform-origin: 50px 50px; animation: hub-orbit 160s linear infinite; }
+@keyframes hub-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+.hub-card { animation: hub-float 7s ease-in-out infinite; }
+.hub-breathe { animation: eco-breathe 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .hub-pulse, .hub-orbit, .hub-card, .hub-breathe { animation: none !important; }
+  .hub-pulse { stroke-opacity: 0; }
+}

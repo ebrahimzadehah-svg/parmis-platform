@@ -19,9 +19,9 @@ export function ForgotPasswordPage() {
           e.preventDefault(); setBusy(true); setError(null);
           try { await api('POST', '/identity/password-resets', { body: { email }, quiet: true }); setSent(true); } catch (err) { setError(errorText(t, err)); } finally { setBusy(false); }
         }}>
-          <TextField label={t.common.email} type="email" autoComplete="username" value={email} onChange={setEmail} required dir="ltr" autoFocus inputMode="email" />
+          <TextField large label={t.common.email} type="email" autoComplete="username" value={email} onChange={setEmail} required dir="ltr" autoFocus inputMode="email" />
           {error && <Alert>{error}</Alert>}
-          <Button variant="primary" type="submit" size="lg" disabled={busy}>{t.auth.sendLink}</Button>
+          <Button variant="primary" type="submit" size="lg" className="h-12 rounded-lg text-[15px]" disabled={busy}>{t.auth.sendLink}</Button>
         </form>
       )}
     </AuthLayout>
@@ -53,11 +53,11 @@ export function ResetPasswordPage({ token }: { token: string | null }) {
           setError(err instanceof ApiError && err.code === 'mfa-required' ? t.auth.resetNeedsCode : errorText(t, err));
         } finally { setBusy(false); }
       }}>
-        <TextField label={t.auth.newPassword} type="password" autoComplete="new-password" value={pw} onChange={setPw} required hint={t.policy.hint} autoFocus />
-        <TextField label={t.auth.confirmPassword} type="password" autoComplete="new-password" value={pw2} onChange={setPw2} required error={mismatch ? t.auth.mismatch : undefined} />
-        {needCode && <TextField label={`${t.auth.codeLabel} / ${t.auth.recoveryLabel}`} value={code} onChange={setCode} autoComplete="one-time-code" dir="ltr" />}
+        <TextField large label={t.auth.newPassword} type="password" autoComplete="new-password" value={pw} onChange={setPw} required hint={t.policy.hint} autoFocus />
+        <TextField large label={t.auth.confirmPassword} type="password" autoComplete="new-password" value={pw2} onChange={setPw2} required error={mismatch ? t.auth.mismatch : undefined} />
+        {needCode && <TextField large label={`${t.auth.codeLabel} / ${t.auth.recoveryLabel}`} value={code} onChange={setCode} autoComplete="one-time-code" dir="ltr" />}
         {error && <Alert>{error}</Alert>}
-        <Button variant="primary" type="submit" size="lg" disabled={busy || !pw || pw !== pw2}>{t.auth.setPassword}</Button>
+        <Button variant="primary" type="submit" size="lg" className="h-12 rounded-lg text-[15px]" disabled={busy || !pw || pw !== pw2}>{t.auth.setPassword}</Button>
       </form>
     </AuthLayout>
   );
