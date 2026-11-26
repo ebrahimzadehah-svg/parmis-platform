@@ -16,12 +16,15 @@
 | ۱۴۰۵/۰۹/۰۵ | محدودیت IP برای `/api` در `~/sites/staging/public/api/.htaccess` (بلوک `PARMIS STAGING ACCESS`، فقط IP فعلی مالک)؛ نسخه‌ی قبلی فایل در `~/sites/staging/api-htaccess.bak` | همان (اصلاح امنیتی، ADR-008) | حذف بلوک |
 | ۱۴۰۵/۰۹/۰۵ | Cron هر دقیقه: `dist/cron.js` با برچسب `# parmis-staging-spike` (Crontab پیش از این خالی بود). خروجی در `~/sites/staging/logs/cron.log` | همان | حذف همان خط با `crontab -e` |
 | ۱۴۰۵/۰۹/۰۵ | آزمایش‌های تکمیلی Staging (ADR-012 بند ۱۵): استقرار موقت سه نقطه‌ی پایانی `/api/probe/*` برای Timeout، حجم بدنه و SSE؛ **پس از اندازه‌گیری حذف شدند** و برنامه دوباره راه‌اندازی شد (`/api/probe/sse` اکنون ۴۰۴) | مالک (ADR-012) | — (چیزی باقی نمانده) |
-
+| ۱۴۰۵/۰۹/۰۶ | (مالک) افزودن IP تازه‌ی خود به Autorisation SSH (IP اینترنت مالک عوض شده بود) | مالک، خودش انجام داد | حذف ورودی در cPanel |
+| ۱۴۰۵/۰۹/۰۶ | **انتشار وب‌سایت عمومی روی Staging:** پشتیبان صفحه‌ی موقت و تنظیمات در `~/sites/staging/backups/20261126-before-site/`؛ بارگذاری ۸۵ صفحه‌ی ایستای `apps/site/dist` در `~/sites/staging/public` (`api/`، `.well-known/` و `cgi-bin/` دست نخوردند)؛ دسترسی فایل‌ها ۶۴۴ و پوشه‌ها ۷۵۵، خود ریشه‌ی وب همان ۷۵۰ | مالک («بله، منتشر کن») | برگرداندن `index.html` و `.htaccess` از پوشه‌ی پشتیبان و حذف `_astro/`، `fa/`، `en/`، `fr/`، `favicon.svg`، `robots.txt` |
+| ۱۴۰۵/۰۹/۰۶ | `.htaccess` ریشه‌ی وب Staging از مخزن (`apps/site/deploy/staging.htaccess`): انتقال http به https (به‌جز `.well-known`)، `noindex`، `nosniff`، `X-Frame-Options`، `Referrer-Policy`، `Permissions-Policy`، HSTS یک‌ساله، کش طولانی فقط برای `/_astro/` | همان | برگرداندن `.htaccess` پشتیبان |
+| ۱۴۰۵/۰۹/۰۶ | محدودیت IP مسیر `/api`: IP قدیمی مالک با IP تازه جایگزین شد (فقط یک IP مجاز) | همان | پشتیبان `api.htaccess` در همان پوشه |
 ## وضعیت فعلی
 
-- `http://staging.pax-parmis.fr/` پاسخ 200 با صفحه‌ی موقت و سرتیتر noindex می‌دهد (بررسی شد).
+- `https://staging.pax-parmis.fr/` **وب‌سایت عمومی PAX** است (۸۵ صفحه، فارسی، انگلیسی، فرانسوی)، با noindex و `robots.txt` بسته؛ http خودکار به https می‌رود (بررسی شد، ۱۴۰۵/۰۹/۰۶).
 - **SSL نصب است و از بیرون بررسی شد:** `https://pax-parmis.fr`، `https://www.pax-parmis.fr`، `https://staging.pax-parmis.fr` و `https://www.staging.pax-parmis.fr` همه با گواهی معتبر Let's Encrypt پاسخ 200 می‌دهند (اعتبار تا ۲۳ فوریه ۲۰۲۷). ابزار Let's Encrypt این هاست فقط از صفحه‌ی وب cPanel کار می‌کند؛ برای هر زیردامنه‌ی تازه، صدور گواهی را مالک در cPanel انجام می‌دهد.
-- تغییر مسیر خودکار از `http` به `https` هنوز تنظیم نشده (همراه با اولین استقرار اضافه می‌شود).
+- انتقال خودکار `http` به `https` و HSTS برای Staging فعال است (۱۴۰۵/۰۹/۰۶).
 - ساختار پوشه‌ها: کد هر محیط در `~/sites/<env>/` و فقط `public/` از وب در دسترس است. `public_html` (دامنه‌ی اصلی) دست‌نخورده و خالی است.
 - Staging رمز ندارد؛ صفحه‌ی اصلی فقط صفحه‌ی موقت است و مسیر `/api` (برنامه‌ی آزمایشی) **فقط از IP مالک** باز است (۴۰۳ از جای دیگر، بررسی شد). اگر IP مالک عوض شود، این خط باید به‌روز شود. پیش از استقرار نسخه‌ی آزمایشی کامل: محافظت با رمز (Directory Privacy در cPanel، توسط مالک) یا ورود برنامه.
 - برنامه‌ی آزمایشی Node روی `https://staging.pax-parmis.fr/api` در حال اجراست و Cron هر دقیقه کار صف را انجام می‌دهد. پس از جمع‌بندی Phase 1 یا حفظ می‌شود (پایه‌ی Phase 3) یا با گام‌های بخش ۹ FEASIBILITY_SPIKE کامل حذف می‌شود.

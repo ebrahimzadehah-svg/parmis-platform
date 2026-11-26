@@ -1,0 +1,38 @@
+# PAX public website — staging web root (~/sites/staging/public/.htaccess)
+# Managed in the repo: apps/site/deploy/staging.htaccess (record changes in docs/ops/SERVER_CHANGELOG.md)
+# /api has its own .htaccess (Passenger + IP restriction) and is not affected by the rules below except https.
+
+Options -Indexes
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Force https, except for certificate renewal challenges
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Staging: never indexed by search engines (robots.txt also disallows everything)
+  Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header always set Strict-Transport-Security "max-age=31536000"
+  # Content-Security-Policy with hashes for the inline scripts comes with Phase 3 (SECURITY_ARCHITECTURE)
+</IfModule>
+
+# Long cache for fingerprinted build assets; HTML always revalidated
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 0 seconds"
+</IfModule>
+<IfModule mod_headers.c>
+  <If "%{REQUEST_URI} =~ m#^/_astro/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+</IfModule>
+
+# A designed 404 page comes with the final content (Phase 8); Apache's default is used meanwhile.
