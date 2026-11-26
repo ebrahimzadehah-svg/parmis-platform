@@ -37,6 +37,7 @@
 | ۱۴۰۵/۰۹/۰۵ | **OA-2:** نصب کلید عمومی RSA-4096 مالک در `~/.pax/backup-public.pem` (اثر انگشت `523d9f3822b1224a`؛ کلید خصوصی را مالک خودش روی Mac ساخت، در مدیر رمزش گذاشت و فایل را پاک کرد)؛ اولین پشتیبان رمزشده‌ی واقعی ساخته و به Mac مالک منتقل شد | مالک (ساخت کلید با دستورهای [BACKUP](BACKUP.md)) | حذف `~/.pax/backup-public.pem` (پشتیبان‌گیری دوباره «skipped» می‌شود) |
 | ۱۴۰۵/۰۹/۰۵ | **OA-2، جایگزینی کلید:** کلید عمومی تازه‌ی مالک (اثر انگشت `d17cf7e4cde20201`) جای کلید قبلی (`523d9f3822b1224a`) را گرفت، چون ذخیره‌ی کلید خصوصی قبلی تأیید نشده بود؛ پشتیبان‌های رمزشده با کلید قبلی (فقط داده‌ی آزمایشی Staging) روی سرور و Mac حذف شدند؛ پشتیبان تازه ساخته و به Mac منتقل شد | مالک («با کمک تو از اول») | — |
 | ۱۴۰۵/۰۹/۰۵ | **OA-4.1:** زیردامنه‌ی `admin.staging.pax-parmis.fr` در cPanel (`uapi SubDomain addsubdomain`؛ رکورد DNS خودکار، همان IP هاست) با ریشه‌ی `~/sites/admin-staging/public` (۷۵۰)؛ صفحه‌ی موقت، `robots.txt` و `.htaccess` (**فقط IP مالک**، رونوشت‌شده از `preview/` روی خود سرور؛ https، noindex، `X-Frame-Options: DENY`، CSP بسته). گواهی SSL: AutoSSL در این حساب نیست؛ مالک از ابزار Let's Encrypt در cPanel صادر می‌کند | مالک («Yes, create it») | `uapi SubDomain delsubdomain domain=admin.staging.pax-parmis.fr` و حذف `~/sites/admin-staging` |
+| ۱۴۰۵/۰۹/۰۵ | (مالک) صدور گواهی Let's Encrypt برای `admin.staging.pax-parmis.fr` در cPanel؛ بررسی شد: گواهی معتبر تا ۲۴ فوریه ۲۰۲۷، https با پاسخ 200 و سرتیترهای امنیتی | مالک | — |
 
 ## وضعیت فعلی
 

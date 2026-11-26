@@ -32,7 +32,7 @@ Phase 4-ب (صورتحساب، Monitoring، Support Access، Export و Restore �
 
 | # | موضوع | چرا |
 |---|---|---|
-| OA-4.1 | **ساخت زیردامنه‌ی `admin.staging.pax-parmis.fr`** در cPanel (رکورد DNS خودکار) و گواهی SSL آن | تغییر DNS (قید دائمی مالک). **تأیید و ساخته شد (۱۴۰۵/۰۹/۰۵)**؛ گواهی SSL را مالک در cPanel صادر می‌کند |
+| OA-4.1 | **ساخت زیردامنه‌ی `admin.staging.pax-parmis.fr`** در cPanel (رکورد DNS خودکار) و گواهی SSL آن | تغییر DNS (قید دائمی مالک). **تأیید و ساخته شد (۱۴۰۵/۰۹/۰۵)**؛ گواهی SSL را مالک صادر کرد (معتبر تا ۲۰۲۷-۰۲-۲۴) |
 | OA-4.2 | **ساختار اولیه‌ی Planها** (فقط نام و ترکیب ماژول‌ها، بدون قیمت؛ پیشنهاد SUBSCRIPTION_MODEL ۱-۲: Project Delivery، Commercial، Finance & Admin، Field Safety & Quality، Full Suite) | خروجی تأیید ROADMAP برای Phase 4 |
 
 تا تأیید OA-4.1، کار روی 4.1 تا 4.4 به‌صورت محلی و با آزمون خودکار ادامه می‌یابد؛ فقط استقرار 4.5 منتظر آن است.
