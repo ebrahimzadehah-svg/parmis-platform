@@ -16,6 +16,16 @@ export interface EventEnvelope {
 }
 export type EventHandler = (e: EventEnvelope, c: { ctx: RequestContext; get: Get }) => Promise<void>;
 
+/* A process the module sends through the workflow engine (WORKFLOW_ENGINE 8: the catalogue of request types is code).
+   template is the shipped definition copied into a company on first use (origin shipped). */
+export interface RequestTypeSpec {
+  key: string;                 // <module>.<name>
+  money: boolean;
+  /* the permission an approver must hold on the subject (PERMISSION_MODEL 5: permission, route, authority) */
+  approvePermission: string;
+  template: { name: string; version: import('@pax/domain').DefinitionVersion };
+}
+
 /* Runs from Cron every everyMinutes minutes (no persistent worker on this host, ADR-007) */
 export interface CronTask { name: string; everyMinutes: number; run(get: Get): Promise<void> }
 
@@ -32,4 +42,5 @@ export interface PaxModule {
   /* Event consumers: event type -> consumer name -> handler; the event must be in manifest.events.consumes */
   readonly eventHandlers?: Readonly<Record<string, Readonly<Record<string, EventHandler>>>>;
   readonly cronTasks?: readonly CronTask[];
+  readonly requestTypes?: readonly RequestTypeSpec[];
 }

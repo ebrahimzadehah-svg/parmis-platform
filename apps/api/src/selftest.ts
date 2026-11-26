@@ -12,6 +12,8 @@
         isolation between companies, immediate revocation (MP-05), last-admin protection, suspended membership
      8. shared services: audit sequence, seals and tamper detection; outbox delivered once; job queue success, failure,
         de-duplication; numbering under concurrency and rollback; notifications within the tenant
+     9. workflow: routes by role and amount, self-approval refused, delegation, approval authority, return and new
+        round, withdraw rules, concurrent decisions, hash chain, version pinning, deadline reminder, isolation
    Exit code 0 only if every check passes. */
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
@@ -140,6 +142,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 8. Shared services */
     await sharedServicesSelftest(app, mig, selftestEmails, selftestTenants);
+
+    /* 9. Workflow */
+    await workflowSelftest(app, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, String(errCode(e)));
   } finally {
@@ -153,6 +158,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       /* company-core rows of the synthetic companies, children first */
       for (const tid of selftestTenants) {
         const t = toBin(tid);
+        for (const table of ['wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
+          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
+        }
         for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications']) {
           await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
         }
@@ -481,6 +489,130 @@ async function sharedServicesSelftest(database: Database, mig: Kysely<any>, emai
     const sent = await tdb.transaction().execute((trx) => notifications.notify(trx, { recipientUserId: adminId, kind: 'selftest', title: 'Hello', link: '/inbox' }));
     const stranger = await tdb.transaction().execute((trx) => notifications.notify(trx, { recipientUserId: uuidv7(), kind: 'selftest', title: 'Nobody' }));
     record('shared: notifications reach members and skip non-members', sent !== null && stranger === null && (await notifications.unreadCount(ctx, adminId)) === 1);
+  } finally {
+    await app.close();
+  }
+}
+
+/* ---------- 9. workflow ---------- */
+async function workflowSelftest(database: Database, emails: string[], tenants: string[]) {
+  const stageKeys = { l1: 's1', l2: 's2' };
+  const definition = {
+    thresholds: { A: 1000 }, options: { merge: true, same: true, allowSelfWhenNoOther: false },
+    stages: [
+      { key: stageKeys.l1, name: 'First check', kind: 'approve', completion: 'one', groups: [{ label: 'L1', resolver: 'role:wf-l1' }], slaDays: 2 },
+      { key: stageKeys.l2, name: 'Second check', kind: 'approve', completion: 'all', groups: [{ label: 'L2', resolver: 'role:wf-l2' }, { label: 'Finance', resolver: 'role:wf-fin' }],
+        condition: { field: 'amount', op: 'ge', threshold: 'A' }, requiresAuthority: true, slaDays: 3 },
+      { key: 'n1', name: 'For information', kind: 'notify', completion: 'one', groups: [{ label: 'Observers', resolver: 'role:wf-obs' }] },
+    ],
+  };
+  const testModule = {
+    manifest: { id: 'forms', version: '0.0.1', kind: 'shared-service', tablePrefix: 'frm_', entitlement: null, permissions: ['forms.selftest.approve'] },
+    requestTypes: [{ key: 'forms.selftest', money: true, approvePermission: 'forms.selftest.approve', template: { name: 'Selftest approval', version: definition } }],
+  };
+  const { app } = await createApp({ modules: [...MODULES, testModule as never], database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { PlatformService } = await import('./modules/platform/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
+    const { NotificationService } = await import('./modules/notification/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const wf = app.get(WorkflowService); const notifications = app.get(NotificationService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-wf-${stamp}`, displayName: 'Selftest workflow', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+wf${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `WF ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, req, p1, p2, fin, obs, del, outsider] = [await user('admin'), await user('req'), await user('p1'), await user('p2'), await user('fin'), await user('obs'), await user('del'), await user('out')];
+    await company.setupCompany(tid, { name: 'Selftest WF', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
+    const sys = { ...anonymousContext('selftest-wf'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    const tdb = database.tenant(sys);
+    /* custom roles holding the request type's approval permission */
+    for (const key of ['wf-l1', 'wf-l2', 'wf-fin', 'wf-obs']) {
+      const rid = toBin(uuidv7());
+      await tdb.insertInto('core_roles').values({ id: rid, key, name_i18n: JSON.stringify({ en: key }), max_scope: 'company' }).execute();
+      if (key !== 'wf-obs') await tdb.insertInto('core_role_permissions').values({ id: toBin(uuidv7()), role_id: rid, permission_key: 'forms.selftest.approve', conditions: '[]' }).execute();
+    }
+    for (const u of [req, p1, p2, fin, obs, del, outsider]) await company.activate(tid, u, []);
+    const members = await company.listMembers({ ...sys });
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    for (const [u, role] of [[p1, 'wf-l1'], [p2, 'wf-l2'], [fin, 'wf-fin'], [obs, 'wf-obs']] as const) {
+      await company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
+    }
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-wf'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    await wf.addAuthorityRule(ctxOf(admin), { subjectKind: 'role', subjectRef: 'wf-l2', category: 'forms.selftest', scope: { type: 'company', id: null }, currency: 'EUR', maxAmount: 5000 }, admin);
+    await wf.addAuthorityRule(ctxOf(admin), { subjectKind: 'role', subjectRef: 'wf-fin', category: 'forms.selftest', scope: { type: 'company', id: null }, currency: 'EUR', maxAmount: 100000 }, admin);
+    const start = (amount: number, subjectId = uuidv7()) => database.tenant(ctxOf(req)).transaction().execute((trx) => wf.startRequest(trx, ctxOf(req), {
+      requestType: 'forms.selftest', subject: { module: 'forms', type: 'selftest', id: subjectId, title: `Selftest ${amount}` }, context: { amount, currency: 'EUR' },
+    }));
+    const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+    const act = (u: string, requestId: string, stage: string, action: 'approve' | 'return' | 'reject' | 'comment', round = 1, reason?: string) => wf.act(ctxOf(u), { requestId, expectedRound: round, stage, action, reason });
+
+    /* Request 1: 3000 EUR, through both stages with a delegate */
+    const r1 = await start(3000);
+    record('workflow: a submitted request starts at the first stage', r1.state.status === 'in_progress' && 'stage' in r1.state && r1.state.stage === 's1');
+    record('workflow: the stage\'s people get it in their inbox', (await wf.inbox(ctxOf(p1), p1)).some((t) => t.requestId === r1.requestId));
+    record('workflow: no one approves their own request (SOD-01)', (await slug(act(req, r1.requestId, 's1', 'approve'))) === 'sod-violation');
+    record('workflow: someone outside the stage cannot approve', (await slug(act(outsider, r1.requestId, 's1', 'approve'))) === 'not-a-participant');
+    await wf.delegate(ctxOf(p1), p1, del, new Date(Date.now() - 60_000), new Date(Date.now() + 86_400_000), '*', 'selftest', p1);
+    record('workflow: the delegate sees the principal\'s task', (await wf.inbox(ctxOf(del), del)).some((t) => t.requestId === r1.requestId && t.onBehalfOf === p1));
+    record('workflow: the delegate approves on behalf of the principal', (await slug(act(del, r1.requestId, 's1', 'approve'))) === 'ok');
+    record('workflow: the amount condition activates the second stage', (await wf.get(ctxOf(req), r1.requestId, req)).currentStage === 's2');
+    await act(p2, r1.requestId, 's2', 'approve');
+    record('workflow: an "all groups" stage waits for every group', (await wf.get(ctxOf(req), r1.requestId, req)).status === 'in_progress');
+    await act(fin, r1.requestId, 's2', 'approve');
+    const done = await wf.get(ctxOf(req), r1.requestId, req);
+    record('workflow: the last group completes the request', done.status === 'approved', done.status);
+    record('workflow: the history records the delegate and the principal', done.history.some((h) => h.actor === del && h.onBehalfOf === p1));
+    record('workflow: the action chain verifies', await wf.verifyChain(ctxOf(req), r1.requestId));
+    record('workflow: observers of the notify stage are informed', (await notifications.unreadCount(ctxOf(obs), obs)) >= 1);
+
+    /* Request 2: 8000 EUR, above the L2 authority */
+    const r2 = await start(8000);
+    await act(p1, r2.requestId, 's1', 'approve');
+    record('workflow: approval above the person\'s authority is refused', (await slug(act(p2, r2.requestId, 's2', 'approve'))) === 'insufficient-authority');
+    record('workflow: returning needs a reason', (await slug(act(fin, r2.requestId, 's2', 'return'))) === 'validation');
+    await act(fin, r2.requestId, 's2', 'return', 1, 'needs a quote');
+    record('workflow: a returned request is closed and its document is open again', (await wf.get(ctxOf(req), r2.requestId, req)).status === 'returned');
+
+    /* Withdraw rules and new rounds */
+    const subject = uuidv7();
+    const r3 = await start(500, subject);
+    record('workflow: a second open request for the same document is refused', (await slug(start(500, subject))) === 'request-open');
+    record('workflow: the requester withdraws before any approval', (await wf.withdraw(ctxOf(req), r3.requestId)).status === 'withdrawn');
+    const r3b = await start(500, subject);
+    record('workflow: after a withdrawal the document starts a new round', r3b.round === 2);
+    await act(p1, r3b.requestId, 's1', 'approve', 2);
+    const r4 = await start(2000);
+    await act(p1, r4.requestId, 's1', 'approve');
+    record('workflow: no withdrawal after a stage was approved', (await slug(wf.withdraw(ctxOf(req), r4.requestId))) === 'already-approved-step');
+
+    /* Concurrent decisions by two people for the two groups: one completion */
+    const both = await Promise.allSettled([act(p2, r4.requestId, 's2', 'approve'), act(fin, r4.requestId, 's2', 'approve')]);
+    const final = await wf.get(ctxOf(req), r4.requestId, req);
+    record('workflow: two concurrent approvals of the last groups complete the request once', both.every((b) => b.status === 'fulfilled') && final.status === 'approved' && final.history.filter((h) => h.action === 'approve').length === 3);
+    const dbl = await start(100);
+    const clicks = await Promise.allSettled([act(p1, dbl.requestId, 's1', 'approve'), act(p1, dbl.requestId, 's1', 'approve')]);
+    const dblHistory = (await wf.get(ctxOf(req), dbl.requestId, req)).history.filter((h) => h.action === 'approve');
+    record('workflow: a double click is one decision', clicks.filter((c) => c.status === 'fulfilled').length === 1 && dblHistory.length === 1);
+
+    /* Version pinning: a new version applies to new requests only */
+    const open = await start(4000);
+    await wf.publish(ctxOf(admin), 'forms.selftest', 'Selftest approval v2', { ...definition, stages: [definition.stages[0]!] } as never, admin);
+    const after = await start(4000);
+    const openRoute = (await wf.get(ctxOf(req), open.requestId, req)).route; const newRoute = (await wf.get(ctxOf(req), after.requestId, req)).route;
+    record('workflow: open requests keep their version; new requests use the new one', openRoute.length === 3 && newRoute.length === 1);
+
+    /* Deadline: reminder to the stage's people, no decision */
+    const before = await notifications.unreadCount(ctxOf(p1), p1);
+    await wf.onDeadline(ctxOf(admin), { requestId: open.requestId, round: 1, stage: 's1' });
+    record('workflow: an overdue stage reminds its people and decides nothing', (await notifications.unreadCount(ctxOf(p1), p1)) === before + 1 && (await wf.get(ctxOf(req), open.requestId, req)).status === 'in_progress');
+
+    /* Isolation and visibility */
+    record('workflow: a request is invisible to someone not involved (404)', (await slug(wf.get(ctxOf(outsider), r1.requestId, outsider))) === 'not-found');
+    const elsewhere = { ...ctxOf(req), tenantId: uuidv7() };
+    record('workflow: another company cannot see the request (404)', (await slug(wf.get(elsewhere, r1.requestId, req))) === 'not-found');
   } finally {
     await app.close();
   }

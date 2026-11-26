@@ -18,7 +18,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
        Not: sensitive data classes, AI permissions (PERMISSION_MODEL 15 item 2: granted explicitly, with audit). */
     key: 'company-admin', version: 1, maxScope: 'company', locked: true, assignableToExternal: false,
     name: { fa: 'مدیر شرکت', en: 'Company administrator', fr: "Administrateur de l'entreprise" },
-    permissions: (all) => [...ofModule(all, 'company-core'), 'ai.policy.view'].filter((p) => all.includes(p)),
+    permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
     key: 'executive', version: 1, maxScope: 'company', locked: false, assignableToExternal: false,

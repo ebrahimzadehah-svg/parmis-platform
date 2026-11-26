@@ -8,7 +8,7 @@ import { systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { PERMISSION_CATALOGUE, type MembershipDirectory, type MembershipSink, type PermissionCatalogue } from '../../../kernel/tokens';
-import type { ScopeType } from './authz-engine';
+import { covers, type OrgModel, type RecordScope, type ScopeType } from './authz-engine';
 import { AuditService } from '../../audit/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { activeTenantsOf } from '../infra/membership-directory';
@@ -164,6 +164,38 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       .select(['a.id', 'a.membership_id']).where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).where('m.status', '=', 'active');
     if (assignmentId) q = q.where('a.id', '!=', toBin(assignmentId)); else q = q.where('a.membership_id', '!=', toBin(membershipId));
     if (!(await q.executeTakeFirst())) throw new ProblemException(409, 'last-company-admin', 'At least one active company administrator must remain');
+  }
+
+  /* Workflow participants (WORKFLOW_ENGINE 2-3): active members whose live assignment of this role covers the record.
+     db: the caller's tenant-scoped handle (inside the workflow transaction). */
+  async holdersOf(db: Kysely<any>, roleKey: string, record: RecordScope): Promise<string[]> {
+    const now = new Date();
+    const rows = await db.selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id').innerJoin('core_memberships as m', 'm.id', 'a.membership_id')
+      .select(['m.id as membership_id', 'm.user_id', 'm.valid_to', 'a.scope_type', 'a.scope_id', 'a.include_descendants', 'a.binding', 'a.valid_from', 'a.valid_to as a_valid_to'])
+      .where('r.key', '=', roleKey).where('r.status', '=', 'active').where('a.revoked_at', 'is', null).where('m.status', '=', 'active').execute();
+    if (!rows.length) return [];
+    const [units, projects, teams] = await Promise.all([
+      db.selectFrom('core_org_units').select(['id', 'parent_id', 'legal_entity_id']).execute(),
+      db.selectFrom('core_projects').select(['id', 'responsible_org_unit_id', 'legal_entity_id']).execute(),
+      db.selectFrom('core_project_members').select(['membership_id', 'project_id', 'valid_to']).execute(),
+    ]);
+    const org: OrgModel = {
+      unitParent: new Map(units.map((u) => [fromBin(u.id), u.parent_id ? fromBin(u.parent_id) : null])),
+      unitLegalEntity: new Map(units.map((u) => [fromBin(u.id), fromBin(u.legal_entity_id)])),
+      projects: new Map(projects.map((x) => [fromBin(x.id), { orgUnitId: x.responsible_org_unit_id ? fromBin(x.responsible_org_unit_id) : null, legalEntityId: fromBin(x.legal_entity_id) }])),
+    };
+    const at = (v: unknown) => (v ? new Date(`${String(v).replace(' ', 'T')}Z`) : null);
+    const out = new Set<string>();
+    for (const r of rows) {
+      const from = at(r.valid_from)!; const to = at(r.a_valid_to); const mTo = at(r.valid_to);
+      if (from > now || (to && to <= now) || (mTo && mTo <= now)) continue;
+      const mid = fromBin(r.membership_id); const uid = fromBin(r.user_id);
+      const p = { membershipId: mid, userId: uid, projectIds: teams.filter((t) => fromBin(t.membership_id) === mid && (!t.valid_to || at(t.valid_to)! > now)).map((t) => fromBin(t.project_id)) };
+      const scopes = r.binding === 'member-of' && r.scope_type === 'project' ? p.projectIds.map((id) => ({ type: 'project' as const, id }))
+        : [{ type: r.scope_type as ScopeType, id: r.scope_id ? fromBin(r.scope_id) : null, includeDescendants: Boolean(r.include_descendants) }];
+      if (scopes.some((sc) => covers(sc, record, org, p))) out.add(uid);
+    }
+    return [...out];
   }
 
   /* ---------- roles and assignments ---------- */

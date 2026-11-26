@@ -3,7 +3,7 @@
    with every issue listed, so a broken module never runs half-configured (AC-04). */
 import { moduleManifestSchema, type ModuleId, type ModuleManifest } from '@pax/shared';
 import type { Migration } from 'kysely';
-import type { CronTask, EventHandler, JobHandler, PaxModule } from './module';
+import type { CronTask, EventHandler, JobHandler, PaxModule, RequestTypeSpec } from './module';
 
 export interface RegisteredModule extends Omit<PaxModule, 'manifest'> { readonly manifest: ModuleManifest }
 
@@ -19,6 +19,7 @@ export interface Registry {
   /* event type -> [consumer, handler] */
   readonly eventConsumers: ReadonlyMap<string, readonly (readonly [string, EventHandler])[]>;
   readonly cronTasks: readonly CronTask[];
+  readonly requestTypes: ReadonlyMap<string, RequestTypeSpec>;
 }
 
 export class RegistryError extends Error {
@@ -120,6 +121,14 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
       if (!['deleted', 'voided', 'archived'].some((v) => m.manifest.events.emits.includes(`${base}.${v}`))) issues.push(`${id}: ${e} needs a matching .deleted, .voided or .archived event (PR-07)`);
     }
   }
+  const requestTypes = new Map<string, RequestTypeSpec>();
+  const allPermissions = new Set(parsed.flatMap((m) => m.manifest.permissions));
+  for (const m of parsed) for (const rt of m.requestTypes ?? []) {
+    if (!rt.key.startsWith(`${m.manifest.id}.`)) issues.push(`${m.manifest.id}: request type ${rt.key} must start with ${m.manifest.id}.`);
+    if (requestTypes.has(rt.key)) issues.push(`${m.manifest.id}: request type ${rt.key} declared twice`);
+    if (!allPermissions.has(rt.approvePermission)) issues.push(`${m.manifest.id}: request type ${rt.key} uses undeclared permission ${rt.approvePermission}`);
+    requestTypes.set(rt.key, rt);
+  }
   const emitted = new Set(parsed.flatMap((m) => m.manifest.events.emits));
   for (const event of eventConsumers.keys()) if (!emitted.has(event)) issues.push(`event ${event} is consumed but no module emits it`);
 
@@ -129,7 +138,7 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
   const auditModule = byId.get('audit');
   const auditMigrations = (schema: string) => ({ ...(auditModule?.auditMigrations?.(schema) ?? {}) });
   const sensitivePermissions = new Set(parsed.flatMap((m) => m.manifest.sensitivePermissions));
-  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions, jobHandlers, eventConsumers, cronTasks };
+  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions, jobHandlers, eventConsumers, cronTasks, requestTypes };
 }
 
 /* Required dependencies must form a DAG; optional ones may point either way and do not order */
