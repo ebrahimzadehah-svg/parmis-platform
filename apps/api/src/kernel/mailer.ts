@@ -41,19 +41,26 @@ export const allowedRecipient = (to: string, s: Pick<SmtpSettings, 'allowlist' |
   return s.allowlist.some((a) => (a.startsWith('@') ? addr.endsWith(a) : addr === a));
 };
 
-type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }> };
+type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }>; verify?(): Promise<unknown> };
 
 export class SmtpMailer implements Mailer {
   private transport?: Transport;
   constructor(private readonly s: SmtpSettings, private readonly fallback: Mailer = new LogMailer(), private readonly makeTransport?: () => Transport) {}
 
-  async send(m: MailMessage): Promise<void> {
-    if (!allowedRecipient(m.to, this.s)) return this.fallback.send(m);
+  private async connect(): Promise<Transport> {
     this.transport ??= this.makeTransport?.() ?? (await import('nodemailer')).createTransport({
       host: this.s.host, port: this.s.port, secure: this.s.port === 465, auth: { user: this.s.user, pass: this.s.password },
       requireTLS: true, tls: { minVersion: 'TLSv1.2' }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
     }) as Transport;
-    await this.transport.sendMail({ from: this.s.from, to: m.to, subject: m.subject, text: m.text });
+    return this.transport;
+  }
+
+  /* Connection and login check without sending anything (operations: after an upgrade or a password change) */
+  async verify(): Promise<void> { await (await this.connect()).verify?.(); }
+
+  async send(m: MailMessage): Promise<void> {
+    if (!allowedRecipient(m.to, this.s)) return this.fallback.send(m);
+    await (await this.connect()).sendMail({ from: this.s.from, to: m.to, subject: m.subject, text: m.text });
     await this.fallback.send({ ...m, text: '[sent by SMTP; body not logged]' });
   }
 }

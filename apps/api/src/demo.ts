@@ -1,6 +1,7 @@
 /* Demo company on STAGING (PHASE3_PLAN 3.8): a synthetic company so the web app can be tried with realistic data.
      node dist/demo.js seed    creates it (once; refuses if it exists)
      node dist/demo.js reset   removes it and its synthetic users, then nothing is left
+     node dist/demo.js smtp-check       checks the SMTP connection and login, sends nothing
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
                                         created that anyone sees; the address is never written to the repository)
@@ -15,7 +16,7 @@ import { createApp } from './app';
 import { randomToken } from './kernel/crypto';
 import { createDb, Database, type DbCredentials } from './kernel/db';
 import { envHome, loadEnv, readEnvFile } from './kernel/env';
-import { MemoryMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
+import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
 
@@ -48,6 +49,13 @@ const PEOPLE = [
       for (const p of PEOPLE) await purgeUser(mig, p.email);
       writeFileSync(CREDENTIALS, ''); chmodSync(CREDENTIALS, 0o600);
       console.log('demo: removed');
+      return;
+    }
+    if (cmd === 'smtp-check') {
+      const smtp = smtpFromEnv();
+      if (!smtp) { console.error('smtp: not configured'); process.exitCode = 1; return; }
+      await new SmtpMailer(smtp).verify();
+      console.log(`smtp: connection and login to ${smtp.host}:${smtp.port} OK (nothing sent)`);
       return;
     }
     if (cmd === 'owner') {
