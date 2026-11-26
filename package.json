@@ -1,9 +1,14 @@
 {
   "name": "pax-platform",
   "private": true,
-  "description": "Modular multi-tenant SaaS platform (working name Parmis). See README.md.",
-  "workspaces": ["packages/*", "apps/*"],
-  "engines": { "node": ">=22" },
+  "description": "PAX: modular multi-tenant SaaS platform. See README.md.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",

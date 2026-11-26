@@ -28,7 +28,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install
@@ -37,7 +37,7 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Golden tests (packages/domain)
+      - name: Tests (golden master, contracts, API kernel, UI, site)
         run: npm test
 
       - name: Build API bundle

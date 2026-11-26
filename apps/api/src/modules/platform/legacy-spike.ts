@@ -1,27 +1,16 @@
-import { Kysely, MysqlDialect, Migrator, sql, type Migration } from 'kysely';
-import { createPool } from 'mysql2';
-import { need } from './env';
+/* Migrations that ran on staging during the feasibility spike (ADR-010). 0001 stays so the
+   migrator's history stays consistent and so fresh databases get the utf8mb4 default; 0002 removes
+   the spike tables. */
+import { sql, type Migration } from 'kysely';
+import { need } from '../../kernel/env';
 
-/* Strict SQL mode on every connection: the server default is empty (lax). */
-const SQL_MODE = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
-
-export function createDb(): Kysely<any> {
-  const pool = createPool({
-    host: need('DB_HOST'), database: need('DB_NAME'), user: need('DB_USER'), password: need('DB_PASSWORD'),
-    charset: 'UTF8MB4_UNICODE_CI', timezone: 'Z', connectionLimit: 5, decimalNumbers: false, dateStrings: true,
-  });
-  pool.on('connection', c => { c.query(`SET SESSION sql_mode='${SQL_MODE}', time_zone='+00:00'`); });
-  return new Kysely<any>({ dialect: new MysqlDialect({ pool }) });
-}
-
-/* Spike schema. 0001 also fixes the database default (server default is latin1). */
-const migrations: Record<string, Migration> = {
+export const spikeMigrations: Record<string, Migration> = {
   '0001_spike': {
     async up(db) {
+      /* The server default character set is latin1 */
       await sql`ALTER DATABASE ${sql.id(need('DB_NAME'))} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`.execute(db);
       await sql`CREATE TABLE spike_tenants (id CHAR(36) NOT NULL PRIMARY KEY, name VARCHAR(200) NOT NULL)
         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`.execute(db);
-      /* ADR-011 layer 3: composite primary key and composite foreign key with tenant_id */
       await sql`CREATE TABLE spike_items (
           tenant_id CHAR(36) NOT NULL, id CHAR(36) NOT NULL, parent_id CHAR(36) NULL, title VARCHAR(200) NOT NULL,
           PRIMARY KEY (tenant_id, id),
@@ -36,10 +25,18 @@ const migrations: Record<string, Migration> = {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`.execute(db);
     },
     async down(db) {
-      await sql`DROP TABLE spike_jobs`.execute(db);
-      await sql`DROP TABLE spike_items`.execute(db);
-      await sql`DROP TABLE spike_tenants`.execute(db);
+      await sql`DROP TABLE IF EXISTS spike_jobs`.execute(db);
+      await sql`DROP TABLE IF EXISTS spike_items`.execute(db);
+      await sql`DROP TABLE IF EXISTS spike_tenants`.execute(db);
     },
   },
+  '0002_platform_drop_spike': {
+    async up(db) {
+      await sql`DROP TABLE IF EXISTS spike_jobs`.execute(db);
+      await sql`DROP TABLE IF EXISTS spike_items`.execute(db);
+      await sql`DROP TABLE IF EXISTS spike_tenants`.execute(db);
+    },
+    /* Forward only (CONVENTIONS section 2) */
+    async down() {},
+  },
 };
-export const migrator = (db: Kysely<any>) => new Migrator({ db, provider: { getMigrations: async () => migrations } });

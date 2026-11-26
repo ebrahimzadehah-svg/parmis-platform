@@ -1,0 +1,70 @@
+/* Architecture rules checked in CI (ARCHITECTURE_BLUEPRINT section 1, PR-03):
+   1. a module imports another module only through its public-api.ts;
+   2. HTTP controllers stay thin: no database access, no infra imports (business logic lives in application services,
+      which AI tools will call too, so behaviour never forks);
+   3. modules do not read process.env or the filesystem directly (INFRASTRUCTURE_STRATEGY section 4). */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const SRC = resolve(__dirname, '../src');
+const MODULES_DIR = join(SRC, 'modules');
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : [];
+  });
+}
+const importsOf = (file: string) => [...readFileSync(file, 'utf8').matchAll(/(?:import|export)[^'"]*?from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]!);
+const moduleOf = (file: string) => relative(MODULES_DIR, file).split(sep)[0]!;
+
+/* Legacy spike migration keeps its original env read (database name); removed once the history is squashed */
+const ENV_EXCEPTIONS = new Set(['platform/legacy-spike.ts']);
+
+describe('architecture rules', () => {
+  const moduleFiles = files(MODULES_DIR);
+
+  it('cross-module imports go through public-api only', () => {
+    const bad: string[] = [];
+    for (const f of moduleFiles) {
+      for (const spec of importsOf(f)) {
+        if (!spec.startsWith('.')) continue;
+        const target = resolve(f, '..', spec);
+        if (!target.startsWith(MODULES_DIR + sep)) continue;
+        if (moduleOf(target) !== moduleOf(f) && !/public-api$/.test(target)) bad.push(`${relative(SRC, f)} -> ${spec}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('controllers do not touch the database or infra directly', () => {
+    const bad: string[] = [];
+    for (const f of moduleFiles.filter((f) => f.includes(`${sep}http${sep}`))) {
+      const src = readFileSync(f, 'utf8');
+      for (const spec of importsOf(f)) if (/(^|\/)infra(\/|$)/.test(spec)) bad.push(`${relative(SRC, f)} imports ${spec}`);
+      /* Health is the one platform probe allowed to run a constant query */
+      if (!f.endsWith('health.controller.ts') && /\b(selectFrom|insertInto|updateTable|deleteFrom|sql`)/.test(src)) bad.push(`${relative(SRC, f)} queries the database`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('modules use kernel services instead of process.env and node:fs', () => {
+    const bad: string[] = [];
+    for (const f of moduleFiles) {
+      const rel = relative(MODULES_DIR, f).split(sep).join('/');
+      const src = readFileSync(f, 'utf8');
+      if (/process\.env/.test(src)) bad.push(`${rel} reads process.env`);
+      if (importsOf(f).some((s) => s === 'node:fs' || s === 'fs')) bad.push(`${rel} imports fs`);
+      if (!ENV_EXCEPTIONS.has(rel) && /\bneed\(/.test(src)) bad.push(`${rel} reads environment variables`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('every module folder has a manifest and a public API', () => {
+    for (const m of readdirSync(MODULES_DIR)) {
+      expect(() => statSync(join(MODULES_DIR, m, 'manifest.ts')), `${m}/manifest.ts`).not.toThrow();
+      expect(() => statSync(join(MODULES_DIR, m, 'public-api.ts')), `${m}/public-api.ts`).not.toThrow();
+    }
+  });
+});

@@ -1,0 +1,108 @@
+/* Module Registry (PHASE3_PLAN 3.0): validates every manifest, checks dependencies and cycles,
+   checks migration ownership, and returns modules in dependency order. Any problem stops the boot
+   with every issue listed, so a broken module never runs half-configured (AC-04). */
+import { moduleManifestSchema, type ModuleId, type ModuleManifest } from '@pax/shared';
+import type { Migration } from 'kysely';
+import type { PaxModule } from './module';
+
+export interface RegisteredModule extends Omit<PaxModule, 'manifest'> { readonly manifest: ModuleManifest }
+
+export interface Registry {
+  /* In dependency order: a module comes after everything it requires */
+  readonly modules: readonly RegisteredModule[];
+  readonly byId: ReadonlyMap<ModuleId, RegisteredModule>;
+  readonly migrations: Readonly<Record<string, Migration>>;
+  readonly permissions: readonly string[];
+}
+
+export class RegistryError extends Error {
+  constructor(readonly issues: readonly string[]) {
+    super(`module registry is invalid:\n  - ${issues.join('\n  - ')}`);
+    this.name = 'RegistryError';
+  }
+}
+
+const MIGRATION_NAME = /^(\d{4})_([a-z][a-z0-9-]*)_([a-z0-9_]+)$/;
+/* Migrations that ran on staging before the registry existed (feasibility spike, ADR-010) */
+const LEGACY_MIGRATIONS = new Set(['0001_spike']);
+
+export function buildRegistry(input: readonly PaxModule[]): Registry {
+  const issues: string[] = [];
+  const parsed: RegisteredModule[] = [];
+
+  for (const [i, mod] of input.entries()) {
+    const r = moduleManifestSchema.safeParse(mod.manifest);
+    const label = typeof mod.manifest?.id === 'string' ? mod.manifest.id : `#${i}`;
+    if (!r.success) {
+      for (const issue of r.error.issues) issues.push(`${label}: ${issue.path.join('.') || '(manifest)'}: ${issue.message}`);
+      continue;
+    }
+    parsed.push({ ...mod, manifest: r.data });
+  }
+
+  const byId = new Map<ModuleId, RegisteredModule>();
+  for (const m of parsed) {
+    if (byId.has(m.manifest.id as ModuleId)) issues.push(`${m.manifest.id}: registered twice`);
+    byId.set(m.manifest.id as ModuleId, m);
+  }
+
+  for (const m of parsed) {
+    for (const dep of m.manifest.dependsOn.required) {
+      if (!byId.has(dep)) issues.push(`${m.manifest.id}: required dependency ${dep} is not registered`);
+    }
+  }
+
+  /* Permissions: globally unique; each belongs to the module that declares it (checked by the schema) */
+  const permissionOwner = new Map<string, string>();
+  for (const m of parsed) {
+    for (const p of m.manifest.permissions) {
+      const owner = permissionOwner.get(p);
+      if (owner) issues.push(`${m.manifest.id}: permission ${p} already declared by ${owner}`);
+      permissionOwner.set(p, m.manifest.id);
+    }
+  }
+
+  /* Migrations: unique names, owned by the declaring module, unique sequence numbers */
+  const migrations: Record<string, Migration> = {};
+  const numbers = new Map<string, string>();
+  for (const m of parsed) {
+    for (const [name, migration] of Object.entries(m.migrations ?? {})) {
+      if (migrations[name]) { issues.push(`${m.manifest.id}: migration ${name} declared twice`); continue; }
+      if (!LEGACY_MIGRATIONS.has(name)) {
+        const match = MIGRATION_NAME.exec(name);
+        if (!match) { issues.push(`${m.manifest.id}: migration ${name} must be NNNN_<module>_<description>`); continue; }
+        if (match[2] !== m.manifest.id) issues.push(`${m.manifest.id}: migration ${name} is named for module ${match[2]}`);
+        const other = numbers.get(match[1]);
+        if (other) issues.push(`${m.manifest.id}: migration number ${match[1]} already used by ${other}`);
+        numbers.set(match[1], name);
+      }
+      migrations[name] = migration;
+    }
+  }
+
+  const ordered = topologicalOrder(parsed, byId, issues);
+  if (issues.length) throw new RegistryError(issues);
+
+  return { modules: ordered, byId, migrations, permissions: [...permissionOwner.keys()].sort() };
+}
+
+/* Required dependencies must form a DAG; optional ones may point either way and do not order */
+function topologicalOrder(mods: RegisteredModule[], byId: Map<ModuleId, RegisteredModule>, issues: string[]): RegisteredModule[] {
+  const state = new Map<string, 'visiting' | 'done'>();
+  const out: RegisteredModule[] = [];
+  const visit = (m: RegisteredModule, path: string[]) => {
+    const id = m.manifest.id;
+    if (state.get(id) === 'done') return;
+    if (state.get(id) === 'visiting') { issues.push(`dependency cycle: ${[...path, id].join(' -> ')}`); return; }
+    state.set(id, 'visiting');
+    for (const dep of m.manifest.dependsOn.required) {
+      const d = byId.get(dep);
+      if (d) visit(d, [...path, id]);
+    }
+    state.set(id, 'done');
+    out.push(m);
+  };
+  /* Stable: input order among independent modules */
+  for (const m of mods) visit(m, []);
+  return out;
+}

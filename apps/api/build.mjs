@@ -5,7 +5,7 @@
 import { build } from 'esbuild';
 await build({
   entryPoints: { main: 'src/main.ts', cron: 'src/cron.ts', migrate: 'src/migrate.ts' },
-  outdir: 'dist', bundle: true, platform: 'node', target: 'node22', format: 'cjs',
+  outdir: 'dist', bundle: true, platform: 'node', target: 'node24', format: 'cjs',
   sourcemap: true, keepNames: true, legalComments: 'none', logLevel: 'info', tsconfig: 'tsconfig.json',
   external: ['@nestjs/microservices', '@nestjs/microservices/*', '@nestjs/websockets', '@nestjs/websockets/*',
     'class-transformer', 'class-transformer/*', 'class-validator', '@nestjs/platform-express', '@fastify/static', '@fastify/view', 'cache-manager'],

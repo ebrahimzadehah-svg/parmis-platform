@@ -1,0 +1,21 @@
+{
+  "name": "@pax/shared",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Contracts shared by the API and the web app: module catalogue, module manifest schema, request context, problem details (CONVENTIONS, API_STRATEGY). No I/O.",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

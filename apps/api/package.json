@@ -2,9 +2,10 @@
   "name": "@pax/api",
   "version": "0.0.1",
   "private": true,
-  "description": "Backend (NestJS on Fastify). Feasibility spike for ADR-010; not product code yet.",
+  "description": "Backend (NestJS on Fastify): modular monolith kernel and modules (PHASE3_PLAN).",
   "scripts": {
     "build": "node build.mjs",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -12,14 +13,17 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-fastify": "^11.0.0",
     "@pax/domain": "*",
+    "@pax/shared": "*",
     "kysely": "^0.28.0",
     "mysql2": "^3.11.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
   }
 }
