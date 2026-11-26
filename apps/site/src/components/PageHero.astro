@@ -1,0 +1,30 @@
+---
+/* Page header: breadcrumb, optional eyebrow and status, H1, lead; optional visual in the end column (slot). */
+import { ChevronRight } from 'lucide-react';
+import { UI, path, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; title: string; lead: string; eyebrow?: string; crumbs?: { label: string; href?: string }[]; wide?: boolean }
+const { lang, title, lead, eyebrow, crumbs = [], wide = false } = Astro.props;
+const t = UI[lang];
+const hasAside = Astro.slots.has('aside');
+---
+<section class="relative overflow-hidden border-b border-line bg-surface">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_60%_100%_at_50%_0%,#f0fdfa_0%,transparent_70%)]"></div>
+  <div class:list={['c-wrap relative grid gap-12 pb-16 pt-8 sm:pt-10', hasAside && 'items-center lg:grid-cols-[1.05fr_1fr] lg:gap-16']}>
+    <div>
+      <nav aria-label={t.breadcrumb} class="mb-8">
+        <ol class="flex flex-wrap items-center gap-1.5 text-sm text-fg-2">
+          <li><a href={path(lang)} class="hover:text-fg">{t.homeLabel}</a></li>
+          {crumbs.map((c) => (
+            <li class="flex items-center gap-1.5"><ChevronRight className="flip-rtl size-3.5" />{c.href ? <a href={c.href} class="hover:text-fg">{c.label}</a> : <span aria-current="page" class="text-fg">{c.label}</span>}</li>
+          ))}
+        </ol>
+      </nav>
+      <slot name="eyebrow">{eyebrow && <p class="c-kicker">{eyebrow}</p>}</slot>
+      <h1 class:list={['c-display mt-5', wide ? 'max-w-[20ch]' : 'max-w-[18ch]', 'text-[clamp(2.25rem,1.3rem+3.4vw,3.75rem)]!']}>{title}</h1>
+      <p class="c-lead mt-6 max-w-2xl">{lead}</p>
+      <slot name="actions" />
+    </div>
+    {hasAside && <div class="min-w-0"><slot name="aside" /></div>}
+  </div>
+</section>

@@ -1,0 +1,37 @@
+---
+/* All twelve modules by group, each with descriptor, claim, scope and status. */
+import { ArrowRight } from 'lucide-react';
+import { Glyph } from './Glyph';
+import { GROUPS, PAX_MODULES, SCOPE_LABEL, STATUS_LABEL } from '../content/catalog';
+import { path, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; compact?: boolean }
+const { lang, compact = false } = Astro.props;
+---
+<div class="flex flex-col gap-12">
+  {GROUPS.map((g) => (
+    <div>
+      <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-3">
+        <h3 class="c-h3">{g.title[lang]}</h3><p class="text-sm text-fg-2">{g.note[lang]}</p>
+      </div>
+      <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {PAX_MODULES.filter((m) => m.group === g.id).map((m) => (
+          <li>
+            <a href={path(lang, `modules/${m.slug}`)} class="group flex h-full flex-col rounded-xl bg-surface p-5 ring-1 ring-line transition-shadow hover:ring-line-strong">
+              <span class="flex items-center gap-3">
+                <span class="flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><Glyph slug={m.slug} /></span>
+                <span class="min-w-0"><span class="block font-semibold"><bdi lang="en">{m.pax}</bdi></span><span class="block text-sm text-fg-2">{m.descriptor[lang]}</span></span>
+              </span>
+              {!compact && <span class="mt-4 flex-1 text-[15px] text-fg-2">{m.claim[lang]}</span>}
+              <span class="mt-4 flex flex-wrap items-center gap-2 text-xs text-fg-2">
+                <span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span>
+                <span>{SCOPE_LABEL[m.scope][lang]}</span>
+                <ArrowRight className="flip-rtl ms-auto size-4 text-fg-3 group-hover:text-fg" />
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ))}
+</div>

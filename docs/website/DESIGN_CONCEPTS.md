@@ -6,6 +6,8 @@
 
 ## ۱. نشانی‌های پیش‌نمایش
 
+> **به‌روزرسانی (ADR-018):** مالک «A با اکوسیستم تیره‌ی B» را انتخاب کرد و طراحی نهایی روی همه‌ی صفحه‌ها پیاده شد ([DESIGN_DECISIONS](DESIGN_DECISIONS.md)). کد دو طرح در `apps/site/src/concepts/` بایگانی است و مسیرهای `/preview/` فقط با `PAX_PREVIEW_CONCEPTS=1` ساخته می‌شوند (پیش‌فرض خاموش).
+
 همه `noindex, nofollow`، بیرون از ناوبری سایت زنده، با نوار بالای صفحه «Design concept · Not the live site · synthetic content». روی Staging (`staging.pax-parmis.fr`) یا محلی (`npm run dev --workspace @pax/site` ← `http://127.0.0.1:5190`):
 
 | صفحه | گزینه‌ی A — Premium Light Enterprise | گزینه‌ی B — Dark & Light Hybrid |

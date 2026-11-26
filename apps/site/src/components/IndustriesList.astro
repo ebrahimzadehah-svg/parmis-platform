@@ -1,0 +1,25 @@
+---
+/* Target industries with typical starting modules (suggestions, not requirements) and project-based flag. */
+import { Glyph } from './Glyph';
+import { INDUSTRIES, mod } from '../content/catalog';
+import { UI, path, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = UI[lang].home.industries;
+---
+<ul class="border-t border-line">
+  {INDUSTRIES.map((ind) => (
+    <li class="grid gap-3 border-b border-line py-5 md:grid-cols-[1.1fr_2fr] md:items-center md:gap-8">
+      <div>
+        <p class="text-lg font-semibold tracking-[-0.01em]">{ind.title[lang]}</p>
+        <p class="mt-1 text-sm text-fg-2">{ind.text[lang]}</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="me-1 text-xs text-fg-2">{t.start}</span>
+        {ind.start.map((s) => <a href={path(lang, `modules/${s}`)} class="c-chip hover:text-fg"><Glyph slug={s} className="size-3.5 text-accent-text" /><bdi lang="en">{mod(s).pax}</bdi></a>)}
+        <span class="ms-auto rounded-sm bg-surface-2 px-1.5 text-xs leading-5 text-fg-2">{ind.projectBased ? t.projectBased : t.nonProject}</span>
+      </div>
+    </li>
+  ))}
+</ul>

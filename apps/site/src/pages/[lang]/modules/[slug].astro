@@ -1,80 +1,222 @@
 ---
-/* Module page (SITEMAP §3): claim → problems → capabilities → works with → built for → preview placeholder → CTA. */
-import { CircleCheck, ImageOff, Info, TriangleAlert } from 'lucide-react';
-import Base from '../../../layouts/Base.astro';
-import Breadcrumbs from '../../../components/Breadcrumbs.astro';
-import Cta from '../../../components/Cta.astro';
-import Notice from '../../../components/Notice.astro';
-import { ModuleGlyph } from '../../../components/ModuleGlyph';
-import { StatusBadge } from '../../../components/StatusBadge';
-import { MODULES, bySlug } from '../../../content/modules';
-import { LANGS, UI, path, pick, type Lang } from '../../../i18n/ui';
+/* Module page (one per module, docs/website/WEBSITE_ARCHITECTURE.md §4): hero with facts · value · challenges ·
+   capabilities · interface (module-specific synthetic preview) · workflows · reports · integrations (from the
+   architecture graph) · industry use cases · security & permissions · FAQ · related modules · call to action. */
+import { ArrowRight, Check, ChevronRight, FileSpreadsheet, ShieldCheck } from 'lucide-react';
+import Layout from '../../../layouts/Layout.astro';
+import PageHero from '../../../components/PageHero.astro';
+import PreviewFrame from '../../../components/PreviewFrame.astro';
+import SectionHead from '../../../components/SectionHead.astro';
+import CtaBand from '../../../components/CtaBand.astro';
+import { Glyph } from '../../../components/Glyph';
+import { GROUPS, MODULE_SLUGS, SCOPE_LABEL, STATUS_LABEL, edgesOf, mod, neighbours } from '../../../content/catalog';
+import { MODULE_PAGES } from '../../../content/module-pages';
+import { LANGS, UI, n, path, type Lang } from '../../../i18n/ui';
+import type { Screen } from '../../../components/preview/ProductPreview';
 
 export function getStaticPaths() {
-  return LANGS.flatMap((lang) => MODULES.map((m) => ({ params: { lang, slug: m.slug } })));
+  return LANGS.flatMap((lang) => MODULE_SLUGS.map((slug) => ({ params: { lang, slug } })));
 }
 const lang = Astro.params.lang as Lang;
-const m = bySlug(Astro.params.slug as string);
+const slug = Astro.params.slug as string;
+const m = mod(slug);
+const p = MODULE_PAGES[slug];
 const t = UI[lang];
-const name = pick(m.name, lang);
-const statusLabel = m.status === 'available' ? t.available : t.inDevelopment;
+const L = t.module;
+const group = GROUPS.find((g) => g.id === m.group)!;
+const related = neighbours(slug).filter((s, i, a) => a.indexOf(s) === i);
+const title = `${m.pax} — ${m.descriptor[lang]}`;
 ---
-<Base lang={lang} rest={`modules/${m.slug}`} title={name} description={pick(m.claim, lang)}>
-  <div class="mx-auto max-w-[1200px] px-4 pt-8 sm:px-6">
-    <Breadcrumbs lang={lang} items={[{ label: t.allModules, href: path(lang, 'modules') }, { label: name }]} />
-    <header class="mt-6 grid gap-6 lg:grid-cols-[1fr_360px] lg:items-start">
-      <div>
-        <div class="mb-4 flex items-center gap-3">
-          <span class="flex size-11 items-center justify-center rounded-lg border border-line bg-accent-soft text-accent-text"><ModuleGlyph slug={m.slug} className="size-5" /></span>
-          <StatusBadge status={m.status} label={statusLabel} />
-          <span class="text-sm text-fg-2">{t.groups[m.group]}</span>
+<Layout lang={lang} rest={`modules/${slug}`} title={title} description={m.claim[lang]} current={slug}>
+  <PageHero lang={lang} title={p.hero.title[lang]} lead={p.hero.lead[lang]} crumbs={[{ label: t.modules.title, href: path(lang, 'modules') }, { label: m.pax }]}>
+    <p slot="eyebrow" class="flex flex-wrap items-center gap-3">
+      <span class="flex items-center gap-2 text-sm font-medium"><span class="flex size-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><Glyph slug={slug} /></span><bdi lang="en">{m.pax}</bdi><span class="text-fg-2">· {m.descriptor[lang]}</span></span>
+      <span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span>
+    </p>
+    <div slot="actions" class="mt-8 flex flex-col gap-3 sm:flex-row">
+      <a href={path(lang, 'demo')} class="c-btn c-btn--primary">{t.cta.demo}</a>
+      <a href={path(lang, 'early-access')} class="c-btn c-btn--secondary">{t.cta.early}</a>
+    </div>
+    <dl slot="aside" class="rounded-2xl bg-canvas p-6 ring-1 ring-line">
+      {[
+        [L.status, <span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span>],
+        [L.scope, SCOPE_LABEL[m.scope][lang]],
+        [L.who, p.who[lang]],
+        [L.standalone, p.standalone[lang]],
+        [t.nav.modules, group.title[lang]],
+      ].map(([k, v]) => (
+        <div class="grid gap-1 border-b border-line py-3 first:pt-0 last:border-0 last:pb-0 sm:grid-cols-[9rem_1fr] sm:gap-4">
+          <dt class="text-sm text-fg-2">{k}</dt><dd class="text-[15px]">{v}</dd>
         </div>
-        <h1 class="text-4xl font-semibold tracking-[-0.02em]">{name}</h1>
-        <p class="mt-3 max-w-2xl text-xl text-fg-2">{pick(m.claim, lang)}</p>
-      </div>
-      <p class="flex gap-2 rounded-lg border border-line bg-surface p-4 text-sm text-fg-2"><Info className="mt-0.5 size-4 shrink-0 text-info" />{t.statusNote}</p>
-    </header>
+      ))}
+    </dl>
+  </PageHero>
 
-    <div class="mt-10"><Notice lang={lang} /></div>
-
-    <div class="grid gap-6 lg:grid-cols-2">
-      <section class="rounded-lg border border-line bg-surface p-6" aria-labelledby="problems">
-        <h2 id="problems" class="mb-4 text-xl font-semibold">{t.problems}</h2>
-        <ul class="flex flex-col gap-3">
-          {m.problems.map((p) => <li class="flex gap-2.5"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" /><span>{pick(p, lang)}</span></li>)}
-        </ul>
-      </section>
-      <section class="rounded-lg border border-line bg-surface p-6" aria-labelledby="capabilities">
-        <h2 id="capabilities" class="mb-4 text-xl font-semibold">{t.capabilities}</h2>
-        <ul class="flex flex-col gap-3">
-          {m.capabilities.map((c) => <li class="flex gap-2.5"><CircleCheck className="mt-0.5 size-4 shrink-0 text-accent-text" aria-hidden="true" /><span>{pick(c, lang)}</span></li>)}
-        </ul>
-      </section>
+  <!-- Value -->
+  <section class="py-16 sm:py-20">
+    <div class="c-wrap">
+      <p class="c-kicker">{L.why} <bdi lang="en">{m.pax}</bdi></p>
+      <ul class="mt-8 grid gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line md:grid-cols-3">
+        {p.values.map((v, i) => (
+          <li class="bg-surface p-7">
+            <span class="c-mono text-accent-text">{n(i + 1, lang)}</span>
+            <h2 class="mt-4 text-2xl font-semibold tracking-[-0.02em]">{v.title[lang]}</h2>
+            <p class="mt-2 text-fg-2">{v.text[lang]}</p>
+          </li>
+        ))}
+      </ul>
     </div>
+  </section>
 
-    <div class="mt-6 grid gap-6 lg:grid-cols-[1fr_1fr]">
-      <section class="rounded-lg border border-line bg-surface p-6" aria-labelledby="connects">
-        <h2 id="connects" class="mb-4 text-xl font-semibold">{t.connects}</h2>
-        <ul class="flex flex-wrap gap-2">
-          {m.connects.map((s) => {
-            const o = bySlug(s);
-            return <li><a href={path(lang, `modules/${o.slug}`)} class="inline-flex h-9 items-center gap-2 rounded-md border border-line px-3 text-sm hover:bg-surface-2"><ModuleGlyph slug={o.slug} className="size-4 text-accent-text" />{pick(o.name, lang)}</a></li>;
-          })}
-        </ul>
-      </section>
-      <section class="rounded-lg border border-line bg-surface p-6" aria-labelledby="who">
-        <h2 id="who" class="mb-4 text-xl font-semibold">{t.who}</h2>
-        <p>{pick(m.who, lang)}</p>
-      </section>
+  <!-- Challenges -->
+  <section class="border-y border-line bg-surface py-16 sm:py-20">
+    <div class="c-wrap">
+      <SectionHead title={L.challenges} />
+      <ul class="border-t border-line">
+        {p.challenges.map((c) => (
+          <li class="grid gap-2 border-b border-line py-5 md:grid-cols-[1fr_auto_1.4fr] md:items-center md:gap-6">
+            <p class="text-fg-2">{c.pain[lang]}</p>
+            <ArrowRight className="flip-rtl hidden size-4 text-accent-text md:block" />
+            <p class="font-medium">{c.answer[lang]}</p>
+          </li>
+        ))}
+      </ul>
     </div>
+  </section>
 
-    <section class="mt-6" aria-label={t.previewPlaceholder}>
-      <div class="flex min-h-64 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface p-8 text-center text-fg-2">
-        <ImageOff className="size-6" aria-hidden="true" />
-        <p class="font-medium text-fg">{t.previewPlaceholder}</p>
-        <p class="text-sm">{t.previewNote}</p>
+  <!-- Capabilities -->
+  <section class="py-16 sm:py-20">
+    <div class="c-wrap">
+      <div class="mb-10 flex flex-wrap items-end justify-between gap-4"><h2 class="c-h2">{L.features}</h2><span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span></div>
+      <dl class="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-4">
+        {p.features.map((f) => <div class="border-t border-line py-5"><dt class="font-semibold">{f.title[lang]}</dt><dd class="mt-1.5 text-[15px] text-fg-2">{f.text[lang]}</dd></div>)}
+      </dl>
+    </div>
+  </section>
+
+  <!-- Interface -->
+  <section class="border-y border-line bg-surface py-16 sm:py-20">
+    <div class="c-wrap"><SectionHead title={L.interface} center /></div>
+    <div class="c-wrap c-wrap--wide"><PreviewFrame lang={lang} id={`pv-${slug}`} screens={[slug as Screen]} /></div>
+  </section>
+
+  <!-- Workflows + reports -->
+  <section class="py-16 sm:py-20">
+    <div class="c-wrap grid gap-14 lg:grid-cols-[1.4fr_1fr]">
+      <div>
+        <h2 class="c-h2">{L.workflows}</h2>
+        <div class="mt-8 flex flex-col gap-6">
+          {p.workflows.map((w) => (
+            <div class="rounded-2xl bg-surface p-6 ring-1 ring-line">
+              <h3 class="c-h3">{w.title[lang]}</h3>
+              <ol class="mt-5 flex flex-wrap items-center gap-2">
+                {w.steps.map((s, i) => (
+                  <li class="flex items-center gap-2">
+                    <span class:list={['inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 py-1 text-sm', i === w.steps.length - 1 ? 'bg-accent text-on-accent' : 'bg-surface-2 ring-1 ring-line']}><span class="num text-xs opacity-75">{n(i + 1, lang)}</span>{s[lang]}</span>
+                    {i < w.steps.length - 1 && <ChevronRight className="flip-rtl size-4 text-fg-3" />}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
       </div>
-    </section>
-  </div>
-  <Cta lang={lang} title={t.moduleCta} text={t.moduleCtaText} />
-</Base>
+      <div>
+        <h2 class="c-h2">{L.reports}</h2>
+        <ul class="mt-8 rounded-2xl bg-surface ring-1 ring-line">
+          {p.reports.map((r) => <li class="flex items-center gap-3 border-b border-line px-5 py-3.5 last:border-0"><FileSpreadsheet className="size-4 shrink-0 text-accent-text" /><span class="flex-1">{r[lang]}</span><span class="text-xs text-fg-2">{STATUS_LABEL[m.status][lang]}</span></li>)}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Integrations -->
+  <section class="border-y border-line bg-surface py-16 sm:py-20">
+    <div class="c-wrap">
+      <div class="mb-10 flex flex-wrap items-end justify-between gap-4">
+        <div class="max-w-2xl"><h2 class="c-h2">{L.integrations}</h2><p class="c-lead mt-4">{L.integrationsLead}</p></div>
+        <span class="c-status" data-s="in-development">{t.status.designed}</span>
+      </div>
+      <ul class="grid gap-3 md:grid-cols-2">
+        {edgesOf(slug).map((e) => {
+          const other = e.a === slug ? e.b : e.a;
+          return (
+            <li class="flex items-start gap-4 rounded-xl bg-canvas p-5 ring-1 ring-line">
+              <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface text-accent-text ring-1 ring-line"><Glyph slug={other} /></span>
+              <div class="min-w-0 flex-1">
+                <p class="flex flex-wrap items-center gap-2"><a href={path(lang, `modules/${other}`)} class="font-semibold hover:underline"><bdi lang="en">{mod(other).pax}</bdi></a><span class="text-xs text-fg-2">{e.kind === 'event' ? L.automatic : L.optional}</span></p>
+                <p class="mt-1 text-[15px] text-fg-2">{e.text[lang]}</p>
+                {e.event && <p class="flow-event mt-2" lang="en">{e.event}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p class="mt-6"><a href={path(lang, 'integrations')} class="c-link inline-flex items-center gap-1">{t.nav.integrations}<ArrowRight className="flip-rtl size-3.5" /></a></p>
+    </div>
+  </section>
+
+  <!-- Use cases -->
+  <section class="py-16 sm:py-20">
+    <div class="c-wrap">
+      <SectionHead title={L.uses} />
+      <ul class="grid gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line md:grid-cols-3">
+        {p.uses.map((u) => (
+          <li class="flex flex-col bg-surface p-7">
+            <h3 class="c-h3">{u.industry[lang]}</h3>
+            <p class="mt-2 flex-1 text-fg-2">{u.text[lang]}</p>
+            <p class="mt-4 flex flex-wrap items-center gap-1.5"><span class="me-1 text-xs text-fg-2">{L.withModules}</span>{u.with.map((s) => <a href={path(lang, `modules/${s}`)} class="c-chip hover:text-fg"><Glyph slug={s} className="size-3.5 text-accent-text" /><bdi lang="en">{mod(s).pax}</bdi></a>)}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <!-- Security & permissions -->
+  <section class="border-y border-line bg-surface py-16 sm:py-20">
+    <div class="c-wrap grid gap-12 lg:grid-cols-[1fr_1.6fr]">
+      <div>
+        <span class="flex size-10 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><ShieldCheck className="size-5" /></span>
+        <h2 class="c-h2 mt-5">{L.security}</h2>
+        <p class="mt-4 text-fg-2">{L.securityLead}</p>
+        <p class="mt-4"><a href={path(lang, 'security')} class="c-link inline-flex items-center gap-1">{t.nav.security}<ArrowRight className="flip-rtl size-3.5" /></a></p>
+      </div>
+      <dl class="grid gap-x-10 sm:grid-cols-2">
+        {p.security.map((s) => <div class="border-t border-line py-5"><dt class="flex items-center gap-2 font-semibold"><Check className="size-4 text-accent-text" />{s.title[lang]}</dt><dd class="mt-1.5 text-[15px] text-fg-2">{s.text[lang]}</dd></div>)}
+      </dl>
+    </div>
+  </section>
+
+  <!-- FAQ + related -->
+  <section class="py-16 sm:py-20">
+    <div class="c-wrap grid gap-14 lg:grid-cols-[1.3fr_1fr]">
+      <div>
+        <h2 class="c-h2">{L.faq}</h2>
+        <div class="mt-8 border-t border-line">
+          {p.faq.map((f) => (
+            <details class="group border-b border-line">
+              <summary class="flex items-center justify-between gap-4 py-4 text-[17px] font-semibold">{f.q[lang]}<ChevronRight className="size-4 shrink-0 rotate-90 text-fg-2 transition-transform group-open:-rotate-90" /></summary>
+              <p class="pb-5 text-fg-2">{f.a[lang]}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h2 class="c-h2">{L.related}</h2>
+        <ul class="mt-8 flex flex-col gap-3">
+          {related.map((s) => (
+            <li>
+              <a href={path(lang, `modules/${s}`)} class="group flex items-center gap-3 rounded-xl bg-surface p-4 ring-1 ring-line hover:ring-line-strong">
+                <Glyph slug={s} className="size-5 text-accent-text" />
+                <span class="min-w-0 flex-1"><span class="block font-semibold"><bdi lang="en">{mod(s).pax}</bdi></span><span class="block text-sm text-fg-2">{mod(s).descriptor[lang]}</span></span>
+                <span class="c-status" data-s={mod(s).status}>{STATUS_LABEL[mod(s).status][lang]}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <CtaBand lang={lang} title={L.ctaTitle.replace('{m}', m.pax)} lead={L.ctaLead} />
+</Layout>

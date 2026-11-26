@@ -1,0 +1,23 @@
+---
+/* Plans without prices ("announced at launch"); PAX Core included in every plan. */
+import { Check } from 'lucide-react';
+import { PLANS } from '../content/site-pages';
+import { UI, path, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = UI[lang];
+---
+<ul class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+  {PLANS.map((p) => (
+    <li class:list={['flex flex-col rounded-2xl bg-surface p-6 ring-1', p.highlight ? 'ring-2 ring-accent' : 'ring-line']}>
+      <h3 class="text-xl font-semibold tracking-[-0.015em]">{p.name[lang]}</h3>
+      <p class="mt-1 text-sm text-fg-2">{p.for[lang]}</p>
+      <ul class="mt-5 flex flex-1 flex-col gap-2.5 text-[15px]">
+        {p.includes.map((i) => <li class="flex gap-2"><Check className="mt-1 size-4 shrink-0 text-accent-text" /><span>{i[lang]}</span></li>)}
+      </ul>
+      {p.note && <p class="mt-5 text-xs text-fg-2">{p.note[lang]}</p>}
+      <a href={path(lang, p.id === 'early-access' ? 'early-access' : 'demo')} class:list={['c-btn mt-6', p.highlight ? 'c-btn--primary' : 'c-btn--secondary']}>{p.id === 'early-access' ? t.cta.early : t.cta.demo}</a>
+    </li>
+  ))}
+</ul>

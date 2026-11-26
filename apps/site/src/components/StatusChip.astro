@@ -1,0 +1,7 @@
+---
+import { STATUS_LABEL } from '../content/catalog';
+import type { Lang, Status } from '../content/types';
+interface Props { lang: Lang; status: Status; label?: string }
+const { lang, status, label } = Astro.props;
+---
+<span class="c-status" data-s={status}>{label ?? STATUS_LABEL[status][lang]}</span>

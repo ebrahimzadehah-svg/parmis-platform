@@ -1,181 +1,304 @@
-/* Website UI strings (navigation, footer, home, common labels). Page content lives in src/content.
-   French: navigation and home are translated; other pages fall back to English with a notice (SITEMAP §1). */
-export const LANGS = ['fa', 'en', 'fr'] as const;
-export type Lang = (typeof LANGS)[number];
+/* Website UI strings in the three site languages (docs/website/LOCALIZATION_GUIDE.md). Page bodies live in
+   src/content (catalog.ts, site-pages.ts, module-pages/). French is a full translation; no fallback. */
+import { LANGS, type Lang, type T } from '../content/types';
+
+export { LANGS };
+export type { Lang };
 export const DIR: Record<Lang, 'rtl' | 'ltr'> = { fa: 'rtl', en: 'ltr', fr: 'ltr' };
+/** native names; shown with lang= on every page */
 export const LANG_NAME: Record<Lang, string> = { fa: 'فارسی', en: 'English', fr: 'Français' };
+export const LANG_CODE: Record<Lang, string> = { fa: 'FA', en: 'EN', fr: 'FR' };
+export const OG_LOCALE: Record<Lang, string> = { fa: 'fa_IR', en: 'en_GB', fr: 'fr_FR' };
 
-type Item = { title: string; text: string };
+/** '/fa/modules/site/' — always with a trailing slash (astro.config trailingSlash: 'always'). */
+export const path = (lang: Lang, rest = '') => `/${lang}/${rest ? `${rest.replace(/^\/|\/$/g, '')}/` : ''}`;
+export const pick = (v: T, lang: Lang) => v[lang];
+/** digits in the reader's script */
+export const n = (v: number, lang: Lang) => new Intl.NumberFormat(lang === 'fa' ? 'fa-IR' : lang === 'fr' ? 'fr-FR' : 'en-GB').format(v);
 
-const fa = {
-  product: 'محصول', platform: 'پلتفرم', modules: 'ماژول‌ها', allModules: 'همه‌ی ماژول‌ها', solutions: 'راه‌حل‌ها', industries: 'صنایع',
-  integrations: 'یکپارچگی', pricing: 'قیمت', resources: 'منابع', help: 'مرکز راهنما', docs: 'مستندات', security: 'امنیت',
-  company: 'شرکت', about: 'درباره‌ی ما', contact: 'تماس', privacy: 'حریم خصوصی', terms: 'شرایط استفاده',
-  login: 'ورود', bookDemo: 'درخواست دمو', trial: 'آزمایش رایگان', demo: 'دمو', menu: 'منو', language: 'زبان', theme: 'حالت نمایش',
-  inDevelopment: 'در حال توسعه', available: 'در دسترس', learnMore: 'بیشتر بدانید', home: 'خانه',
-  groups: { delivery: 'برنامه‌ریزی و اجرا', commercial: 'قرارداد و مالی', organisation: 'سازمان و منابع' },
-  rights: 'همه‌ی حقوق محفوظ است.', previewNote: 'تصویر محصول از نسخه‌ی دموی واقعی با داده‌ی ساختگی، پس از Phase 8',
-  formNote: 'ارسال فرم پس از راه‌اندازی سرویس (Phase 3) فعال می‌شود.', translationPending: '',
-  problems: 'مشکلاتی که حل می‌کند', capabilities: 'قابلیت‌های اصلی', connects: 'ارتباط با ماژول‌های دیگر', who: 'برای چه کسانی',
-  statusNote: 'این ماژول در PAX در حال ساخت است؛ قابلیت‌ها از نرم‌افزار فعلی تحلیل شده‌اند و پس از گذر از آزمون برابری «در دسترس» می‌شوند.',
-  skip: 'رفتن به محتوای اصلی', mainNav: 'ناوبری اصلی', footerNav: 'نقشه‌ی سایت', openMenu: 'باز کردن منو', closeMenu: 'بستن منو',
-  themeToggle: 'تغییر حالت روشن و تیره', light: 'روشن', dark: 'تیره', breadcrumb: 'مسیر صفحه', staging: 'نسخه‌ی آزمایشی؛ در موتورهای جست‌وجو فهرست نمی‌شود.',
-  chooseLanguage: 'زبان را انتخاب کنید', platformOverview: 'نمای کلی پلتفرم', moduleCount: (n: string) => `${n} ماژول`,
-  hero: {
-    eyebrow: 'نرم‌افزار مدیریت پروژه و سازمان برای شرکت‌های ساخت',
-    lead: 'کنترل پروژه، کارگاه، قرارداد، مالی، منابع انسانی و بیشتر؛ ماژول‌هایی که جدا کار می‌کنند و با هم یک سازمان را اداره می‌کنند.',
-    primary: 'درخواست دمو', secondary: 'مرور ماژول‌ها',
+const en = {
+  skip: 'Skip to main content', homeLabel: 'Home', breadcrumb: 'Breadcrumb',
+  nav: {
+    main: 'Main navigation', product: 'Product', platform: 'Platform', solutions: 'Solutions', industries: 'Industries', pricing: 'Pricing',
+    resources: 'Resources', modules: 'Modules', allModules: 'View all modules', earlyAccess: 'Early access', demo: 'Request a Demo',
+    menu: 'Menu', close: 'Close menu', language: 'Language', startNote: 'Start with one module. Add more at any time.',
+    statusNote: 'PAX Projects is in development; the other modules are planned.', roadmap: 'Roadmap & status', integrations: 'Integrations',
+    help: 'Help centre', docs: 'Documentation', security: 'Security', about: 'About', contact: 'Contact',
   },
-  values: [
-    { title: 'یک منبع حقیقت', text: 'هر داده یک بار ثبت می‌شود و هر ماژول همان را می‌بیند؛ بدون فایل‌های موازی.' },
-    { title: 'ماژولار، نه یکپارچه‌ی اجباری', text: 'از یک ماژول شروع کنید؛ هر ماژول بدون پروژه یا دفتر مرکزی هم کار می‌کند.' },
-    { title: 'تأیید قابل اعتماد', text: 'مسیر تأیید، سقف اختیار و تفکیک وظایف در سرور اجرا می‌شود، نه فقط در صفحه.' },
-    { title: 'فارسی و چندزبانه', text: 'راست‌به‌چپ کامل، تقویم شمسی و ارقام فارسی؛ انگلیسی و فرانسوی.' },
-  ] as Item[],
-  modulesTitle: 'دوازده ماژول در سه گروه', modulesLead: 'همه‌ی ماژول‌ها در حال ساخت‌اند و پس از گذر از آزمون برابری با نرم‌افزار فعلی عرضه می‌شوند.',
-  previewTitle: 'نگاهی به رابط کاربری', previewLead: 'رابط روشن، فشرده و جدول‌محور با فارسی کامل. این تصویر طراحی است، نه محصول در حال اجرا.',
-  previewBadge: 'پیش‌نمایش طراحی', previewCaption: 'پیش‌نمایش طراحی با داده‌ی ساختگی؛ محصول هنوز عرضه نشده است.',
-  pillarsTitle: 'پلتفرمی که زیر همه‌ی ماژول‌هاست',
-  pillars: [
-    { title: 'Company Core', text: 'ساختار شرکت، واحدها، پروژه‌ها، کارکنان پایه و طرف‌های تجاری؛ همراه هر اشتراک.' },
-    { title: 'گردش کار و سقف اختیار', text: 'مسیر تأیید قابل تنظیم، جانشینی و مهلت؛ سقف اختیار جدا از مجوز.' },
-    { title: 'کنترل دسترسی', text: 'نقش در محدوده‌ی شرکت، شخصیت حقوقی یا پروژه؛ داده‌ی حساس فقط با مجوز صریح.' },
-    { title: 'جداسازی شرکت‌ها', text: 'داده‌ی هر شرکت در سه لایه‌ی مستقل جدا می‌ماند.' },
-    { title: 'امنیت', text: 'ورود دومرحله‌ای، رمزنگاری داده‌ی حساس و ردپای کامل تغییرات.' },
-  ] as Item[],
-  ctaTitle: 'PAX را با داده‌ی شرکت خودتان ببینید', ctaText: 'یک جلسه‌ی دمو بگیرید یا برای آزمایش رایگان درخواست بدهید.',
-  modulesPageLead: 'هر ماژول جدا خریداری و استفاده می‌شود و با بقیه یکپارچه است.',
-  previewPlaceholder: 'جای تصویر محصول', moduleCta: 'این ماژول را در دمو ببینید', moduleCtaText: 'دمو با داده‌ی ساختگی، یا جلسه با تیم ما.',
-  pricesAtLaunch: 'قیمت هنگام عرضه اعلام می‌شود', plansFor: 'مناسب برای', talkToUs: 'گفت‌وگو با ما',
-  form: {
-    name: 'نام و نام خانوادگی', company: 'نام شرکت', email: 'ایمیل کاری', phone: 'تلفن', role: 'سمت', size: 'تعداد کارکنان',
-    message: 'پیام', interest: 'ماژول‌های مورد علاقه', submit: 'ارسال', required: 'فیلدهای ستاره‌دار الزامی‌اند.',
-    sizes: ['۱ تا ۱۰', '۱۱ تا ۵۰', '۵۱ تا ۲۰۰', 'بیش از ۲۰۰'], choose: 'انتخاب کنید',
+  cta: { explore: 'Explore the Platform', demo: 'Request a Demo', early: 'Join Early Access', learn: 'Learn more' },
+  preview: { label: 'Concept preview', caption: 'Concept preview with synthetic data. PAX is in development; this is not the running product.' },
+  status: { legend: 'Status labels', designed: 'Designed — in development' },
+  footer: {
+    tagline: 'Unified Enterprise Management Platform', acronym: 'Platform for Administration & eXecution', product: 'Product', company: 'Company',
+    resources: 'Resources', legal: 'Legal', note: 'PAX is in development. No module is available yet; each page shows its status. Product images are concept previews with synthetic data. Designed for GDPR; no certification is claimed.',
+    rights: 'All rights reserved.', staging: 'Staging version — not indexed by search engines.',
   },
-  preview: {
-    kpis: [['پروژه‌های فعال', '۵', '۱ پروژه متوقف'], ['پیشرفت سبد', '۴۹٫۷٪', 'برنامه ۵۳٫۲٪'], ['موجودی نقد', '۳۱۲٫۴ میلیارد', 'ریال'], ['تأییدهای در انتظار', '۱۴', '۶ مورد منتظر شما']],
-    tableTitle: 'اسناد و پرداخت‌ها', cols: ['شماره', 'طرف حساب', 'مبلغ (ریال)', 'وضعیت'],
-    rows: [['PV-1405-0231', 'قالب‌بندی نمونه', '۳۴٬۳۵۹٬۰۰۰٬۰۰۰', 'pending'], ['RV-1405-0118', 'سازمان راه نمونه', '۲۹٬۸۴۷٬۰۰۰٬۰۰۰', 'posted'], ['PI-1405-0304', 'مهندسین مشاور نمونه', '۱۴٬۵۰۹٬۰۰۰٬۰۰۰', 'approved'], ['PV-1405-0229', 'قالب‌بندی نمونه', '۱٬۶۴۸٬۰۰۰٬۰۰۰', 'draft']],
-    status: { pending: 'در گردش تأیید', posted: 'ثبت قطعی', approved: 'تأییدشده', draft: 'پیش‌نویس' },
-    projectTitle: 'برج اداری نمونه', progress: 'پیشرفت', company: 'شرکت نمونه‌ی الف', pct: '۶۲٫۴٪',
-    nav: { search: 'جست‌وجو', tasks: 'کارهای من', approvals: 'کارتابل تأیید' },
+  forms: {
+    disabled: 'This form is not active yet. Nothing is sent or stored. It will open when PAX starts early access.',
+    name: 'Full name', email: 'Work email', company: 'Company', size: 'Company size', role: 'Role', interest: 'Modules of interest', message: 'Message',
+    sizes: ['1–50', '51–250', '251–1,000', '1,000+'], submitDemo: 'Request a Demo', submitEarly: 'Join Early Access', submitContact: 'Send message',
+    titleDemo: 'Request a Demo', titleEarly: 'Join Early Access', titleContact: 'Contact us',
   },
+  home: {
+    title: 'PAX — Unified Enterprise Management Platform',
+    description: 'PAX connects finance, people, procurement, safety and projects in one modular enterprise platform. Start with one module and add more as you grow.',
+    hero: {
+      eyebrow: 'From Strategy to Execution.', status: 'In development · Early-access list',
+      title: 'Your Business, Working as One.',
+      lead: 'Connect people, projects, finance and operations in one intelligent, modular enterprise platform. Start with what you need and scale as your business grows.',
+      facts: ['PAX Core included', 'Works with or without projects', 'Multilingual by design'],
+    },
+    intro: {
+      kicker: 'One platform', title: 'One Foundation for Your Entire Business.',
+      lead: 'PAX is a modular enterprise platform. PAX Core holds your company structure; each module adds a business capability; modules are designed to hand data to each other instead of passing spreadsheets.',
+      story: [
+        { step: 'Strategy', text: 'Objectives and policies', mod: 'company-management' },
+        { step: 'Plan', text: 'Budgets, schedules and purchase plans', mod: 'project-controls' },
+        { step: 'Execute', text: 'Requests, reports, people and assets', mod: 'procurement' },
+        { step: 'Report', text: 'Ledger and management dashboards', mod: 'finance' },
+      ],
+    },
+    challenges: {
+      kicker: 'Why PAX', title: 'Built for how companies actually run.', lead: 'Most companies run on disconnected tools. PAX is designed to close the gaps between them, one module at a time.',
+      colA: 'The challenge', colB: 'How PAX is designed to handle it',
+      rows: [
+        { pain: 'The same data is typed again in every department.', title: 'Enter Once. Use Everywhere.', text: 'Designed so every record has one owner module and the others reference it: an approved report, payroll run or invoice reaches the modules that need it.' },
+        { pain: 'Approvals wait in inboxes and chat threads.', title: 'Approvals Without Bottlenecks.', text: 'One workflow engine, designed for every module: routing, delegation, deadlines, escalation and approval-authority limits.' },
+        { pain: 'Big-bang software projects that make you buy everything.', title: 'Start Small. Scale as You Grow.', text: 'Start with one module on PAX Core. Add more when you are ready; data is designed to connect as each module is switched on.' },
+        { pain: 'Business software that assumes everything is a project.', title: 'One Foundation for Your Entire Business.', text: 'Finance, HR, HSEQ and Procurement are designed to work company-wide, with no project and no head office required.' },
+        { pain: 'Everyone sees everything, or nothing.', title: 'The Right Access for Every Role.', text: 'Roles designed with a scope per grant (company, legal entity, project or own records) and separation of duties.' },
+        { pain: 'Sensitive data mixed with other customers’ data.', title: 'Your Data. Always Yours.', text: 'Designed so each company works in its own isolated workspace. PAX staff get no default access: support access is requested, time-limited and recorded.' },
+        { pain: 'Teams that work in more than one language and calendar.', title: 'Multilingual by Design', text: 'Persian, English and French as equals, right-to-left and left-to-right, Solar Hijri and Gregorian dates; built to add more languages.' },
+      ],
+    },
+    tour: { kicker: 'Product', title: 'One consistent workspace for every module.', lead: 'The same navigation, tables, approvals and records everywhere, whether you use one module or twelve.' },
+    eco: {
+      kicker: 'Module ecosystem', title: 'Connected by Design.',
+      lead: 'PAX Core sits at the centre. Each module works on its own and connects to the others when you add them. Hover, focus or select a module to see what it connects to.',
+      explore: 'Explore connections', build: 'Build your setup', modeLabel: 'Ecosystem mode',
+      coreText: 'Company profile and legal entities, units and locations, people, business partners, an optional project register, roles and permissions. Included with every module.',
+      coreTag: 'Included · not sold separately', connects: 'Connects with', status: 'Status', scope: 'Scope', open: 'Open module page',
+      legendEvent: 'Event flow (designed)', legendLink: 'Optional connection', legendCore: 'Built on PAX Core', legend: 'Legend',
+      setup: 'Your setup', setupHint: 'Select modules to add them. Connections switch on when both sides are active.', presets: 'Try', active: 'active connections',
+      none: 'Add a second module to see data flow between them.', reset: 'Reset', live: '{m} modules plus PAX Core · {c} active connections',
+      principles: [
+        { title: 'Start with one', text: 'Any module runs on PAX Core alone.' },
+        { title: 'Add more', text: 'Switch modules on as you grow.' },
+        { title: 'Upgrade any time', text: 'Designed so your data stays where it is.' },
+        { title: 'No project required', text: '10 of 12 modules are designed to work company-wide.' },
+      ],
+    },
+    flows: { kicker: 'Cross-module integration', title: 'Data moves when work moves.', lead: 'Three of the flows designed in the PAX architecture. Each step is an automatic hand-off between modules, not an export or a re-typed spreadsheet.', tabLabel: 'Integration flows', lane: 'Flow' },
+    platform: { kicker: 'Platform', title: 'The capabilities every module shares.', lead: 'Workflow, permissions, audit and languages are part of the platform, so they behave the same in every module.' },
+    industries: { kicker: 'Industries', title: 'For project-based and non-project companies alike.', lead: 'Engineering, construction, manufacturing, energy, services and more. Typical starting points, not requirements:', start: 'Typical start', projectBased: 'Project-based', nonProject: 'No projects needed' },
+    status: { kicker: 'Honest status', title: 'Where PAX is today.', lead: 'PAX is being built step by step: the platform foundation and PAX Projects first. A module is marked Available only when customers can use it.', link: 'Roadmap & status' },
+    cta: { title: 'See PAX before it launches.', lead: 'Request a guided walkthrough of the design, or join the early-access list to follow each module as it becomes available.' },
+  },
+  modules: {
+    title: 'Modules', description: 'Twelve PAX modules on one foundation: finance, HR, procurement, HSEQ, projects and more. Start with one, add more as you grow. Statuses shown.',
+    lead: 'Twelve business modules on one shared foundation, PAX Core. Each module works on its own; together they share data through designed connections.',
+  },
+  module: {
+    why: 'Why', challenges: 'The challenge → how it is designed', features: 'Capabilities', interface: 'Interface', workflows: 'Workflows', reports: 'Reports',
+    integrations: 'Integrations', integrationsLead: 'Every connection is optional. Without the other module, enter or import the data directly.',
+    automatic: 'Automatic hand-off', optional: 'Optional connection', uses: 'Use cases by industry', withModules: 'Typical companions',
+    security: 'Security & permissions', securityLead: 'Designed controls on the PAX permission model, shown as design, not as certified features.',
+    faq: 'Questions', related: 'Related modules', who: 'For', standalone: 'On its own', scope: 'Scope', status: 'Status',
+    ctaTitle: 'See {m} before it launches.', ctaLead: 'Request a walkthrough of the design, or join the early-access list to hear when it becomes available.',
+  },
+  notFound: {
+    title: 'Page not found', lead: 'This page does not exist or has moved. These pages may help:', code: 'Error 404',
+  },
+  chooseLanguage: 'Choose your language',
 };
-type Strings = typeof fa;
-
-const en: Strings = {
-  product: 'Product', platform: 'Platform', modules: 'Modules', allModules: 'All modules', solutions: 'Solutions', industries: 'Industries',
-  integrations: 'Integrations', pricing: 'Pricing', resources: 'Resources', help: 'Help Center', docs: 'Documentation', security: 'Security',
-  company: 'Company', about: 'About', contact: 'Contact', privacy: 'Privacy', terms: 'Terms',
-  login: 'Log in', bookDemo: 'Book a demo', trial: 'Free trial', demo: 'Demo', menu: 'Menu', language: 'Language', theme: 'Theme',
-  inDevelopment: 'In development', available: 'Available', learnMore: 'Learn more', home: 'Home',
-  groups: { delivery: 'Planning & delivery', commercial: 'Contracts & finance', organisation: 'Organisation & resources' },
-  rights: 'All rights reserved.', previewNote: 'Product preview from the real demo tenant with synthetic data, after Phase 8',
-  formNote: 'Submissions open once the service is live (Phase 3).', translationPending: '',
-  problems: 'Problems it solves', capabilities: 'Key capabilities', connects: 'Works with', who: 'Built for',
-  statusNote: 'This module is being built in PAX; capabilities come from the analysed current software and become “Available” after its parity test.',
-  skip: 'Skip to main content', mainNav: 'Main navigation', footerNav: 'Site map', openMenu: 'Open menu', closeMenu: 'Close menu',
-  themeToggle: 'Switch light / dark', light: 'Light', dark: 'Dark', breadcrumb: 'Breadcrumb', staging: 'Staging version; not indexed by search engines.',
-  chooseLanguage: 'Choose your language', platformOverview: 'Platform overview', moduleCount: (n: string) => `${n} modules`,
-  hero: {
-    eyebrow: 'Project and enterprise management for construction companies',
-    lead: 'Project controls, site, contracts, finance, HR and more: modules that work on their own and together run the whole company.',
-    primary: 'Book a demo', secondary: 'Explore modules',
-  },
-  values: [
-    { title: 'One source of truth', text: 'Data is entered once and every module reads the same record; no parallel spreadsheets.' },
-    { title: 'Modular, not monolithic', text: 'Start with one module; every module works without a project or a head office.' },
-    { title: 'Approvals you can trust', text: 'Approval routes, authority limits and separation of duties are enforced on the server, not just on screen.' },
-    { title: 'Bilingual by design', text: 'Full right-to-left Persian with the Solar Hijri calendar, plus English and French.' },
-  ],
-  modulesTitle: 'Twelve modules in three groups', modulesLead: 'Every module is being built and is released after passing its parity test against the current software.',
-  previewTitle: 'A look at the interface', previewLead: 'A calm, dense, table-centric interface in both directions. This is a design preview, not the running product.',
-  previewBadge: 'Design preview', previewCaption: 'Design preview with synthetic data; the product is not yet released.',
-  pillarsTitle: 'The platform under every module',
-  pillars: [
-    { title: 'Company Core', text: 'Company structure, units, projects, basic people records and business partners; included with every subscription.' },
-    { title: 'Workflow & approval authority', text: 'Configurable approval routes with delegation and deadlines; authority limits separate from permissions.' },
-    { title: 'Access control', text: 'Roles scoped to company, legal entity or project; sensitive data only with explicit permission.' },
-    { title: 'Tenant isolation', text: 'Each company’s data is separated in three independent layers.' },
-    { title: 'Security', text: 'Multi-factor sign-in, field-level encryption of sensitive data and a full audit trail.' },
-  ],
-  ctaTitle: 'See PAX with your own company’s data', ctaText: 'Book a guided demo or request a free trial.',
-  modulesPageLead: 'Every module is bought and used on its own and connects to the others.',
-  previewPlaceholder: 'Product preview placeholder', moduleCta: 'See this module in a demo', moduleCtaText: 'A demo with synthetic data, or a session with our team.',
-  pricesAtLaunch: 'Price announced at launch', plansFor: 'For', talkToUs: 'Talk to us',
-  form: {
-    name: 'Full name', company: 'Company name', email: 'Work e-mail', phone: 'Phone', role: 'Role', size: 'Company size',
-    message: 'Message', interest: 'Modules of interest', submit: 'Send', required: 'Fields marked with an asterisk are required.',
-    sizes: ['1–10', '11–50', '51–200', 'More than 200'], choose: 'Choose…',
-  },
-  preview: {
-    kpis: [['Active projects', '5', '1 on hold'], ['Portfolio progress', '49.7%', 'plan 53.2%'], ['Cash position', '312.4bn', 'IRR'], ['Pending approvals', '14', '6 waiting for you']],
-    tableTitle: 'Vouchers & payments', cols: ['Number', 'Counterparty', 'Amount (IRR)', 'Status'],
-    rows: [['PV-1405-0231', 'Sample Formwork Co.', '34,359,000,000', 'pending'], ['RV-1405-0118', 'Sample Roads Authority', '29,847,000,000', 'posted'], ['PI-1405-0304', 'Sample Engineering Consultants', '14,509,000,000', 'approved'], ['PV-1405-0229', 'Sample Formwork Co.', '1,648,000,000', 'draft']],
-    status: { pending: 'In approval', posted: 'Posted', approved: 'Approved', draft: 'Draft' },
-    projectTitle: 'Sample Office Tower', progress: 'Progress', company: 'Sample Co. A', pct: '62.4%',
-    nav: { search: 'Search', tasks: 'My tasks', approvals: 'Approvals' },
-  },
-};
+export type Strings = typeof en;
 
 const fr: Strings = {
-  ...en,
-  product: 'Produit', platform: 'Plateforme', modules: 'Modules', allModules: 'Tous les modules', solutions: 'Solutions', industries: 'Secteurs',
-  integrations: 'Intégrations', pricing: 'Tarifs', resources: 'Ressources', help: 'Centre d’aide', docs: 'Documentation', security: 'Sécurité',
-  company: 'Entreprise', about: 'À propos', contact: 'Contact', privacy: 'Confidentialité', terms: 'Conditions',
-  login: 'Se connecter', bookDemo: 'Demander une démo', trial: 'Essai gratuit', demo: 'Démo', menu: 'Menu', language: 'Langue', theme: 'Thème',
-  inDevelopment: 'En développement', available: 'Disponible', learnMore: 'En savoir plus', home: 'Accueil',
-  groups: { delivery: 'Planification et exécution', commercial: 'Contrats et finance', organisation: 'Organisation et ressources' },
-  rights: 'Tous droits réservés.', previewNote: 'Aperçu du produit issu du vrai tenant de démonstration, après la phase 8',
-  formNote: 'Les envois seront ouverts dès la mise en service (phase 3).', translationPending: 'Traduction à venir — contenu affiché en anglais.',
-  problems: 'Problèmes résolus', capabilities: 'Fonctionnalités clés', connects: 'Fonctionne avec', who: 'Conçu pour',
-  statusNote: 'Ce module est en cours de construction dans PAX ; il deviendra « Disponible » après son test de parité.',
-  skip: 'Aller au contenu principal', mainNav: 'Navigation principale', footerNav: 'Plan du site', openMenu: 'Ouvrir le menu', closeMenu: 'Fermer le menu',
-  themeToggle: 'Basculer clair / sombre', light: 'Clair', dark: 'Sombre', breadcrumb: 'Fil d’Ariane', staging: 'Version de test ; non indexée par les moteurs de recherche.',
-  chooseLanguage: 'Choisissez votre langue', platformOverview: 'Vue d’ensemble de la plateforme', moduleCount: (n: string) => `${n} modules`,
-  hero: {
-    eyebrow: 'Gestion de projets et d’entreprise pour les sociétés de construction',
-    lead: 'Contrôle de projet, chantier, contrats, finance, RH et plus : des modules autonomes qui, ensemble, pilotent toute l’entreprise.',
-    primary: 'Demander une démo', secondary: 'Découvrir les modules',
+  skip: 'Aller au contenu principal', homeLabel: 'Accueil', breadcrumb: 'Fil d’Ariane',
+  nav: {
+    main: 'Navigation principale', product: 'Produit', platform: 'Plateforme', solutions: 'Solutions', industries: 'Secteurs', pricing: 'Tarifs',
+    resources: 'Ressources', modules: 'Modules', allModules: 'Voir tous les modules', earlyAccess: 'Accès anticipé', demo: 'Demander une démo',
+    menu: 'Menu', close: 'Fermer le menu', language: 'Langue', startNote: 'Commencez par un module. Ajoutez-en à tout moment.',
+    statusNote: 'PAX Projects est en développement ; les autres modules sont planifiés.', roadmap: 'Feuille de route et statut', integrations: 'Intégrations',
+    help: 'Centre d’aide', docs: 'Documentation', security: 'Sécurité', about: 'À propos', contact: 'Contact',
   },
-  values: [
-    { title: 'Une source unique de vérité', text: 'Chaque donnée est saisie une fois et tous les modules lisent le même enregistrement.' },
-    { title: 'Modulaire, pas monolithique', text: 'Commencez par un module ; chaque module fonctionne sans projet ni siège.' },
-    { title: 'Des validations fiables', text: 'Circuits de validation, plafonds d’autorité et séparation des tâches appliqués côté serveur.' },
-    { title: 'Multilingue par conception', text: 'Persan de droite à gauche avec le calendrier solaire hégirien, anglais et français.' },
-  ],
-  modulesTitle: 'Douze modules en trois groupes', modulesLead: 'Chaque module est en construction et sera publié après son test de parité avec le logiciel actuel.',
-  previewTitle: 'Un aperçu de l’interface', previewLead: 'Une interface sobre, dense et centrée sur les tableaux. Il s’agit d’un aperçu de conception, pas du produit en service.',
-  previewBadge: 'Aperçu de conception', previewCaption: 'Aperçu de conception avec des données fictives ; le produit n’est pas encore publié.',
-  pillarsTitle: 'La plateforme sous chaque module',
-  pillars: [
-    { title: 'Company Core', text: 'Structure de l’entreprise, unités, projets, personnes et partenaires ; inclus dans chaque abonnement.' },
-    { title: 'Workflow et plafonds d’autorité', text: 'Circuits de validation configurables, délégation et délais ; plafonds distincts des permissions.' },
-    { title: 'Contrôle d’accès', text: 'Rôles limités à l’entreprise, à l’entité juridique ou au projet ; données sensibles sur autorisation explicite.' },
-    { title: 'Isolation des clients', text: 'Les données de chaque entreprise sont séparées sur trois couches indépendantes.' },
-    { title: 'Sécurité', text: 'Authentification multifacteur, chiffrement des données sensibles et journal d’audit complet.' },
-  ],
-  ctaTitle: 'Découvrez PAX avec les données de votre entreprise', ctaText: 'Réservez une démo guidée ou demandez un essai gratuit.',
-  modulesPageLead: 'Chaque module s’achète et s’utilise seul et se connecte aux autres.',
-  pricesAtLaunch: 'Prix annoncé au lancement', plansFor: 'Pour', talkToUs: 'Nous contacter',
-  preview: {
-    kpis: [['Projets actifs', '5', '1 en pause'], ['Avancement du portefeuille', '49,7 %', 'prévu 53,2 %'], ['Trésorerie', '312,4 Md', 'IRR'], ['Validations en attente', '14', '6 vous attendent']],
-    tableTitle: 'Pièces et paiements', cols: ['Numéro', 'Tiers', 'Montant (IRR)', 'Statut'],
-    rows: [['PV-1405-0231', 'Sample Formwork Co.', '34 359 000 000', 'pending'], ['RV-1405-0118', 'Sample Roads Authority', '29 847 000 000', 'posted'], ['PI-1405-0304', 'Sample Engineering Consultants', '14 509 000 000', 'approved'], ['PV-1405-0229', 'Sample Formwork Co.', '1 648 000 000', 'draft']],
-    status: { pending: 'En validation', posted: 'Comptabilisé', approved: 'Validé', draft: 'Brouillon' },
-    projectTitle: 'Sample Office Tower', progress: 'Avancement', company: 'Sample Co. A', pct: '62,4 %',
-    nav: { search: 'Rechercher', tasks: 'Mes tâches', approvals: 'Validations' },
+  cta: { explore: 'Découvrir la plateforme', demo: 'Demander une démo', early: 'Rejoindre l’accès anticipé', learn: 'En savoir plus' },
+  preview: { label: 'Aperçu conceptuel', caption: 'Aperçu conceptuel avec des données fictives. PAX est en développement ; ce n’est pas le produit en fonctionnement.' },
+  status: { legend: 'Libellés de statut', designed: 'Conçu — en développement' },
+  footer: {
+    tagline: 'Plateforme unifiée de gestion d’entreprise', acronym: 'Platform for Administration & eXecution', product: 'Produit', company: 'Entreprise',
+    resources: 'Ressources', legal: 'Informations légales', note: 'PAX est en développement. Aucun module n’est encore disponible ; chaque page indique son statut. Les images produit sont des aperçus conceptuels avec des données fictives. Conçu dans le respect du RGPD ; aucune certification n’est revendiquée.',
+    rights: 'Tous droits réservés.', staging: 'Version de préproduction — non indexée par les moteurs de recherche.',
   },
+  forms: {
+    disabled: 'Ce formulaire n’est pas encore actif. Rien n’est envoyé ni enregistré. Il ouvrira au lancement de l’accès anticipé.',
+    name: 'Nom complet', email: 'E-mail professionnel', company: 'Entreprise', size: 'Taille de l’entreprise', role: 'Fonction', interest: 'Modules qui vous intéressent', message: 'Message',
+    sizes: ['1 à 50', '51 à 250', '251 à 1 000', 'Plus de 1 000'], submitDemo: 'Demander une démo', submitEarly: 'Rejoindre l’accès anticipé', submitContact: 'Envoyer le message',
+    titleDemo: 'Demander une démo', titleEarly: 'Rejoindre l’accès anticipé', titleContact: 'Nous contacter',
+  },
+  home: {
+    title: 'PAX — Plateforme unifiée de gestion d’entreprise',
+    description: 'PAX relie finance, RH, achats, sécurité et projets dans une plateforme d’entreprise modulaire. Commencez par un module, ajoutez-en au fil de votre croissance.',
+    hero: {
+      eyebrow: 'De la stratégie à l’exécution.', status: 'En développement · Liste d’accès anticipé',
+      title: 'Votre entreprise, unie et connectée.',
+      lead: 'Reliez équipes, projets, finance et opérations dans une plateforme d’entreprise intelligente et modulaire. Commencez par l’essentiel, puis évoluez au rythme de votre croissance.',
+      facts: ['PAX Core inclus', 'Avec ou sans projets', 'Multilingue dès la conception'],
+    },
+    intro: {
+      kicker: 'Une plateforme', title: 'Un socle unique pour toute votre entreprise.',
+      lead: 'PAX est une plateforme d’entreprise modulaire. PAX Core porte la structure de votre entreprise ; chaque module ajoute une capacité métier ; les modules sont conçus pour se transmettre les données au lieu de s’échanger des tableurs.',
+      story: [
+        { step: 'Stratégie', text: 'Objectifs et politiques', mod: 'company-management' },
+        { step: 'Planification', text: 'Budgets, plannings et plans d’achat', mod: 'project-controls' },
+        { step: 'Exécution', text: 'Demandes, rapports, équipes et actifs', mod: 'procurement' },
+        { step: 'Reporting', text: 'Comptabilité et tableaux de bord de direction', mod: 'finance' },
+      ],
+    },
+    challenges: {
+      kicker: 'Pourquoi PAX', title: 'Pensé pour le fonctionnement réel des entreprises.', lead: 'La plupart des entreprises travaillent avec des outils déconnectés. PAX est conçu pour combler ces écarts, un module à la fois.',
+      colA: 'Le problème', colB: 'Comment PAX est conçu pour y répondre',
+      rows: [
+        { pain: 'Les mêmes données sont ressaisies dans chaque service.', title: 'Saisir une fois. Utiliser partout.', text: 'Conçu pour que chaque donnée ait un module propriétaire et que les autres y fassent référence : un rapport, une paie ou une facture validés parviennent aux modules qui en ont besoin.' },
+        { pain: 'Les validations attendent dans les boîtes mail et les messageries.', title: 'Des validations sans goulets d’étranglement.', text: 'Un moteur de workflow unique, conçu pour tous les modules : circuit, délégation, délais, escalade et plafonds de validation.' },
+        { pain: 'Des projets logiciels « big bang » qui imposent de tout acheter.', title: 'Commencez petit. Grandissez à votre rythme.', text: 'Commencez par un module sur PAX Core. Ajoutez-en quand vous êtes prêt ; les données sont conçues pour se connecter à chaque activation.' },
+        { pain: 'Des logiciels qui supposent que tout est un projet.', title: 'Un socle unique pour toute votre entreprise.', text: 'Finance, RH, QHSE et achats sont conçus pour fonctionner à l’échelle de l’entreprise, sans projet ni siège obligatoires.' },
+        { pain: 'Tout le monde voit tout, ou rien.', title: 'Le bon accès pour chaque rôle.', text: 'Des rôles conçus avec un périmètre par autorisation (entreprise, entité juridique, projet ou ses propres données) et la séparation des tâches.' },
+        { pain: 'Des données sensibles mélangées à celles d’autres clients.', title: 'Vos données. Toujours à vous.', text: 'Conçu pour que chaque entreprise travaille dans son propre espace isolé. Les équipes PAX n’ont aucun accès par défaut : l’accès support est demandé, limité dans le temps et tracé.' },
+        { pain: 'Des équipes qui travaillent en plusieurs langues et calendriers.', title: 'Multilingue dès la conception', text: 'Persan, anglais et français à égalité, de droite à gauche comme de gauche à droite, calendriers hégirien solaire et grégorien ; prêt pour d’autres langues.' },
+      ],
+    },
+    tour: { kicker: 'Produit', title: 'Un espace de travail cohérent pour chaque module.', lead: 'La même navigation, les mêmes tableaux, validations et fiches partout, que vous utilisiez un module ou douze.' },
+    eco: {
+      kicker: 'Écosystème de modules', title: 'Connecté par conception.',
+      lead: 'PAX Core est au centre. Chaque module fonctionne seul et se connecte aux autres lorsque vous les ajoutez. Survolez, sélectionnez ou atteignez un module au clavier pour voir ses connexions.',
+      explore: 'Explorer les connexions', build: 'Composer votre offre', modeLabel: 'Mode de l’écosystème',
+      coreText: 'Profil de l’entreprise et entités juridiques, unités et sites, personnes, partenaires commerciaux, registre de projets facultatif, rôles et autorisations. Inclus avec chaque module.',
+      coreTag: 'Inclus · non vendu séparément', connects: 'Se connecte à', status: 'Statut', scope: 'Périmètre', open: 'Voir la page du module',
+      legendEvent: 'Flux d’événements (conçu)', legendLink: 'Connexion facultative', legendCore: 'Bâti sur PAX Core', legend: 'Légende',
+      setup: 'Votre composition', setupHint: 'Sélectionnez des modules pour les ajouter. Une connexion s’active quand les deux modules sont actifs.', presets: 'Essayez', active: 'connexions actives',
+      none: 'Ajoutez un second module pour voir circuler les données.', reset: 'Réinitialiser', live: '{m} modules plus PAX Core · {c} connexions actives',
+      principles: [
+        { title: 'Commencer par un', text: 'Chaque module fonctionne avec PAX Core seul.' },
+        { title: 'En ajouter', text: 'Activez des modules au fil de votre croissance.' },
+        { title: 'Évoluer à tout moment', text: 'Conçu pour que vos données restent en place.' },
+        { title: 'Aucun projet requis', text: '10 modules sur 12 sont conçus pour l’échelle de l’entreprise.' },
+      ],
+    },
+    flows: { kicker: 'Intégration entre modules', title: 'Les données avancent avec le travail.', lead: 'Trois des flux conçus dans l’architecture de PAX. Chaque étape est un transfert automatique entre modules, pas un export ni un tableur ressaisi.', tabLabel: 'Flux d’intégration', lane: 'Flux' },
+    platform: { kicker: 'Plateforme', title: 'Les capacités partagées par tous les modules.', lead: 'Workflow, autorisations, audit et langues font partie de la plateforme : ils se comportent de la même manière dans chaque module.' },
+    industries: { kicker: 'Secteurs', title: 'Pour les entreprises qui gèrent des projets, et pour les autres.', lead: 'Ingénierie, construction, industrie, énergie, services et plus encore. Des points de départ typiques, pas des obligations :', start: 'Départ typique', projectBased: 'Par projets', nonProject: 'Sans projet' },
+    status: { kicker: 'Statut réel', title: 'Où en est PAX aujourd’hui.', lead: 'PAX se construit étape par étape : d’abord le socle de la plateforme et PAX Projects. Un module n’est indiqué « Disponible » que lorsque les clients peuvent l’utiliser.', link: 'Feuille de route et statut' },
+    cta: { title: 'Découvrez PAX avant son lancement.', lead: 'Demandez une présentation guidée de la conception, ou rejoignez la liste d’accès anticipé pour suivre l’arrivée de chaque module.' },
+  },
+  modules: {
+    title: 'Modules', description: 'Douze modules PAX sur un socle commun : finance, RH, achats, QHSE, projets et plus. Commencez par un, ajoutez-en ensuite. Statuts indiqués.',
+    lead: 'Douze modules métier sur un socle partagé, PAX Core. Chaque module fonctionne seul ; ensemble, ils partagent leurs données grâce à des connexions conçues à cet effet.',
+  },
+  module: {
+    why: 'Pourquoi', challenges: 'Le problème → la réponse conçue', features: 'Fonctionnalités', interface: 'Interface', workflows: 'Workflows', reports: 'Rapports',
+    integrations: 'Intégrations', integrationsLead: 'Chaque connexion est facultative. Sans l’autre module, saisissez ou importez directement les données.',
+    automatic: 'Transfert automatique', optional: 'Connexion facultative', uses: 'Cas d’usage par secteur', withModules: 'Souvent associé à',
+    security: 'Sécurité et autorisations', securityLead: 'Des contrôles conçus sur le modèle d’autorisations de PAX, présentés comme conception et non comme fonctionnalités certifiées.',
+    faq: 'Questions', related: 'Modules associés', who: 'Pour', standalone: 'Utilisé seul', scope: 'Périmètre', status: 'Statut',
+    ctaTitle: 'Découvrez {m} avant son lancement.', ctaLead: 'Demandez une présentation de la conception, ou rejoignez la liste d’accès anticipé pour être informé de sa disponibilité.',
+  },
+  notFound: { title: 'Page introuvable', lead: 'Cette page n’existe pas ou a été déplacée. Ces pages peuvent vous aider :', code: 'Erreur 404' },
+  chooseLanguage: 'Choisissez votre langue',
+};
+
+const fa: Strings = {
+  skip: 'رفتن به محتوای اصلی', homeLabel: 'خانه', breadcrumb: 'مسیر صفحه',
+  nav: {
+    main: 'ناوبری اصلی', product: 'محصول', platform: 'پلتفرم', solutions: 'راه‌حل‌ها', industries: 'صنایع', pricing: 'طرح‌ها',
+    resources: 'منابع', modules: 'ماژول‌ها', allModules: 'همه‌ی ماژول‌ها', earlyAccess: 'دسترسی زودهنگام', demo: 'درخواست دمو',
+    menu: 'منو', close: 'بستن منو', language: 'زبان', startNote: 'با یک ماژول شروع کنید و هر وقت خواستید ماژول اضافه کنید.',
+    statusNote: 'PAX Projects در حال توسعه است؛ بقیه‌ی ماژول‌ها برنامه‌ریزی شده‌اند.', roadmap: 'نقشه‌ی راه و وضعیت', integrations: 'یکپارچگی',
+    help: 'مرکز راهنما', docs: 'مستندات', security: 'امنیت', about: 'درباره‌ی ما', contact: 'تماس',
+  },
+  cta: { explore: 'آشنایی با پلتفرم', demo: 'درخواست دمو', early: 'عضویت در دسترسی زودهنگام', learn: 'بیشتر بدانید' },
+  preview: { label: 'پیش‌نمایش مفهومی', caption: 'پیش‌نمایش مفهومی با داده‌ی ساختگی. PAX در حال توسعه است و این تصویر محصول در حال اجرا نیست.' },
+  status: { legend: 'برچسب‌های وضعیت', designed: 'طراحی‌شده — در حال توسعه' },
+  footer: {
+    tagline: 'پلتفرم یکپارچه‌ی مدیریت سازمانی', acronym: 'Platform for Administration & eXecution', product: 'محصول', company: 'شرکت',
+    resources: 'منابع', legal: 'حقوقی', note: 'PAX در حال توسعه است. هنوز هیچ ماژولی در دسترس نیست و وضعیت هر صفحه کنار آن آمده است. تصویرهای محصول پیش‌نمایش مفهومی با داده‌ی ساختگی‌اند. طراحی‌شده با در نظر گرفتن GDPR؛ هیچ گواهی‌ای ادعا نمی‌شود.',
+    rights: 'همه‌ی حقوق محفوظ است.', staging: 'نسخه‌ی آزمایشی؛ در موتورهای جست‌وجو فهرست نمی‌شود.',
+  },
+  forms: {
+    disabled: 'این فرم هنوز فعال نیست و چیزی ارسال یا ذخیره نمی‌شود. با آغاز دسترسی زودهنگام فعال خواهد شد.',
+    name: 'نام و نام خانوادگی', email: 'ایمیل کاری', company: 'شرکت', size: 'اندازه‌ی شرکت', role: 'سمت', interest: 'ماژول‌های مورد نظر', message: 'پیام',
+    sizes: ['۱ تا ۵۰', '۵۱ تا ۲۵۰', '۲۵۱ تا ۱٬۰۰۰', 'بیش از ۱٬۰۰۰'], submitDemo: 'درخواست دمو', submitEarly: 'عضویت در دسترسی زودهنگام', submitContact: 'ارسال پیام',
+    titleDemo: 'درخواست دمو', titleEarly: 'عضویت در دسترسی زودهنگام', titleContact: 'تماس با ما',
+  },
+  home: {
+    title: 'PAX — پلتفرم یکپارچه‌ی مدیریت سازمانی',
+    description: 'PAX مالی، منابع انسانی، خرید، ایمنی و پروژه‌ها را در یک پلتفرم سازمانی ماژولار به هم وصل می‌کند. با یک ماژول شروع کنید و با رشد کسب‌وکار ماژول اضافه کنید.',
+    hero: {
+      eyebrow: 'از راهبرد تا اجرا.', status: 'در حال توسعه · فهرست دسترسی زودهنگام',
+      title: 'کسب‌وکاری که یکپارچه کار می‌کند.',
+      lead: 'افراد، پروژه‌ها، امور مالی و عملیات را در یک پلتفرم سازمانی هوشمند و ماژولار به هم وصل کنید. با همان چیزی که لازم دارید شروع کنید و همراه با رشد کسب‌وکارتان گسترش دهید.',
+      facts: ['PAX Core همراه هر اشتراک', 'با پروژه یا بدون پروژه', 'چندزبانه از پایه'],
+    },
+    intro: {
+      kicker: 'یک پلتفرم', title: 'یک پایه برای همه‌ی کسب‌وکار شما.',
+      lead: 'PAX یک پلتفرم سازمانی ماژولار است. PAX Core ساختار شرکت را نگه می‌دارد، هر ماژول یک توانایی کسب‌وکار اضافه می‌کند و ماژول‌ها طوری طراحی شده‌اند که به‌جای ردوبدل صفحه‌گسترده، داده را به هم تحویل دهند.',
+      story: [
+        { step: 'راهبرد', text: 'اهداف و سیاست‌ها', mod: 'company-management' },
+        { step: 'برنامه', text: 'بودجه، برنامه‌ی زمانی و برنامه‌ی خرید', mod: 'project-controls' },
+        { step: 'اجرا', text: 'درخواست، گزارش، افراد و دارایی‌ها', mod: 'procurement' },
+        { step: 'گزارش', text: 'دفاتر مالی و داشبوردهای مدیریتی', mod: 'finance' },
+      ],
+    },
+    challenges: {
+      kicker: 'چرا PAX', title: 'ساخته‌شده برای شیوه‌ی واقعی کار شرکت‌ها.', lead: 'بیشتر شرکت‌ها با ابزارهای جدا از هم کار می‌کنند. PAX طوری طراحی شده که فاصله‌ی میان آن‌ها را، ماژول به ماژول، پر کند.',
+      colA: 'چالش', colB: 'پاسخ PAX در طراحی',
+      rows: [
+        { pain: 'یک داده در هر واحد دوباره تایپ می‌شود.', title: 'یک بار ثبت، همه‌جا استفاده.', text: 'طراحی‌شده تا هر رکورد یک ماژول مالک داشته باشد و بقیه به آن ارجاع دهند: گزارش، حقوق یا فاکتور تأییدشده به ماژول‌هایی که لازم دارند می‌رسد.' },
+        { pain: 'تأییدها در ایمیل و پیام‌رسان معطل می‌مانند.', title: 'تأیید بدون گره.', text: 'یک موتور گردش کار، طراحی‌شده برای همه‌ی ماژول‌ها: مسیر تأیید، جانشینی، مهلت، ارجاع به سطح بالاتر و سقف اختیار.' },
+        { pain: 'پروژه‌های نرم‌افزاری بزرگ که مجبورتان می‌کنند همه چیز را بخرید.', title: 'کوچک شروع کنید، با رشد گسترش دهید.', text: 'با یک ماژول روی PAX Core شروع کنید. هر وقت آماده بودید ماژول اضافه کنید؛ داده طوری طراحی شده که با فعال شدن هر ماژول وصل شود.' },
+        { pain: 'نرم‌افزاری که فرض می‌کند همه چیز پروژه است.', title: 'یک پایه برای همه‌ی کسب‌وکار شما.', text: 'مالی، منابع انسانی، HSE و کیفیت و خرید برای کار در سطح شرکت طراحی شده‌اند؛ بدون نیاز به پروژه یا دفتر مرکزی.' },
+        { pain: 'همه همه چیز را می‌بینند، یا هیچ چیز.', title: 'دسترسی درست برای هر نقش.', text: 'نقش‌هایی طراحی‌شده با محدوده‌ی هر مجوز (شرکت، شخص حقوقی، پروژه یا رکوردهای خود فرد) و تفکیک وظایف.' },
+        { pain: 'داده‌ی حساس کنار داده‌ی مشتریان دیگر.', title: 'داده‌ی شما، همیشه مال شما.', text: 'طراحی‌شده تا هر شرکت فضای کاری جداگانه‌ی خود را داشته باشد. کارکنان PAX دسترسی پیش‌فرض ندارند: دسترسی پشتیبانی درخواستی، زمان‌دار و ثبت‌شده است.' },
+        { pain: 'تیم‌هایی که با چند زبان و چند تقویم کار می‌کنند.', title: 'چندزبانه از پایه', text: 'فارسی، انگلیسی و فرانسوی هم‌ارز، راست‌به‌چپ و چپ‌به‌راست، تاریخ شمسی و میلادی؛ آماده‌ی افزودن زبان‌های دیگر.' },
+      ],
+    },
+    tour: { kicker: 'محصول', title: 'یک فضای کار یکسان برای همه‌ی ماژول‌ها.', lead: 'همان ناوبری، جدول‌ها، تأییدها و رکوردها در همه‌جا؛ چه یک ماژول داشته باشید چه دوازده.' },
+    eco: {
+      kicker: 'اکوسیستم ماژول‌ها', title: 'متصل از پایه.',
+      lead: 'PAX Core در مرکز است. هر ماژول به‌تنهایی کار می‌کند و وقتی ماژول دیگری اضافه کنید به آن وصل می‌شود. روی یک ماژول بروید، آن را با صفحه‌کلید انتخاب کنید یا بزنید تا ارتباط‌هایش را ببینید.',
+      explore: 'مرور ارتباط‌ها', build: 'ساختن ترکیب شما', modeLabel: 'حالت اکوسیستم',
+      coreText: 'پروفایل شرکت و اشخاص حقوقی، واحدها و مکان‌ها، افراد، طرف‌های تجاری، فهرست اختیاری پروژه‌ها، نقش‌ها و مجوزها. همراه هر ماژول.',
+      coreTag: 'همراه هر اشتراک · جدا فروخته نمی‌شود', connects: 'ارتباط با', status: 'وضعیت', scope: 'محدوده', open: 'صفحه‌ی ماژول',
+      legendEvent: 'جریان رویداد (طراحی‌شده)', legendLink: 'ارتباط اختیاری', legendCore: 'روی PAX Core', legend: 'راهنما',
+      setup: 'ترکیب شما', setupHint: 'ماژول‌ها را انتخاب کنید تا اضافه شوند. ارتباط وقتی روشن می‌شود که هر دو طرف فعال باشند.', presets: 'امتحان کنید', active: 'ارتباط فعال',
+      none: 'ماژول دوم را اضافه کنید تا جریان داده میان آن‌ها را ببینید.', reset: 'از نو', live: '{m} ماژول به‌اضافه‌ی PAX Core · {c} ارتباط فعال',
+      principles: [
+        { title: 'با یکی شروع کنید', text: 'هر ماژول فقط با PAX Core کار می‌کند.' },
+        { title: 'ماژول اضافه کنید', text: 'با رشد شرکت ماژول‌ها را فعال کنید.' },
+        { title: 'هر وقت ارتقا دهید', text: 'طراحی‌شده تا داده‌ها سر جایشان بمانند.' },
+        { title: 'بدون نیاز به پروژه', text: '۱۰ ماژول از ۱۲ ماژول برای کار در سطح شرکت طراحی شده‌اند.' },
+      ],
+    },
+    flows: { kicker: 'یکپارچگی میان ماژول‌ها', title: 'وقتی کار جلو می‌رود، داده هم جلو می‌رود.', lead: 'سه جریان از جریان‌های طراحی‌شده در معماری PAX. هر گام یک تحویل خودکار میان ماژول‌هاست، نه خروجی فایل یا تایپ دوباره.', tabLabel: 'جریان‌های یکپارچگی', lane: 'جریان' },
+    platform: { kicker: 'پلتفرم', title: 'توانایی‌هایی که همه‌ی ماژول‌ها دارند.', lead: 'گردش کار، مجوزها، ممیزی و زبان‌ها بخشی از پلتفرم‌اند؛ پس در همه‌ی ماژول‌ها یکسان رفتار می‌کنند.' },
+    industries: { kicker: 'صنایع', title: 'هم برای شرکت‌های پروژه‌محور، هم بقیه.', lead: 'مهندسی، ساخت، تولید، انرژی، خدمات و بیشتر. نقطه‌ی شروع معمول، نه الزام:', start: 'شروع معمول', projectBased: 'پروژه‌محور', nonProject: 'بدون نیاز به پروژه' },
+    status: { kicker: 'وضعیت واقعی', title: 'PAX امروز کجاست.', lead: 'PAX گام به گام ساخته می‌شود: اول پایه‌ی پلتفرم و PAX Projects. هر ماژول فقط وقتی «در دسترس» می‌شود که مشتری بتواند از آن استفاده کند.', link: 'نقشه‌ی راه و وضعیت' },
+    cta: { title: 'PAX را پیش از عرضه ببینید.', lead: 'معرفی راهنمایی‌شده‌ی طراحی را درخواست کنید یا عضو فهرست دسترسی زودهنگام شوید تا عرضه‌ی هر ماژول را دنبال کنید.' },
+  },
+  modules: {
+    title: 'ماژول‌ها', description: 'دوازده ماژول PAX روی یک پایه‌ی مشترک: مالی، منابع انسانی، خرید، HSE و کیفیت، پروژه و بیشتر. با یکی شروع کنید و بعد اضافه کنید. وضعیت هر ماژول مشخص است.',
+    lead: 'دوازده ماژول کسب‌وکار روی یک پایه‌ی مشترک، PAX Core. هر ماژول به‌تنهایی کار می‌کند و در کنار هم از راه ارتباط‌های طراحی‌شده داده را به اشتراک می‌گذارند.',
+  },
+  module: {
+    why: 'چرا', challenges: 'چالش ← پاسخ طراحی‌شده', features: 'قابلیت‌ها', interface: 'رابط کاربری', workflows: 'گردش‌های کار', reports: 'گزارش‌ها',
+    integrations: 'یکپارچگی', integrationsLead: 'هر ارتباط اختیاری است. بدون ماژول دیگر، داده را مستقیم ثبت یا وارد کنید.',
+    automatic: 'تحویل خودکار', optional: 'ارتباط اختیاری', uses: 'کاربرد در صنایع', withModules: 'معمولاً همراه با',
+    security: 'امنیت و مجوزها', securityLead: 'کنترل‌های طراحی‌شده روی مدل مجوز PAX؛ به‌عنوان طراحی، نه قابلیت گواهی‌شده.',
+    faq: 'پرسش‌ها', related: 'ماژول‌های مرتبط', who: 'برای', standalone: 'به‌تنهایی', scope: 'محدوده', status: 'وضعیت',
+    ctaTitle: '{m} را پیش از عرضه ببینید.', ctaLead: 'معرفی طراحی را درخواست کنید یا عضو فهرست دسترسی زودهنگام شوید تا از عرضه‌ی آن باخبر شوید.',
+  },
+  notFound: { title: 'صفحه پیدا نشد', lead: 'این صفحه وجود ندارد یا جابه‌جا شده است. این صفحه‌ها شاید کمک کنند:', code: 'خطای ۴۰۴' },
+  chooseLanguage: 'زبان را انتخاب کنید',
 };
 
 export const UI: Record<Lang, Strings> = { fa, en, fr };
-
-/** Pick a localised value; French falls back to English. */
-export function pick<T>(v: { fa: T; en: T; fr?: T }, lang: Lang): T {
-  return lang === 'fr' ? (v.fr ?? v.en) : v[lang];
-}
-
-/** Path of a page in a language: path('fa', 'modules/site') → '/fa/modules/site/'. */
-export function path(lang: Lang, rest = ''): string {
-  return `/${lang}/${rest ? `${rest.replace(/^\/|\/$/g, '')}/` : ''}`;
-}

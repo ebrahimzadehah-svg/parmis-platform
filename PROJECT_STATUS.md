@@ -260,3 +260,13 @@
   - گام ۳: [`docs/website/DOMAIN_ARCHITECTURE.md`](docs/website/DOMAIN_ARCHITECTURE.md) (دامنه‌ی اصلی Addon با ریشه‌ی `public_html` مشترک؛ SSL تا ۲۰۲۷/۰۲/۲۳؛ app/admin/demo/docs وجود ندارند؛ انتشار وب‌سایت مستقل از Backend ممکن است). هیچ تغییری در DNS یا Production.
   - گام ۴: دو طرح واقعی در `apps/site/src/concepts` با مسیرهای `/preview/design-a|b/` (+ `/fa/` و `/finance/`)؛ [`docs/website/DESIGN_CONCEPTS.md`](docs/website/DESIGN_CONCEPTS.md). منتشر روی Staging فقط برای IP مالک.
 - **منتظر مالک (گام ۵):** انتخاب طرح A، B یا ترکیب؛ نام‌گذاری پیشنهادی ماژول‌ها (PAX Finance و…)؛ رنگ Teal سایت در برابر Emerald برنامه.
+
+## Handover Summary — جلسه‌ی ۲۵ (۱۴۰۵/۰۹/۰۶)
+
+- **مالک طرح A با اکوسیستم تیره‌ی B را انتخاب کرد (ADR-018).** گام‌های ۶ تا ۸ اصلاحیه‌ی وب‌سایت انجام شد:
+  - گام ۶: طراحی نهایی روی **همه‌ی ۹۵ صفحه**، سه زبان کامل (تست برای کامل بودن ترجمه)، ۱۲ صفحه‌ی ماژول هر کدام با پیش‌نمایش مخصوص، صفحه‌های تازه (نقشه‌ی راه، اطلاعات حقوقی، دسترسی زودهنگام، ۴۰۴)، SEO پایه (Open Graph، JSON-LD، hreflang با x-default؛ sitemap فقط با پرچم فهرست‌شدن). همه‌ی یافته‌های بررسی جز چند مورد مستند اصلاح شد.
+  - گام ۷: [`docs/website/QA_REPORT.md`](docs/website/QA_REPORT.md): Lighthouse موبایل ۸۷–۹۹، دسکتاپ ۱۰۰، دسترس‌پذیری ۱۰۰، CLS صفر، ۰ پیوند شکسته در ۱۰٬۵۵۰ پیوند.
+  - گام ۸: [`docs/website/DEPLOYMENT_PLAN.md`](docs/website/DEPLOYMENT_PLAN.md) و `apps/site/deploy/production.htaccess` (منتشر نشده).
+  - سندهای بند ۲۴ در `docs/website/`.
+- **منتشر روی Staging** (پشتیبان قبلی روی سرور). صفحه‌ی اصلی ۳۵–۴۰ کیلوبایت با Brotli.
+- **منتظر مالک:** اطلاعات صفحه‌ی حقوقی و حریم خصوصی (ناشر، مسئول داده، ایمیل عمومی)، تأیید نام ماژول‌ها و طرح‌ها و رنگ Teal، انتخاب پوشه‌ی Production، **تأیید صریح انتشار روی pax-parmis.fr**، بازبینی متن فارسی و فرانسوی توسط ویراستار.

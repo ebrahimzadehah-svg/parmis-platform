@@ -1,0 +1,30 @@
+---
+/* Root 404 (dist/404.html): the three languages side by side, no script; Apache ErrorDocument fallback. */
+import '../styles/global.css';
+import { SiteLogo } from '../components/Logo';
+import { DIR, LANGS, UI, path } from '../i18n/ui';
+---
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>404 · PAX</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="flex min-h-full items-center justify-center bg-canvas p-6 text-fg">
+    <main class="w-full max-w-3xl">
+      <div class="mb-10"><SiteLogo height={26} /></div>
+      <ul class="grid gap-4 md:grid-cols-3">
+        {LANGS.map((l) => (
+          <li lang={l} dir={DIR[l]} class="rounded-2xl bg-surface p-6 text-start ring-1 ring-line">
+            <p class="text-sm text-fg-2">{UI[l].notFound.code}</p>
+            <h1 class="mt-2 text-xl font-semibold">{UI[l].notFound.title}</h1>
+            <a href={path(l)} class="c-link mt-4 inline-block text-sm">{UI[l].homeLabel} · PAX</a>
+          </li>
+        ))}
+      </ul>
+    </main>
+  </body>
+</html>

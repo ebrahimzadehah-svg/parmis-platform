@@ -1,0 +1,21 @@
+---
+/* Closing call to action on the logo-navy band: Request a Demo + Join Early Access (both lead to pages that
+   explain honestly what happens; no free trial, no purchase). */
+import { ArrowRight } from 'lucide-react';
+import { UI, path, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; title?: string; lead?: string }
+const { lang, title, lead } = Astro.props;
+const t = UI[lang];
+---
+<section data-theme="dark" class="cta-band relative overflow-hidden py-20 sm:py-24">
+  <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>
+  <div class="c-wrap relative text-center">
+    <h2 class="c-h2 mx-auto max-w-3xl">{title ?? t.home.cta.title}</h2>
+    <p class="c-lead mx-auto mt-4 max-w-2xl">{lead ?? t.home.cta.lead}</p>
+    <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+      <a href={path(lang, 'demo')} class="c-btn c-btn--primary">{t.cta.demo}<ArrowRight className="flip-rtl size-4" /></a>
+      <a href={path(lang, 'early-access')} class="c-btn c-btn--secondary">{t.cta.early}</a>
+    </div>
+  </div>
+</section>

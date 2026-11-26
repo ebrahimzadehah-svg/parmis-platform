@@ -35,4 +35,18 @@ DirectoryIndex index.html
   </If>
 </IfModule>
 
-# A designed 404 page comes with the final content (Phase 8); Apache's default is used meanwhile.
+# Designed 404 per language (ADR-018 website), multilingual fallback at the root
+ErrorDocument 404 /404.html
+<If "%{REQUEST_URI} =~ m#^/fa/#">
+  ErrorDocument 404 /fa/404/index.html
+</If>
+<If "%{REQUEST_URI} =~ m#^/en/#">
+  ErrorDocument 404 /en/404/index.html
+</If>
+<If "%{REQUEST_URI} =~ m#^/fr/#">
+  ErrorDocument 404 /fr/404/index.html
+</If>
+# Retired route (no free trial): old /trial/ pages → early access
+<IfModule mod_rewrite.c>
+  RewriteRule ^(fa|en|fr)/trial/?$ /$1/early-access/ [R=301,L]
+</IfModule>

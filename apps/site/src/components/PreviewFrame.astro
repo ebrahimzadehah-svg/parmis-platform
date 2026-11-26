@@ -1,0 +1,45 @@
+---
+/* Labelled, inert product preview ("Concept preview" + caption). With several screens and `tabs`, an ARIA tablist
+   switches between them (all rendered at build time; the client script only toggles `hidden`). */
+import { ProductPreview, type Screen } from './preview/ProductPreview';
+import { UI, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  id: string;
+  screens?: Screen[];
+  /** tab labels, same order as screens */
+  tabs?: string[];
+  dark?: boolean;
+  class?: string;
+  caption?: boolean;
+}
+const { lang, id, screens = ['overview'], tabs, dark = false, class: cls, caption = true } = Astro.props;
+const p = UI[lang].preview;
+const withTabs = !!tabs && screens.length > 1;
+---
+<figure class:list={['relative m-0', cls]}>
+  {withTabs && (
+    <div class="mb-4 flex justify-center">
+      <div class="c-tabs" role="tablist" data-tabs aria-label={p.label}>
+        {screens.map((s, i) => (
+          <button type="button" role="tab" id={`${id}-tab-${s}`} aria-controls={`${id}-panel-${s}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1} class="c-tab">{tabs![i]}</button>
+        ))}
+      </div>
+    </div>
+  )}
+  <div class="relative">
+    <span class="c-frame-label">{p.label}</span>
+    <div class="c-frame" data-theme={dark ? 'dark' : undefined}>
+      {screens.map((s, i) => (
+        <div id={`${id}-panel-${s}`} role={withTabs ? 'tabpanel' : undefined} aria-labelledby={withTabs ? `${id}-tab-${s}` : undefined} hidden={i > 0} tabindex={withTabs ? 0 : undefined}>
+          <div inert aria-hidden="true" class="pointer-events-none select-none">
+            <ProductPreview lang={lang} screen={s} />
+          </div>
+          <p class="sr-only">{p.caption}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+  {caption && <figcaption class="mt-3 text-center text-xs text-fg-2">{p.caption}</figcaption>}
+</figure>

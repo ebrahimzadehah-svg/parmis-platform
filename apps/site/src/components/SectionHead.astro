@@ -1,0 +1,11 @@
+---
+interface Props { kicker?: string; title?: string; lead?: string; center?: boolean }
+const { kicker, title, lead, center = false } = Astro.props;
+---
+{(kicker || title || lead) && (
+  <div class:list={['mb-10 max-w-3xl', center && 'mx-auto text-center']}>
+    {kicker && <p class="c-kicker">{kicker}</p>}
+    {title && <h2 class:list={['c-h2', kicker && 'mt-4']}>{title}</h2>}
+    {lead && <p class="c-lead mt-5">{lead}</p>}
+  </div>
+)}

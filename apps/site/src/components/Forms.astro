@@ -1,0 +1,36 @@
+---
+/* Lead forms (demo · early access · contact). Disabled until a backend exists: <fieldset disabled> plus an
+   honest note; nothing is sent or stored (SITEMAP §1, audit U1). Real <label for>, autocomplete, legend. */
+import { Info } from 'lucide-react';
+import { PAX_MODULES } from '../content/catalog';
+import { UI, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; form: 'demo' | 'early-access' | 'contact' }
+const { lang, form } = Astro.props;
+const f = UI[lang].forms;
+const id = (k: string) => `f-${form}-${k}`;
+const title = form === 'demo' ? f.titleDemo : form === 'early-access' ? f.titleEarly : f.titleContact;
+const submit = form === 'demo' ? f.submitDemo : form === 'early-access' ? f.submitEarly : f.submitContact;
+---
+<form id={form} class="scroll-mt-28 rounded-2xl bg-surface p-6 ring-1 ring-line sm:p-8" aria-labelledby={id('h')} aria-describedby={id('note')} action="#" method="post">
+  <h2 id={id('h')} class="c-h3">{title}</h2>
+  <p id={id('note')} class="mt-3 flex items-start gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg-2 ring-1 ring-line" role="note">
+    <Info className="mt-0.5 size-4 shrink-0" />{f.disabled}
+  </p>
+  <fieldset disabled class="mt-6 grid gap-4 sm:grid-cols-2">
+    <label class="c-field" for={id('name')}>{f.name}<input id={id('name')} name="name" class="c-input" autocomplete="name" /></label>
+    <label class="c-field" for={id('email')}>{f.email}<input id={id('email')} name="email" class="c-input" type="email" autocomplete="email" dir="ltr" /></label>
+    {form !== 'contact' && <label class="c-field" for={id('company')}>{f.company}<input id={id('company')} name="company" class="c-input" autocomplete="organization" /></label>}
+    {form !== 'contact' && <label class="c-field" for={id('size')}>{f.size}<select id={id('size')} name="size" class="c-input">{f.sizes.map((s) => <option>{s}</option>)}</select></label>}
+    {form === 'early-access' && (
+      <fieldset class="grid gap-2 sm:col-span-2">
+        <legend class="c-field mb-2">{f.interest}</legend>
+        <div class="flex flex-wrap gap-1.5">
+          {PAX_MODULES.map((m) => <label class="c-chip cursor-not-allowed" for={id(m.slug)}><input id={id(m.slug)} name="modules" value={m.slug} type="checkbox" class="size-3.5 accent-[var(--accent)]" />{m.short[lang]}</label>)}
+        </div>
+      </fieldset>
+    )}
+    {form !== 'early-access' && <label class="c-field sm:col-span-2" for={id('msg')}>{f.message}<textarea id={id('msg')} name="message" class="c-input"></textarea></label>}
+    <div class="sm:col-span-2"><button type="submit" class="c-btn c-btn--primary w-full sm:w-auto">{submit}</button></div>
+  </fieldset>
+</form>

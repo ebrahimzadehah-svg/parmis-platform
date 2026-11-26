@@ -21,9 +21,10 @@
 | ۱۴۰۵/۰۹/۰۶ | `.htaccess` ریشه‌ی وب Staging از مخزن (`apps/site/deploy/staging.htaccess`): انتقال http به https (به‌جز `.well-known`)، `noindex`، `nosniff`، `X-Frame-Options`، `Referrer-Policy`، `Permissions-Policy`، HSTS یک‌ساله، کش طولانی فقط برای `/_astro/` | همان | برگرداندن `.htaccess` پشتیبان |
 | ۱۴۰۵/۰۹/۰۶ | محدودیت IP مسیر `/api`: IP قدیمی مالک با IP تازه جایگزین شد (فقط یک IP مجاز) | همان | پشتیبان `api.htaccess` در همان پوشه |
 | ۱۴۰۵/۰۹/۰۶ | انتشار دو طرح مفهومی وب‌سایت در `~/sites/staging/public/preview/` (طرح A، طرح B، نسخه‌ی فارسی و صفحه‌ی نمونه‌ی PAX Finance)؛ **دسترسی فقط از IP مالک** با `preview/.htaccess` (الگو در `apps/site/deploy/preview.htaccess.template`)؛ از جای دیگر ۴۰۳ (بررسی شد). صفحه‌های فعلی سایت بدون تغییر | مالک (اصلاحیه‌ی وب‌سایت، گام ۴: «در مسیرهای Preview محافظت‌شده در Staging») | حذف پوشه‌ی `preview/` |
+| ۱۴۰۵/۰۹/۰۶ | **انتشار طراحی نهایی وب‌سایت روی Staging (ADR-018):** پشتیبان کامل نسخه‌ی قبلی (`~/sites/staging/backups/20261126-before-final-site/site.tgz`)، حذف فایل‌های قدیمی سایت و پوشه‌ی طرح‌های مفهومی `preview/`، بارگذاری ۹۵ صفحه؛ `.htaccess` تازه از مخزن (۴۰۴ اختصاصی هر زبان، انتقال ۳۰۱ `/trial/` به `/early-access/`). `api/`، `.well-known/` و `cgi-bin/` دست نخوردند | مالک (اصلاحیه‌ی وب‌سایت، گام ۶) | باز کردن `site.tgz` در ریشه‌ی وب پس از حذف فایل‌های تازه |
 ## وضعیت فعلی
 
-- `https://staging.pax-parmis.fr/` **وب‌سایت عمومی PAX** است (۸۵ صفحه، فارسی، انگلیسی، فرانسوی)، با noindex و `robots.txt` بسته؛ http خودکار به https می‌رود (بررسی شد، ۱۴۰۵/۰۹/۰۶).
+- `https://staging.pax-parmis.fr/` **وب‌سایت عمومی PAX با طراحی نهایی** است (۹۵ صفحه، فارسی، انگلیسی، فرانسوی؛ ADR-018)، با noindex و `robots.txt` بسته؛ http خودکار به https می‌رود (بررسی شد، ۱۴۰۵/۰۹/۰۶).
 - **SSL نصب است و از بیرون بررسی شد:** `https://pax-parmis.fr`، `https://www.pax-parmis.fr`، `https://staging.pax-parmis.fr` و `https://www.staging.pax-parmis.fr` همه با گواهی معتبر Let's Encrypt پاسخ 200 می‌دهند (اعتبار تا ۲۳ فوریه ۲۰۲۷). ابزار Let's Encrypt این هاست فقط از صفحه‌ی وب cPanel کار می‌کند؛ برای هر زیردامنه‌ی تازه، صدور گواهی را مالک در cPanel انجام می‌دهد.
 - انتقال خودکار `http` به `https` و HSTS برای Staging فعال است (۱۴۰۵/۰۹/۰۶).
 - ساختار پوشه‌ها: کد هر محیط در `~/sites/<env>/` و فقط `public/` از وب در دسترس است. `public_html` (دامنه‌ی اصلی) دست‌نخورده و خالی است.

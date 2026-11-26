@@ -1,12 +1,11 @@
 ---
-/* Root: language chooser. Static list (works without JS) + a tiny inline redirect by navigator.language. */
-import '@fontsource-variable/inter';
-import '@fontsource-variable/vazirmatn';
+/* Root: language chooser (x-default). Static list works without JS; a tiny inline script remembers a manual choice
+   (localStorage 'pax-lang', audit N4) and otherwise follows the browser language. Its hash is part of the CSP. */
 import '../styles/global.css';
 import { SiteLogo } from '../components/Logo';
 import { SITE_CONFIG } from '../config';
-import { LANGS, LANG_NAME, UI } from '../i18n/ui';
-import { DEFAULT_BRAND } from '@pax/ui/brand';
+import { DIR, LANGS, LANG_NAME, UI, path } from '../i18n/ui';
+const abs = (p: string) => new URL(p, SITE_CONFIG.origin).href;
 ---
 <!doctype html>
 <html lang="en" dir="ltr" data-theme="light">
@@ -14,33 +13,35 @@ import { DEFAULT_BRAND } from '@pax/ui/brand';
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     {!SITE_CONFIG.indexable && <meta name="robots" content="noindex, nofollow" />}
-    <title>PAX — {DEFAULT_BRAND.descriptor.en}</title>
+    <title>PAX — Unified Enterprise Management Platform</title>
+    <meta name="description" content="PAX — Unified Enterprise Management Platform. Choose your language: فارسی, English, Français." />
+    <link rel="canonical" href={abs('/')} />
+    {LANGS.map((l) => <link rel="alternate" hreflang={l} href={abs(path(l))} />)}
+    <link rel="alternate" hreflang="x-default" href={abs('/')} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    {LANGS.map((l) => <link rel="alternate" hreflang={l} href={new URL(`/${l}/`, Astro.site).href} />)}
-    <link rel="alternate" hreflang="x-default" href={new URL('/', Astro.site).href} />
     <script is:inline>
       (function () {
         try {
-          var t = localStorage.getItem('pax-theme');
-          if (t !== 'light' && t !== 'dark') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          document.documentElement.setAttribute('data-theme', t);
-          var supported = ['fa', 'en', 'fr'];
-          var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
-          var pick = 'en';
-          for (var i = 0; i < list.length; i++) { var c = String(list[i]).slice(0, 2).toLowerCase(); if (supported.indexOf(c) >= 0) { pick = c; break; } }
-          window.location.replace('./' + pick + '/');
+          var ok = ['fa', 'en', 'fr'];
+          var saved = localStorage.getItem('pax-lang');
+          var pick = ok.indexOf(saved) >= 0 ? saved : null;
+          if (!pick) {
+            var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
+            for (var i = 0; i < list.length && !pick; i++) { var c = String(list[i]).slice(0, 2).toLowerCase(); if (ok.indexOf(c) >= 0) pick = c; }
+          }
+          window.location.replace('/' + (pick || 'en') + '/');
         } catch (e) {}
       })();
     </script>
   </head>
   <body class="flex min-h-full items-center justify-center bg-canvas p-6 text-fg">
-    <main class="w-full max-w-sm rounded-lg border border-line bg-surface p-8 text-center">
+    <main class="w-full max-w-sm rounded-2xl bg-surface p-8 text-center ring-1 ring-line">
       <div class="mb-6 flex justify-center"><SiteLogo height={28} /></div>
       <h1 class="sr-only">PAX</h1>
       <ul class="flex flex-col gap-2">
         {LANGS.map((l) => (
           <li>
-            <a href={`/${l}/`} lang={l} hreflang={l} dir={l === 'fa' ? 'rtl' : 'ltr'} class="flex h-11 items-center justify-between rounded-md border border-line px-4 text-sm font-medium hover:bg-surface-2">
+            <a href={path(l)} lang={l} hreflang={l} dir={DIR[l]} class="c-lang flex h-11 items-center justify-between rounded-lg px-4 text-sm font-medium ring-1 ring-line hover:bg-surface-2">
               <span>{LANG_NAME[l]}</span><span class="text-xs font-normal text-fg-2">{UI[l].chooseLanguage}</span>
             </a>
           </li>

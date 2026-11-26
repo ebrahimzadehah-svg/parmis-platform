@@ -1,0 +1,22 @@
+---
+/* The dark module-ecosystem band (ADR-018): Midnight section with the hairline grid, Teal hairline on top,
+   Steel text; the only dark section of the light site apart from the final call to action. */
+import Ecosystem from './Ecosystem.astro';
+import { UI, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; title?: string; lead?: string; id?: string }
+const { lang, title, lead, id = 'ecosystem' } = Astro.props;
+const t = UI[lang].home.eco;
+---
+<section id={id} data-theme="dark" class="eco-band relative scroll-mt-16 overflow-hidden py-20 sm:py-28">
+  <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>
+  <div aria-hidden="true" class="cb-grid pointer-events-none absolute inset-0 opacity-70"></div>
+  <div class="c-wrap relative">
+    <div class="max-w-3xl">
+      <p class="c-kicker">{t.kicker}</p>
+      <h2 class="c-h2 mt-4">{title ?? t.title}</h2>
+      <p class="c-lead mt-5">{lead ?? t.lead}</p>
+    </div>
+    <div class="mt-14"><Ecosystem lang={lang} id={`${id}-eco`} /></div>
+  </div>
+</section>

@@ -1,0 +1,99 @@
+---
+/* Renders the content blocks of a generic page (src/content/types.ts Block). Each block is its own section;
+   the ecosystem block is the full-width dark band, the cta block the navy band. */
+import { ChevronDown, Info } from 'lucide-react';
+import type { Block } from '../content/types';
+import { Glyph } from './Glyph';
+import SectionHead from './SectionHead.astro';
+import EcoBand from './EcoBand.astro';
+import Flows from './Flows.astro';
+import StatusBoard from './StatusBoard.astro';
+import Plans from './Plans.astro';
+import IndustriesList from './IndustriesList.astro';
+import ModulesGrid from './ModulesGrid.astro';
+import Forms from './Forms.astro';
+import CtaBand from './CtaBand.astro';
+import { STATUS_LABEL } from '../content/catalog';
+import { n, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; blocks: Block[]; plain?: boolean }
+const { lang, blocks, plain = false } = Astro.props;
+const COLS: Record<number, string> = { 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-2 xl:grid-cols-4' };
+---
+{blocks.map((b, i) => {
+  const sid = ('id' in b && b.id) || `s${i + 1}`;
+  const alt = !plain && i % 2 === 1 ? 'border-y border-line bg-surface' : '';
+  if (b.kind === 'ecosystem') return <EcoBand lang={lang} title={b.title?.[lang]} lead={b.lead?.[lang]} id={sid} />;
+  if (b.kind === 'cta') return <CtaBand lang={lang} />;
+  if (b.kind === 'note') return (
+    <section class="py-8"><div class="c-wrap"><p class="flex max-w-3xl items-start gap-2.5 rounded-xl bg-info-soft px-4 py-3 text-[15px] text-info" role="note"><Info className="mt-0.5 size-4 shrink-0" />{b.text[lang]}</p></div></section>
+  );
+  if (b.kind === 'form') return <section class="py-10"><div class="c-wrap max-w-4xl"><Forms lang={lang} form={b.form} /></div></section>;
+  return (
+    <section id={sid} class:list={['scroll-mt-20 py-16 sm:py-20', alt]}>
+      <div class="c-wrap">
+        <SectionHead title={'title' in b ? b.title?.[lang] : undefined} lead={'lead' in b ? b.lead?.[lang] : undefined} />
+        {b.kind === 'cards' && (
+          <ul class:list={['grid gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line', COLS[b.cols ?? 3]]}>
+            {b.items.map((it) => (
+              <li class="flex flex-col bg-surface p-6">
+                {it.icon && <span class="mb-4 flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><Glyph slug={it.icon} /></span>}
+                <h3 class="c-h3">{it.title[lang]}</h3>
+                <p class="mt-1.5 flex-1 text-[15px] text-fg-2">{it.text[lang]}</p>
+                {it.status && <p class="mt-4"><span class="c-status" data-s={it.status}>{STATUS_LABEL[it.status][lang]}</span></p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {b.kind === 'rows' && (
+          <ul class="border-t border-line">
+            {b.items.map((it) => (
+              <li class="grid gap-2 border-b border-line py-5 md:grid-cols-[1fr_2fr_auto] md:items-baseline md:gap-8">
+                <h3 class="font-semibold">{it.title[lang]}</h3>
+                <p class="text-[15px] text-fg-2">{it.text[lang]}</p>
+                {it.status ? <span class="c-status justify-self-start" data-s={it.status}>{STATUS_LABEL[it.status][lang]}</span> : <span class="hidden md:block" />}
+              </li>
+            ))}
+          </ul>
+        )}
+        {b.kind === 'steps' && (
+          <ol class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {b.items.map((it, k) => (
+              <li class="rounded-2xl bg-surface p-6 ring-1 ring-line">
+                <span class="num flex size-8 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent-text">{n(k + 1, lang)}</span>
+                <h3 class="c-h3 mt-4">{it.title[lang]}</h3>
+                <p class="mt-1.5 text-[15px] text-fg-2">{it.text[lang]}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+        {b.kind === 'table' && (
+          <div class="overflow-x-auto rounded-2xl bg-surface ring-1 ring-line">
+            <table class="w-full min-w-[560px] text-start text-[15px]">
+              <thead><tr class="border-b border-line bg-surface-2 text-sm">{b.head.map((h) => <th scope="col" class="px-5 py-3 text-start font-semibold">{h[lang]}</th>)}</tr></thead>
+              <tbody>
+                {b.rows.map((r) => <tr class="border-b border-line last:border-0">{r.map((c, k) => k === 0 ? <th scope="row" class="px-5 py-3 text-start align-top font-medium">{c[lang]}</th> : <td class="px-5 py-3 align-top text-fg-2">{c[lang]}</td>)}</tr>)}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {b.kind === 'faq' && (
+          <div class="max-w-3xl border-t border-line">
+            {b.items.map((it) => (
+              <details class="group border-b border-line">
+                <summary class="flex items-center justify-between gap-4 py-4 text-[17px] font-semibold">{it.q[lang]}<ChevronDown className="size-4 shrink-0 text-fg-2 transition-transform group-open:rotate-180" /></summary>
+                <p class="pb-5 text-fg-2">{it.a[lang]}</p>
+              </details>
+            ))}
+          </div>
+        )}
+        {b.kind === 'prose' && <div class="c-prose text-[17px] leading-relaxed text-fg-2">{b.paragraphs.map((p) => <p>{p[lang]}</p>)}</div>}
+        {b.kind === 'flows' && <Flows lang={lang} id={sid} events={b.events} />}
+        {b.kind === 'status' && <StatusBoard lang={lang} />}
+        {b.kind === 'plans' && <Plans lang={lang} />}
+        {b.kind === 'industries' && <IndustriesList lang={lang} />}
+        {b.kind === 'modules' && <ModulesGrid lang={lang} compact />}
+      </div>
+    </section>
+  );
+})}

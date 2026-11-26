@@ -1,36 +1,81 @@
 import { describe, expect, it } from 'vitest';
-import { MODULES } from '../src/content/modules';
-import { PAGES, PLANS } from '../src/content/pages';
+import { BLUEPRINT_EVENTS, EDGES, EVENTS, FLOWS, INDUSTRIES, MODULE_SLUGS, PAX_MODULES, PLATFORM } from '../src/content/catalog';
+import { MODULE_PAGES } from '../src/content/module-pages';
+import { PAGES, PLANS } from '../src/content/site-pages';
 import { LANGS, UI, path } from '../src/i18n/ui';
 import { SITE_CONFIG } from '../src/config';
 
-/* Content rules from docs/phase2/SITEMAP.md. */
+/* Content rules of the public website (ADR-018; docs/website/WEBSITE_AUDIT.md; SEO_STRATEGY.md). */
 
-describe('site content', () => {
-  it('has the 12 modules of SITEMAP §3, each in development until its parity gate', () => {
-    expect(MODULES.map((m) => m.slug).sort()).toEqual([
-      'company-management', 'contracts', 'correspondence', 'engineering', 'equipment', 'finance', 'hr', 'hse-quality', 'procurement', 'project-controls', 'site', 'subcontracts',
-    ]);
-    for (const m of MODULES) expect(m.status).toBe('in-development');
+const ALL = JSON.stringify([UI, PAX_MODULES, PLATFORM, EDGES, FLOWS, INDUSTRIES, MODULE_PAGES, PAGES, PLANS]);
+
+/** every { en, fa, fr } object in a value, with its path */
+function translations(v: unknown, at = '$', out: Array<[string, Record<string, unknown>]> = []) {
+  if (Array.isArray(v)) v.forEach((x, i) => translations(x, `${at}[${i}]`, out));
+  else if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if ('en' in o && 'fa' in o && typeof o.en === 'string') out.push([at, o]);
+    else for (const [k, x] of Object.entries(o)) translations(x, `${at}.${k}`, out);
+  }
+  return out;
+}
+const keys = (v: unknown, at = ''): string[] =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).flatMap(([k, x]) => [`${at}.${k}`, ...keys(x, `${at}.${k}`)]) : [];
+
+describe('catalogue and statuses', () => {
+  it('has exactly the 12 real modules of ARCHITECTURE_BLUEPRINT §3-3', () => {
+    expect([...MODULE_SLUGS].sort()).toEqual(['company-management', 'contracts', 'correspondence', 'engineering', 'equipment', 'finance', 'hr', 'hse-quality', 'procurement', 'project-controls', 'site', 'subcontracts']);
   });
-  it('"works with" links point to existing modules', () => {
-    const slugs = new Set(MODULES.map((m) => m.slug));
-    for (const m of MODULES) for (const c of m.connects) expect(slugs.has(c), `${m.slug} → ${c}`).toBe(true);
+  it('is honest: nothing Available; PAX Projects in development, the rest planned', () => {
+    for (const m of PAX_MODULES) expect(m.status).toBe(m.slug === 'project-controls' ? 'in-development' : 'planned');
+    for (const p of PLATFORM) expect(p.status).not.toBe('available');
   });
-  it('has every generic page of SITEMAP §2', () => {
-    expect(PAGES.map((p) => p.slug).sort()).toEqual(
-      ['about', 'contact', 'demo', 'docs', 'help', 'industries', 'integrations', 'platform', 'pricing', 'privacy', 'security', 'solutions', 'terms', 'trial'].sort(),
-    );
+  it('uses only the domain events of ARCHITECTURE_BLUEPRINT §5', () => {
+    const used = [...EDGES.map((e) => e.event), ...FLOWS.flatMap((f) => f.lanes.flat().map((s) => s.event)), ...EVENTS.map((e) => e.event)].filter(Boolean);
+    for (const e of used) expect(BLUEPRINT_EVENTS as readonly string[]).toContain(e);
+  });
+  it('references only existing modules', () => {
+    const s = new Set(MODULE_SLUGS);
+    for (const e of EDGES) { expect(s.has(e.a)).toBe(true); expect(s.has(e.b)).toBe(true); }
+    for (const i of INDUSTRIES) for (const m of i.start) expect(s.has(m)).toBe(true);
+    for (const p of Object.values(MODULE_PAGES)) for (const u of p.uses) for (const m of u.with) expect(s.has(m), `${p.slug} → ${m}`).toBe(true);
+  });
+});
+
+describe('pages', () => {
+  it('has a page body for every module', () => {
+    expect(Object.keys(MODULE_PAGES).sort()).toEqual([...MODULE_SLUGS].sort());
+  });
+  it('has every generic page, with legal notice and roadmap, and no free trial', () => {
+    expect(PAGES.map((p) => p.slug).sort()).toEqual(['about', 'contact', 'demo', 'docs', 'early-access', 'help', 'industries', 'integrations', 'legal', 'platform', 'pricing', 'privacy', 'roadmap', 'security', 'solutions', 'terms'].sort());
+  });
+  it('has meta descriptions of a useful length in every language', () => {
+    for (const p of PAGES) for (const l of LANGS) expect(p.description[l].length, `${p.slug}/${l}`).toBeGreaterThan(70);
   });
   it('plans carry no prices (announced at launch)', () => {
     expect(JSON.stringify(PLANS)).not.toMatch(/[€$£]|\d+\s?(EUR|IRR|USD)/);
   });
-  it('French marks untranslated pages; Persian and English do not need the notice', () => {
-    expect(UI.fr.translationPending).not.toBe('');
-    expect(UI.fa.translationPending).toBe('');
+});
+
+describe('languages', () => {
+  it('translates every string into fa, en and fr (no fallback)', () => {
+    for (const [at, o] of translations(JSON.parse(ALL))) for (const l of LANGS) expect(typeof o[l] === 'string' && (o[l] as string).trim().length > 0, `${at}.${l}`).toBe(true);
   });
-  it('staging is not indexable', () => {
+  it('has the same UI keys in every language', () => {
+    expect(keys(UI.fr)).toEqual(keys(UI.en));
+    expect(keys(UI.fa)).toEqual(keys(UI.en));
+  });
+  it('has no internal jargon, over-claims or forbidden wording', () => {
+    expect(ALL).not.toMatch(/\bPhase \d|parity|golden test|free trial|essai gratuit|آزمایش رایگان|30[- ]day|GDPR[- ]compliant|conforme au RGPD|bilingual|Parmis|Log in/i);
+  });
+});
+
+describe('build configuration', () => {
+  it('staging is the default and is not indexable', () => {
+    expect(SITE_CONFIG.stage).toBe('staging');
     expect(SITE_CONFIG.indexable).toBe(false);
+    expect(SITE_CONFIG.origin).toBe('https://staging.pax-parmis.fr');
+    expect(SITE_CONFIG.previewConcepts).toBe(false);
   });
   it('builds language-prefixed paths with a trailing slash', () => {
     for (const l of LANGS) expect(path(l, 'modules/site')).toBe(`/${l}/modules/site/`);

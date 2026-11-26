@@ -51,6 +51,8 @@
 
 ## ۴. برنامه‌ی پیشنهادی انتشار وب‌سایت روی دامنه‌ی اصلی (برای Step 8؛ اکنون اجرا نمی‌شود)
 
+برنامه‌ی تفصیلی: [DEPLOYMENT_PLAN.md](DEPLOYMENT_PLAN.md).
+
 1. **پیش‌شرط:** تأیید طرح نهایی؛ نسخه‌ی Production ساخت با پرچم `indexable` (canonical روی `https://pax-parmis.fr`، `sitemap.xml`، `robots.txt` باز، Open Graph)، آزمون کامل QA (Step 7).
 2. **تصمیم مالک:** ریشه‌ی وب جدا (`~/sites/production/public`، تغییر در cPanel) یا همان `public_html`.
 3. **پشتیبان:** نسخه‌ی کامل ریشه‌ی وب فعلی و `.htaccess`.

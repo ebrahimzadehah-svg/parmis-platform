@@ -1,0 +1,52 @@
+---
+/* Cross-module integration flows (ARCHITECTURE_BLUEPRINT §5 only), as ARIA tabs. Each step is visible as static
+   content; a light pulse travels along the connectors only while the section is on screen and only when
+   motion is allowed (prefers-reduced-motion → static connectors). Event names shown when `events` is set. */
+import { Glyph } from './Glyph';
+import { FLOWS, participant } from '../content/catalog';
+import { UI, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; id: string; events?: boolean }
+const { lang, id, events = false } = Astro.props;
+const t = UI[lang].home.flows;
+const designed = UI[lang].status.designed;
+const num = (n: number) => (lang === 'fa' ? n.toLocaleString('fa-IR') : String(n));
+---
+<div class="flows">
+  <div class="flex justify-center">
+    <div class="c-tabs" role="tablist" data-tabs aria-label={t.tabLabel}>
+      {FLOWS.map((fl, i) => (
+        <button type="button" role="tab" id={`${id}-tab-${fl.id}`} aria-controls={`${id}-panel-${fl.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1} class="c-tab">{fl.title[lang]}</button>
+      ))}
+    </div>
+  </div>
+  {FLOWS.map((fl, i) => (
+    <div id={`${id}-panel-${fl.id}`} role="tabpanel" aria-labelledby={`${id}-tab-${fl.id}`} hidden={i > 0} tabindex="0" class="mt-8 rounded-2xl bg-surface p-5 ring-1 ring-line sm:p-8">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="max-w-2xl">
+          <h3 class="c-h3">{fl.title[lang]}</h3>
+          <p class="mt-1 text-fg-2">{fl.text[lang]}</p>
+        </div>
+        <span class="c-status" data-s="in-development">{designed}</span>
+      </div>
+      {fl.lanes.map((lane, li) => (
+        <ol class="flow-lane mt-8" style={`--n:${lane.length}`} aria-label={fl.lanes.length > 1 ? `${t.lane} ${num(li + 1)}` : undefined}>
+          {lane.map((st, si) => {
+            const p = participant(st.module, lang);
+            return (
+              <li class="flow-step" data-service={p.service ? '' : undefined}>
+                <span class="flow-dot"><Glyph slug={st.module} /></span>
+                {si < lane.length - 1 && <span class="flow-link" style={`--i:${si}`} aria-hidden="true"></span>}
+                <span class="min-w-0">
+                  <span class="block text-xs font-medium text-fg-2"><span class="num">{num(si + 1)}</span> · <bdi lang="en">{p.pax}</bdi></span>
+                  <span class="mt-0.5 block text-[15px] font-semibold leading-snug">{st.label[lang]}</span>
+                  {events && st.event && <span class="flow-event mt-1 block" lang="en">{st.event}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      ))}
+    </div>
+  ))}
+</div>

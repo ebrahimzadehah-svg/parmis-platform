@@ -1,0 +1,164 @@
+---
+/* Interactive module ecosystem: PAX Core at the centre, the 12 real modules on a ring (grouped as in the mega
+   menu), connections from ARCHITECTURE_BLUEPRINT §3-3 (optional dependencies, dashed) and §5 (domain events,
+   solid). Explore mode: hover / focus / select a module to highlight its connections and read its preview.
+   Build mode: switch modules on to see which connections become active ("start with one, add more").
+   Below 900 px the ring becomes a grid; the SVG is decorative (aria-hidden), the lists carry the content. */
+import { ArrowRight, RotateCcw } from 'lucide-react';
+import { Glyph } from './Glyph';
+import { EDGES, GROUPS, PAX_MODULES, PRESETS, SCOPE_LABEL, STATUS_LABEL, mod, neighbours } from '../content/catalog';
+import { UI, path, type Lang } from '../i18n/ui';
+
+/* Rendered inside the dark ecosystem band (ADR-018: Option B's dark ecosystem on the Option A site). */
+interface Props { lang: Lang; id?: string }
+const { lang, id = 'eco' } = Astro.props;
+const t = UI[lang].home.eco;
+const R = 38;
+const pos = PAX_MODULES.map((m, i) => {
+  const a = ((-90 + i * 30) * Math.PI) / 180;
+  return { slug: m.slug, x: 50 + R * Math.cos(a), y: 50 + R * Math.sin(a), a };
+});
+const P = Object.fromEntries(pos.map((p) => [p.slug, p]));
+const f = (n: number) => n.toFixed(2);
+const curve = (a: string, b: string) => {
+  // quadratic curve bent around PAX Core: control point on the bisector of the shorter arc, radius 34
+  const A = P[a], B = P[b];
+  let d = B.a - A.a;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d <= -Math.PI) d += 2 * Math.PI;
+  const m = A.a + d / 2;
+  return `M${f(A.x)} ${f(A.y)} Q${f(50 + 34 * Math.cos(m))} ${f(50 + 34 * Math.sin(m))} ${f(B.x)} ${f(B.y)}`;
+};
+const spoke = (s: string) => {
+  const p = P[s];
+  const k = 16 / R; // start at the core's rim
+  return `M${f(50 + (p.x - 50) * k)} ${f(50 + (p.y - 50) * k)} L${f(p.x)} ${f(p.y)}`;
+};
+// Option B: group arcs on an outer orbit, with labels
+const groupArcs = GROUPS.map((g) => {
+  const idx = PAX_MODULES.map((m, i) => (m.group === g.id ? i : -1)).filter((i) => i >= 0);
+  const a0 = ((-90 + idx[0] * 30 - 12) * Math.PI) / 180;
+  const a1 = ((-90 + idx[idx.length - 1] * 30 + 12) * Math.PI) / 180;
+  const r = 48.5;
+  const am = (a0 + a1) / 2;
+  return {
+    id: g.id, title: g.title[lang],
+    d: `M${f(50 + r * Math.cos(a0))} ${f(50 + r * Math.sin(a0))} A${r} ${r} 0 0 1 ${f(50 + r * Math.cos(a1))} ${f(50 + r * Math.sin(a1))}`,
+    lx: 50 + 57 * Math.cos(am), ly: 50 + 57 * Math.sin(am),
+    // anchor the label away from the module cards: outer side of the ring (mirrored in RTL by logical position)
+    anchor: Math.cos(am) < -0.3 ? 'end' : Math.cos(am) > 0.3 ? 'start' : 'middle',
+  };
+});
+const GROUP_COLOR: Record<string, string> = { enterprise: '#14b8a6', delivery: '#6b93e8', operations: '#94a3b8', governance: '#d4742a' };
+const liveTpl = t.live;
+---
+<div class="eco" data-eco data-mode="explore">
+  <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div class="eco-stage">
+      <svg class="eco-svg" viewBox="0 0 100 100" aria-hidden="true">
+        {(
+          <g>
+            <circle class="cb-orbit" cx="50" cy="50" r={R} vector-effect="non-scaling-stroke" />
+            <circle class="cb-orbit" cx="50" cy="50" r="24" vector-effect="non-scaling-stroke" stroke-dasharray="2 4" />
+            {groupArcs.map((g) => <path class="cb-arc" d={g.d} stroke={GROUP_COLOR[g.id]} vector-effect="non-scaling-stroke" />)}
+          </g>
+        )}
+        {PAX_MODULES.map((m) => <path class="eco-spoke" data-eco-spoke={m.slug} d={spoke(m.slug)} vector-effect="non-scaling-stroke" />)}
+        {EDGES.map((e) => <path class="eco-edge" data-eco-edge={`${e.a}|${e.b}`} data-kind={e.kind} d={curve(e.a, e.b)} vector-effect="non-scaling-stroke" />)}
+      </svg>
+      {(
+        <div class="hidden min-[900px]:block" aria-hidden="true">
+          {groupArcs.map((g) => (
+            <span class={`absolute -translate-y-1/2 whitespace-nowrap text-[11px] font-medium text-fg-2 ${g.anchor === 'end' ? '-translate-x-full rtl:translate-x-full' : g.anchor === 'start' ? 'translate-x-0' : '-translate-x-1/2 rtl:translate-x-1/2'}`} style={`inset-inline-start:${f(g.lx)}%;top:${f(g.ly)}%`}>
+              <span class="me-1.5 inline-block size-1.5 rounded-full align-middle" style={`background:${GROUP_COLOR[g.id]}`}></span>{g.title}
+            </span>
+          ))}
+        </div>
+      )}
+      <div class="eco-core mb-3 p-4 min-[900px]:mb-0" aria-hidden="true">
+        <Glyph slug="core" className="size-5 text-accent-text" />
+        <span class="mt-1.5 text-[15px] font-semibold">PAX Core</span>
+        <span class="mt-0.5 text-[11px] leading-tight text-fg-2">{t.coreTag.split(' · ')[0]}</span>
+      </div>
+      <ul class="eco-nodes" role="list">
+        {PAX_MODULES.map((m) => (
+          <li class="contents">
+            <button type="button" class="eco-node" data-eco-node={m.slug} style={`--x:${f(P[m.slug].x)}%;--y:${f(P[m.slug].y)}%`} aria-controls={`${id}-detail`}>
+              <span class="eco-ico"><Glyph slug={m.slug} /></span>
+              <span class="min-w-0">
+                <span class="eco-name block">{m.short[lang]}</span>
+                <span class="eco-sub block">{STATUS_LABEL[m.status][lang]}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+
+    <div class="flex flex-col gap-4 lg:sticky lg:top-24">
+      <div role="radiogroup" aria-label={t.modeLabel} class="c-tabs w-full">
+        <button type="button" role="radio" aria-checked="true" data-eco-mode="explore" class="c-tab flex-1 aria-checked:bg-surface aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--line)]">{t.explore}</button>
+        <button type="button" role="radio" aria-checked="false" data-eco-mode="build" tabindex="-1" class="c-tab flex-1 aria-checked:bg-surface aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--line)]">{t.build}</button>
+      </div>
+
+      <div id={`${id}-detail`} data-eco-details aria-live="polite" class="rounded-xl bg-surface p-5 ring-1 ring-line">
+        <div data-eco-detail="core">
+          <p class="flex items-center gap-2 text-xs font-medium text-accent-text"><Glyph slug="core" className="size-4" />{t.coreTag}</p>
+          <h3 class="c-h3 mt-2">PAX Core</h3>
+          <p class="mt-2 text-[15px] text-fg-2">{t.coreText}</p>
+          <p class="mt-3"><span class="c-status" data-s="in-development">{STATUS_LABEL['in-development'][lang]}</span></p>
+        </div>
+        {PAX_MODULES.map((m) => (
+          <div data-eco-detail={m.slug} hidden>
+            <p class="flex items-center gap-2 text-xs font-medium text-fg-2"><Glyph slug={m.slug} className="size-4 text-accent-text" /><bdi lang="en">{m.pax}</bdi></p>
+            <h3 class="c-h3 mt-2">{m.descriptor[lang]}</h3>
+            <p class="mt-2 text-[15px] text-fg-2">{m.claim[lang]}</p>
+            <dl class="mt-4 grid gap-2 text-sm">
+              <div class="flex items-center gap-2"><dt class="w-24 shrink-0 text-fg-2">{t.status}</dt><dd><span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span></dd></div>
+              <div class="flex gap-2"><dt class="w-24 shrink-0 text-fg-2">{t.scope}</dt><dd>{SCOPE_LABEL[m.scope][lang]}</dd></div>
+              <div class="flex gap-2"><dt class="w-24 shrink-0 text-fg-2">{t.connects}</dt><dd class="flex flex-wrap gap-1">{neighbours(m.slug).map((n) => <span class="rounded-sm bg-surface-2 px-1.5 text-xs leading-5">{mod(n).short[lang]}</span>)}</dd></div>
+            </dl>
+            <a href={path(lang, `modules/${m.slug}`)} class="c-link mt-4 inline-flex items-center gap-1 text-sm">{t.open}<ArrowRight className="flip-rtl size-3.5" /></a>
+          </div>
+        ))}
+      </div>
+
+      <div data-eco-build hidden class="rounded-xl bg-surface p-5 ring-1 ring-line">
+        <h3 class="c-h3">{t.setup}</h3>
+        <p class="mt-1 text-sm text-fg-2">{t.setupHint}</p>
+        <p class="mt-3 text-xs font-medium text-fg-2">{t.presets}</p>
+        <div class="mt-1.5 flex flex-wrap gap-1.5">
+          {PRESETS.map((p) => <button type="button" data-eco-preset={p.modules.join(',')} aria-pressed="false" class="c-chip hover:text-fg aria-pressed:bg-accent-soft aria-pressed:text-accent-text aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)]">{p.label[lang]}</button>)}
+        </div>
+        <p class="mt-4 text-sm font-medium" data-eco-live data-tpl={liveTpl} aria-live="polite">{liveTpl.replace('{m}', '1').replace('{c}', '0')}</p>
+        <p class="sr-only"><span data-eco-count>0</span> {t.active}</p>
+        <ul class="mt-2 flex flex-col gap-1.5 text-sm">
+          {EDGES.map((e) => (
+            <li data-eco-edge-desc={`${e.a}|${e.b}`} hidden class="flex gap-2">
+              <span aria-hidden="true" class:list={['mt-2 h-0.5 w-3 shrink-0 rounded', e.kind === 'event' ? 'bg-accent' : 'border-t border-dashed border-fg-2']}></span>
+              <span><strong class="font-semibold">{mod(e.a).short[lang]} ↔ {mod(e.b).short[lang]}</strong> · <span class="text-fg-2">{e.text[lang]}</span></span>
+            </li>
+          ))}
+          <li data-eco-none class="text-fg-2">{t.none}</li>
+        </ul>
+        <button type="button" data-eco-reset class="c-link mt-3 inline-flex items-center gap-1 text-sm"><RotateCcw className="size-3.5" />{t.reset}</button>
+      </div>
+
+      <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-fg-2" aria-label={t.legend}>
+        <li class="flex items-center gap-1.5"><span aria-hidden="true" class="h-0.5 w-5 rounded bg-[var(--teal)]"></span>{t.legendEvent}</li>
+        <li class="flex items-center gap-1.5"><span aria-hidden="true" class="w-5 border-t border-dashed border-fg-2"></span>{t.legendLink}</li>
+        <li class="flex items-center gap-1.5"><span aria-hidden="true" class="h-px w-5 bg-line-strong"></span>{t.legendCore}</li>
+      </ul>
+    </div>
+  </div>
+
+  <ul class="mt-12 grid gap-px overflow-hidden rounded-xl bg-line ring-1 ring-line sm:grid-cols-2 lg:grid-cols-4">
+    {t.principles.map((p, i) => (
+      <li class="bg-surface p-5">
+        <span class="num text-xs font-semibold text-accent-text">{lang === 'fa' ? (i + 1).toLocaleString('fa-IR') : `0${i + 1}`}</span>
+        <p class="mt-2 font-semibold">{p.title}</p>
+        <p class="mt-1 text-sm text-fg-2">{p.text}</p>
+      </li>
+    ))}
+  </ul>
+</div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EDGES, EVENTS, EXTRA, FLOWS, HOME, PAX_MODULES, PLATFORM } from '../src/concepts/content';
 import { FINANCE } from '../src/concepts/finance-content';
-import { MODULES } from '../src/content/modules';
+import { MODULE_SLUGS } from '../src/content/catalog';
 
 /* Honesty and scope rules for the website design concepts (docs/website/DESIGN_CONCEPTS.md, WEBSITE_AUDIT.md). */
 
@@ -13,7 +13,7 @@ const allCopy = JSON.stringify([HOME, EXTRA, FINANCE, PAX_MODULES, PLATFORM, FLO
 
 describe('design concepts content', () => {
   it('names exactly the 12 real modules', () => {
-    expect(PAX_MODULES.map((m) => m.slug).sort()).toEqual(MODULES.map((m) => m.slug).sort());
+    expect(PAX_MODULES.map((m) => m.slug).sort()).toEqual([...MODULE_SLUGS].sort());
   });
   it('shows no module or platform capability as Available', () => {
     for (const m of PAX_MODULES) expect(m.status).not.toBe('available');

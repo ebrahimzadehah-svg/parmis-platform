@@ -1,0 +1,22 @@
+---
+import { ArrowRight } from 'lucide-react';
+import { PAGES } from '../content/site-pages';
+import { UI, path, type Lang } from '../i18n/ui';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = UI[lang];
+const links = [
+  { href: path(lang), label: t.homeLabel }, { href: path(lang, 'modules'), label: t.modules.title },
+  ...['platform', 'pricing', 'roadmap', 'contact'].map((s) => ({ href: path(lang, s), label: PAGES.find((p) => p.slug === s)!.title[lang] })),
+];
+---
+<section class="py-24 sm:py-32">
+  <div class="c-wrap max-w-3xl">
+    <p class="c-kicker">{t.notFound.code}</p>
+    <h1 class="c-h2 mt-4">{t.notFound.title}</h1>
+    <p class="c-lead mt-5">{t.notFound.lead}</p>
+    <ul class="mt-8 grid gap-2 sm:grid-cols-2">
+      {links.map((l) => <li><a href={l.href} class="flex items-center justify-between rounded-xl bg-surface px-4 py-3 ring-1 ring-line hover:ring-line-strong">{l.label}<ArrowRight className="flip-rtl size-4 text-fg-2" /></a></li>)}
+    </ul>
+  </div>
+</section>

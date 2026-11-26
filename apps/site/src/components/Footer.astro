@@ -1,51 +1,65 @@
 ---
-/* Footer: full site map in four columns (Product, Solutions, Resources, Company), language, theme, copyright. */
-import { Moon, Sun } from 'lucide-react';
+/* Site footer: brand block (logo, category, acronym line, tagline), the four module groups, company, resources,
+   legal, language links, honesty note and staging note. */
 import { SiteLogo } from './Logo';
+import { GROUPS, PAX_MODULES } from '../content/catalog';
+import { PAGES } from '../content/site-pages';
 import { LANGS, LANG_NAME, UI, path, type Lang } from '../i18n/ui';
 import { SITE_CONFIG } from '../config';
-import { DEFAULT_BRAND } from '@pax/ui/brand';
 
-interface Props { lang: Lang; rest: string }
-const { lang, rest } = Astro.props;
+interface Props { lang: Lang }
+const { lang } = Astro.props;
 const t = UI[lang];
-const b = lang === 'fa' ? 'fa' : lang === 'fr' ? 'fr' : 'en';
-const cols: Array<[string, Array<[string, string]>]> = [
-  [t.product, [['platform', t.platform], ['modules', t.allModules], ['integrations', t.integrations], ['pricing', t.pricing]]],
-  [t.solutions, [['solutions', t.solutions], ['industries', t.industries], ['demo', t.demo], ['trial', t.trial]]],
-  [t.resources, [['help', t.help], ['docs', t.docs], ['security', t.security]]],
-  [t.company, [['about', t.about], ['contact', t.contact], ['privacy', t.privacy], ['terms', t.terms]]],
+const page = (slug: string) => PAGES.find((p) => p.slug === slug)!;
+const col = (slugs: string[]) => slugs.map((s) => ({ href: path(lang, s), label: page(s).title[lang] }));
+const cols = [
+  { title: t.footer.company, items: [{ href: path(lang, 'platform'), label: page('platform').title[lang] }, ...col(['solutions', 'industries', 'pricing', 'about', 'contact'])] },
+  { title: t.footer.resources, items: col(['integrations', 'roadmap', 'security', 'help', 'docs', 'early-access', 'demo']) },
+  { title: t.footer.legal, items: col(['legal', 'privacy', 'terms']) },
 ];
+const year = new Intl.NumberFormat(lang === 'fa' ? 'fa-IR' : 'en-GB', { useGrouping: false }).format(2026);
 ---
-<footer class="mt-24 border-t border-line bg-surface">
-  <div class="mx-auto max-w-[1200px] px-4 py-12 sm:px-6">
-    <div class="grid gap-10 md:grid-cols-[1.2fr_repeat(4,1fr)]">
-      <div class="flex flex-col gap-3">
-        <SiteLogo height={20} />
-        <p class="max-w-64 text-sm text-fg-2">{DEFAULT_BRAND.descriptor[b]}</p>
-        <p class="text-sm font-medium">{DEFAULT_BRAND.slogan[b]}</p>
+<footer class="border-t border-line bg-surface">
+  <div class="c-wrap py-14">
+    <div class="grid gap-10 xl:grid-cols-[1fr_3.6fr]">
+      <div>
+        <SiteLogo height={22} />
+        <p class="mt-4 text-sm font-medium">{t.footer.tagline}</p>
+        <p class="mt-1 text-sm text-fg-2" lang="en">{t.footer.acronym}</p>
+        <p class="mt-1 text-sm text-fg-2">{t.home.hero.eyebrow}</p>
       </div>
-      <nav aria-label={t.footerNav} class="contents">
-        {cols.map(([title, links]) => (
+      <nav aria-label={t.footer.product} class="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-7">
+        {GROUPS.map((g) => (
           <div>
-            <h2 class="mb-3 text-sm font-semibold">{title}</h2>
-            <ul class="flex flex-col gap-2">
-              {links.map(([p, label]) => <li><a href={path(lang, p)} class="text-sm text-fg-2 hover:text-fg hover:underline">{label}</a></li>)}
+            <p class="text-xs font-semibold">{g.title[lang]}</p>
+            <ul class="mt-3 flex flex-col gap-2 text-sm">
+              {PAX_MODULES.filter((m) => m.group === g.id).map((m) => (
+                <li><a href={path(lang, `modules/${m.slug}`)} class="text-fg-2 hover:text-fg"><bdi lang="en">{m.pax}</bdi></a></li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {cols.map((c) => (
+          <div>
+            <p class="text-xs font-semibold">{c.title}</p>
+            <ul class="mt-3 flex flex-col gap-2 text-sm">
+              {c.items.map((i) => <li><a href={i.href} class="text-fg-2 hover:text-fg">{i.label}</a></li>)}
             </ul>
           </div>
         ))}
       </nav>
     </div>
-    <div class="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-6 text-sm text-fg-2">
-      <span>© {lang === 'fa' ? '۱۴۰۵' : '2026'} PAX. {t.rights}</span>
-      {!SITE_CONFIG.indexable && <span>{t.staging}</span>}
-      <ul class="ms-auto flex items-center gap-3" aria-label={t.language}>
-        {LANGS.map((l) => <li><a href={path(l, rest)} lang={l} hreflang={l} aria-current={l === lang ? 'true' : undefined} class="hover:text-fg aria-[current]:font-semibold aria-[current]:text-fg">{LANG_NAME[l]}</a></li>)}
-      </ul>
-      <button type="button" data-theme-toggle class="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 hover:bg-surface-2" aria-label={t.themeToggle}>
-        <Moon className="size-4 dark:hidden" /><Sun className="hidden size-4 dark:block" />
-        <span class="dark:hidden">{t.dark}</span><span class="hidden dark:inline">{t.light}</span>
-      </button>
+    <div class="mt-12 flex flex-col gap-4 border-t border-line pt-6 text-xs text-fg-2 lg:flex-row lg:items-start lg:justify-between">
+      <div class="max-w-3xl">
+        <p>{t.footer.note}</p>
+        {!SITE_CONFIG.indexable && <p class="mt-1">{t.footer.staging}</p>}
+      </div>
+      <div class="flex shrink-0 flex-col gap-2 lg:items-end">
+        <ul class="flex gap-3" aria-label={t.nav.language}>
+          {LANGS.map((l) => <li><a href={path(l)} hreflang={l} lang={l} class="c-lang hover:text-fg aria-[current]:font-semibold aria-[current]:text-fg" aria-current={l === lang ? 'true' : undefined}>{LANG_NAME[l]}</a></li>)}
+        </ul>
+        <p>© {year} PAX. {t.footer.rights}</p>
+      </div>
     </div>
   </div>
 </footer>

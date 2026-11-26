@@ -1,0 +1,41 @@
+---
+/* Honest status: legend of the five statuses, platform foundation and every module with its status. */
+import { Glyph } from './Glyph';
+import { GROUPS, PAX_MODULES, PLATFORM, STATUS_HELP, STATUS_LABEL, STATUS_ORDER } from '../content/catalog';
+import { UI, path, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = UI[lang];
+---
+<div class="grid gap-10 lg:grid-cols-[1fr_2fr] lg:gap-16">
+  <div>
+    <p class="text-xs font-semibold text-fg-2">{t.status.legend}</p>
+    <dl class="mt-3 flex flex-col gap-3">
+      {STATUS_ORDER.map((s) => <div><dt><span class="c-status" data-s={s}>{STATUS_LABEL[s][lang]}</span></dt><dd class="mt-1 text-sm text-fg-2">{STATUS_HELP[s][lang]}</dd></div>)}
+    </dl>
+  </div>
+  <div class="grid gap-x-8 sm:grid-cols-2">
+    <div class="mb-6 sm:col-span-2">
+      <p class="border-b border-line pb-2 text-xs font-semibold text-fg-2">{t.nav.platform}</p>
+      <ul class="grid sm:grid-cols-2 sm:gap-x-8">
+        {PLATFORM.map((p) => (
+          <li class="flex items-center gap-2.5 border-b border-line py-2.5 text-sm"><Glyph slug={p.icon} className="size-4 text-fg-2" /><span class="flex-1 font-medium">{p.title[lang]}</span><span class="c-status" data-s={p.status}>{STATUS_LABEL[p.status][lang]}</span></li>
+        ))}
+      </ul>
+    </div>
+    {GROUPS.map((g) => (
+      <div class="mb-6">
+        <p class="border-b border-line pb-2 text-xs font-semibold text-fg-2">{g.title[lang]}</p>
+        <ul>
+          {PAX_MODULES.filter((m) => m.group === g.id).map((m) => (
+            <li class="flex items-center gap-2.5 border-b border-line py-2.5 text-sm">
+              <Glyph slug={m.slug} className="size-4 text-fg-2" /><a href={path(lang, `modules/${m.slug}`)} class="flex-1 font-medium hover:underline"><bdi lang="en">{m.pax}</bdi></a>
+              <span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+  </div>
+</div>

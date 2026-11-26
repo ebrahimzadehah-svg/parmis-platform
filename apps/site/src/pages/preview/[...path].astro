@@ -1,0 +1,18 @@
+---
+/* Archived design concepts A and B (docs/website/DESIGN_CONCEPTS.md). Built only with PAX_PREVIEW_CONCEPTS=1;
+   the default build emits no /preview/ pages (ADR-018 chose A + B's dark ecosystem; see src/components). */
+import HomeA from '../../concepts/HomeA.astro';
+import HomeB from '../../concepts/HomeB.astro';
+import FinancePage from '../../concepts/FinancePage.astro';
+import { SITE_CONFIG } from '../../config';
+
+export function getStaticPaths() {
+  if (!SITE_CONFIG.previewConcepts) return [];
+  return ['design-a', 'design-a/fa', 'design-a/finance', 'design-b', 'design-b/fa', 'design-b/finance'].map((p) => ({ params: { path: p } }));
+}
+const p = Astro.params.path ?? '';
+const c = p.startsWith('design-b') ? 'b' : 'a';
+const fa = p.endsWith('/fa');
+const fin = p.endsWith('/finance');
+---
+{fin ? <FinancePage concept={c} /> : c === 'a' ? <HomeA lang={fa ? 'fa' : 'en'} /> : <HomeB lang={fa ? 'fa' : 'en'} />}
