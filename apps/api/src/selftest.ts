@@ -357,6 +357,21 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('company: another company\'s project list is empty', (await call('GET', '/v1/company-core/projects', { token: a2 })).json().items.length === 0);
     record('company: switching into a company without membership is refused', (await call('POST', '/v1/identity/sessions/current/company', { token: a2, body: { tenantId: t1 } })).statusCode === 400);
 
+    /* PR-14 / ST-01, ST-02: every API route that takes a record id, called by company two's administrator with company one's
+       record ids (project, unit, membership, legal entity), never succeeds. Routes are read from the controllers, so a new
+       route is swept without editing this test. Identity routes (the user's own sessions) are not tenant records. */
+    const routes = isolationRoutes();
+    const foreignIds = [pA, unitN, memberRow.id as string, le1];
+    const leaks: string[] = [];
+    for (const r of routes) {
+      for (const fid of foreignIds) {
+        const url = r.path.replace(/:[A-Za-z]+/g, fid);
+        const res = await call(r.method, url, { token: a2, body: r.method === 'GET' || r.method === 'DELETE' ? undefined : {} });
+        if (res.statusCode < 300) leaks.push(`${r.method} ${r.path} -> ${res.statusCode}`);
+      }
+    }
+    record(`company: no route with a record id answers another company's record (${routes.length} routes x ${foreignIds.length} ids)`, routes.length >= 8 && leaks.length === 0, leaks.slice(0, 3).join('; '));
+
     /* Idempotency-Key (API_STRATEGY 6-2) */
     const key = '0190f5a2-1111-7000-8000-000000000001';
     const idem = (body: unknown) => http.inject({ method: 'POST', url: '/v1/company-core/projects', payload: body as never,
@@ -624,5 +639,28 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
 function decodeBase32(s: string): number[] {
   const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, value = 0; const out: number[] = [];
   for (const ch of s) { value = (value << 5) | A.indexOf(ch); bits += 5; if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; } }
+  return out;
+}
+
+/* Routes with a path parameter, from the controllers' Nest metadata (PR-14). Excluded: identity (own sessions, not tenant
+   records) and the step that needs a later state. */
+function isolationRoutes(): { method: string; path: string }[] {
+  const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
+  const out: { method: string; path: string }[] = [];
+  for (const m of MODULES) {
+    for (const ctrl of (m.controllers ?? []) as unknown as (new (...a: unknown[]) => object)[]) {
+      const prefix = String(Reflect.getMetadata('path', ctrl) ?? '');
+      if (prefix.startsWith('v1/identity')) continue;
+      for (const key of Object.getOwnPropertyNames(ctrl.prototype)) {
+        const h = (ctrl.prototype as Record<string, unknown>)[key];
+        if (typeof h !== 'function' || key === 'constructor') continue;
+        const sub = Reflect.getMetadata('path', h) as string | undefined;
+        const method = Reflect.getMetadata('method', h) as number | undefined;
+        if (sub === undefined || method === undefined || !sub.includes(':')) continue;
+        if (sub.includes(':key')) continue; // the member's own settings: a key, not a record id
+        out.push({ method: METHODS[method] ?? 'GET', path: `/${prefix}/${sub}`.replace(/\/+/g, '/') });
+      }
+    }
+  }
   return out;
 }
