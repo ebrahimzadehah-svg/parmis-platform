@@ -1,6 +1,9 @@
 /* Demo company on STAGING (PHASE3_PLAN 3.8): a synthetic company so the web app can be tried with realistic data.
      node dist/demo.js seed    creates it (once; refuses if it exists)
      node dist/demo.js reset   removes it and its synthetic users, then nothing is left
+     node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
+                                        choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
+                                        created that anyone sees; the address is never written to the repository)
    Synthetic only: people are @example.invalid, names and projects are invented. The passwords are random and written to
    one file next to the environment files (mode 600), never printed. Runs only where PAX_ENV=staging. */
 import { chmodSync, writeFileSync } from 'node:fs';
@@ -12,7 +15,7 @@ import { createApp } from './app';
 import { randomToken } from './kernel/crypto';
 import { createDb, Database, type DbCredentials } from './kernel/db';
 import { envHome, loadEnv, readEnvFile } from './kernel/env';
-import { MemoryMailer } from './kernel/mailer';
+import { MemoryMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
 
@@ -47,13 +50,45 @@ const PEOPLE = [
       console.log('demo: removed');
       return;
     }
-    if (cmd !== 'seed') { console.error('usage: demo.js seed | reset'); process.exitCode = 2; return; }
+    if (cmd === 'owner') {
+      if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
+      await owner(database, fromBin(existing.id), process.argv[3] ?? '');
+      return;
+    }
+    if (cmd !== 'seed') { console.error('usage: demo.js seed | reset | owner <e-mail>'); process.exitCode = 2; return; }
     if (existing) { console.error('demo: the demo company exists; run "reset" first'); process.exitCode = 1; return; }
     await seed(database);
   } finally {
     await database.close(); await mig.destroy();
   }
 })().catch((e) => { console.error('demo failed:', (e as Error).message, (e as Error).stack?.split('\n').slice(1, 6).join(' | ')); process.exit(1); });
+
+/* The owner's own administrator account in the demo company (ADR-026 follow-up, owner's request 1405/09/05) */
+async function owner(database: Database, tid: string, emailArg: string) {
+  const email = emailArg.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { console.error('usage: demo.js owner <e-mail>'); process.exitCode = 2; return; }
+  const smtp = smtpFromEnv();
+  if (!smtp || !allowedRecipient(email, smtp)) { console.error('demo: the address is not on PAX_MAIL_ALLOWLIST (or SMTP is not configured): no link would arrive'); process.exitCode = 1; return; }
+  const { app } = await createApp({ modules: MODULES, database, mailer: mailerFromEnv(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+  try {
+    const { IdentityService, appLink, normalizeEmail } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const identity = app.get(IdentityService); const company = app.get(CompanyService);
+    const found = await database.platform().selectFrom('idn_users').select('id').where('email_normalized', '=', normalizeEmail(email)).executeTakeFirst();
+    /* a new account gets a long random password nobody sees; the owner sets their own through the e-mailed link */
+    const userId = found ? fromBin(found.id) : await identity.createUser(email, 'PAX Owner', `${randomToken(24)}-${randomToken(24)}`, { verified: true });
+    await company.activate(tid, userId, []);
+    const sys: RequestContext = systemContext('demo-owner', 'demo', tid);
+    const membership = (await company.listMembers(sys)).find((m) => m.userId === userId)!;
+    const has = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
+      .select('a.id').where('a.membership_id', '=', toBin(membership.id)).where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).executeTakeFirst();
+    if (!has) await company.assignRole(sys, { membershipId: membership.id, roleKey: 'company-admin', scope: { type: 'company', id: null }, reason: 'Owner access to the staging demo company' }, userId);
+    await identity.requestPasswordReset(email, { ip: undefined, userAgent: 'pax-demo-cli' }, appLink('https://staging.pax-parmis.fr', 'reset-password'));
+    console.log(`demo: owner account ${found ? 'updated' : 'created'} as company administrator of the demo company; a link to choose the password was sent (valid 30 minutes)`);
+  } finally {
+    await app.close();
+  }
+}
 
 async function seed(database: Database) {
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });

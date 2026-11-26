@@ -10,11 +10,13 @@ export interface Prefs { lang: Lang; theme: ThemePref; collapsed: boolean }
 const KEY = 'pax.web.prefs';
 const DEFAULTS: Prefs = { lang: 'fa', theme: 'light', collapsed: false };
 
-export function loadPrefs(storage: Pick<Storage, 'getItem'> | null): Prefs {
+/* The website's Sign in link passes its language (/app/?lang=en): it wins over the stored choice and is then stored */
+export function loadPrefs(storage: Pick<Storage, 'getItem'> | null, search = ''): Prefs {
   try {
     const s = JSON.parse(storage?.getItem(KEY) ?? '{}') as Partial<Prefs>;
+    const fromLink = new URLSearchParams(search).get('lang');
     return {
-      lang: LANGS.includes(s.lang as Lang) ? (s.lang as Lang) : DEFAULTS.lang,
+      lang: LANGS.includes(fromLink as Lang) ? (fromLink as Lang) : LANGS.includes(s.lang as Lang) ? (s.lang as Lang) : DEFAULTS.lang,
       theme: s.theme === 'dark' || s.theme === 'system' ? s.theme : 'light',
       collapsed: s.collapsed === true,
     };
@@ -25,7 +27,7 @@ interface PrefsApi extends Prefs { set: (p: Partial<Prefs>) => void; dir: 'rtl' 
 const Ctx = createContext<PrefsApi | null>(null);
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(typeof localStorage === 'undefined' ? null : localStorage));
+  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(typeof localStorage === 'undefined' ? null : localStorage, typeof location === 'undefined' ? '' : location.search));
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     const m = matchMedia('(prefers-color-scheme: dark)');

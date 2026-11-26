@@ -7,6 +7,7 @@
 #   tools/deploy/api-staging.sh status     show current and available releases
 #   tools/deploy/api-staging.sh selftest   database isolation and privilege checks of the current release (runs after deploy too)
 #   tools/deploy/api-staging.sh demo seed|reset   synthetic demo company for trying the web app (passwords stay on the host, mode 600)
+#   tools/deploy/api-staging.sh demo owner EMAIL  administrator account for the owner in the demo company; a set-password link is e-mailed
 #   tools/deploy/api-staging.sh web        build apps/web and publish it to /app/ (same origin as /api; the folder keeps the
 #                                          owner-IP restriction copied from /preview on the host, nothing of it is in the repository)
 # Release ids are UTC timestamps, so name order is release order. The spike's plain dist/ was kept as
@@ -110,8 +111,12 @@ cmd_selftest() {
 }
 
 cmd_demo() {
-  [[ "${1:-}" == seed || "${1:-}" == reset ]] || { echo "usage: $0 demo seed|reset" >&2; exit 2; }
-  remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1"
+  case "${1:-}" in
+    seed|reset) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1" ;;
+    owner) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo owner EMAIL" >&2; exit 2; }
+      remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner '$2'" ;;
+    *) echo "usage: $0 demo seed|reset|owner EMAIL" >&2; exit 2 ;;
+  esac
 }
 
 WEB="sites/staging/public/app"
@@ -143,7 +148,7 @@ case "${1:-}" in
   switch) [[ -n "${2:-}" ]] || { echo "usage: $0 switch <release-id>" >&2; exit 2; }; cmd_switch "$2" ;;
   status) cmd_status ;;
   selftest) cmd_selftest ;;
-  demo) cmd_demo "${2:-}" ;;
+  demo) cmd_demo "${2:-}" "${3:-}" ;;
   web) cmd_web ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

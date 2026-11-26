@@ -20,7 +20,7 @@ const en = {
   skip: 'Skip to main content', homeLabel: 'Home', breadcrumb: 'Breadcrumb',
   nav: {
     main: 'Main navigation', product: 'Product', platform: 'Platform', solutions: 'Solutions', industries: 'Industries', pricing: 'Pricing',
-    resources: 'Resources', modules: 'Modules', allModules: 'View all modules', earlyAccess: 'Early access', demo: 'Request a Demo',
+    resources: 'Resources', modules: 'Modules', allModules: 'View all modules', earlyAccess: 'Early access', demo: 'Request a Demo', signIn: 'Sign in',
     menu: 'Menu', close: 'Close menu', language: 'Language', startNote: 'Start with one module. Add more at any time.',
     statusNote: 'PAX Projects is in development; the other modules are planned.', roadmap: 'Roadmap & status', integrations: 'Integrations',
     help: 'Help centre', docs: 'Documentation', security: 'Security', about: 'About', contact: 'Contact',
@@ -117,7 +117,7 @@ const fr: Strings = {
   skip: 'Aller au contenu principal', homeLabel: 'Accueil', breadcrumb: 'Fil d’Ariane',
   nav: {
     main: 'Navigation principale', product: 'Produit', platform: 'Plateforme', solutions: 'Solutions', industries: 'Secteurs', pricing: 'Tarifs',
-    resources: 'Ressources', modules: 'Modules', allModules: 'Voir tous les modules', earlyAccess: 'Accès anticipé', demo: 'Demander une démo',
+    resources: 'Ressources', modules: 'Modules', allModules: 'Voir tous les modules', earlyAccess: 'Accès anticipé', demo: 'Demander une démo', signIn: 'Se connecter',
     menu: 'Menu', close: 'Fermer le menu', language: 'Langue', startNote: 'Commencez par un module. Ajoutez-en à tout moment.',
     statusNote: 'PAX Projects est en développement ; les autres modules sont planifiés.', roadmap: 'Feuille de route et statut', integrations: 'Intégrations',
     help: 'Centre d’aide', docs: 'Documentation', security: 'Sécurité', about: 'À propos', contact: 'Contact',
@@ -211,7 +211,7 @@ const fa: Strings = {
   skip: 'رفتن به محتوای اصلی', homeLabel: 'خانه', breadcrumb: 'مسیر صفحه',
   nav: {
     main: 'ناوبری اصلی', product: 'محصول', platform: 'پلتفرم', solutions: 'راه‌حل‌ها', industries: 'صنایع', pricing: 'طرح‌ها',
-    resources: 'منابع', modules: 'ماژول‌ها', allModules: 'همه‌ی ماژول‌ها', earlyAccess: 'دسترسی زودهنگام', demo: 'درخواست دمو',
+    resources: 'منابع', modules: 'ماژول‌ها', allModules: 'همه‌ی ماژول‌ها', earlyAccess: 'دسترسی زودهنگام', demo: 'درخواست دمو', signIn: 'ورود',
     menu: 'منو', close: 'بستن منو', language: 'زبان', startNote: 'با یک ماژول شروع کنید و هر وقت خواستید ماژول اضافه کنید.',
     statusNote: 'PAX Projects در حال توسعه است؛ بقیه‌ی ماژول‌ها برنامه‌ریزی شده‌اند.', roadmap: 'نقشه‌ی راه و وضعیت', integrations: 'یکپارچگی',
     help: 'مرکز راهنما', docs: 'مستندات', security: 'امنیت', about: 'درباره‌ی ما', contact: 'تماس',

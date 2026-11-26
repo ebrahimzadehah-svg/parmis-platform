@@ -1,7 +1,7 @@
 ---
 /* Site header (docs/website/COMPONENT_LIBRARY.md §Header): logo · Product mega menu (4 module groups + Platform
    column) · Platform · Solutions · Industries · Pricing · Resources menu · language (FA/EN/FR) · Early access ·
-   Request a Demo. Menus are disclosure buttons (aria-expanded/aria-controls): click, Enter/Space or ArrowDown opens,
+   Sign in (the PAX app) · Request a Demo. Menus are disclosure buttons (aria-expanded/aria-controls): click, Enter/Space or ArrowDown opens,
    Esc closes and returns focus, Tab out or outside click closes, hover intent on fine pointers. Mobile: modal dialog
    with focus containment and scroll lock (outside the header, whose backdrop-filter would contain a fixed panel). */
 import { ArrowRight, Check, ChevronDown, Globe, Menu, X } from 'lucide-react';
@@ -25,6 +25,8 @@ const resources = [
   { key: 'integrations', label: t.integrations }, { key: 'roadmap', label: t.roadmap }, { key: 'security', label: t.security },
   { key: 'help', label: t.help }, { key: 'docs', label: t.docs },
 ].map((r) => ({ ...r, href: path(lang, r.key) }));
+/* The web app (apps/web) lives on the same host under /app/; it opens in the visitor's current language */
+const APP_URL = '/app/';
 const productActive = top === 'modules';
 const resActive = resources.some((r) => r.key === top);
 ---
@@ -121,6 +123,7 @@ const resActive = resources.some((r) => r.key === top);
         </ul>
       </div>
       <a href={path(lang, 'early-access')} class="c-navlink hidden md:inline-flex" aria-current={top === 'early-access' ? 'page' : undefined}>{t.earlyAccess}</a>
+      <a href={`${APP_URL}?lang=${lang}`} class="c-navlink hidden sm:inline-flex" data-app-signin>{t.signIn}</a>
       <a href={path(lang, 'demo')} class="c-btn c-btn--primary c-btn--sm">{t.demo}</a>
       <button type="button" class="c-navlink lg:hidden" data-mobile-open aria-expanded="false" aria-controls="c-mobile" aria-label={t.menu}>
         <Menu className="size-5" />
@@ -163,5 +166,6 @@ const resActive = resources.some((r) => r.key === top);
       ))}
     </ul>
     <a href={path(lang, 'demo')} class="c-btn c-btn--primary mt-5 w-full">{t.demo}</a>
+    <a href={`${APP_URL}?lang=${lang}`} class="c-btn c-btn--secondary mt-2 w-full" data-app-signin>{t.signIn}</a>
   </nav>
 </div>

@@ -10,6 +10,8 @@
       /* theme and language before the first paint (no flash); the app keeps them in sync afterwards */
       try {
         var p = JSON.parse(localStorage.getItem('pax.web.prefs') || '{}');
+        var q = new URLSearchParams(location.search).get('lang');
+        if (q === 'fa' || q === 'en' || q === 'fr') p.lang = q;
         var d = document.documentElement;
         if (p.lang) { d.lang = p.lang; d.dir = p.lang === 'fa' ? 'rtl' : 'ltr'; }
         d.dataset.theme = p.theme === 'dark' || (p.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';

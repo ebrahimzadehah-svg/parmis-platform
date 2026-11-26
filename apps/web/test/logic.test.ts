@@ -62,4 +62,8 @@ describe('preferences', () => {
     expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"system"}' })).toEqual({ lang: 'fr', theme: 'system', collapsed: false });
     expect(loadPrefs({ getItem: () => 'not json' }).lang).toBe('fa');
   });
+  it('the language passed by the website link wins (/app/?lang=en)', () => {
+    expect(loadPrefs({ getItem: () => '{"lang":"fa"}' }, '?lang=en').lang).toBe('en');
+    expect(loadPrefs({ getItem: () => '{"lang":"fr"}' }, '?lang=xx').lang).toBe('fr');
+  });
 });
