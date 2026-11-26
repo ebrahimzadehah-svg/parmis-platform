@@ -49,14 +49,12 @@ export async function purgeUser(mig: Kysely<any>, email: string): Promise<void> 
   await sql`DELETE FROM idn_users WHERE id = ${id}`.execute(mig);
 }
 
-/* Catalogue items and flags made by the selftest (codes start with selftest-); run after the companies that used them */
-export async function purgeCatalogue(mig: Kysely<any>, codes: string[], flags: string[]): Promise<void> {
-  for (const code of codes.filter((c) => c.startsWith('selftest-'))) {
-    await sql`DELETE v FROM plat_catalog_item_versions v JOIN plat_catalog_items i ON i.id = v.item_id WHERE i.code = ${code}`.execute(mig);
-    await sql`DELETE FROM plat_catalog_items WHERE code = ${code}`.execute(mig);
-  }
-  for (const key of flags.filter((f) => f.startsWith('selftest.'))) {
-    for (const table of ['plat_feature_flag_rules', 'plat_feature_flag_kind_rules']) await sql`DELETE FROM ${sql.id(table)} WHERE flag_key = ${key}`.execute(mig);
-    await sql`DELETE FROM plat_feature_flags WHERE key = ${key}`.execute(mig);
-  }
+/* Catalogue items and flags made by the selftest (codes start with selftest-, flags with selftest.), including leftovers of
+   earlier runs; run after the companies that used them */
+export async function purgeCatalogue(mig: Kysely<any>): Promise<void> {
+  await sql`DELETE v FROM plat_catalog_item_versions v JOIN plat_catalog_items i ON i.id = v.item_id WHERE i.code LIKE 'selftest-%'
+    AND NOT EXISTS (SELECT 1 FROM plat_subscription_items s WHERE s.catalog_item_version_id = v.id)`.execute(mig);
+  await sql`DELETE i FROM plat_catalog_items i WHERE i.code LIKE 'selftest-%' AND NOT EXISTS (SELECT 1 FROM plat_catalog_item_versions v WHERE v.item_id = i.id)`.execute(mig);
+  for (const table of ['plat_feature_flag_rules', 'plat_feature_flag_kind_rules']) await sql`DELETE FROM ${sql.id(table)} WHERE flag_key LIKE 'selftest.%'`.execute(mig);
+  await sql`DELETE FROM plat_feature_flags WHERE \`key\` LIKE 'selftest.%'`.execute(mig);
 }

@@ -17,7 +17,7 @@
    Exit code 0 only if every check passes. */
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
-import { createTenantTable, tenantForeignKey, toBin, uuidv7, withStd } from '@pax/db';
+import { createTenantTable, fromBin as fromBinId, tenantForeignKey, toBin, uuidv7, withStd } from '@pax/db';
 import { anonymousContext } from '@pax/shared';
 import { aiEnabled } from '@pax/shared';
 import { createDb, Database, type DbCredentials } from './kernel/db';
@@ -165,7 +165,12 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       /* rows of the synthetic companies and users, children first (tools/purge) */
       for (const tid of selftestTenants) await purgeTenant(mig, tid, AUDIT);
       for (const email of selftestEmails) await purgeUser(mig, email);
-      await purgeCatalogue(mig, selftestCatalogue.items, selftestCatalogue.flags);
+      /* leftovers of an earlier run whose clean-up stopped half-way (selftest data only, older than one hour) */
+      const old = await sql<{ id: Buffer }>`SELECT id FROM plat_tenants WHERE slug LIKE 'selftest-%' AND created_at < NOW() - INTERVAL 1 HOUR`.execute(mig);
+      for (const r of old.rows) await purgeTenant(mig, fromBinId(r.id), AUDIT);
+      const oldStaff = await sql<{ id: Buffer }>`SELECT id FROM plat_staff_users WHERE email_normalized LIKE 'selftest+%@example.invalid' AND created_at < NOW() - INTERVAL 1 HOUR`.execute(mig);
+      selftestStaff.push(...oldStaff.rows.map((r) => fromBinId(r.id)));
+      await purgeCatalogue(mig);
       if (platformTenant) await purgePlatformTenant(mig, platformTenant);
       for (const id of selftestStaff) {
         const b = toBin(id);
