@@ -8,6 +8,8 @@
 #   tools/deploy/api-staging.sh selftest   database isolation and privilege checks of the current release (runs after deploy too)
 #   tools/deploy/api-staging.sh demo seed|reset   synthetic demo company for trying the web app (passwords stay on the host, mode 600)
 #   tools/deploy/api-staging.sh demo owner EMAIL  administrator account for the owner in the demo company; a set-password link is e-mailed
+#   tools/deploy/api-staging.sh console    point the Owner Console (admin.staging, ADR-028) to the current API release
+#                                          (also done by deploy); same bundle, PAX_APP=console in ~/sites/admin-staging/.env
 #   tools/deploy/api-staging.sh backup install|key FILE|run|list   nightly encrypted backup (tools/ops/backup; OA-2)
 #   tools/deploy/api-staging.sh web        build apps/web and publish it to /app/ (same origin as /api; the folder keeps the
 #                                          owner-IP restriction copied from /preview on the host, nothing of it is in the repository)
@@ -81,7 +83,36 @@ REMOTE
     cmd_rollback || true
     exit 1
   fi
+  cmd_console
   cmd_selftest
+}
+
+CONSOLE="sites/admin-staging/api"
+CONSOLE_HEALTH="https://admin.staging.pax-parmis.fr/api/v1/platform/health"
+cmd_console() {
+  remote bash -s -- "$APP" "$CONSOLE" <<'REMOTE'
+set -euo pipefail
+APP="$1"; C="$2"
+[[ -d ~/"$C" ]] || { echo "console: not installed, skipped"; exit 0; }
+ID="$(basename "$(dirname "$(readlink ~/"$APP"/dist)")")"
+cd ~/"$C"
+# hard links: same files, no extra space; the release path makes the console read ~/sites/admin-staging/.env
+[[ -d "releases/$ID" ]] || cp -al ~/"$APP/releases/$ID" "releases/$ID"
+ln -sfn "releases/$ID/dist" dist.next && mv -T dist.next dist
+touch tmp/restart.txt
+cloudlinux-selector restart --json --interpreter nodejs --app-root "$C" >/dev/null
+ls -1 releases | sort -r | tail -n +6 | while read -r old; do [[ "$old" == "$ID" ]] || rm -rf "releases/$old"; done
+echo "$ID" > .switched-to
+echo "console: switched to $ID"
+REMOTE
+  local want; want="$(remote "cat ~/$CONSOLE/.switched-to 2>/dev/null || true")"
+  [[ -z "$want" ]] && return 0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    body="$(curl -fsS --max-time 10 "$CONSOLE_HEALTH" 2>/dev/null || true)"
+    if [[ "$body" == *"\"release\":\"$want\""* ]]; then echo "console smoke ok"; return 0; fi
+    sleep 2
+  done
+  echo "console smoke FAILED: ${body:-no response}" >&2; return 1
 }
 
 cmd_switch() {
@@ -179,6 +210,7 @@ case "${1:-}" in
   selftest) cmd_selftest ;;
   demo) cmd_demo "${2:-}" "${3:-}" ;;
   web) cmd_web ;;
+  console) cmd_console ;;
   backup) cmd_backup "${2:-}" "${3:-}" ;;
-  *) sed -n '2,21p' "$0"; exit 2 ;;
+  *) sed -n '2,23p' "$0"; exit 2 ;;
 esac
