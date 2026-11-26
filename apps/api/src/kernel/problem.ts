@@ -18,7 +18,9 @@ export type ErrorLogger = (requestId: string, err: unknown) => void;
 
 /* An error with a specific problem type, e.g. 403 module-not-entitled (SUBSCRIPTION_MODEL 3-3) */
 export class ProblemException extends HttpException {
-  constructor(status: number, readonly slug: string, readonly title: string) { super(title, status); }
+  constructor(status: number, readonly slug: string, readonly title: string, readonly headers: Record<string, string> = {}, readonly errors?: Problem['errors']) {
+    super(title, status);
+  }
 }
 
 @Catch()
@@ -28,13 +30,16 @@ export class ProblemFilter implements ExceptionFilter {
   catch(err: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const req = http.getRequest();
-    const reply = http.getResponse<{ status(code: number): { header(n: string, v: string): { send(body: string): void } } }>();
+    type R = { header(n: string, v: string): R; send(body: string): void };
+    const reply = http.getResponse<{ status(code: number): R }>();
     let requestId = 'unknown';
     try { requestId = contextOf(req).requestId; } catch { /* context hook not reached */ }
 
     const problem = toProblem(err, requestId);
     if (problem.status >= 500) this.logError(requestId, err);
-    reply.status(problem.status).header('content-type', 'application/problem+json').send(JSON.stringify(problem));
+    let r = reply.status(problem.status).header('content-type', 'application/problem+json');
+    if (err instanceof ProblemException) for (const [k, v] of Object.entries(err.headers)) r = r.header(k, v);
+    r.send(JSON.stringify(problem));
   }
 }
 
@@ -46,7 +51,7 @@ export function toProblem(err: unknown, requestId: string): Problem {
     };
   }
   if (err instanceof ProblemException) {
-    return { type: `https://pax-parmis.fr/problems/${err.slug}`, title: err.title, status: err.getStatus(), requestId };
+    return { type: `https://pax-parmis.fr/problems/${err.slug}`, title: err.title, status: err.getStatus(), requestId, ...(err.errors ? { errors: err.errors } : {}) };
   }
   if (err instanceof HttpException) {
     const status = err.getStatus();

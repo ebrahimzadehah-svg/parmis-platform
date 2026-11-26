@@ -1,20 +1,28 @@
 /* Route access declarations and the global Deny-by-Default guard (D-30, SECURITY_ARCHITECTURE ST-04).
-   Every route must carry exactly one of @Public() or @RequirePermission(); the boot check refuses to start
-   otherwise. Until identity (3.3) and the permission engine (3.4) exist, every non-public route is refused. */
-import { type CanActivate, type ExecutionContext, Inject, Injectable, SetMetadata, type Type, UnauthorizedException } from '@nestjs/common';
+   Every route carries exactly one of @Public(), @Authenticated() (a signed-in user acting on their own identity:
+   profile, MFA, sessions) or @RequirePermission() (tenant data); the boot check refuses to start otherwise.
+   @StepUp() additionally needs a fresh authentication (SECURITY_ARCHITECTURE 3-4: within 10 minutes). */
+import { type CanActivate, type ExecutionContext, Inject, Injectable, SetMetadata, type Type } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import { checkAccess, type Operation } from '@pax/shared';
 import { ProblemException } from './problem';
-import { contextOf } from './request-context';
+import { contextOf, sessionOf } from './request-context';
 import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, type ControllerEntitlements, type EntitlementSource } from './tokens';
 
 const PUBLIC = 'pax:access:public';
 const PERMISSION = 'pax:access:permission';
 const OPERATION = 'pax:access:operation';
+const AUTHENTICATED = 'pax:access:authenticated';
+const STEP_UP = 'pax:access:step-up';
+export const STEP_UP_WINDOW_MS = 10 * 60_000;
 
 /* Reachable without a session. Use sparingly: health, sign-in, public website forms. */
 export const Public = () => SetMetadata(PUBLIC, true);
+/* A signed-in user; allowMfaPending lets the second-factor step itself through */
+export const Authenticated = (opts: { allowMfaPending?: boolean } = {}) => SetMetadata(AUTHENTICATED, { allowMfaPending: opts.allowMfaPending ?? false });
+/* Sensitive self-service action: needs a password (and second factor) entered within the last 10 minutes */
+export const StepUp = () => SetMetadata(STEP_UP, true);
 /* Permission name from the owning module's manifest: <module>.<resource>.<action> */
 export const RequirePermission = (permission: string) => SetMetadata(PERMISSION, permission);
 /* Kind of operation for the subscription check; default GET/HEAD = read, others = write. 'expand' adds users, projects, entities. */
@@ -28,7 +36,9 @@ const DENIAL_TITLES: Record<string, string> = {
   'module-not-entitled': 'This module is not part of the subscription',
 };
 
-export interface RouteAccess { controller: string; handler: string; public: boolean; permission?: string }
+const unauthenticated = () => new ProblemException(401, 'unauthenticated', 'Sign-in required');
+
+export interface RouteAccess { controller: string; handler: string; public: boolean; authenticated: boolean; permission?: string }
 
 /* Lists every route handler of the given controllers with its declared access */
 export function describeRoutes(controllers: readonly Type<unknown>[]): RouteAccess[] {
@@ -42,7 +52,8 @@ export function describeRoutes(controllers: readonly Type<unknown>[]): RouteAcce
       if (Reflect.getMetadata(PATH_METADATA, fn) === undefined || Reflect.getMetadata(METHOD_METADATA, fn) === undefined) continue;
       const isPublic = Reflect.getMetadata(PUBLIC, fn) === true || Reflect.getMetadata(PUBLIC, c) === true;
       const permission = (Reflect.getMetadata(PERMISSION, fn) ?? Reflect.getMetadata(PERMISSION, c)) as string | undefined;
-      out.push({ controller: c.name, handler: name, public: isPublic, permission });
+      const authenticated = Reflect.getMetadata(AUTHENTICATED, fn) !== undefined || Reflect.getMetadata(AUTHENTICATED, c) !== undefined;
+      out.push({ controller: c.name, handler: name, public: isPublic, authenticated, permission });
     }
   }
   return out;
@@ -54,8 +65,9 @@ export function assertRoutesDeclareAccess(controllers: readonly Type<unknown>[],
   const issues: string[] = [];
   for (const r of describeRoutes(controllers)) {
     const where = `${r.controller}.${r.handler}`;
-    if (!r.public && !r.permission) issues.push(`${where}: no @Public() or @RequirePermission()`);
-    if (r.public && r.permission) issues.push(`${where}: both @Public() and @RequirePermission()`);
+    const declared = [r.public, r.authenticated, Boolean(r.permission)].filter(Boolean).length;
+    if (declared === 0) issues.push(`${where}: no @Public(), @Authenticated() or @RequirePermission()`);
+    if (declared > 1) issues.push(`${where}: more than one of @Public(), @Authenticated(), @RequirePermission()`);
     if (r.permission && !known.has(r.permission)) issues.push(`${where}: permission ${r.permission} is not declared in any manifest`);
   }
   if (issues.length) throw new Error(`route access check failed:\n  - ${issues.join('\n  - ')}`);
@@ -77,10 +89,17 @@ export class DenyByDefaultGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
     const permission = this.reflector.getAllAndOverride<string | undefined>(PERMISSION, targets);
-    if (!permission) return false;
+    const auth = this.reflector.getAllAndOverride<{ allowMfaPending: boolean } | undefined>(AUTHENTICATED, targets);
+    if (!permission && !auth) return false;
     const req = context.switchToHttp().getRequest<{ method?: string }>();
     const ctx = contextOf(req);
-    if (ctx.actor.kind !== 'user') throw new UnauthorizedException();
+    const session = sessionOf(req);
+    if (ctx.actor.kind !== 'user' || !session) throw unauthenticated();
+    if (session.mfaPending && !auth?.allowMfaPending) throw new ProblemException(401, 'mfa-required', 'Second factor required');
+    if (this.reflector.getAllAndOverride<boolean>(STEP_UP, targets) && Date.now() - session.lastAuthAt.getTime() > STEP_UP_WINDOW_MS) {
+      throw new ProblemException(401, 'reauthentication-required', 'Confirm your password to continue');
+    }
+    if (auth) return true;
 
     if (ctx.tenantId) {
       const snapshot = await this.entitlements.snapshot(ctx.tenantId);

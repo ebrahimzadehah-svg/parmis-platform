@@ -27,7 +27,12 @@ const base = resolveEntitlements({
 function run(controller: Function, handler: string, method: string, ctx: Partial<RequestContext>, snapshot: EntitlementSnapshot | null) {
   const guard = new DenyByDefaultGuard(new Reflector(), { snapshot: async () => snapshot },
     new Map<Function, string | null>([[FinanceController, 'finance'], [CoreController, null]]));
-  const req = { method, [Symbol.for('pax.requestContext')]: { requestId: 'r', locale: 'en', startedAt: 0, actor: { kind: 'user', userId: 'u', channel: 'ui' }, ...ctx } };
+  const actor = { kind: 'user', userId: 'u', channel: 'ui' as const, ...ctx.actor };
+  const req = {
+    method,
+    [Symbol.for('pax.requestContext')]: { requestId: 'r', locale: 'en', startedAt: 0, ...ctx, actor },
+    ...(actor.kind === 'user' ? { [Symbol.for('pax.session')]: { sessionId: 's', userId: 'u', tenantId: ctx.tenantId ?? null, aal: 1, mfaPending: false, lastAuthAt: new Date(), token: 't' } } : {}),
+  };
   const ec = {
     getHandler: () => (controller.prototype as Record<string, unknown>)[handler],
     getClass: () => controller,
@@ -42,7 +47,7 @@ describe('global guard: entitlement steps', () => {
     expect(await run(FinanceController, 'open', 'GET', { actor: { kind: 'anonymous', channel: 'api' } }, null)).toBe(true);
   });
   it('no session: 401 before anything else', async () => {
-    expect(await slugOf(run(FinanceController, 'list', 'GET', { actor: { kind: 'anonymous', channel: 'api' }, tenantId: TENANT }, base))).toBe('UnauthorizedException');
+    expect(await slugOf(run(FinanceController, 'list', 'GET', { actor: { kind: 'anonymous', channel: 'api' }, tenantId: TENANT }, base))).toBe('unauthenticated');
   });
   it('no snapshot: fail closed', async () => {
     expect(await slugOf(run(FinanceController, 'list', 'GET', { tenantId: TENANT }, null))).toBe('tenant-suspended');

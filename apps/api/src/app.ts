@@ -8,15 +8,19 @@ import { BOOT_INFO, type BootInfo } from './kernel/boot-info';
 import { Database } from './kernel/db';
 import type { PaxModule } from './kernel/module';
 import { buildRegistry, type Registry } from './kernel/module-registry';
-import { ProblemFilter, type ErrorLogger } from './kernel/problem';
-import { attachContext } from './kernel/request-context';
-import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MODULE_REQUIREMENTS } from './kernel/tokens';
+import { LogMailer } from './kernel/mailer';
+import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
+import { attachContext, contextOf } from './kernel/request-context';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
 export interface AppOptions {
   modules: readonly PaxModule[];
   database?: Database;
   logError: ErrorLogger;
   release?: string;
+  mailer?: Mailer;
+  /* Tests only: replaces the identity module's session lookup */
+  sessionResolver?: SessionResolver;
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApplication; registry: Registry }> {
@@ -32,6 +36,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const providers: Provider[] = [
     { provide: Database, useValue: opts.database ?? new Database() },
     { provide: BOOT_INFO, useValue: boot },
+    { provide: MAILER, useValue: opts.mailer ?? new LogMailer() },
     { provide: APP_GUARD, useClass: DenyByDefaultGuard },
     { provide: MODULE_REQUIREMENTS, useValue: new Map(registry.modules.map((m) => [m.manifest.id, m.manifest.dependsOn.required])) },
     {
@@ -40,6 +45,8 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
     },
     /* Without a platform module nothing is entitled (fail closed) */
     ...(registry.byId.has('platform') ? [] : [{ provide: ENTITLEMENT_SOURCE, useValue: { snapshot: async () => null } }]),
+    /* Without an identity module there are no sessions */
+    ...(registry.byId.has('identity') && !opts.sessionResolver ? [] : [{ provide: SESSION_RESOLVER, useValue: opts.sessionResolver ?? { resolve: async () => null } }]),
     ...registry.modules.flatMap((m) => m.providers ?? []),
   ];
 
@@ -54,7 +61,18 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, { logger: ['error', 'warn'] });
   const fastify = app.getHttpAdapter().getInstance();
-  fastify.addHook('onRequest', async (req, reply) => { attachContext(req as never, reply); });
+  const sessions = app.get<SessionResolver>(SESSION_RESOLVER);
+  /* Errors here happen before Nest's filters run, so the hook answers with the problem itself */
+  fastify.addHook('onRequest', async (req, reply) => {
+    try { await attachContext(req as never, reply, sessions); }
+    catch (err) {
+      let requestId = 'unknown';
+      try { requestId = contextOf(req).requestId; } catch { /* not reached */ }
+      const problem = toProblem(err, requestId);
+      if (problem.status >= 500) opts.logError(requestId, err);
+      return reply.status(problem.status).header('content-type', 'application/problem+json').send(JSON.stringify(problem));
+    }
+  });
   app.useGlobalFilters(new ProblemFilter(opts.logError));
   /* Unknown routes: Nest's 404 goes through the filter as a problem response */
   await app.init();
