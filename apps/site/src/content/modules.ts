@@ -7,7 +7,7 @@ type T = { fa: string; en: string; fr?: string };
 export interface ModuleInfo {
   slug: string;
   group: Group;
-  icon: string; // Tabler icon name, rendered as inline SVG in the site
+  icon: string; // legacy Tabler name (unused); the site renders Lucide icons by slug (components/ModuleGlyph.tsx)
   name: T;
   claim: T;
   problems: T[];

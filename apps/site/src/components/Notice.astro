@@ -1,0 +1,12 @@
+---
+/* French pages other than navigation and home show English content with this notice (SITEMAP §1). */
+import { Languages } from 'lucide-react';
+import { UI, type Lang } from '../i18n/ui';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+---
+{lang === 'fr' && (
+  <p lang="fr" class="mb-6 flex items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-fg-2">
+    <Languages className="size-4 shrink-0" />{UI.fr.translationPending}
+  </p>
+)}

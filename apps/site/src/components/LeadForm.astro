@@ -1,0 +1,73 @@
+---
+/* Demo / trial / contact form (SITEMAP §1): labels and validation attributes are real, but there is no backend,
+   no third-party form service and no mailto: the submit button is disabled and the form says why. */
+import { Info } from 'lucide-react';
+import { MODULES } from '../content/modules';
+import { UI, pick, type Lang } from '../i18n/ui';
+interface Props { lang: Lang; kind: 'demo' | 'trial' | 'contact' }
+const { lang, kind } = Astro.props;
+const t = UI[lang];
+const f = t.form;
+const input = 'h-10 w-full rounded-md border border-line-input bg-surface px-3 text-sm outline-none focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-focus/30';
+const label = 'mb-1 block text-sm font-medium';
+---
+<form class="rounded-lg border border-line bg-surface p-6" aria-describedby={`note-${kind}`} novalidate={false}>
+  <p class="mb-5 text-sm text-fg-2">{f.required}</p>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <div>
+      <label for={`${kind}-name`} class={label}>{f.name}<span class="text-danger" aria-hidden="true"> *</span></label>
+      <input id={`${kind}-name`} name="name" type="text" required autocomplete="name" maxlength="120" class={input} />
+    </div>
+    {kind !== 'contact' && (
+      <div>
+        <label for={`${kind}-company`} class={label}>{f.company}<span class="text-danger" aria-hidden="true"> *</span></label>
+        <input id={`${kind}-company`} name="company" type="text" required autocomplete="organization" maxlength="160" class={input} />
+      </div>
+    )}
+    <div>
+      <label for={`${kind}-email`} class={label}>{f.email}<span class="text-danger" aria-hidden="true"> *</span></label>
+      <input id={`${kind}-email`} name="email" type="email" required autocomplete="email" dir="ltr" class={input} />
+    </div>
+    {kind !== 'contact' && (
+      <div>
+        <label for={`${kind}-phone`} class={label}>{f.phone}</label>
+        <input id={`${kind}-phone`} name="phone" type="tel" autocomplete="tel" dir="ltr" pattern="[0-9+()\\- ]{6,20}" class={input} />
+      </div>
+    )}
+    {kind !== 'contact' && (
+      <div>
+        <label for={`${kind}-size`} class={label}>{f.size}{kind === 'trial' && <span class="text-danger" aria-hidden="true"> *</span>}</label>
+        <select id={`${kind}-size`} name="size" required={kind === 'trial'} class={input}>
+          <option value="">{f.choose}</option>
+          {f.sizes.map((s) => <option value={s}>{s}</option>)}
+        </select>
+      </div>
+    )}
+    {kind !== 'contact' && (
+      <div>
+        <label for={`${kind}-role`} class={label}>{f.role}</label>
+        <input id={`${kind}-role`} name="role" type="text" autocomplete="organization-title" class={input} />
+      </div>
+    )}
+  </div>
+  {kind !== 'contact' && (
+    <fieldset class="mt-5">
+      <legend class={label}>{f.interest}</legend>
+      <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {MODULES.map((m) => (
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="modules" value={m.slug} class="size-4 accent-[var(--accent)]" />{pick(m.name, lang)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )}
+  <div class="mt-5">
+    <label for={`${kind}-message`} class={label}>{f.message}{kind === 'contact' && <span class="text-danger" aria-hidden="true"> *</span>}</label>
+    <textarea id={`${kind}-message`} name="message" rows="4" required={kind === 'contact'} maxlength="2000" class={`${input} h-auto py-2`}></textarea>
+  </div>
+  <div class="mt-6 flex flex-wrap items-center gap-3">
+    <button type="submit" disabled aria-disabled="true" class="inline-flex h-10 cursor-not-allowed items-center rounded-md bg-accent px-5 text-sm font-medium text-on-accent opacity-50">{f.submit}</button>
+    <p id={`note-${kind}`} class="flex items-center gap-1.5 text-sm text-fg-2"><Info className="size-4 shrink-0 text-info" />{t.formNote}</p>
+  </div>
+</form>

@@ -1,0 +1,18 @@
+---
+import { ChevronRight } from 'lucide-react';
+import { UI, path, type Lang } from '../i18n/ui';
+interface Props { lang: Lang; items: Array<{ label: string; href?: string }> }
+const { lang, items } = Astro.props;
+const t = UI[lang];
+const all = [{ label: t.home, href: path(lang) }, ...items];
+---
+<nav aria-label={t.breadcrumb} class="text-sm">
+  <ol class="flex flex-wrap items-center gap-1 text-fg-2">
+    {all.map((it, i) => (
+      <li class="flex items-center gap-1">
+        {i > 0 && <ChevronRight className="size-3.5 text-fg-3 flip-rtl" />}
+        {it.href && i < all.length - 1 ? <a href={it.href} class="hover:text-fg hover:underline">{it.label}</a> : <span aria-current="page" class="font-medium text-fg">{it.label}</span>}
+      </li>
+    ))}
+  </ol>
+</nav>

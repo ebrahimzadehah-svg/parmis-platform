@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "site:dev": "astro dev --host 127.0.0.1 --port 5190",
-    "site:build": "astro build"
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev --host 127.0.0.1 --port 5190",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "test": "vitest run"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
@@ -14,11 +16,17 @@
     "@pax/ui": "*",
     "astro": "^7.4.13",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "lucide-react": "^1.80.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "@astrojs/check": "^0.9.12",
+    "vitest": "^3.0.0",
+    "@types/react-dom": "^19.3.0"
   },
-  "description": "PAUSED (1405/09/06): website skeleton in progress; content in src/content, sitemap in docs/phase2/SITEMAP.md. Scripts renamed so workspace build/typecheck skip it until it is complete."
+  "description": "PAX public website (Astro, static) on the design system @pax/ui. Pages per docs/phase2/SITEMAP.md; synthetic content; staging = noindex."
 }

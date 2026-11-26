@@ -1,0 +1,60 @@
+---
+/* Generic pages from src/content/pages.ts (SITEMAP §2): platform, solutions, industries, integrations, pricing,
+   demo, trial, about, contact, help, docs, security, privacy, terms. */
+import { Check } from 'lucide-react';
+import Base from '../../layouts/Base.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import Cta from '../../components/Cta.astro';
+import LeadForm from '../../components/LeadForm.astro';
+import Notice from '../../components/Notice.astro';
+import { PAGES, PLANS } from '../../content/pages';
+import { LANGS, UI, path, pick, type Lang } from '../../i18n/ui';
+
+export function getStaticPaths() {
+  return LANGS.flatMap((lang) => PAGES.map((p) => ({ params: { lang, page: p.slug } })));
+}
+const lang = Astro.params.lang as Lang;
+const page = PAGES.find((p) => p.slug === Astro.params.page)!;
+const t = UI[lang];
+const title = pick(page.title, lang);
+---
+<Base lang={lang} rest={page.slug} title={title} description={pick(page.lead, lang)}>
+  <div class="mx-auto max-w-[1200px] px-4 pt-8 sm:px-6">
+    <Breadcrumbs lang={lang} items={[{ label: title }]} />
+    <header class="mt-6 max-w-3xl">
+      <h1 class="text-4xl font-semibold tracking-[-0.02em]">{title}</h1>
+      <p class="mt-3 text-lg text-fg-2">{pick(page.lead, lang)}</p>
+    </header>
+    <div class="mt-8"><Notice lang={lang} /></div>
+
+    {page.sections.length > 0 && (
+      <ul class="grid gap-4 md:grid-cols-2">
+        {page.sections.map((s) => (
+          <li class="rounded-lg border border-line bg-surface p-6">
+            <h2 class="text-lg font-semibold">{pick(s.title, lang)}</h2>
+            <p class="mt-2 text-fg-2">{pick(s.body, lang)}</p>
+          </li>
+        ))}
+      </ul>
+    )}
+
+    {page.plans && (
+      <ul class="grid gap-4 md:grid-cols-3">
+        {PLANS.map((p, i) => (
+          <li class={`flex flex-col rounded-lg border bg-surface p-6 ${i === 1 ? 'border-accent' : 'border-line'}`}>
+            <h2 dir="ltr" class="text-start text-xl font-semibold">{pick(p.name, lang)}</h2>
+            <p class="mt-1 text-sm text-fg-2">{t.plansFor}: {pick(p.for, lang)}</p>
+            <p class="mt-5 text-lg font-semibold">{t.pricesAtLaunch}</p>
+            <ul class="mt-5 flex flex-1 flex-col gap-2">
+              {p.points.map((pt) => <li class="flex items-start gap-2 text-sm"><Check className="mt-0.5 size-4 shrink-0 text-accent-text" aria-hidden="true" />{pick(pt, lang)}</li>)}
+            </ul>
+            <a href={path(lang, 'contact')} class={`mt-6 inline-flex h-10 items-center justify-center rounded-md text-sm font-medium ${i === 1 ? 'bg-accent text-on-accent hover:bg-accent-hover' : 'border border-line hover:bg-surface-2'}`}>{t.talkToUs}</a>
+          </li>
+        ))}
+      </ul>
+    )}
+
+    {page.form && <div class="max-w-3xl"><LeadForm lang={lang} kind={page.form} /></div>}
+  </div>
+  {!page.form && <Cta lang={lang} />}
+</Base>

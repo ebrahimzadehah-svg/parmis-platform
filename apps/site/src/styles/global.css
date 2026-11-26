@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "@pax/ui/styles.css";
+
+/* Classes used inside @pax/ui components (rendered statically here) must be generated too. */
+@source "../../../../packages/ui/src";
+
+/* Website-only rules on top of the design system (DESIGN.md §3.3 website scale, §12). */
+@layer base {
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { font-size: 16px; }
+  /* <details> menus: no default marker */
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+}

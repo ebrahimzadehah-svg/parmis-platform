@@ -1,0 +1,114 @@
+---
+/* Sticky 64-px marketing header (SITEMAP §4): logo · Product mega-menu (3 module groups + Platform) · Solutions ·
+   Industries · Pricing · Resources · language · theme · Log in · Book a demo. Menus are <details> disclosures:
+   they work without JS; a tiny inline script adds Esc / outside-click closing. */
+import { ChevronDown, Globe, Menu, Moon, Sun, X, ArrowRight, Layers } from 'lucide-react';
+import { SiteLogo } from './Logo';
+import { ModuleGlyph } from './ModuleGlyph';
+import { MODULES, type Group } from '../content/modules';
+import { LANGS, LANG_NAME, UI, path, pick, type Lang } from '../i18n/ui';
+import { SITE_CONFIG } from '../config';
+
+interface Props { lang: Lang; rest: string }
+const { lang, rest } = Astro.props;
+const t = UI[lang];
+const groups: Group[] = ['delivery', 'commercial', 'organisation'];
+const link = 'inline-flex h-9 items-center gap-1 rounded-md px-2.5 text-sm font-medium text-fg-2 hover:bg-surface-2 hover:text-fg';
+const resources = [
+  { href: path(lang, 'help'), label: t.help }, { href: path(lang, 'docs'), label: t.docs },
+  { href: path(lang, 'security'), label: t.security }, { href: path(lang, 'integrations'), label: t.integrations },
+];
+const current = (p: string) => (rest === p || rest.startsWith(`${p}/`) ? 'page' : undefined);
+---
+<header class="sticky top-0 z-40 border-b border-line bg-surface">
+  <div class="mx-auto flex h-16 max-w-[1200px] items-center gap-2 px-4 sm:px-6">
+    <a href={path(lang)} class="me-4 flex shrink-0 items-center rounded-md" aria-label={`PAX — ${t.home}`}><SiteLogo /></a>
+
+    <nav aria-label={t.mainNav} class="hidden items-center gap-0.5 lg:flex">
+      <details data-menu class="group">
+        <summary class={link}>{t.product}<ChevronDown className="size-3.5 transition-transform group-open:rotate-180" /></summary>
+        <div class="fixed inset-x-0 top-16 z-40 border-b border-line bg-surface shadow-float">
+          <div class="mx-auto grid max-w-[1200px] grid-cols-4 gap-6 px-6 py-6">
+            {groups.map((g) => (
+              <div>
+                <p class="mb-2 text-xs font-medium text-fg-2">{t.groups[g]}</p>
+                <ul class="flex flex-col gap-0.5">
+                  {MODULES.filter((m) => m.group === g).map((m) => (
+                    <li>
+                      <a href={path(lang, `modules/${m.slug}`)} class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-surface-2">
+                        <span class="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-accent-soft text-accent-text"><ModuleGlyph slug={m.slug} /></span>
+                        <span class="font-medium">{pick(m.name, lang)}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div class="rounded-lg border border-line bg-canvas p-4">
+              <p class="mb-2 flex items-center gap-2 text-sm font-semibold"><Layers className="size-4 text-accent-text" />{t.platform}</p>
+              <p class="mb-3 text-sm text-fg-2">{t.pillars.map((p) => p.title).join(' · ')}</p>
+              <a href={path(lang, 'platform')} class="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">{t.platformOverview}<ArrowRight className="size-3.5 flip-rtl" /></a>
+              <hr class="my-3 border-line" />
+              <a href={path(lang, 'modules')} class="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">{t.allModules}<ArrowRight className="size-3.5 flip-rtl" /></a>
+            </div>
+          </div>
+        </div>
+      </details>
+      <a href={path(lang, 'solutions')} class={link} aria-current={current('solutions')}>{t.solutions}</a>
+      <a href={path(lang, 'industries')} class={link} aria-current={current('industries')}>{t.industries}</a>
+      <a href={path(lang, 'pricing')} class={link} aria-current={current('pricing')}>{t.pricing}</a>
+      <details data-menu class="group relative">
+        <summary class={link}>{t.resources}<ChevronDown className="size-3.5 transition-transform group-open:rotate-180" /></summary>
+        <ul class="absolute start-0 top-11 z-40 w-56 rounded-lg border border-line bg-surface p-1 shadow-float">
+          {resources.map((r) => <li><a href={r.href} class="flex h-8 items-center rounded-md px-2 text-sm hover:bg-surface-2">{r.label}</a></li>)}
+        </ul>
+      </details>
+    </nav>
+
+    <div class="ms-auto flex items-center gap-1">
+      <details data-menu class="group relative">
+        <summary class={link} aria-label={t.language}><Globe className="size-4" /><span class="hidden sm:inline">{LANG_NAME[lang]}</span></summary>
+        <ul class="absolute end-0 top-11 z-40 w-40 rounded-lg border border-line bg-surface p-1 shadow-float">
+          {LANGS.map((l) => (
+            <li><a href={path(l, rest)} lang={l} hreflang={l} aria-current={l === lang ? 'true' : undefined}
+              class="flex h-8 items-center rounded-md px-2 text-sm hover:bg-surface-2 aria-[current]:font-semibold aria-[current]:text-accent-text">{LANG_NAME[l]}</a></li>
+          ))}
+        </ul>
+      </details>
+      <button type="button" data-theme-toggle class="inline-flex size-9 items-center justify-center rounded-md text-fg-2 hover:bg-surface-2 hover:text-fg" aria-label={t.themeToggle} title={t.themeToggle}>
+        <Moon className="size-4 dark:hidden" /><Sun className="hidden size-4 dark:block" />
+      </button>
+      <a href={SITE_CONFIG.appUrl} class="hidden h-9 items-center rounded-md px-2.5 text-sm font-medium text-fg-2 hover:bg-surface-2 hover:text-fg md:inline-flex">{t.login}</a>
+      <a href={path(lang, 'demo')} class="hidden h-9 items-center rounded-md bg-accent px-3.5 text-sm font-medium text-on-accent hover:bg-accent-hover sm:inline-flex">{t.bookDemo}</a>
+
+      <details data-menu class="group lg:hidden">
+        <summary class="inline-flex size-9 items-center justify-center rounded-md text-fg hover:bg-surface-2" aria-label={t.openMenu}>
+          <Menu className="size-5 group-open:hidden" /><X className="hidden size-5 group-open:block" />
+        </summary>
+        <div class="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto bg-surface px-4 pb-10 pt-4 sm:px-6">
+          <nav aria-label={t.mainNav} class="mx-auto flex max-w-[720px] flex-col gap-6">
+            {groups.map((g) => (
+              <div>
+                <p class="mb-1 text-xs font-medium text-fg-2">{t.groups[g]}</p>
+                <ul class="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
+                  {MODULES.filter((m) => m.group === g).map((m) => (
+                    <li><a href={path(lang, `modules/${m.slug}`)} class="flex h-10 items-center gap-2.5 rounded-md px-2 text-sm hover:bg-surface-2"><ModuleGlyph slug={m.slug} className="size-4 text-accent-text" />{pick(m.name, lang)}</a></li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <ul class="flex flex-col gap-0.5 border-t border-line pt-4">
+              {[['platform', t.platform], ['modules', t.allModules], ['solutions', t.solutions], ['industries', t.industries], ['pricing', t.pricing], ['help', t.help], ['docs', t.docs], ['security', t.security]].map(([p, label]) => (
+                <li><a href={path(lang, p)} class="flex h-10 items-center rounded-md px-2 text-sm font-medium hover:bg-surface-2">{label}</a></li>
+              ))}
+            </ul>
+            <div class="flex flex-col gap-2 border-t border-line pt-4">
+              <a href={path(lang, 'demo')} class="inline-flex h-10 items-center justify-center rounded-md bg-accent text-sm font-medium text-on-accent">{t.bookDemo}</a>
+              <a href={SITE_CONFIG.appUrl} class="inline-flex h-10 items-center justify-center rounded-md border border-line text-sm font-medium">{t.login}</a>
+            </div>
+          </nav>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>

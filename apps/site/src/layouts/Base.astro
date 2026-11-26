@@ -1,0 +1,84 @@
+---
+/* Marketing layout (no sidebar): sticky 64-px header, main, footer. Zero client framework JS:
+   only two tiny inline scripts (theme before paint; menus Esc/outside-click and theme toggle). */
+import '@fontsource-variable/inter';
+import '@fontsource-variable/vazirmatn';
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE_CONFIG } from '../config';
+import { DIR, LANGS, UI, type Lang } from '../i18n/ui';
+import { DEFAULT_BRAND } from '@pax/ui/brand';
+
+interface Props {
+  lang: Lang;
+  /** path after the language prefix, e.g. 'modules/site' ('' for home) */
+  rest: string;
+  title: string;
+  description?: string;
+}
+const { lang, rest, title, description } = Astro.props;
+const t = UI[lang];
+const brandLang = lang === 'fa' ? 'fa' : lang === 'fr' ? 'fr' : 'en';
+const fullTitle = rest ? `${title} · PAX` : `PAX — ${DEFAULT_BRAND.descriptor[brandLang]}`;
+const desc = description ?? `${DEFAULT_BRAND.descriptor[brandLang]}. ${DEFAULT_BRAND.slogan[brandLang]}`;
+const href = (l: Lang) => new URL(`/${l}/${rest ? `${rest}/` : ''}`, Astro.site).href;
+---
+<!doctype html>
+<html lang={lang} dir={DIR[lang]} data-theme="light" data-density="comfortable">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {!SITE_CONFIG.indexable && <meta name="robots" content="noindex, nofollow" />}
+    <title>{fullTitle}</title>
+    <meta name="description" content={desc} />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href={href(lang)} />
+    {LANGS.map((l) => <link rel="alternate" hreflang={l} href={href(l)} />)}
+    <link rel="alternate" hreflang="x-default" href={new URL('/', Astro.site).href} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script is:inline>
+      (function () {
+        try {
+          var t = localStorage.getItem('pax-theme');
+          if (t !== 'light' && t !== 'dark') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="flex min-h-full flex-col bg-canvas text-fg">
+    <a href="#main" class="sr-only z-50 rounded-md bg-accent px-3 py-2 text-on-accent focus:not-sr-only focus:fixed focus:start-3 focus:top-3">{t.skip}</a>
+    <Header lang={lang} rest={rest} />
+    <main id="main" tabindex="-1" class="flex-1 outline-none">
+      <slot />
+    </main>
+    <Footer lang={lang} rest={rest} />
+    <script is:inline>
+      (function () {
+        var menus = function () { return document.querySelectorAll('details[data-menu]'); };
+        document.addEventListener('keydown', function (e) {
+          if (e.key !== 'Escape') return;
+          menus().forEach(function (d) {
+            if (d.open) { d.open = false; var s = d.querySelector('summary'); if (s) s.focus(); }
+          });
+        });
+        document.addEventListener('click', function (e) {
+          menus().forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+        });
+        menus().forEach(function (d) {
+          d.addEventListener('toggle', function () {
+            if (d.open) menus().forEach(function (o) { if (o !== d) o.open = false; });
+          });
+        });
+        document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try { localStorage.setItem('pax-theme', next); } catch (e) {}
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
