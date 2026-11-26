@@ -294,4 +294,6 @@
 - **Push:** مالک اجازه داد Push origin را در GitHub Desktop خودم بزنم؛ همه‌ی Commitها تا پایان 3.1 و برچسب `phase-2-complete` روی GitHub هستند.
 - **بسته‌ی 3.3 انجام شد:** هویت، ورود، MFA، نشست، CSRF، Step-up، تغییر و بازیابی رمز، دعوت (پذیرش در 3.4). Selftest روی Staging ۴۶ از ۴۶؛ Argon2id میانه‌ی ۶۹ میلی‌ثانیه روی سرور.
 - **OA-1 تصمیم گرفته شد (ADR-024):** صندوق `notifications@pax-parmis.fr` با SMTP احرازشده؛ از Staging فقط به فهرست مجاز (فعلاً خالی) ارسال می‌شود.
-- **بعدی:** بسته‌ی 3.4 (`company-core` و موتور مجوز).
+- **بسته‌ی 3.4 انجام شد:** Company Core و موتور مجوز؛ Selftest روی Staging ۶۵ از ۶۵ (دو شرکت ساختگی، محدوده‌ی پروژه، ۴۰۴ بیرون از محدوده، جداسازی شرکت‌ها، لغو فوری، حفاظت از آخرین مدیر، عضو معلق).
+- **IP مالک عوض شد (۱۴۰۵/۰۹/۰۶):** مالک IP تازه را در cPanel افزود؛ قاعده‌ی IP مسیرهای `/api` و `/preview` به‌روز شد.
+- **بعدی:** بسته‌ی 3.5 (سرویس‌های مشترک پایه: audit، numbering، jobs، outbox، localization، calendar، documents، notification).
