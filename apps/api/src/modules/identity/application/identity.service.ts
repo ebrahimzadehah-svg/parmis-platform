@@ -16,6 +16,7 @@ export const ABSOLUTE_MS = 12 * 60 * 60_000;  // 3-4: 12 hours absolute
 const TOUCH_MS = 60_000;
 const WINDOW_MS = 15 * 60_000;
 const RESET_TTL_MS = 30 * 60_000;             // 3-6
+const SETUP_TTL_MS = 72 * 60 * 60_000;        // new administrator from the console (PHASE4_PLAN 4.2)
 const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;   // 3-6
 
 export type IdentityErrorCode =
@@ -378,6 +379,34 @@ export class IdentityService implements SessionResolver {
     });
     await this.mailer.send({ to: user.email, kind: 'password-reset', subject: 'PAX: reset your password',
       text: `Use this link within 30 minutes to choose a new password: ${linkBase}${token}\nIf you did not ask for this, ignore this message.` });
+  }
+
+  /* Company administrator set up from the Owner Console (PHASE4_PLAN 4.2). Step 1: an account if none exists (a long
+     random password nobody sees). An existing account is reused as it is. */
+  async ensureAdminAccount(email: string, displayName: string): Promise<{ userId: string; created: boolean }> {
+    const found = await this.pdb.selectFrom('idn_users').select(['id']).where('email_normalized', '=', normalizeEmail(email)).executeTakeFirst();
+    if (found) return { userId: fromBin(found.id), created: false };
+    return { userId: await this.createUser(email, displayName, `${randomToken(24)}-${randomToken(24)}`, { verified: true }), created: true };
+  }
+
+  /* Step 2, once the company is ready: a new administrator receives a welcome e-mail with a link to choose the password
+     (72 hours); an existing account receives a short notice instead */
+  async sendAdminWelcome(userId: string, created: boolean, linkBase: string, companyName: string): Promise<void> {
+    const u = await this.pdb.selectFrom('idn_users').select(['email']).where('id', '=', toBin(userId)).executeTakeFirstOrThrow();
+    const company = companyName.replace(/[\r\n]+/g, ' ').slice(0, 200);
+    if (!created) {
+      await this.mailer.send({ to: u.email, kind: 'company-added', subject: 'PAX: you are the administrator of a new company',
+        text: `You are now an administrator of ${company} on PAX. Sign in as usual and choose the company.` });
+      return;
+    }
+    const token = randomToken();
+    await this.pdb.updateTable('idn_one_time_tokens').set({ used_at: instant(new Date()) }).where('user_id', '=', toBin(userId)).where('purpose', '=', 'password_reset').where('used_at', 'is', null).execute();
+    await this.pdb.insertInto('idn_one_time_tokens').values({
+      id: toBin(uuidv7()), user_id: toBin(userId), purpose: 'password_reset', token_hash: sha256(token), email: u.email,
+      expires_at: instant(new Date(Date.now() + SETUP_TTL_MS)),
+    }).execute();
+    await this.mailer.send({ to: u.email, kind: 'account-setup', subject: 'PAX: your company account is ready',
+      text: `An administrator account was created for you in ${company} on PAX.\nChoose your password within 3 days: ${linkBase}${token}\nThen sign in and turn on two-step sign-in (required for administrators).` });
   }
 
   private async countAttempts(f: { email?: string; ip?: Buffer; kind: string; since: string }): Promise<number> {

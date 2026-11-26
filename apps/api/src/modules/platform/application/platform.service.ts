@@ -13,6 +13,10 @@ import { MODULE_REQUIREMENTS, type ModuleRequirements } from '../../../kernel/to
 
 export interface StoredSnapshot extends EntitlementSnapshot { tenantId: string; version: number; computedAt: string }
 
+export class TenantStateError extends Error {
+  constructor(readonly from: TenantStatus, readonly to: string) { super(`a ${from} company cannot become ${to}`); this.name = 'TenantStateError'; }
+}
+
 export class QuotaExceededError extends Error {
   constructor(readonly limitKey: string, readonly limit: number, readonly used: number) {
     super(`quota ${limitKey} exceeded (${used}/${limit})`); this.name = 'QuotaExceededError';
@@ -182,6 +186,94 @@ export class PlatformService {
   async tenantBySlug(slug: string): Promise<{ id: string; status: TenantStatus } | undefined> {
     const r = await this.pdb.selectFrom('plat_tenants').select(['id', 'status']).where('slug', '=', slug).executeTakeFirst();
     return r && { id: fromBin(r.id), status: r.status };
+  }
+
+  /* ---------- Owner Console (PHASE4_PLAN 4.2): companies, status, catalogue, onboarding runs ---------- */
+
+  async listTenants(f: { q?: string; status?: TenantStatus } = {}) {
+    let q = this.pdb.selectFrom('plat_tenants as t').leftJoin('plat_subscriptions as s', 's.tenant_id', 't.id')
+      .select(['t.id', 't.slug', 't.display_name', 't.status', 't.kind', 't.country', 't.default_locale', 't.created_at', 't.activated_at', 's.status as subscription_status'])
+      .orderBy('t.created_at', 'desc').limit(500);
+    if (f.status) q = q.where('t.status', '=', f.status);
+    if (f.q?.trim()) { const like = `%${f.q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%`; q = q.where((eb) => eb.or([eb('t.display_name', 'like', like), eb('t.slug', 'like', like)])); }
+    const rows = await q.execute();
+    const usage = rows.length ? await this.pdb.selectFrom('plat_usage_counters').select(['tenant_id', 'limit_key', 'used'])
+      .where('tenant_id', 'in', rows.map((r) => r.id)).execute() : [];
+    return rows.map((r) => ({
+      id: fromBin(r.id), slug: r.slug, name: r.display_name, status: r.status as TenantStatus, kind: r.kind, country: r.country, locale: r.default_locale,
+      createdAt: r.created_at, activatedAt: r.activated_at, subscriptionStatus: r.subscription_status ?? null,
+      usage: Object.fromEntries(usage.filter((u) => fromBin(u.tenant_id) === fromBin(r.id)).map((u) => [u.limit_key, Number(u.used)])),
+    }));
+  }
+
+  async tenantDetail(tenantId: string) {
+    const t = await this.pdb.selectFrom('plat_tenants').selectAll().where('id', '=', toBin(tenantId)).executeTakeFirst();
+    if (!t) return null;
+    const items = await this.pdb.selectFrom('plat_subscription_items as si').innerJoin('plat_catalog_item_versions as v', 'v.id', 'si.catalog_item_version_id')
+      .innerJoin('plat_catalog_items as i', 'i.id', 'v.item_id').select(['i.code', 'i.kind', 'i.name_i18n', 'si.quantity', 'si.effective_from', 'si.effective_to'])
+      .where('si.tenant_id', '=', toBin(tenantId)).execute();
+    const history = await this.pdb.selectFrom('plat_tenant_status_history').select(['from_status', 'to_status', 'reason', 'at'])
+      .where('tenant_id', '=', toBin(tenantId)).orderBy('at', 'desc').limit(20).execute();
+    const sub = await this.pdb.selectFrom('plat_subscriptions').select(['status', 'current_period_start', 'trial_ends_at']).where('tenant_id', '=', toBin(tenantId)).executeTakeFirst();
+    const snap = await this.snapshot(tenantId);
+    return {
+      id: tenantId, slug: t.slug, name: t.display_name, legalName: t.legal_name, status: t.status as TenantStatus, kind: t.kind, country: t.country,
+      locale: t.default_locale, timezone: t.default_timezone, currency: t.default_currency, createdAt: t.created_at, activatedAt: t.activated_at,
+      subscription: sub ? { status: sub.status, since: sub.current_period_start, trialEndsAt: sub.trial_ends_at } : null,
+      items: items.map((i) => ({ code: i.code, kind: i.kind, name: parseJson<Record<string, string>>(i.name_i18n), quantity: Number(i.quantity), from: i.effective_from, to: i.effective_to })),
+      entitlements: snap ? { accessMode: snap.accessMode, modules: snap.modules, limits: snap.limits, version: snap.version } : null,
+      history: history.map((h) => ({ from: h.from_status, to: h.to_status, reason: h.reason, at: h.at })),
+    };
+  }
+
+  /* Active, locked: the console's two switches (offboarding and deletion come with Phase 4-B) */
+  async setTenantStatus(tenantId: string, to: 'active' | 'locked', reason: string, actorId: string): Promise<StoredSnapshot> {
+    if (!reason.trim()) throw new Error('a status change needs a reason');
+    await this.pdb.transaction().execute(async (trx) => {
+      const t = await trx.selectFrom('plat_tenants').select('status').where('id', '=', toBin(tenantId)).forUpdate().executeTakeFirstOrThrow();
+      const allowed = to === 'locked' ? t.status === 'active' : t.status === 'locked' || t.status === 'provisioning';
+      if (!allowed) throw new TenantStateError(t.status as TenantStatus, to);
+      await trx.updateTable('plat_tenants').set({ status: to, updated_at: instant(new Date()), ...(to === 'active' && t.status === 'provisioning' ? { activated_at: instant(new Date()) } : {}) })
+        .where('id', '=', toBin(tenantId)).execute();
+      await this.tenantStatus(trx, tenantId, t.status, to, reason, actorId);
+    });
+    this.invalidate(tenantId);
+    return this.recompute(tenantId);
+  }
+
+  /* Plans and modules that can be sold now (wizard choices) */
+  async catalogue() {
+    const rows = await this.pdb.selectFrom('plat_catalog_items').select(['code', 'kind', 'audience', 'name_i18n']).where('status', '=', 'active').orderBy('kind').orderBy('code').execute();
+    const modules = await this.pdb.selectFrom('plat_modules').select(['key', 'kind', 'availability', 'sold']).orderBy('key').execute();
+    return {
+      items: rows.map((r) => ({ code: r.code, kind: r.kind, audience: r.audience, name: parseJson<Record<string, string>>(r.name_i18n) })),
+      modules: modules.map((m) => ({ key: m.key, kind: m.kind, availability: m.availability, sold: Boolean(m.sold) })),
+    };
+  }
+
+  async startProvisioning(input: unknown, actorId: string | null): Promise<string> {
+    const id = uuidv7();
+    await this.pdb.insertInto('plat_provisioning_runs').values({ id: toBin(id), input: JSON.stringify(input), step: 'tenant', status: 'running', created_by: actorId && toBin(actorId) }).execute();
+    return id;
+  }
+
+  async provisioningRun(runId: string) {
+    const r = await this.pdb.selectFrom('plat_provisioning_runs').selectAll().where('id', '=', toBin(runId)).executeTakeFirst();
+    return r ? { id: runId, tenantId: r.tenant_id ? fromBin(r.tenant_id) : null, input: parseJson<unknown>(r.input), step: r.step as string, status: r.status as 'running' | 'failed' | 'done', attempts: Number(r.attempts), lastError: r.last_error } : null;
+  }
+
+  async provisioningOfTenant(tenantId: string) {
+    const r = await this.pdb.selectFrom('plat_provisioning_runs').select('id').where('tenant_id', '=', toBin(tenantId)).orderBy('created_at', 'desc').executeTakeFirst();
+    return r ? this.provisioningRun(fromBin(r.id)) : null;
+  }
+
+  async provisioningProgress(runId: string, patch: { tenantId?: string; step?: string; status?: 'running' | 'failed' | 'done'; error?: string | null; retry?: boolean; input?: unknown }): Promise<void> {
+    await this.pdb.updateTable('plat_provisioning_runs').set((eb) => ({
+      ...(patch.tenantId ? { tenant_id: toBin(patch.tenantId) } : {}), ...(patch.step ? { step: patch.step } : {}), ...(patch.status ? { status: patch.status } : {}),
+      ...(patch.error !== undefined ? { last_error: patch.error?.slice(0, 500) ?? null } : {}), ...(patch.retry ? { attempts: eb('attempts', '+', 1) } : {}),
+      ...(patch.input !== undefined ? { input: JSON.stringify(patch.input) } : {}),
+      updated_at: instant(new Date()),
+    })).where('id', '=', toBin(runId)).execute();
   }
 
   invalidate(tenantId: string): void { this.cache.delete(tenantId); }

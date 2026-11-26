@@ -149,7 +149,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     await workflowSelftest(app, selftestEmails, selftestTenants);
 
     /* 10. Platform Owner Console: staff sign-in (PHASE4_PLAN 4.1) */
-    await consoleSelftest(app, mig, selftestStaff);
+    await consoleSelftest(app, mig, selftestStaff, selftestTenants, selftestEmails);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -676,12 +676,13 @@ function isolationRoutes(): { method: string; path: string }[] {
 }
 
 /* ---------- 10. console staff sign-in ---------- */
-async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: string[]) {
+async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: string[], tenants: string[], emails: string[]) {
   const { CONSOLE_MODULES } = await import('./console-modules');
   const { StaffService } = await import('./modules/platform/public-api');
   const prevCookie = process.env.PAX_SESSION_COOKIE;
   process.env.PAX_SESSION_COOKIE = 'pax_console';
-  const { app } = await createApp({ modules: CONSOLE_MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest console error', id, e), release: 'selftest' });
+  const consoleMailer = new MemoryMailer();
+  const { app } = await createApp({ modules: CONSOLE_MODULES, database, mailer: consoleMailer, logError: (id, e) => console.error('selftest console error', id, e), release: 'selftest' });
   try {
     const http = app.getHttpAdapter().getInstance();
     await http.ready();
@@ -721,6 +722,39 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     record('console: the half-open session token stops working after the second step (rotation)', (await call('GET', '/v1/console/auth/sessions/current', { token: s2 })).statusCode === 401);
     record('console: a customer session cookie means nothing to the console', (await call('GET', '/v1/console/me', { token: t, cookie: '__Host-pax_sid' })).statusCode === 401);
     record('console: customer routes do not exist on the console', (await call('GET', '/v1/identity/sessions/current', { token: t })).statusCode === 404);
+    /* 4.2: companies from the console */
+    const ok = tokenOf(v)!;
+    const slug = `selftest-c${Date.now()}`;
+    const adminEmail = `selftest+cadmin${Date.now()}@example.invalid`; emails.push(adminEmail);
+    const wizard = { name: 'Selftest Console Co', slug, kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', items: [{ code: 'internal-all' }], admin: { email: adminEmail, name: 'Console Admin' } };
+    const created = await call('POST', '/v1/console/tenants', { token: ok, body: wizard });
+    const run = created.json();
+    if (run.tenantId) tenants.push(run.tenantId);
+    record('console: the company wizard sets up a company to the end (saga done)', created.statusCode === 201 && run.status === 'done' && Boolean(run.tenantId), `${created.statusCode} ${run.status} ${run.lastError ?? ''}`);
+    const detail = (await call('GET', `/v1/console/tenants/${run.tenantId}`, { token: ok })).json();
+    record('console: the new company is active with full access and its plan', detail.status === 'active' && detail.entitlements?.accessMode === 'full' && detail.items.some((i: { code: string }) => i.code === 'internal-all'));
+    record('console: the company list finds it by name', (await call('GET', '/v1/console/tenants?q=Selftest%20Console', { token: ok })).json().items.some((t: { id: string }) => t.id === run.tenantId));
+    const welcome = consoleMailer.sent.find((m) => m.kind === 'account-setup' && m.to === adminEmail);
+    const welcomeToken = /token=([A-Za-z0-9_-]{43})/.exec(welcome?.text ?? '')?.[1];
+    record('console: the new administrator gets one welcome e-mail with a link to the app', Boolean(welcomeToken) && Boolean(welcome?.text.includes('/app/#/reset-password?token=')));
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const idn = app.get(IdentityService);
+    const adminPassword = `${randomToken(18)} admin`;
+    let signedIn = false;
+    if (welcomeToken) { await idn.redeemPasswordReset(welcomeToken, adminPassword, {}); signedIn = Boolean((await idn.signIn(adminEmail, adminPassword, {})).token); }
+    record('console: the administrator chooses a password with the link and signs in to the app', signedIn);
+    record('console: the same short name cannot be used twice', (await call('POST', '/v1/console/tenants', { token: ok, body: wizard })).statusCode === 409);
+    const locked = await call('PUT', `/v1/console/tenants/${run.tenantId}/status`, { token: ok, body: { status: 'locked', reason: 'selftest lock' } });
+    record('console: locking a company removes all access at once', locked.statusCode === 200 && locked.json().accessMode === 'none');
+    const reopened = await call('PUT', `/v1/console/tenants/${run.tenantId}/status`, { token: ok, body: { status: 'active', reason: 'selftest unlock' } });
+    record('console: reactivating gives access back', reopened.statusCode === 200 && reopened.json().accessMode === 'full');
+    record('console: a status change needs a reason', (await call('PUT', `/v1/console/tenants/${run.tenantId}/status`, { token: ok, body: { status: 'locked', reason: '' } })).statusCode === 400);
+    await sql`UPDATE plat_staff_users SET role = 'viewer' WHERE id = ${toBin(staffId)}`.execute(mig);
+    record('console: a viewer can read companies but not create one', (await call('GET', '/v1/console/tenants', { token: ok })).statusCode === 200
+      && (await call('POST', '/v1/console/tenants', { token: ok, body: { ...wizard, slug: `${slug}-v` } })).statusCode === 403);
+    await sql`UPDATE plat_staff_users SET role = 'owner' WHERE id = ${toBin(staffId)}`.execute(mig);
+    record('console: every console change is in the staff event log', Number((await sql<{ n: number }>`SELECT COUNT(*) AS n FROM plat_staff_events WHERE staff_id = ${toBin(staffId)} AND kind IN ('company-setup-done', 'company-locked', 'company-activated')`.execute(mig)).rows[0]?.n) >= 3);
+
     const bad: number[] = [];
     for (let i = 0; i < 6; i++) bad.push((await call('POST', '/v1/console/auth/sessions', { body: { email, password: 'wrong password here' } })).statusCode);
     record('console: repeated wrong passwords are throttled', bad.includes(429), bad.join(','));

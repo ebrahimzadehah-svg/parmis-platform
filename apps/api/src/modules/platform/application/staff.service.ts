@@ -215,6 +215,9 @@ export class StaffService implements SessionResolver {
     return this.rotate(session.sessionId, { aal: 2, mfaPending: false }, client);
   }
 
+  /* Console actions in the staff event log (who, what, on which company; never customer data) */
+  async record(staffId: string, kind: string, detail: unknown): Promise<void> { await this.event(kind, true, { staffId, detail }); }
+
   /* ---------- profile ---------- */
 
   async profile(staffId: string) {

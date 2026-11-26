@@ -29,6 +29,7 @@ export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string
 
 export async function purgePlatformTenant(mig: Kysely<any>, tid: string): Promise<void> {
   const t = toBin(tid);
+  await sql`DELETE FROM plat_provisioning_runs WHERE tenant_id = ${t}`.execute(mig);
   for (const table of ['plat_usage_counters', 'plat_entitlement_snapshots', 'plat_entitlement_overrides', 'plat_subscription_items', 'plat_feature_flag_rules', 'plat_tenant_status_history']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }

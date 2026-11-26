@@ -45,3 +45,9 @@ export function publicOrigin(env: NodeJS.ProcessEnv = process.env): string {
   if (env.PAX_PUBLIC_ORIGIN) return env.PAX_PUBLIC_ORIGIN.replace(/\/+$/, '');
   return env.PAX_ENV === 'production' ? 'https://pax-parmis.fr' : 'https://staging.pax-parmis.fr';
 }
+
+/* Origin of the customer web app (links in e-mails sent from the console build, whose own origin is the console's) */
+export function appOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.PAX_APP_ORIGIN) return env.PAX_APP_ORIGIN.replace(/\/+$/, '');
+  return env.PAX_ENV === 'production' ? 'https://pax-parmis.fr' : 'https://staging.pax-parmis.fr';
+}
