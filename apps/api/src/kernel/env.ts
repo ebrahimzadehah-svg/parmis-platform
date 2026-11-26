@@ -39,3 +39,9 @@ export function need(name: string): string {
   if (!v) throw new Error(`missing environment variable ${name}`);
   return v;
 }
+
+/* Public origin of the web app for links in e-mails (PAX_PUBLIC_ORIGIN, else by environment) */
+export function publicOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.PAX_PUBLIC_ORIGIN) return env.PAX_PUBLIC_ORIGIN.replace(/\/+$/, '');
+  return env.PAX_ENV === 'production' ? 'https://pax-parmis.fr' : 'https://staging.pax-parmis.fr';
+}

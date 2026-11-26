@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
-import { Badge, Button, Empty, Segmented } from '@pax/ui';
+import { Badge, Button, Empty, Segmented, Switch } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
@@ -10,6 +10,7 @@ import type { Notification } from '@/lib/types';
 import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, useNotificationText } from './common';
+import { errorText, useToast } from '@/lib/ui';
 
 /* In-app notifications of the active company (NOTIFICATION 2); the unread count is live (SSE) */
 export function NotificationsPage() {
@@ -25,6 +26,7 @@ export function NotificationsPage() {
         <Segmented ariaLabel={t.notifications.title} value={filter} onChange={setFilter} options={[{ value: 'all', label: t.common.all }, { value: 'unread', label: t.notifications.unreadOnly }]} />
         <Button variant="secondary" size="sm" disabled={counts.unread === 0} onClick={() => void mark('all')}><CheckCheck className="size-4" />{t.notifications.markAllRead}</Button>
       </PageHeader>
+      <EmailSwitch />
       <Loaded r={r}>{(d) => d.items.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface"><Empty><Bell className="mx-auto mb-2 size-6 text-fg-3" />{t.notifications.empty}</Empty></div>
       ) : (
@@ -48,5 +50,22 @@ export function NotificationsPage() {
         </ul>
       )}</Loaded>
     </Shell>
+  );
+}
+
+/* E-mail copies of approvals and decisions: on by default, the member's choice per company */
+function EmailSwitch() {
+  const { t } = useT();
+  const toast = useToast();
+  const r = useResource((signal) => api<{ emailEnabled: boolean }>('GET', '/notification/preferences', { signal }), [], ['ntf-prefs']);
+  if (!r.data) return null;
+  return (
+    <label className="mb-4 flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+      <Switch checked={r.data.emailEnabled} onCheckedChange={async (v) => {
+        try { await api('PUT', '/notification/preferences', { body: { emailEnabled: v } }); invalidate('ntf-prefs'); toast(t.common.saved); }
+        catch (e) { toast(errorText(t, e), 'danger'); }
+      }} />
+      <span className="min-w-0"><span className="block font-medium">{t.notifications.emailTitle}</span><span className="block text-xs text-fg-2">{t.notifications.emailSub}</span></span>
+    </label>
   );
 }

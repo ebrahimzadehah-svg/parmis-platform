@@ -103,6 +103,7 @@ export const en = {
     stale: 'The request moved on in the meantime. It has been reloaded.', decided: 'Your decision was recorded.', fallback: 'fallback',
   },
   notifications: {
+    emailTitle: 'E-mail me a copy', emailSub: 'Approvals waiting for you, decisions on your requests and overdue steps. Not sent when you already read it here.',
     kinds: { 'workflow.task': 'Approval needed: {subject}', 'workflow.decided': '{subject}: {status}', 'workflow.notify': 'For information: {subject}', 'workflow.overdue': 'Overdue: {subject}' },
     title: 'Notifications', markAllRead: 'Mark all as read', unreadOnly: 'Unread only', empty: 'No notifications.', live: 'Live',
   },

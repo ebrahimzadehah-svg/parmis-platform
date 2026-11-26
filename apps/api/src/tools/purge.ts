@@ -10,14 +10,14 @@ export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string
   for (const table of ['wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
-  for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications']) {
+  for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications', 'ntf_preferences']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
   if (auditDb) {
     await sql`DELETE FROM ${sql.id(auditDb, 'aud_events')} WHERE tenant_id = ${t}`.execute(mig);
     await sql`DELETE FROM ${sql.id(auditDb, 'aud_chain_seals')} WHERE chain = ${`tenant:${tid}`}`.execute(mig);
   }
-  for (const table of ['core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
+  for (const table of ['core_user_settings', 'core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
     'core_projects', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
     if (table === 'core_org_units') await sql`UPDATE core_org_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);

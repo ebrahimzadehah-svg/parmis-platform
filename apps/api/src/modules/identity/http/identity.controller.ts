@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Res 
 import {
   acceptInvitationBody, changePasswordBody, switchCompanyBody, mfaBody, reauthenticateBody, resetRedeemBody, resetRequestBody, signInBody, totpConfirmBody,
 } from '@pax/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { Authenticated, Public, StepUp } from '../../../kernel/access';
 import { csrfTokenFor } from '../../../kernel/crypto';
 import { ProblemException } from '../../../kernel/problem';
@@ -35,6 +35,8 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
       e.issues?.map((i) => ({ path: 'password', message: i })));
   }
 }
+
+const localeBody = z.strictObject({ locale: z.enum(['fa', 'en', 'fr']) });
 
 const setSession = (reply: Reply, token: string) => reply.header('set-cookie', sessionCookie(token));
 
@@ -77,6 +79,12 @@ export class IdentityController {
     const token = await mapped(() => this.identity.reauthenticate(s, body.password, body.code, client));
     setSession(reply, token);
     return { csrfToken: csrfTokenFor(token) };
+  }
+
+  /* The language chosen in the app, kept on the account for e-mails */
+  @Put('me/locale') @Authenticated({ allowMfaPending: true }) @HttpCode(204)
+  async setLocale(@CurrentSession() s: RequestSession, @Body(new ZodPipe(localeBody)) body: z.infer<typeof localeBody>) {
+    await this.identity.setLocale(s.userId, body.locale);
   }
 
   @Get('companies') @Authenticated()

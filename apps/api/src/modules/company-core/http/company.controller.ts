@@ -5,7 +5,7 @@ import {
   addProjectMemberBody, assignRoleBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
   updateProfileBody, type RequestContext,
 } from '@pax/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { Authenticated, Op, RequirePermission, StepUp } from '../../../kernel/access';
 import { ProblemException } from '../../../kernel/problem';
 import { Ctx } from '../../../kernel/request-context';
@@ -17,6 +17,8 @@ import { CompanyService } from '../application/company.service';
 
 const userOf = (ctx: RequestContext) => (ctx.actor.kind === 'user' ? ctx.actor.userId : '');
 const id = new ZodPipe(idParam);
+const settingKey = new ZodPipe(z.string().regex(/^[a-z0-9][a-z0-9.:-]{0,119}$/));
+const settingBody = z.strictObject({ value: z.unknown() });
 
 @Controller('v1/company-core')
 export class CompanyController {
@@ -35,6 +37,24 @@ export class CompanyController {
     if (!s) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
     const snapshot = await this.platform.snapshot(ctx.tenantId);
     return { tenantId: ctx.tenantId, ...s, accessMode: snapshot?.accessMode ?? 'none', modules: snapshot ? Object.entries(snapshot.modules).filter(([, m]) => m.state === 'enabled').map(([k]) => k).sort() : [] };
+  }
+
+  /* The member's own settings in this company (saved table views); never another member's */
+  @Get('me/settings/:key') @Authenticated()
+  async mySetting(@Ctx() ctx: RequestContext, @Param('key', settingKey) key: string) {
+    await this.member(ctx);
+    return (await this.company.getSetting(ctx, userOf(ctx), key)) ?? { value: null, version: 0 };
+  }
+
+  @Put('me/settings/:key') @Authenticated() @HttpCode(204)
+  async putMySetting(@Ctx() ctx: RequestContext, @Param('key', settingKey) key: string, @Body(new ZodPipe(settingBody)) b: z.infer<typeof settingBody>) {
+    await this.member(ctx);
+    await this.company.putSetting(ctx, userOf(ctx), key, b.value);
+  }
+
+  private async member(ctx: RequestContext) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    if (!(await this.authz.summary(ctx))) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
   }
 
   @Get('profile') @RequirePermission('company-core.profile.view')

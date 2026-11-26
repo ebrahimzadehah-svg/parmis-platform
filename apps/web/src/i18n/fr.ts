@@ -105,6 +105,7 @@ export const fr: Dict = {
     stale: 'La demande avait évolué entre-temps ; elle a été rechargée.', decided: 'Votre décision est enregistrée.', fallback: 'suppléant',
   },
   notifications: {
+    emailTitle: 'Recevoir une copie par e-mail', emailSub: 'Approbations en attente, décisions sur vos demandes et étapes en retard. Pas d’envoi si vous l’avez déjà lue ici.',
     kinds: { 'workflow.task': 'Approbation requise : {subject}', 'workflow.decided': '{subject} : {status}', 'workflow.notify': 'Pour information : {subject}', 'workflow.overdue': 'En retard : {subject}' },
     title: 'Notifications', markAllRead: 'Tout marquer comme lu', unreadOnly: 'Non lues uniquement', empty: 'Aucune notification.', live: 'En direct',
   },

@@ -1,7 +1,7 @@
 /* Notifications of the signed-in user in the active company. The stream is Server-Sent Events (SSE works unbuffered on
    this host, PROJECT_STATUS): the unread count, then a heartbeat; the client reconnects after 5 minutes. At most
    MAX_STREAMS open per process (TECH_STACK 7: the account counts threads and connections). */
-import { Body, Controller, Get, HttpCode, Inject, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { RequestContext } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated } from '../../../kernel/access';
@@ -12,6 +12,7 @@ import { NotificationService } from '../application/notification.service';
 
 const MAX_STREAMS = 20;
 let open = 0;
+const prefsBody = z.strictObject({ emailEnabled: z.boolean() });
 const markBody = z.strictObject({ ids: z.union([z.literal('all'), z.array(z.string().regex(/^[0-9a-f-]{36}$/i)).max(200)]) });
 
 const activeUser = (ctx: RequestContext) => {
@@ -32,6 +33,14 @@ export class NotificationController {
   @Post('items/read') @Authenticated() @HttpCode(200)
   async read(@Ctx() ctx: RequestContext, @Body(new ZodPipe(markBody)) b: z.infer<typeof markBody>) {
     return { updated: await this.notifications.markRead(ctx, activeUser(ctx), b.ids) };
+  }
+
+  @Get('preferences') @Authenticated()
+  async preferences(@Ctx() ctx: RequestContext) { return this.notifications.preferences(ctx, activeUser(ctx)); }
+
+  @Put('preferences') @Authenticated() @HttpCode(204)
+  async setPreferences(@Ctx() ctx: RequestContext, @Body(new ZodPipe(prefsBody)) b: z.infer<typeof prefsBody>) {
+    await this.notifications.setPreferences(ctx, activeUser(ctx), b.emailEnabled);
   }
 
   @Get('stream') @Authenticated()

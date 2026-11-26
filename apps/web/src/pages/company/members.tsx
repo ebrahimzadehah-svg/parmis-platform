@@ -11,7 +11,7 @@ import { useTableSetup } from '@/lib/table';
 import type { Assignment, LegalEntity, Member, OrgUnit, Project, Role } from '@/lib/types';
 import { ConfirmDialog, FormDialog, SelectField, TextField, useStepUp, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
-import { Loaded, PageHeader, StatusBadge, avatarName, roleName } from '../common';
+import { Loaded, Loading, PageHeader, StatusBadge, avatarName, roleName } from '../common';
 
 const VIEWS: SavedView[] = [
   { id: 'active', builtIn: 'active', filters: [{ id: 'a', field: 'status', op: 'is', value: 'active' }], group: 'none' },
@@ -50,7 +50,7 @@ export function MembersPage() {
 function MemberTable({ members, roles }: { members: Member[]; roles: Role[] }) {
   const { t } = useT();
   const { ready } = useReady();
-  const { adapter, lang, format } = useTableSetup('members');
+  const { adapter, lang, format, ready: viewsReady } = useTableSetup('members');
   const status = (s: string) => (t.status as Record<string, string>)[s] ?? s;
   const columns = useMemo<ColumnDef<Member, any>[]>(() => { // eslint-disable-line @typescript-eslint/no-explicit-any
     const ch = createColumnHelper<Member>();
@@ -66,6 +66,7 @@ function MemberTable({ members, roles }: { members: Member[]; roles: Role[] }) {
     { id: 'status', label: t.common.status, kind: 'status', get: (m) => m.status, options: ['active', 'suspended', 'ended'].map((s) => ({ value: s, label: status(s) })) },
     { id: 'kind', label: t.members.memberType, kind: 'enum', get: (m) => m.memberType, options: [...new Set(members.map((m) => m.memberType))].map((s) => ({ value: s, label: status(s) })) },
   ], [t, members]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!viewsReady) return <Loading />;
   return (
     <DataTable<Member>
       data={members} columns={columns} getRowId={(m) => m.id} ariaLabel={t.members.title} lang={lang} format={format}

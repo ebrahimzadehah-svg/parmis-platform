@@ -344,6 +344,11 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     const people = (await call('GET', '/v1/company-core/people', { token: m1.token })).json().items as { userId: string; displayName: string | null; email?: string }[];
     record('company: any member sees colleagues\' names (people), without e-mail addresses', people.length >= 2 && people.every((p) => p.displayName && !('email' in p)));
     record('company: the member list (administrator) carries names and e-mail addresses', Boolean(memberRow.displayName && memberRow.email));
+    const view = { views: [{ id: 'v1', name: 'Mine', filters: [], group: 'none' }] };
+    record('company: a member saves a table view on the server', (await call('PUT', '/v1/company-core/me/settings/table.projects', { token: m1.token, body: { value: view } })).statusCode === 204);
+    record('company: the member reads it back', JSON.stringify((await call('GET', '/v1/company-core/me/settings/table.projects', { token: m1.token })).json().value) === JSON.stringify(view));
+    record('company: another member does not see it', (await call('GET', '/v1/company-core/me/settings/table.projects', { token: a1 })).json().value === null);
+    record('company: a setting key outside the allowed shape is refused', (await call('GET', '/v1/company-core/me/settings/..%2Fx', { token: a1 })).statusCode === 400);
     record('company: a member cannot assign roles', typeOf(await call('POST', '/v1/company-core/role-assignments', { token: m1.token, body: { membershipId: memberRow.id, roleKey: 'executive', scope: { type: 'company', id: null }, reason: 'self promotion' } })) === 'permission-denied');
 
     /* Isolation between companies (scenario 11) */
@@ -474,7 +479,8 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
     manifest: { id: 'forms', version: '0.0.1', kind: 'shared-service', tablePrefix: 'frm_', entitlement: null, permissions: ['forms.selftest.approve'] },
     requestTypes: [{ key: 'forms.selftest', money: true, approvePermission: 'forms.selftest.approve', template: { name: 'Selftest approval', version: definition } }],
   };
-  const { app } = await createApp({ modules: [...MODULES, testModule as never], database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const wfMailer = new MemoryMailer();
+  const { app } = await createApp({ modules: [...MODULES, testModule as never], database, mailer: wfMailer, logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
   try {
     const { IdentityService } = await import('./modules/identity/public-api');
     const { PlatformService } = await import('./modules/platform/public-api');
@@ -586,6 +592,25 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
     record('workflow: the requester sees it under "my requests" with its description', (await wf.mine(ctxOf(p1), p1)).some((m) => m.id === g.requestId) && (await wf.get(ctxOf(p1), g.requestId, p1)).description === 'Buy two safety harnesses');
     await act(admin, g.requestId, 'approval', 'approve');
     record('workflow: the administrator approves the general request', (await wf.get(ctxOf(p1), g.requestId, p1)).status === 'approved');
+
+    /* E-mail copies of notifications (3.8): queued with the notification, sent once by the job, not when read or turned off */
+    const ntfOf = async (u: string, kind: string) => (await tdb.selectFrom('ntf_notifications').select(['id', 'kind']).where('recipient_user_id', '=', toBin(u)).where('kind', '=', kind).orderBy('created_at', 'desc').execute())[0];
+    const decided = await ntfOf(p1, 'workflow.decided');
+    const queued = decided ? await tdb.selectFrom('job_tasks').select('id').where('kind', '=', 'notification.email').where('dedup_key', '=', `ntf-email:${(await import('@pax/db')).fromBin(decided.id)}`).executeTakeFirst() : undefined;
+    record('notification: an e-mail copy is queued with the notification', Boolean(queued));
+    const decidedId = decided ? (await import('@pax/db')).fromBin(decided.id) : '';
+    const first = await notifications.sendEmail(ctxOf(p1), decidedId);
+    const again = await notifications.sendEmail(ctxOf(p1), decidedId);
+    const mail = wfMailer.sent.find((m) => m.kind === 'notification:workflow.decided');
+    record('notification: the job sends the e-mail once, in the language of the company, with a link to the request', first === 'sent' && again === 'skipped' && Boolean(mail?.text.includes(`/app/#/requests/${g.requestId}`)));
+    await notifications.setPreferences(ctxOf(admin), admin, false);
+    const g2 = await wf.submitGeneral(ctxOf(p1), { title: 'General selftest two' });
+    const task2 = await ntfOf(admin, 'workflow.task');
+    record('notification: a member who turned e-mail off gets no copy queued', Boolean(task2) && !(await tdb.selectFrom('job_tasks').select('id').where('dedup_key', '=', `ntf-email:${(await import('@pax/db')).fromBin(task2!.id)}`).executeTakeFirst()));
+    await notifications.setPreferences(ctxOf(admin), admin, true);
+    await notifications.markRead(ctxOf(admin), admin, 'all');
+    record('notification: a notification read in the app is not e-mailed', (await notifications.sendEmail(ctxOf(admin), (await import('@pax/db')).fromBin(task2!.id))) === 'skipped');
+    void g2;
   } finally {
     await app.close();
   }

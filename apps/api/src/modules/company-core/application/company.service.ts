@@ -2,6 +2,7 @@
    memberships, role assignments, legal entities, org units, the project register. All tenant data goes through the
    tenant-scoped handle; the only cross-tenant read is the membership directory (one query, user's own rows). */
 import { Inject, Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { systemContext, type RequestContext } from '@pax/shared';
@@ -385,4 +386,21 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       await AuthzService.bumpMember(trx, membershipId);
     });
   }
+
+  /* ---------- per-member settings (saved table views and similar; one JSON document per key) ---------- */
+
+  async getSetting(ctx: RequestContext, userId: string, key: string): Promise<{ value: unknown; version: number } | null> {
+    const r = await this.db(ctx).selectFrom('core_user_settings').select(['value', 'version']).where('user_id', '=', toBin(userId)).where('setting_key', '=', key).executeTakeFirst();
+    if (!r) return null;
+    return { value: typeof r.value === 'string' ? JSON.parse(r.value) : r.value, version: Number(r.version) };
+  }
+
+  async putSetting(ctx: RequestContext, userId: string, key: string, value: unknown): Promise<void> {
+    const json = JSON.stringify(value);
+    if (json.length > 32_768) throw invalid('The setting is too large');
+    await this.db(ctx).insertInto('core_user_settings')
+      .values({ id: toBin(uuidv7()), user_id: toBin(userId), setting_key: key, value: json, updated_at: instant(new Date()) })
+      .onDuplicateKeyUpdate({ value: json, version: sql`version + 1`, updated_at: instant(new Date()) }).execute();
+  }
+
 }

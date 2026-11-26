@@ -5,6 +5,7 @@ import { CompanyService } from './application/company.service';
 import { CompanyController } from './http/company.controller';
 import { manifest } from './manifest';
 import { companyCoreTables } from './migrations/0006_company-core_core';
+import { companyCoreUserSettings } from './migrations/0013_company-core_user_settings';
 
 export const companyCoreModule: PaxModule = {
   manifest,
@@ -15,5 +16,5 @@ export const companyCoreModule: PaxModule = {
     { provide: MEMBERSHIP_SINK, useExisting: CompanyService },
     { provide: MEMBERSHIP_DIRECTORY, useExisting: CompanyService },
   ],
-  migrations: { '0006_company-core_core': companyCoreTables },
+  migrations: { '0006_company-core_core': companyCoreTables, '0013_company-core_user_settings': companyCoreUserSettings },
 };

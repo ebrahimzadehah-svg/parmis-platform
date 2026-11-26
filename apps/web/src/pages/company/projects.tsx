@@ -11,7 +11,7 @@ import { useTableSetup } from '@/lib/table';
 import type { LegalEntity, Member, OrgUnit, Project } from '@/lib/types';
 import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
-import { Loaded, PageHeader, StatusBadge } from '../common';
+import { Loaded, Loading, PageHeader, StatusBadge } from '../common';
 
 const STATUSES = ['planned', 'active', 'closed', 'archived'];
 const VIEWS: SavedView[] = [
@@ -48,7 +48,7 @@ export function ProjectsPage() {
 
 function ProjectTable({ projects, entities, units }: { projects: Project[]; entities: LegalEntity[]; units: OrgUnit[] }) {
   const { t, fmt } = useT();
-  const { adapter, lang, format } = useTableSetup('projects');
+  const { adapter, lang, format, ready } = useTableSetup('projects');
   const leName = (id: string) => entities.find((e) => e.id === id)?.name ?? '—';
   const unitName = (id: string | null) => (id ? units.find((u) => u.id === id)?.name ?? '—' : '—');
   const columns = useMemo<ColumnDef<Project, any>[]>(() => { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -69,6 +69,7 @@ function ProjectTable({ projects, entities, units }: { projects: Project[]; enti
     { id: 'name', label: t.common.name, kind: 'text', get: (p) => `${p.code} ${p.name}` },
     { id: 'start', label: t.projects.startDate, kind: 'date', get: (p) => p.startDate ?? '' },
   ], [t, entities]);
+  if (!ready) return <Loading />;
   return (
     <DataTable<Project>
       data={projects} columns={columns} getRowId={(p) => p.id} ariaLabel={t.projects.title} lang={lang} format={format}

@@ -5,6 +5,7 @@ import { DirectionProvider } from '@radix-ui/react-direction';
 import { TooltipProvider } from '@pax/ui';
 import { PrefsProvider, usePrefs } from '@/lib/prefs';
 import { navigate, PUBLIC_PATHS, useRoute } from '@/lib/router';
+import { api } from '@/lib/api';
 import { SessionProvider, useSession } from '@/lib/session';
 import { StepUpProvider, ToastProvider } from '@/lib/ui';
 import { useT } from '@/lib/i18n';
@@ -40,6 +41,12 @@ function Router() {
   const route = useRoute();
   const [first, second] = route.segments;
   const token = route.query.get('token');
+
+  /* The language chosen in the app is kept on the account, so e-mails come in the same language */
+  const { lang } = usePrefs();
+  useEffect(() => {
+    if (state.kind === 'ready' || state.kind === 'choose-company') void api('PUT', '/identity/me/locale', { body: { locale: lang }, quiet: true }).catch(() => undefined);
+  }, [lang, state.kind]);
 
   /* After sign-in, continue an invitation that was opened before */
   useEffect(() => {

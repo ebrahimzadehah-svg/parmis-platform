@@ -98,11 +98,16 @@ export class IdentityService implements SessionResolver {
   }
 
   /* Names (and e-mail addresses) of the given users, for company-core lists; never a search over all users */
-  async namesOf(userIds: readonly string[]): Promise<Map<string, { displayName: string; email: string }>> {
+  async namesOf(userIds: readonly string[]): Promise<Map<string, { displayName: string; email: string; locale: string | null }>> {
     const ids = [...new Set(userIds)];
     if (!ids.length) return new Map();
-    const rows = await this.pdb.selectFrom('idn_users').select(['id', 'display_name', 'email']).where('id', 'in', ids.map(toBin)).execute();
-    return new Map(rows.map((r) => [fromBin(r.id), { displayName: r.display_name, email: r.email }]));
+    const rows = await this.pdb.selectFrom('idn_users').select(['id', 'display_name', 'email', 'locale']).where('id', 'in', ids.map(toBin)).execute();
+    return new Map(rows.map((r) => [fromBin(r.id), { displayName: r.display_name, email: r.email, locale: r.locale ?? null }]));
+  }
+
+  /* The language the user chose in the app: used for e-mails (notifications) */
+  async setLocale(userId: string, locale: 'fa' | 'en' | 'fr'): Promise<void> {
+    await this.pdb.updateTable('idn_users').set({ locale }).where('id', '=', toBin(userId)).execute();
   }
 
   async profile(userId: string) {

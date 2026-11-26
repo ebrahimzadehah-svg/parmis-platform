@@ -105,6 +105,7 @@ export const fa: Dict = {
     stale: 'درخواست در این فاصله پیش رفته بود و دوباره بارگذاری شد.', decided: 'تصمیم شما ثبت شد.', fallback: 'جایگزین',
   },
   notifications: {
+    emailTitle: 'رونوشت با ایمیل', emailSub: 'تأییدهای در انتظار شما، تصمیم‌ها درباره‌ی درخواست‌هایتان و مهلت‌های گذشته. اگر اینجا خوانده باشید فرستاده نمی‌شود.',
     kinds: { 'workflow.task': 'نیاز به تأیید: {subject}', 'workflow.decided': '{subject}: {status}', 'workflow.notify': 'برای اطلاع: {subject}', 'workflow.overdue': 'مهلت گذشته: {subject}' },
     title: 'اعلان‌ها', markAllRead: 'همه خوانده شد', unreadOnly: 'فقط خوانده‌نشده', empty: 'اعلانی نیست.', live: 'زنده',
   },
