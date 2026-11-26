@@ -5,19 +5,23 @@
 export type TenantStatus = 'provisioning' | 'active' | 'locked' | 'offboarding' | 'deleted';
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'grace' | 'suspended' | 'cancelled';
 export type AccessMode = 'full' | 'restricted' | 'read_only' | 'export_only' | 'none';
-export type Availability = 'ga' | 'beta' | 'coming-soon' | 'retired';
+/* planned: on the roadmap, no code; coming-soon: in development; beta and ga: released (ADR-029) */
+export type Availability = 'ga' | 'beta' | 'coming-soon' | 'planned' | 'retired';
 export type ModuleState = 'enabled' | 'read_only' | 'hidden' | 'blocked_dependency';
 export type Operation = 'read' | 'write' | 'expand' | 'export';
 
 export interface CatalogContent {
   modules?: string[];
+  /* <module>:<feature>, or <module>:* for every released feature of the module, future ones included (ADR-029) */
   features?: string[];
   /* Plan limits: number, or null for unlimited. A limit no item defines is 0 (fail closed). */
   limits?: Record<string, number | null>;
   /* Add-on increments, multiplied by the item quantity */
   limitIncrements?: Record<string, number>;
-  /* Full Suite: every generally available business module, including future ones */
+  /* Full Suite: every generally available business module and every released feature, including future ones */
   includesFutureModules?: boolean;
+  /* Default trial length when the item is given as a trial (ADR-029) */
+  trialDays?: number;
 }
 
 export interface SubscriptionItemInput {
@@ -27,6 +31,8 @@ export interface SubscriptionItemInput {
   quantity: number;
   effectiveFrom: Date;
   effectiveTo: Date | null;
+  /* A trial item: its source reads trial:<code> */
+  trial?: boolean;
 }
 
 export interface OverrideInput { kind: 'grant' | 'revoke' | 'set_limit'; key: string; value?: number | null; expiresAt: Date | null }
@@ -92,10 +98,16 @@ export function resolveEntitlements(input: ResolverInput): EntitlementSnapshot {
   /* 2. Active subscription items */
   const live = input.items.filter((i) => active(i.effectiveFrom, i.effectiveTo, now));
   for (const item of live) {
-    const source = `${item.kind}:${item.code}`;
+    const source = `${item.trial ? 'trial' : item.kind}:${item.code}`;
     for (const key of item.content.modules ?? []) grantModule(key, source);
-    if (item.content.includesFutureModules) for (const m of input.modules) if (m.kind === 'business' && m.availability === 'ga') grantModule(m.key, source);
-    for (const f of item.content.features ?? []) features.add(f);
+    if (item.content.includesFutureModules) {
+      for (const m of input.modules) if (m.kind === 'business' && m.availability === 'ga') grantModule(m.key, source);
+      for (const fi of input.features) if (info.get(fi.key.split(':')[0]!)?.kind === 'business') features.add(fi.key);
+    }
+    for (const f of item.content.features ?? []) {
+      if (f.endsWith(':*')) { const mod = f.slice(0, -1); for (const fi of input.features) if (fi.key.startsWith(mod)) features.add(fi.key); }
+      else features.add(f);
+    }
     for (const [k, v] of Object.entries(item.content.limits ?? {})) {
       const cur = limits[k];
       limits[k] = cur === null || v === null ? null : Math.max(cur ?? 0, v);
@@ -147,6 +159,34 @@ export function resolveEntitlements(input: ResolverInput): EntitlementSnapshot {
     limits,
     flags: [...input.enabledFlags].sort(),
   };
+}
+
+/* What a change does (console preview, ADR-029): modules gained, lost or changed state, features and limits */
+export interface SnapshotDiff {
+  accessMode: { from: AccessMode; to: AccessMode } | null;
+  modules: { key: string; from: ModuleState | null; to: ModuleState | null }[];
+  featuresAdded: string[];
+  featuresRemoved: string[];
+  limits: { key: string; from: number | null | undefined; to: number | null | undefined }[];
+}
+
+export function diffSnapshots(a: EntitlementSnapshot, b: EntitlementSnapshot): SnapshotDiff {
+  const keys = [...new Set([...Object.keys(a.modules), ...Object.keys(b.modules)])].sort();
+  const limitKeys = [...new Set([...Object.keys(a.limits), ...Object.keys(b.limits)])].sort();
+  return {
+    accessMode: a.accessMode === b.accessMode ? null : { from: a.accessMode, to: b.accessMode },
+    modules: keys.map((key) => ({ key, from: a.modules[key]?.state ?? null, to: b.modules[key]?.state ?? null })).filter((m) => m.from !== m.to),
+    featuresAdded: b.features.filter((f) => !a.features.includes(f)),
+    featuresRemoved: a.features.filter((f) => !b.features.includes(f)),
+    limits: limitKeys.map((key) => ({ key, from: a.limits[key], to: b.limits[key] })).filter((l) => l.from !== l.to),
+  };
+}
+
+/* Modules that more than one live item names: one access, and billing (Phase 8) must charge them once (ADR-029) */
+export function overlappingModules(items: Pick<SubscriptionItemInput, 'code' | 'content' | 'effectiveFrom' | 'effectiveTo'>[], now: Date): Record<string, string[]> {
+  const by: Record<string, string[]> = {};
+  for (const i of items.filter((x) => active(x.effectiveFrom, x.effectiveTo, now))) for (const m of i.content.modules ?? []) (by[m] ??= []).push(i.code);
+  return Object.fromEntries(Object.entries(by).filter(([, codes]) => codes.length > 1));
 }
 
 /* Steps 1 to 3 of the access order (SUBSCRIPTION_MODEL 3-3): null = allowed, otherwise the problem type */

@@ -37,9 +37,6 @@ export class ConsoleController {
   @Get('me') @Authenticated()
   me(@CurrentSession() s: RequestSession) { return this.staff.profile(s.userId); }
 
-  @Get('catalogue') @Authenticated()
-  async catalogue(@CurrentSession() s: RequestSession) { await this.access.require(s.userId, 'viewer'); return this.platform.catalogue(); }
-
   @Get('tenants') @Authenticated()
   async tenants(@CurrentSession() s: RequestSession, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     await this.access.require(s.userId, 'viewer');

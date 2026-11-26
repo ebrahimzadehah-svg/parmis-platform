@@ -5,8 +5,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  limitOf, resolveEntitlements, type CatalogContent, type EntitlementSnapshot, type ModuleInfo, type OverrideInput,
-  type SubscriptionItemInput, type SubscriptionStatus, type TenantStatus,
+  diffSnapshots, limitOf, overlappingModules, resolveEntitlements, type CatalogContent, type EntitlementSnapshot, type ModuleInfo, type OverrideInput,
+  type ResolverInput, type SubscriptionItemInput, type SubscriptionStatus, type TenantStatus,
 } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { MODULE_REQUIREMENTS, type ModuleRequirements } from '../../../kernel/tokens';
@@ -23,10 +23,25 @@ export class QuotaExceededError extends Error {
   }
 }
 
+export class CatalogueError extends Error {
+  constructor(readonly code: string, message: string, readonly detail?: unknown) { super(message); this.name = 'CatalogueError'; }
+}
+
+export interface NewItem { code: string; quantity?: number; trial?: boolean; trialDays?: number; from?: Date }
+
 export interface NewTenant {
   slug: string; displayName: string; kind: 'customer' | 'internal' | 'demo' | 'sandbox';
   country: string; locale: string; timezone: string; currency: string; createdVia: 'console' | 'signup' | 'system' | 'test';
 }
+
+/* A proposed change for the console preview: items to add, items to end now, overrides to add or drop */
+export interface EntitlementChange {
+  addItems?: SubscriptionItemInput[];
+  endItemIds?: string[];
+  addOverrides?: OverrideInput[];
+  revokeOverrideIds?: string[];
+}
+interface LoadedItem extends SubscriptionItemInput { id: string; trial: boolean }
 
 const CACHE_MS = 30_000; // section 3-2: in-process cache of at most 30 seconds
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
@@ -67,10 +82,12 @@ export class PlatformService {
     return this.recompute(tenantId);
   }
 
-  /* Creates the tenant's subscription (or adds items to it) from active catalogue items, then recomputes */
-  async subscribe(tenantId: string, items: { code: string; quantity?: number }[], status: SubscriptionStatus, reason: string, actorId: string | null = null): Promise<StoredSnapshot> {
+  /* Creates the tenant's subscription (or adds items to it) from active catalogue items, then recomputes.
+     An item can be a trial (ends after trialDays, or the item's own trialDays). Internal items never go to a customer. */
+  async subscribe(tenantId: string, items: NewItem[], status: SubscriptionStatus, reason: string, actorId: string | null = null): Promise<StoredSnapshot> {
     const now = new Date();
     await this.pdb.transaction().execute(async (trx) => {
+      const tenant = await trx.selectFrom('plat_tenants').select('kind').where('id', '=', toBin(tenantId)).forUpdate().executeTakeFirstOrThrow();
       let sub = await trx.selectFrom('plat_subscriptions').select(['id', 'status']).where('tenant_id', '=', toBin(tenantId)).forUpdate().executeTakeFirst();
       if (!sub) {
         const id = toBin(uuidv7());
@@ -80,13 +97,35 @@ export class PlatformService {
       }
       for (const it of items) {
         const v = await trx.selectFrom('plat_catalog_item_versions as v').innerJoin('plat_catalog_items as i', 'i.id', 'v.item_id')
-          .select(['v.id']).where('i.code', '=', it.code).where('i.status', '=', 'active').orderBy('v.version', 'desc').executeTakeFirst();
-        if (!v) throw new Error(`catalogue item ${it.code} is not active`);
+          .select(['v.id', 'v.content', 'i.audience']).where('i.code', '=', it.code).where('i.status', '=', 'active').orderBy('v.version', 'desc').executeTakeFirst();
+        if (!v) throw new CatalogueError('item-not-active', `catalogue item ${it.code} is not active`);
+        if (v.audience === 'internal' && tenant.kind === 'customer') throw new CatalogueError('internal-item', `${it.code} is for PAX's own companies only`);
+        const trialDays = it.trial ? (it.trialDays ?? parseJson<CatalogContent>(v.content).trialDays ?? 14) : null;
+        const from = it.from && it.from > now ? it.from : now;
         await trx.insertInto('plat_subscription_items').values({
-          id: toBin(uuidv7()), subscription_id: sub.id, tenant_id: toBin(tenantId), catalog_item_version_id: v.id, quantity: it.quantity ?? 1, effective_from: instant(now),
+          id: toBin(uuidv7()), subscription_id: sub.id, tenant_id: toBin(tenantId), catalog_item_version_id: v.id, quantity: it.quantity ?? 1,
+          effective_from: instant(from), effective_to: trialDays ? instant(new Date(from.getTime() + trialDays * 86_400_000)) : null,
+          trial: Boolean(it.trial), added_by: actorId && toBin(actorId),
         }).execute();
       }
     });
+    return this.recompute(tenantId);
+  }
+
+  /* Ends one item now (module deactivation, downgrade): its modules turn read-only, then hidden; nothing is deleted (S-5) */
+  async endItem(tenantId: string, itemId: string, reason: string): Promise<StoredSnapshot> {
+    if (!reason.trim()) throw new CatalogueError('reason-required', 'ending an item needs a reason');
+    const r = await this.pdb.updateTable('plat_subscription_items').set({ effective_to: instant(new Date()), ended_reason: reason.slice(0, 300) })
+      .where('id', '=', toBin(itemId)).where('tenant_id', '=', toBin(tenantId))
+      .where((eb) => eb.or([eb('effective_to', 'is', null), eb('effective_to', '>', instant(new Date()))])).executeTakeFirst();
+    if (!Number(r.numUpdatedRows)) throw new CatalogueError('not-found', 'no such active item');
+    return this.recompute(tenantId);
+  }
+
+  async revokeOverride(tenantId: string, overrideId: string): Promise<StoredSnapshot> {
+    const r = await this.pdb.updateTable('plat_entitlement_overrides').set({ revoked_at: instant(new Date()) })
+      .where('id', '=', toBin(overrideId)).where('tenant_id', '=', toBin(tenantId)).where('revoked_at', 'is', null).executeTakeFirst();
+    if (!Number(r.numUpdatedRows)) throw new CatalogueError('not-found', 'no such active override');
     return this.recompute(tenantId);
   }
 
@@ -99,42 +138,56 @@ export class PlatformService {
     return this.recompute(tenantId);
   }
 
+  /* Everything the resolver needs for one company, optionally with a proposed change applied (console preview) */
+  private async inputsFor(db: Kysely<any>, tenantId: string, now: Date, change: EntitlementChange = {}): Promise<ResolverInput & { itemRows: LoadedItem[] }> {
+    const tid = toBin(tenantId);
+    const tenant = await db.selectFrom('plat_tenants').select(['status', 'kind']).where('id', '=', tid).executeTakeFirstOrThrow();
+    const sub = await db.selectFrom('plat_subscriptions').select('status').where('tenant_id', '=', tid).executeTakeFirst();
+    const items = await db.selectFrom('plat_subscription_items as s')
+      .innerJoin('plat_catalog_item_versions as v', 'v.id', 's.catalog_item_version_id')
+      .innerJoin('plat_catalog_items as i', 'i.id', 'v.item_id')
+      .select(['s.id', 'i.code', 'i.kind', 'v.content', 's.quantity', 's.effective_from', 's.effective_to', 's.trial'])
+      .where('s.tenant_id', '=', tid).execute();
+    const overrides = await db.selectFrom('plat_entitlement_overrides').select(['id', 'kind', 'target_key', 'value', 'expires_at'])
+      .where('tenant_id', '=', tid).where('revoked_at', 'is', null).execute();
+    const mods = await db.selectFrom('plat_modules').select(['key', 'kind', 'availability', 'sold']).execute();
+    const feats = await db.selectFrom('plat_features').select(['key', 'availability']).execute();
+    const flags = await db.selectFrom('plat_feature_flags as f')
+      .leftJoin('plat_feature_flag_rules as r', (j) => j.onRef('r.flag_key', '=', 'f.key').on('r.tenant_id', '=', tid))
+      .leftJoin('plat_feature_flag_kind_rules as k', (j) => j.onRef('k.flag_key', '=', 'f.key').on('k.tenant_kind', '=', tenant.kind))
+      .select(['f.key', 'f.default_enabled', 'r.enabled as tenant_rule', 'k.enabled as kind_rule']).execute();
+
+    const ended = new Set(change.endItemIds ?? []);
+    const itemRows: LoadedItem[] = items.map((i) => ({
+      id: fromBin(i.id), code: i.code, kind: i.kind, content: parseJson<CatalogContent>(i.content), quantity: Number(i.quantity),
+      effectiveFrom: parseInstant(i.effective_from)!, effectiveTo: ended.has(fromBin(i.id)) ? now : parseInstant(i.effective_to), trial: Boolean(i.trial),
+    }));
+    const dropped = new Set(change.revokeOverrideIds ?? []);
+    return {
+      tenantStatus: tenant.status as TenantStatus,
+      subscriptionStatus: (sub?.status ?? (change.addItems?.length ? 'active' : null)) as SubscriptionStatus | null,
+      items: [...itemRows, ...(change.addItems ?? [])],
+      itemRows,
+      overrides: [
+        ...overrides.filter((o) => !dropped.has(fromBin(o.id))).map((o): OverrideInput => ({ kind: o.kind, key: o.target_key, value: o.value === null ? null : Number(o.value), expiresAt: parseInstant(o.expires_at) })),
+        ...(change.addOverrides ?? []),
+      ],
+      modules: mods.map((m): ModuleInfo => ({
+        key: m.key, kind: m.kind, availability: m.availability, sold: Boolean(m.sold),
+        requires: [...(this.requirements.get(m.key) ?? (m.kind === 'business' ? ['company-core'] : []))],
+      })),
+      features: feats.map((f) => ({ key: f.key, availability: f.availability })),
+      enabledFlags: flags.filter((f) => Boolean(f.tenant_rule ?? f.kind_rule ?? f.default_enabled)).map((f) => f.key),
+      now,
+    };
+  }
+
   /* Recomputes and stores a new snapshot version in one transaction (section 3-2) */
   async recompute(tenantId: string, now = new Date()): Promise<StoredSnapshot> {
     const tid = toBin(tenantId);
     const stored = await this.pdb.transaction().execute(async (trx) => {
-      const tenant = await trx.selectFrom('plat_tenants').select('status').where('id', '=', tid).forUpdate().executeTakeFirstOrThrow();
-      const sub = await trx.selectFrom('plat_subscriptions').select('status').where('tenant_id', '=', tid).executeTakeFirst();
-      const items = await trx.selectFrom('plat_subscription_items as s')
-        .innerJoin('plat_catalog_item_versions as v', 'v.id', 's.catalog_item_version_id')
-        .innerJoin('plat_catalog_items as i', 'i.id', 'v.item_id')
-        .select(['i.code', 'i.kind', 'v.content', 's.quantity', 's.effective_from', 's.effective_to'])
-        .where('s.tenant_id', '=', tid).execute();
-      const overrides = await trx.selectFrom('plat_entitlement_overrides').select(['kind', 'target_key', 'value', 'expires_at'])
-        .where('tenant_id', '=', tid).where('revoked_at', 'is', null).execute();
-      const mods = await trx.selectFrom('plat_modules').select(['key', 'kind', 'availability', 'sold']).execute();
-      const feats = await trx.selectFrom('plat_features').select(['key', 'availability']).execute();
-      const flags = await trx.selectFrom('plat_feature_flags as f')
-        .leftJoin('plat_feature_flag_rules as r', (j) => j.onRef('r.flag_key', '=', 'f.key').on('r.tenant_id', '=', tid))
-        .select(['f.key', 'f.default_enabled', 'r.enabled']).execute();
-
-      const snapshot = resolveEntitlements({
-        tenantStatus: tenant.status as TenantStatus,
-        subscriptionStatus: (sub?.status ?? null) as SubscriptionStatus | null,
-        items: items.map((i): SubscriptionItemInput => ({
-          code: i.code, kind: i.kind, content: parseJson<CatalogContent>(i.content), quantity: Number(i.quantity),
-          effectiveFrom: parseInstant(i.effective_from)!, effectiveTo: parseInstant(i.effective_to),
-        })),
-        overrides: overrides.map((o): OverrideInput => ({ kind: o.kind, key: o.target_key, value: o.value === null ? null : Number(o.value), expiresAt: parseInstant(o.expires_at) })),
-        modules: mods.map((m): ModuleInfo => ({
-          key: m.key, kind: m.kind, availability: m.availability, sold: Boolean(m.sold),
-          requires: [...(this.requirements.get(m.key) ?? (m.kind === 'business' ? ['company-core'] : []))],
-        })),
-        features: feats.map((f) => ({ key: f.key, availability: f.availability })),
-        enabledFlags: flags.filter((f) => (f.enabled ?? f.default_enabled) ? true : false).map((f) => f.key),
-        now,
-      });
-
+      await trx.selectFrom('plat_tenants').select('id').where('id', '=', tid).forUpdate().executeTakeFirstOrThrow();
+      const snapshot = resolveEntitlements(await this.inputsFor(trx, tenantId, now));
       const last = await trx.selectFrom('plat_entitlement_snapshots').select((eb) => eb.fn.max('version').as('v')).where('tenant_id', '=', tid).executeTakeFirst();
       const version = Number(last?.v ?? 0) + 1;
       await trx.updateTable('plat_entitlement_snapshots').set({ is_current: null }).where('tenant_id', '=', tid).where('is_current', '=', 1).execute();
@@ -145,6 +198,66 @@ export class PlatformService {
     });
     this.cache.set(tenantId, { at: Date.now(), snapshot: stored });
     return stored;
+  }
+
+  /* Every company whose snapshot can change after a catalogue or flag change (the customer app sees it within 30 s) */
+  async recomputeAll(f: { kind?: string } = {}): Promise<number> {
+    let q = this.pdb.selectFrom('plat_tenants').select('id').where('status', '!=', 'deleted');
+    if (f.kind) q = q.where('kind', '=', f.kind);
+    const rows = await q.execute();
+    for (const r of rows) await this.recompute(fromBin(r.id));
+    return rows.length;
+  }
+
+  /* What a change would do, without storing anything (console preview, ADR-029) */
+  async preview(tenantId: string, change: EntitlementChange) {
+    const now = new Date();
+    const base = await this.inputsFor(this.pdb, tenantId, now);
+    const next = await this.inputsFor(this.pdb, tenantId, now, change);
+    const before = resolveEntitlements(base);
+    const after = resolveEntitlements(next);
+    return { before, after, diff: diffSnapshots(before, after), overlaps: overlappingModules(next.items, now) };
+  }
+
+  /* Items, overrides and flags of one company, with the effective result and the source of every module */
+  async entitlementsOf(tenantId: string) {
+    const now = new Date();
+    const input = await this.inputsFor(this.pdb, tenantId, now);
+    const tid = toBin(tenantId);
+    const meta = await this.pdb.selectFrom('plat_subscription_items as s')
+      .innerJoin('plat_catalog_item_versions as v', 'v.id', 's.catalog_item_version_id').innerJoin('plat_catalog_items as i', 'i.id', 'v.item_id')
+      .select(['s.id', 'i.name_i18n', 'v.version', 's.ended_reason']).where('s.tenant_id', '=', tid).execute();
+    const metaOf = new Map(meta.map((m) => [fromBin(m.id), m]));
+    const overrides = await this.pdb.selectFrom('plat_entitlement_overrides')
+      .select(['id', 'kind', 'target_key', 'value', 'reason', 'expires_at', 'created_at', 'revoked_at']).where('tenant_id', '=', tid).orderBy('created_at', 'desc').limit(100).execute();
+    const tenant = await this.pdb.selectFrom('plat_tenants').select('kind').where('id', '=', tid).executeTakeFirstOrThrow();
+    const flags = await this.pdb.selectFrom('plat_feature_flags as f')
+      .leftJoin('plat_feature_flag_rules as r', (j) => j.onRef('r.flag_key', '=', 'f.key').on('r.tenant_id', '=', tid))
+      .leftJoin('plat_feature_flag_kind_rules as k', (j) => j.onRef('k.flag_key', '=', 'f.key').on('k.tenant_kind', '=', tenant.kind))
+      .select(['f.key', 'f.description', 'f.default_enabled', 'r.enabled as tenant_rule', 'k.enabled as kind_rule']).orderBy('f.key').execute();
+    const live = (from: Date, to: Date | null) => from <= now && (to === null || now < to);
+    return {
+      effective: { ...resolveEntitlements(input), current: await this.snapshot(tenantId) },
+      items: input.itemRows.map((i) => {
+        const m = metaOf.get(i.id);
+        return {
+          id: i.id, code: i.code, kind: i.kind, name: m ? parseJson<Record<string, string>>(m.name_i18n) : null, version: m ? Number(m.version) : null,
+          content: i.content, quantity: i.quantity, trial: i.trial, from: i.effectiveFrom.toISOString(), to: i.effectiveTo?.toISOString() ?? null,
+          active: live(i.effectiveFrom, i.effectiveTo), endedReason: m?.ended_reason ?? null,
+        };
+      }),
+      overlaps: overlappingModules(input.itemRows, now),
+      overrides: overrides.map((o) => ({
+        id: fromBin(o.id), kind: o.kind, key: o.target_key, value: o.value === null ? null : Number(o.value), reason: o.reason,
+        expiresAt: o.expires_at, createdAt: o.created_at, revokedAt: o.revoked_at,
+        active: o.revoked_at === null && (o.expires_at === null || now < parseInstant(o.expires_at)!),
+      })),
+      flags: flags.map((f) => ({
+        key: f.key, description: f.description, default: Boolean(f.default_enabled),
+        tenantRule: f.tenant_rule === null ? null : Boolean(f.tenant_rule), kindRule: f.kind_rule === null ? null : Boolean(f.kind_rule),
+        enabled: Boolean(f.tenant_rule ?? f.kind_rule ?? f.default_enabled),
+      })),
+    };
   }
 
   /* Current snapshot; null means no snapshot, which every caller treats as "deny" (fail closed, 13-6) */
@@ -239,16 +352,6 @@ export class PlatformService {
     });
     this.invalidate(tenantId);
     return this.recompute(tenantId);
-  }
-
-  /* Plans and modules that can be sold now (wizard choices) */
-  async catalogue() {
-    const rows = await this.pdb.selectFrom('plat_catalog_items').select(['code', 'kind', 'audience', 'name_i18n']).where('status', '=', 'active').orderBy('kind').orderBy('code').execute();
-    const modules = await this.pdb.selectFrom('plat_modules').select(['key', 'kind', 'availability', 'sold']).orderBy('key').execute();
-    return {
-      items: rows.map((r) => ({ code: r.code, kind: r.kind, audience: r.audience, name: parseJson<Record<string, string>>(r.name_i18n) })),
-      modules: modules.map((m) => ({ key: m.key, kind: m.kind, availability: m.availability, sold: Boolean(m.sold) })),
-    };
   }
 
   async startProvisioning(input: unknown, actorId: string | null): Promise<string> {

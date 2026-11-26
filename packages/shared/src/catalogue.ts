@@ -43,6 +43,12 @@ export const MODULE_CATALOGUE = {
   risk: { kind: 'business', prefix: 'risk_' },
   correspondence: { kind: 'business', prefix: 'cor_' },
   'company-management': { kind: 'business', prefix: 'cm_' },
+  /* ADR-029: reserved for the product taxonomy (no code yet; availability 'planned' in plat_modules) */
+  inventory: { kind: 'business', prefix: 'inv_' },
+  manufacturing: { kind: 'business', prefix: 'mfg_' },
+  sales: { kind: 'business', prefix: 'sal_' },
+  energy: { kind: 'business', prefix: 'enr_' },
+  analytics: { kind: 'business', prefix: 'anl_' },
 } as const satisfies Record<string, CatalogueEntry>;
 
 export type ModuleId = keyof typeof MODULE_CATALOGUE;

@@ -29,7 +29,7 @@ import { MemoryMailer } from './kernel/mailer';
 import { MODULES } from './modules';
 import { hotp, stepAt } from './kernel/auth/totp';
 import { normalizeEmail } from './modules/identity/public-api';
-import { purgePlatformTenant, purgeTenant, purgeUser } from './tools/purge';
+import { purgeCatalogue, purgePlatformTenant, purgeTenant, purgeUser } from './tools/purge';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -65,6 +65,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
   const selftestEmails: string[] = [];
   const selftestStaff: string[] = [];
   const selftestTenants: string[] = [];
+  const selftestCatalogue = { items: [] as string[], flags: [] as string[] };
   try {
     await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
     await sql`DROP TABLE IF EXISTS ${sql.id(P)}`.execute(mig);
@@ -149,7 +150,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     await workflowSelftest(app, selftestEmails, selftestTenants);
 
     /* 10. Platform Owner Console: staff sign-in (PHASE4_PLAN 4.1) */
-    await consoleSelftest(app, mig, selftestStaff, selftestTenants, selftestEmails);
+    await consoleSelftest(app, mig, selftestStaff, selftestTenants, selftestEmails, selftestCatalogue);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -164,6 +165,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       /* rows of the synthetic companies and users, children first (tools/purge) */
       for (const tid of selftestTenants) await purgeTenant(mig, tid, AUDIT);
       for (const email of selftestEmails) await purgeUser(mig, email);
+      await purgeCatalogue(mig, selftestCatalogue.items, selftestCatalogue.flags);
       if (platformTenant) await purgePlatformTenant(mig, platformTenant);
       for (const id of selftestStaff) {
         const b = toBin(id);
@@ -676,7 +678,7 @@ function isolationRoutes(): { method: string; path: string }[] {
 }
 
 /* ---------- 10. console staff sign-in ---------- */
-async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: string[], tenants: string[], emails: string[]) {
+async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: string[], tenants: string[], emails: string[], made: { items: string[]; flags: string[] }) {
   const { CONSOLE_MODULES } = await import('./console-modules');
   const { StaffService } = await import('./modules/platform/public-api');
   const prevCookie = process.env.PAX_SESSION_COOKIE;
@@ -749,6 +751,53 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     const reopened = await call('PUT', `/v1/console/tenants/${run.tenantId}/status`, { token: ok, body: { status: 'active', reason: 'selftest unlock' } });
     record('console: reactivating gives access back', reopened.statusCode === 200 && reopened.json().accessMode === 'full');
     record('console: a status change needs a reason', (await call('PUT', `/v1/console/tenants/${run.tenantId}/status`, { token: ok, body: { status: 'locked', reason: '' } })).statusCode === 400);
+    /* 4.3: flexible catalogue and one company's subscription (ADR-029) */
+    const tid = run.tenantId as string;
+    const cat = (await call('GET', '/v1/console/catalogue', { token: ok })).json();
+    record('catalogue: product families, planned modules and draft example bundles are listed',
+      cat.families?.length >= 14 && cat.modules?.some((m: { key: string; availability: string; hasCode: boolean }) => m.key === 'inventory' && m.availability === 'planned' && !m.hasCode)
+      && cat.items?.filter((i: { code: string; status: string }) => i.code.startsWith('pax-') && i.status === 'draft').length >= 12);
+    record('catalogue: a module without code cannot be released', (await call('PUT', '/v1/console/catalogue/modules/inventory', { token: ok, body: { availability: 'ga', reason: 'selftest' } })).statusCode === 409);
+    record('catalogue: a public bundle naming unreleased modules cannot be sold', (await call('PUT', '/v1/console/catalogue/items/pax-epc/status', { token: ok, body: { status: 'active', reason: 'selftest' } })).statusCode === 409);
+    record('catalogue: an item naming an unknown module is refused', (await call('POST', '/v1/console/catalogue/items', { token: ok, body: { code: `selftest-bad-${Date.now()}`, kind: 'bundle', name: { en: 'Bad' }, content: { modules: ['no-such-module'] } } })).statusCode === 400);
+    const plan = `selftest-plan-${Date.now()}`; made.items.push(plan);
+    const createdPlan = await call('POST', '/v1/console/catalogue/items', { token: ok, body: { code: plan, kind: 'plan', name: { en: 'Selftest plan' }, content: { limits: { users_full: 5 } } } });
+    const activePlan = await call('PUT', `/v1/console/catalogue/items/${plan}/status`, { token: ok, body: { status: 'active', reason: 'selftest' } });
+    record('catalogue: the owner creates a plan as a draft and makes it sellable', createdPlan.statusCode === 201 && createdPlan.json().status === 'draft' && activePlan.json().status === 'active');
+    const ent0 = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json();
+    const internalItem = ent0.items?.find((i: { code: string }) => i.code === 'internal-all');
+    const pv = await call('POST', `/v1/console/tenants/${tid}/entitlements/preview`, { token: ok, body: { addItems: [{ code: plan }], endItemIds: [internalItem?.id] } });
+    const ent1 = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json();
+    record('company: the preview shows the effect (unlimited users become 5) and stores nothing',
+      pv.statusCode === 200 && pv.json().diff.limits.some((l: { key: string; from: unknown; to: unknown }) => l.key === 'users_full' && l.from === null && l.to === 5) && ent1.items.length === ent0.items.length,
+      `${pv.statusCode} ${pv.body.slice(0, 200)}`);
+    const added = await call('POST', `/v1/console/tenants/${tid}/items`, { token: ok, body: { items: [{ code: plan }], reason: 'selftest plan' } });
+    const ended = await call('POST', `/v1/console/tenants/${tid}/items/${internalItem?.id}/end`, { token: ok, body: { reason: 'selftest move to plan' } });
+    record('company: an item is added and another ended, each with a reason', added.statusCode === 201 && ended.statusCode === 200 && ended.json().limits.users_full === 5, `${added.statusCode} ${ended.statusCode} ${ended.body.slice(0, 160)}`);
+    await call('POST', `/v1/console/catalogue/items/${plan}/versions`, { token: ok, body: { content: { limits: { users_full: 8 } }, note: 'selftest more users' } });
+    const ent2 = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json();
+    record('catalogue: a new version does not change what a company already has', ent2.effective.limits.users_full === 5 && ent2.items.some((i: { code: string; version: number; active: boolean }) => i.code === plan && i.version === 1 && i.active));
+    const ov = await call('POST', `/v1/console/tenants/${tid}/overrides`, { token: ok, body: { kind: 'set_limit', key: 'users_full', value: 20, reason: 'selftest pilot' } });
+    const ovId = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json().overrides.find((o: { active: boolean; key: string }) => o.active && o.key === 'users_full')?.id;
+    const rv = await call('POST', `/v1/console/tenants/${tid}/overrides/${ovId}/revoke`, { token: ok, body: { reason: 'selftest end of pilot' } });
+    record('company: an override with a reason wins, and revoking it restores the plan', ov.statusCode === 201 && ov.json().limits.users_full === 20 && rv.statusCode === 200 && rv.json().limits.users_full === 5);
+    const trial = await call('POST', `/v1/console/tenants/${tid}/items`, { token: ok, body: { items: [{ code: plan, trial: true, trialDays: 7 }], reason: 'selftest trial' } });
+    const trialItem = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json().items.find((i: { trial: boolean }) => i.trial);
+    record('company: a trial item ends by itself after its days', trial.statusCode === 201 && Boolean(trialItem?.to) && Math.round((Date.parse(trialItem.to) - Date.parse(trialItem.from)) / 86_400_000) === 7);
+    const flag = `selftest.flag${Date.now()}`; made.flags.push(flag);
+    await call('POST', '/v1/console/flags', { token: ok, body: { key: flag, description: 'selftest flag', default: false, reason: 'selftest' } });
+    await call('PUT', `/v1/console/flags/${flag}`, { token: ok, body: { scope: { kind: 'tenant-kind', tenantKind: 'sandbox' }, enabled: true, reason: 'selftest' } });
+    const onByKind = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json().flags.find((f: { key: string }) => f.key === flag)?.enabled;
+    await call('PUT', `/v1/console/flags/${flag}`, { token: ok, body: { scope: { kind: 'tenant', tenantId: tid }, enabled: false, reason: 'selftest' } });
+    const offByTenant = (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).json().flags.find((f: { key: string }) => f.key === flag)?.enabled;
+    record('flags: a rule for a kind of company turns a flag on; a rule for one company wins', onByKind === true && offByTenant === false);
+    await sql`UPDATE plat_staff_users SET role = 'operator' WHERE id = ${toBin(staffId)}`.execute(mig);
+    record('catalogue: an operator manages a company subscription but cannot change the catalogue',
+      (await call('POST', '/v1/console/catalogue/items', { token: ok, body: { code: `${plan}-op`, kind: 'plan', name: { en: 'x' }, content: { limits: { users_full: 1 } } } })).statusCode === 403
+      && (await call('GET', `/v1/console/tenants/${tid}/entitlements`, { token: ok })).statusCode === 200);
+    await sql`UPDATE plat_staff_users SET role = 'owner' WHERE id = ${toBin(staffId)}`.execute(mig);
+    record('catalogue: every catalogue and subscription change is in the staff event log',
+      Number((await sql<{ n: number }>`SELECT COUNT(*) AS n FROM plat_staff_events WHERE staff_id = ${toBin(staffId)} AND kind IN ('catalogue-item-created', 'catalogue-item-versioned', 'company-items-added', 'company-item-ended', 'company-override-added', 'company-override-revoked', 'flag-set')`.execute(mig)).rows[0]?.n) >= 8);
     await sql`UPDATE plat_staff_users SET role = 'viewer' WHERE id = ${toBin(staffId)}`.execute(mig);
     record('console: a viewer can read companies but not create one', (await call('GET', '/v1/console/tenants', { token: ok })).statusCode === 200
       && (await call('POST', '/v1/console/tenants', { token: ok, body: { ...wizard, slug: `${slug}-v` } })).statusCode === 403);

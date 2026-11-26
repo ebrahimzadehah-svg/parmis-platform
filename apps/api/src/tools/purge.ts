@@ -48,3 +48,15 @@ export async function purgeUser(mig: Kysely<any>, email: string): Promise<void> 
   }
   await sql`DELETE FROM idn_users WHERE id = ${id}`.execute(mig);
 }
+
+/* Catalogue items and flags made by the selftest (codes start with selftest-); run after the companies that used them */
+export async function purgeCatalogue(mig: Kysely<any>, codes: string[], flags: string[]): Promise<void> {
+  for (const code of codes.filter((c) => c.startsWith('selftest-'))) {
+    await sql`DELETE v FROM plat_catalog_item_versions v JOIN plat_catalog_items i ON i.id = v.item_id WHERE i.code = ${code}`.execute(mig);
+    await sql`DELETE FROM plat_catalog_items WHERE code = ${code}`.execute(mig);
+  }
+  for (const key of flags.filter((f) => f.startsWith('selftest.'))) {
+    for (const table of ['plat_feature_flag_rules', 'plat_feature_flag_kind_rules']) await sql`DELETE FROM ${sql.id(table)} WHERE flag_key = ${key}`.execute(mig);
+    await sql`DELETE FROM plat_feature_flags WHERE key = ${key}`.execute(mig);
+  }
+}

@@ -1,5 +1,6 @@
 import type { PaxModule } from '../../kernel/module';
 import { ENTITLEMENT_SOURCE } from '../../kernel/tokens';
+import { CatalogueService } from './application/catalogue.service';
 import { PlatformService } from './application/platform.service';
 import { StaffService } from './application/staff.service';
 import { HealthController } from './http/health.controller';
@@ -10,10 +11,11 @@ import { platformRiskModule } from './migrations/0011_platform_risk_module';
 import { platformStaff } from './migrations/0014_platform_staff';
 import { platformProvisioning } from './migrations/0015_platform_provisioning';
 import { platformProvisioningColumn } from './migrations/0016_platform_provisioning_column';
+import { platformFlexibleCatalogue } from './migrations/0017_platform_flexible_catalogue';
 
 export const platformModule: PaxModule = {
   manifest,
   controllers: [HealthController],
-  providers: [PlatformService, StaffService, { provide: ENTITLEMENT_SOURCE, useExisting: PlatformService }],
-  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn },
+  providers: [PlatformService, CatalogueService, StaffService, { provide: ENTITLEMENT_SOURCE, useExisting: PlatformService }],
+  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn, '0017_platform_flexible_catalogue': platformFlexibleCatalogue },
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accessModeOf, aiEnabled, checkAccess, hasEntitlement, limitOf, resolveEntitlements,
+  accessModeOf, aiEnabled, checkAccess, diffSnapshots, hasEntitlement, limitOf, overlappingModules, resolveEntitlements,
   type ModuleInfo, type ResolverInput, type SubscriptionItemInput,
 } from '../src/entitlements';
 
@@ -21,7 +21,12 @@ const modules: ModuleInfo[] = [
 const features = [
   { key: 'finance:multi-currency', availability: 'ga' as const },
   { key: 'ai:search', availability: 'coming-soon' as const },
+  { key: 'risk:hazop', availability: 'ga' as const },
+  { key: 'risk:lopa', availability: 'ga' as const },
+  { key: 'risk:qra', availability: 'planned' as const },
 ];
+modules.push({ key: 'risk', kind: 'business', availability: 'ga', requires: ['company-core'], sold: true });
+modules.push({ key: 'inventory', kind: 'business', availability: 'planned', requires: ['company-core'], sold: true });
 const item = (code: string, kind: SubscriptionItemInput['kind'], content: SubscriptionItemInput['content'], from = day(-30), to: Date | null = null, quantity = 1): SubscriptionItemInput =>
   ({ code, kind, content, quantity, effectiveFrom: from, effectiveTo: to });
 const resolve = (over: Partial<ResolverInput> = {}) => resolveEntitlements({
@@ -46,6 +51,7 @@ describe('entitlement resolver', () => {
     const s = resolve({ items: [item('suite', 'bundle', { includesFutureModules: true })] });
     expect(s.modules.finance?.state).toBe('enabled');
     expect(s.modules.equipment).toBeUndefined();
+    expect(s.features).toEqual(['finance:multi-currency', 'risk:hazop', 'risk:lopa']);
   });
 
   it('ignores items not yet effective or already ended, and keeps ended modules read-only then hidden (S-5)', () => {
@@ -112,6 +118,60 @@ describe('entitlement resolver', () => {
     expect(aiEnabled(s)).toBe(false);
     const noFlag = resolve({ items: [item('ai', 'addon', { modules: ['ai'] })] });
     expect(aiEnabled(noFlag)).toBe(false);
+  });
+});
+
+describe('flexible subscriptions (ADR-029, section 28 scenarios at entitlement level)', () => {
+  it('scenario 2: several modules bought one by one', () => {
+    const s = resolve({ items: [item('fin', 'module', { modules: ['finance'] }), item('prc', 'module', { modules: ['procurement'] })] });
+    expect(['finance', 'procurement'].map((k) => s.modules[k]?.state)).toEqual(['enabled', 'enabled']);
+    expect(checkAccess(s, 'hse-quality', 'read')).toBe('module-not-entitled');
+  });
+
+  it('scenario 4: adding a module later changes only that module', () => {
+    const before = resolve({ items: [item('fin', 'module', { modules: ['finance'] })] });
+    const after = resolve({ items: [item('fin', 'module', { modules: ['finance'] }), item('hse', 'module', { modules: ['hse-quality'] }, day(-1))] });
+    expect(diffSnapshots(before, after).modules).toEqual([{ key: 'hse-quality', from: null, to: 'enabled' }]);
+  });
+
+  it('scenario 5: ending one module keeps its data readable and leaves the others alone', () => {
+    const s = resolve({ items: [item('fin', 'module', { modules: ['finance'] }), item('prc', 'module', { modules: ['procurement'] }, day(-60), day(-1))] });
+    expect(s.modules.finance?.state).toBe('enabled');
+    expect(s.modules.procurement?.state).toBe('read_only');
+  });
+
+  it('scenario 6: the end of the subscription leaves export only', () => {
+    const s = resolve({ subscriptionStatus: 'cancelled', items: [item('fin', 'module', { modules: ['finance'] })] });
+    expect(checkAccess(s, 'finance', 'write')).toBe('subscription-inactive');
+    expect(checkAccess(s, 'finance', 'export')).toBeNull();
+  });
+
+  it('one specialist study sold alone: HAZOP without the other risk studies', () => {
+    const s = resolve({ items: [item('hazop', 'module', { modules: ['risk'], features: ['risk:hazop'] })] });
+    expect(hasEntitlement(s, 'risk:hazop')).toBe(true);
+    expect(hasEntitlement(s, 'risk:lopa')).toBe(false);
+  });
+
+  it('<module>:* gives every released feature of the module, and later ones when released', () => {
+    const s = resolve({ items: [item('ps', 'bundle', { modules: ['risk'], features: ['risk:*'] })] });
+    expect(s.features).toEqual(['risk:hazop', 'risk:lopa']);
+  });
+
+  it('a planned module is never granted, whatever sells it', () => {
+    const s = resolve({ items: [item('inv', 'module', { modules: ['inventory'] })], overrides: [{ kind: 'grant', key: 'inventory', expiresAt: null }] });
+    expect(s.modules.inventory).toBeUndefined();
+  });
+
+  it('overlapping bundles give one access and are reported for billing', () => {
+    const items = [item('epc', 'bundle', { modules: ['finance', 'procurement'] }), item('biz', 'bundle', { modules: ['finance'] }), item('old', 'bundle', { modules: ['procurement'] }, day(-60), day(-1))];
+    const s = resolve({ items });
+    expect(s.modules.finance).toEqual({ state: 'enabled', source: 'bundle:epc' });
+    expect(overlappingModules(items, now)).toEqual({ finance: ['epc', 'biz'] });
+  });
+
+  it('a trial item is labelled as a trial', () => {
+    const s = resolve({ items: [{ ...item('hse', 'module', { modules: ['hse-quality'] }, day(-1), day(13)), trial: true }] });
+    expect(s.modules['hse-quality']?.source).toBe('trial:hse');
   });
 });
 
