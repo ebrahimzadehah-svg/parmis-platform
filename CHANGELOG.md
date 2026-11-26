@@ -6,6 +6,14 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Phase 4-A (Owner Console), staging only
 
+### 4.3 Flexible modular catalogue — 2026-11-27 [1405/09/06]
+- Product architecture (ADR-029, docs/strategy/PRODUCT_ARCHITECTURE.md): product families, software modules, features,
+  and commercial items (plan, single module, suite, industry or custom bundle, add-on) as data the owner edits.
+- Five module ids reserved as planned: inventory, manufacturing, sales, energy, analytics. Feature wildcards
+  (`risk:*`), Full Suite includes released features, per-item trials, flag rules by company kind.
+- Console API: catalogue (families, release state, items, versions, status), each company's subscription with
+  preview and overlap report, overrides, flags. Twelve example bundles as drafts; nothing is sellable until released.
+
 ### 4.1–4.2 Console identity and companies — 2026-11-27 [1405/09/06]
 - Separate Owner Console build and app at `admin.staging.pax-parmis.fr/api` (ADR-028): staff accounts apart from customer
   users, mandatory two-step sign-in from the first sign-in, own session cookie, roles viewer / operator / owner.

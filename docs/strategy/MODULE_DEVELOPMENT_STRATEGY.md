@@ -93,7 +93,9 @@ Design System تأییدشده (ADR-017، `@pax/ui`) حفظ می‌شود. هر 
 | `hse-quality` | 4.8 HSE Management (اولویت بالا) |
 | `risk` | 4.9 Risk Management & Process Safety (اولویت بالا؛ مدل‌سازی پیامد فقط با موتور معتبر بیرونی) |
 | `equipment` | 4.10 Equipment, Maintenance & Asset Management |
-| (نقشه‌ی راه آینده) | 4.11 Energy & Sustainability |
+| `inventory`، `manufacturing`، `sales` (ADR-029) | Supply Chain، Manufacturing، Commercial (اصلاحیه‌ی معماری محصول بندهای ۴ تا ۷ و ۱۲: SAP، Oracle، Dynamics 365، Odoo، Sage X3، IFS، Infor، Siemens Opcenter، DELMIA) |
+| `energy` (ADR-029؛ نقشه‌ی راه آینده) | 4.11 Energy & Sustainability (ISO 50001؛ EcoStruxure و EMSهای صنعتی) |
+| `analytics` (ADR-029) | BI پیشرفته؛ گزارش پایه در هر ماژول |
 | `reporting`، `ai`، `company-management` | 4.12 Business Intelligence & AI |
 
 ## ۱۱. قاعده‌های ویژه‌ی محاسبات حساس
