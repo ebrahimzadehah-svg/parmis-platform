@@ -11,9 +11,11 @@ import { cn } from '@pax/ui';
 import { ApprovalTimeline, Avatar, Badge, Code, Progress } from '@pax/ui';
 import { Button } from '@pax/ui';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
-import { Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Tooltip } from '@pax/ui';
+import { Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, SheetDismiss, Tooltip, useLayout, useSheetPresentation } from '@pax/ui';
 import { useShell } from '@/components/shell/context';
 import { ProjectDot } from '@/components/shell/common';
+import { AiContextButton } from '@pax/ui/ai';
+import { useAi } from '@/ai/ai-context';
 
 /* Client Statement no. 4: one component, two presentations (side sheet over the list, or full page). */
 
@@ -24,6 +26,9 @@ export function StatementDetail({ mode, onClose, onToggleMode }: { mode: 'sheet'
   const [decision, setDecision] = useState<null | 'approve' | 'return'>(null);
   const [comment, setComment] = useState('');
   const [comments, setComments] = useState(STATEMENT_COMMENTS);
+  const full = useSheetPresentation() === 'fullscreen' && mode === 'sheet';
+  const mobile = useLayout() === 'mobile';
+  const ai = useAi();
   const s = STATEMENT;
   const p = projectById(s.projectId);
   const r = t.record;
@@ -49,16 +54,17 @@ export function StatementDetail({ mode, onClose, onToggleMode }: { mode: 'sheet'
   ];
 
   const header = (
-    <header className={cn('flex shrink-0 flex-col gap-2 border-b border-line', mode === 'page' ? 'px-6 pb-3 pt-4' : 'px-4 pb-3 pt-3')}>
-      <div className="flex items-center gap-2 text-xs text-fg-2">
+    <header className={cn('flex shrink-0 flex-col gap-2 border-b border-line', mode === 'page' ? 'px-4 pb-3 pt-4 md:px-6' : full ? 'px-4 pb-3 pt-1' : 'px-4 pb-3 pt-3')}>
+      <div className={cn('flex items-center gap-2 text-xs text-fg-2', full && '-ms-3')}>
+        {full && onClose && <SheetDismiss onClick={onClose} closeLabel={t.shell.closePanel} backLabel={t.common.back} />}
         <span>{r.kind}</span><span aria-hidden>·</span><Code>{s.number}</Code>
         <div className="ms-auto flex items-center gap-0.5">
-          <Tooltip content={mode === 'sheet' ? r.openFull : r.inPanel}>
+          {!mobile && <Tooltip content={mode === 'sheet' ? r.openFull : r.inPanel}>
             <Button variant="ghost" size="icon-sm" aria-label={mode === 'sheet' ? r.openFull : r.inPanel} onClick={onToggleMode}>
               {mode === 'sheet' ? <Maximize2 className="size-4" /> : <Minimize2 className="size-4" />}
             </Button>
-          </Tooltip>
-          {onClose && (
+          </Tooltip>}
+          {onClose && !full && (
             <Tooltip content={t.shell.closePanel} shortcut="Esc">
               <Button variant="ghost" size="icon-sm" aria-label={t.shell.closePanel} onClick={onClose}><X className="size-4" /></Button>
             </Tooltip>
@@ -85,14 +91,17 @@ export function StatementDetail({ mode, onClose, onToggleMode }: { mode: 'sheet'
           </DropdownMenu>
         </div>
       </div>
-      <p className="flex items-center gap-1.5 text-xs text-fg-2"><ShieldCheck className="size-3.5 text-success" />{r.sod}</p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-2"><ShieldCheck className="size-3.5 shrink-0 text-success" />{r.sod}</p>
+        {option === 'A' && <AiContextButton className="ms-auto" onClick={() => ai.askAbout(t.ai.summarisePrompt, 'statement')}>{t.ai.summarise}</AiContextButton>}
+      </div>
     </header>
   );
 
   const keyFields = (
     <section>
       <h2 className="mb-2 text-xs font-medium text-fg-2">{r.fields}</h2>
-      <dl className={cn('grid gap-x-6 gap-y-2 text-sm', mode === 'page' ? 'grid-cols-[auto_1fr_auto_1fr]' : 'grid-cols-[minmax(104px,auto)_1fr]')}>
+      <dl className={cn('grid gap-x-6 gap-y-2 text-sm', mode === 'page' ? 'grid-cols-[minmax(96px,auto)_1fr] sm:grid-cols-[auto_1fr_auto_1fr]' : 'grid-cols-[minmax(104px,auto)_1fr]')}>
         {fields.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-fg-2">{k}</dt>
@@ -271,7 +280,7 @@ export function StatementDetail({ mode, onClose, onToggleMode }: { mode: 'sheet'
       <div className="flex min-h-0 flex-1 flex-col">
         {header}
         <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
-          <TabsList className="shrink-0 px-4">
+          <TabsList className="shrink-0 overflow-x-auto px-4 scrollbar-none">
             <TabsTrigger value="overview">{r.tabs.overview}</TabsTrigger>
             <TabsTrigger value="timeline">{r.tabs.timeline}</TabsTrigger>
             <TabsTrigger value="activity" count={fmt.num(comments.length)}>{r.tabs.activity}</TabsTrigger>
@@ -295,7 +304,7 @@ export function StatementDetail({ mode, onClose, onToggleMode }: { mode: 'sheet'
     <div className="flex min-h-0 flex-1 flex-col">
       {header}
       <div className="min-h-0 flex-1 overflow-auto scroll-thin">
-        <div className={cn('grid gap-6 px-6 py-5', option === 'B' ? 'grid-cols-1 xl:grid-cols-[1fr_320px]' : 'grid-cols-1 xl:grid-cols-[1fr_340px]')}>
+        <div className={cn('grid gap-6 px-4 py-5 md:px-6', option === 'B' ? 'grid-cols-1 xl:grid-cols-[1fr_320px]' : 'grid-cols-1 xl:grid-cols-[1fr_340px]')}>
           <div className="flex min-w-0 flex-col gap-6">{keyFields}{lines}{commentsBox}{audit}</div>
           <aside className="flex min-w-0 flex-col gap-6 xl:border-s xl:border-line xl:ps-6">{amountBox}{timeline}{attachments}{related}</aside>
         </div>

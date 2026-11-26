@@ -1,0 +1,16 @@
+---
+/* Concept route: hero animated product showcase + PAX Intelligence band (docs/website/PRODUCT_TOUR_STORYBOARD.md).
+   Built only with PAX_PREVIEW_CONCEPTS=1, like the archived design concepts in ../[...path].astro; the default
+   build emits nothing here. Its own route file keeps its stylesheet apart from the concepts' stylesheet.
+   /preview/showcase/ (English, canonical → /en/), /preview/showcase/{fa,en,fr}/. */
+import ShowcasePage from '../../../showcase/ShowcasePage.astro';
+import { SITE_CONFIG } from '../../../config';
+import type { Lang } from '../../../content/types';
+
+export function getStaticPaths() {
+  if (!SITE_CONFIG.previewConcepts) return [];
+  return [undefined, 'fa', 'en', 'fr'].map((lang) => ({ params: { lang } }));
+}
+const lang = (Astro.params.lang ?? 'en') as Lang;
+---
+<ShowcasePage lang={lang} />

@@ -101,7 +101,7 @@ export function Select({
   options: Array<{ value: string; label: ReactNode }>;
   className?: string;
   ariaLabel: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
 }) {
   return (
     <SelectPrimitive.Root value={value} onValueChange={onValueChange}>
@@ -110,7 +110,7 @@ export function Select({
         className={cn(
           'inline-flex items-center justify-between gap-1.5 rounded-md border border-line bg-surface text-fg outline-none hover:bg-surface-2',
           'focus-visible:outline-2 focus-visible:outline-focus data-[placeholder]:text-fg-2',
-          size === 'sm' ? 'h-6 px-1.5 text-xs' : 'h-ctl px-2.5 text-sm',
+          size === 'sm' ? 'h-6 px-1.5 text-xs' : size === 'lg' ? 'h-10 px-3 text-base' : 'h-ctl px-2.5 text-sm',
           className,
         )}
       >

@@ -1,0 +1,144 @@
+/* Hero showcase concept (/preview/showcase/…; docs/website/MOTION_DESIGN_GUIDELINES.md). The page uses the live
+   Layout, so the live stylesheet (src/styles/global.css) is loaded unchanged; this file adds only the Tailwind
+   utilities used in src/showcase (theme by reference, nothing re-emitted) and the showcase rules. When the
+   showcase is adopted, add `@source "../showcase"` to global.css and move these rules there.
+   Motion tokens: DESIGN.md §3.7 (140 / 180 ms, cubic-bezier(.2,.8,.2,1)). */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" reference;
+@reference "@pax/ui/styles.css";
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./";
+@source not "../../../../packages/ui/src";
+
+:root {
+  --sc-ease: cubic-bezier(.2, .8, .2, 1);
+  --sc-fast: 150ms;
+  --sc-base: 180ms;
+  --sc-view: 280ms;
+}
+
+/* ---------------------------------------------------------------- frame, chrome, viewport */
+.sc-frame { container: scf / inline-size; }
+.sc-chrome { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; padding-inline: 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; color: var(--fg-2); }
+.sc-dots { display: flex; gap: 6px; }
+.sc-dots span { width: 10px; height: 10px; border-radius: 99px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.sc-chrome-title { position: absolute; inset-inline: 0; margin-inline: auto; width: max-content; display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--fg); }
+.sc-view { position: relative; container-type: inline-size; aspect-ratio: 1120 / 640; overflow: hidden; background: var(--bg); }
+@container scf (max-width: 559px) { .sc-view { aspect-ratio: 4 / 5; } .sc-chrome-title span { display: none; } }
+
+/* the camera layer: CSS-only fit before (and without) the script; the engine then writes the transform */
+.sc-root { position: absolute; top: 0; left: 0; width: 1120px; height: 640px; transform-origin: 0 0; --k: tan(atan2(100cqw, 1120px)); transform: scale(var(--k)); }
+@container scf (max-width: 559px) {
+  .sc-root { --k: tan(atan2(100cqw, 440px)); transform: translate(calc(50cqw - 784px * var(--k)), calc(62.5cqw - 360px * var(--k))) scale(var(--k)); }
+}
+.sc-canvas { position: relative; display: flex; overflow: hidden; }
+.sc-veil { position: absolute; inset: 0; background: var(--bg); opacity: 0; pointer-events: none; }
+
+/* ---------------------------------------------------------------- view layers and shell */
+.sc-layer { opacity: 0; visibility: hidden; transition: opacity var(--sc-view) var(--sc-ease), visibility 0s linear var(--sc-view); }
+.sc-root[data-view="proc"] [data-v="proc"], .sc-root[data-view="fin"] [data-v="fin"], .sc-root[data-view="mgmt"] [data-v="mgmt"] {
+  opacity: 1; visibility: visible; transition: opacity var(--sc-view) var(--sc-ease) 60ms, visibility 0s;
+}
+.sc-nav { display: flex; align-items: center; gap: 8px; height: 32px; padding-inline: 8px; border-radius: 6px; font-size: 14px; color: var(--fg-2-sidebar, var(--fg-2)); transition: background-color var(--sc-fast), color var(--sc-fast), box-shadow var(--sc-fast); }
+.sc-nav-ic { display: flex; }
+.sc-nav svg { width: 16px; height: 16px; flex-shrink: 0; }
+.sc-nav[data-hover] { background: var(--sidebar-hover); color: var(--fg); }
+.sc-root[data-view="proc"] [data-nav="proc"], .sc-root[data-view="fin"] [data-nav="fin"], .sc-root[data-view="mgmt"] [data-nav="mgmt"] {
+  background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: 0 0 0 1px var(--line);
+}
+
+/* ---------------------------------------------------------------- procurement list and record sheet */
+.sc-grid-proc { display: grid; grid-template-columns: 76px minmax(0, 1fr) 84px 168px; align-items: center; gap: 0 12px; padding-inline: 12px; }
+.sc-grid-fin { display: grid; grid-template-columns: 76px minmax(0, 1fr) 140px 84px 118px; align-items: center; gap: 0 12px; padding-inline: 12px; }
+.sc-row { position: relative; transition: background-color var(--sc-fast); }
+.sc-row[data-hover] { background: var(--surface-2); }
+.sc-row[data-sc="row-po"]::before { content: ""; position: absolute; inset-block: 8px; inset-inline-start: 0; width: 2px; border-radius: 2px; background: var(--info); }
+.sc-root[data-po="approved"] .sc-row[data-sc="row-po"]::before { background: var(--accent); }
+.sc-wait-bar { width: 66%; transition: width var(--sc-view) var(--sc-ease); }
+.sc-root[data-po="approved"] .sc-wait-bar { width: 100%; background: var(--success); }
+
+.sc-scrim { background: rgb(15 23 42 / .06); opacity: 0; visibility: hidden; transition: opacity var(--sc-view), visibility 0s linear var(--sc-view); }
+.sc-root[data-sheet="open"] .sc-scrim { opacity: 1; visibility: visible; transition: opacity var(--sc-view), visibility 0s; }
+.sc-sheet { --p: 0; --dir: 1; visibility: hidden; box-shadow: var(--shadow-float); transform: translateX(calc((1 - var(--p)) * 104% * var(--dir))); }
+.sc-canvas[dir="rtl"] .sc-sheet { --dir: -1; }
+.sc-root[data-sheet="open"] .sc-sheet { visibility: visible; }
+.sc-steps { display: flex; flex-direction: column; }
+.sc-steps > li { position: relative; }
+.sc-steps > li:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 9px; top: 21px; bottom: -1px; width: 1px; background: var(--success); }
+.sc-step-ic { position: relative; z-index: 1; margin-top: 2px; display: flex; width: 19px; height: 19px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 99px; border: 1px solid; }
+.sc-step-ic--done { border-color: var(--success); background: var(--success-soft); color: var(--success); }
+.sc-step-ic--cur { border-color: var(--info); background: var(--info-soft); color: var(--info); }
+.sc-field { min-height: 60px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line-input); background: var(--surface); font-size: 14px; transition: border-color var(--sc-fast), box-shadow var(--sc-fast); }
+.sc-root[data-comment="focus"] .sc-field { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.sc-type:empty::before { content: attr(data-ph); color: var(--fg-3); }
+.sc-root[data-comment="focus"] .sc-type:empty::before { content: none; }
+.sc-root[data-comment="focus"] .sc-type::after { content: ""; display: inline-block; width: 1.5px; height: 1.1em; margin-inline-start: 1px; vertical-align: -0.2em; background: var(--fg); animation: sc-caret 1s steps(1) infinite; }
+.sc-type[data-typing]::after { animation: none !important; }
+.sc-approve { transition: background-color var(--sc-fast), transform var(--sc-fast); }
+.sc-approve[data-hover] { background: var(--accent-hover); }
+.sc-toast { --p: 0; visibility: hidden; opacity: var(--p); transform: translateY(calc((1 - var(--p)) * 8px)); }
+.sc-root[data-toast="shown"] .sc-toast { visibility: visible; }
+
+/* state variants: one of each pair is shown; the one that appears pops in */
+.sc-root[data-po="pending"] [data-po-show="approved"], .sc-root[data-po="approved"] [data-po-show="pending"],
+.sc-root[data-fin="before"] [data-fin-show="after"], .sc-root[data-fin="after"] [data-fin-show="before"] { display: none !important; }
+.sc-root[data-po="approved"] [data-po-show="approved"], .sc-root[data-fin="after"] [data-fin-show="after"] { animation: sc-pop var(--sc-base) var(--sc-ease); }
+.sc-swap { display: inline-flex; }
+
+/* ---------------------------------------------------------------- finance and management */
+.sc-newrow { --p: 0; height: calc(var(--p) * 40px); opacity: var(--p); overflow: hidden; background: color-mix(in srgb, var(--accent-soft) 70%, var(--surface)); }
+.sc-bar { height: calc(var(--h0) + var(--dh) * var(--p, 0)); }
+.sc-grow { width: calc(var(--w0) + var(--dw) * var(--p, 0)); }
+.sc-dot { transform: translateY(calc(var(--dy) * var(--p, 0))); }
+.sc-tip { position: absolute; z-index: 5; padding: 6px 8px; border-radius: 6px; background: #0b1320; color: #fff; font-size: 12px; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity var(--sc-base) var(--sc-ease), transform var(--sc-base) var(--sc-ease); box-shadow: var(--shadow-float); }
+.sc-tip--fin { top: 76px; inset-inline-start: 96px; }
+.sc-tip--trend { top: 0; right: 9%; }
+.sc-root[data-tip="fin"] [data-tip-for="fin"], .sc-root[data-tip="mgmt"] [data-tip-for="mgmt"] { opacity: 1; transform: none; }
+
+/* ---------------------------------------------------------------- cursor and click */
+.sc-cursor { position: absolute; left: 0; top: 0; z-index: 20; transform-origin: 3px 2px; opacity: 0; filter: drop-shadow(0 1px 1.5px rgb(15 23 42 / .35)); transition: opacity var(--sc-view); }
+[data-ready] .sc-cursor { opacity: 1; }
+.sc-ripple { position: absolute; left: 0; top: 0; z-index: 19; width: 34px; height: 34px; border-radius: 99px; background: var(--teal); opacity: 0; pointer-events: none; }
+.sc-home { position: absolute; }
+
+/* measuring and seeking */
+.sc-measure [data-sc] { --p: 1 !important; }
+.sc-measure .sc-sheet { visibility: visible; }
+.sc-instant, .sc-instant * { transition: none !important; animation: none !important; }
+
+@keyframes sc-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes sc-caret { 50% { opacity: 0; } }
+
+/* ---------------------------------------------------------------- controls and captions */
+.sc:not([data-ready]) .sc-controls { visibility: hidden; }
+.sc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
+.sc-controls .c-btn { gap: 6px; }
+.sc:not([data-user-paused]) [data-when="stopped"], .sc[data-user-paused] [data-when="running"],
+.sc[data-poster] [data-when="stopped"], .sc:not([data-poster]) [data-when="poster"] { display: none; }
+.sc-chapters { display: flex; flex: 1 1 320px; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.sc-chapters > li { flex: 1; min-width: 0; }
+.sc-chap { display: block; width: 100%; padding: 6px 0; border-radius: 4px; font-size: 12px; text-align: start; color: var(--fg-2); }
+.sc-chap:hover { color: var(--fg); }
+.sc-chap[data-current] { color: var(--fg); font-weight: 500; }
+.sc-chap-bar { display: block; height: 3px; margin-bottom: 6px; overflow: hidden; border-radius: 99px; background: var(--line); }
+.sc-chap-bar > span { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--teal-ink); }
+.sc-caption { min-height: 3em; margin-top: 10px; font-size: 0.9375rem; line-height: 1.5; color: var(--fg); text-align: start; }
+.sc-caption code { font-family: var(--font-mono); font-size: 0.85em; color: var(--fg-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-root[data-comment="focus"] .sc-type::after { animation: none; }
+  .sc-root [data-po-show], .sc-root [data-fin-show] { animation: none !important; }
+}
+
+/* ---------------------------------------------------------------- PAX Intelligence concept band */
+.ai-demo { border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 24px 48px -28px rgb(15 23 42 / .2); }
+.ai-msg { display: flex; gap: 10px; align-items: flex-start; }
+.ai-bubble { min-width: 0; border-radius: 10px; padding: 10px 12px; font-size: 0.9375rem; line-height: 1.55; }
+.ai-bubble--you { background: var(--surface-2); }
+.ai-bubble--pax { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); }
+.ai-avatar { display: flex; width: 28px; height: 28px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 99px; font-size: 11px; font-weight: 600; }
+.ai-typing::after { content: ""; display: inline-block; width: 1.5px; height: 1.05em; margin-inline-start: 1px; vertical-align: -0.18em; background: currentColor; animation: sc-caret 1s steps(1) infinite; }
+.ai-step[hidden] { display: none !important; }
+.ai-step { animation: sc-pop var(--sc-base) var(--sc-ease); }
+@media (prefers-reduced-motion: reduce) { .ai-step { animation: none; } .ai-typing::after { animation: none; } }
+.ai-demo .c-btn:disabled { opacity: .55; cursor: not-allowed; }

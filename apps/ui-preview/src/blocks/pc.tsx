@@ -6,7 +6,8 @@ import { usePrefs } from '@/lib/prefs';
 import { cn } from '@pax/ui';
 import { daysBetween } from '@/lib/format';
 import { Avatar, Badge, Code, Progress } from '@pax/ui';
-import { Legend, LineChart, SERIES } from '@pax/ui';
+import { ChartTable, ChartViewToggle, Legend, LineChart, SERIES, useLayout, type ChartView } from '@pax/ui';
+import { useState } from 'react';
 import { MsBadge } from './meta';
 import { Panel } from './panel';
 
@@ -14,9 +15,19 @@ import { Panel } from './panel';
 
 export function SCurve({ height = 240 }: { height?: number }) {
   const { t, fmt } = useT();
+  const [view, setView] = useState<ChartView>('chart');
+  const mobile = useLayout() === 'mobile';
   const now = S_CURVE.findIndex((r) => r.forecast !== undefined);
+  const legend = <Legend items={[{ label: t.pc.planned, color: SERIES[0] }, { label: t.pc.actual, color: SERIES[1] }, { label: t.pc.forecast, color: SERIES[2], dashed: true }]} />;
+  const toggle = <ChartViewToggle value={view} onChange={setView} labels={{ group: t.common.showAs, chart: t.common.chart, table: t.common.table }} />;
+  const pct = (v: number | undefined) => (v === undefined ? '—' : fmt.pct(v, 1));
   return (
-    <Panel title={t.pc.scurve} meta={t.pc.cumulative} actions={<Legend items={[{ label: t.pc.planned, color: SERIES[0] }, { label: t.pc.actual, color: SERIES[1] }, { label: t.pc.forecast, color: SERIES[2], dashed: true }]} />}>
+    <Panel title={t.pc.scurve} meta={mobile ? undefined : t.pc.cumulative} actions={<>{!mobile && view === 'chart' && legend}{toggle}</>}>
+      {mobile && view === 'chart' && <div className="mb-2">{legend}</div>}
+      {view === 'table' ? (
+        <ChartTable caption={t.pc.scurve} className="max-h-72 overflow-y-auto" head={[t.common.month, t.pc.planned, t.pc.actual, t.pc.forecast]}
+          rows={S_CURVE.map((r) => ({ label: fmt.monthYear(r.m), values: [pct(r.planned), pct(r.actual), pct(r.forecast)] }))} />
+      ) : (
       <LineChart
         ariaLabel={t.pc.scurve}
         xs={S_CURVE.map((r) => r.m)}
@@ -33,6 +44,7 @@ export function SCurve({ height = 240 }: { height?: number }) {
         yMax={100}
         height={height}
       />
+      )}
     </Panel>
   );
 }
@@ -211,14 +223,14 @@ export function MiniGantt({ from = '2025-03-01', to = '2027-09-30', label = 'aut
   const years = ['2025-03-21', '2026-03-21', '2027-03-21'];
   return (
     <div className="flex flex-col text-xs">
-      <div className="grid grid-cols-[160px_1fr] border-b border-line pb-1 text-fg-2">
+      <div className="grid grid-cols-[112px_1fr] sm:grid-cols-[160px_1fr] border-b border-line pb-1 text-fg-2">
         <span>{t.pc.col.activity}</span>
         <div dir="ltr" className="relative h-4">
           {label === 'auto' && years.map((y) => <span key={y} className="absolute -translate-x-1/2" style={{ left: `${x(y)}%` }}>{fmt.year(y)}</span>)}
         </div>
       </div>
       {GANTT.map((g) => (
-        <div key={g.id} className="grid h-7 grid-cols-[160px_1fr] items-center border-b border-line last:border-0">
+        <div key={g.id} className="grid h-7 grid-cols-[112px_1fr] sm:grid-cols-[160px_1fr] items-center border-b border-line last:border-0">
           <span className="flex min-w-0 items-center gap-1.5 pe-2"><Code className="text-fg-2">{g.id}</Code><span className="truncate">{l(g.name)}</span></span>
           <div dir="ltr" className="relative h-full">
             {years.map((y) => <span key={y} className="absolute inset-y-0 w-px bg-line" style={{ left: `${x(y)}%` }} />)}

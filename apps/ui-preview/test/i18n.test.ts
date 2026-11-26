@@ -20,7 +20,7 @@ const flat = (d: unknown) => {
 };
 
 const ALLOWED_LATIN = [
-  /SOD-0\d/g, /\b(SPI|CPI|WBS|CBS|BAC|CSV|PDF|API|IRR|EUR)\b/g, /finance\.bank-account/g, /\b(Attio|Linear|Plane)\b/g, /ADR-\d+/g,
+  /SOD-0\d/g, /\b(SPI|CPI|WBS|CBS|BAC|CSV|PDF|API|IRR|EUR)\b/g, /finance\.bank-account/g, /\b(Attio|Linear|Plane|PAX)\b/g, /ADR-\d+/g,
   /^English$/g, /member-of/g, /\b[GJKX]\b/g, /\bEnter\b/g, /⌘K/g, /@/g,
 ];
 

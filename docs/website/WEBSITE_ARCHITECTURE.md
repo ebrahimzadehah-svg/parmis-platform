@@ -15,6 +15,7 @@
 | `/{lang}/{page}/`: platform, solutions, industries, integrations, pricing, roadmap, security, demo, early-access, contact, about, help, docs, privacy, terms, legal | `pages/[lang]/[page].astro` | ۴۸ |
 | `/{lang}/404/` | `pages/[lang]/404.astro` | ۳ |
 | `/preview/…` (طرح‌های بایگانی‌شده A و B) | `pages/preview/[...path].astro` | ۰ (فقط با `PAX_PREVIEW_CONCEPTS=1`) |
+| `/preview/showcase/`، `/preview/showcase/{lang}/` (ویترین متحرک Hero + نوار PAX Intelligence، Concept؛ [PRODUCT_TOUR_STORYBOARD.md](PRODUCT_TOUR_STORYBOARD.md)) | `pages/preview/showcase/[...lang].astro` → `showcase/` | ۰ (فقط با `PAX_PREVIEW_CONCEPTS=1`؛ ۴ صفحه) |
 
 `{lang}` ∈ `fa`، `en`، `fr`؛ `trailingSlash: 'always'`. مسیر قدیمی `/{lang}/trial/` حذف شد و در `.htaccess` به `/early-access/` منتقل (301) می‌شود.
 
@@ -44,10 +45,10 @@ Hero (نام، وضعیت، CTA، کارت واقعیت‌ها: وضعیت، Sco
 |---|---|
 | پیش‌فرض (Staging) | Canonical/OG روی `https://staging.pax-parmis.fr`، `noindex`، `robots.txt` = Disallow، بدون `sitemap.xml` |
 | `PAX_SITE_ENV=production` | Canonical/OG روی `https://pax-parmis.fr`، بدون noindex، `sitemap.xml` (با hreflang)، `robots.txt` باز، `dist/.htaccess` از الگو با Hash اسکریپت‌ها |
-| `PAX_PREVIEW_CONCEPTS=1` | ساخت `/preview/` (طرح‌های A و B) |
+| `PAX_PREVIEW_CONCEPTS=1` | ساخت `/preview/` (طرح‌های A و B و ویترین متحرک) |
 
 Integration `scripts/seo-integration.mjs` در پایان Build: حذف فایل‌های بی‌ارجاع `_astro/`، محاسبه‌ی Hash اسکریپت‌های درون‌خطی، و در Production نوشتن sitemap/robots/.htaccess. ابزارها: `scripts/og-images.mjs` (تصویر OG هر زبان با Chrome محلی)، `scripts/production-htaccess.mjs` (بازسازی `deploy/production.htaccess`).
 
 ## ۶. تست‌ها
 
-`apps/site/test/content.test.ts`: ۱۲ ماژول واقعی، وضعیت صادقانه (هیچ Available)، فقط رویدادهای §5، ارجاع فقط به ماژول‌های موجود، صفحه برای هر ماژول، ۱۶ صفحه‌ی عمومی، Description ≥ ۷۰ نویسه، بدون قیمت، **ترجمه‌ی کامل هر رشته در سه زبان**، کلیدهای یکسان UI، بدون اصطلاح داخلی و ادعای ممنوع، پیش‌فرض Staging. `concepts.test.ts`: قواعد طرح‌های بایگانی‌شده.
+`apps/site/test/content.test.ts`: ۱۲ ماژول واقعی، وضعیت صادقانه (هیچ Available)، فقط رویدادهای §5، ارجاع فقط به ماژول‌های موجود، صفحه برای هر ماژول، ۱۶ صفحه‌ی عمومی، Description ≥ ۷۰ نویسه، بدون قیمت، **ترجمه‌ی کامل هر رشته در سه زبان**، کلیدهای یکسان UI، بدون اصطلاح داخلی و ادعای ممنوع، پیش‌فرض Staging. `concepts.test.ts`: قواعد طرح‌های بایگانی‌شده. `showcase.test.ts`: ویترین متحرک (مدت ۱۵–۲۵s، ترتیب زمانی، هر هدف Cursor/دوربین در DOM هر سه زبان، کلیدهای یکسان fa/en/fr، برچسب Concept preview، فقط رویدادهای §5، بدون ادعای ممنوع).

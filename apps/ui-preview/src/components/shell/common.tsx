@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   CircleUser, ClipboardList, FilePen, FileText, HardHat, Keyboard, Languages, LayoutDashboard, LayoutGrid, Landmark, LogOut, Mail, Moon, PanelLeft,
-  Plus, Rows3, ShieldCheck, ShoppingCart, Sun, ChartGantt, FolderKanban, ArrowRight, Receipt,
+  Plus, Rows3, ShieldCheck, ShoppingCart, Sun, ChartGantt, FolderKanban, Receipt, Sparkles,
 } from 'lucide-react';
 import {
   Avatar, Breadcrumbs as DsBreadcrumbs, Code, CommandMenu, CompanySwitcher as DsCompanySwitcher, CreateMenu, Dialog, DialogContent, DropdownMenu,
@@ -11,6 +11,9 @@ import {
 } from '@pax/ui';
 import { COMPANIES, MODULES, ME, PEOPLE, PROJECTS, type ModuleId } from '@/data/core';
 import { NOTIFICATIONS } from '@/data/work';
+import { FINANCE_DOCS } from '@/data/finance';
+import { STATEMENTS_LIST } from '@/blocks/record';
+import { useAi } from '@/ai/ai-context';
 import { useT } from '@/lib/i18n';
 import { usePrefs, type PageId } from '@/lib/prefs';
 import { ModuleIcon } from '@/blocks/meta';
@@ -169,6 +172,7 @@ export function CommandPalette() {
   const prefs = usePrefs();
   const { paletteOpen, setPaletteOpen, setProjectId, toast } = useShell();
   const create = useCreateItems();
+  const ai = useAi();
   const goKey: Record<PageId, string> = { dashboard: 'D', launcher: 'M', project: 'P', finance: 'F', pc: 'C', record: 'S', roles: 'R' };
   const keys = (...k: string[]) => <>{k.map((x) => <Kbd key={x}>{x}</Kbd>)}</>;
 
@@ -213,6 +217,7 @@ export function CommandPalette() {
         { id: 'a-lang', value: 'language persian english', icon: <Languages />, label: t.shell.switchLanguage, onSelect: () => prefs.set({ lang: prefs.lang === 'fa' ? 'en' : 'fa' }) },
         { id: 'a-density', value: 'density compact comfortable', icon: <Rows3 />, label: t.shell.toggleDensity, onSelect: () => prefs.set({ density: prefs.density === 'compact' ? 'comfortable' : 'compact' }) },
         { id: 'a-sidebar', value: 'sidebar collapse', icon: <PanelLeft className="flip-rtl" />, label: t.shell.shortcutsList.sidebar, hint: keys('['), onSelect: () => prefs.toggleCollapsed() },
+        ...(prefs.option === 'A' ? [{ id: 'a-ai', value: 'ask pax ai assistant هوش مصنوعی PAX', icon: <Sparkles className="text-accent-text!" />, label: t.shell.surfaceAi, hint: keys('⌘', 'J'), onSelect: () => ai.open() }] : []),
       ],
     },
   ];
@@ -228,9 +233,60 @@ export function CommandPalette() {
         <>
           <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd>{t.shell.shortcutsList.nav}</span>
           <span className="flex items-center gap-1"><Kbd>↵</Kbd>{t.shell.open}</span>
-          <ArrowRight className="ms-auto size-3.5 flip-rtl" />
+          <SurfaceKeys />
         </>
       }
+    />
+  );
+}
+
+/** Footer hint that keeps the three surfaces apart: / search · ⌘K commands · ⌘J Ask PAX. */
+function SurfaceKeys() {
+  const { t } = useT();
+  return (
+    <span className="ms-auto hidden items-center gap-2 sm:flex">
+      <span className="flex items-center gap-1"><Kbd>/</Kbd>{t.shell.searchRecords}</span>
+      <span className="flex items-center gap-1"><Kbd>⌘K</Kbd>{t.shell.surfacePalette}</span>
+      <span className="flex items-center gap-1 text-accent-text"><Kbd>⌘J</Kbd>{t.shell.surfaceAi}</span>
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------------- global search (records and documents only) */
+
+export function GlobalSearch() {
+  const { t, l, fmt } = useT();
+  const prefs = usePrefs();
+  const { searchOpen, setSearchOpen, setProjectId } = useShell();
+  const groups: CommandGroup[] = [
+    {
+      heading: t.nav.projects,
+      items: PROJECTS.map((p) => ({
+        id: `sp-${p.id}`, value: `${p.code} ${p.name.en} ${p.name.fa} ${p.client.en} ${p.client.fa}`, icon: <ProjectDot colour={p.colour} />, label: l(p.name), hint: <Code>{p.code}</Code>,
+        onSelect: () => { setProjectId(p.id); prefs.go('project'); },
+      })),
+    },
+    {
+      heading: t.record.listTitle,
+      items: STATEMENTS_LIST.map((s) => ({ id: `ss-${s.number}`, value: `${s.number} statement صورت‌وضعیت`, icon: <FileText />, label: <Code>{s.number}</Code>, hint: fmt.num(s.amount), onSelect: () => prefs.go('record') })),
+    },
+    {
+      heading: t.finance.title,
+      items: FINANCE_DOCS.slice(0, 40).map((d) => ({
+        id: `sf-${d.id}`, value: `${d.number} ${d.counterparty.en} ${d.counterparty.fa} ${d.description.en} ${d.description.fa}`, icon: <Receipt />,
+        label: <span className="flex min-w-0 items-center gap-2"><Code>{d.number}</Code><span className="truncate text-fg-2">{l(d.counterparty)}</span></span>,
+        hint: `${fmt.money(d.amount, d.currency)} ${fmt.cur(d.currency)}`, onSelect: () => prefs.go('finance'),
+      })),
+    },
+  ];
+  return (
+    <CommandMenu
+      open={searchOpen}
+      onOpenChange={setSearchOpen}
+      placeholder={t.shell.globalSearch}
+      empty={t.shell.noResults}
+      groups={groups}
+      footer={<><span className="flex items-center gap-1"><Kbd>↵</Kbd>{t.shell.open}</span><SurfaceKeys /></>}
     />
   );
 }
@@ -242,7 +298,7 @@ export function ShortcutsDialog() {
   const { helpOpen, setHelpOpen } = useShell();
   const s = t.shell.shortcutsList;
   const rows: Array<[string, string[]]> = [
-    [s.palette, ['⌘', 'K']], [s.search, ['/']], [s.sidebar, ['[']], [s.goDashboard, ['G', 'D']], [s.goFinance, ['G', 'F']],
+    [s.palette, ['⌘', 'K']], [s.search, ['/']], [s.ai, ['⌘', 'J']], [s.sidebar, ['[']], [s.goDashboard, ['G', 'D']], [s.goFinance, ['G', 'F']],
     [s.goApprovals, ['G', 'S']], [s.nav, ['J', 'K']], [s.select, ['X']], [s.openRow, ['↵']], [s.help, ['?']],
   ];
   return (

@@ -2,6 +2,7 @@ import { ChevronDown, Eye, X } from 'lucide-react';
 import { OPTIONS, PAGES, usePrefs } from '@/lib/prefs';
 import { useT } from '@/lib/i18n';
 import { cn } from '@pax/ui';
+import { useAi, type AiMode } from '@/ai/ai-context';
 
 /* Floating preview controls. Deliberately styled unlike the product (dark slab, dashed amber edge, fixed
    colours that ignore the theme) so nobody mistakes it for product UI. */
@@ -34,6 +35,7 @@ function Seg<T extends string>({ label, value, options, onChange }: { label: str
 export function PreviewToolbar() {
   const p = usePrefs();
   const { t } = useT();
+  const ai = useAi();
   const tb = t.toolbar;
   if (!p.toolbarOpen) {
     return (
@@ -81,6 +83,7 @@ export function PreviewToolbar() {
         </div>
         <Seg label={tb.language} value={p.lang} options={[{ v: 'fa', label: 'FA' }, { v: 'en', label: 'EN' }]} onChange={(v) => p.set({ lang: v })} />
         <Seg label={tb.theme} value={p.theme} options={[{ v: 'light', label: t.shell.light }, { v: 'dark', label: t.shell.dark }]} onChange={(v) => p.set({ theme: v })} />
+        {p.option === 'A' && <Seg<AiMode> label={tb.ai} value={ai.mode} options={[{ v: 'on', label: tb.aiOn }, { v: 'company-off', label: tb.aiCompanyOff }, { v: 'no-access', label: tb.aiNoAccess }]} onChange={ai.setMode} />}
         <Seg label={tb.density} value={p.density} options={[{ v: 'compact', label: t.shell.compact }, { v: 'comfortable', label: t.shell.comfortable }]} onChange={(v) => p.set({ density: v })} />
       </div>
     </section>

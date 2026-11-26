@@ -1,0 +1,60 @@
+---
+/* Hero animated product showcase (concept; docs/website/PRODUCT_TOUR_STORYBOARD.md §A). The frame reserves its
+   aspect ratio (no layout shift) and its first frame is plain server-rendered HTML (the LCP and no-JS poster).
+   engine.ts starts on first view, pauses off-screen and in hidden tabs, and under reduced motion shows a still
+   frame with a Play button. The animated screen is decorative (inert, aria-hidden); the story is in the visible
+   captions and the screen-reader summary. Client code: boot.ts (included once by the page). */
+import { Pause, Play, RotateCcw } from 'lucide-react';
+import { PaxMonogram } from '@pax/ui';
+import type { Lang } from '../content/types';
+import { ShowcaseApp } from './ShowcaseApp';
+import { SC } from './i18n';
+import { STATE } from './script';
+
+interface Props { lang: Lang; id?: string }
+const { lang, id = 'showcase' } = Astro.props;
+const s = SC[lang];
+const state = Object.fromEntries(Object.entries(STATE).map(([k, v]) => [`data-${k}`, v]));
+/** event names in captions are code, kept left-to-right */
+const parts = (text: string) => text.split(/(procurement\.po\.approved)/);
+---
+<figure class="sc relative m-0" data-showcase id={id} aria-labelledby={`${id}-summary`}>
+  <div class="relative">
+    <span class="c-frame-label">{s.frame.label}</span>
+    <div class="c-frame sc-frame">
+      <div class="sc-chrome" aria-hidden="true">
+        <span class="sc-dots"><span></span><span></span><span></span></span>
+        <span class="sc-chrome-title"><PaxMonogram size={16} /><span>{s.frame.window}</span></span>
+      </div>
+      <div class="sc-view" data-sc-view inert aria-hidden="true">
+        <div class="sc-root pointer-events-none select-none" data-sc-root {...state}>
+          <ShowcaseApp lang={lang} />
+        </div>
+        <div class="sc-veil"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sc-controls" role="group" aria-label={s.controls.group}>
+    <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-sc-toggle>
+      <span data-when="running" class="inline-flex items-center gap-1.5"><Pause className="size-4" aria-hidden="true" />{s.controls.pause}</span>
+      <span data-when="stopped" class="inline-flex items-center gap-1.5"><Play className="size-4" aria-hidden="true" />{s.controls.play}</span>
+      <span data-when="poster" class="inline-flex items-center gap-1.5"><Play className="size-4" aria-hidden="true" />{s.controls.playTour}</span>
+    </button>
+    <button type="button" class="c-btn c-btn--ghost c-btn--sm" data-sc-replay><RotateCcw className="flip-rtl size-4" aria-hidden="true" />{s.controls.replay}</button>
+    <ol class="sc-chapters" aria-label={s.controls.chapters}>
+      {s.chapters.map((c, i) => (
+        <li><button type="button" class="sc-chap" data-sc-chapter={i}><span class="sc-chap-bar" aria-hidden="true"><span></span></span>{c.label}</button></li>
+      ))}
+    </ol>
+  </div>
+  <p class="sc-caption" aria-hidden="true">
+    {s.chapters.map((c, i) => (
+      <span data-sc-cap={i} hidden={i > 0}>{parts(c.caption).map((x) => (x === 'procurement.po.approved' ? <code dir="ltr">{x}</code> : x))}</span>
+    ))}
+  </p>
+  <p class="text-xs text-fg-2" data-when="poster">{s.controls.reduced}</p>
+  <p class="sr-only" id={`${id}-summary`}>{s.summary}</p>
+  <figcaption class="mt-1 text-xs text-fg-2">{s.caption}</figcaption>
+</figure>
+

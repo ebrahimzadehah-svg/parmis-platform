@@ -18,6 +18,7 @@ export const en = {
     noProject: 'No project', companyWide: 'Company-wide', billionIrr: 'B IRR', amount: 'Amount', status: 'Status', name: 'Name',
     owner: 'Owner', due: 'Due', updated: 'Updated', priority: 'Priority', low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent',
     preview: 'Preview', optional: 'optional', readOnly: 'Read-only', learnMore: 'Learn more', shortcut: 'Shortcut',
+    chart: 'Chart', table: 'Table', showAs: 'Show as', month: 'Month', moveUp: 'Move up', moveDown: 'Move down',
   },
   pages: {
     dashboard: 'Company dashboard', launcher: 'Module launcher', project: 'Project workspace', finance: 'Finance data table',
@@ -31,9 +32,10 @@ export const en = {
     sections: 'Sections', moduleNav: 'Module navigation', mainNav: 'Main navigation', breadcrumb: 'Breadcrumb',
     favVoucherViews: 'Vouchers awaiting me', favStatement: 'Client statement no. 4', favCritical: 'Critical activities, Tower',
     overview: 'Overview', schedule: 'Schedule', dailyReports: 'Daily reports', contracts: 'Contracts', cost: 'Cost', documents: 'Documents', team: 'Team',
-    noProjectHint: 'Modules work without a project. Pick one to add project context.',
+    noProjectHint: 'Modules work without a project. Pick one to add project context.', openMenu: 'Open navigation',
   },
   shell: {
+    globalSearch: 'Search records and documents…', searchRecords: 'Search', surfaceSearch: 'finds records', surfacePalette: 'commands', surfaceAi: 'Ask PAX',
     searchPlaceholder: 'Search or jump to…', commandPlaceholder: 'Type a command or search…', noResults: 'No results.',
     cmdNavigate: 'Navigate', cmdCreate: 'Create', cmdRecent: 'Recent', cmdActions: 'Actions', cmdProjects: 'Projects', cmdModules: 'Modules',
     toggleTheme: 'Toggle light / dark', switchLanguage: 'Switch to Persian', toggleDensity: 'Toggle density',
@@ -45,13 +47,13 @@ export const en = {
     comfortable: 'Comfortable', signOut: 'Sign out', shortcuts: 'Keyboard shortcuts', markAllRead: 'Mark all as read', unread: 'Unread',
     persian: 'فارسی', english: 'English', open: 'Open', goTo: 'Go to', goToShortcut: 'G then', closePanel: 'Close panel',
     shortcutsList: {
-      palette: 'Command palette', search: 'Search', create: 'Create new', sidebar: 'Toggle sidebar', nav: 'Navigate list', select: 'Select row',
+      ai: 'Ask PAX (AI assistant)', palette: 'Command palette', search: 'Search', create: 'Create new', sidebar: 'Toggle sidebar', nav: 'Navigate list', select: 'Select row',
       openRow: 'Open', goDashboard: 'Go to dashboard', goFinance: 'Go to finance', goApprovals: 'Go to approvals', help: 'Show shortcuts',
     },
   },
   toolbar: {
     title: 'Design preview', notProduct: 'Preview controls, not part of the product', option: 'Option', page: 'Page', language: 'Language',
-    theme: 'Theme', density: 'Density', hide: 'Hide preview controls', show: 'Show preview controls',
+    theme: 'Theme', density: 'Density', ai: 'AI', aiOn: 'On', aiCompanyOff: 'Company off', aiNoAccess: 'No access', hide: 'Hide preview controls', show: 'Show preview controls',
     chosen: 'chosen', archived: 'Rejected alternatives (archived): kept for reference only, not the design system.',
     optA: 'A · Attio-inspired, Emerald: the design system (ADR-017)', optB: 'B · Linear-inspired: rejected alternative (archived)', optC: 'C · Plane-inspired: rejected alternative (archived)',
   },
@@ -194,6 +196,10 @@ export const en = {
       buyApprove: 'This role can raise and approve purchases.',
       site: 'This role writes and approves daily reports.',
     },
+  },
+  ai: {
+    askInvoices: 'Ask about these invoices', explainDelay: 'Explain the critical path delay', summarise: 'Summarise this statement', demoTurnOn: 'Turn AI on (preview)',
+    askInvoicesPrompt: 'Which of these invoices are not paid yet?', explainDelayPrompt: 'Explain the delay on the critical path.', summarisePrompt: 'Summarise this statement.',
   },
   b: {
     inbox: 'Inbox', inboxEmpty: 'You are all caught up', markDone: 'Mark done', snooze: 'Snooze', filterInbox: 'Filter inbox',

@@ -4,7 +4,7 @@ import type { Dict } from './en';
    Natural professional Persian with ZWNJ (نیم‌فاصله) and Persian punctuation; only codes and acronyms stay Latin. */
 
 export const fa: Dict = {
-  product: 'پکس',
+  product: 'PAX',
   common: {
     approve: 'تأیید', return: 'برگشت', reject: 'رد', review: 'بررسی', open: 'باز کردن', close: 'بستن', cancel: 'انصراف',
     save: 'ذخیره', more: 'بیشتر', search: 'جست‌وجو', filter: 'فیلتر', sort: 'مرتب‌سازی', group: 'گروه‌بندی', display: 'نمایش',
@@ -18,6 +18,7 @@ export const fa: Dict = {
     noProject: 'بدون پروژه', companyWide: 'کل شرکت', billionIrr: 'میلیارد ریال', amount: 'مبلغ', status: 'وضعیت', name: 'نام',
     owner: 'مسئول', due: 'سررسید', updated: 'به‌روزرسانی', priority: 'اولویت', low: 'کم', medium: 'متوسط', high: 'زیاد', urgent: 'فوری',
     preview: 'پیش‌نمایش', optional: 'اختیاری', readOnly: 'فقط خواندنی', learnMore: 'بیشتر بدانید', shortcut: 'میان‌بر',
+    chart: 'نمودار', table: 'جدول', showAs: 'نمایش به‌صورت', month: 'ماه', moveUp: 'انتقال به بالا', moveDown: 'انتقال به پایین',
   },
   pages: {
     dashboard: 'داشبورد شرکت', launcher: 'فهرست ماژول‌ها', project: 'فضای کار پروژه', finance: 'جدول داده‌ی مالی',
@@ -31,9 +32,10 @@ export const fa: Dict = {
     sections: 'بخش‌ها', moduleNav: 'ناوبری ماژول', mainNav: 'ناوبری اصلی', breadcrumb: 'مسیر صفحه',
     favVoucherViews: 'اسناد منتظر من', favStatement: 'صورت‌وضعیت شماره‌ی ۴', favCritical: 'فعالیت‌های بحرانی برج',
     overview: 'نمای کلی', schedule: 'برنامه‌ی زمانی', dailyReports: 'گزارش‌های روزانه', contracts: 'قراردادها', cost: 'هزینه', documents: 'مدارک', team: 'تیم',
-    noProjectHint: 'ماژول‌ها بدون پروژه هم کار می‌کنند. با انتخاب پروژه، زمینه‌ی پروژه اضافه می‌شود.',
+    noProjectHint: 'ماژول‌ها بدون پروژه هم کار می‌کنند. با انتخاب پروژه، زمینه‌ی پروژه اضافه می‌شود.', openMenu: 'باز کردن منوی ناوبری',
   },
   shell: {
+    globalSearch: 'جست‌وجوی رکوردها و اسناد…', searchRecords: 'جست‌وجو', surfaceSearch: 'رکورد پیدا می‌کند', surfacePalette: 'فرمان‌ها', surfaceAi: 'از PAX بپرسید',
     searchPlaceholder: 'جست‌وجو یا رفتن به…', commandPlaceholder: 'فرمانی بنویسید یا جست‌وجو کنید…', noResults: 'نتیجه‌ای پیدا نشد.',
     cmdNavigate: 'رفتن به', cmdCreate: 'ایجاد', cmdRecent: 'اخیر', cmdActions: 'فرمان‌ها', cmdProjects: 'پروژه‌ها', cmdModules: 'ماژول‌ها',
     toggleTheme: 'تغییر حالت روشن و تیره', switchLanguage: 'تغییر زبان به انگلیسی', toggleDensity: 'تغییر تراکم نمایش',
@@ -45,13 +47,13 @@ export const fa: Dict = {
     comfortable: 'راحت', signOut: 'خروج', shortcuts: 'میان‌برهای صفحه‌کلید', markAllRead: 'علامت‌گذاری همه به‌عنوان خوانده‌شده', unread: 'خوانده‌نشده',
     persian: 'فارسی', english: 'English', open: 'باز کردن', goTo: 'رفتن به', goToShortcut: 'G سپس', closePanel: 'بستن پنل',
     shortcutsList: {
-      palette: 'پالت فرمان', search: 'جست‌وجو', create: 'ایجاد مورد جدید', sidebar: 'باز و بسته کردن منو', nav: 'حرکت در فهرست', select: 'انتخاب ردیف',
+      ai: 'از PAX بپرسید (دستیار هوش مصنوعی)', palette: 'پالت فرمان', search: 'جست‌وجو', create: 'ایجاد مورد جدید', sidebar: 'باز و بسته کردن منو', nav: 'حرکت در فهرست', select: 'انتخاب ردیف',
       openRow: 'باز کردن', goDashboard: 'رفتن به داشبورد', goFinance: 'رفتن به مالی', goApprovals: 'رفتن به کارتابل', help: 'نمایش میان‌برها',
     },
   },
   toolbar: {
     title: 'پیش‌نمایش طراحی', notProduct: 'کنترل‌های پیش‌نمایش؛ بخشی از محصول نیست', option: 'گزینه', page: 'صفحه', language: 'زبان',
-    theme: 'پوسته', density: 'تراکم', hide: 'پنهان کردن کنترل‌ها', show: 'نمایش کنترل‌ها',
+    theme: 'پوسته', density: 'تراکم', ai: 'هوش مصنوعی', aiOn: 'روشن', aiCompanyOff: 'خاموش برای شرکت', aiNoAccess: 'بدون دسترسی', hide: 'پنهان کردن کنترل‌ها', show: 'نمایش کنترل‌ها',
     chosen: 'انتخاب‌شده', archived: 'گزینه‌های ردشده (بایگانی): فقط برای مراجعه نگه داشته شده‌اند و جزو نظام طراحی نیستند.',
     optA: 'الف · الهام از Attio، رنگ زمردی: نظام طراحی (ADR-017)', optB: 'ب · الهام از Linear: گزینه‌ی ردشده (بایگانی)', optC: 'ج · الهام از Plane: گزینه‌ی ردشده (بایگانی)',
   },
@@ -194,6 +196,10 @@ export const fa: Dict = {
       buyApprove: 'این نقش هم خرید ثبت می‌کند و هم آن را تأیید می‌کند.',
       site: 'این نقش هم گزارش روزانه می‌نویسد و هم تأیید می‌کند.',
     },
+  },
+  ai: {
+    askInvoices: 'درباره‌ی این فاکتورها بپرسید', explainDelay: 'توضیح تأخیر مسیر بحرانی', summarise: 'خلاصه‌ی این صورت‌وضعیت', demoTurnOn: 'روشن کردن هوش مصنوعی (پیش‌نمایش)',
+    askInvoicesPrompt: 'کدام‌یک از این فاکتورها هنوز پرداخت نشده‌اند؟', explainDelayPrompt: 'تأخیر مسیر بحرانی را توضیح بده.', summarisePrompt: 'این صورت‌وضعیت را خلاصه کن.',
   },
   b: {
     inbox: 'صندوق کار', inboxEmpty: 'کاری در انتظار شما نیست', markDone: 'انجام شد', snooze: 'یادآوری بعداً', filterInbox: 'فیلتر صندوق کار',

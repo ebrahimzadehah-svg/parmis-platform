@@ -11,6 +11,9 @@ interface ShellApi {
   setPaletteOpen: (v: boolean) => void;
   helpOpen: boolean;
   setHelpOpen: (v: boolean) => void;
+  /** global search (records and documents), distinct from the command palette and from Ask PAX */
+  searchOpen: boolean;
+  setSearchOpen: (v: boolean) => void;
   projectId: string | null;
   setProjectId: (id: string | null) => void;
   companyId: string;
@@ -34,6 +37,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const prefs = usePrefs();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [companyId, setCompanyId] = useState('co-a');
   const [pinned, setPinned] = useState<ModuleId[]>(() => {
@@ -75,7 +79,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       if (document.querySelector('[role="dialog"]')) return;
       if (e.key === '[') { toggleCollapsed(); return; }
       if (e.key === '?') { setHelpOpen(true); return; }
-      if (e.key === '/') { e.preventDefault(); setPaletteOpen(true); return; }
+      if (e.key === '/') { e.preventDefault(); setSearchOpen(true); return; }
       const now = Date.now();
       if (e.key.toLowerCase() === 'g') { pendingG.current = now; return; }
       if (now - pendingG.current < 900 && GO_KEYS[e.key.toLowerCase()]) {
@@ -89,10 +93,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<ShellApi>(
     () => ({
-      paletteOpen, setPaletteOpen, helpOpen, setHelpOpen, projectId, setProjectId, companyId, setCompanyId, pinned, togglePin,
+      paletteOpen, setPaletteOpen, helpOpen, setHelpOpen, searchOpen, setSearchOpen, projectId, setProjectId, companyId, setCompanyId, pinned, togglePin,
       activeModule: PAGE_MODULE[prefs.page], toast,
     }),
-    [paletteOpen, helpOpen, projectId, companyId, pinned, togglePin, prefs.page, toast],
+    [paletteOpen, helpOpen, searchOpen, projectId, companyId, pinned, togglePin, prefs.page, toast],
   );
 
   return (

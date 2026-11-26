@@ -72,8 +72,8 @@ export function ModuleTable({ rows }: { rows: ModuleDef[] }) {
       <colgroup><col className="w-9" /><col className="w-64" /><col /><col className="w-32" /><col className="w-40" /><col className="w-20" /><col className="w-36" /></colgroup>
       <thead className="sticky top-0 z-10">
         <tr className="text-xs text-fg-2">
-          <th className="h-8 border-b border-line bg-canvas" />
-          <th className="h-8 border-b border-line bg-canvas text-start font-medium">{t.common.name}</th>
+          <th className="sticky start-0 z-[1] h-8 border-b border-line bg-canvas" />
+          <th className="sticky start-9 z-[1] h-8 border-b border-line bg-canvas text-start font-medium">{t.common.name}</th>
           <th className="h-8 border-b border-line bg-canvas text-start font-medium">{t.project.about}</th>
           <th className="h-8 border-b border-line bg-canvas text-start font-medium">{t.launcher.subscription}</th>
           <th className="h-8 border-b border-line bg-canvas text-start font-medium">{t.project.scope}</th>
@@ -84,8 +84,8 @@ export function ModuleTable({ rows }: { rows: ModuleDef[] }) {
       <tbody>
         {rows.map((m) => (
           <tr key={m.id} className={cn('group h-row', m.status === 'entitled' ? 'hover:bg-surface-2' : '')} onDoubleClick={() => openModule(m, go)}>
-            <td className="border-b border-line ps-2"><PinToggle id={m.id} /></td>
-            <td className="border-b border-line">
+            <td className="sticky start-0 z-[1] border-b border-line bg-canvas ps-2 group-hover:bg-surface-2"><PinToggle id={m.id} /></td>
+            <td className="sticky start-9 z-[1] border-b border-line bg-canvas group-hover:bg-surface-2">
               <span className="flex min-w-0 items-center gap-2">
                 <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-md border border-line bg-surface', m.status !== 'entitled' && 'opacity-60')}><ModuleIcon id={m.id} className="size-3.5 text-fg-2" /></span>
                 <span className="truncate font-medium text-fg">{l(m.name)}</span>

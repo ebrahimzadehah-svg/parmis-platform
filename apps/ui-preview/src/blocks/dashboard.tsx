@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowUpRight, Bell, CircleCheck, CircleExclamationPoint, GripVertical, Info, Plus, TriangleExclamationPoint, X, Clock, ShieldCheck,
+  ArrowDown, ArrowUp, ArrowUpRight, Bell, CircleCheck, CircleExclamationPoint, GripVertical, Info, Plus, TriangleExclamationPoint, X, Clock, ShieldCheck,
   TrendingDown, TrendingUp, Maximize2,
 } from 'lucide-react';
 import { ME, PEOPLE, PROJECTS, projectById } from '@/data/core';
@@ -8,7 +8,7 @@ import { ACTIVITY, AGING, ALERTS, APPROVALS, CASH_FLOW, INSIGHTS, KPI, TASKS, ty
 import { CRITICAL } from '@/data/pc';
 import { useT } from '@/lib/i18n';
 import { usePrefs, type PageId } from '@/lib/prefs';
-import { cn } from '@pax/ui';
+import { cn, useLayout } from '@pax/ui';
 import { Avatar, Badge, Code, Progress } from '@pax/ui';
 import { Button } from '@pax/ui';
 import { Checkbox } from '@pax/ui';
@@ -16,7 +16,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuTrigger, Tooltip,
 } from '@pax/ui';
-import { BarChart, HBars, Legend, SERIES, Sparkline, KpiTile as DsKpiTile } from '@pax/ui';
+import { BarChart, ChartTable, ChartViewToggle, HBars, Legend, SERIES, Sparkline, KpiTile as DsKpiTile, type ChartView } from '@pax/ui';
 import { HealthBadge, IndexValue, ModuleIcon, toneIconClass } from './meta';
 import { Panel } from './panel';
 import { useShell } from '@/components/shell/context';
@@ -92,6 +92,8 @@ export function DashboardBoard({ role, mod, editing }: { role: DashRole; mod: Da
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const { option } = usePrefs();
+  // drag and drop is mouse-only: phones and tablets get explicit move buttons
+  const touch = useLayout() !== 'desktop';
   return (
     <div className={cn('grid grid-cols-12', option === 'B' ? 'gap-3' : 'gap-3')}>
       {layout.slots.map((s, i) => (
@@ -116,6 +118,12 @@ export function DashboardBoard({ role, mod, editing }: { role: DashRole; mod: Da
                   <GripVertical className="size-3.5" />
                 </span>
               </Tooltip>
+              {touch && (
+                <>
+                  <Button variant="ghost" size="icon-xs" aria-label={t.common.moveUp} disabled={i === 0} onClick={() => layout.move(i, i - 1)}><ArrowUp className="size-3.5" /></Button>
+                  <Button variant="ghost" size="icon-xs" aria-label={t.common.moveDown} disabled={i === layout.slots.length - 1} onClick={() => layout.move(i, i + 1)}><ArrowDown className="size-3.5" /></Button>
+                </>
+              )}
               {!KPI_SET.has(s.id) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -394,10 +402,12 @@ export function CashFlow() {
   const { t, fmt } = useT();
   const totIn = CASH_FLOW.reduce((s, r) => s + r.in, 0);
   const totOut = CASH_FLOW.reduce((s, r) => s + r.out, 0);
+  const [view, setView] = useState<ChartView>('chart');
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-4">
-        <Legend items={[{ label: t.dashboard.cashIn, color: SERIES[0] }, { label: t.dashboard.cashOut, color: SERIES[1] }]} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {view === 'chart' && <Legend items={[{ label: t.dashboard.cashIn, color: SERIES[0] }, { label: t.dashboard.cashOut, color: SERIES[1] }]} />}
+        <ChartViewToggle value={view} onChange={setView} labels={{ group: t.common.showAs, chart: t.common.chart, table: t.common.table }} />
         <span className="ms-auto flex items-center gap-1 text-xs text-fg-2">
           {t.dashboard.net}
           <span className={cn('num font-medium', totIn - totOut >= 0 ? 'text-success' : 'text-danger')}>
@@ -405,6 +415,10 @@ export function CashFlow() {
           </span>
         </span>
       </div>
+      {view === 'table' ? (
+        <ChartTable caption={t.dashboard.w.cashflow} head={[t.common.month, t.dashboard.cashIn, t.dashboard.cashOut, t.dashboard.net]}
+          rows={CASH_FLOW.map((r) => ({ label: fmt.month(r.m), values: [fmt.num(r.in), fmt.num(r.out), fmt.num(r.in - r.out)] }))} />
+      ) : (
       <BarChart
         ariaLabel={t.dashboard.w.cashflow}
         data={CASH_FLOW.map((r) => ({ x: r.m, values: [r.in, r.out] }))}
@@ -414,6 +428,7 @@ export function CashFlow() {
         valueFormat={(v) => `${fmt.num(v)} ${t.common.billionIrr}`}
         height={176}
       />
+      )}
     </div>
   );
 }

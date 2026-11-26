@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Lock, Plus, Search, ShieldAlert, TriangleExclamationPoint, Info, Asterisk, UserPlus, Minus } from 'lucide-react';
+import { Check, ChevronDown, Copy, ExternalLink, Lock, Plus, Search, ShieldAlert, TriangleExclamationPoint, Info, Asterisk, UserPlus, Minus } from 'lucide-react';
 import { MODULES, PEOPLE, type ModuleId } from '@/data/core';
 import { ACTIONS, AUTHORITY, ROLES, ROLE_MEMBERS, SENSITIVE, TEMPLATE_MODULES, extras, has, type Action, type Grant, type Role, type Scope } from '@/data/roles';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@pax/ui';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, cn, useLayout } from '@pax/ui';
 import { Avatar, Badge, Code, Input } from '@pax/ui';
 import { Button } from '@pax/ui';
 import { Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
@@ -51,6 +51,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
   const { t, l, fmt, lang } = useT();
   const { option } = usePrefs();
   const { toast } = useShell();
+  const mobile = useLayout() === 'mobile';
   const role = ROLES.find((r) => r.id === roleId)!;
   const editable = role.kind === 'custom';
   const [grants, setGrants] = useState<Partial<Record<ModuleId, Grant>>>(role.grants);
@@ -92,7 +93,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className={cn('flex shrink-0 flex-col gap-1 border-b border-line', option === 'B' ? 'px-4 py-3' : 'px-5 py-3')}>
+      <div className={cn('flex shrink-0 flex-col gap-1 border-b border-line', option === 'B' ? 'px-4 py-3' : 'px-4 py-3 md:px-5')}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className={cn('font-semibold', option === 'B' ? 'text-base' : 'text-lg')}>{l(role.name)}</h2>
           {role.kind === 'template' ? <Badge tone="neutral" icon={<Lock />}>{t.roles.template}</Badge> : <Badge tone="accent">{t.roles.customTag}</Badge>}
@@ -114,7 +115,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
       </div>
 
       <Tabs defaultValue="permissions" className="flex min-h-0 flex-1 flex-col">
-        <TabsList className={cn('shrink-0', option === 'B' ? 'px-4' : 'px-5')}>
+        <TabsList className={cn('shrink-0 overflow-x-auto scrollbar-none', option === 'B' ? 'px-4' : 'px-4 md:px-5')}>
           <TabsTrigger value="permissions">{t.roles.tabs.permissions}</TabsTrigger>
           <TabsTrigger value="sensitive" count={fmt.num(Object.values(sensitive).filter(Boolean).length)}>{t.roles.tabs.sensitive}</TabsTrigger>
           <TabsTrigger value="members" count={fmt.num(role.members)}>{t.roles.tabs.members}</TabsTrigger>
@@ -122,7 +123,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
           <TabsTrigger value="authority">{t.roles.tabs.authority}</TabsTrigger>
         </TabsList>
         <div className="min-h-0 flex-1 overflow-auto scroll-thin">
-          <TabsContent value="permissions" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-5')}>
+          <TabsContent value="permissions" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-4 md:p-5')}>
             {!editable && <p className="mb-3 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-2"><Info className="size-4 shrink-0" />{t.roles.templateNote}</p>}
             {sod.some((s) => s.level === 'warn') && (
               <p className="mb-3 flex items-center gap-2 rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-fg">
@@ -130,64 +131,124 @@ export function RoleDetail({ roleId }: { roleId: string }) {
                 <span className="min-w-0 flex-1">{t.roles.sodRules[sod.find((s) => s.level === 'warn')!.code]} <span className="text-fg-2">({sod.filter((s) => s.level === 'warn').map((s) => s.code).join(lang === 'fa' ? '، ' : ', ')})</span></span>
               </p>
             )}
-            <div className="overflow-x-auto rounded-md border border-line">
-              <table className="w-full min-w-[820px] border-separate border-spacing-0 text-sm" style={{ fontSize: 'var(--fs-table)' }}>
-                <thead>
-                  <tr className="text-xs text-fg-2">
-                    <th className="sticky start-0 z-[1] h-9 border-b border-line bg-surface-2 ps-3 text-start font-medium">{t.roles.module}</th>
-                    {ACTIONS.map((a) => <th key={a} className="h-9 w-[76px] border-b border-line bg-surface-2 text-center font-medium">{t.roles.actions[a]}</th>)}
-                    <th className="h-9 border-b border-line bg-surface-2 px-2 text-start font-medium">{t.roles.other}</th>
-                    <th className="h-9 w-40 border-b border-line bg-surface-2 pe-3 text-start font-medium">{t.roles.scope}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {modules.map((m) => {
-                    const g = grants[m.id];
-                    const inactive = m.status !== 'entitled';
-                    const outside = !TEMPLATE_MODULES.includes(m.id) && !role.grants[m.id] && role.kind === 'template';
-                    return (
-                      <tr key={m.id} className={cn('group', inactive && 'opacity-60')}>
-                        <th scope="row" className="sticky start-0 z-[1] h-row border-b border-line bg-surface ps-3 text-start font-normal group-hover:bg-surface-2">
-                          <span className="flex items-center gap-2">
-                            <ModuleIcon id={m.id} className="text-fg-2" />
-                            <span className="truncate text-fg">{l(m.name)}</span>
-                            {g?.letters.includes('*') && <Tooltip content={t.roles.sensitiveMark}><Asterisk className="size-3.5 text-purple" aria-label={t.roles.sensitiveMark} /></Tooltip>}
-                            {inactive && <Tooltip content={t.roles.inactive}><span className="text-2xs text-fg-2">({t.launcher.status[m.status]})</span></Tooltip>}
+            {mobile ? (
+              <ul className="flex flex-col gap-2" aria-label={t.roles.tabs.permissions}>
+                {modules.map((m) => {
+                  const g = grants[m.id];
+                  const inactive = m.status !== 'entitled';
+                  const outside = !TEMPLATE_MODULES.includes(m.id) && !role.grants[m.id] && role.kind === 'template';
+                  const granted = ACTIONS.filter((a) => has(g, a)).length;
+                  return (
+                    <li key={m.id} className={cn('rounded-md border border-line bg-surface', inactive && 'opacity-70')}>
+                      <Collapsible>
+                        <CollapsibleTrigger className="group flex min-h-12 w-full items-center gap-2 px-3 text-start outline-none focus-visible:outline-2 focus-visible:outline-focus">
+                          <ModuleIcon id={m.id} className="text-fg-2" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm text-fg">{l(m.name)}</span>
+                            <span className="block truncate text-xs text-fg-2">
+                              {fmt.num(granted)} / {fmt.num(ACTIONS.length)} · {g ? t.roles.scopes[g.scope] : '—'}{inactive && ` · ${t.launcher.status[m.status]}`}
+                            </span>
                           </span>
-                        </th>
-                        {ACTIONS.map((a) => {
-                          const v = has(g, a);
-                          return (
-                            <td key={a} className="h-row border-b border-line text-center group-hover:bg-surface-2">
-                              <button type="button" disabled={!editable} onClick={() => toggle(m.id, a)}
-                                aria-label={`${l(m.name)} · ${t.roles.actions[a]}: ${v === 'yes' ? t.roles.granted : v === 'own' ? t.roles.ownOnly : t.roles.notGranted}`}
-                                aria-pressed={!!v}
-                                className={cn('inline-flex size-6 items-center justify-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-focus',
-                                  v === 'yes' && 'bg-accent text-on-accent', v === 'own' && 'border border-accent bg-accent-soft text-accent-text',
-                                  !v && 'text-fg-3', editable && !v && 'hover:bg-surface-3', !editable && 'cursor-default')}>
-                                {v === 'yes' ? <Check className="size-3.5" strokeWidth={2.5} /> : v === 'own' ? <span className="text-2xs font-semibold">{t.roles.scopes.own.slice(0, 1)}</span> : <Minus className="size-3" />}
-                              </button>
-                            </td>
-                          );
-                        })}
-                        <td className="h-row border-b border-line px-2 group-hover:bg-surface-2">
-                          <span className="flex gap-1">{extras(g).map((x) => <span key={x} dir="ltr" className="inline-flex h-5 items-center rounded-sm bg-surface-3 px-1 text-2xs font-medium text-fg-2">{x}</span>)}</span>
-                        </td>
-                        <td className="h-row border-b border-line pe-3 group-hover:bg-surface-2">
-                          {outside ? <span className="text-xs text-fg-2">{t.roles.fromManifest}</span>
-                            : g || editable ? (
-                              editable ? (
-                                <Select size="sm" ariaLabel={`${t.roles.scope} · ${l(m.name)}`} value={g?.scope ?? role.scope} onValueChange={(v) => setScope(m.id, v as Scope)}
-                                  options={SCOPES.map((s) => ({ value: s, label: t.roles.scopes[s] }))} className="w-32" />
-                              ) : <Badge tone="neutral" variant="outline">{t.roles.scopes[g!.scope]}</Badge>
-                            ) : <span className="text-fg-3">—</span>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          {g?.letters.includes('*') && <Asterisk className="size-3.5 shrink-0 text-purple" aria-label={t.roles.sensitiveMark} />}
+                          <ChevronDown className="size-4 shrink-0 text-fg-2 transition-transform group-data-[state=open]:rotate-180" />
+                        </CollapsibleTrigger>
+                        <CollapsibleContent className="border-t border-line px-3 pb-2">
+                          {inactive && <p className="pt-2 text-xs text-fg-2">{t.roles.inactive}</p>}
+                          <ul className="divide-y divide-line">
+                            {ACTIONS.map((a) => {
+                              const v = has(g, a);
+                              return (
+                                <li key={a}>
+                                  <label className="flex min-h-11 items-center gap-2">
+                                    <span className="flex-1 text-sm text-fg">{t.roles.actions[a]}</span>
+                                    {v === 'own' && <Badge tone="accent" variant="outline">{t.roles.ownOnly}</Badge>}
+                                    <Switch checked={!!v} disabled={!editable} onCheckedChange={() => toggle(m.id, a)}
+                                      aria-label={`${l(m.name)} · ${t.roles.actions[a]}: ${v === 'yes' ? t.roles.granted : v === 'own' ? t.roles.ownOnly : t.roles.notGranted}`} />
+                                  </label>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          {extras(g).length > 0 && (
+                            <div className="flex items-center gap-2 border-t border-line py-2 text-xs text-fg-2">
+                              <span className="flex-1">{t.roles.other}</span>
+                              <span className="flex gap-1">{extras(g).map((x) => <span key={x} dir="ltr" className="inline-flex h-5 items-center rounded-sm bg-surface-3 px-1 text-2xs font-medium">{x}</span>)}</span>
+                            </div>
+                          )}
+                          <div className="flex min-h-11 items-center gap-2 border-t border-line pt-2">
+                            <span className="flex-1 text-sm text-fg-2">{t.roles.scope}</span>
+                            {outside ? <span className="text-xs text-fg-2">{t.roles.fromManifest}</span>
+                              : editable ? (
+                                <Select size="lg" ariaLabel={`${t.roles.scope} · ${l(m.name)}`} value={g?.scope ?? role.scope} onValueChange={(v) => setScope(m.id, v as Scope)}
+                                  options={SCOPES.map((sc) => ({ value: sc, label: t.roles.scopes[sc] }))} className="w-40" />
+                              ) : g ? <Badge tone="neutral" variant="outline">{t.roles.scopes[g.scope]}</Badge> : <span className="text-fg-3">—</span>}
+                          </div>
+                        </CollapsibleContent>
+                      </Collapsible>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="overflow-x-auto rounded-md border border-line">
+                <table className="w-full min-w-[820px] border-separate border-spacing-0 text-sm" style={{ fontSize: 'var(--fs-table)' }}>
+                  <thead>
+                    <tr className="text-xs text-fg-2">
+                      <th className="sticky start-0 z-[1] h-9 border-b border-line bg-surface-2 ps-3 text-start font-medium">{t.roles.module}</th>
+                      {ACTIONS.map((a) => <th key={a} className="h-9 w-[76px] border-b border-line bg-surface-2 text-center font-medium">{t.roles.actions[a]}</th>)}
+                      <th className="h-9 border-b border-line bg-surface-2 px-2 text-start font-medium">{t.roles.other}</th>
+                      <th className="h-9 w-40 border-b border-line bg-surface-2 pe-3 text-start font-medium">{t.roles.scope}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {modules.map((m) => {
+                      const g = grants[m.id];
+                      const inactive = m.status !== 'entitled';
+                      const outside = !TEMPLATE_MODULES.includes(m.id) && !role.grants[m.id] && role.kind === 'template';
+                      return (
+                        <tr key={m.id} className={cn('group', inactive && 'opacity-60')}>
+                          <th scope="row" className="sticky start-0 z-[1] h-row border-b border-line bg-surface ps-3 text-start font-normal group-hover:bg-surface-2">
+                            <span className="flex items-center gap-2">
+                              <ModuleIcon id={m.id} className="text-fg-2" />
+                              <span className="truncate text-fg">{l(m.name)}</span>
+                              {g?.letters.includes('*') && <Tooltip content={t.roles.sensitiveMark}><Asterisk className="size-3.5 text-purple" aria-label={t.roles.sensitiveMark} /></Tooltip>}
+                              {inactive && <Tooltip content={t.roles.inactive}><span className="text-2xs text-fg-2">({t.launcher.status[m.status]})</span></Tooltip>}
+                            </span>
+                          </th>
+                          {ACTIONS.map((a) => {
+                            const v = has(g, a);
+                            return (
+                              <td key={a} className="h-row border-b border-line text-center group-hover:bg-surface-2">
+                                <button type="button" disabled={!editable} onClick={() => toggle(m.id, a)}
+                                  aria-label={`${l(m.name)} · ${t.roles.actions[a]}: ${v === 'yes' ? t.roles.granted : v === 'own' ? t.roles.ownOnly : t.roles.notGranted}`}
+                                  aria-pressed={!!v}
+                                  className={cn('inline-flex size-6 items-center justify-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-focus',
+                                    v === 'yes' && 'bg-accent text-on-accent', v === 'own' && 'border border-accent bg-accent-soft text-accent-text',
+                                    !v && 'text-fg-3', editable && !v && 'hover:bg-surface-3', !editable && 'cursor-default')}>
+                                  {v === 'yes' ? <Check className="size-3.5" strokeWidth={2.5} /> : v === 'own' ? <span className="text-2xs font-semibold">{t.roles.scopes.own.slice(0, 1)}</span> : <Minus className="size-3" />}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td className="h-row border-b border-line px-2 group-hover:bg-surface-2">
+                            <span className="flex gap-1">{extras(g).map((x) => <span key={x} dir="ltr" className="inline-flex h-5 items-center rounded-sm bg-surface-3 px-1 text-2xs font-medium text-fg-2">{x}</span>)}</span>
+                          </td>
+                          <td className="h-row border-b border-line pe-3 group-hover:bg-surface-2">
+                            {outside ? <span className="text-xs text-fg-2">{t.roles.fromManifest}</span>
+                              : g || editable ? (
+                                editable ? (
+                                  <Select size="sm" ariaLabel={`${t.roles.scope} · ${l(m.name)}`} value={g?.scope ?? role.scope} onValueChange={(v) => setScope(m.id, v as Scope)}
+                                    options={SCOPES.map((s) => ({ value: s, label: t.roles.scopes[s] }))} className="w-32" />
+                                ) : <Badge tone="neutral" variant="outline">{t.roles.scopes[g!.scope]}</Badge>
+                              ) : <span className="text-fg-3">—</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-fg-2">
               <span className="font-medium">{t.roles.legend}</span>
               <span className="flex items-center gap-1.5"><span className="inline-flex size-4 items-center justify-center rounded-sm bg-accent text-on-accent"><Check className="size-3" strokeWidth={2.5} /></span>{t.roles.granted}</span>
@@ -198,7 +259,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
             </div>
           </TabsContent>
 
-          <TabsContent value="sensitive" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-5')}>
+          <TabsContent value="sensitive" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-4 md:p-5')}>
             <p className="mb-3 text-sm text-fg-2">{t.roles.sensitiveHint}</p>
             <ul className="divide-y divide-line rounded-md border border-line">
               {SENSITIVE.map((s) => (
@@ -216,7 +277,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
             </ul>
           </TabsContent>
 
-          <TabsContent value="members" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-5')}>
+          <TabsContent value="members" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-4 md:p-5')}>
             <div className="mb-3 flex items-center"><Button variant="secondary" size="sm" className="ms-auto"><UserPlus className="size-3.5" />{t.roles.addMember}</Button></div>
             <table className="w-full overflow-hidden rounded-md border border-line text-sm" style={{ fontSize: 'var(--fs-table)' }}>
               <thead><tr className="h-8 bg-surface-2 text-xs text-fg-2">
@@ -236,7 +297,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
             </table>
           </TabsContent>
 
-          <TabsContent value="sod" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-5')}>
+          <TabsContent value="sod" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-4 md:p-5')}>
             <p className="mb-3 text-sm text-fg-2">{t.roles.sodHint}</p>
             <ul className="flex flex-col gap-2">
               {(Object.keys(t.roles.sodRules) as Array<keyof typeof t.roles.sodRules>).map((code) => {
@@ -254,7 +315,7 @@ export function RoleDetail({ roleId }: { roleId: string }) {
             </ul>
           </TabsContent>
 
-          <TabsContent value="authority" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-5')}>
+          <TabsContent value="authority" className={cn('outline-none', option === 'B' ? 'p-4' : 'p-4 md:p-5')}>
             <div className="mb-3 flex items-start gap-3">
               <p className="flex-1 text-sm text-fg-2">{t.roles.authorityHint}</p>
               <Button variant="secondary" size="sm"><ExternalLink className="size-3.5" />{t.roles.openWorkflow}</Button>

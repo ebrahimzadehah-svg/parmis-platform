@@ -76,7 +76,7 @@ export function TasksPopover({ trigger, side = 'right' }: { trigger: ReactNode; 
   return (
     <Popover>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent side={side} align="start" className="w-96">
+      <PopoverContent side={side} align="start" className="w-96 max-w-[calc(100vw-24px)]">
         <div className="flex h-10 items-center gap-2 border-b border-line px-3 text-sm font-semibold"><ListTodo className="size-4 text-fg-2" />{t.nav.myTasks}<span className="num text-xs font-normal text-fg-2">{fmt.num(TASKS.filter((x) => !x.done).length)}</span></div>
         <TaskList />
       </PopoverContent>

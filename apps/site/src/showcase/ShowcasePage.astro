@@ -1,0 +1,61 @@
+---
+/* Concept route /preview/showcase/{lang}/ (built only with PAX_PREVIEW_CONCEPTS=1): the live home-page hero with
+   the animated product showcase in place of the static preview, followed by the PAX Intelligence concept band.
+   It renders inside the live Layout (header, footer, stylesheet and client script reused unchanged, so no live
+   asset is split or renamed) as a standalone page: noindex, no canonical or hreflang. The live header's links
+   and language menu go to the live site; the concept banner switches the showcase language. */
+import './showcase.css';
+import { ArrowRight, Check } from 'lucide-react';
+import Layout from '../layouts/Layout.astro';
+import Showcase from './Showcase.astro';
+import Intelligence from './Intelligence.astro';
+import { LANGS, LANG_NAME, UI, path, type Lang } from '../i18n/ui';
+import { SC } from './i18n';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = UI[lang];
+const h = t.home;
+const p = SC[lang].page;
+---
+<Layout lang={lang} rest="" title={p.title} description={p.description} rawTitle standalone>
+  <div class="c-banner">
+    <div class="c-wrap flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5">
+      <span>{p.banner}</span>
+      <nav aria-label={p.language} class="flex items-center gap-3">
+        {LANGS.map((l) => <a href={`/preview/showcase/${l}/`} hreflang={l} lang={l} aria-current={l === lang ? 'page' : undefined} class="c-lang aria-[current]:font-semibold aria-[current]:no-underline">{LANG_NAME[l]}</a>)}
+        <span aria-hidden="true">·</span>
+        <a href={path(lang)}>{p.live}</a>
+      </nav>
+    </div>
+  </div>
+
+  <!-- the live home hero, with the animated showcase instead of the static preview -->
+  <section class="relative overflow-hidden border-b border-line bg-surface">
+    <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(ellipse_60%_100%_at_50%_0%,#f0fdfa_0%,transparent_70%)]"></div>
+    <div class="c-wrap relative pb-16 pt-16 text-center sm:pt-24">
+      <p class="mx-auto flex w-fit flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full bg-surface px-3 py-1 text-sm ring-1 ring-line">
+        <span class="font-medium">{h.hero.eyebrow}</span><span aria-hidden="true" class="h-3.5 w-px bg-line-strong"></span><a href={path(lang, 'roadmap')} class="c-status hover:underline" data-s="in-development">{h.hero.status}</a>
+      </p>
+      <h1 class="c-display mx-auto mt-7 max-w-[15ch]">{h.hero.title}</h1>
+      <p class="c-lead mx-auto mt-6 max-w-[46rem]">{h.hero.lead}</p>
+      <div class="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        <a href={`${path(lang)}#ecosystem`} class="c-btn c-btn--primary w-full sm:w-auto">{t.cta.explore}<ArrowRight className="flip-rtl size-4" /></a>
+        <a href={path(lang, 'demo')} class="c-btn c-btn--secondary w-full sm:w-auto">{t.cta.demo}</a>
+        <a href={path(lang, 'early-access')} class="c-btn c-btn--ghost w-full sm:w-auto">{t.cta.early}</a>
+      </div>
+      <ul class="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-fg-2">
+        {h.hero.facts.map((f) => <li class="flex items-center gap-1.5"><Check className="size-4 text-accent-text" />{f}</li>)}
+      </ul>
+    </div>
+    <div class="c-wrap c-wrap--wide relative pb-20">
+      <Showcase lang={lang} id="hero-showcase" />
+    </div>
+  </section>
+  <Intelligence lang={lang} />
+</Layout>
+
+<script>
+  import { boot } from './boot';
+  boot();
+</script>

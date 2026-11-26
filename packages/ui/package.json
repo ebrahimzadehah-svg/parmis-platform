@@ -3,10 +3,13 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "PAX design system: Tailwind CSS v4 tokens and theme, shadcn-pattern components on Radix UI, charts, application shell (DESIGN.md, ADR-017).",
+  "description": "PAX design system: Tailwind CSS v4 tokens and theme, shadcn-pattern components on Radix UI, charts, data table, application shell (DESIGN.md, ADR-017).",
   "exports": {
     ".": "./src/index.ts",
-    "./styles.css": { "style": "./src/styles.css", "default": "./src/styles.css" },
+    "./styles.css": {
+      "style": "./src/styles.css",
+      "default": "./src/styles.css"
+    },
     "./tokens": "./src/tokens.ts",
     "./brand": "./src/brand.ts",
     "./contrast": "./src/contrast.ts",
@@ -14,9 +17,14 @@
     "./components": "./src/components/index.ts",
     "./charts": "./src/charts/index.ts",
     "./shell": "./src/shell/index.ts",
-    "./blocks": "./src/blocks/index.ts"
+    "./blocks": "./src/blocks/index.ts",
+    "./table": "./src/table/index.ts",
+    "./responsive": "./src/responsive.ts",
+    "./ai": "./src/ai/index.ts"
   },
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
@@ -35,6 +43,7 @@
     "@radix-ui/react-switch": "^1.4.1",
     "@radix-ui/react-tabs": "^1.2.1",
     "@radix-ui/react-tooltip": "^1.4.1",
+    "@tanstack/react-table": "^8.21.3",
     "cmdk": "^1.1.1",
     "lucide-react": "^1.80.0"
   },

@@ -53,7 +53,7 @@ export function Separator({ orientation = 'horizontal', className }: { orientati
   return (
     <SeparatorPrimitive.Root
       orientation={orientation}
-      className={cn('shrink-0 bg-line', orientation === 'horizontal' ? 'h-px w-full' : 'h-full w-px', className)}
+      className={cn('shrink-0 bg-line', orientation === 'horizontal' ? 'h-px w-full' : 'w-px self-stretch', className)}
     />
   );
 }

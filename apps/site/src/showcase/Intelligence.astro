@@ -1,0 +1,90 @@
+---
+/* "Meet PAX Intelligence — Ask. Analyze. Act." (Planned; concept preview). A short, honest band with a simulated
+   mini-demo: the user asks an example question, gets an answer that cites its sources, and a suggested action
+   goes through an action preview and an explicit confirmation. Nothing is sent anywhere; the data and the flow
+   (approve PO-0412 → procurement.po.approved → Finance commitment) are those of the showcase above.
+   Client code: intelligence.ts via boot.ts. */
+import { ArrowUp, Check, FileText, ShieldCheck, Sparkles, User } from 'lucide-react';
+import type { Lang } from '../content/types';
+import { SC } from './i18n';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const a = SC[lang].ai;
+---
+<section class="border-y border-line bg-surface py-20 sm:py-24" aria-labelledby="ai-title">
+  <div class="c-wrap grid items-start gap-12 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
+    <div>
+      <p class="flex flex-wrap items-center gap-2"><span class="c-status" data-s="planned">{a.kicker}</span></p>
+      <h2 id="ai-title" class="c-h2 mt-5">{a.title}</h2>
+      <p class="mt-2 text-2xl font-semibold tracking-[-0.02em] text-accent-text">{a.tagline}</p>
+      <p class="c-lead mt-5">{a.lead}</p>
+      <ul class="mt-8 grid gap-px overflow-hidden rounded-xl bg-line ring-1 ring-line">
+        {a.principles.map((p, i) => (
+          <li class="flex gap-3 bg-surface p-4">
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-text">{i === 0 ? <Sparkles className="size-4" aria-hidden="true" /> : i === 1 ? <FileText className="size-4" aria-hidden="true" /> : <ShieldCheck className="size-4" aria-hidden="true" />}</span>
+            <span><strong class="block font-semibold">{p.t}</strong><span class="text-[15px] text-fg-2">{p.d}</span></span>
+          </li>
+        ))}
+      </ul>
+    </div>
+
+    <div class="ai-demo" data-ai>
+      <div class="flex items-center gap-2 border-b border-line px-4 py-3 text-sm">
+        <Sparkles className="size-4 text-accent-text" aria-hidden="true" />
+        <span class="font-medium">{a.demoLabel}</span>
+        <span class="c-status ms-auto" data-s="planned">{SC[lang].frame.label}</span>
+      </div>
+      <div class="flex min-h-[420px] flex-col gap-4 p-4 sm:p-5" aria-live="polite">
+        <div class="ai-step" data-ai-step="ask">
+          <button type="button" class="c-btn c-btn--secondary w-full justify-between" data-ai-ask>
+            <span class="truncate">{a.ask}</span><ArrowUp className="size-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div class="ai-step ai-msg" data-ai-step="question" hidden>
+          <span class="ai-avatar bg-surface-3 text-fg-2" aria-hidden="true"><User className="size-3.5" /></span>
+          <div class="ai-bubble ai-bubble--you"><span class="sr-only">{a.you}: </span><span data-ai-type aria-hidden="true" data-text={a.question}></span><span class="sr-only">{a.question}</span></div>
+        </div>
+
+        <div class="ai-step ai-msg" data-ai-step="answer" hidden>
+          <span class="ai-avatar bg-accent text-on-accent" aria-hidden="true"><Sparkles className="size-3.5" /></span>
+          <div class="ai-bubble ai-bubble--pax min-w-0 flex-1">
+            <p class="text-xs font-medium text-accent-text">{a.assistant}</p>
+            <p class="mt-1">{a.answer}</p>
+            <p class="mt-3 text-xs font-medium text-fg-2">{a.sources}</p>
+            <ul class="mt-1.5 flex flex-wrap gap-1.5">
+              {a.sourceList.map((x, i) => <li class="inline-flex h-7 items-center gap-1.5 rounded-md bg-surface px-2 text-xs ring-1 ring-line"><span class="num text-fg-3">[{i + 1}]</span>{x}</li>)}
+            </ul>
+            <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              <span class="text-xs text-fg-2">{a.suggested}</span>
+              <button type="button" class="c-btn c-btn--primary c-btn--sm ms-auto" data-ai-action><Check className="size-4" aria-hidden="true" />{a.action}</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ai-step rounded-lg p-4 ring-1 ring-line-strong" data-ai-step="preview" hidden>
+          <p class="text-sm font-semibold">{a.previewTitle}</p>
+          <ol class="mt-3 flex flex-col gap-2 text-sm">
+            {a.effects.map((e, i) => <li class="flex gap-2"><span class="num flex size-5 shrink-0 items-center justify-center rounded-full bg-surface-2 text-2xs font-medium">{i + 1}</span><span>{e}</span></li>)}
+          </ol>
+          <p class="mt-3 flex gap-2 text-xs text-fg-2"><ShieldCheck className="size-4 shrink-0" aria-hidden="true" />{a.authority}</p>
+          <p class="mt-2 text-xs text-fg-2" dir="ltr"><code class="font-mono">procurement.po.approved → finance</code></p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button type="button" class="c-btn c-btn--ghost c-btn--sm" data-ai-cancel>{a.cancel}</button>
+            <button type="button" class="c-btn c-btn--primary c-btn--sm" data-ai-confirm>{a.confirm}</button>
+          </div>
+        </div>
+
+        <div class="ai-step flex flex-wrap items-center gap-3 rounded-lg bg-surface-2 p-4 text-sm" data-ai-step="result" hidden>
+          <span class="flex-1" data-ai-done>{a.done}</span>
+          <span class="flex-1" data-ai-cancelled hidden>{a.cancelled}</span>
+          <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-ai-reset>{a.reset}</button>
+        </div>
+
+        <p class="mt-auto border-t border-line pt-3 text-xs text-fg-2">{a.disclaimer}</p>
+      </div>
+    </div>
+  </div>
+</section>
+

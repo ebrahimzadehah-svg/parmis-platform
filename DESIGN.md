@@ -8,7 +8,7 @@
 |---|---|
 | **Status** | Final design system. **ADR-015**: brand base (name, logo, owner palette, fonts). **ADR-016**: *superseded for the UI accent* (the logo beam keeps Sky `#5DAEF4`). **ADR-017**: application UI = **Option A (Attio-inspired) with the Emerald accent**; technology Tailwind CSS v4 + Radix UI (shadcn/ui pattern) + Lucide + TanStack Table; Mantine retired. Living document: change by ADR. |
 | **Applies to** | Public Website · Platform Owner Console · Company Workspace · Module Workspaces · Project Workspace |
-| **Implementation** | `packages/ui` (`@pax/ui`): `styles.css` (tokens + Tailwind theme), `tokens.ts`, `brand.ts`, `Logo.tsx`, `contrast.ts`, `components/`, `charts/`, `shell/`, `blocks/`. Live reference: `apps/ui-preview` (`npm run dev --workspace @pax/ui-preview` → http://127.0.0.1:5185, Option A). Tests: `packages/ui/test`. |
+| **Implementation** | `packages/ui` (`@pax/ui`): `styles.css` (tokens + Tailwind theme), `tokens.ts`, `brand.ts`, `Logo.tsx`, `contrast.ts`, `responsive.ts`, `components/`, `charts/`, `shell/`, `blocks/`, `table/` (`@pax/ui/table`, the generic DataTable). Live reference: `apps/ui-preview` (`npm run dev --workspace @pax/ui-preview` → http://127.0.0.1:5185, Option A), desktop, tablet and mobile. Tests: `packages/ui/test`. |
 | **Scope limit** | Visual layer only. Business logic, calculations, workflows, permissions and security architecture are **not** changed by this document. |
 
 ---
@@ -137,12 +137,14 @@ Website (Astro, Phase 2 paused): display 56 / 44 / 36 (desktop / tablet / mobile
 
 | Context | Value (implemented) |
 |---|---|
-| Sidebar | 240 expanded · **52 icon rail** |
-| Top bar | 44 |
-| Page gutter | 24 (`px-6`) |
+| Sidebar | 240 expanded · **52 icon rail** · mobile drawer `min(300, 100vw − 56)` |
+| Top bar | 44 · mobile 48 with 40-px buttons |
+| Page gutter | 24 (`px-6`) · mobile 16 (`px-4 md:px-6`) |
 | Panel header / body padding | 40 high / 12 |
 | Gap between panels | 16 (`gap-4`); dashboard grid 12 columns, gap 12 |
-| Side panel (sheet) | 560–640 wide, from the inline-end |
+| Side panel (sheet) | 560–640 wide, from the inline-end · full screen on mobile |
+| Bottom sheet (mobile) | full width, max 88 dvh, 12-px handle area, safe-area padding |
+| Breakpoints (`BREAKPOINTS`, `--breakpoint-*`) | sm 640 · **md 768** · **lg 1024** · xl 1280 · 2xl 1536 (§10) |
 | Dialog | max 560 (forms 720), top 12vh |
 
 ### 3.5 Radius
@@ -155,7 +157,7 @@ Surfaces are separated by **1-px `--line` borders** and background steps (`bg` �
 
 ### 3.7 Motion
 
-Functional only. Floating layers enter with `pax-in` (140 ms, opacity + 2-px rise); sheets slide 16 px from the inline-end (180 ms, `cubic-bezier(.2,.8,.2,1)`); sidebar width 150 ms; hover colour transitions. `prefers-reduced-motion: reduce` → effectively instant. No looping, parallax or decorative entrances.
+Functional only. Floating layers enter with `pax-in` (140 ms, opacity + 2-px rise); sheets slide 16 px from the inline-end (180 ms, `cubic-bezier(.2,.8,.2,1)`), the mobile drawer 16 px from the inline-start (`pax-drawer-in`), bottom and full-screen sheets 16 px up (`pax-sheet-up`); sidebar width 150 ms; hover colour transitions. `prefers-reduced-motion: reduce` → effectively instant. No looping, parallax or decorative entrances.
 
 ### 3.8 Density
 
@@ -175,9 +177,9 @@ Apps compose these; they do not style raw HTML controls. Class merging uses `cn(
 
 | Component | Specification (as implemented) |
 |---|---|
-| **Button** | Variants: `primary` (Emerald fill, white text, hover `#127A6C`; one per region), `secondary` (surface + 1-px line, hover surface-2; default), `ghost` (text `fg-2`, hover surface-2), `subtle` (surface-2 fill), `danger` (outlined, red text; destructive confirmation), `link` (`accent-text`). Sizes `xs` 24, `sm` 28, `md` = control height (32/28), `icon` / `icon-sm` / `icon-xs`. Icons 14–16 at inline-start. `asChild` via Radix Slot. |
+| **Button** | Variants: `primary` (Emerald fill, white text, hover `#127A6C`; one per region), `secondary` (surface + 1-px line, hover surface-2; default), `ghost` (text `fg-2`, hover surface-2), `subtle` (surface-2 fill), `danger` (outlined, red text; destructive confirmation), `link` (`accent-text`). Sizes `xs` 24, `sm` 28, `md` = control height (32/28), **`lg` 40 and `icon-lg` 40 (touch targets on mobile)**, `icon` / `icon-sm` / `icon-xs`. Icons 14–16 at inline-start. `asChild` via Radix Slot. |
 | **Input** | Height = control height, radius 6, **border `line-input`**, focus border + 2-px ring; optional leading icon (search). Label above (never placeholder-as-label). |
-| **Select** (Radix) | Trigger `md` or `sm` (24); popper content radius 8, items 28 with check indicator. |
+| **Select** (Radix) | Trigger `md`, `sm` (24) or `lg` (40, mobile sheets); popper content radius 8, items 28 with check indicator. |
 | **Checkbox** (Radix) | 16, radius 3, `line-input` border; checked / indeterminate = Emerald fill with white glyph. |
 | **Switch** (Radix) | 32 × 18; on = Emerald. |
 | **Tabs** (Radix) | `line`: 36 high, 2-px `fg` underline for the active tab, `fg-2` inactive, optional count. `pill`: segmented look inside panels. |
@@ -191,7 +193,9 @@ Apps compose these; they do not style raw HTML controls. Class merging uses `cn(
 | **KPI tile** | Label 12 · value 20 tabular · comparison with icon and tone (e.g. "plan 53.2%", "−4.2% vs last month"). A single number is a tile, not a chart. |
 | **DropdownMenu** (Radix) | Radius 8, padding 4, items 32 with icon 16 and end-aligned shortcut; checkbox / radio items; sub-menus. |
 | **Dialog** (Radix) | Max 560, title + description, close button, focus trapped and restored. |
-| **Sheet** | Radix Dialog from the **inline-end**, 480–640 wide; **non-modal** for record previews over lists (list stays usable), modal when the task requires focus. Esc closes. |
+| **Sheet** | Radix Dialog from the **inline-end**, 480–640 wide; **non-modal** for record previews over lists (list stays usable), modal when the task requires focus. Esc closes. Responsive version `RecordSheet` (`components/sheets.tsx`): side sheet on tablet and desktop, **full-screen modal sheet on mobile** with a back button (`SheetDismiss`, `useSheetPresentation()`), focus trapped and restored, body scroll locked. |
+| **BottomSheet** | Mobile option sets (filters, sort, group): bottom-anchored modal, handle, title + close (40), scrollable body, footer with the primary action (40), safe-area padding. |
+| **Drawer** | Mobile navigation: modal from the **inline-start** (right in Persian, left in English), sidebar background, focus trapped, Esc / overlay / close button close it. |
 | **Popover / Tooltip** | Popover radius 8; Tooltip dark (`#18181B`), 12 px, optional shortcut, never the only place for essential information. Sides are physical in Radix: use `useInward()` for sidebar tooltips. |
 | **ScrollArea, Collapsible, Separator** | Radix primitives with token styling. |
 | **Approval timeline** (`ApprovalTimeline`) | Vertical steps: state glyph (done ✓ success, current clock info, upcoming dot), step title, actor, decision badge, time, comment bubble. Read-only view of the workflow engine. |
@@ -206,12 +210,19 @@ Implemented in `packages/ui/src/shell` and composed in `apps/ui-preview/src/opti
 
 ### 5.1 Sidebar
 
+- **Responsive** (`AppShell`, `useShellLayout()` in `shell/app-shell.tsx`; one sidebar component in every layout):
+
+  | Layout | Sidebar |
+  |---|---|
+  | Desktop ≥ 1024 | In the flow, expanded (240) or icon rail (52) per user preference (`[`). |
+  | Tablet 768–1023 | **Icon rail by default**; the expand button opens the full sidebar **over** the content (no reflow); Esc, a click outside or navigating closes it. The desktop preference is not changed. |
+  | Mobile < 768 | Not in the flow: **off-canvas drawer from the inline-start**, opened by the top bar's menu button; navigating, Esc, the overlay or the close button closes it; popovers inside open downwards. |
 - **Position:** inline-start — **right in Persian, left in English** (`dir` on `<html>`, Radix `DirectionProvider`, logical utilities `ms-/me-/ps-/pe-/start-/end-/border-s/border-e`; never left/right).
 - **Width:** 240; collapses to a **52-px icon rail** (`[` shortcut, toggle button); rail icons have tooltips; actionable counts become a dot.
 - **Background** `#F4F4F5`, 1-px line on the inline-end edge. Nav item 32 high, radius 6, icon 16; active = white surface with 1-px line ring and 500 weight.
 - **Sections, top to bottom:**
   1. **Company switcher** (`CompanySwitcher`: monogram + company name; menu lists companies with plan, legal entities, company settings) and the collapse toggle.
-  2. **Search** field (opens the command palette, shows `⌘K`) and **quick create** (`+`, `CreateMenu`).
+  2. **Search** field (opens **Global Search** for records and documents, shows `/`; the command palette is `⌘K`, Ask PAX `⌘J`, §15) and **quick create** (`+`, `CreateMenu`).
   3. **Home**, **My tasks** (popover list with checkboxes, due dates), **Approvals** (count in Emerald; popover with approve / review), **Notifications** (unread count; popover with mark-all-read).
   4. **Modules**: pinned modules with open-item counts; the **active module expands to its sections** (contextual navigation); **All modules** opens the launcher.
   5. **Projects** (collapsible, search via project switcher): coloured project dot + name + code. Optional context only.
@@ -222,7 +233,8 @@ Implemented in `packages/ui/src/shell` and composed in `apps/ui-preview/src/opti
 ### 5.2 Top bar and page header
 
 - Top bar (44): **breadcrumbs** (`Breadcrumbs`, `aria-current` on the last item) at the start; **project context** chip (project switcher; "No project (company-wide)" by default) and page-level badges at the end.
-- Page header: title (20/600) + record count, optional subtitle, actions at the inline-end (one primary). Saved views as tabs and the toolbar (Filter · Sort · Group · Display) for list pages.
+- **Mobile top bar** (`MobileTopBar`, 48, safe-area aware): menu button (opens the drawer, `aria-expanded`) · company (monogram + name, company switcher) · **search icon** (opens the command palette) · **approvals inbox** with count badge · **avatar** (profile menu). Breadcrumbs and the project chip move into the drawer and the palette; page-level badges move into the page header.
+- Page header: title (20/600) + record count, optional subtitle, actions at the inline-end (one primary). Saved views as tabs and the toolbar (Filter · Sort · Group · Display) for list pages. On mobile the header wraps; secondary actions become 40-px icon buttons with labels for assistive technology.
 
 ### 5.3 Switchers and launcher
 
@@ -232,11 +244,11 @@ Implemented in `packages/ui/src/shell` and composed in `apps/ui-preview/src/opti
 
 ### 5.4 Command palette
 
-`CommandMenu` (cmdk in a Radix dialog), **⌘K / Ctrl K** or `/`. Groups: **Recent**, **Navigate** (pages with `G` + key hints), **Modules**, **Projects**, **Create**, **Actions** (theme, language, density, sidebar). Arrow keys + Enter, Esc closes; footer shows key hints. Matching uses both languages and codes.
+`CommandMenu` (cmdk in a Radix dialog), **⌘K / Ctrl K**. Groups: **Recent**, **Navigate** (pages with `G` + key hints), **Modules**, **Projects**, **Create**, **Actions** (theme, language, density, sidebar). Arrow keys + Enter, Esc closes; footer shows key hints. Matching uses both languages and codes. The same component, fed only with records (projects, statements, vouchers, documents), is **Global Search** (`/`); both footers show the three keys `/` · `⌘K` · `⌘J` so search, commands and AI stay distinct (§15.1).
 
 ### 5.5 Keyboard
 
-`⌘K` palette · `/` search · `[` sidebar · `G` then `D/M/P/F/C/S/R` go to dashboard / modules / project / finance / project controls / statement / roles · `?` shortcuts dialog · in tables `J/K` (or arrows) move, `X` select, `Enter` open, `Esc` clear selection.
+`⌘K` palette · `/` search · `⌘J` Ask PAX · `[` sidebar · `G` then `D/M/P/F/C/S/R` go to dashboard / modules / project / finance / project controls / statement / roles · `?` shortcuts dialog · in tables `J/K` (or arrows) move, `X` select, `Enter` open, `Esc` clear selection.
 
 ### 5.6 Independence from projects and head office
 
@@ -248,13 +260,14 @@ Every module page renders without a selected project; records without a project 
 
 | Page | Pattern |
 |---|---|
-| **6.1 Company dashboard** | Greeting + date; **role switch** (Executive / Project manager / Finance) changes the widget set; **module tabs** (Overview, Finance, Project Controls, HSE, Contracts) give module dashboards. Widgets: KPI row (active projects, portfolio progress vs plan, cash position, receivables overdue, pending approvals, HSE incidents MTD), insights with one action each, my pending approvals (Review / Approve), recent activity, quick actions, project performance table (progress bar with plan marker, SPI, CPI, health), cash in/out bars, receivables aging bars, alerts & exceptions, my tasks, critical activities, HSE summary. **Edit mode**: dashed outlines, floating widget toolbar (drag handle with keyboard ↑/↓, size S/M/L = 4/6/12 columns, remove), "Add widget" menu with descriptions, reset; layout persists per role and module. Key information above the fold; no big icons. |
-| **6.2 Module launcher** | Title + "12 modules · 10 in your plan", plan note, **pinned** and **recent** chips, filter tabs (All / In plan / Not in plan / Coming soon) with counts, search; **table** of modules: pin toggle, icon + name + open items, description, subscription badge, scope (project / project or company / company-wide), sections, action (Open · Ask admin · Notify me). |
+| **6.1 Company dashboard** | Greeting + date; **role switch** (Executive / Project manager / Finance) changes the widget set; **module tabs** (Overview, Finance, Project Controls, HSE, Contracts) give module dashboards. Widgets: KPI row (active projects, portfolio progress vs plan, cash position, receivables overdue, pending approvals, HSE incidents MTD), insights with one action each, my pending approvals (Review / Approve), recent activity, quick actions, project performance table (progress bar with plan marker, SPI, CPI, health), cash in/out bars, receivables aging bars, alerts & exceptions, my tasks, critical activities, HSE summary. **Edit mode**: dashed outlines, floating widget toolbar (drag handle with keyboard ↑/↓, size S/M/L = 4/6/12 columns, remove), "Add widget" menu with descriptions, reset; layout persists per role and module. Key information above the fold; no big icons. **Mobile**: KPI tiles 2-up, widgets stacked full width (tablet: small widgets 2-up), module tabs scroll sideways, edit mode adds move-up / move-down buttons (drag and drop is mouse-only). Charts keep their **table view** (§7). |
+| **6.2 Module launcher** | Title + "12 modules · 10 in your plan", plan note, **pinned** and **recent** chips, filter tabs (All / In plan / Not in plan / Coming soon) with counts, search; **table** of modules: pin toggle, icon + name + open items, description, subscription badge, scope (project / project or company / company-wide), sections, action (Open · Ask admin · Notify me). Tablet: horizontal scroll with pin + name pinned; mobile: module cards. |
 | **6.3 Project workspace** | Record-style header: dot, name, health badge, progress with plan; meta row (code, client, manager, start, finish, location). Sticky tabs: Overview, Schedule, Daily reports, Contracts, Cost, Documents, Team. Overview: metrics tiles, schedule snapshot (compact Gantt, months LTR, today line, critical bars in danger), recent daily reports, documents; side column 320: open approvals, milestones, team. |
-| **6.4 Data table** (finance vouchers) | Header (module icon, title, count, Export, New). **Saved views** as tabs with counts + "save as view" (dialog) and an unsaved-changes badge. Toolbar: **filter builder** (field · operator · value rows; chips with remove; add/clear), sort menu, group menu (status / project / type, collapsible group rows with **group totals**), **Display** popover (group, order, density, totals row, property toggles), density toggle, **column visibility** menu, search. Table: TanStack Table, **sticky header**, **sticky first columns** (selection + number), **column resizing** (RTL-aware), sortable headers with `aria-sort`, inline status badges, avatars, **amounts end-aligned and tabular with currency (IRR/EUR)**, overdue due dates in danger with tooltip, **totals row** (IRR and EUR separately), row selection with a floating **bulk-action bar** (Approve, Export, Assign approver, clear), pagination (rows per page, page x of y), keyboard J/K/X/Enter. Row click opens the **side panel** (non-modal); "open as full page" replaces the list. Export menu: CSV (real), Excel, PDF. Dates Solar Hijri in Persian. Reference implementation: `apps/ui-preview/src/blocks/finance.tsx`. |
+| **6.4 Data table** (finance vouchers) | **`DataTable` from `@pax/ui/table`** (generic, typed, on TanStack Table v8; §6.8). Header (module icon, title, count, Export, New). **Saved views** as tabs with counts + "save as view" (dialog) and an unsaved-changes badge; views persist through a pluggable adapter (default localStorage). Toolbar: **filter builder** (field · operator · value rows, chips with remove; operators by column type), sort menu, group menu (status / project / type, collapsible group rows with **group totals per currency**), **Display** popover (group, order, density, totals row, property toggles), density toggle, **column visibility** menu (persisted), search. Table: **sticky header**, **sticky first columns** (selection + number) at the inline-start, **column resizing** (RTL-aware, persisted), sortable headers as buttons with `aria-sort`, inline status badges, avatars, **amounts end-aligned and tabular with currency (IRR/EUR)**, overdue due dates in danger with tooltip, **totals row** (IRR and EUR separately), row selection with a floating **bulk-action bar** (Approve, Export, Assign approver, clear), pagination (rows per page, page x of y; cursor-ready), keyboard J/K/X/Enter/Esc. Row click opens the **side panel** (non-modal); "open as full page" replaces the list. Export menu: CSV (real, escaped, BOM), Excel, PDF (callbacks). Loading (skeleton rows), empty and error (retry) states. Dates Solar Hijri in Persian. **Tablet**: horizontal scroll with the pinned columns (separator line after them). **Mobile**: rows become **cards** (title, code, status, amount, 2–3 key fields, ⋯ actions menu, 44-px selection target), filters / sort / group in a **bottom sheet**, search behind an icon, **bulk-action bar sticky at the bottom** (safe-area aware), totals as the last card, record as a full-screen sheet. Configuration: `apps/ui-preview/src/blocks/finance.tsx`. |
 | **6.5 Project Controls dashboard** | Data-date badge, baseline label; EVM tiles (SPI, CPI with last-month comparison, SV, CV, EAC in billions IRR, forecast finish vs baseline); **S-curve** planned / actual / forecast (dashed) with a "today" line; milestones (baseline vs forecast variance, status); critical path table (WBS, dates, **float chip**, % done, slip, owner); **slippage heatmap** (WBS × month, single-hue sequential with printed values, months LTR); **look-ahead** (next two weeks: crew, bar, readiness Ready / Constraint / Blocked). |
-| **6.6 Record detail panel** | Same component as a **side sheet over the list** and as a **full page** (segmented switch and expand/collapse button). Header: kind + code, title, status badge, "waiting for you", primary actions **Approve** / **Return** (dialog with comment) / ⋯ (export PDF, print, copy link, history, reject), SoD note. Body: key-fields grid, amounts ledger (work to date, previous, this period, deductions, net; % of contract), line-items summary with totals, **approval timeline**, attachments, comments with composer, audit trail, related records. Sheet uses tabs (Overview, Approval, Comments, Audit, Related); full page uses two columns (content · 340-px aside). |
-| **6.7 Roles & permissions** | Two panes: roles list (search; custom roles, then **system templates** with lock icon and member counts) and role detail (badge Template/Custom, id, description, effective-access link, duplicate / save / discard). Tabs: **Permissions** — matrix modules × View · Create · Edit · Approve · Delete · Export, plus Submit · Post · Settings markers, **scope per grant** (Company / Legal entity / Project / Own), sensitive-data asterisk, inactive modules dimmed ("grant kept, no effect"), legend; **Sensitive data** — class toggles (salary, bank accounts, national ID …) with masked preview; **Members** — scope, validity, delegation badge; **Separation of duties** — SOD-01…06 with warnings for the combinations this role holds; **Approval authority** — read-only reference table (limit, scope, effective date; "not defined = no financial approval authority") with a link to Workflow. Templates are read-only. Concepts from PERMISSION_MODEL; no new rules. |
+| **6.6 Record detail panel** | Same component as a **side sheet over the list** and as a **full page** (segmented switch and expand/collapse button). Header: kind + code, title, status badge, "waiting for you", primary actions **Approve** / **Return** (dialog with comment) / ⋯ (export PDF, print, copy link, history, reject), SoD note. Body: key-fields grid, amounts ledger (work to date, previous, this period, deductions, net; % of contract), line-items summary with totals, **approval timeline**, attachments, comments with composer, audit trail, related records. Sheet uses tabs (Overview, Approval, Comments, Audit, Related); full page uses two columns (content · 340-px aside). **Responsive** (`RecordSheet`): side sheet on tablet and desktop; on **mobile a full-screen sheet with a back button** at the inline-start (Esc and back close it, focus returns to the row or card that opened it, body scroll locked), header actions wrap, the expand-to-page control is hidden, tabs scroll sideways; the full page stacks to one column with a "Back to list" bar. On phones the list opens first (no record pre-opened). |
+| **6.7 Roles & permissions** | Two panes: roles list (search; custom roles, then **system templates** with lock icon and member counts) and role detail (badge Template/Custom, id, description, effective-access link, duplicate / save / discard). Tabs: **Permissions** — matrix modules × View · Create · Edit · Approve · Delete · Export, plus Submit · Post · Settings markers, **scope per grant** (Company / Legal entity / Project / Own), sensitive-data asterisk, inactive modules dimmed ("grant kept, no effect"), legend; **Sensitive data** — class toggles (salary, bank accounts, national ID …) with masked preview; **Members** — scope, validity, delegation badge; **Separation of duties** — SOD-01…06 with warnings for the combinations this role holds; **Approval authority** — read-only reference table (limit, scope, effective date; "not defined = no financial approval authority") with a link to Workflow. Templates are read-only. Concepts from PERMISSION_MODEL; no new rules. **Tablet**: two panes (list 224), matrix scrolls sideways with the module column pinned. **Mobile**: roles list first, the role on its own screen with a back button; the matrix becomes a **module accordion** (module, granted count, scope, sensitive mark) with one row per action (label + switch, whole row is the 44-px target, "own records" badge) and the **scope select** (40) per module; extras (Submit · Post · Settings) shown as tags. |
+| **6.8 DataTable API** (`@pax/ui/table`) | `DataTable<T>` props: `data`, `columns` (TanStack `ColumnDef` with `meta`: `label`, `kind` text / number / date / enum / status / amount, `align`, `sticky`, `amount { value, currency }`, `exportValue`), `getRowId`, `filterFields` (`FilterField`: id, label, kind, getter, options, date presets), `defaultRule`, `searchText`, `groupOptions` (key, order, render), `views` + `viewLabel` + `adapter` / `storageKey`, `initialSorting`, `initialVisibility`, `columnOrder`, `sortableColumns`, `density` / `onDensityChange`, `enableSelection`, `bulkActions(ctx)`, `renderDetail(row, { close })`, `detailWidth`, `detailModal`, `activeRowId` / `onActiveRowChange`, `rowActions`, `card` (mobile slots), `totals`, `totalsLabelColumn`, `currencyOrder`, `exportColumns`, `exportFileName`, `onExport { xlsx, pdf }`, `pagination` (client, or `mode: 'cursor'` with `hasNextPage` / `onNextPage` … and `onQueryChange` for server filtering and sorting), `loading`, `error` + `onRetry`, `emptyMessage`, `appearance` (framed, grid lines, header tone, views as tabs or menu, toolbar full / compact / minimal / none, footer), `header` slot, `renderView` (alternative views over the filtered rows), `lang` (fa / en / fr) + `labels` (overrides; defaults in `DATA_TABLE_LABELS`) + `format`. Operators by kind (`OPERATORS`): text — contains, does not contain, is, is not, starts with, empty / not empty; number — =, ≠, >, ≥, <, ≤, between, empty; amount — >, ≥, <, ≤, =, between (Persian digits accepted); date — before, after, on, on or before, on or after, between (presets such as "today"); enum / status — is, is not, is any of. Pure logic (`applyFilters`, `matchRule`, `groupRows`, `summarize`, `sortRows`, `compareValues`, `toCsv`, `csvCell`, `createStorageAdapter`, `createMemoryAdapter`) is unit-tested. The table shapes what is shown; it never computes business values. |
 
 ---
 
@@ -266,7 +279,8 @@ Every module page renders without a selected project; records without a project 
 - **Legend for ≥ 2 series**; dashed swatch for forecasts. Text in text colours, never series colours.
 - **Tooltip on hover** for every mark (crosshair on line charts).
 - **Time runs left-to-right in every language** (plots are `dir="ltr"`, labels localised: Persian months and digits).
-- Components: `BarChart`, `LineChart`, `HBars`, `Sparkline`, `Legend`, `SERIES` in `packages/ui/src/charts` (hand-written SVG, no chart library).
+- **Table view**: every chart can be switched to a table of the same values (`ChartViewToggle` + `ChartTable`, first column pinned), at every width; on phones the table is often the better read.
+- Components: `BarChart`, `LineChart`, `HBars`, `Sparkline`, `Legend`, `SERIES`, `ChartTable`, `ChartViewToggle` in `packages/ui/src/charts` (hand-written SVG, no chart library).
 
 ---
 
@@ -291,20 +305,23 @@ Every module page renders without a selected project; records without a project 
 | Not colour alone | Status = glyph + label; charts = legend + tooltip + labels; heatmap prints values; progress shows numbers |
 | Names and roles | `aria-label` on icon buttons and rail items, `aria-current`, `aria-sort`, `aria-selected`, `role=status` for toasts |
 | Reduced motion | Respected globally |
-| Target size | Controls ≥ 24 px (2.5.8) |
+| Target size | Controls ≥ 24 px (2.5.8); on mobile primary actions, top-bar buttons, card actions, sheet controls and form fields 40 px; switches sit in 44-px rows |
+| No hover-only actions | Everything reachable by tap or keyboard: card ⋯ menus, move buttons in dashboard edit mode, tooltips only repeat visible information |
+| Drawers and sheets | Focus moves in and is restored on close, Esc closes, modal layers lock body scroll |
 
 ---
 
 ## 10. Responsive behaviour
 
-Designed and verified for **desktop widths ≥ 1280 px** (and usable from 1024 with the rail collapsed). **Mobile and tablet layouts are not yet designed.** Intended rules for when they are:
+Designed and implemented for **mobile, tablet and desktop** (Phase 2). Layout classes come from the `BREAKPOINTS` tokens (`responsive.ts`: `useLayout()`, `layoutForWidth()`, `MEDIA`; Tailwind `md` = 768, `lg` = 1024 set in `styles.css` and tested equal to the tokens). Verified in the reference preview at **360, 390, 768, 1024 and 1440 px**, Persian and English, light and dark: the seven Option A pages have no horizontal page overflow (headless Chrome check); wide tables scroll inside their own region.
 
-| Width | Shell | Tables |
-|---|---|---|
-| ≥ 1280 | Sidebar expanded | All columns; horizontal scroll with sticky first columns if needed |
-| 1024–1279 | Sidebar as icon rail by default | Lower-priority columns hidden (user can show) |
-| 768–1023 | Sidebar becomes an overlay drawer from the inline-start | Column priority + pinned first column |
-| < 768 | Single column; top bar with menu, search, approvals | Rows become cards (primary field, status, 2–3 key fields, actions menu); approvals and daily reports first-class on mobile |
+| Layout | Shell | Tables (DataTable) | Record | Other pages |
+|---|---|---|---|---|
+| **Desktop ≥ 1024** | Sidebar expanded or rail (user preference); top bar with breadcrumbs and project chip | All columns; sticky header and pinned first columns; horizontal scroll inside the table when needed | Side sheet from the inline-end (non-modal over lists) or full page | Multi-column grids (`xl` 1280 for side columns) |
+| **Tablet 768–1023** | **Icon rail by default**, expandable as an overlay | Horizontal scroll with **pinned first column(s)** and a separator after them; toolbar wraps, density toggle in Display | Side sheet (max `100vw − 48`) | Two-up small widgets; two-pane roles with a 224 list |
+| **Mobile < 768** | **Off-canvas drawer** from the inline-start, opened by the menu button; **compact top bar** (menu, company, search → command palette, approvals badge, avatar), safe-area aware | **Rows become cards** (primary field, status, 2–3 key fields, ⋯ actions menu); **filters, sort and group in a bottom sheet**; **bulk actions sticky at the bottom**; compact pagination | **Full-screen sheet with a back button** | KPI tiles 2-up, widgets stacked; charts keep the table view; roles matrix as a module accordion; launcher as module cards; tabs scroll sideways; gutter 16 |
+
+Rules: logical properties only (the drawer and pinned columns follow the reading direction); touch targets ≥ 24 px, primary 40 px; no hover-only interactions; focus management, Esc and back in drawers and sheets; body scroll locked under modal layers; `viewport-fit=cover` with `env(safe-area-inset-*)` on bars at the screen edges (`pb-safe`, `pt-safe`). Approvals and daily reports stay first-class on mobile (inbox in the top bar). Browser/system back integration for sheets belongs to the router (Phase 3).
 
 ---
 
@@ -341,12 +358,17 @@ Designed and verified for **desktop widths ≥ 1280 px** (and usable from 1024 w
 |---|---|
 | `src/styles.css` | CSS variables (light, dark, density), `@theme inline` mapping, base layer, utilities (`num`, `scroll-thin`, `flip-rtl`), Lucide stroke, keyframes, `@source "."` |
 | `src/tokens.ts` | `OWNER_PALETTE`, `LIGHT`, `DARK`, `CSS_VAR`, `CHART`, `TEXT_PAIRS`, `NON_TEXT_PAIRS`, `TYPE`, `WEIGHTS`, `SPACE`, `RADIUS`, `DENSITY`, `SHELL`, `BREAKPOINTS`, `MOTION`, `fontStack` |
+| `src/responsive.ts` | `Layout`, `MEDIA`, `layoutForWidth`, `useMediaQuery`, `useLayout` (breakpoints from `BREAKPOINTS`) |
 | `src/brand.ts` · `src/Logo.tsx` · `src/contrast.ts` · `src/cn.ts` | Brand config · logo (geometry and colours unchanged) · WCAG contrast · class joiner |
-| `src/components/` | `button`, `primitives` (Input, Kbd, Separator, Card, Code, Avatar, Badge, Dot, Progress, Empty), `overlays` (DropdownMenu, Dialog, SheetContent, Popover, Tooltip), `controls` (Tabs, Checkbox, Switch, Select, ScrollArea, Collapsible, Segmented) |
-| `src/charts/` | BarChart, LineChart, HBars, Sparkline, Legend, SERIES |
-| `src/shell/` | Sidebar, SidebarSectionLabel, NavItem, useInward, TopBar, Breadcrumbs, CompanySwitcher, ProjectSwitcher, ProjectDot, CommandMenu, CreateMenu, NotificationsPopover |
+| `src/components/` | `button`, `primitives` (Input, Kbd, Separator, Card, Code, Avatar, Badge, Dot, Progress, Empty), `overlays` (DropdownMenu, Dialog, SheetContent, Popover, Tooltip), `controls` (Tabs, Checkbox, Switch, Select, ScrollArea, Collapsible, Segmented), `sheets` (RecordSheet, SheetDismiss, useSheetPresentation, BottomSheet, Drawer) |
+| `src/charts/` | BarChart, LineChart, HBars, Sparkline, Legend, SERIES, ChartTable, ChartViewToggle |
+| `src/shell/` | Sidebar (`fluid` in the drawer), SidebarSectionLabel, NavItem, useInward, TopBar, Breadcrumbs, CompanySwitcher, ProjectSwitcher, ProjectDot, CommandMenu, CreateMenu, NotificationsPopover, **AppShell, useShellLayout, MobileTopBar** |
 | `src/blocks/` | Panel, PageTitle, KpiTile, ApprovalTimeline |
+| `src/table/` (**`@pax/ui/table`**) | `data-table.tsx` (DataTable, AmountCell, StatusCell, column `meta` typing), `filter-builder.tsx` (FilterRules, FilterPopover, FilterChips, rule helpers), `logic.ts` (operators, filters, search, grouping, totals, sorting, CSV), `storage.ts` (SavedView, TablePrefs, `createStorageAdapter`, `createMemoryAdapter`), `labels.ts` (`DATA_TABLE_LABELS` fa / en / fr, `defaultTableFormat`) |
 | `test/tokens.test.ts` | Palette, CSS = TS, AA contrast (light + dark), logo colours, scales, brand |
+| `test/table.test.ts` | Filter operators per type, grouping totals, CSV escaping, sorting, view / visibility persistence, labels fa / en / fr, breakpoints |
+| `src/ai/` (**`@pax/ui/ai`**, concept) | `logic.ts` (risk classes, `requiredLevel`, `FORBIDDEN_ACTIONS` / `forbiddenKind`, `AiAccess`, `availability`, `usageState`, `gateProposal`, context chips `buildContext` / `visibleContext`, conversation state machine `aiReducer`, `streamStep`), `labels.ts` (`AI_LABELS` fa / en / fr), `components.tsx` (AiPanel, AskPaxButton, AiContextButton, SurfacesHelp / SurfacesGuide, ContextChips, SourceList, ActionPreviewCard, AiConfirmDialog, RiskBadge, AiTag, ConceptBadge, AiStateNotice, UsageHint, `useAiStreaming`, `isAskPaxShortcut`) |
+| `test/ai.test.ts` | Forbidden-for-AI list, risk-class gating, availability and usage, context chips, conversation and proposal state machine, shortcut, labels |
 
 **Consuming:** `import '@fontsource-variable/inter'; import '@fontsource-variable/vazirmatn';` and in the app stylesheet:
 
@@ -356,7 +378,7 @@ Designed and verified for **desktop widths ≥ 1280 px** (and usable from 1024 w
 @source "../../../packages/ui/src";   /* path from the app's CSS file */
 ```
 
-Wrap the app in Radix `DirectionProvider` and `TooltipProvider`; set `lang`, `dir`, `data-theme`, `data-density` on `<html>`. Exports: `@pax/ui` (everything), `@pax/ui/styles.css`, `@pax/ui/tokens`, `/brand`, `/contrast`, `/logo`, `/components`, `/charts`, `/shell`, `/blocks`.
+Wrap the app in Radix `DirectionProvider` and `TooltipProvider`; set `lang`, `dir`, `data-theme`, `data-density` on `<html>`. Exports: `@pax/ui` (everything), `@pax/ui/styles.css`, `@pax/ui/tokens`, `/brand`, `/contrast`, `/logo`, `/components`, `/charts`, `/shell`, `/blocks`, `/table`, `/responsive`, `/ai`. Add `viewport-fit=cover` to the viewport meta for safe areas.
 
 ---
 
@@ -364,10 +386,72 @@ Wrap the app in Radix `DirectionProvider` and `TooltipProvider`; set `lang`, `di
 
 | Phase (ROADMAP) | Design-system work |
 |---|---|
-| **2 — Website & Design System** (now) | ✔ Tokens, theme, components, charts, shell pieces in `packages/ui`; ✔ seven reference pages (`apps/ui-preview`, Option A); Mantine gallery removed. Next: extract the data table and filter builder (`apps/ui-preview/src/blocks/finance.tsx`) into `packages/ui` as `DataTable`; empty / loading / error states; date input (Solar Hijri / Gregorian); website skeleton on the tokens. |
+| **2 — Website & Design System** (now) | ✔ Tokens, theme, components, charts, shell pieces in `packages/ui`; ✔ seven reference pages (`apps/ui-preview`, Option A); Mantine gallery removed; ✔ `DataTable` with filter builder, saved views, empty / loading / error states in `@pax/ui/table`; ✔ mobile and tablet layouts (§10). Next: date input (Solar Hijri / Gregorian; the filter builder uses presets plus the native date input until then); website skeleton on the tokens. |
 | 3 — Platform Foundation | App shell in the real app (routing, session, company switch), message catalogues incl. French, density/theme in the user profile, Playwright + axe on every page. |
 | 4 — Platform Owner Console | Console navigation per §12. |
 | 5 — Company & Project Workspaces | Dashboard (role/module, configurable), launcher, project workspace. |
-| 6 — Modules | Each module's screens composed only from `packages/ui`. Mobile layouts designed per §10. |
+| 6 — Modules | Each module's screens composed only from `packages/ui`, following the mobile and tablet rules of §10. |
 
 A token change is a one-file change inherited by every surface; a new component or a deviation from this document requires an ADR.
+
+---
+
+## 15. PAX Intelligence UI (concept, pending ADR-019 approval)
+
+**Status: concept.** Design only, in `@pax/ui/ai` and Option A of `apps/ui-preview`; no model, no API call, scripted answers on synthetic data, and every surface says *"Concept — not an operational AI"*. Behaviour follows `docs/ai` (AI_ARCHITECTURE §1, §6, §10; AI_PERMISSION_MATRIX §2–3; AI_SECURITY_MODEL §5; AI_TOOL_REGISTRY §12). Nothing here changes business logic, permissions or workflow; the server re-checks everything (AI-4).
+
+### 15.1 Three surfaces, one rule
+
+| | **Global Search** `/` | **Command palette** `⌘K` | **Ask PAX** `⌘J` |
+|---|---|---|---|
+| Purpose | Find records and documents by text | Go to pages, run app commands | Ask, analyse, draft; act only after confirmation |
+| Result | List of records | Navigation or a dialog | Answer with sources, tables, drafts, action proposals |
+| Engine / cost | `search`, exact, instant, free | Static list, free | `ai`, probabilistic, paid, seconds |
+| Look | Search icon, record groups | Command groups, key hints | Sparkles glyph, inline-end panel, "AI-generated" tag |
+
+**Rule: search finds, commands go, PAX thinks.** Search never calls a model; the palette offers "Ask PAX" as its last action (only with AI access). The rule is shown in the panel's help view and in the top bar's help popover (`SurfacesHelp`), and both list footers show `/` · `⌘K` · `⌘J`.
+
+### 15.2 Entry points
+
+- **Top bar**: `AskPaxButton` (secondary, Sparkles + "Ask PAX" + `⌘J`) and the help popover; on mobile a 40-px Sparkles button between search and the approvals inbox.
+- **Keyboard**: `⌘J` / `Ctrl J` toggles the panel (`isAskPaxShortcut`); Esc closes it.
+- **Contextual assistant** (`AiContextButton`, ghost, accent text, Sparkles): Finance list "Ask about these invoices"; Project Controls "Explain the critical path delay"; record panel "Summarise this statement". Each opens the panel and asks with the page's context.
+
+### 15.3 AI side panel (`AiPanel`)
+
+| Layout | Presentation |
+|---|---|
+| Wide desktop ≥ 1280 | Docked at the **inline-end**, 400 wide, in the flow (content narrows); record sheets open **beside** it (`--pax-end-offset`), never under it |
+| 768–1279 | Side sheet from the inline-end (non-modal), so the page keeps its width |
+| Mobile | Full-screen modal sheet with back button; focus trapped, body scroll locked |
+
+Where the docked panel narrows a page, multi-column page grids follow the **content width** with container queries (`@container`, `@4xl:`), not the viewport (Project Controls dashboard).
+
+Anatomy, top to bottom: header (Sparkles, "PAX Intelligence", Concept badge, History, New conversation, Help, Close) · **concept banner** (warning-soft) · **context chips** (company — locked, switching company starts a new conversation; module, project, record, selection — removable; filled automatically from where the user is) · conversation (`role="log"`) or the empty state with example questions · composer (attach, multi-line input, Enter sends, Shift+Enter new line, Send / Stop) · **usage hint** (bar + "142 of 500 AI requests this month"; warning from 80 %) · disclaimer ("AI can be wrong. Figures come from module services; check the sources.").
+
+Answer blocks (all marked **AI-generated**): text that streams (instant with reduced motion); **tables** (numbers end-aligned, tabular); **source references** (numbered chips: record, document, page, report — open with normal access control); **suggested actions** (follow-up question or link; a suggestion never executes anything); **action preview card**; **refusal**; **draft report card** (sections, size, sources, "Open draft"); **file analysis** (summary points each with a page citation); **untrusted quote** (document text that looks like an instruction is shown quoted in a warning frame: "Instructions inside documents are never followed"); notices.
+
+### 15.4 Risk classes, gating and confirmation
+
+| Class | Badge | UI |
+|---|---|---|
+| R0 Read-only | neutral | Answer only; no confirmation |
+| R1 Draft | info | Preview card → **Review and confirm** → confirmation dialog; "Creates a draft only" |
+| R2 Controlled write | warning | As R1 plus the workflow route ("Then requires approval by …") |
+| R3 High-risk | danger | Needs step-up and explicit company policy; in this concept (company cap R2) it shows "Not available to AI — open in module" |
+| Forbidden | danger + ban glyph | Approve / reject / return, post / reverse, payments, bank details, payroll finalisation, role / permission / authority changes, deletion, restricted bulk export, external messages: **never** offered; refusal card + "Open in module" |
+
+`gateProposal()` decides in this order: availability → forbidden list → AI level (L1 R0, L3 R1, L4 R2/R3) → company risk cap → the user's own module permission → step-up. The preview card shows the risk badge, what will be created (field by field), the user's permission, the AI permission and the route. The **confirmation dialog** repeats the values, says it is recorded in the audit trail with channel "AI", and its primary button names the real action ("Create draft purchase request", "Submit for approval"), never "Yes". The state machine allows *confirm* only after *review*, and re-checks the gate at confirmation.
+
+### 15.5 States
+
+"AI is off for this company", "AI is off for this module" (in the preview: Roles & permissions), "You don't have AI access", "Monthly AI limit reached" (`AiStateNotice`); search and the palette keep working. The preview toolbar switches AI on / company off / no access.
+
+### 15.6 Demo conversations (synthetic)
+
+NL-01 delayed projects (table + sources), NL-02 financial performance (KPI table, warning, sources), NL-04 purchase request (asks for the project instead of guessing → R1 draft preview + confirm → R2 submit with route), NL-05 unpaid invoices (exact query, "open as filter"), NL-08 board report (draft report card + R1 save), NL-10 cash-flow forecast (states it is produced by the Finance service; R1 save draft; no commitment or payment), **refusal** ("Approve statement no. 4" → explains, decision summary, opens the statement), **file analysis with prompt injection** (`Subcontract-C-amendment-2.pdf`, page-cited summary, quoted untrusted footer), and the three contextual assistants.
+
+### 15.7 Accessibility, RTL, motion
+
+Panel focus: composer on open, restored to the trigger on close (Radix on tablet / mobile); Esc closes; buttons ≥ 24 px (40 on mobile). Streaming text lives in a `role="log"` list with `aria-busy`; a polite live region announces each **finished** answer once, not every chunk; Stop is a real button. RTL: the panel docks at the inline-end (left in Persian), route chevrons and links mirror, Latin codes and file names are isolated LTR. Reduced motion: no streaming animation, the answer appears at once.
+

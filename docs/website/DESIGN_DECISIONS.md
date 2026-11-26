@@ -21,5 +21,6 @@
 | D-14 | صفحه‌های Help و Docs جای‌نگهدار صادق و `noindex` تا محتوای واقعی | اجرا شد | ممیزی U3/E8 |
 | D-15 | نام طرح‌های قیمت: Starter / Business / Enterprise (fr: Entreprise؛ fa: شروع / کسب‌وکار / سازمانی)؛ بدون قیمت | **موقت** | SUBSCRIPTION_MODEL؛ مالک ممکن است یک مجموعه‌ی نام واحد بخواهد |
 | D-16 | فونت سیستم برای نام «فارسی» در صفحه‌های غیرفارسی | اجرا شد | ممیزی F2 |
+| D-17 | ویترین متحرک Hero (Concept): داستان P2P (`procurement.po.approved` → تعهد Finance → داشبورد مدیریت از Reporting)؛ انیمیشن کدی با موتور Timeline خودمان (CSS + WAAPI + SVG، بدون کتابخانه، ۴ KB gz)؛ ویدئوی معرفی بعداً با Playwright + Remotion + FFmpeg | **Concept** تا نظر مالک؛ فقط در `/preview/showcase/` | [MOTION_DESIGN_GUIDELINES.md](MOTION_DESIGN_GUIDELINES.md) §۱۰؛ [PRODUCT_TOUR_STORYBOARD.md](PRODUCT_TOUR_STORYBOARD.md) |
 
 **ورودی‌های لازم از مالک:** اطلاعات ناشر برای Legal notice / Mentions légales (نام شرکت، شکل حقوقی، نشانی، RCS/SIREN، شماره‌ی VAT، مدیر انتشار، تماس)، هویت و تماس کنترل‌کننده‌ی داده برای Privacy، یک راه تماس عمومی (ایمیل)، تأیید جزئیات میزبان (o2switch)، تأیید نام ماژول‌ها و طرح‌ها و رنگ، تصمیم ریشه‌ی وب جدا برای Production، و تأیید صریح انتشار.
