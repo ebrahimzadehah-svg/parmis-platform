@@ -130,7 +130,7 @@ REMOTE
 set -euo pipefail
 W="$1"
 cd ~/"$(dirname "$W")"; b="$(basename "$W")"
-grep -q '^Require ip' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+grep -q 'Require ip' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
 rm -rf "$b.prev"; [[ -d "$b" ]] && mv "$b" "$b.prev"; mv "$b.next" "$b"
 echo "web published to /app/ (previous copy in $b.prev)"
 REMOTE

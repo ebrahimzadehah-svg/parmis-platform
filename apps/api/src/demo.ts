@@ -53,7 +53,7 @@ const PEOPLE = [
   } finally {
     await database.close(); await mig.destroy();
   }
-})().catch((e) => { console.error('demo failed:', (e as Error).message); process.exit(1); });
+})().catch((e) => { console.error('demo failed:', (e as Error).message, (e as Error).stack?.split('\n').slice(1, 6).join(' | ')); process.exit(1); });
 
 async function seed(database: Database) {
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
@@ -122,7 +122,7 @@ async function seed(database: Database) {
     await assign('viewer', 'read-only', { type: 'company', id: null }, 'حسابرسی داخلی');
     await assign('contractor', 'project-member', { type: 'project', id: p2 }, 'پیمانکار جوشکاری');
     for (const [key, pid, title] of [['engineer', p1, 'مهندس کارگاه'], ['engineer', p2, 'مهندس کارگاه'], ['contractor', p2, 'پیمانکار جزء']] as const) {
-      await company.addProjectMember(sys, pid, mid(key), title);
+      await company.addProjectMember(as('admin'), pid, mid(key), title);
     }
 
     /* Approval requests: one decided, two waiting for the managing director */
