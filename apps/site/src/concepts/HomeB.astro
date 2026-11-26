@@ -1,0 +1,275 @@
+---
+/* Option B — Premium Dark & Light Hybrid (Linear / Vercel / Stripe direction, original PAX identity).
+   Rhythm: hero dark → product intro light → ecosystem dark → capabilities light → integration dark →
+   industries & status light → final CTA dark. The hero preview straddles the first dark/light edge; dark sections
+   open with a thin teal hairline. Dark tokens are the owner's Midnight / Graphite / Steel / Teal. */
+import { ArrowRight, Check, Lock, Minus } from 'lucide-react';
+import { ApprovalTimeline } from '@pax/ui';
+import ConceptLayout from './ConceptLayout.astro';
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import PreviewFrame from './PreviewFrame.astro';
+import Ecosystem from './Ecosystem.astro';
+import Flows from './Flows.astro';
+import Cta from './Cta.astro';
+import { Glyph } from './Glyph';
+import { EVENTS, EXTRA, GROUPS, HOME, INDUSTRIES, PAX_MODULES, STATUS_LABEL, conceptHref, mod, moduleHref, tr, type CLang, type Status } from './content';
+
+interface Props { lang: CLang }
+const { lang } = Astro.props;
+const h = HOME[lang];
+const x = EXTRA[lang];
+const b = x.b;
+const home = conceptHref('b', lang);
+const langHref = { en: conceptHref('b', 'en'), fa: conceptHref('b', 'fa') };
+const statuses: Status[] = ['available', 'early-access', 'in-development', 'coming-soon', 'planned'];
+const rows = h.challenges.rows;
+// friendly headlines with a visual: approvals, access, multilingual, data
+const FEATS = [rows[1], rows[4], rows[6], rows[5]];
+const COMPACT = [rows[0], rows[2], rows[3]];
+const num = (n: number) => (lang === 'fa' ? n.toLocaleString('fa-IR') : String(n).padStart(2, '0'));
+---
+<ConceptLayout concept="b" lang={lang} title={h.metaTitle} description={h.metaDesc} path={home} alternates={langHref}>
+  <Header concept="b" lang={lang} tone="dark" langHref={langHref} home={home} />
+  <main id="main" tabindex="-1" class="outline-none">
+
+    <!-- Hero (dark) -->
+    <section data-theme="dark" class="relative">
+      <div aria-hidden="true" class="cb-grid pointer-events-none absolute inset-0"></div>
+      <div aria-hidden="true" class="cb-glow pointer-events-none absolute inset-0"></div>
+      <div class="c-wrap relative pb-14 pt-16 sm:pt-24">
+        <p class="flex w-fit items-center gap-2 rounded-full bg-surface/60 px-3 py-1 text-sm ring-1 ring-line-strong">
+          <span class="size-1.5 rounded-full bg-[var(--teal)]"></span><span class="text-fg-2">{b.kicker}</span><span aria-hidden="true" class="h-3.5 w-px bg-line-strong"></span><span class="font-medium">{h.hero.eyebrow}</span>
+        </p>
+        <h1 class="c-display mt-7 max-w-[14ch]">{h.hero.title}</h1>
+        <div class="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+          <p class="c-lead max-w-[42rem]">{h.hero.lead}</p>
+          <p class="flex items-center gap-2 text-sm text-fg-2 lg:justify-end"><span class="c-status" data-s="in-development">{h.hero.status}</span></p>
+        </div>
+        <div class="mt-9 flex flex-col gap-3 sm:flex-row">
+          <a href="#ecosystem" class="c-btn c-btn--primary">{h.hero.primary}<ArrowRight className="flip-rtl size-4" /></a>
+          <a href="#demo" class="c-btn c-btn--secondary">{h.hero.secondary}</a>
+          <a href="#early-access" class="c-btn c-btn--ghost">{h.hero.tertiary}</a>
+        </div>
+        <ul class="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-2">
+          {h.hero.facts.map((f) => <li class="flex items-center gap-1.5"><Check className="size-4 text-accent-text" />{f}</li>)}
+        </ul>
+      </div>
+      <div class="relative mt-2 border-y border-line bg-[rgb(9_13_19/0.5)]">
+        <div class="c-wrap flex items-center gap-4 py-3">
+          <span class="shrink-0 text-xs font-medium text-fg-2">{b.ticker}</span>
+          <div class="cb-ticker min-w-0 flex-1" dir="ltr">
+            {[0, 1].map((k) => (
+              <ul class="cb-ticker-track" aria-hidden={k === 1 ? 'true' : undefined} lang="en">
+                {EVENTS.map((e) => (
+                  <li class="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-xs">
+                    <span class="text-accent-text">{e.event}</span><ArrowRight className="size-3 text-fg-3" /><span class="text-fg-2">{e.to.map((s) => mod(s).pax.replace('PAX ', '')).join(', ')}</span>
+                  </li>
+                ))}
+              </ul>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div class="c-wrap c-wrap--wide relative z-10 -mb-32 pt-14 sm:-mb-48">
+        <PreviewFrame lang={lang} id="b-hero" screens={['overview']} dark caption={false} />
+      </div>
+    </section>
+
+    <!-- Product intro (light) -->
+    <section class="pb-20 pt-44 sm:pb-28 sm:pt-64">
+      <div class="c-wrap">
+        <p class="text-center text-xs text-fg-2">{h.preview.caption}</p>
+        <div class="mt-16 grid gap-10 lg:grid-cols-[1fr_1.2fr] lg:gap-16">
+          <div>
+            <p class="c-kicker">{h.intro.kicker}</p>
+            <h2 class="c-h2 mt-4">{b.pillarsTitle}</h2>
+          </div>
+          <p class="c-lead self-end">{b.pillarsLead}</p>
+        </div>
+        <ol class="mt-14 grid gap-10 border-t border-line pt-10 md:grid-cols-3">
+          {b.pillars.map((p, i) => (
+            <li>
+              <span class="c-mono text-accent-text" lang={lang === 'fa' ? 'fa' : 'en'}>{p.n}</span>
+              <h3 class="mt-3 text-xl font-semibold tracking-[-0.015em]">{p.title}</h3>
+              <p class="mt-2 text-fg-2">{p.text}</p>
+              <div class="mt-6 flex items-center gap-1.5" aria-hidden="true">
+                {i === 0 && <span class="flex size-9 items-center justify-center rounded-full bg-accent-soft text-accent-text ring-1 ring-accent-soft-strong"><Glyph slug="core" /></span>}
+                {i === 1 && ['finance', 'hr', 'procurement', 'hse-quality', 'project-controls'].map((s) => <span class="flex size-9 items-center justify-center rounded-lg bg-surface text-fg-2 ring-1 ring-line"><Glyph slug={s} /></span>)}
+                {i === 2 && <span class="flex items-center gap-1.5 text-fg-2"><span class="flex size-9 items-center justify-center rounded-lg bg-surface ring-1 ring-line"><Glyph slug="procurement" /></span><span class="h-px w-8 bg-[var(--teal)]"></span><span class="flex size-9 items-center justify-center rounded-lg bg-surface ring-1 ring-line"><Glyph slug="finance" /></span><span class="h-px w-8 bg-[var(--teal)]"></span><span class="flex size-9 items-center justify-center rounded-full bg-surface ring-1 ring-line"><Glyph slug="reporting" /></span></span>}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <ol class="mt-16 flex flex-col gap-px overflow-hidden rounded-xl bg-line ring-1 ring-line md:flex-row">
+          {h.intro.story.map((s, i) => (
+            <li class="flex flex-1 items-center gap-3 bg-surface px-5 py-4">
+              <span class="c-mono text-fg-2">{num(i + 1)}</span>
+              <span class="min-w-0"><span class="block font-semibold">{s.step}</span><span class="block text-sm text-fg-2">{s.text}</span></span>
+              {i < 3 && <ArrowRight className="flip-rtl ms-auto hidden size-4 shrink-0 text-fg-3 md:block" />}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+
+    <!-- Ecosystem (dark) -->
+    <section id="ecosystem" data-theme="dark" class="relative scroll-mt-16 py-20 sm:py-28">
+      <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>
+      <div class="c-wrap">
+        <div class="max-w-3xl">
+          <p class="c-kicker">{h.eco.kicker}</p>
+          <h2 class="c-h2 mt-4">{b.ecoTitle}</h2>
+          <p class="c-lead mt-5">{h.eco.lead}</p>
+        </div>
+        <div class="mt-14"><Ecosystem lang={lang} concept="b" /></div>
+      </div>
+    </section>
+
+    <!-- Capabilities (light) -->
+    <section id="platform" class="scroll-mt-16 py-20 sm:py-28">
+      <div class="c-wrap">
+        <div class="max-w-3xl">
+          <p class="c-kicker">{b.featKicker}</p>
+          <h2 class="c-h2 mt-4">{b.featTitle}</h2>
+          <p class="c-lead mt-5">{h.platform.lead}</p>
+        </div>
+        <div class="mt-14 flex flex-col gap-6">
+          {FEATS.map((r, i) => (
+            <article class="grid items-center gap-8 rounded-2xl bg-surface p-6 ring-1 ring-line sm:p-10 lg:grid-cols-2 lg:gap-14">
+              <div class:list={[i % 2 === 1 && 'lg:order-2']}>
+                <p class="flex items-start gap-2 text-sm text-fg-2"><Minus className="mt-0.5 size-4 shrink-0 text-fg-3" />{r.pain}</p>
+                <h3 class="mt-4 text-2xl font-semibold tracking-[-0.02em] sm:text-[28px]">{r.title}</h3>
+                <p class="mt-3 text-fg-2">{r.text}</p>
+              </div>
+              <div aria-hidden="true" class="min-w-0 rounded-xl bg-canvas p-4 ring-1 ring-line sm:p-6">
+                {i === 0 && (
+                  <div class="rounded-lg bg-surface p-4 ring-1 ring-line">
+                    <p class="mb-3 flex items-center gap-2 text-xs text-fg-2"><Glyph slug="workflow" className="size-3.5" /><span lang="en">PR-0412</span> · {b.approvals.steps[0][1]}</p>
+                    <ApprovalTimeline steps={b.approvals.steps.map(([title, actor, state]) => ({ title, actor, state: state as 'done' | 'current' | 'upcoming' }))} />
+                  </div>
+                )}
+                {i === 1 && (
+                  <div class="overflow-x-auto">
+                    <table class="w-full min-w-[420px] text-start text-sm">
+                      <thead><tr class="text-xs text-fg-2"><th class="pb-2 text-start font-medium"></th>{b.access.perms.map((p) => <th class="pb-2 text-center font-medium">{p}</th>)}</tr></thead>
+                      <tbody>
+                        {b.access.roles.map((role, ri) => (
+                          <tr class="border-t border-line">
+                            <td class="py-2.5 pe-3 font-medium">{role}</td>
+                            {b.access.grid[ri].map((g) => (
+                              <td class="py-2.5 text-center">{g ? <span class:list={['inline-flex h-6 items-center rounded px-1.5 text-xs font-medium', g === 'c' ? 'bg-accent-soft text-accent-text' : g === 'p' ? 'bg-info-soft text-info' : 'bg-neutral-soft text-neutral']}>{b.access.scopes[g]}</span> : <span class="text-fg-2">—</span>}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p class="mt-3 text-xs text-fg-2">{b.access.legend}</p>
+                  </div>
+                )}
+                {i === 2 && (
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    {(['en', 'fa'] as const).map((l) => (
+                      <div lang={l} dir={l === 'fa' ? 'rtl' : 'ltr'} class="rounded-lg bg-surface p-4 text-start ring-1 ring-line">
+                        <p class="text-xs text-fg-2">{b.multi[l][0]} · <bdi>PR-0412</bdi></p>
+                        <p class="mt-1 font-semibold">{b.multi[l][1]}</p>
+                        <div class="mt-3 flex items-center justify-between text-sm"><span class="text-fg-2">{b.multi[l][2]}</span><span class="num font-semibold">{b.multi[l][3]}</span></div>
+                        <p class="mt-3 text-[11px] font-medium text-fg-2">{l === 'fa' ? 'فارسی · راست‌به‌چپ · شمسی' : 'English · LTR · Gregorian'}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {i === 3 && (
+                  <div>
+                    <div class="grid grid-cols-3 gap-3">
+                      {b.tenants.names.map((n, ti) => (
+                        <div class="rounded-lg bg-surface p-3 ring-1 ring-line">
+                          <p class="flex items-center gap-1.5 text-xs font-semibold"><Lock className="size-3.5 text-accent-text" />{n}</p>
+                          <div class="mt-3 flex flex-col gap-1.5">{[0, 1, 2].map((k) => <span class="h-1.5 rounded-full bg-surface-3" style={`width:${90 - ((k + ti) % 3) * 20}%`}></span>)}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <p class="mt-4 flex items-center gap-2 text-xs text-fg-2"><span class="h-px flex-1 border-t border-dashed border-line-strong"></span>{b.tenants.note}<span class="h-px flex-1 border-t border-dashed border-line-strong"></span></p>
+                    <p class="mt-3 text-center text-xs font-medium">{b.tenants.support}</p>
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+        <ul class="mt-6 grid gap-6 md:grid-cols-3">
+          {COMPACT.map((r) => (
+            <li class="rounded-2xl bg-surface p-6 ring-1 ring-line">
+              <p class="text-sm text-fg-2">{r.pain}</p>
+              <h3 class="mt-3 text-lg font-semibold tracking-[-0.01em]">{r.title}</h3>
+              <p class="mt-2 text-[15px] text-fg-2">{r.text}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Integration (dark) -->
+    <section data-theme="dark" class="relative py-20 sm:py-28">
+      <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>
+      <div class="c-wrap">
+        <div class="mx-auto mb-10 max-w-3xl text-center">
+          <p class="c-kicker">{h.flows.kicker}</p>
+          <h2 class="c-h2 mt-4">{h.flows.title}</h2>
+          <p class="c-lead mt-5">{h.flows.lead}</p>
+        </div>
+        <Flows lang={lang} id="b-flows" events />
+      </div>
+    </section>
+
+    <!-- Industries + status (light) -->
+    <section id="industries" class="scroll-mt-16 py-20 sm:py-28">
+      <div class="c-wrap grid gap-16 lg:grid-cols-2">
+        <div>
+          <p class="c-kicker">{h.industries.kicker}</p>
+          <h2 class="c-h2 mt-4">{h.industries.title}</h2>
+          <p class="mt-5 text-fg-2">{h.industries.lead}</p>
+          <ul class="mt-8 border-t border-line">
+            {INDUSTRIES.map((ind) => (
+              <li class="border-b border-line py-4">
+                <p class="font-semibold">{tr(ind.title, lang)}</p>
+                <p class="mt-2 flex flex-wrap gap-1.5">
+                  {ind.start.map((s) => <a href={moduleHref('b', lang, s)} class="c-chip hover:text-fg"><Glyph slug={s} className="size-3.5 text-accent-text" /><bdi lang="en">{mod(s).pax}</bdi></a>)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p class="c-kicker">{h.status.kicker}</p>
+          <h2 class="c-h2 mt-4">{h.status.title}</h2>
+          <p class="mt-5 text-fg-2">{h.status.lead}</p>
+          <div class="mt-8 overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+            {GROUPS.map((g) => (
+              <div>
+                <p class="border-b border-line bg-surface-2 px-4 py-2 text-xs font-semibold text-fg-2">{tr(g.title, lang)}</p>
+                <ul>
+                  {PAX_MODULES.filter((m) => m.group === g.id).map((m) => (
+                    <li class="flex items-center gap-2.5 border-b border-line px-4 py-2.5 text-sm">
+                      <Glyph slug={m.slug} className="size-4 text-fg-2" /><span class="flex-1 font-medium"><bdi lang="en">{m.pax}</bdi></span>
+                      <span class="c-status" data-s={m.status}>{tr(STATUS_LABEL[m.status], lang)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div class="flex flex-wrap items-center gap-1.5 px-4 py-3"><span class="me-1 text-xs font-semibold text-fg-2">{h.status.legend}</span>{statuses.map((s) => <span class="c-status" data-s={s}>{tr(STATUS_LABEL[s], lang)}</span>)}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Final CTA (dark) -->
+    <section data-theme="dark" class="relative overflow-hidden py-20 sm:py-28">
+      <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>
+      <div aria-hidden="true" class="cb-grid pointer-events-none absolute inset-0 opacity-60"></div>
+      <div class="c-wrap relative"><Cta lang={lang} concept="b" /></div>
+    </section>
+  </main>
+  <Footer lang={lang} concept="b" home={home} dark />
+</ConceptLayout>

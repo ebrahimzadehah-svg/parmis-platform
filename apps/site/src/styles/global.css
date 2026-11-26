@@ -3,6 +3,9 @@
 
 /* Classes used inside @pax/ui components (rendered statically here) must be generated too. */
 @source "../../../../packages/ui/src";
+/* the design concepts (/preview/) have their own stylesheet (src/concepts/concepts.css) */
+@source not "../concepts";
+@source not "../pages/preview";
 
 /* Website-only rules on top of the design system (DESIGN.md §3.3 website scale, §12). */
 @layer base {

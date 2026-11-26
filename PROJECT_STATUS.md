@@ -251,3 +251,12 @@
 - **وب‌سایت روی Staging منتشر شد** (تأیید مالک): `https://staging.pax-parmis.fr/` (۸۵ صفحه). پشتیبان قبلی در `~/sites/staging/backups/20261126-before-site/`. `.htaccess` از مخزن (`apps/site/deploy/staging.htaccess`): https اجباری، سرتیترهای امنیتی، noindex، کش `/_astro/`. همه‌ی صفحه‌ها ۲۰۰، بدون درخواست بیرونی، قلم‌ها از سرور خودمان.
 - **IP مالک عوض شده بود:** مالک IP تازه را به SSH اضافه کرد؛ محدودیت `/api` به IP تازه منتقل شد (از جای دیگر ۴۰۳، بررسی شد). هر بار IP عوض شود همین دو جا باید به‌روز شوند.
 - **مانده:** CSP با Hash برای اسکریپت‌های درون‌خطی (Phase 3)، صفحه‌ی ۴۰۴ اختصاصی و محتوای نهایی (Phase 8)، طراحی موبایل برنامه، انتقال جدول داده به `@pax/ui`.
+
+## Handover Summary — جلسه‌ی ۲۴ (۱۴۰۵/۰۹/۰۶)
+
+- **اصلاحیه‌ی Master Prompt برای وب‌سایت و دامنه‌ها** دریافت شد (Premium Website Redesign & Domain Architecture). گام‌های ۱ تا ۵ انجام شد:
+  - گام ۱: [`docs/website/WEBSITE_AUDIT.md`](docs/website/WEBSITE_AUDIT.md) (مهم: ادعاهای زمان حال درباره‌ی امنیت، دمو و Trial؛ جایگاه فقط ساختمانی؛ نبود SEO پایه؛ فرانسوی ناقص).
+  - گام ۲: [`docs/website/BENCHMARK.md`](docs/website/BENCHMARK.md) (متن شش سایت مرجع خوانده شد؛ رنگ و حرکت از دانش قبلی).
+  - گام ۳: [`docs/website/DOMAIN_ARCHITECTURE.md`](docs/website/DOMAIN_ARCHITECTURE.md) (دامنه‌ی اصلی Addon با ریشه‌ی `public_html` مشترک؛ SSL تا ۲۰۲۷/۰۲/۲۳؛ app/admin/demo/docs وجود ندارند؛ انتشار وب‌سایت مستقل از Backend ممکن است). هیچ تغییری در DNS یا Production.
+  - گام ۴: دو طرح واقعی در `apps/site/src/concepts` با مسیرهای `/preview/design-a|b/` (+ `/fa/` و `/finance/`)؛ [`docs/website/DESIGN_CONCEPTS.md`](docs/website/DESIGN_CONCEPTS.md). منتشر روی Staging فقط برای IP مالک.
+- **منتظر مالک (گام ۵):** انتخاب طرح A، B یا ترکیب؛ نام‌گذاری پیشنهادی ماژول‌ها (PAX Finance و…)؛ رنگ Teal سایت در برابر Emerald برنامه.

@@ -1,0 +1,49 @@
+---
+/* Conversion block: Request a Demo + Join Early Access. Both forms are disabled (fieldset disabled) with an
+   honest note: no backend exists and nothing is sent (SITEMAP §1). Labels are real <label for>. */
+import { Info } from 'lucide-react';
+import { HOME, PAX_MODULES, type CLang, type Concept } from './content';
+
+interface Props { lang: CLang; concept: Concept; title?: string; lead?: string }
+const { lang, concept, title, lead } = Astro.props;
+const t = HOME[lang].cta;
+const f = t.fields;
+const p = `${concept}-${lang}`;
+---
+<div>
+  <div class="mx-auto max-w-2xl text-center">
+    <h2 class="c-h2">{title ?? t.title}</h2>
+    <p class="c-lead mt-4">{lead ?? t.lead}</p>
+  </div>
+  <p class="mx-auto mt-6 flex max-w-xl items-start justify-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg-2 ring-1 ring-line" role="note">
+    <Info className="mt-0.5 size-4 shrink-0" />{t.disabled}
+  </p>
+  <div class="mt-8 grid gap-4 lg:grid-cols-2">
+    <form id="demo" class="scroll-mt-28 rounded-2xl bg-surface p-6 ring-1 ring-line sm:p-8" aria-labelledby={`${p}-demo-h`} action="#" method="post">
+      <h3 id={`${p}-demo-h`} class="c-h3">{t.demo}</h3>
+      <fieldset disabled class="mt-5 grid gap-4 sm:grid-cols-2">
+        <label class="c-field" for={`${p}-d-name`}>{f.name}<input id={`${p}-d-name`} class="c-input" autocomplete="name" /></label>
+        <label class="c-field" for={`${p}-d-email`}>{f.email}<input id={`${p}-d-email`} class="c-input" type="email" autocomplete="email" dir="ltr" /></label>
+        <label class="c-field" for={`${p}-d-company`}>{f.company}<input id={`${p}-d-company`} class="c-input" autocomplete="organization" /></label>
+        <label class="c-field" for={`${p}-d-size`}>{f.size}<select id={`${p}-d-size`} class="c-input">{t.sizes.map((s) => <option>{s}</option>)}</select></label>
+        <label class="c-field sm:col-span-2" for={`${p}-d-msg`}>{f.message}<textarea id={`${p}-d-msg`} class="c-input"></textarea></label>
+        <div class="sm:col-span-2"><button type="submit" class="c-btn c-btn--primary w-full sm:w-auto">{t.submitDemo}</button></div>
+      </fieldset>
+    </form>
+    <form id="early-access" class="scroll-mt-28 rounded-2xl bg-surface p-6 ring-1 ring-line sm:p-8" aria-labelledby={`${p}-ea-h`} action="#" method="post">
+      <h3 id={`${p}-ea-h`} class="c-h3">{t.early}</h3>
+      <fieldset disabled class="mt-5 grid gap-4">
+        <label class="c-field" for={`${p}-e-email`}>{f.email}<input id={`${p}-e-email`} class="c-input" type="email" autocomplete="email" dir="ltr" /></label>
+        <fieldset class="grid gap-2">
+          <legend class="c-field mb-2">{f.interest}</legend>
+          <div class="flex flex-wrap gap-1.5">
+            {PAX_MODULES.map((m) => (
+              <label class="c-chip cursor-not-allowed" for={`${p}-e-${m.slug}`}><input id={`${p}-e-${m.slug}`} type="checkbox" class="size-3.5 accent-[var(--accent)]" />{m.short[lang]}</label>
+            ))}
+          </div>
+        </fieldset>
+        <div><button type="submit" class="c-btn c-btn--secondary w-full sm:w-auto">{t.submitEarly}</button></div>
+      </fieldset>
+    </form>
+  </div>
+</div>

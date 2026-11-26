@@ -20,6 +20,7 @@
 | ۱۴۰۵/۰۹/۰۶ | **انتشار وب‌سایت عمومی روی Staging:** پشتیبان صفحه‌ی موقت و تنظیمات در `~/sites/staging/backups/20261126-before-site/`؛ بارگذاری ۸۵ صفحه‌ی ایستای `apps/site/dist` در `~/sites/staging/public` (`api/`، `.well-known/` و `cgi-bin/` دست نخوردند)؛ دسترسی فایل‌ها ۶۴۴ و پوشه‌ها ۷۵۵، خود ریشه‌ی وب همان ۷۵۰ | مالک («بله، منتشر کن») | برگرداندن `index.html` و `.htaccess` از پوشه‌ی پشتیبان و حذف `_astro/`، `fa/`، `en/`، `fr/`، `favicon.svg`، `robots.txt` |
 | ۱۴۰۵/۰۹/۰۶ | `.htaccess` ریشه‌ی وب Staging از مخزن (`apps/site/deploy/staging.htaccess`): انتقال http به https (به‌جز `.well-known`)، `noindex`، `nosniff`، `X-Frame-Options`، `Referrer-Policy`، `Permissions-Policy`، HSTS یک‌ساله، کش طولانی فقط برای `/_astro/` | همان | برگرداندن `.htaccess` پشتیبان |
 | ۱۴۰۵/۰۹/۰۶ | محدودیت IP مسیر `/api`: IP قدیمی مالک با IP تازه جایگزین شد (فقط یک IP مجاز) | همان | پشتیبان `api.htaccess` در همان پوشه |
+| ۱۴۰۵/۰۹/۰۶ | انتشار دو طرح مفهومی وب‌سایت در `~/sites/staging/public/preview/` (طرح A، طرح B، نسخه‌ی فارسی و صفحه‌ی نمونه‌ی PAX Finance)؛ **دسترسی فقط از IP مالک** با `preview/.htaccess` (الگو در `apps/site/deploy/preview.htaccess.template`)؛ از جای دیگر ۴۰۳ (بررسی شد). صفحه‌های فعلی سایت بدون تغییر | مالک (اصلاحیه‌ی وب‌سایت، گام ۴: «در مسیرهای Preview محافظت‌شده در Staging») | حذف پوشه‌ی `preview/` |
 ## وضعیت فعلی
 
 - `https://staging.pax-parmis.fr/` **وب‌سایت عمومی PAX** است (۸۵ صفحه، فارسی، انگلیسی، فرانسوی)، با noindex و `robots.txt` بسته؛ http خودکار به https می‌رود (بررسی شد، ۱۴۰۵/۰۹/۰۶).

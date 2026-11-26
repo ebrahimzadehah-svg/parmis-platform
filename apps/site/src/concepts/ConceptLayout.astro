@@ -1,0 +1,62 @@
+---
+/* Layout for the website design concepts (/preview/…): noindex, own stylesheet, Inter with optical sizing
+   (Display cut at large sizes) + Vazirmatn, both self-hosted. Vazirmatn's @font-face is declared everywhere but
+   only downloaded where Persian text is rendered (the EN pages' "فارسی" switcher label uses the system font). */
+import './concepts.css';
+import interLatin from '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url';
+import vazirArabic from '@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2?url';
+import { HOME, type CLang, type Concept } from './content';
+
+interface Props {
+  concept: Concept | 'index';
+  lang: CLang;
+  title: string;
+  description: string;
+  /** this page's path, e.g. /preview/design-a/ */
+  path: string;
+  /** language alternates of this page */
+  alternates?: Partial<Record<CLang, string>>;
+}
+const { concept, lang, title, description, path, alternates = {} } = Astro.props;
+const dir = lang === 'fa' ? 'rtl' : 'ltr';
+const abs = (p: string) => new URL(p, Astro.site).href;
+const c = HOME[lang].concept;
+---
+<!doctype html>
+<html lang={lang} dir={dir} data-theme="light" class:list={['concept', concept === 'b' && 'cb', concept === 'a' && 'ca']}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={abs(path)} />
+    {Object.entries(alternates).map(([l, p]) => <link rel="alternate" hreflang={l} href={abs(p!)} />)}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PAX" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={abs(path)} />
+    <meta property="og:locale" content={lang === 'fa' ? 'fa_IR' : 'en_GB'} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="theme-color" content={concept === 'b' ? '#090d13' : '#f8fafc'} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
+    {lang === 'fa' && <link rel="preload" href={vazirArabic} as="font" type="font/woff2" crossorigin />}
+  </head>
+  <body class="bg-canvas text-fg">
+    <a href="#main" class="sr-only z-[70] rounded-md bg-accent px-3 py-2 text-on-accent focus:not-sr-only focus:fixed focus:start-3 focus:top-3">{lang === 'fa' ? 'رفتن به محتوای اصلی' : 'Skip to main content'}</a>
+    {concept !== 'index' && (
+      <div class="c-banner">
+        <div class="c-wrap flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5">
+          <span><strong class="font-semibold">{concept === 'a' ? c.a : c.b}</strong> · {c.note}</span>
+          <a href="/preview/">{c.back}</a>
+        </div>
+      </div>
+    )}
+    <slot />
+    <script src="./client.ts"></script>
+  </body>
+</html>

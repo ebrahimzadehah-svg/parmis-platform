@@ -1,0 +1,258 @@
+---
+/* Sample module page (PAX Finance, EN) for both concepts. Structure: hero · value · challenges · capabilities ·
+   interface · workflows · reports · integrations · industry use cases · security & permissions · related
+   modules · demo CTA. Finance-specific visual language: a balanced voucher (debit/credit, tabular figures),
+   ledger rules and an event → voucher composition. Option A light; Option B alternates dark and light. */
+import { ArrowRight, Check, ChevronRight, FileSpreadsheet, ShieldCheck } from 'lucide-react';
+import ConceptLayout from './ConceptLayout.astro';
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import PreviewFrame from './PreviewFrame.astro';
+import Cta from './Cta.astro';
+import { Glyph } from './Glyph';
+import { FINANCE as F } from './finance-content';
+import { EDGES, STATUS_LABEL, conceptHref, mod, moduleHref, type Concept } from './content';
+
+interface Props { concept: Concept }
+const { concept } = Astro.props;
+const lang = 'en' as const;
+const B = concept === 'b';
+const dark = B ? 'dark' : undefined;
+const home = conceptHref(concept, 'en');
+const path = conceptHref(concept, 'en', 'finance');
+const fin = mod('finance');
+const edges = EDGES.filter((e) => e.a === 'finance' || e.b === 'finance').sort((x, y) => (x.kind === y.kind ? 0 : x.kind === 'event' ? -1 : 1));
+const L = F.labels;
+const sec = 'py-20 sm:py-24';
+---
+<ConceptLayout concept={concept} lang="en" title={F.metaTitle} description={F.metaDesc} path={path}>
+  <Header concept={concept} lang="en" tone={B ? 'dark' : 'light'} langHref={{ en: path, fa: conceptHref(concept, 'fa') }} home={home} current="finance" />
+  <main id="main" tabindex="-1" class="outline-none">
+
+    <!-- Hero -->
+    <section data-theme={dark} class:list={['relative overflow-hidden', !B && 'border-b border-line bg-surface']}>
+      {B && <div aria-hidden="true" class="cb-grid pointer-events-none absolute inset-0"></div>}
+      <div class="c-wrap relative grid items-center gap-12 pb-20 pt-10 sm:pt-14 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
+        <div>
+          <nav aria-label="Breadcrumb" class="mb-8 flex items-center gap-1.5 text-sm text-fg-2">
+            <a href={home} class="hover:text-fg">PAX</a><ChevronRight className="size-3.5" /><span>Enterprise Management</span><ChevronRight className="size-3.5" /><span aria-current="page" class="text-fg">PAX Finance</span>
+          </nav>
+          <p class="flex flex-wrap items-center gap-3">
+            <span class="flex items-center gap-2 text-sm font-medium"><span class="flex size-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><Glyph slug="finance" /></span>{F.hero.eyebrow}</span>
+            <span class="c-status" data-s={fin.status}>{STATUS_LABEL[fin.status].en}</span>
+          </p>
+          <h1 class="c-display mt-6 max-w-[16ch] text-[clamp(2.4rem,1.4rem+3.6vw,4rem)]!">{F.hero.title}</h1>
+          <p class="c-lead mt-6 max-w-xl">{F.hero.lead}</p>
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <a href="#demo" class="c-btn c-btn--primary">{F.hero.primary}</a>
+            <a href="#early-access" class="c-btn c-btn--secondary">{F.hero.secondary}</a>
+            <a href={`${home}#ecosystem`} class="c-btn c-btn--ghost">{F.hero.tertiary}<ArrowRight className="size-4" /></a>
+          </div>
+        </div>
+        <!-- finance visual: event → balanced voucher -->
+        <figure class:list={['m-0', !B && 'rounded-2xl bg-canvas p-4 ring-1 ring-line sm:p-6']} aria-label="Concept preview: an accounting voucher created from an approved payroll">
+          {B && (
+            <div class="mb-3 flex items-center gap-2 font-mono text-xs" lang="en">
+              <span class="rounded-md bg-surface px-2 py-1 text-accent-text ring-1 ring-line-strong">hr.payroll.finalized</span>
+              <span class="h-px flex-1 bg-[linear-gradient(to_right,var(--teal),transparent)]"></span>
+              <span class="text-fg-2">PAX Finance</span>
+            </div>
+          )}
+          <div class="c-frame">
+            <div class="flex items-center gap-2 border-b border-line px-4 py-3">
+              <span class="flex size-7 items-center justify-center rounded-md border border-line text-accent-text"><FileSpreadsheet className="size-4" /></span>
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold">{L.voucher.title}</p>
+                <p class="flex items-center gap-1.5 text-xs text-fg-2"><Glyph slug="hr" className="size-3.5" />{L.voucher.src}</p>
+              </div>
+              <span class="ms-auto rounded-sm bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent-text">Auto</span>
+            </div>
+            <table class="w-full text-sm">
+              <thead><tr class="border-b border-line bg-surface-2 text-xs text-fg-2">{L.voucher.cols.map((c, i) => <th class:list={['px-4 py-2 font-medium', i ? 'text-end' : 'text-start']}>{c}</th>)}</tr></thead>
+              <tbody>
+                {L.voucher.lines.map(([acc, d, c]) => (
+                  <tr class="border-b border-line"><td class="px-4 py-2.5">{acc}</td><td class="num px-4 py-2.5 text-end">{d}</td><td class="num px-4 py-2.5 text-end">{c}</td></tr>
+                ))}
+                <tr class="bg-surface-2 font-semibold"><td class="px-4 py-2.5">{L.voucher.total[0]}</td><td class="num px-4 py-2.5 text-end">{L.voucher.total[1]}</td><td class="num px-4 py-2.5 text-end">{L.voucher.total[2]}</td></tr>
+              </tbody>
+            </table>
+            <p class="flex items-center gap-1.5 px-4 py-3 text-xs font-medium text-success"><Check className="size-3.5" />{L.voucher.status}</p>
+          </div>
+          <figcaption class="mt-3 text-xs text-fg-2">Concept preview · synthetic data</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Value -->
+    <section class={sec}>
+      <div class="c-wrap">
+        <p class="c-kicker">{L.value}</p>
+        <ul class="mt-8 grid gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line md:grid-cols-3">
+          {F.values.map((v, i) => (
+            <li class="bg-surface p-7">
+              <span class="c-mono text-accent-text">0{i + 1}</span>
+              <h2 class="mt-4 text-2xl font-semibold tracking-[-0.02em]">{v.title}</h2>
+              <p class="mt-2 text-fg-2">{v.text}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Challenges -->
+    <section class:list={[sec, 'border-y border-line bg-surface']}>
+      <div class="c-wrap">
+        <h2 class="c-h2 max-w-3xl">{L.challenges}</h2>
+        <ul class="mt-10 border-t border-line">
+          {F.challenges.map(([pain, answer]) => (
+            <li class="grid gap-2 border-b border-line py-5 md:grid-cols-[1fr_auto_1.4fr] md:items-center md:gap-6">
+              <p class="text-fg-2">{pain}</p>
+              <ArrowRight className="hidden size-4 text-accent-text md:block" />
+              <p class="font-medium">{answer}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Capabilities -->
+    <section class={sec}>
+      <div class="c-wrap">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <h2 class="c-h2">{L.features}</h2>
+          <span class="c-status" data-s="planned">{L.planned}</span>
+        </div>
+        <dl class="mt-10 grid gap-x-10 sm:grid-cols-2 lg:grid-cols-4">
+          {F.features.map(([t, d]) => (
+            <div class="border-t border-line py-5">
+              <dt class="font-semibold">{t}</dt>
+              <dd class="mt-1.5 text-[15px] text-fg-2">{d}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+
+    <!-- Interface -->
+    <section data-theme={dark} class:list={[sec, 'relative', !B && 'border-y border-line bg-surface']}>
+      {B && <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>}
+      <div class="c-wrap">
+        <h2 class="c-h2 text-center">{L.preview}</h2>
+      </div>
+      <div class="c-wrap c-wrap--wide mt-10">
+        <PreviewFrame lang={lang} id={`${concept}-fin`} screens={['finance', 'approvals']} tabs dark={B} />
+      </div>
+    </section>
+
+    <!-- Workflows + reports -->
+    <section class={sec}>
+      <div class="c-wrap grid gap-14 lg:grid-cols-[1.4fr_1fr]">
+        <div>
+          <h2 class="c-h2">{L.workflows}</h2>
+          <div class="mt-8 flex flex-col gap-6">
+            {F.workflows.map((w) => (
+              <div class="rounded-2xl bg-surface p-6 ring-1 ring-line">
+                <h3 class="c-h3">{w.title}</h3>
+                <ol class="mt-5 flex flex-wrap items-center gap-2">
+                  {w.steps.map((s, i) => (
+                    <li class="flex items-center gap-2">
+                      <span class:list={['inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm', i === w.steps.length - 1 ? 'bg-accent text-on-accent' : 'bg-surface-2 ring-1 ring-line']}><span class="num text-xs opacity-70">{i + 1}</span>{s}</span>
+                      {i < w.steps.length - 1 && <ChevronRight className="size-4 text-fg-3" />}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div>
+          <h2 class="c-h2">{L.reports}</h2>
+          <ul class="mt-8 rounded-2xl bg-surface ring-1 ring-line">
+            {F.reports.map((r) => <li class="flex items-center gap-3 border-b border-line px-5 py-3.5 last:border-0"><FileSpreadsheet className="size-4 text-accent-text" /><span class="flex-1">{r}</span><span class="text-xs text-fg-2">{L.planned}</span></li>)}
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Integrations -->
+    <section data-theme={dark} class:list={[sec, 'relative', !B && 'border-y border-line bg-surface']}>
+      {B && <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>}
+      <div class="c-wrap">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="max-w-2xl"><h2 class="c-h2">{L.integrations}</h2><p class="c-lead mt-4">{F.integrationsLead}</p></div>
+          <span class="c-status" data-s="in-development">{L.designed}</span>
+        </div>
+        <ul class="mt-10 grid gap-3 md:grid-cols-2">
+          {edges.map((e) => {
+            const other = e.a === 'finance' ? e.b : e.a;
+            return (
+              <li class="flex items-start gap-4 rounded-xl bg-surface p-5 ring-1 ring-line">
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-accent-text ring-1 ring-line"><Glyph slug={other} /></span>
+                <div class="min-w-0 flex-1">
+                  <p class="flex flex-wrap items-center gap-2"><a href={moduleHref(concept, lang, other)} class="font-semibold hover:underline">{mod(other).pax}</a><span class="text-xs text-fg-2">{e.kind === 'event' ? 'Automatic entry' : 'Optional connection'}</span></p>
+                  <p class="mt-1 text-[15px] text-fg-2">{e.text.en}</p>
+                  {B && e.event && <p class="flow-event mt-2" lang="en">{e.event}</p>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Use cases -->
+    <section class={sec}>
+      <div class="c-wrap">
+        <h2 class="c-h2">{L.uses}</h2>
+        <ul class="mt-10 grid gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line md:grid-cols-2">
+          {F.uses.map(([t, d, with_]) => (
+            <li class="bg-surface p-7">
+              <h3 class="c-h3">{t}</h3>
+              <p class="mt-2 text-fg-2">{d}</p>
+              <p class="mt-4 flex flex-wrap items-center gap-1.5"><span class="me-1 text-xs text-fg-2">{L.start}</span>{with_.map((s) => <span class="c-chip"><Glyph slug={s} className="size-3.5 text-accent-text" />{mod(s).pax}</span>)}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Security & permissions -->
+    <section class:list={[sec, 'border-y border-line bg-surface']}>
+      <div class="c-wrap grid gap-12 lg:grid-cols-[1fr_1.6fr]">
+        <div>
+          <span class="flex size-10 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><ShieldCheck className="size-5" /></span>
+          <h2 class="c-h2 mt-5">{L.security}</h2>
+          <p class="mt-4 text-fg-2">Designed controls, built on the PAX permission model. Shown here as design, not as certified features.</p>
+        </div>
+        <dl class="grid gap-x-10 sm:grid-cols-2">
+          {F.security.map(([t, d]) => <div class="border-t border-line py-5"><dt class="font-semibold">{t}</dt><dd class="mt-1.5 text-[15px] text-fg-2">{d}</dd></div>)}
+        </dl>
+      </div>
+    </section>
+
+    <!-- Related modules -->
+    <section class={sec}>
+      <div class="c-wrap">
+        <h2 class="c-h2">{L.related}</h2>
+        <ul class="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {F.related.map((s) => (
+            <li>
+              <a href={moduleHref(concept, lang, s)} class="group flex h-full flex-col rounded-xl bg-surface p-5 ring-1 ring-line hover:ring-line-strong">
+                <span class="flex items-center gap-2 font-semibold"><Glyph slug={s} className="size-4 text-accent-text" />{mod(s).pax}</span>
+                <span class="mt-2 flex-1 text-sm text-fg-2">{mod(s).descriptor.en}</span>
+                <span class="mt-4 flex items-center justify-between"><span class="c-status" data-s={mod(s).status}>{STATUS_LABEL[mod(s).status].en}</span><ArrowRight className="size-4 text-fg-3 group-hover:text-fg" /></span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Demo CTA -->
+    <section data-theme="dark" class="relative py-20 sm:py-28" style={B ? undefined : '--bg:#0f2533;--surface:#14304a;--surface-2:#183852;--line:#24445f;--line-strong:#335673;--line-input:#6f8aa3;background:#0f2533'}>
+      {B && <div aria-hidden="true" class="cb-hairline absolute inset-x-0 top-0"></div>}
+      <div class="c-wrap relative"><Cta lang="en" concept={concept} title={L.ctaTitle} lead={L.ctaLead} /></div>
+    </section>
+  </main>
+  <Footer lang="en" concept={concept} home={home} dark={B} />
+</ConceptLayout>

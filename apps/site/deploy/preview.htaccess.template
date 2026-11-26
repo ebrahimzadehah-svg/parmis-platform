@@ -1,0 +1,5 @@
+# Design concepts on staging: owner only. Real access control (noindex/robots are not security).
+# Deploy: copy to dist/preview/.htaccess and replace OWNER_IP with the current owner IP (never commit the IP).
+<RequireAny>
+  Require ip OWNER_IP
+</RequireAny>
