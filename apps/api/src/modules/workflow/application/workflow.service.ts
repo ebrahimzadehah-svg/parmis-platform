@@ -24,7 +24,8 @@ import { NotificationService } from '../../notification/public-api';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const ms = (v: unknown): number => new Date(`${String(v).replace(' ', 'T')}Z`).getTime();
-const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) as T;
+/* The MariaDB driver already parses JSON columns; a JSON string value (e.g. "*") then arrives as a plain string */
+const json = <T>(v: unknown): T => { if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return v as T; } };
 const problem = (status: number, slug: string, title: string) => new ProblemException(status, slug, title);
 const FALLBACK_ROLE = 'company-admin';
 

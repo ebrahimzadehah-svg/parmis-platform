@@ -146,7 +146,8 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     /* 9. Workflow */
     await workflowSelftest(app, selftestEmails, selftestTenants);
   } catch (e) {
-    record('selftest ran to completion', false, String(errCode(e)));
+    record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
+    console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
   } finally {
     try {
       await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
