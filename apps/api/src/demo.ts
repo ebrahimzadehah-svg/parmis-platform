@@ -1,6 +1,7 @@
 /* Demo company on STAGING (PHASE3_PLAN 3.8): a synthetic company so the web app can be tried with realistic data.
      node dist/demo.js seed    creates it (once; refuses if it exists)
      node dist/demo.js reset   removes it and its synthetic users, then nothing is left
+     node dist/demo.js experiment-fulltext   PR-15: Persian FULLTEXT on this MariaDB (temporary table, removed after)
      node dist/demo.js smtp-check       checks the SMTP connection and login, sends nothing
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
@@ -9,7 +10,8 @@
    one file next to the environment files (mode 600), never printed. Runs only where PAX_ENV=staging. */
 import { chmodSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
+import { normalizeForSearch } from '@pax/shared';
 import { fromBin, toBin } from '@pax/db';
 import { systemContext, type RequestContext } from '@pax/shared';
 import { createApp } from './app';
@@ -51,6 +53,7 @@ const PEOPLE = [
       console.log('demo: removed');
       return;
     }
+    if (cmd === 'experiment-fulltext') { await experimentFulltext(mig); return; }
     if (cmd === 'smtp-check') {
       const smtp = smtpFromEnv();
       if (!smtp) { console.error('smtp: not configured'); process.exitCode = 1; return; }
@@ -179,4 +182,31 @@ async function seed(database: Database) {
   } finally {
     await app.close();
   }
+}
+
+/* PR-15: does InnoDB FULLTEXT on MariaDB find Persian text once it is normalized (normalizeForSearch)? Synthetic rows in a
+   temporary table, removed at the end. Prints the server settings and each query with its hits. */
+async function experimentFulltext(mig: Kysely<any>) {
+  const T = 'sys_exp_fulltext';
+  const vars = await sql<{ Variable_name: string; Value: string }>`SHOW VARIABLES WHERE Variable_name IN ('innodb_ft_min_token_size','innodb_ft_max_token_size','innodb_ft_enable_stopword','ft_min_word_len','version')`.execute(mig);
+  for (const v of vars.rows) console.log(`setting ${v.Variable_name} = ${v.Value}`);
+  await sql`DROP TABLE IF EXISTS ${sql.id(T)}`.execute(mig);
+  await sql`CREATE TABLE ${sql.id(T)} (id INT PRIMARY KEY, body TEXT NOT NULL, FULLTEXT KEY ft_body (body)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`.execute(mig);
+  const docs = [
+    'احداث مخزن ذخیره ۲۰ هزار مترمکعبی', 'بازسازی خط لوله ۱۲ اینچ ایستگاه شمالی', 'گزارش روزانه کارگاه: نصب ورق‌های سقف مخزن',
+    'درخواست خرید كلاه ايمني براي پيمانكار', 'صورت‌وضعیت شماره ۷ پیمانکار جوشکاری', 'تأمین آب شرب کارگاه', 'HSE observation: missing harness on roof',
+  ];
+  for (const [i, d] of docs.entries()) await sql`INSERT INTO ${sql.id(T)} (id, body) VALUES (${i + 1}, ${normalizeForSearch(d)})`.execute(mig);
+  const queries: [string, string][] = [
+    ['exact word', 'مخزن'], ['two words (all)', '+مخزن +ذخیره'], ['prefix', 'ذخیر*'], ['Arabic letters in the query (kaf, yeh)', 'كلاه'],
+    ['Arabic letters stored, Persian query', 'ایمنی'], ['half-space word (ورق‌ها)', 'ورق‌های'], ['compound with half-space', 'صورت‌وضعیت'],
+    ['Persian digits', '۷'], ['three letters', 'آب*'], ['two letters', 'آب'], ['Latin, case', 'harness'], ['word inside a word (no prefix)', 'مکعبی'],
+  ];
+  for (const [label, q] of queries) {
+    const nq = normalizeForSearch(q).split(' ').map((w) => (q.includes('+') || w.startsWith('+') ? w : w)).join(' ');
+    const r = await sql<{ id: number }>`SELECT id FROM ${sql.id(T)} WHERE MATCH(body) AGAINST(${nq} IN BOOLEAN MODE) ORDER BY id`.execute(mig);
+    console.log(`query ${label.padEnd(42)} ${JSON.stringify(q)} -> ${JSON.stringify(nq)}: ${r.rows.map((x) => x.id).join(',') || '(none)'}`);
+  }
+  await sql`DROP TABLE ${sql.id(T)}`.execute(mig);
+  console.log('experiment: table removed');
 }
