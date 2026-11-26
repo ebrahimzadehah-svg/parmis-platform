@@ -10,7 +10,7 @@
 | زمان | هر شب ساعت ۰۲:۳۰ به وقت سرور (Cron، `# pax-staging-backup`) |
 | رمزنگاری | برای هر پشتیبان یک کلید تصادفی ۲۵۶ بیتی؛ داده با AES-256-CBC (PBKDF2)، صحت با HMAC-SHA-256؛ کلید تصادفی با **کلید عمومی RSA-4096 مالک** (OAEP) بسته می‌شود. فقط کلید خصوصی مالک پشتیبان را باز می‌کند |
 | روی سرور | `~/backups/pax/staging-YYYYmmdd-HHMM.paxbak`، ۷ روز |
-| بیرون از سرور | Mac مالک، `~/PAX-Backups`، ۳۰ روز (`tools/ops/backup/pull-backups.sh`) |
+| بیرون از سرور | Mac مالک، `~/PAX-Backups`، ۳۰ روز؛ **هر روز ساعت ۰۹:۰۰ خودکار** (launchd، `fr.pax-parmis.backup-pull`؛ اگر Mac خاموش یا در خواب باشد، در بیدار شدن بعدی)؛ گزارش `~/Library/Logs/pax-backup-pull.log` |
 | گزارش | `~/sites/staging/logs/backup.log` |
 
 آزموده شد (۱۴۰۵/۰۹/۰۵) با یک کلید آزمایشی که بعد حذف شد: ساخت روی سرور (OpenSSL 1.1.1)، انتقال به Mac، بررسی صحت و باز کردن با LibreSSL مک؛ هر ۵۸ جدول، Audit و تنظیمات سالم بودند.
@@ -28,14 +28,24 @@
 3. فایل کلید خصوصی را پاک کنید: `rm -P ~/Desktop/pax-backup-private.pem`
 4. فقط **کلید عمومی** (`pax-backup-public.pem` روی Desktop) را در اختیار Claude بگذارید؛ نصب: `tools/deploy/api-staging.sh backup key ~/Desktop/pax-backup-public.pem`
 
-## ۳. بازگردانی
+## ۳. زمان‌بندی روی Mac (به خواست مالک، ۱۴۰۵/۰۹/۰۵)
+
+| کار | دستور (در پوشه‌ی پروژه) |
+|---|---|
+| وضعیت و آخرین اجرا | `tools/ops/backup/mac-schedule.sh status` |
+| **حذف زمان‌بندی** | `tools/ops/backup/mac-schedule.sh remove` (پشتیبان‌های موجود در `~/PAX-Backups` می‌مانند؛ برای حذف آن‌ها پوشه را پاک کنید) |
+| نصب دوباره | `tools/ops/backup/mac-schedule.sh install` |
+
+بدون پوشه‌ی پروژه هم حذف ممکن است: `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/fr.pax-parmis.backup-pull.plist` و سپس پاک کردن همان فایل `plist`.
+
+## ۴. بازگردانی
 
 1. کلید خصوصی را از مدیر رمز در یک فایل موقت بگذارید.
 2. `tools/ops/backup/decrypt-backup.sh <پشتیبان.paxbak> <کلید.pem> <پوشه‌ی خروجی>` (اول صحت را می‌سنجد، بعد باز می‌کند).
 3. بازگرداندن Dumpها با `mariadb` به پایگاه داده‌ی تازه (روند آن در تمرین بازگردانی).
 4. فایل کلید و پوشه‌ی خروجی را پاک کنید.
 
-## ۴. تمرین بازگردانی (ST-17)
+## ۵. تمرین بازگردانی (ST-17)
 
 `tools/deploy/restore-drill.sh`: Dump پایگاه داده‌ها، بازگردانی در پایگاه داده‌ی موقت، مقایسه‌ی همه‌ی جدول‌ها (تعداد ردیف و `CHECKSUM TABLE`)، حذف پایگاه داده‌ی موقت. **ماهانه.** نتیجه‌ی اول (۱۴۰۵/۰۹/۰۵): ۵۸ جدول، ۲۷۳ ردیف، بدون اختلاف؛ Dump زیر یک ثانیه، بازگردانی ۲ ثانیه.
 
