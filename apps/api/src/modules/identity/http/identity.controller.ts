@@ -11,7 +11,7 @@ import { CurrentSession, sessionCookie, type RequestSession } from '../../../ker
 import { ZodPipe } from '../../../kernel/validation';
 import { IdentityError, IdentityService, type ClientInfo } from '../application/identity.service';
 import { HashBusyError } from '../application/passwords';
-import { ClientIp, type Reply } from './client';
+import { appLink, ClientIp, type Reply } from './client';
 
 const STATUS: Record<IdentityError['code'], [number, string]> = {
   'invalid-credentials': [401, 'The e-mail or password is not correct'],
@@ -116,7 +116,7 @@ export class IdentityController {
 
   @Post('password-resets') @Public() @HttpCode(202)
   async requestReset(@Body(new ZodPipe(resetRequestBody)) body: z.infer<typeof resetRequestBody>, @ClientIp() client: ClientInfo & { origin: string }) {
-    await mapped(() => this.identity.requestPasswordReset(body.email, client, `${client.origin}/reset-password`));
+    await mapped(() => this.identity.requestPasswordReset(body.email, client, appLink(client.origin, 'reset-password')));
     return { accepted: true };
   }
 

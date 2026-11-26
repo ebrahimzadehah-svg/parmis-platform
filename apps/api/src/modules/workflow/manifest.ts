@@ -12,6 +12,9 @@ export const manifest = defineManifest({
     'workflow.definition.view', 'workflow.definition.manage',
     'workflow.request.view', 'workflow.request.override', 'workflow.request.reassign',
     'workflow.delegation.manage', 'workflow.authority.view', 'workflow.authority.manage',
+    /* General approval request (memo-style: title, description, optional project), the first request type usable
+       before the business modules (PHASE3_PLAN 3.8) */
+    'workflow.general.submit', 'workflow.general.approve',
   ],
   /* Changing routes, authority or decisions of others (AI_ACTION_POLICY F-1, F-3) */
   sensitivePermissions: ['workflow.definition.manage', 'workflow.request.override', 'workflow.request.reassign', 'workflow.authority.manage', 'workflow.delegation.manage'],

@@ -97,6 +97,14 @@ export class IdentityService implements SessionResolver {
     return id;
   }
 
+  /* Names (and e-mail addresses) of the given users, for company-core lists; never a search over all users */
+  async namesOf(userIds: readonly string[]): Promise<Map<string, { displayName: string; email: string }>> {
+    const ids = [...new Set(userIds)];
+    if (!ids.length) return new Map();
+    const rows = await this.pdb.selectFrom('idn_users').select(['id', 'display_name', 'email']).where('id', 'in', ids.map(toBin)).execute();
+    return new Map(rows.map((r) => [fromBin(r.id), { displayName: r.display_name, email: r.email }]));
+  }
+
   async profile(userId: string) {
     const u = await this.pdb.selectFrom('idn_users').select(['email', 'display_name', 'locale', 'status', 'email_verified_at'])
       .where('id', '=', toBin(userId)).executeTakeFirstOrThrow();
@@ -364,7 +372,7 @@ export class IdentityService implements SessionResolver {
       }).execute();
     });
     await this.mailer.send({ to: user.email, kind: 'password-reset', subject: 'PAX: reset your password',
-      text: `Use this link within 30 minutes to choose a new password: ${linkBase}#token=${token}\nIf you did not ask for this, ignore this message.` });
+      text: `Use this link within 30 minutes to choose a new password: ${linkBase}${token}\nIf you did not ask for this, ignore this message.` });
   }
 
   private async countAttempts(f: { email?: string; ip?: Buffer; kind: string; since: string }): Promise<number> {
@@ -421,7 +429,7 @@ export class IdentityService implements SessionResolver {
       initial_role_keys: JSON.stringify(roleKeys), invited_by: invitedBy && toBin(invitedBy), expires_at: instant(new Date(Date.now() + INVITE_TTL_MS)),
     }).execute();
     await this.mailer.send({ to: email.trim(), kind: 'invitation', subject: 'PAX: you have been invited',
-      text: `You have been invited to a company on PAX. Accept within 7 days: ${linkBase}#token=${token}` });
+      text: `You have been invited to a company on PAX. Accept within 7 days: ${linkBase}${token}` });
     return id;
   }
 

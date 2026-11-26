@@ -10,7 +10,7 @@ import { Authenticated, Op, RequirePermission, StepUp } from '../../../kernel/ac
 import { ProblemException } from '../../../kernel/problem';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
-import { IdentityService } from '../../identity/public-api';
+import { appLink, ClientIp, IdentityService } from '../../identity/public-api';
 import { PlatformService, QuotaExceededError } from '../../platform/public-api';
 import { AuthzService } from '../application/authz.service';
 import { CompanyService } from '../application/company.service';
@@ -81,13 +81,28 @@ export class CompanyController {
   }
 
   @Get('members') @RequirePermission('company-core.member.view')
-  async members(@Ctx() ctx: RequestContext) { return { items: await this.company.listMembers(ctx) }; }
+  async members(@Ctx() ctx: RequestContext) {
+    const items = await this.company.listMembers(ctx);
+    const names = await this.identity.namesOf(items.map((m) => m.userId));
+    return { items: items.map((m) => ({ ...m, displayName: names.get(m.userId)?.displayName ?? null, email: names.get(m.userId)?.email ?? null })) };
+  }
+
+  /* Names of the people in the active company, for showing who acted or who is asked (workflow history, routes); no
+     e-mail addresses, no status. Any member may see colleagues' names (PERMISSION_MODEL: identity is not secret inside a company). */
+  @Get('people') @Authenticated()
+  async people(@Ctx() ctx: RequestContext) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    if (!(await this.authz.summary(ctx))) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
+    const items = await this.company.listMembers(ctx);
+    const names = await this.identity.namesOf(items.map((m) => m.userId));
+    return { items: items.map((m) => ({ userId: m.userId, displayName: names.get(m.userId)?.displayName ?? null })) };
+  }
 
   @Post('members/invitations') @RequirePermission('company-core.member.invite') @Op('expand') @HttpCode(201)
-  async invite(@Ctx() ctx: RequestContext, @Body(new ZodPipe(inviteMemberBody)) b: z.infer<typeof inviteMemberBody>) {
+  async invite(@Ctx() ctx: RequestContext, @Body(new ZodPipe(inviteMemberBody)) b: z.infer<typeof inviteMemberBody>, @ClientIp() client: { origin: string }) {
     if (b.roleKeys.includes('company-admin')) throw new ProblemException(400, 'validation', 'Company administrators are appointed by an existing administrator, not by invitation');
     try { await this.platform.reserve(ctx.tenantId!, 'users_full'); } catch (e) { throw quota(e); }
-    return { id: await this.identity.createInvitation(ctx.tenantId!, b.email, b.roleKeys, userOf(ctx), 'https://staging.pax-parmis.fr/accept-invitation') };
+    return { id: await this.identity.createInvitation(ctx.tenantId!, b.email, b.roleKeys, userOf(ctx), appLink(client.origin, 'accept-invitation')) };
   }
 
   @Put('members/:id/status') @RequirePermission('company-core.member.manage') @StepUp() @HttpCode(204)

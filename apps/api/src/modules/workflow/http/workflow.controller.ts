@@ -33,6 +33,7 @@ const definitionBody = z.strictObject({
     })).min(1).max(30),
   }),
 });
+const generalBody = z.strictObject({ title: z.string().trim().min(3).max(300), description: z.string().trim().max(4000).optional(), projectId: uuid.nullable().optional() });
 const delegationBody = z.strictObject({ principalId: uuid.optional(), delegateId: uuid, from: z.iso.datetime(), to: z.iso.datetime(), requestTypes: z.union([z.literal('*'), z.array(z.string().max(120)).min(1)]), note: z.string().max(500).optional() });
 const authorityBody = z.strictObject({
   subjectKind: z.enum(['role', 'user']), subjectRef: z.string().min(1).max(120), category: z.string().min(1).max(120),
@@ -52,6 +53,16 @@ export class WorkflowController {
 
   @Get('inbox') @Authenticated()
   async inbox(@Ctx() ctx: RequestContext) { return { items: await this.wf.inbox(ctx, userOf(ctx)) }; }
+
+  @Get('requests') @Authenticated()
+  async mine(@Ctx() ctx: RequestContext) { return { items: await this.wf.mine(ctx, userOf(ctx)) }; }
+
+  /* A general approval request; the permission is checked on the project's scope in the service */
+  @Post('requests') @Authenticated() @Idempotent() @HttpCode(201)
+  async submitGeneral(@Ctx() ctx: RequestContext, @Body(new ZodPipe(generalBody)) b: z.infer<typeof generalBody>) {
+    userOf(ctx);
+    return this.wf.submitGeneral(ctx, b);
+  }
 
   @Get('requests/:id') @Authenticated()
   request(@Ctx() ctx: RequestContext, @Param('id', id) requestId: string) { return this.wf.get(ctx, requestId, userOf(ctx)); }

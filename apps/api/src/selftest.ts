@@ -29,6 +29,7 @@ import { MemoryMailer } from './kernel/mailer';
 import { MODULES } from './modules';
 import { hotp, stepAt } from './modules/identity/application/totp';
 import { normalizeEmail } from './modules/identity/public-api';
+import { purgePlatformTenant, purgeTenant, purgeUser } from './tools/purge';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -156,52 +157,10 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
         await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE id = ${auditRow}`.execute(mig);
         await sql`DELETE FROM ${sql.id(AUDIT, 'aud_chain_seals')} WHERE chain = ${`tenant:${A}`}`.execute(mig);
       }
-      /* company-core rows of the synthetic companies, children first */
-      for (const tid of selftestTenants) {
-        const t = toBin(tid);
-        for (const table of ['wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
-          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
-        }
-        for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications']) {
-          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
-        }
-        if (AUDIT) {
-          await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE tenant_id = ${t}`.execute(mig);
-          await sql`DELETE FROM ${sql.id(AUDIT, 'aud_chain_seals')} WHERE chain = ${`tenant:${tid}`}`.execute(mig);
-        }
-        for (const table of ['core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
-          'core_projects', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
-          if (table === 'core_org_units') await sql`UPDATE core_org_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
-          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
-        }
-        await sql`DELETE FROM idn_invitations WHERE tenant_id = ${t}`.execute(mig);
-        await sql`UPDATE idn_sessions SET active_tenant_id = NULL WHERE active_tenant_id = ${t}`.execute(mig);
-        for (const table of ['plat_usage_counters', 'plat_entitlement_snapshots', 'plat_entitlement_overrides', 'plat_subscription_items', 'plat_feature_flag_rules', 'plat_tenant_status_history']) {
-          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
-        }
-        await sql`DELETE h FROM plat_subscription_status_history h JOIN plat_subscriptions s ON s.id = h.subscription_id WHERE s.tenant_id = ${t}`.execute(mig);
-        await sql`DELETE FROM plat_subscriptions WHERE tenant_id = ${t}`.execute(mig);
-        await sql`DELETE FROM plat_tenants WHERE id = ${t}`.execute(mig);
-      }
-      for (const email of selftestEmails) {
-        const u = await sql<{ id: Buffer }>`SELECT id FROM idn_users WHERE email_normalized = ${normalizeEmail(email)}`.execute(mig);
-        const id = u.rows[0]?.id;
-        await sql`DELETE FROM idn_login_attempts WHERE email_normalized = ${normalizeEmail(email)}`.execute(mig);
-        if (!id) continue;
-        for (const table of ['idn_login_attempts', 'idn_sessions', 'idn_recovery_codes', 'idn_mfa_methods', 'idn_one_time_tokens']) {
-          await sql`DELETE FROM ${sql.id(table)} WHERE user_id = ${id}`.execute(mig);
-        }
-        await sql`DELETE FROM idn_users WHERE id = ${id}`.execute(mig);
-      }
-      if (platformTenant) {
-        const t = toBin(platformTenant);
-        for (const table of ['plat_usage_counters', 'plat_entitlement_snapshots', 'plat_entitlement_overrides', 'plat_subscription_items', 'plat_feature_flag_rules', 'plat_tenant_status_history']) {
-          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
-        }
-        await sql`DELETE h FROM plat_subscription_status_history h JOIN plat_subscriptions s ON s.id = h.subscription_id WHERE s.tenant_id = ${t}`.execute(mig);
-        await sql`DELETE FROM plat_subscriptions WHERE tenant_id = ${t}`.execute(mig);
-        await sql`DELETE FROM plat_tenants WHERE id = ${t}`.execute(mig);
-      }
+      /* rows of the synthetic companies and users, children first (tools/purge) */
+      for (const tid of selftestTenants) await purgeTenant(mig, tid, AUDIT);
+      for (const email of selftestEmails) await purgeUser(mig, email);
+      if (platformTenant) await purgePlatformTenant(mig, platformTenant);
     } catch (e) { record('cleanup', false, String(errCode(e))); }
     await app.close(); await mig.destroy();
   }
@@ -283,7 +242,7 @@ async function identitySelftest(database: Database, emails: string[]) {
     const nobody2 = `nobody2+${Date.now()}@example.invalid`; emails.push(nobody2);
     const r2 = await call('POST', '/v1/identity/password-resets', { body: { email: nobody2 } });
     record('identity: password reset answers the same for unknown accounts', r1.statusCode === 202 && r2.statusCode === 202 && r1.body === r2.body);
-    const resetToken = /#token=([A-Za-z0-9_-]{43})/.exec(mailer.sent.find((m) => m.kind === 'password-reset')?.text ?? '')?.[1];
+    const resetToken = /#\/reset-password\?token=([A-Za-z0-9_-]{43})/.exec(mailer.sent.find((m) => m.kind === 'password-reset')?.text ?? '')?.[1];
     const newPassword = `${randomToken(18)} also long enough`;
     const noFactor = await call('POST', '/v1/identity/password-resets/redeem', { body: { token: resetToken, newPassword } });
     record('identity: a reset does not bypass the second factor', typeOf(noFactor) === 'mfa-required');
@@ -382,6 +341,9 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('company: the project list shows only the member\'s scope (scenario 7)', list.length === 1 && list[0]!.id === pA);
     record('company: a project outside the scope answers 404 (not 403)', (await call('GET', `/v1/company-core/projects/${pB}`, { token: m1.token })).statusCode === 404);
     record('company: no permission means 403 permission-denied', typeOf(await call('GET', '/v1/company-core/members', { token: m1.token })) === 'permission-denied');
+    const people = (await call('GET', '/v1/company-core/people', { token: m1.token })).json().items as { userId: string; displayName: string | null; email?: string }[];
+    record('company: any member sees colleagues\' names (people), without e-mail addresses', people.length >= 2 && people.every((p) => p.displayName && !('email' in p)));
+    record('company: the member list (administrator) carries names and e-mail addresses', Boolean(memberRow.displayName && memberRow.email));
     record('company: a member cannot assign roles', typeOf(await call('POST', '/v1/company-core/role-assignments', { token: m1.token, body: { membershipId: memberRow.id, roleKey: 'executive', scope: { type: 'company', id: null }, reason: 'self promotion' } })) === 'permission-denied');
 
     /* Isolation between companies (scenario 11) */
@@ -409,6 +371,7 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('company: the last company administrator cannot be removed', typeOf(await call('DELETE', `/v1/company-core/role-assignments/${adminAssignments[0].id}`, { token: a1 })) === 'last-company-admin');
     await call('PUT', `/v1/company-core/members/${memberRow.id}/status`, { token: a1, body: { status: 'suspended' } });
     record('company: a suspended member is signed out of the company (401)', typeOf(await call('GET', '/v1/company-core/me/access', { token: m1.token })) === 'membership-inactive');
+    record('company: a suspended member cannot list colleagues', typeOf(await call('GET', '/v1/company-core/people', { token: m1.token })) === 'membership-inactive');
   } finally {
     await app.close();
   }
@@ -614,6 +577,15 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
     record('workflow: a request is invisible to someone not involved (404)', (await slug(wf.get(ctxOf(outsider), r1.requestId, outsider))) === 'not-found');
     const elsewhere = { ...ctxOf(req), tenantId: uuidv7() };
     record('workflow: another company cannot see the request (404)', (await slug(wf.get(elsewhere, r1.requestId, req))) === 'not-found');
+
+    /* General approval request (3.8): executives decide; with nobody else holding the role, the company administrators */
+    record('workflow: a member without the submit permission cannot file a general request', (await slug(wf.submitGeneral(ctxOf(req), { title: 'General selftest' }))) === 'permission-denied');
+    await company.assignRole(sys, { membershipId: mid(p1), roleKey: 'executive', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
+    const g = await wf.submitGeneral(ctxOf(p1), { title: 'General selftest', description: 'Buy two safety harnesses' });
+    record('workflow: a general request goes to the fallback administrators when no other executive exists', (await wf.inbox(ctxOf(admin), admin)).some((t) => t.requestId === g.requestId));
+    record('workflow: the requester sees it under "my requests" with its description', (await wf.mine(ctxOf(p1), p1)).some((m) => m.id === g.requestId) && (await wf.get(ctxOf(p1), g.requestId, p1)).description === 'Buy two safety harnesses');
+    await act(admin, g.requestId, 'approval', 'approve');
+    record('workflow: the administrator approves the general request', (await wf.get(ctxOf(p1), g.requestId, p1)).status === 'approved');
   } finally {
     await app.close();
   }

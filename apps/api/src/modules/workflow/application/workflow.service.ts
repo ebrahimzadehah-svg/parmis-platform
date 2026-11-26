@@ -170,6 +170,35 @@ export class WorkflowService {
     return { requestId: id, round, state };
   }
 
+  /* ---------- general approval request (workflow.general): the subject is the request itself ---------- */
+
+  async submitGeneral(ctx: RequestContext, input: { title: string; description?: string; projectId?: string | null }): Promise<{ requestId: string }> {
+    if (ctx.actor.kind !== 'user') throw problem(403, 'permission-denied', 'Requests are submitted by a person');
+    /* The project, when given, must be visible to the requester; the submit permission is checked on its scope */
+    let scope: { legalEntityId: string | null; orgUnitId: string | null; projectId: string | null } = { legalEntityId: null, orgUnitId: null, projectId: null };
+    if (input.projectId) {
+      const p = await this.company.getProject(ctx, input.projectId);
+      scope = { legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId, projectId: p.id };
+    }
+    await this.authz.assert(ctx, 'workflow.general.submit', scope);
+    const db = this.database.tenant(ctx);
+    return db.transaction().execute(async (trx) => {
+      const r = await this.startRequest(trx, ctx, {
+        requestType: 'workflow.general', subject: { module: 'workflow', type: 'general', id: uuidv7(), title: input.title },
+        context: { ...scope, fields: { description: input.description?.slice(0, 4000) ?? null } },
+      });
+      return { requestId: r.requestId };
+    });
+  }
+
+  /* Requests the user submitted (newest first), for "My requests" */
+  async mine(ctx: RequestContext, userId: string) {
+    const rows = await this.database.tenant(ctx).selectFrom('wf_requests')
+      .select(['id', 'request_type', 'subject_title', 'status', 'round', 'current_stage', 'current_due', 'submitted_at'])
+      .where('requester_id', '=', toBin(userId)).orderBy('submitted_at', 'desc').limit(200).execute();
+    return rows.map((r) => ({ id: fromBin(r.id), requestType: r.request_type, title: r.subject_title, status: r.status, round: Number(r.round), currentStage: r.current_stage, due: r.current_due, submittedAt: r.submitted_at }));
+  }
+
   /* ---------- acting (3-2) ---------- */
 
   async act(ctx: RequestContext, input: ActInput): Promise<RequestState> {
@@ -442,6 +471,8 @@ export class WorkflowService {
     const history = await db.selectFrom('wf_actions').select(['seq', 'round', 'stage_key', 'action', 'actor_id', 'on_behalf_of', 'comment', 'reason', 'acted_at']).where('request_id', '=', toBin(requestId)).orderBy('seq').execute();
     return {
       id: requestId, requestType: r.request_type, title: r.subject_title, status: r.status, round: Number(r.round), currentStage: r.current_stage, due: r.current_due,
+      requester: fromBin(r.requester_id), submittedAt: r.submitted_at,
+      description: r.request_type === 'workflow.general' ? (json<StartInput['context']>(r.context).fields?.description ?? null) : null,
       route: route.stages.map((s) => ({ key: s.key, name: s.name, kind: s.kind, skipped: s.skipped, groups: s.groups.map((g) => ({ label: g.label, members: g.members, fallback: g.fallback })) })),
       history: history.map((h) => ({ seq: Number(h.seq), round: Number(h.round), stage: h.stage_key, action: h.action, actor: fromBin(h.actor_id), onBehalfOf: h.on_behalf_of ? fromBin(h.on_behalf_of) : null, comment: h.comment, reason: h.reason, at: h.acted_at })),
     };

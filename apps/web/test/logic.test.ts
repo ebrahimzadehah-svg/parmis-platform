@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { makeFmt, toInstant } from '../src/lib/format';
+import { routeForLink } from '../src/lib/links';
+import { loadPrefs } from '../src/lib/prefs';
+import { href, parseHash } from '../src/lib/router';
+
+describe('hash router', () => {
+  it('parses path, segments and query', () => {
+    const r = parseHash('#/reset-password?token=abc_DEF-123');
+    expect(r.path).toBe('/reset-password');
+    expect(r.query.get('token')).toBe('abc_DEF-123');
+    expect(parseHash('#/requests/0190f5a2-1111-7000-8000-000000000001').segments).toEqual(['requests', '0190f5a2-1111-7000-8000-000000000001']);
+    expect(parseHash('').path).toBe('/');
+    expect(parseHash('#/').segments).toEqual([]);
+  });
+  it('builds hrefs and drops undefined query values', () => {
+    expect(href('/account', { tab: 'security', x: undefined })).toBe('#/account?tab=security');
+    expect(href('/')).toBe('#/');
+  });
+  it('matches the e-mail links of the API (identity appLink)', () => {
+    const link = 'https://staging.example/app/#/accept-invitation?token=' + 'a'.repeat(43);
+    expect(parseHash(new URL(link).hash).query.get('token')).toBe('a'.repeat(43));
+  });
+});
+
+describe('notification links', () => {
+  const id = '0190f5a2-1111-7000-8000-000000000001';
+  it('maps the workflow links to the request page', () => {
+    expect(routeForLink(`/inbox/${id}`)).toBe(`/requests/${id}`);
+    expect(routeForLink(`/requests/${id}`)).toBe(`/requests/${id}`);
+    expect(routeForLink('/projects')).toBe('/projects');
+  });
+  it('never navigates outside the app', () => {
+    for (const l of ['https://evil.example', '//evil.example/x', 'javascript:alert(1)', '/requests/../../x', '/inbox/not-a-uuid', null, '']) expect(routeForLink(l)).toBeNull();
+  });
+});
+
+describe('dates', () => {
+  it('reads database instants as UTC', () => {
+    expect(toInstant('2026-11-26 09:30:00.000')!.toISOString()).toBe('2026-11-26T09:30:00.000Z');
+    expect(toInstant('2026-11-26T09:30:00.000Z')!.toISOString()).toBe('2026-11-26T09:30:00.000Z');
+    expect(toInstant('2026-11-26')!.toISOString()).toBe('2026-11-26T12:00:00.000Z');
+    expect(toInstant(null)).toBeNull();
+    expect(toInstant('garbage')).toBeNull();
+  });
+  it('formats with the Persian calendar in fa and keeps an em dash for no date', () => {
+    const fa = makeFmt('fa');
+    expect(fa.date('2026-03-21')).toMatch(/۱۴۰۵/);
+    expect(makeFmt('en').date('2026-03-21')).toMatch(/2026/);
+    expect(fa.date(null)).toBe('—');
+  });
+  it('relative times', () => {
+    const now = Date.parse('2026-11-26T10:00:00Z');
+    expect(makeFmt('en', () => now).ago('2026-11-26 09:55:00')).toMatch(/5 min/);
+  });
+});
+
+describe('preferences', () => {
+  it('defaults to Persian and light, rejects unknown values', () => {
+    expect(loadPrefs(null)).toEqual({ lang: 'fa', theme: 'light', collapsed: false });
+    expect(loadPrefs({ getItem: () => '{"lang":"xx","theme":"neon","collapsed":true}' })).toEqual({ lang: 'fa', theme: 'light', collapsed: true });
+    expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"system"}' })).toEqual({ lang: 'fr', theme: 'system', collapsed: false });
+    expect(loadPrefs({ getItem: () => 'not json' }).lang).toBe('fa');
+  });
+});

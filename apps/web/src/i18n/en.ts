@@ -1,0 +1,118 @@
+/* English dictionary: the shape every language must match (test/i18n.test.ts checks fa and fr against it). */
+export const en = {
+  common: {
+    save: 'Save', cancel: 'Cancel', close: 'Close', create: 'Create', back: 'Back', retry: 'Try again', loading: 'Loading…', saving: 'Saving…',
+    confirm: 'Confirm', remove: 'Remove', optional: 'optional', search: 'Search', none: 'None', details: 'Details', status: 'Status',
+    name: 'Name', code: 'Code', email: 'E-mail', open: 'Open', copy: 'Copy', copied: 'Copied', all: 'All', yes: 'Yes', no: 'No',
+    country: 'Country', currency: 'Currency', type: 'Type', createdAt: 'Created', updatedAt: 'Updated', you: 'you', unknownPerson: 'Unknown person',
+    saved: 'Saved', viewAll: 'View all', comingSoon: 'Coming in a later stage',
+  },
+  status: {
+    active: 'Active', inactive: 'Inactive', suspended: 'Suspended', ended: 'Ended', planned: 'Planned', closed: 'Closed', archived: 'Archived',
+    in_progress: 'In progress', approved: 'Approved', rejected: 'Rejected', returned: 'Returned', withdrawn: 'Withdrawn', cancelled: 'Cancelled',
+    employee: 'Employee', external: 'External', contractor: 'Contractor',
+  },
+  errors: {
+    generic: 'Something went wrong. Try again; if it keeps happening, tell your administrator.', network: 'No connection to the server. Check your network and try again.',
+    'not-found': 'Not found, or you do not have access to it.', 'permission-denied': 'You do not have permission for this action.',
+    'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
+    'invalid-code': 'The code is not correct.', 'mfa-required': 'Enter the code from your authenticator app.',
+    'password-policy': 'The password does not meet the policy.', 'invalid-or-expired-token': 'The link is invalid or has expired. Ask for a new one.',
+    'mfa-enrolment-required': 'This company requires two-step sign-in for your role. Turn it on in your account first.', busy: 'The server is busy. Try again in a moment.',
+    conflict: 'This already exists.', 'quota-exceeded': 'The subscription limit is reached.', 'last-company-admin': 'The last company administrator cannot be removed.',
+    'stale-version': 'Someone else changed this in the meantime. Reload and try again.', validation: 'Some fields are not valid.',
+    'membership-inactive': 'Your membership in this company is not active.', 'company-required': 'Choose a company first.', 'tenant-suspended': 'The company account is not active.',
+    'module-not-entitled': 'This module is not part of the subscription.', csrf: 'The page is out of date. Reload it and try again.',
+    'already-decided': 'You have already decided on this step.', 'already-approved-step': 'You already approved an earlier step of this request; another person must decide here.',
+    'insufficient-authority': 'The amount is above your approval authority.', 'invalid-state': 'This is not possible in the current state.',
+    'not-a-participant': 'You are not a participant of this step.', 'sod-violation': 'Separation of duties: you cannot decide on your own request.',
+    'stale-round': 'The request moved on in the meantime. Reload it.', 'stale-stage': 'The request moved on in the meantime. Reload it.',
+  },
+  policy: {
+    'too-short': 'At least 15 characters (8 if two-step sign-in is on for everyone).', 'too-long': 'At most 128 characters.',
+    common: 'Too common or too simple.', 'contains-context': 'Must not be built from your name or e-mail.', hint: 'Use a long passphrase: at least 15 characters. A password manager helps.',
+  },
+  auth: {
+    signInTitle: 'Sign in to PAX', signInSub: 'Use the e-mail address your company registered.', password: 'Password', signIn: 'Sign in', signingIn: 'Signing in…',
+    forgot: 'Forgot password?', forgotTitle: 'Reset your password', forgotSub: 'We will send a link to your e-mail address. It works for 30 minutes.',
+    sendLink: 'Send link', linkSent: 'If an account exists for this address, a link is on its way. Check your inbox (and spam folder).', backToSignIn: 'Back to sign-in',
+    mfaTitle: 'Two-step sign-in', mfaSub: 'Enter the 6-digit code from your authenticator app.', codeLabel: 'Code', useRecovery: 'Use a recovery code instead',
+    recoveryLabel: 'Recovery code', useApp: 'Use the authenticator app', verify: 'Verify',
+    resetTitle: 'Choose a new password', resetSub: 'After the change you are signed out everywhere.', newPassword: 'New password', confirmPassword: 'Repeat the new password',
+    mismatch: 'The two passwords are not the same.', setPassword: 'Set password', resetDone: 'Your password was changed. Sign in with the new one.',
+    resetNeedsCode: 'Your account uses two-step sign-in: enter a current code or a recovery code.',
+    inviteTitle: 'Join a company on PAX', inviteSub: 'You were invited to a company. If you are new to PAX, choose your name and a password.',
+    displayName: 'Your name', accept: 'Accept invitation', inviteDone: 'You joined the company.', inviteSignInNow: 'Sign in to continue.',
+    chooseCompany: 'Choose a company', chooseCompanySub: 'You belong to several companies. Choose where to work; you can switch at any time.',
+    noCompanies: 'Your account is not a member of any active company yet. Ask your administrator for an invitation.',
+    inviteHaveAccount: 'Already have a PAX account? Sign in first; the invitation stays open.', inviteAcceptAs: 'Accept as {email}', inviteOtherAccount: 'The invitation is for another e-mail address. Sign out and open the link again.',
+    signOut: 'Sign out', missingToken: 'This link is incomplete. Open the link from the e-mail again.',
+  },
+  stepUp: {
+    title: 'Confirm it is you', sub: 'This action is sensitive. Enter your password again (valid for 10 minutes).', confirm: 'Confirm',
+  },
+  nav: {
+    main: 'Main navigation', home: 'Home', inbox: 'Approvals', notifications: 'Notifications', company: 'Company', profile: 'Profile',
+    structure: 'Structure', projects: 'Projects', members: 'Members', roles: 'Roles', account: 'My account', openMenu: 'Open menu',
+    collapse: 'Collapse sidebar', expand: 'Expand sidebar', switchCompany: 'Switch company', companies: 'Companies', legalEntities: 'Legal entities',
+    settings: 'Company settings', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', modules: 'Modules',
+  },
+  home: {
+    greeting: 'Hello, {name}', sub: 'What needs your attention in {company}.', openApprovals: 'Waiting for you', unread: 'Unread notifications',
+    projects: 'Projects you can see', members: 'Members', inboxEmpty: 'Nothing is waiting for your decision.', recent: 'Latest notifications',
+    noNotifications: 'No notifications yet.', modulesTitle: 'Modules in your subscription', modulesNote: 'Business modules (site, HSE, risk, contracts…) arrive in the next phases.',
+    setupTitle: 'Get the company ready', setupMfa: 'Turn on two-step sign-in', setupStructure: 'Add the legal structure', setupProject: 'Register a project', setupInvite: 'Invite colleagues',
+  },
+  company: {
+    profileTitle: 'Company profile', legalName: 'Legal name', timezone: 'Time zone', rounding: 'Rounding of amounts', calendar: 'Calendar',
+    halfUp: 'Half up (0.5 away from zero)', halfEven: 'Half even (banker\'s)', persian: 'Persian (solar hijri)', gregorian: 'Gregorian',
+    locale: 'Default language', readOnly: 'You can view the profile but not change it.',
+    structureTitle: 'Legal structure', legalEntity: 'Legal entity', newLegalEntity: 'New legal entity', registrationNo: 'Registration number',
+    orgUnits: 'Organisational units', newOrgUnit: 'New unit', parentUnit: 'Parent unit', topLevel: 'Top level', noUnits: 'No units yet.', unitCount: '{n} units',
+  },
+  projects: {
+    endBeforeStart: 'The end date is before the start date.', title: 'Projects', newProject: 'New project', startDate: 'Start date', endDate: 'End date', responsibleUnit: 'Responsible unit',
+    empty: 'No projects yet, or none in your scope.', addMember: 'Add to project', projectTitle: 'Title in the project', member: 'Member',
+    viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
+  },
+  members: {
+    title: 'Members', invite: 'Invite', inviteTitle: 'Invite a colleague', inviteSub: 'They receive an e-mail link valid for 7 days. Company administrators are appointed separately.',
+    initialRoles: 'Roles on joining', invited: 'Invitation sent.', memberType: 'Kind', assignments: 'Role assignments', noAssignments: 'No roles assigned.',
+    assign: 'Assign role', assignTitle: 'Assign a role', role: 'Role', scope: 'Scope', scopeType: 'Scope type', includeDescendants: 'Include sub-units',
+    validTo: 'Valid until', reason: 'Reason', reasonHint: 'Why this access is needed (kept in the audit trail).', revoke: 'Revoke', revokeConfirm: 'Revoke this assignment?',
+    suspend: 'Suspend', reactivate: 'Reactivate', suspendConfirm: 'Suspend this member? They lose access to the company at once.',
+    scopes: { company: 'Whole company', 'legal-entity': 'Legal entity', 'org-unit': 'Organisational unit', project: 'Project', own: 'Own records' },
+    binding: 'Binding', bindingFixed: 'Fixed', bindingMemberOf: 'Projects the person belongs to', permanent: 'No end date',
+  },
+  roles: {
+    title: 'Roles', locked: 'Built-in', maxScope: 'Widest scope', permissions: '{n} permissions', external: 'Assignable to external people', template: 'Template',
+  },
+  inbox: {
+    waiting: 'Waiting for me', mine: 'My requests', newRequest: 'New request', newTitle: 'New approval request', newSub: 'Your request goes to management for a decision. You are notified when it is decided.', subject: 'Subject', description: 'Description', project: 'Project', submitted: 'Request submitted.', mineEmpty: 'You have not submitted any request yet.', submittedAt: 'Submitted',
+    title: 'Approvals', empty: 'Nothing is waiting for you.', emptyNote: 'Requests from business modules appear here when a step needs you.',
+    due: 'Due', stage: 'Step', requestType: 'Request type', onBehalfOf: 'On behalf of {name}', round: 'Round {n}',
+  },
+  request: {
+    requester: 'Requester', description: 'Description',
+    types: { 'workflow.general': 'General approval' }, stages: { approval: 'Approval' }, groups: { Management: 'Management', fallback: 'Company administrators' },
+    title: 'Request', route: 'Route', history: 'History', act: 'Your decision', comment: 'Comment', reasonRequired: 'Reason (required)',
+    actions: { approve: 'Approve', review: 'Mark as reviewed', return: 'Return for changes', reject: 'Reject', override: 'Override', comment: 'Comment', submit: 'Submitted', withdraw: 'Withdraw', resubmit: 'Resubmitted', escalate: 'Escalated', cancel: 'Cancelled' },
+    skipped: 'Skipped', current: 'Current step', waiting: 'Waiting', done: 'Done', withdraw: 'Withdraw request', withdrawConfirm: 'Withdraw this request?',
+    stale: 'The request moved on in the meantime. It has been reloaded.', decided: 'Your decision was recorded.', fallback: 'fallback',
+  },
+  notifications: {
+    title: 'Notifications', markAllRead: 'Mark all as read', unreadOnly: 'Unread only', empty: 'No notifications.', live: 'Live',
+  },
+  account: {
+    title: 'My account', profile: 'Profile', security: 'Security', sessions: 'Sessions', emailVerified: 'verified', emailUnverified: 'not verified',
+    mfaTitle: 'Two-step sign-in', mfaOn: 'On: an authenticator app is required at sign-in.', mfaOff: 'Off. Turn it on to protect your account; some roles require it.',
+    mfaStart: 'Turn on', mfaReplace: 'Replace authenticator', mfaScan: 'Scan this code with an authenticator app (for example Aegis, 2FAS, Microsoft or Google Authenticator), then enter the 6-digit code it shows.',
+    mfaSecret: 'Or enter this key by hand', mfaConfirm: 'Confirm and turn on', recoveryTitle: 'Recovery codes', recoverySub: 'Each code works once if you lose your phone. Store them somewhere safe; they are shown only now.',
+    recoveryDone: 'I have stored them', passwordTitle: 'Password', changePassword: 'Change password', passwordChanged: 'Password changed. Other sessions were signed out.',
+    sessionsSub: 'Devices where you are signed in.', thisDevice: 'This device', lastSeen: 'Last active {when}', signedInAt: 'Signed in {when}', revokeSession: 'Sign out this device',
+    aal2: 'two-step', aal1: 'password only',
+  },
+};
+
+type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
+export type Dict = Widen<typeof en>;

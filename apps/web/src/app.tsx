@@ -1,0 +1,99 @@
+/* Root: preferences, session and routing. Before a company is chosen only the account and sign-in screens exist; inside
+   a company the shell pages are shown according to the route. */
+import { useEffect } from 'react';
+import { DirectionProvider } from '@radix-ui/react-direction';
+import { TooltipProvider } from '@pax/ui';
+import { PrefsProvider, usePrefs } from '@/lib/prefs';
+import { navigate, PUBLIC_PATHS, useRoute } from '@/lib/router';
+import { SessionProvider, useSession } from '@/lib/session';
+import { StepUpProvider, ToastProvider } from '@/lib/ui';
+import { useT } from '@/lib/i18n';
+import { CountsProvider } from '@/shell/counts';
+import { AccountPage } from '@/pages/account/account';
+import { ChooseCompanyPage } from '@/pages/auth/choose-company';
+import { AcceptInvitationPage, PENDING_INVITE } from '@/pages/auth/invitation';
+import { MfaPage } from '@/pages/auth/mfa';
+import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/password-reset';
+import { SignInPage } from '@/pages/auth/sign-in';
+import { Loading } from '@/pages/common';
+import { CompanyProfilePage } from '@/pages/company/profile';
+import { MembersPage } from '@/pages/company/members';
+import { ProjectsPage } from '@/pages/company/projects';
+import { RolesPage } from '@/pages/company/roles';
+import { StructurePage } from '@/pages/company/structure';
+import { HomePage } from '@/pages/home';
+import { NotificationsPage } from '@/pages/notifications';
+import { InboxPage } from '@/pages/workflow/inbox';
+import { RequestPage } from '@/pages/workflow/request';
+import { Shell } from '@/shell/shell';
+import { Alert } from '@/lib/ui';
+import { Button } from '@pax/ui';
+
+function NotFound() {
+  const { t } = useT();
+  return <Shell crumbs={[]}><div className="py-8"><Alert>{t.errors['not-found']}</Alert><Button className="mt-3" onClick={() => navigate('/')}>{t.nav.home}</Button></div></Shell>;
+}
+
+function Router() {
+  const { state } = useSession();
+  const route = useRoute();
+  const [first, second] = route.segments;
+  const token = route.query.get('token');
+
+  /* After sign-in, continue an invitation that was opened before */
+  useEffect(() => {
+    if (state.kind !== 'ready' && state.kind !== 'choose-company') return;
+    const pending = sessionStorage.getItem(PENDING_INVITE);
+    if (pending && route.path !== '/accept-invitation') navigate('/accept-invitation', { token: pending }, { replace: true });
+  }, [state.kind, route.path]);
+
+  if (route.path === '/reset-password') return <ResetPasswordPage token={token} />;
+  if (route.path === '/accept-invitation') return state.kind === 'loading' ? <Loading /> : <AcceptInvitationPage token={token} />;
+  if (state.kind === 'loading') return <div className="flex h-full items-center justify-center"><Loading /></div>;
+  if (state.kind === 'anonymous') return route.path === '/forgot-password' ? <ForgotPasswordPage /> : <SignInPage />;
+  if (state.kind === 'mfa') return <MfaPage />;
+  if (state.kind === 'choose-company') return route.path === '/account' ? <AccountPage /> : <ChooseCompanyPage />;
+
+  if (PUBLIC_PATHS.has(route.path) || route.path === '/choose-company') { navigate('/', undefined, { replace: true }); return null; }
+  return (
+    <CountsProvider tenantId={state.company.tenantId}>
+      {(() => {
+        switch (first) {
+          case undefined: return <HomePage />;
+          case 'inbox': return <InboxPage />;
+          case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
+          case 'notifications': return <NotificationsPage />;
+          case 'projects': return <ProjectsPage />;
+          case 'structure': return <StructurePage />;
+          case 'members': return <MembersPage />;
+          case 'roles': return <RolesPage />;
+          case 'company': return <CompanyProfilePage />;
+          case 'account': return <AccountPage />;
+          default: return <NotFound />;
+        }
+      })()}
+    </CountsProvider>
+  );
+}
+
+function Root() {
+  const { dir, lang } = usePrefs();
+  return (
+    <DirectionProvider dir={dir}>
+      <TooltipProvider delayDuration={300} skipDelayDuration={100}>
+        <ToastProvider>
+          <SessionProvider>
+            <StepUpProvider>
+              {/* key on lang: measured layouts (tables, popovers) re-measure after a direction change */}
+              <div key={lang} className="h-full"><Router /></div>
+            </StepUpProvider>
+          </SessionProvider>
+        </ToastProvider>
+      </TooltipProvider>
+    </DirectionProvider>
+  );
+}
+
+export function App() {
+  return <PrefsProvider><Root /></PrefsProvider>;
+}

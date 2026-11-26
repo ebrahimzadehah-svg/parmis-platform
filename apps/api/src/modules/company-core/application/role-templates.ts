@@ -16,14 +16,15 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* All company-core administration, including the sensitive access-management permissions.
        Not: sensitive data classes, AI permissions (PERMISSION_MODEL 15 item 2: granted explicitly, with audit). */
-    key: 'company-admin', version: 1, maxScope: 'company', locked: true, assignableToExternal: false,
+    key: 'company-admin', version: 2, maxScope: 'company', locked: true, assignableToExternal: false,
     name: { fa: 'مدیر شرکت', en: 'Company administrator', fr: "Administrateur de l'entreprise" },
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
-    key: 'executive', version: 1, maxScope: 'company', locked: false, assignableToExternal: false,
+    key: 'executive', version: 2, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
-    permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')),
+    /* v2: decides general approval requests and may submit them */
+    permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve'].filter((p) => all.includes(p)),
   },
   {
     key: 'read-only', version: 1, maxScope: 'company', locked: false, assignableToExternal: true,
@@ -31,8 +32,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
-    key: 'project-member', version: 1, maxScope: 'project', locked: false, assignableToExternal: true,
+    key: 'project-member', version: 2, maxScope: 'project', locked: false, assignableToExternal: true,
     name: { fa: 'عضو پروژه', en: 'Project member', fr: 'Membre du projet' },
-    permissions: (all) => ['company-core.project.view'].filter((p) => all.includes(p)),
+    /* v2: may submit a general approval request about a project in scope */
+    permissions: (all) => ['company-core.project.view', 'workflow.general.submit'].filter((p) => all.includes(p)),
   },
 ];

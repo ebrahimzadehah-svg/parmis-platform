@@ -9,3 +9,7 @@ export const ClientIp = createParamDecorator((_d: unknown, context: ExecutionCon
   const host = req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost';
   return { ip: req.ip, userAgent: req.headers['user-agent'], origin: `${req.protocol ?? 'https'}://${host}` };
 });
+
+/* Links in e-mails open the web app (apps/web, hash routes): the token travels in the fragment, so it never reaches a
+   server log; the app reads it and posts it */
+export const appLink = (origin: string, route: 'reset-password' | 'accept-invitation') => `${origin}/app/#/${route}?token=`;

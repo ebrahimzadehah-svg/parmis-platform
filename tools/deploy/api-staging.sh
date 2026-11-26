@@ -6,6 +6,9 @@
 #   tools/deploy/api-staging.sh switch ID  point dist to release ID, restart, smoke test
 #   tools/deploy/api-staging.sh status     show current and available releases
 #   tools/deploy/api-staging.sh selftest   database isolation and privilege checks of the current release (runs after deploy too)
+#   tools/deploy/api-staging.sh demo seed|reset   synthetic demo company for trying the web app (passwords stay on the host, mode 600)
+#   tools/deploy/api-staging.sh web        build apps/web and publish it to /app/ (same origin as /api; the folder keeps the
+#                                          owner-IP restriction copied from /preview on the host, nothing of it is in the repository)
 # Release ids are UTC timestamps, so name order is release order. The spike's plain dist/ was kept as
 # releases/legacy-* but cannot start from there (it reads .env by a fixed relative path): never a rollback target.
 #
@@ -106,11 +109,41 @@ cmd_selftest() {
   remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/selftest.js"
 }
 
+cmd_demo() {
+  [[ "${1:-}" == seed || "${1:-}" == reset ]] || { echo "usage: $0 demo seed|reset" >&2; exit 2; }
+  remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1"
+}
+
+WEB="sites/staging/public/app"
+cmd_web() {
+  cd "$ROOT"
+  npm run build -w @pax/web >/dev/null
+  remote bash -s -- "$WEB" <<'REMOTE'
+set -euo pipefail
+W="$1"; PUB="$(dirname "$W")"
+mkdir -p ~/"$W.next"
+# Access stays as restricted as /preview (owner IP); the rules file is copied on the host, never uploaded
+if [[ -f ~/"$W/.htaccess" ]]; then cp ~/"$W/.htaccess" ~/"$W.next/.htaccess"; else cp ~/"$PUB/preview/.htaccess" ~/"$W.next/.htaccess"; fi
+REMOTE
+  rsync -az --delete --exclude '.htaccess' -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/web/dist/ "$HOST:$WEB.next/"
+  remote bash -s -- "$WEB" <<'REMOTE'
+set -euo pipefail
+W="$1"
+cd ~/"$(dirname "$W")"; b="$(basename "$W")"
+grep -q '^Require ip' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+rm -rf "$b.prev"; [[ -d "$b" ]] && mv "$b" "$b.prev"; mv "$b.next" "$b"
+echo "web published to /app/ (previous copy in $b.prev)"
+REMOTE
+  curl -fsS -o /dev/null -w 'web: /app/ answers %{http_code}\n' --max-time 10 "https://staging.pax-parmis.fr/app/" || true
+}
+
 case "${1:-}" in
   deploy) cmd_deploy ;;
   rollback) cmd_rollback ;;
   switch) [[ -n "${2:-}" ]] || { echo "usage: $0 switch <release-id>" >&2; exit 2; }; cmd_switch "$2" ;;
   status) cmd_status ;;
   selftest) cmd_selftest ;;
-  *) sed -n '2,16p' "$0"; exit 2 ;;
+  demo) cmd_demo "${2:-}" ;;
+  web) cmd_web ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
 esac

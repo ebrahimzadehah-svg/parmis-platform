@@ -1,0 +1,139 @@
+/* Demo company on STAGING (PHASE3_PLAN 3.8): a synthetic company so the web app can be tried with realistic data.
+     node dist/demo.js seed    creates it (once; refuses if it exists)
+     node dist/demo.js reset   removes it and its synthetic users, then nothing is left
+   Synthetic only: people are @example.invalid, names and projects are invented. The passwords are random and written to
+   one file next to the environment files (mode 600), never printed. Runs only where PAX_ENV=staging. */
+import { chmodSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin } from '@pax/db';
+import { systemContext, type RequestContext } from '@pax/shared';
+import { createApp } from './app';
+import { randomToken } from './kernel/crypto';
+import { createDb, Database, type DbCredentials } from './kernel/db';
+import { envHome, loadEnv, readEnvFile } from './kernel/env';
+import { MemoryMailer } from './kernel/mailer';
+import { MODULES } from './modules';
+import { purgeTenant, purgeUser } from './tools/purge';
+
+const home = envHome();
+const appEnv = readEnvFile(resolve(home, '.env'));
+const migEnv = { ...appEnv, ...readEnvFile(resolve(home, '.env.migrate')) };
+if (appEnv.PAX_ENV !== 'staging') { console.error('demo runs only where PAX_ENV=staging'); process.exit(2); }
+loadEnv(resolve(home, '.env'));
+const creds = (e: Record<string, string>): DbCredentials => ({ host: e.DB_HOST!, database: e.DB_NAME!, user: e.DB_USER!, password: e.DB_PASSWORD! });
+
+const SLUG = 'demo-parmis';
+const CREDENTIALS = resolve(home, '.pax-demo-credentials');
+const PEOPLE = [
+  { key: 'admin', email: 'demo.admin@example.invalid', name: 'نگار رحیمی (مدیر سامانه)' },
+  { key: 'manager', email: 'demo.manager@example.invalid', name: 'کاوه سعیدی (مدیرعامل)' },
+  { key: 'pm', email: 'demo.pm@example.invalid', name: 'Claire Martin (Project manager)' },
+  { key: 'engineer', email: 'demo.engineer@example.invalid', name: 'آرش نوری (مهندس کارگاه)' },
+  { key: 'viewer', email: 'demo.viewer@example.invalid', name: 'سارا امینی (حسابرس)' },
+  { key: 'contractor', email: 'demo.contractor@example.invalid', name: 'Paul Durand (Subcontractor)' },
+] as const;
+
+(async () => {
+  const cmd = process.argv[2];
+  const mig: Kysely<any> = createDb(creds(migEnv));
+  const database = new Database(() => createDb(creds(appEnv)), appEnv.AUDIT_DB_NAME);
+  try {
+    const existing = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', SLUG).executeTakeFirst();
+    if (cmd === 'reset') {
+      if (existing) await purgeTenant(mig, fromBin(existing.id), appEnv.AUDIT_DB_NAME);
+      for (const p of PEOPLE) await purgeUser(mig, p.email);
+      writeFileSync(CREDENTIALS, ''); chmodSync(CREDENTIALS, 0o600);
+      console.log('demo: removed');
+      return;
+    }
+    if (cmd !== 'seed') { console.error('usage: demo.js seed | reset'); process.exitCode = 2; return; }
+    if (existing) { console.error('demo: the demo company exists; run "reset" first'); process.exitCode = 1; return; }
+    await seed(database);
+  } finally {
+    await database.close(); await mig.destroy();
+  }
+})().catch((e) => { console.error('demo failed:', (e as Error).message); process.exit(1); });
+
+async function seed(database: Database) {
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { PlatformService } = await import('./modules/platform/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService); const wf = app.get(WorkflowService);
+
+    const passwords: string[] = [];
+    const ids: Record<string, string> = {};
+    for (const p of PEOPLE) {
+      const password = `${randomToken(15)}-${randomToken(6)}`;
+      ids[p.key] = await identity.createUser(p.email, p.name, password, { verified: true });
+      passwords.push(`${p.email}\t${password}`);
+    }
+    writeFileSync(CREDENTIALS, `# PAX staging demo accounts (synthetic). Remove with: node dist/demo.js reset\n${passwords.join('\n')}\n`, { mode: 0o600 });
+    chmodSync(CREDENTIALS, 0o600);
+
+    const tid = await platform.createTenant({ slug: SLUG, displayName: 'PAX Demo — پارس سازه (نمونه)', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' });
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'demo');
+    await platform.activateTenant(tid, 'demo');
+    const { legalEntityId: le1 } = await company.setupCompany(tid, { name: 'پارس سازه (نمونه)', legalName: 'شرکت پارس سازه نمونه (سهامی خاص)', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, ids.admin!);
+    const sys: RequestContext = systemContext('demo-seed', 'demo', tid);
+    const as = (key: string): RequestContext => ({ requestId: 'demo-seed', actor: { kind: 'user', userId: ids[key]!, channel: 'ui' }, tenantId: tid, locale: 'fa', startedAt: Date.now() });
+
+    /* Structure: a second legal entity (Europe) and a tree of units */
+    await platform.reserve(tid, 'legal_entities');
+    const le2 = await company.createLegalEntity(sys, { name: 'Pars Saze Europe SAS (démo)', country: 'FR', currency: 'EUR', registrationNo: 'DEMO-000' }, ids.admin!);
+    const units = await database.tenant(sys).selectFrom('core_org_units').select(['id', 'code']).execute();
+    const main = units.find((u) => u.code === 'MAIN')!;
+    const unit = async (legalEntityId: string, parentId: string | null, code: string, name: string) => company.createOrgUnit(sys, { legalEntityId, parentId, code, name }, ids.admin!);
+    await unit(le1, fromBin(main.id), 'ENG', 'معاونت مهندسی');
+    const prj = await unit(le1, fromBin(main.id), 'PRJ', 'معاونت اجرا و پروژه‌ها');
+    const north = await unit(le1, prj, 'SITE-N', 'کارگاه‌های شمال');
+    await unit(le1, prj, 'SITE-S', 'کارگاه‌های جنوب');
+    await unit(le1, fromBin(main.id), 'HSE', 'ایمنی، بهداشت و محیط زیست');
+    const eu = await unit(le2, null, 'EU-OPS', 'Opérations Europe');
+
+    /* Projects (all invented) */
+    const project = async (code: string, name: string, legalEntityId: string, orgUnitId: string | null, start: string, end: string, status: string) => {
+      await platform.reserve(tid, 'active_projects');
+      const id = await company.createProject(as('admin'), { code, name, legalEntityId, orgUnitId, startDate: start, endDate: end }, ids.admin!);
+      if (status !== 'planned') await database.tenant(sys).updateTable('core_projects').set({ status }).where('id', '=', toBin(id)).execute();
+      return id;
+    };
+    const p1 = await project('PS-1405-01', 'احداث مخزن ذخیره ۲۰ هزار مترمکعبی', le1, north, '2026-04-01', '2027-09-30', 'active');
+    const p2 = await project('PS-1405-02', 'بازسازی خط لوله ۱۲ اینچ ایستگاه شمالی', le1, north, '2026-06-15', '2027-03-20', 'active');
+    await project('PS-1405-03', 'ساختمان اداری مرکزی — فاز ۲', le1, prj, '2026-10-01', '2028-01-31', 'planned');
+    await project('PS-1404-07', 'نیروگاه خورشیدی ۵ مگاواتی', le1, prj, '2025-03-01', '2026-02-28', 'closed');
+    const p5 = await project('EU-2026-01', 'Rénovation entrepôt logistique Lyon', le2, eu, '2026-05-01', '2027-06-30', 'active');
+
+    /* People and roles */
+    for (const key of ['manager', 'pm', 'engineer', 'viewer', 'contractor']) { await platform.reserve(tid, 'users_full'); await company.activate(tid, ids[key]!, []); }
+    await database.tenant(sys).updateTable('core_memberships').set({ member_type: 'external' }).where('user_id', '=', toBin(ids.contractor!)).execute();
+    const members = await company.listMembers(sys);
+    const mid = (key: string) => members.find((m) => m.userId === ids[key])!.id;
+    const assign = (key: string, roleKey: string, scope: { type: 'company' | 'legal-entity' | 'org-unit' | 'project'; id: string | null }, reason: string) =>
+      company.assignRole(sys, { membershipId: mid(key), roleKey, scope, reason }, ids.admin!);
+    await assign('manager', 'executive', { type: 'company', id: null }, 'مدیرعامل');
+    await assign('pm', 'project-member', { type: 'project', id: p5 }, 'Chef de projet Lyon');
+    await assign('pm', 'read-only', { type: 'company', id: null }, 'Lecture de l’ensemble des projets');
+    await assign('engineer', 'project-member', { type: 'project', id: p1 }, 'مهندس کارگاه مخزن');
+    await assign('engineer', 'project-member', { type: 'project', id: p2 }, 'مهندس کارگاه خط لوله');
+    await assign('viewer', 'read-only', { type: 'company', id: null }, 'حسابرسی داخلی');
+    await assign('contractor', 'project-member', { type: 'project', id: p2 }, 'پیمانکار جوشکاری');
+    for (const [key, pid, title] of [['engineer', p1, 'مهندس کارگاه'], ['engineer', p2, 'مهندس کارگاه'], ['contractor', p2, 'پیمانکار جزء']] as const) {
+      await company.addProjectMember(sys, pid, mid(key), title);
+    }
+
+    /* Approval requests: one decided, two waiting for the managing director */
+    const r1 = await wf.submitGeneral(as('engineer'), { title: 'خرید ۲۰ دستگاه هارنس ایمنی کار در ارتفاع', description: 'برای کار روی سقف مخزن. سه پیش‌فاکتور پیوست خواهد شد.', projectId: p1 });
+    await wf.act(as('manager'), { requestId: r1.requestId, expectedRound: 1, stage: 'approval', action: 'approve', comment: 'موافقم؛ از تأمین‌کنندهٔ دارای گواهی خریداری شود.' });
+    await wf.submitGeneral(as('engineer'), { title: 'اجارهٔ جرثقیل ۵۰ تن برای دو هفته', description: 'نصب ورق‌های سقف مخزن؛ برنامهٔ کاری پیوست است.', projectId: p1 });
+    await wf.submitGeneral(as('contractor'), { title: 'Demande de prolongation de 5 jours — soudure ligne 12"', description: 'Retard de livraison des tubes.', projectId: p2 });
+    await wf.submitGeneral(as('pm'), { title: 'Validation du planning de rénovation — Lyon', projectId: p5 });
+
+    console.log(`demo: company "${SLUG}" created with ${PEOPLE.length} synthetic people; credentials in ${CREDENTIALS} (mode 600)`);
+  } finally {
+    await app.close();
+  }
+}
