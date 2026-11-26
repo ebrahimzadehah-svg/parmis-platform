@@ -2,14 +2,14 @@
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createApp } from './app';
-import { loadEnv } from './kernel/env';
+import { envHome, loadEnv, releaseId } from './kernel/env';
 import { MODULES } from './modules';
 
 process.on('uncaughtException', (e) => { logFatal(e); process.exit(1); });
 loadEnv();
 
 async function bootstrap() {
-  const { app } = await createApp({ modules: MODULES, logError: (id, err) => logLine(`ERROR request ${id}`, err) });
+  const { app } = await createApp({ modules: MODULES, release: releaseId(), logError: (id, err) => logLine(`ERROR request ${id}`, err) });
   const fastify = app.getHttpAdapter().getInstance();
   if (typeof (globalThis as { PhusionPassenger?: unknown }).PhusionPassenger !== 'undefined') {
     /* Passenger allows exactly one listen() and supplies the socket itself.
@@ -25,7 +25,7 @@ async function bootstrap() {
    Structured logging with redaction replaces this in package 3.9. */
 function logLine(prefix: string, err: unknown) {
   const line = `${new Date().toISOString()} pid ${process.pid} ${prefix} ${err instanceof Error ? err.stack : String(err)}\n`;
-  try { appendFileSync(process.env.PARMIS_LOG_FILE || resolve(__dirname, '../../logs/api-error.log'), line); } catch { /* ignore */ }
+  try { appendFileSync(process.env.PARMIS_LOG_FILE || resolve(envHome(), 'logs/api-error.log'), line); } catch { /* ignore */ }
   process.stderr.write(line);
 }
 function logFatal(err: unknown) { logLine('FATAL', err); }
