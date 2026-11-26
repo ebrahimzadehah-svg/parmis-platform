@@ -709,19 +709,21 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     const c1 = await call('POST', '/v1/console/auth/mfa/totp/confirm', { token: t, body: { code: hotp(secret, stepAt(Date.now())) } });
     t = tokenOf(c1)!;
     const me = await call('GET', '/v1/console/me', { token: t });
-    record('console: after enrolment the staff member is signed in with the second factor', c1.statusCode === 200 && me.statusCode === 200 && me.json().role === 'owner' && me.json().mfaEnrolled === true);
+    record('console: after enrolment the staff member is signed in with the second factor', c1.statusCode === 200 && me.statusCode === 200 && me.json().role === 'owner' && me.json().mfaEnrolled === true, `confirm ${c1.statusCode}, me ${me.statusCode} ${me.body.slice(0, 160)}`);
     record('console: a second enrolment is refused once a factor exists', (await call('POST', '/v1/console/auth/mfa/totp', { token: t })).statusCode === 403);
 
     const s2 = tokenOf(await call('POST', '/v1/console/auth/sessions', { body: { email, password } }))!;
     record('console: a used code cannot be replayed', (await call('POST', '/v1/console/auth/sessions/current/mfa', { token: s2, body: { code: hotp(secret, stepAt(Date.now())) } })).statusCode === 401);
     await sql`UPDATE plat_staff_mfa SET last_used_step = last_used_step - 1 WHERE staff_id = ${toBin(staffId)}`.execute(mig);
     const v = await call('POST', '/v1/console/auth/sessions/current/mfa', { token: s2, body: { code: hotp(secret, stepAt(Date.now())) } });
-    record('console: the second step signs in with a current code', v.statusCode === 200 && (await call('GET', '/v1/console/me', { token: tokenOf(v)! })).statusCode === 200);
+    const me2 = await call('GET', '/v1/console/me', { token: tokenOf(v) ?? '' });
+    record('console: the second step signs in with a current code', v.statusCode === 200 && me2.statusCode === 200, `verify ${v.statusCode} ${v.body.slice(0, 120)}, me ${me2.statusCode} ${me2.body.slice(0, 120)}`);
     record('console: the half-open session token stops working after the second step (rotation)', (await call('GET', '/v1/console/auth/sessions/current', { token: s2 })).statusCode === 401);
     record('console: a customer session cookie means nothing to the console', (await call('GET', '/v1/console/me', { token: t, cookie: '__Host-pax_sid' })).statusCode === 401);
     record('console: customer routes do not exist on the console', (await call('GET', '/v1/identity/sessions/current', { token: t })).statusCode === 404);
-    const bad = await Promise.all(Array.from({ length: 6 }, () => call('POST', '/v1/console/auth/sessions', { body: { email, password: 'wrong password here' } })));
-    record('console: repeated wrong passwords are throttled', bad.some((r) => r.statusCode === 429));
+    const bad: number[] = [];
+    for (let i = 0; i < 6; i++) bad.push((await call('POST', '/v1/console/auth/sessions', { body: { email, password: 'wrong password here' } })).statusCode);
+    record('console: repeated wrong passwords are throttled', bad.includes(429), bad.join(','));
   } finally {
     await app.close();
     if (prevCookie === undefined) delete process.env.PAX_SESSION_COOKIE; else process.env.PAX_SESSION_COOKIE = prevCookie;
