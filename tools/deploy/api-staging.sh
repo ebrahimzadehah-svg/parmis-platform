@@ -43,7 +43,8 @@ cmd_deploy() {
   echo "release $id"
   npm run build -w @pax/api >/dev/null
   remote "mkdir -p ~/$APP/releases/$id"
-  rsync -a --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
+  # Source maps stay local (the upload link is slow); JS is compressed in transit
+  rsync -az --delete --exclude '*.map' -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
   remote bash -s -- "$APP" "$id" "$NODE_BIN" "$KEEP" <<'REMOTE'
 set -euo pipefail
 APP="$1"; ID="$2"; NODE="$3"; KEEP="$4"
