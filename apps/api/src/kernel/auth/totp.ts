@@ -1,7 +1,7 @@
 /* TOTP (RFC 6238 / RFC 4226): HMAC-SHA1, 6 digits, 30-second steps, window of one step either side.
    The caller stores the last step used, so a code can never be replayed (SECURITY_ARCHITECTURE 3-3). */
 import { createHmac, randomBytes } from 'node:crypto';
-import { safeEqual } from '../../../kernel/crypto';
+import { safeEqual } from '../crypto';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 

@@ -10,7 +10,7 @@ import { ProblemException } from '../../../kernel/problem';
 import { CurrentSession, sessionCookie, type RequestSession } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { IdentityError, IdentityService, type ClientInfo } from '../application/identity.service';
-import { HashBusyError } from '../application/passwords';
+import { HashBusyError } from '../../../kernel/auth/passwords';
 import { appLink, ClientIp, type Reply } from './client';
 
 const STATUS: Record<IdentityError['code'], [number, string]> = {

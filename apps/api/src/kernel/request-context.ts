@@ -17,8 +17,12 @@ type Headers = Record<string, string | string[] | undefined>;
 type CarriesContext = { [KEY]?: RequestContext; [SESSION]?: RequestSession; headers?: Headers; method?: string };
 export interface RequestSession extends ResolvedSession { token: string }
 
-/* __Host- needs Secure, so plain-http local development uses a different name (PAX_COOKIE_INSECURE=1) */
-export const sessionCookieName = () => (process.env.PAX_COOKIE_INSECURE === '1' ? 'pax_sid' : '__Host-pax_sid');
+/* __Host- needs Secure, so plain-http local development uses a different name (PAX_COOKIE_INSECURE=1). The console
+   build names its cookie differently (PAX_SESSION_COOKIE, e.g. pax_console); it lives on its own host anyway. */
+export const sessionCookieName = () => {
+  const base = process.env.PAX_SESSION_COOKIE || 'pax_sid';
+  return process.env.PAX_COOKIE_INSECURE === '1' ? base : `__Host-${base}`;
+};
 
 export function sessionCookie(token: string | null): string {
   const secure = process.env.PAX_COOKIE_INSECURE === '1' ? '' : '; Secure';

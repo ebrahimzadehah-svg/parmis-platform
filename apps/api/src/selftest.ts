@@ -27,7 +27,7 @@ import { createApp } from './app';
 import { csrfTokenFor, randomToken } from './kernel/crypto';
 import { MemoryMailer } from './kernel/mailer';
 import { MODULES } from './modules';
-import { hotp, stepAt } from './modules/identity/application/totp';
+import { hotp, stepAt } from './kernel/auth/totp';
 import { normalizeEmail } from './modules/identity/public-api';
 import { purgePlatformTenant, purgeTenant, purgeUser } from './tools/purge';
 
@@ -63,6 +63,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
   let auditRow: Buffer | undefined;
   let platformTenant: string | undefined;
   const selftestEmails: string[] = [];
+  const selftestStaff: string[] = [];
   const selftestTenants: string[] = [];
   try {
     await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
@@ -146,6 +147,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 9. Workflow */
     await workflowSelftest(app, selftestEmails, selftestTenants);
+
+    /* 10. Platform Owner Console: staff sign-in (PHASE4_PLAN 4.1) */
+    await consoleSelftest(app, mig, selftestStaff);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -161,6 +165,12 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       for (const tid of selftestTenants) await purgeTenant(mig, tid, AUDIT);
       for (const email of selftestEmails) await purgeUser(mig, email);
       if (platformTenant) await purgePlatformTenant(mig, platformTenant);
+      for (const id of selftestStaff) {
+        const b = toBin(id);
+        for (const t of ['plat_staff_sessions', 'plat_staff_mfa', 'plat_staff_tokens']) await sql`DELETE FROM ${sql.id(t)} WHERE staff_id = ${b}`.execute(mig);
+        await sql`DELETE FROM plat_staff_events WHERE staff_id = ${b}`.execute(mig);
+        await sql`DELETE FROM plat_staff_users WHERE id = ${b}`.execute(mig);
+      }
     } catch (e) { record('cleanup', false, String(errCode(e))); }
     await app.close(); await mig.destroy();
   }
@@ -187,7 +197,7 @@ async function identitySelftest(database: Database, emails: string[]) {
 
   try {
     /* Argon2id benchmark on this host (SECURITY_ARCHITECTURE 3-2: budget 50 to 150 ms per hash) */
-    const { hashPassword: h } = await import('./modules/identity/application/passwords');
+    const { hashPassword: h } = await import('./kernel/auth/passwords');
     const times: number[] = [];
     for (let i = 0; i < 5; i++) { const t0 = performance.now(); await h(`benchmark password ${i} long`); times.push(performance.now() - t0); }
     const median = [...times].sort((a, b) => a - b)[2]!;
@@ -663,4 +673,57 @@ function isolationRoutes(): { method: string; path: string }[] {
     }
   }
   return out;
+}
+
+/* ---------- 10. console staff sign-in ---------- */
+async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: string[]) {
+  const { CONSOLE_MODULES } = await import('./console-modules');
+  const { StaffService } = await import('./modules/platform/public-api');
+  const prevCookie = process.env.PAX_SESSION_COOKIE;
+  process.env.PAX_SESSION_COOKIE = 'pax_console';
+  const { app } = await createApp({ modules: CONSOLE_MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest console error', id, e), release: 'selftest' });
+  try {
+    const http = app.getHttpAdapter().getInstance();
+    await http.ready();
+    const HOST = 'admin.staging.pax-parmis.fr';
+    const call = (method: string, url: string, o: { token?: string; body?: unknown; cookie?: string } = {}) => http.inject({
+      method: method as never, url, payload: o.body as never,
+      headers: { host: HOST, origin: `https://${HOST}`, ...(o.token ? { cookie: `${o.cookie ?? '__Host-pax_console'}=${o.token}`, 'x-csrf-token': csrfTokenFor(o.token) } : {}) },
+    });
+    const tokenOf = (r: { headers: Record<string, unknown> }) => /__Host-pax_console=([A-Za-z0-9_-]{43})/.exec(String(r.headers['set-cookie'] ?? ''))?.[1];
+    const staff = app.get(StaffService);
+    const email = `selftest+staff${Date.now()}@example.invalid`;
+    const password = `${randomToken(18)} console`;
+    const { staffId, setupToken } = await staff.createStaff(email, 'Selftest Staff', 'owner', null);
+    staffIds.push(staffId);
+
+    record('console: a staff account cannot sign in before its setup link is used', (await call('POST', '/v1/console/auth/sessions', { body: { email, password } })).statusCode === 401);
+    record('console: the setup link sets the password', (await call('POST', '/v1/console/auth/setup', { body: { token: setupToken, password } })).statusCode === 204);
+    record('console: a setup link works only once', (await call('POST', '/v1/console/auth/setup', { body: { token: setupToken, password } })).statusCode === 400);
+    const s1 = await call('POST', '/v1/console/auth/sessions', { body: { email, password } });
+    let t = tokenOf(s1)!;
+    record('console: the first sign-in asks to enrol the second factor', s1.statusCode === 201 && s1.json().enrolRequired === true);
+    record('console: nothing is reachable before the second factor', (await call('GET', '/v1/console/me', { token: t })).statusCode === 401);
+    const enrol = (await call('POST', '/v1/console/auth/mfa/totp', { token: t })).json();
+    const secret = Buffer.from(decodeBase32(enrol.secret));
+    const c1 = await call('POST', '/v1/console/auth/mfa/totp/confirm', { token: t, body: { code: hotp(secret, stepAt(Date.now())) } });
+    t = tokenOf(c1)!;
+    const me = await call('GET', '/v1/console/me', { token: t });
+    record('console: after enrolment the staff member is signed in with the second factor', c1.statusCode === 200 && me.statusCode === 200 && me.json().role === 'owner' && me.json().mfaEnrolled === true);
+    record('console: a second enrolment is refused once a factor exists', (await call('POST', '/v1/console/auth/mfa/totp', { token: t })).statusCode === 403);
+
+    const s2 = tokenOf(await call('POST', '/v1/console/auth/sessions', { body: { email, password } }))!;
+    record('console: a used code cannot be replayed', (await call('POST', '/v1/console/auth/sessions/current/mfa', { token: s2, body: { code: hotp(secret, stepAt(Date.now())) } })).statusCode === 401);
+    await sql`UPDATE plat_staff_mfa SET last_used_step = last_used_step - 1 WHERE staff_id = ${toBin(staffId)}`.execute(mig);
+    const v = await call('POST', '/v1/console/auth/sessions/current/mfa', { token: s2, body: { code: hotp(secret, stepAt(Date.now())) } });
+    record('console: the second step signs in with a current code', v.statusCode === 200 && (await call('GET', '/v1/console/me', { token: tokenOf(v)! })).statusCode === 200);
+    record('console: the half-open session token stops working after the second step (rotation)', (await call('GET', '/v1/console/auth/sessions/current', { token: s2 })).statusCode === 401);
+    record('console: a customer session cookie means nothing to the console', (await call('GET', '/v1/console/me', { token: t, cookie: '__Host-pax_sid' })).statusCode === 401);
+    record('console: customer routes do not exist on the console', (await call('GET', '/v1/identity/sessions/current', { token: t })).statusCode === 404);
+    const bad = await Promise.all(Array.from({ length: 6 }, () => call('POST', '/v1/console/auth/sessions', { body: { email, password: 'wrong password here' } })));
+    record('console: repeated wrong passwords are throttled', bad.some((r) => r.statusCode === 429));
+  } finally {
+    await app.close();
+    if (prevCookie === undefined) delete process.env.PAX_SESSION_COOKIE; else process.env.PAX_SESSION_COOKIE = prevCookie;
+  }
 }

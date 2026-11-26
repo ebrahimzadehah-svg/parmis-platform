@@ -8,8 +8,8 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { FieldCipher, randomToken, safeEqual, sha256 } from '../../../kernel/crypto';
 import { Database } from '../../../kernel/db';
 import { MAILER, MEMBERSHIP_DIRECTORY, MEMBERSHIP_SINK, type Mailer, type MembershipDirectory, type MembershipSink, type ResolvedSession, type SessionResolver } from '../../../kernel/tokens';
-import { burnVerification, checkPolicy, hashPassword, needsRehash, verifyPassword, type PolicyIssue } from './passwords';
-import { newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, otpauthUri, verifyTotp } from './totp';
+import { burnVerification, checkPolicy, hashPassword, needsRehash, verifyPassword, type PolicyIssue } from '../../../kernel/auth/passwords';
+import { newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, otpauthUri, verifyTotp } from '../../../kernel/auth/totp';
 
 export const IDLE_MS = 60 * 60_000;           // 3-4: 60 minutes idle
 export const ABSOLUTE_MS = 12 * 60 * 60_000;  // 3-4: 12 hours absolute

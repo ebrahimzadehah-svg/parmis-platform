@@ -10,6 +10,8 @@ export const MODULE_CATALOGUE = {
   platform: { kind: 'platform', prefix: 'plat_' },
   identity: { kind: 'platform', prefix: 'idn_' },
   'company-core': { kind: 'platform', prefix: 'core_' },
+  /* ADR-028: Platform Owner Console (HTTP only; its tables are plat_ in the platform module; cns_ reserved) */
+  console: { kind: 'platform', prefix: 'cns_' },
 
   workflow: { kind: 'shared-service', prefix: 'wf_' },
   forms: { kind: 'shared-service', prefix: 'frm_' },

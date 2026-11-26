@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { csrfTokenFor, FieldCipher, randomToken, safeEqual, sha256 } from '../src/kernel/crypto';
-import { checkPolicy, hashPassword, HashBusyError, needsRehash, verifyPassword } from '../src/modules/identity/application/passwords';
-import { base32Encode, hotp, newRecoveryCodes, normalizeRecoveryCode, otpauthUri, stepAt, verifyTotp } from '../src/modules/identity/application/totp';
+import { checkPolicy, hashPassword, HashBusyError, needsRehash, verifyPassword } from '../src/kernel/auth/passwords';
+import { base32Encode, hotp, newRecoveryCodes, normalizeRecoveryCode, otpauthUri, stepAt, verifyTotp } from '../src/kernel/auth/totp';
 
 const keys = `1:${randomBytes(32).toString('base64')},2:${randomBytes(32).toString('base64')}`;
 const ctx = { tenantId: null, table: 'idn_mfa_methods', column: 'secret', recordId: 'r1' };
