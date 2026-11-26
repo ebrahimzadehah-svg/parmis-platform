@@ -4,7 +4,15 @@ All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). 
 `YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
 every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
 
-## [Unreleased] — Phase 3 (platform foundations), staging only
+## [Unreleased] — Phase 4-A (Owner Console), staging only
+
+### 4.1–4.2 Console identity and companies — 2026-11-27 [1405/09/06]
+- Separate Owner Console build and app at `admin.staging.pax-parmis.fr/api` (ADR-028): staff accounts apart from customer
+  users, mandatory two-step sign-in from the first sign-in, own session cookie, roles viewer / operator / owner.
+- Companies: list, detail, lock and reactivate with a reason (audited); company setup saga (company, subscription,
+  administrator account, profile, activation, welcome e-mail) with idempotent, retryable steps.
+
+## Phase 3 (platform foundations), staging only
 
 ### 3.9 Quality and operations — 2026-11-26 [1405/09/05]
 - Structured logging (pino JSON): one file per day, mode 600, request id on every request line, no request bodies, no

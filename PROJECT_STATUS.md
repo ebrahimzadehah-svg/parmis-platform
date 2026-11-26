@@ -304,5 +304,6 @@
 - **بسته‌ی 3.8، بخش اول:** برنامه‌ی وب روی Staging در `https://staging.pax-parmis.fr/app/` با شرکت نمونه ([راهنما](docs/phase3/STAGING_GUIDE_3.8.md))؛ سه طرح صفحه‌ی ورود منتظر انتخاب مالک ([AUTH_DESIGN](docs/phase3/AUTH_DESIGN.md)).
 - **بسته‌های 3.8 و 3.9 انجام شد** (۱۴۰۵/۰۹/۰۵): برنامه‌ی وب کامل روی Staging، ایمیل اعلان‌ها، لاگ ساخت‌یافته، CSP، پیمایش جداسازی، تمرین بازگردانی، پشتیبان رمزشده (منتظر کلید عمومی مالک، [BACKUP](docs/ops/BACKUP.md))؛ [CHANGELOG](CHANGELOG.md).
 - **Phase 3 بسته شد** (ADR-027، برچسب `phase-3-complete`)؛ پشتیبان رمزشده فعال و هر روز ساعت ۰۹:۰۰ به Mac مالک منتقل می‌شود ([BACKUP](docs/ops/BACKUP.md)).
-- **Phase 4-الف شروع شد:** [PHASE4_PLAN](docs/phase4/PHASE4_PLAN.md)؛ منتظر تأیید مالک: زیردامنه‌ی `admin.staging` (OA-4.1) و ساختار Planها (OA-4.2).
+- **Phase 4-الف شروع شد:** [PHASE4_PLAN](docs/phase4/PHASE4_PLAN.md)؛ زیردامنه‌ی `admin.staging` ساخته شد (OA-4.1)؛ منتظر تأیید مالک: ساختار Planها (OA-4.2).
+- **بسته‌های 4.1 و 4.2 انجام شد** (۱۴۰۵/۰۹/۰۶): هویت کارکنان با ورود دومرحله‌ای اجباری، برنامه‌ی Console جدا روی `admin.staging.pax-parmis.fr/api`، شرکت‌ها و Saga ساخت شرکت؛ Selftest ۱۴۳ از ۱۴۳.
 - **بدهی به مالک:** راهنمای کاربر به زبان ساده (مالک سواد نرم‌افزاری کمی دارد): ورود و کار با برنامه، حساب‌ها، اعلان و ایمیل، پشتیبان و کلید در Passwords، حذف زمان‌بندی Mac، Push در GitHub Desktop.
