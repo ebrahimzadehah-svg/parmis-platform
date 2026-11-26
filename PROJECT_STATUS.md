@@ -290,4 +290,6 @@
 - **Phase 3 شروع شد — بسته‌ی 3.0 عمدتاً انجام شد:** هسته‌ی API (Module Registry، RequestContext، Deny by Default، خطای RFC 9457، تست‌های معماری)، `packages/shared`، Node 24 روی Mac، CI و Staging، اسکریپت استقرار نسخه‌دار `tools/deploy/api-staging.sh` (deploy، rollback، switch، status) با برگشت آزموده‌شده. Spike حذف شد؛ سلامت در `/api/v1/platform/health`. تست‌ها: domain ۴، shared ۱۳، api ۲۲، ui ۱۵۴، site ۲۷، ui-preview ۴؛ Typecheck بدون خطا.
 - **رخداد کوچک Staging:** نصب Crontab از stdin آن را خالی کرد؛ کمتر از یک دقیقه بعد از پشتیبان بازگردانده شد (SERVER_CHANGELOG).
 - **بسته‌ی 3.1 انجام شد:** لایه‌ی داده با Scope اجباری Tenant (`packages/db`)، پایگاه داده‌ی Audit جدا، کاربر Migration جدا، کاربر برنامه بدون DDL؛ Selftest روی Staging ۱۴ از ۱۴ سبز (`tools/deploy/api-staging.sh selftest`).
-- **بعدی:** بسته‌ی 3.2 (`platform`: Tenant، Plan، Subscription، Entitlement، Feature Flag).
+- **بسته‌ی 3.2 انجام شد:** Tenant، اشتراک، Snapshot نسخه‌دار Entitlement، Feature Flag، سهمیه‌ها؛ گام‌های اشتراک و ماژول در Guard سراسری؛ رزرو کلیدهای AI و Kill Switch خاموش. Selftest روی Staging (۲۵ بررسی). ماژول‌های تجاری تا ساخته شدن «به‌زودی» می‌مانند.
+- **Push:** مالک اجازه داد Push origin را در GitHub Desktop خودم بزنم؛ همه‌ی Commitها تا پایان 3.1 و برچسب `phase-2-complete` روی GitHub هستند.
+- **بعدی:** بسته‌ی 3.3 (`identity`: ورود، MFA، نشست، دعوت، بازیابی رمز). نقطه‌ی تأیید OA-1 (سرویس ایمیل) در همین بسته لازم می‌شود.

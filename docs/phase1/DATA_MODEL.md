@@ -153,7 +153,7 @@ erDiagram
 | `id` | BINARY(16) | خیر | PK |
 | `slug` | VARCHAR(63) | خیر | یکتا؛ زیردامنه یا شناسه‌ی ورود |
 | `display_name`، `legal_name` | VARCHAR(200) | خیر / بله | A-4 |
-| `status` | ENUM(`provisioning`,`trial`,`active`,`grace`,`suspended`,`cancelled`,`deleted`) | خیر | چرخه در SUBSCRIPTION_MODEL |
+| `status` | ENUM(`provisioning`,`active`,`locked`,`offboarding`,`deleted`) | خیر | چرخه در SUBSCRIPTION_MODEL ۲-۱ (هم‌ترازی ۱۴۰۵/۰۹/۰۶ در پیاده‌سازی 3.2: وضعیت Tenant و وضعیت اشتراک جدا هستند، S-3؛ مقادیر `trial`، `grace`، `suspended`، `cancelled` متعلق به `plat_subscriptions.status`اند) |
 | `kind` | ENUM(`customer`,`internal`,`demo`,`sandbox`) | خیر | |
 | `data_location_id` | BINARY(16) | خیر | → `plat_data_locations` (ADR-011، Hybrid) |
 | `country` | CHAR(2) | خیر | ISO 3166-1 |
