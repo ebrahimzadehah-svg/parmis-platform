@@ -177,5 +177,8 @@ export function hasEntitlement(s: EntitlementSnapshot, key: string): boolean {
   return key.includes(':') ? s.features.includes(key) : s.modules[key]?.state === 'enabled';
 }
 
+/* Effective limit: a number, null for unlimited, and 0 when the snapshot does not define it (fail closed) */
+export const limitOf = (s: EntitlementSnapshot, key: string): number | null => (Object.hasOwn(s.limits, key) ? s.limits[key]! : 0);
+
 /* Kill switch for PAX Intelligence (PR-11): needs the ai entitlement AND the released flag; default off */
 export const aiEnabled = (s: EntitlementSnapshot) => hasEntitlement(s, 'ai') && s.flags.includes('ai.enabled');

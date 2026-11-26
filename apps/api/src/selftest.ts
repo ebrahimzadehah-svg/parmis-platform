@@ -108,8 +108,8 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     record('platform: first reservation within the limit', (await platform.reserve(platformTenant, 'users_full')) === 1);
     try { await platform.reserve(platformTenant, 'users_full'); record('platform: reservation over the limit is refused', false, 'accepted'); }
     catch (e) { record('platform: reservation over the limit is refused', e instanceof QuotaExceededError); }
-    try { await platform.reserve(platformTenant, 'legal_entities'); record('platform: a limit not in the snapshot is 0 (fail closed)', false, 'accepted'); }
-    catch (e) { record('platform: a limit not in the snapshot is 0 (fail closed)', e instanceof QuotaExceededError); }
+    /* The internal plan defines every limit as null (unlimited); "missing = 0" is covered by the limitOf unit test */
+    record('platform: an unlimited limit accepts reservations', (await platform.reserve(platformTenant, 'legal_entities', 5)) === 5);
     platform.invalidate(platformTenant);
     const fresh = await platform.snapshot(platformTenant);
     record('platform: stored snapshot reads back as the current version', fresh?.version === s2.version);

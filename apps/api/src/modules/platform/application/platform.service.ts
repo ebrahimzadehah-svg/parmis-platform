@@ -5,7 +5,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  resolveEntitlements, type CatalogContent, type EntitlementSnapshot, type ModuleInfo, type OverrideInput,
+  limitOf, resolveEntitlements, type CatalogContent, type EntitlementSnapshot, type ModuleInfo, type OverrideInput,
   type SubscriptionItemInput, type SubscriptionStatus, type TenantStatus,
 } from '@pax/shared';
 import { Database } from '../../../kernel/db';
@@ -161,7 +161,7 @@ export class PlatformService {
     const run = async (t: Kysely<any>) => {
       const snap = await this.snapshot(tenantId);
       if (!snap || snap.accessMode === 'none') throw new QuotaExceededError(limitKey, 0, 0);
-      const limit = limitKey in snap.limits ? snap.limits[limitKey]! : 0;
+      const limit = limitOf(snap, limitKey);
       const tid = toBin(tenantId);
       await t.insertInto('plat_usage_counters').values({ tenant_id: tid, limit_key: limitKey, used: 0 }).onDuplicateKeyUpdate({ limit_key: limitKey }).execute();
       const row = await t.selectFrom('plat_usage_counters').select('used').where('tenant_id', '=', tid).where('limit_key', '=', limitKey).forUpdate().executeTakeFirstOrThrow();

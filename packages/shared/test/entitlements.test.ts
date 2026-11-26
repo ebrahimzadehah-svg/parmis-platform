@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accessModeOf, aiEnabled, checkAccess, hasEntitlement, resolveEntitlements,
+  accessModeOf, aiEnabled, checkAccess, hasEntitlement, limitOf, resolveEntitlements,
   type ModuleInfo, type ResolverInput, type SubscriptionItemInput,
 } from '../src/entitlements';
 
@@ -83,6 +83,9 @@ describe('entitlement resolver', () => {
     ] });
     expect(s.limits).toEqual({ users_full: 45, storage_bytes: 100, active_projects: null });
     expect(s.limits.legal_entities).toBeUndefined();
+    expect(limitOf(s, 'legal_entities')).toBe(0);
+    expect(limitOf(s, 'active_projects')).toBeNull();
+    expect(limitOf(s, 'users_full')).toBe(45);
   });
 
   it('owner overrides win and expire', () => {
