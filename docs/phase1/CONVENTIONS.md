@@ -15,7 +15,7 @@
 | | `identity` | `idn_` |
 | | `company-core` | `core_` |
 | سرویس مشترک | `workflow`، `forms`، `numbering`، `documents`، `notification`، `calendar`، `fx`، `import-export`، `reporting`، `search`، `audit`، `localization`، `jobs` | `wf_`، `frm_`، `num_`، `doc_`، `ntf_`، `cal_`، `fx_`، `imx_`، `rpt_`، `srch_`، `aud_`، `loc_`، `job_` |
-| ماژول تجاری | `project-controls`، `site`، `engineering`، `procurement`، `contracts`، `subcontracts`، `finance`، `hr`، `equipment`، `hse-quality`، `correspondence`، `company-management` | `pc_`، `site_`، `eng_`، `prc_`، `con_`، `sub_`، `fin_`، `hr_`، `eqp_`، `hse_`، `cor_`، `cm_` |
+| ماژول تجاری | `project-controls`، `site`، `engineering`، `procurement`، `contracts`، `subcontracts`، `finance`، `hr`، `equipment`، `hse-quality`، `risk` (ADR-025)، `correspondence`، `company-management` | `pc_`، `site_`، `eng_`، `prc_`، `con_`، `sub_`، `fin_`، `hr_`، `eqp_`، `hse_`، `risk_`، `cor_`، `cm_` |
 | زیرساخت داخلی | Outbox، Idempotency | `sys_` |
 
 ## ۲. پایگاه داده

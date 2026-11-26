@@ -37,6 +37,8 @@ export const MODULE_CATALOGUE = {
   hr: { kind: 'business', prefix: 'hr_' },
   equipment: { kind: 'business', prefix: 'eqp_' },
   'hse-quality': { kind: 'business', prefix: 'hse_' },
+  /* ADR-025: risk management and process safety */
+  risk: { kind: 'business', prefix: 'risk_' },
   correspondence: { kind: 'business', prefix: 'cor_' },
   'company-management': { kind: 'business', prefix: 'cm_' },
 } as const satisfies Record<string, CatalogueEntry>;

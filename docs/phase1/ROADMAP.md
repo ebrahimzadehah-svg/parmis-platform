@@ -172,10 +172,16 @@ Phase 6:
 | 6.6 | subcontracts | core | site، project-controls، finance | ۹ | `08` | پس از finance؛ کسورات و تسویه روی همان سرویس پرداخت |
 | 6.7 | procurement | core | finance (تعهد، فاکتور، پرداخت) | ۴ (+۴ در finance) | `12` | بدون finance فقط تا رسید؛ D-75 ادغام دو زنجیره |
 | 6.8 | hr (کارکرد و حقوق) | core | site (حضور)، finance (سند حقوق)، workflow | ۱۷ | `06`، `09` | قواعد ایران (R-04) و نیاز به **تأیید کارشناس حقوق و دستمزد** پیش از عرضه؛ بیشترین ریسک حقوقی؛ عقب‌تر تا Localization Pack آماده باشد |
-| 6.9 | equipment، hse-quality، engineering، correspondence | core | site، project-controls، documents | ۰ | — | هیچ محاسبه‌ی ثبت‌شده‌ای ندارند؛ قابلیت‌ها Identified؛ تحلیل در گام ۱ تا ۴ همان ماژول |
+| 6.3a | **hse-quality** (اولویت بالا، ADR-025) | core، workflow | site (رویداد و مشاهده‌ی کارگاه)، project-controls (اختیاری)، hr (اختیاری: آموزش و صلاحیت) | شاخص‌ها با تعریف، واحد و استاندارد مرجع (TRIR، LTIFR، شدت) | تست عددی مرجع | جدا فروختنی (سناریوی ۱ بند ۲۸)؛ پایه‌ی risk |
+| 6.3b | **risk** (اولویت بالا، ADR-025) | core، workflow | hse-quality (اقدام اصلاحی، MoC)، project-controls (ریسک زمان و هزینه)، engineering (اختیاری) | ماتریس ریسک، Monte Carlo، LOPA (با منبع)؛ مدل‌سازی پیامد فقط با موتور بیرونی معتبر | تست عددی مرجع | ثبت ریسک تا مطالعات ایمنی فرایند و PSSR |
+| 6.9 | equipment، engineering، correspondence | core | site، project-controls، documents | ۰ | — | هیچ محاسبه‌ی ثبت‌شده‌ای ندارند؛ قابلیت‌ها Identified؛ تحلیل در گام ۱ تا ۴ همان ماژول |
 | 6.10 | company-management | core | reporting روی همه | ۰ | — | فقط خواندنی؛ بیشترین ارزش وقتی ماژول‌های دیگر داده دارند |
 
 **جابه‌جایی مجاز:** اگر برای مالک صورت‌وضعیت مهم‌تر از گزارش روزانه است، contracts می‌تواند پیش از site بیاید (مقادیر فهرست بها فعلاً دستی؛ BOQ mode با site بعداً کامل می‌شود). این یک تصمیم مالک است (بخش ۹).
+
+### ۲-۳. روش توسعه‌ی هر ماژول تجاری (ADR-025)
+
+پیش از هر ماژول: بررسی نرم‌افزار قبلی، مقایسه‌ی بین‌المللی، تحلیل شکاف، طراحی انعطاف‌پذیر، پیاده‌سازی، آزمون و نسخه‌ی قابل کار روی Staging با راهنمای آزمون؛ بدون دروازه‌ی تأیید مرحله‌ای. روش کامل: [MODULE_DEVELOPMENT_STRATEGY](../strategy/MODULE_DEVELOPMENT_STRATEGY.md).
 
 ## ۳. روش انتقال منطق برای هر محاسبه
 
