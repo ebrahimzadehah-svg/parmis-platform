@@ -256,6 +256,8 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
   }
 
   async listAssignments(ctx: RequestContext, membershipId: string) {
+    /* a membership of another company (or none) answers 404, like every record outside the caller's company (ST-01) */
+    if (!(await this.db(ctx).selectFrom('core_memberships').select('id').where('id', '=', toBin(membershipId)).executeTakeFirst())) throw notFound();
     const rows = await this.db(ctx).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
       .select(['a.id', 'r.key', 'a.scope_type', 'a.scope_id', 'a.include_descendants', 'a.binding', 'a.valid_from', 'a.valid_to', 'a.reason'])
       .where('a.membership_id', '=', toBin(membershipId)).where('a.revoked_at', 'is', null).execute();
