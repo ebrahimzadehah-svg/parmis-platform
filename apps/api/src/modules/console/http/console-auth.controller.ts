@@ -60,14 +60,14 @@ export class ConsoleAuthController {
   @Post('mfa/totp') @Authenticated({ allowMfaPending: true })
   async startEnrolment(@CurrentSession() s: RequestSession) { return mapped(() => this.staff.startEnrolment(s.userId)); }
 
-  @Post('mfa/totp/confirm') @Authenticated({ allowMfaPending: true })
+  @Post('mfa/totp/confirm') @Authenticated({ allowMfaPending: true }) @HttpCode(200)
   async confirmEnrolment(@CurrentSession() s: RequestSession, @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>, @Client() client: StaffClient, @Res({ passthrough: true }) reply: Reply) {
     const t = await mapped(() => this.staff.confirmEnrolment(s, b.code, client));
     reply.header('set-cookie', sessionCookie(t));
     return { csrfToken: csrfTokenFor(t) };
   }
 
-  @Post('sessions/current/mfa') @Authenticated({ allowMfaPending: true })
+  @Post('sessions/current/mfa') @Authenticated({ allowMfaPending: true }) @HttpCode(200)
   async secondFactor(@CurrentSession() s: RequestSession, @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>, @Client() client: StaffClient, @Res({ passthrough: true }) reply: Reply) {
     const t = await mapped(() => this.staff.verifySecondFactor(s, b.code, client));
     reply.header('set-cookie', sessionCookie(t));
