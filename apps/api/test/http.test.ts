@@ -110,4 +110,18 @@ describe('route access boot check', () => {
     const bad = { ...probeModule, controllers: [UndeclaredController] };
     await expect(createApp({ modules: [...MODULES, bad as never], database: offline, logError: () => {} })).rejects.toThrow(/route access check failed/);
   });
+
+});
+
+describe('security headers on every API answer (ST-11)', () => {
+  it('no-store, a deny-all CSP, nosniff and same-origin resources, also on errors', async () => {
+    for (const url of ['/v1/search/probe/public', '/v1/does-not-exist']) {
+      const r = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url });
+      expect(r.headers['cache-control']).toBe('no-store');
+      expect(r.headers['content-security-policy']).toContain("default-src 'none'");
+      expect(r.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+      expect(r.headers['x-content-type-options']).toBe('nosniff');
+      expect(r.headers['cross-origin-resource-policy']).toBe('same-origin');
+    }
+  });
 });

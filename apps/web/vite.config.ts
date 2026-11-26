@@ -1,12 +1,16 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { withCspMeta } from '../../tools/csp/csp.mjs';
 
 /* PAX web app (PHASE3_PLAN 3.8). Served from /app/ on the same origin as /api, so the session cookie (__Host-) and the
    CSRF token work without CORS. `base: './'` keeps the built files independent of the folder.
    Local development: PAX_API_DEV=http://127.0.0.1:3000 npm run dev (proxies /api to a local API). */
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), {
+    /* CSP with the hash of the inline theme script (tools/csp); build only: the dev server injects its own scripts */
+    name: 'pax-csp', apply: 'build', transformIndexHtml: { order: 'post', handler: (html: string) => withCspMeta(html) },
+  }],
   base: './',
   resolve: { alias: { '@': decodeURIComponent(new URL('./src', import.meta.url).pathname) } },
   build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 1200 },

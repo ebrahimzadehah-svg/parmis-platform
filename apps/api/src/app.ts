@@ -11,6 +11,7 @@ import { buildRegistry, type Registry } from './kernel/module-registry';
 import { IdempotencyInterceptor } from './kernel/idempotency';
 import { mailerFromEnv } from './kernel/mailer';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
+import type { Logger } from './kernel/logger';
 import { attachContext, contextOf } from './kernel/request-context';
 import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, REGISTRY, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
@@ -20,6 +21,8 @@ export interface AppOptions {
   logError: ErrorLogger;
   release?: string;
   mailer?: Mailer;
+  /* Structured log (kernel/logger); without it only errors go to logError */
+  logger?: Logger;
   /* Tests only: replaces the identity module's session lookup */
   sessionResolver?: SessionResolver;
 }
@@ -87,6 +90,26 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
       return reply.status(problem.status).header('content-type', 'application/problem+json').send(JSON.stringify(problem));
     }
   });
+  /* API responses are data, never pages: not cached, not framed, no content of their own to run (API_STRATEGY; ST-11) */
+  fastify.addHook('onSend', async (_req, reply, payload) => {
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('cross-origin-resource-policy', 'same-origin');
+    return payload;
+  });
+  /* One line per request: id, method, path without query, status, duration, company and user ids; never a body or an IP */
+  if (opts.logger) {
+    const log = opts.logger;
+    fastify.addHook('onResponse', async (req, reply) => {
+      let c: ReturnType<typeof contextOf> | undefined;
+      try { c = contextOf(req); } catch { /* the context hook did not run */ }
+      log.info({
+        requestId: c?.requestId, method: req.method, path: (req.url ?? '').split('?')[0], status: reply.statusCode, ms: Math.round(reply.elapsedTime),
+        tenantId: c?.tenantId ?? undefined, userId: c?.actor.kind === 'user' ? c.actor.userId : undefined,
+      }, 'request');
+    });
+  }
   app.useGlobalFilters(new ProblemFilter(opts.logError));
   /* Unknown routes: Nest's 404 goes through the filter as a problem response */
   await app.init();
