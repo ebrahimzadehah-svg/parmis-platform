@@ -259,17 +259,17 @@ export class PlatformService {
 
   async provisioningRun(runId: string) {
     const r = await this.pdb.selectFrom('plat_provisioning_runs').selectAll().where('id', '=', toBin(runId)).executeTakeFirst();
-    return r ? { id: runId, tenantId: r.tenant_id ? fromBin(r.tenant_id) : null, input: parseJson<unknown>(r.input), step: r.step as string, status: r.status as 'running' | 'failed' | 'done', attempts: Number(r.attempts), lastError: r.last_error } : null;
+    return r ? { id: runId, tenantId: r.created_tenant_id ? fromBin(r.created_tenant_id) : null, input: parseJson<unknown>(r.input), step: r.step as string, status: r.status as 'running' | 'failed' | 'done', attempts: Number(r.attempts), lastError: r.last_error } : null;
   }
 
   async provisioningOfTenant(tenantId: string) {
-    const r = await this.pdb.selectFrom('plat_provisioning_runs').select('id').where('tenant_id', '=', toBin(tenantId)).orderBy('created_at', 'desc').executeTakeFirst();
+    const r = await this.pdb.selectFrom('plat_provisioning_runs').select('id').where('created_tenant_id', '=', toBin(tenantId)).orderBy('created_at', 'desc').executeTakeFirst();
     return r ? this.provisioningRun(fromBin(r.id)) : null;
   }
 
   async provisioningProgress(runId: string, patch: { tenantId?: string; step?: string; status?: 'running' | 'failed' | 'done'; error?: string | null; retry?: boolean; input?: unknown }): Promise<void> {
     await this.pdb.updateTable('plat_provisioning_runs').set((eb) => ({
-      ...(patch.tenantId ? { tenant_id: toBin(patch.tenantId) } : {}), ...(patch.step ? { step: patch.step } : {}), ...(patch.status ? { status: patch.status } : {}),
+      ...(patch.tenantId ? { created_tenant_id: toBin(patch.tenantId) } : {}), ...(patch.step ? { step: patch.step } : {}), ...(patch.status ? { status: patch.status } : {}),
       ...(patch.error !== undefined ? { last_error: patch.error?.slice(0, 500) ?? null } : {}), ...(patch.retry ? { attempts: eb('attempts', '+', 1) } : {}),
       ...(patch.input !== undefined ? { input: JSON.stringify(patch.input) } : {}),
       updated_at: instant(new Date()),

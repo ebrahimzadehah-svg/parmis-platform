@@ -9,10 +9,11 @@ import { platformCore } from './migrations/0004_platform_core';
 import { platformRiskModule } from './migrations/0011_platform_risk_module';
 import { platformStaff } from './migrations/0014_platform_staff';
 import { platformProvisioning } from './migrations/0015_platform_provisioning';
+import { platformProvisioningColumn } from './migrations/0016_platform_provisioning_column';
 
 export const platformModule: PaxModule = {
   manifest,
   controllers: [HealthController],
   providers: [PlatformService, StaffService, { provide: ENTITLEMENT_SOURCE, useExisting: PlatformService }],
-  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning },
+  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn },
 };
