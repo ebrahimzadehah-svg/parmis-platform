@@ -8,6 +8,7 @@
 #   tools/deploy/api-staging.sh selftest   database isolation and privilege checks of the current release (runs after deploy too)
 #   tools/deploy/api-staging.sh demo seed|reset   synthetic demo company for trying the web app (passwords stay on the host, mode 600)
 #   tools/deploy/api-staging.sh demo owner EMAIL  administrator account for the owner in the demo company; a set-password link is e-mailed
+#   tools/deploy/api-staging.sh backup install|key FILE|run|list   nightly encrypted backup (tools/ops/backup; OA-2)
 #   tools/deploy/api-staging.sh web        build apps/web and publish it to /app/ (same origin as /api; the folder keeps the
 #                                          owner-IP restriction copied from /preview on the host, nothing of it is in the repository)
 # Release ids are UTC timestamps, so name order is release order. The spike's plain dist/ was kept as
@@ -142,6 +143,34 @@ REMOTE
   curl -fsS -o /dev/null -w 'web: /app/ answers %{http_code}\n' --max-time 10 "https://staging.pax-parmis.fr/app/" || true
 }
 
+cmd_backup() {
+  case "${1:-}" in
+    install)
+      scp -q -o ConnectTimeout=15 -o BatchMode=yes "$ROOT/tools/ops/backup/pax-backup.sh" "$HOST:sites/staging/bin/pax-backup.sh.new" 2>/dev/null || { remote "mkdir -p ~/sites/staging/bin"; scp -q -o BatchMode=yes "$ROOT/tools/ops/backup/pax-backup.sh" "$HOST:sites/staging/bin/pax-backup.sh.new"; }
+      remote bash -s <<'REMOTE'
+set -euo pipefail
+cd ~/sites/staging/bin && mv pax-backup.sh.new pax-backup.sh && chmod 700 pax-backup.sh
+LINE='30 2 * * * $HOME/sites/staging/bin/pax-backup.sh $HOME/sites/staging >/dev/null 2>&1 # pax-staging-backup'
+if ! crontab -l 2>/dev/null | grep -q 'pax-staging-backup'; then
+  crontab -l > ~/sites/staging/crontab.bak-$(date +%Y%m%d-%H%M%S)
+  { crontab -l; echo "$LINE"; } > ~/sites/staging/crontab.new && crontab ~/sites/staging/crontab.new && rm ~/sites/staging/crontab.new
+  echo "backup: nightly line added (02:30 server time)"
+else echo "backup: script updated; Cron line already present"; fi
+REMOTE
+      ;;
+    key)
+      [[ -f "${2:-}" ]] || { echo "usage: $0 backup key PUBLIC-KEY.pem" >&2; exit 2; }
+      grep -q 'BEGIN PUBLIC KEY' "$2" && ! grep -q 'PRIVATE' "$2" || { echo "not a public key file: refusing" >&2; exit 2; }
+      remote "mkdir -p ~/.pax && chmod 700 ~/.pax"
+      scp -q -o BatchMode=yes "$2" "$HOST:.pax/backup-public.pem" 2>/dev/null
+      remote "chmod 644 ~/.pax/backup-public.pem && openssl pkey -pubin -in ~/.pax/backup-public.pem -noout -text | head -1"
+      ;;
+    run) remote "~/sites/staging/bin/pax-backup.sh ~/sites/staging && tail -n 1 ~/sites/staging/logs/backup.log" ;;
+    list) remote "ls -l ~/backups/pax/ 2>/dev/null; tail -n 3 ~/sites/staging/logs/backup.log 2>/dev/null" ;;
+    *) echo "usage: $0 backup install|key FILE|run|list" >&2; exit 2 ;;
+  esac
+}
+
 case "${1:-}" in
   deploy) cmd_deploy ;;
   rollback) cmd_rollback ;;
@@ -150,5 +179,6 @@ case "${1:-}" in
   selftest) cmd_selftest ;;
   demo) cmd_demo "${2:-}" "${3:-}" ;;
   web) cmd_web ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  backup) cmd_backup "${2:-}" "${3:-}" ;;
+  *) sed -n '2,21p' "$0"; exit 2 ;;
 esac

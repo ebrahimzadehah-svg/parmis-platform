@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). Releases on staging are named
+`YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
+every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
+
+## [Unreleased] — Phase 3 (platform foundations), staging only
+
+### 3.9 Quality and operations — 2026-11-26 [1405/09/05]
+- Structured logging (pino JSON): one file per day, mode 600, request id on every request line, no request bodies, no
+  full IP, redaction of secrets and assistant prompt fields (PR-13), database errors without values, 30-day retention (D-33, ST-16).
+- Security headers on every API answer: `Cache-Control: no-store`, deny-all CSP, `nosniff`, CORP (ST-11).
+- Content-Security-Policy with inline-script hashes for the web app and the website (`tools/csp`).
+- Automatic isolation sweep: every API route that takes a record id is called with another company's ids (PR-14, ST-01/02);
+  it found one route answering 200 with an empty list instead of 404 (fixed; no data was exposed).
+- Dependencies: nodemailer 7 to 10; `npm audit` for production dependencies: 0 vulnerabilities. SMTP check command.
+- Restore drill on staging (ST-17): dump, restore into a temporary database, table-by-table comparison, clean-up.
+- Nightly encrypted backup on the host with the owner's public key, pulled to the owner's Mac (OA-2); waits for the owner's key.
+- Staging experiments (PR-15): Persian FULLTEXT and concurrent SSE (results in PHASE3_PLAN).
+
+### 3.8 Web app — 2026-11-26 [1405/09/05]
+- `apps/web` at `/app/`: sign-in (design C, ADR-026), two-step sign-in, password reset, invitations, company choice, shell,
+  home, company profile, structure, projects, members and roles (step-up), approvals (inbox, my requests, decisions,
+  general approval request), notifications with live count (SSE) and e-mail copies, account security; fa/en/fr, RTL,
+  light/dark, mobile. Saved table views on the server. Demo company on staging; owner administrator account.
+- Logo beam in the website teal, stronger outline (ADR-026). Website: Sign in button.
+
+### 3.0–3.7 Platform foundations — 2026-11-25/26 [1405/09/04–05]
+- Repository, versioned API deploys with rollback, Node 24 (3.0); tenant-scoped data layer and least-privilege database
+  users (3.1); platform, subscriptions and entitlements (3.2); identity: Argon2id, TOTP, recovery codes, sessions (3.3);
+  company-core and the permission engine (3.4); audit chain, outbox, job queue, numbering, notifications (3.5);
+  workflow engine with authority rules and delegations (3.6); exact money arithmetic and allocation (3.7).
+
+## Phase 2 (design) — tag `phase-2-complete`
+- Design system `@pax/ui` (Option A, Emerald), website, visual identity, AI architecture decisions (ADR-013 to ADR-023).
