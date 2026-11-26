@@ -444,12 +444,12 @@ async function sharedServicesSelftest(database: Database, mig: Kysely<any>, emai
     record('shared: an edited audit row is detected by the seals', !v2.ok && v2.brokenAt !== undefined);
 
     /* Outbox: a fresh event, dispatched at once (the real Cron also dispatches every minute), reaches a consumer once */
-    await tdb.transaction().execute((trx) => outbox.publish(trx, ctx, { type: 'company-core.member.activated', aggregateType: 'membership', payload: { selftest: true } }));
-    let delivered = 0;
-    const consumers = new Map([['company-core.member.activated', [['selftest.counter', async (e: { tenantId: string }) => { if (e.tenantId === tid) delivered++; }] as const]]]);
+    const eventId = await tdb.transaction().execute((trx) => outbox.publish(trx, ctx, { type: 'company-core.member.activated', aggregateType: 'membership', payload: { selftest: true } }));
+    const deliveries = new Map<string, number>();
+    const consumers = new Map([['company-core.member.activated', [['selftest.counter', async (e: { id: string }) => { deliveries.set(e.id, (deliveries.get(e.id) ?? 0) + 1); }] as const]]]);
     await outbox.dispatch(consumers as never, get, Date.now() + 10_000);
     await outbox.dispatch(consumers as never, get, Date.now() + 10_000);
-    record('shared: an outbox event reaches its consumer exactly once', delivered === 1, `${delivered}`);
+    record('shared: an outbox event reaches its consumer exactly once', deliveries.get(eventId) === 1 && [...deliveries.values()].every((n) => n === 1), `${deliveries.get(eventId)}`);
 
     /* Queue: success, final failure, de-duplication */
     let ran = 0;
