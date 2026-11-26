@@ -280,3 +280,11 @@
   - نمونه‌ی نمایش متحرک محصول (۲۲ ثانیه، بدون کتابخانه، ۴ کیلوبایت) + `PRODUCT_TOUR_STORYBOARD.md` و `MOTION_DESIGN_GUIDELINES.md` در `docs/website/`.
   - منتشر روی Staging فقط برای IP مالک: `/preview/showcase/` و `/preview/app/`.
 - **منتظر مالک:** تأیید ADR-019 و معماری AI؛ تصمیم‌های باز docs/ai؛ نظر درباره‌ی نمایش متحرک (قرار گرفتن در صفحه‌ی اصلی)؛ تأیید شروع Phase 3 (که شامل آماده‌سازی‌های PR-01 تا PR-15 هوش مصنوعی است).
+
+## Handover Summary — جلسه‌ی ۲۷ (۱۴۰۵/۰۹/۰۶)
+
+- **تأیید Phase 2 و مجوز Phase 3 از مالک** دریافت شد. ثبت‌شده: ADR-019 (معماری AI، تأیید در سطح اصول)، ADR-020 (حافظه‌ی AI)، ADR-021 (سیاست قابل تنظیم اقدام AI)، ADR-022 (زیرساخت مستقل و آماده‌ی انتقال)، ADR-023 (بستن Phase 2، شروع Phase 3).
+- **سندهای تازه:** [`docs/ai/AI_MEMORY_ARCHITECTURE.md`](docs/ai/AI_MEMORY_ARCHITECTURE.md)، [`docs/ai/AI_ACTION_POLICY.md`](docs/ai/AI_ACTION_POLICY.md)، [`docs/ops/INFRASTRUCTURE_STRATEGY.md`](docs/ops/INFRASTRUCTURE_STRATEGY.md) (محدودیت‌های واقعی هاست). وضعیت سندهای `docs/ai/` به‌روز شد.
+- **برنامه‌ی Phase 3 هم‌راستا شد** ([`docs/phase3/PHASE3_PLAN.md`](docs/phase3/PHASE3_PLAN.md)): ده بسته (3.0 تا 3.9، Workflow Infrastructure بسته‌ی 3.6)، ۱۳ معیار پذیرش، تست‌های امنیتی، پنج نقطه‌ی تأیید مالک، آماده‌سازی AI با برآورد ۲۰ تا ۲۵ ساعت و فهرست دقیق.
+- **بستن Phase 2 در Git:** شاخه‌ی `main`، remote `origin` (GitHub، `ebrahimzadehah-svg/parmis-platform`)؛ Commit `d6bb60e` روی origin؛ برچسب `phase-2-complete` روی همان Commit (محلی؛ با Push بعدی در GitHub Desktop می‌رود). وضعیت در لحظه‌ی برچسب: Typecheck بدون خطا؛ تست‌ها domain ۴، ui ۱۵۴، site ۲۷، ui-preview ۴ سبز؛ ساخت site (۹۵ صفحه)، ui-preview و api موفق. بررسی Secret: هیچ کلید، رمز، توکن یا IP مالک در مخزن نیست. CI فقط ساخت و تست است و **هیچ استقرار خودکاری ندارد**؛ Push چیزی منتشر نمی‌کند. تنها مورد جست‌وجوی داده‌ی واقعی (`baseline/src/07-app.js`، متن «فهرست پیش‌فرض یک نیروگاه ۳ مگاواتی») متن رابط کاربری کد قدیمی پاک‌سازی‌شده است، نه داده‌ی مشتری (ADR-003، `tools/sanitize.py`).
+- **Phase 3 شروع شد:** بسته‌ی 3.0.

@@ -1,6 +1,6 @@
 # PAX Intelligence — معماری هدف هوش مصنوعی (AI Architecture)
 
-- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک** (Part C اصلاحیه‌ی PAX Intelligence). متن ADR-019 پیشنهادی در بخش ۱۲ است.
+- **وضعیت:** تأییدشده توسط مالک در سطح اصول (ADR-019، ۱۴۰۵/۰۹/۰۶)، مشروط به ADR-020 (حافظه)، ADR-021 (سیاست اقدام) و ADR-022 (زیرساخت). متن ثبت‌شده در DECISION_LOG؛ بخش ۱۲ سابقه‌ی پیشنهاد است. **کلاس‌های ریسک بخش ۶ با هشت دسته‌ی قابل تنظیم [AI_ACTION_POLICY](AI_ACTION_POLICY.md) جایگزین شدند**؛ حافظه: [AI_MEMORY_ARCHITECTURE](AI_MEMORY_ARCHITECTURE.md).
 - **تاریخ:** ۱۴۰۵/۰۹/۰۶
 - **مبنا:** [AI_READINESS_ASSESSMENT](AI_READINESS_ASSESSMENT.md)؛ ADR-007، ADR-009 تا ADR-012؛ [ARCHITECTURE_BLUEPRINT](../phase1/ARCHITECTURE_BLUEPRINT.md)، [CONVENTIONS](../phase1/CONVENTIONS.md)، [API_STRATEGY](../phase1/API_STRATEGY.md) بخش ۴، [PERMISSION_MODEL](../phase1/PERMISSION_MODEL.md) بخش ۳ تا ۵، [WORKFLOW_ENGINE](../phase1/WORKFLOW_ENGINE.md)، [SUBSCRIPTION_MODEL](../phase1/SUBSCRIPTION_MODEL.md) بخش ۳ و ۴، [SECURITY_ARCHITECTURE](../phase1/SECURITY_ARCHITECTURE.md)
 - **این سند تکرار نمی‌کند:** قرارداد ابزار ([AI_TOOL_REGISTRY](AI_TOOL_REGISTRY.md))، تهدیدها ([AI_SECURITY_MODEL](AI_SECURITY_MODEL.md))، مجوزها ([AI_PERMISSION_MATRIX](AI_PERMISSION_MATRIX.md))، داده ([AI_DATA_GOVERNANCE](AI_DATA_GOVERNANCE.md))، ارائه‌دهنده ([AI_PROVIDER_STRATEGY](AI_PROVIDER_STRATEGY.md))، تجاری ([AI_COMMERCIAL_MODEL](AI_COMMERCIAL_MODEL.md))، زمان‌بندی ([AI_IMPLEMENTATION_ROADMAP](AI_IMPLEMENTATION_ROADMAP.md))
@@ -278,7 +278,7 @@ sequenceDiagram
 | SECURITY_ARCHITECTURE ۷-۶ | تماس با ارائه‌دهنده فقط از سرویس HTTP واحد با Allowlist | Streaming (PR-10) |
 | TENANCY_MODEL ۴ | ردیف‌های تازه: گفتگو، Embedding، Cache AI، فایل تحلیل، ارسال به ارائه‌دهنده | اصلاحیه |
 
-## ۱۲. ADR-019 (پیشنهادی)
+## ۱۲. ADR-019 (متن پیشنهادی؛ تأییدشده در سطح اصول، متن نهایی در DECISION_LOG)
 
 > ## ADR-019 — PAX Intelligence: هوش مصنوعی به‌عنوان سرویس مشترک `ai`، تابع همان کنترل‌های Backend
 >

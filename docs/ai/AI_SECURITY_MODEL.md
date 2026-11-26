@@ -1,6 +1,6 @@
 # PAX Intelligence — مدل امنیتی هوش مصنوعی (AI Security Model)
 
-- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک**. افزوده بر [SECURITY_ARCHITECTURE](../phase1/SECURITY_ARCHITECTURE.md) (دارایی‌ها A-01 تا A-10، بازیگران T-1 تا T-8، تهدیدهای TH-01 تا TH-18 و تست‌های ST-01 تا ST-20 همچنان معتبرند و تکرار نمی‌شوند)
+- **وضعیت:** تأییدشده توسط مالک در سطح اصول (ADR-019، ۱۴۰۵/۰۹/۰۶)؛ تست‌های سیاست اقدام (APT-01 تا APT-07) در [AI_ACTION_POLICY](AI_ACTION_POLICY.md) بخش ۷. افزوده بر [SECURITY_ARCHITECTURE](../phase1/SECURITY_ARCHITECTURE.md) (دارایی‌ها A-01 تا A-10، بازیگران T-1 تا T-8، تهدیدهای TH-01 تا TH-18 و تست‌های ST-01 تا ST-20 همچنان معتبرند و تکرار نمی‌شوند)
 - **تاریخ:** ۱۴۰۵/۰۹/۰۶
 - **مبنا:** [AI_ARCHITECTURE](AI_ARCHITECTURE.md)، [AI_TOOL_REGISTRY](AI_TOOL_REGISTRY.md)، [AI_DATA_GOVERNANCE](AI_DATA_GOVERNANCE.md)؛ OWASP Top 10 for LLM Applications 2025 (LLM01 تا LLM10)؛ OWASP ASVS 5.0.0 (همان هدف سطح ۲)
 - **سندهای هم‌خانواده:** [AI_PERMISSION_MATRIX](AI_PERMISSION_MATRIX.md) · [AI_PROVIDER_STRATEGY](AI_PROVIDER_STRATEGY.md)

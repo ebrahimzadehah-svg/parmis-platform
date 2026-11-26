@@ -1,6 +1,6 @@
 # PAX Intelligence — رجیستر ابزارهای AI (AI Tool Registry)
 
-- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک**
+- **وضعیت:** تأییدشده توسط مالک در سطح اصول (ADR-019، ۱۴۰۵/۰۹/۰۶)؛ هر ابزار یکی از هشت دسته‌ی [AI_ACTION_POLICY](AI_ACTION_POLICY.md) را اعلام می‌کند (R0 → A1/A2، R1 → A3، R2 → A4/A5/A6، R3 → A7)
 - **تاریخ:** ۱۴۰۵/۰۹/۰۶
 - **مبنا:** [AI_ARCHITECTURE](AI_ARCHITECTURE.md) بخش ۳ و ۶؛ [PERMISSION_MODEL](../phase1/PERMISSION_MODEL.md) بخش ۲-۱ (Manifest)؛ [API_STRATEGY](../phase1/API_STRATEGY.md) بخش ۲-۳ و ۶-۲؛ [WORKFLOW_ENGINE](../phase1/WORKFLOW_ENGINE.md) بخش ۱۱؛ [ARCHITECTURE_BLUEPRINT](../phase1/ARCHITECTURE_BLUEPRINT.md) بخش ۳ تا ۵؛ [LOGIC_OWNERSHIP](../phase1/LOGIC_OWNERSHIP.md)
 - **سندهای هم‌خانواده:** [AI_PERMISSION_MATRIX](AI_PERMISSION_MATRIX.md) · [AI_SECURITY_MODEL](AI_SECURITY_MODEL.md) · [AI_IMPLEMENTATION_ROADMAP](AI_IMPLEMENTATION_ROADMAP.md)

@@ -1,53 +1,134 @@
 # Phase 3 — SaaS Platform Foundation: برنامه
 
-- **وضعیت:** پیش‌نویس؛ **منتظر تأیید مالک برای شروع** (شروع Phase 3 یعنی نوشتن کد محصول)
-- **مبنا:** [ROADMAP](../phase1/ROADMAP.md) بخش Phase 3؛ ADR-009 تا ADR-012، ADR-017؛ [CONVENTIONS](../phase1/CONVENTIONS.md)، [DATA_MODEL](../phase1/DATA_MODEL.md)، [PERMISSION_MODEL](../phase1/PERMISSION_MODEL.md)، [API_STRATEGY](../phase1/API_STRATEGY.md)، [SECURITY_ARCHITECTURE](../phase1/SECURITY_ARCHITECTURE.md)، [TENANCY_MODEL](../phase1/TENANCY_MODEL.md)، [DESIGN.md](../../DESIGN.md)
+- **وضعیت:** **تأییدشده؛ در حال اجرا** (ADR-023، ۱۴۰۵/۰۹/۰۶). نقطه‌ی بازیابی پایان Phase 2: برچسب Git `phase-2-complete`.
+- **مبنا:** [ROADMAP](../phase1/ROADMAP.md) بخش Phase 3؛ ADR-009 تا ADR-012، ADR-017، ADR-019 تا ADR-023؛ [CONVENTIONS](../phase1/CONVENTIONS.md)، [DATA_MODEL](../phase1/DATA_MODEL.md)، [PERMISSION_MODEL](../phase1/PERMISSION_MODEL.md)، [WORKFLOW_ENGINE](../phase1/WORKFLOW_ENGINE.md)، [SUBSCRIPTION_MODEL](../phase1/SUBSCRIPTION_MODEL.md)، [API_STRATEGY](../phase1/API_STRATEGY.md)، [SECURITY_ARCHITECTURE](../phase1/SECURITY_ARCHITECTURE.md)، [TENANCY_MODEL](../phase1/TENANCY_MODEL.md)، [DESIGN.md](../../DESIGN.md)؛ [AI_READINESS_ASSESSMENT](../ai/AI_READINESS_ASSESSMENT.md)، [AI_MEMORY_ARCHITECTURE](../ai/AI_MEMORY_ARCHITECTURE.md)، [AI_ACTION_POLICY](../ai/AI_ACTION_POLICY.md)، [INFRASTRUCTURE_STRATEGY](../ops/INFRASTRUCTURE_STRATEGY.md)
+- **قیدهای مالک:** هیچ تغییر Production، هزینه‌ی خارجی، API پولی، اشتراک تجاری یا سرویس خارجی، و هیچ تغییر اساسی در معماری تأییدشده بدون تأیید مالک. Push به مخزن به معنی انتشار Production نیست. فقط داده‌ی ساختگی.
 
-## Scope
+## ۱. Scope
 
-هسته‌ای که هر ماژول روی آن سوار می‌شود: هویت و ورود، Tenant و اشتراک، Company Core، دسترسی با Scope، لایه‌ی دسترسی به داده با Scope اجباری، Audit و سرویس‌های مشترک پایه، به‌اضافه‌ی پوسته‌ی واقعی برنامه (`apps/web`) روی Design System. **خارج از Scope:** ماژول‌های تجاری (Phase 6)، Owner Console (Phase 4)، Workspaceهای کامل (Phase 5)، پرداخت واقعی، داده‌ی واقعی مشتری.
+هسته‌ی واقعی و امن که هر ماژول روی آن سوار می‌شود (فهرست مالک، ADR-023):
 
-## بسته‌های کاری (به ترتیب اجرا)
-
-| # | بسته | خروجی | پایه |
-|---|---|---|---|
-| 3.0 | زیرساخت مخزن | ساختار ماژول‌ها در `apps/api` (جایگزین برنامه‌ی آزمایشی Spike)؛ ارتقای Node به 24 روی سرور و CI؛ اسکریپت استقرار با پوشه‌ی نسخه‌دار و برگشت | TECH_STACK بخش ۷، ROADMAP بخش ۶ و ۷ |
-| 3.1 | لایه‌ی داده و جداسازی | Kysely با Scope اجباری `tenant_id`؛ Migrationهای پایه؛ کلید ترکیبی؛ کاربر پایگاه داده‌ی app و migrate جدا؛ پایگاه داده‌ی Audit جدا | TENANCY_MODEL، DATA_MODEL، SECURITY_ARCHITECTURE ۴-۳ |
-| 3.2 | `platform` | Tenant، Plan، Subscription، Entitlement، Feature Flag (بدون پرداخت) | SUBSCRIPTION_MODEL |
-| 3.3 | `identity` | ورود با Argon2id، TOTP و کدهای بازیابی، نشست سمت سرور (`__Host-pax_sid`)، CSRF، دعوت، بازیابی رمز، محدودیت تلاش | SECURITY_ARCHITECTURE، API_STRATEGY |
-| 3.4 | `company-core` | پروفایل شرکت، Legal Entity، واحدها، کارکنان پایه، رجیستر پروژه (اختیاری، ADR-006)، طرف‌های تجاری، عضویت، نقش و مجوز با Scope، تنظیمات (گرد کردن D-12، تقویم D-13) | PERMISSION_MODEL، DATA_MODEL |
-| 3.5 | سرویس‌های مشترک پایه | `audit`، `numbering` (D-74)، `jobs` (صف + Cron)، `localization` (C-01 تا C-09)، `calendar` (C-10 تا C-15)، `documents` (پشت رابط ذخیره‌سازی)، `notification` (پایه + SSE)، Outbox | ARCHITECTURE_BLUEPRINT ۳-۲ |
-| 3.6 | `packages/domain/money` | Decimal، تخصیص و گرد کردن (D-10، D-11) با تست | CALCULATION_REGISTER |
-| 3.7 | برنامه‌ی وب `apps/web` | پوسته‌ی واقعی روی `@pax/ui` (گزینه‌ی A): ورود، انتخاب شرکت، داشبورد خالی، تنظیمات شرکت، کاربران و نقش‌ها؛ فارسی، انگلیسی، فرانسوی | DESIGN.md |
-| 3.8 | کیفیت و عملیات | Structured Logging (D-33)، تست جداسازی Tenant برای هر Endpoint، تست مجوز Deny by Default، تمرین Restore روی Staging، CSP با Hash | TENANCY_MODEL ۶، SECURITY_ARCHITECTURE |
-
-## Acceptance Criteria
-
-- تست‌های جداسازی TENANCY_MODEL بخش ۶ برای **همه‌ی** Endpointها سبز (کاربر Tenant الف با شناسه‌ی رکورد Tenant ب پاسخ ۴۰۴).
-- تست مجوز «Deny by Default» (D-30) و تفکیک وظایف پایه سبز.
-- ورود، MFA، نشست، دعوت و بازیابی رمز روی Staging کار می‌کنند؛ رمز و Secret هیچ‌جا در مخزن نیست.
-- اولین تمرین Restore روی Staging انجام و زمانش ثبت شده (سناریوی ۱۷).
-- ۱۲ تست مرجع منطق قدیمی و همه‌ی تست‌های تازه در CI سبز.
-- برنامه‌ی وب در سه زبان، روشن و تیره، و موبایل بدون خطا.
-
-## تصمیم‌های لازم از مالک پیش از شروع
-
-| # | تصمیم | پیشنهاد |
+| # | حوزه | بسته |
 |---|---|---|
-| 1 | شروع Phase 3 (کد محصول) | بله |
-| 2 | سرویس ارسال ایمیل برای دعوت و بازیابی رمز (H-16) | صندوق SMTP خود o2switch روی `pax-parmis.fr` (بدون هزینه‌ی اضافه)؛ سرویس تخصصی فقط پیش از عرضه |
-| 3 | برنامه‌ی آزمایشی Spike روی Staging | جایگزینی با API واقعی (همان مسیر `/api` و همان محدودیت IP) |
-| 4 | فعال‌سازی Redis در cPanel | اختیاری؛ نشست در پایگاه داده است و Redis فقط Cache |
-| 5 | پشتیبان بیرون از هاست | طبق ADR-012: کشیدن پشتیبان رمزشده به Mac مالک؛ کلید خصوصی در مدیر رمز مالک |
+| 1 | Company Core | 3.4 |
+| 2 | Multi-Tenant (جداسازی) | 3.1 |
+| 3 | Authentication | 3.3 |
+| 4 | Authorization و Permission Engine | 3.4 |
+| 5 | Module Registry | 3.0، 3.2 |
+| 6 | Subscription Entitlements | 3.2 |
+| 7 | Workflow Infrastructure | 3.6 |
+| 8 | Audit Infrastructure | 3.1، 3.5 |
+| 9 | Secure Business API Foundations | 3.0، 3.5 |
+| 10 | AI Readiness Foundations (فقط قلاب) | بخش ۴، داخل بسته‌ها |
 
-## Risks
+به‌اضافه‌ی پوسته‌ی واقعی برنامه (`apps/web`) روی Design System و کیفیت و عملیات.
+
+**خارج از Scope:** ماژول‌های تجاری (Phase 6)؛ سرویس `forms` و تعریف‌های گردش کار هر ماژول (6.2)؛ Owner Console (Phase 4)؛ Workspaceهای کامل (Phase 5)؛ پرداخت واقعی؛ داده‌ی واقعی مشتری؛ **هر تماس با ارائه‌دهنده‌ی AI، Embedding، Vector Store، Memory Engine، موتور سیاست AI و رابط AI واقعی**؛ هر تغییر Production؛ ادغام نمایش متحرک در صفحه‌ی اصلی (منتظر تأیید بصری مالک).
+
+**هم‌راستاسازی با ROADMAP:** «Workflow Infrastructure» به درخواست مالک از 6.2 به Phase 3 آمد: فقط **هسته‌ی موتور** (بسته‌ی 3.6). سرویس `forms` و تعریف گردش کار ماژول‌ها در 6.2 می‌مانند.
+
+## ۲. بسته‌های کاری (به ترتیب اجرا)
+
+| # | بسته | Deliverables | وابستگی |
+|---|---|---|---|
+| 3.0 | **زیرساخت مخزن و API** | جایگزینی Spike در `apps/api` با ساختار ماژول (`src/modules/<id>/{public-api.ts,manifest.ts,application,infra,http}`)؛ **Module Registry** (بارگذاری Manifestها با Zod، اعتبارسنجی وابستگی و چرخه، شناسه و پیشوند یکتا)؛ `RequestContext`؛ پایه‌ی Secure Business API (Zod در `packages/shared`، RFC 9457، Idempotency-Key، `@Public`/مجوز اجباری روی هر مسیر)؛ Lint مرز ماژول و Controller نازک؛ ارتقای Node به 24 (Mac، CI، Staging)؛ اسکریپت استقرار با `releases/<id>` و برگشت | — |
+| 3.1 | **لایه‌ی داده و جداسازی** | Kysely با Scope اجباری `tenant_id` (Plugin که پرس‌وجوی بدون Scope را رد می‌کند)؛ Migrationهای پایه با پیشوند ماژول؛ کلید و FK ترکیبی؛ کاربر پایگاه داده‌ی `app` و `migrate` جدا؛ **پایگاه داده‌ی Audit جدا** (کاربر `app` فقط `INSERT`/`SELECT`)؛ قرارداد `DataClass` روی فیلدها | 3.0 |
+| 3.2 | **`platform`** | Tenant، Plan، Subscription، **Entitlement** (Snapshot نسخه‌دار، کلید `<module>:<feature>`، Fail Closed)، Limitها و `plat_usage_counters`، Feature Flag؛ اتصال Registry به Entitlement (ماژول غیر Entitled = مسیرها ۴۰۴، ابزارها پنهان)؛ بدون پرداخت | 3.1 |
+| 3.3 | **`identity`** | ورود با Argon2id (WASM)، TOTP و کدهای بازیابی، **Step-up MFA**، نشست سمت سرور در پایگاه داده (`__Host-pax_sid`)، CSRF، دعوت، بازیابی رمز، محدودیت تلاش و قفل | 3.1 |
+| 3.4 | **`company-core` و Permission Engine** | پروفایل شرکت، Legal Entity، واحدها، کارکنان پایه، رجیستر پروژه (ADR-006)، طرف‌های تجاری، عضویت؛ نقش و مجوز با Scope؛ `authz.assert`، `authz.scopeFilter`، `authz.check`، `authz.explain`؛ Snapshot دسترسی مؤثر با `access_version`؛ تفکیک وظایف پایه؛ فهرست اقدام‌های حساس (P-6)؛ تنظیمات (گرد کردن D-12، تقویم D-13) | 3.2، 3.3 |
+| 3.5 | **سرویس‌های مشترک پایه** | `audit` (زنجیره‌ی Hash، `channel`، `ai_interaction_id`)، `numbering` (D-74)، `jobs` (صف `sys_jobs` + Cron)، Outbox/Inbox، `localization` (C-01 تا C-09 + نرمال‌سازی فارسی)، `calendar` (C-10 تا C-15)، `documents` (پشت `FileStorage`)، `notification` (پایه + SSE)، سرویس HTTP خروجی واحد (Allowlist، Timeout، Streaming)، رابط‌های `Cache`، `SearchIndex` | 3.1، 3.4 |
+| 3.6 | **Workflow Infrastructure** | هسته‌ی موتور WORKFLOW_ENGINE: تعریف نسخه‌دار، قواعد مسیر، Resolverهای شرکت‌کننده (فقط کاربر واقعی)، Approval Authority و `checkAuthority`، `startRequest` در همان تراکنش، `previewRoute`، اقدام‌های فقط‌افزودنی با زنجیره‌ی Hash، مهلت و Escalation با `jobs`، جانشینی، `origin_channel`؛ اصلاح‌های D-69 تا D-73؛ بدون `forms` و بدون تعریف ماژول‌ها (یک تعریف آزمایشی ساختگی برای تست) | 3.4، 3.5 |
+| 3.7 | **`packages/domain/money`** | Decimal، تخصیص و گرد کردن (D-10، D-11) با تست | — (موازی) |
+| 3.8 | **برنامه‌ی وب `apps/web`** | پوسته‌ی واقعی روی `@pax/ui` (گزینه‌ی A): ورود و MFA، انتخاب شرکت، داشبورد خالی، تنظیمات شرکت، کاربران و نقش‌ها، کارتابل خالی؛ فارسی، انگلیسی، فرانسوی؛ روشن و تیره؛ موبایل | 3.3، 3.4 |
+| 3.9 | **کیفیت و عملیات** | Structured Logging (D-33) با Redaction؛ تست‌های امنیتی بخش ۵؛ تمرین Restore روی Staging؛ CSP با Hash؛ `CHANGELOG.md`؛ پشتیبان رمزشده و کشیدن به Mac مالک | همه |
+
+## ۳. Acceptance Criteria
+
+| # | معیار |
+|---|---|
+| AC-01 | تست جداسازی TENANCY_MODEL بخش ۶ برای **همه‌ی** Endpointها و فراخوان‌های درون‌فرایندی سبز (کاربر Tenant الف با شناسه‌ی رکورد Tenant ب ← ۴۰۴) |
+| AC-02 | هر مسیر مجوز یا `@Public` دارد (بررسی در Boot)؛ Deny by Default (D-30) و تفکیک وظایف پایه سبز |
+| AC-03 | ورود، MFA، Step-up، نشست، دعوت و بازیابی رمز روی Staging کار می‌کنند؛ رمز و Secret هیچ‌جا در مخزن نیست |
+| AC-04 | Module Registry: Manifest نامعتبر، وابستگی گم‌شده یا چرخه‌ی وابستگی ← شکست Boot با پیام روشن؛ ماژول غیر Entitled ← ۴۰۴ |
+| AC-05 | Entitlement: تغییر اشتراک ← Snapshot تازه و اثر فوری؛ خطای خواندن Snapshot ← Fail Closed |
+| AC-06 | لغو نقش یا Scope ← درخواست بعدی همان کاربر رد می‌شود، بدون انتظار برای Cache (`access_version`) |
+| AC-07 | Workflow: درخواست ساختگی از ارسال تا تأیید و رد با مسیر، Authority، مهلت و جانشینی؛ زنجیره‌ی Hash دستکاری را کشف می‌کند؛ تأییدکننده‌ی غیرمجاز رد می‌شود |
+| AC-08 | Audit: کاربر `app` نمی‌تواند Audit را `UPDATE`/`DELETE` کند؛ هر اقدام حساس با `channel` ثبت می‌شود |
+| AC-09 | اولین تمرین Restore روی Staging انجام و زمانش ثبت شده (سناریوی ۱۷) |
+| AC-10 | ۱۲ تست مرجع منطق قدیمی و همه‌ی تست‌های تازه در CI روی Node 24 سبز |
+| AC-11 | برنامه‌ی وب در سه زبان، روشن و تیره، و موبایل بدون خطا؛ دسترس‌پذیری WCAG 2.2 AA در صفحه‌های ساخته‌شده |
+| AC-12 | قلاب‌های AI بخش ۴ همه با Commit جدا و تست؛ **هیچ** وابستگی، کلید یا تماس با ارائه‌دهنده‌ی AI در کد |
+| AC-13 | استقرار نسخه‌دار و برگشت روی Staging آزموده و در SERVER_CHANGELOG ثبت شده؛ Production دست‌نخورده |
+
+## ۴. آماده‌سازی‌های AI در Phase 3
+
+**برآورد اولیه: ۲۰ تا ۲۵ ساعت** (ADR-023). فقط قلاب‌های ساختاری که افزودنشان بعداً گران‌تر است؛ **بدون** ارائه‌دهنده، Embedding، Vector Store، Memory Engine، موتور سیاست یا رابط AI.
+
+| # | آماده‌سازی | بسته | ساعت |
+|---|---|---|---|
+| PR-01 | `RequestContext.actor.channel` (`ui`\|`api`\|`ai`\|`job`\|`system`) و `aiInteractionId?` | 3.0 | ۱ |
+| PR-02 + AP-01 | بخش `ai: { tools: [] }` در طرح Manifest با `actionClass` هشت‌گانه (خالی، بدون منطق) | 3.0 | ۱–۲ |
+| PR-03 | Lint: Controller نازک، منطق فقط در Application Service | 3.0 | ۲ |
+| PR-04 | `authz.check()` بدون پرتاب و `authz.explain()` | 3.4 | ۲–۳ |
+| PR-05 | `origin_channel` در `wf_requests` و `wf_actions` (اکنون در خود Migration بسته‌ی 3.6) | 3.6 | ۰٫۵ |
+| PR-06 | ستون‌های Nullable `channel` و `ai_interaction_id` در `aud_events` از Migration اول | 3.1/3.5 | ۱ |
+| PR-07 + MP-03 | قاعده و تست: هر موجودیت قابل نمایه رویداد `…deleted`/`…voided` با `tenant_id` و `entity_ref` دارد | 3.5 | ۰٫۵ |
+| PR-08 | رزرو کلیدهای `ai`، `ai:*` و Limitهای AI در کاتالوگ با وضعیت `coming-soon` | 3.2 | ۱ |
+| PR-09 + MP-01 + AP-04 | رزرو فضای نام مجوز `ai.*` (از جمله `ai.memory.*`، `ai.policy.manage`، `ai.action.<class>`، `ai.agent.execute-high-risk`) و پیشوند `ai_` | 3.4 | ۰٫۵ |
+| PR-10 | سرویس HTTP خروجی واحد با Streaming و Timeout جدا برای هر میزبان | 3.5 | ۲ |
+| PR-11 | Kill Switch `ai.enabled` (پیش‌فرض خاموش، Fail Closed)؛ هیچ کلید `AI_*` تعریف نمی‌شود تا انتخاب ارائه‌دهنده | 3.2 | ۱ |
+| PR-12 | نرمال‌سازی متن فارسی (ی/ي، ک/ك، نیم‌فاصله، ارقام) و رابط `SearchIndex` | 3.5 | ۳–۴ |
+| PR-13 | افزودن `prompt`، `completion`، `messages` به فهرست Redaction لاگ | 3.9 | ۰٫۵ |
+| PR-14 + MP-05 | ابزار تست جداسازی قابل گسترش به فراخوان درون‌فرایندی + تست لغو فوری دسترسی | 3.9 | ۲–۳ |
+| PR-15 | آزمایش Staging: FULLTEXT فارسی با نرمال‌سازی و سقف اتصال SSE هم‌زمان (VECTOR: پاسخ معلوم است، MariaDB 11.4.14 ندارد) | 3.9 | ۲–۳ |
+| | **جمع** | | **۲۰–۲۵** |
+
+اقلامی که هسته‌ی عادی‌اند و جزو این برآورد **نیستند** (برای خود کاربران انسانی هم لازم‌اند): `access_version` (MP-02)، `DataClass` و `highestClass()` (MP-04)، فهرست اقدام‌های حساس (AP-02)، Step-up MFA (AP-03)، رابط‌های `Cache`، `FileStorage`، `JobQueue` (INFRASTRUCTURE_STRATEGY). اگر کار واقعی از ۲۵ ساعت بگذرد، پیش از ادامه گزارش می‌شود.
+
+## ۵. Security Tests (اجباری برای بستن Phase)
+
+| گروه | تست‌ها | محل اجرا |
+|---|---|---|
+| جداسازی و دسترسی | ST-01، ST-02، ST-03، ST-04، ST-05 + فراخوان درون‌فرایندی (PR-14) + لغو فوری (MP-05) | CI |
+| نشست و هویت | ST-06، ST-07، ST-08، ST-09، ST-10 + Step-up MFA | CI |
+| سرتیتر و CSP | ST-11 | CI و پس از استقرار Staging |
+| رمزنگاری | ST-14 (اگر فیلد رمزشده در Phase 3 ساخته شود، مثلاً Secret TOTP) | CI |
+| Audit | ST-15 | Staging |
+| لاگ | ST-16 + PR-13 | CI |
+| پشتیبان | ST-17 (تمرین اول) | Staging |
+| زنجیره‌ی تأمین | ST-20 (وابستگی‌ها، Secret Scanning) | هر Push |
+| Workflow | تست‌های WORKFLOW_ENGINE بخش ۱۲ (تأییدکننده‌ی غیرمجاز، دستکاری زنجیره، جانشینی بیش از Authority) | CI |
+| Registry و Entitlement | Manifest نامعتبر، ماژول غیر Entitled، Fail Closed | CI |
+
+ST-12 (بارگذاری)، ST-13 (XSS متن غنی)، ST-18 و ST-19 با ساخته شدن سطح مربوط (6.x و پیش از عرضه).
+
+## ۶. نقاط نیازمند تأیید مالک
+
+| # | نقطه | زمان | پیشنهاد |
+|---|---|---|---|
+| OA-1 | **سرویس ایمیل** برای دعوت و بازیابی رمز (H-16) | پیش از پایان 3.3 | صندوق SMTP خود o2switch روی `pax-parmis.fr` (بدون هزینه‌ی اضافه)؛ ساخت صندوق در cPanel با تأیید مالک. تا آن زمان ایمیل‌ها در Staging فقط در لاگ محلی ثبت می‌شوند |
+| OA-2 | **کلید پشتیبان بیرون از هاست** (ADR-012) | 3.9 | جفت کلید؛ کلید خصوصی فقط در مدیر رمز مالک (هرگز در گفتگو) |
+| OA-3 | **بازبینی بصری پوسته‌ی `apps/web`** | پس از اولین صفحه‌های 3.8 | پیش از ساخت بقیه‌ی صفحه‌ها |
+| OA-4 | **بستن Phase 3** | پایان | گزارش Acceptance Criteria و تست‌ها |
+| OA-5 | هر هزینه، سرویس پولی، تغییر DNS، Production یا تغییر اساسی معماری | هر زمان | پرسیده می‌شود؛ پیش‌فرض: انجام نمی‌شود |
+
+**بدون نیاز به تأیید جدا (زیر مجوز Phase 3، هر کدام در SERVER_CHANGELOG با راه برگشت):** ارتقای برنامه‌ی Staging به Node 24؛ جایگزینی Spike با API واقعی روی همان مسیر `/api` و همان محدودیت IP؛ ساخت پایگاه داده‌ی Audit و کاربرهای `app`/`migrate` جدای **Staging**؛ خطوط Cron صف Staging؛ پوشه‌های `releases/` Staging. Redis فعال نمی‌شود (نشست و Rate Limit در پایگاه داده).
+
+## ۷. Risks
 
 | ریسک | کاهش |
 |---|---|
-| تغییر IP مالک و قطع SSH | افزودن IP تازه در cPanel؛ در ادامه استقرار از CI بررسی می‌شود |
-| حجم کار برای یک نفر | ترتیب بسته‌ها؛ هر بسته با تست و Commit جدا |
-| خطای جداسازی Tenant | سه لایه‌ی مستقل + تست خودکار برای هر Endpoint |
+| تغییر IP مالک و قطع SSH | افزودن IP تازه در cPanel؛ استقرار از CI بعداً بررسی می‌شود |
+| حجم کار برای یک نفر | ترتیب بسته‌ها؛ هر بسته با تست و Commit جدا؛ Workflow پس از هسته |
+| خطای جداسازی Tenant | سه لایه‌ی مستقل + تست خودکار برای هر Endpoint و فراخوان درون‌فرایندی |
+| سقف ۴۰۰ فرایند/Thread | `UV_THREADPOOL_SIZE=2`، تست با یک Worker، Semaphore برای SSE |
+| Passenger و پیوند نمادین | آزمون در 3.0؛ جایگزین: جابه‌جایی اتمیک پوشه‌ها |
+| Overengineering | Modular Monolith؛ Port/Adapter فقط برای وابستگی‌های زیرساختی فهرست‌شده؛ هیچ Microservice |
+| بزرگ شدن آماده‌سازی AI | سقف ۲۵ ساعت و گزارش پیش از عبور |
 
-## Completion Status
+## ۸. Completion Status
 
-منتظر تأیید مالک.
+| بسته | وضعیت |
+|---|---|
+| 3.0 | در حال اجرا |
+| 3.1 تا 3.9 | شروع نشده |

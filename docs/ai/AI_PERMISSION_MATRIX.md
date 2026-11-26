@@ -1,6 +1,6 @@
 # PAX Intelligence — ماتریس مجوزهای هوش مصنوعی (AI Permission Matrix)
 
-- **وضعیت:** پیشنهادی؛ **منتظر تأیید مالک**. افزوده بر [PERMISSION_MODEL](../phase1/PERMISSION_MODEL.md) (هیچ قاعده‌ی آن تغییر نمی‌کند؛ AI فقط قید افزوده است)
+- **وضعیت:** تأییدشده توسط مالک در سطح اصول (ADR-019، ۱۴۰۵/۰۹/۰۶)؛ دسته‌های اقدام طبق [AI_ACTION_POLICY](AI_ACTION_POLICY.md). افزوده بر [PERMISSION_MODEL](../phase1/PERMISSION_MODEL.md) (هیچ قاعده‌ی آن تغییر نمی‌کند؛ AI فقط قید افزوده است)
 - **تاریخ:** ۱۴۰۵/۰۹/۰۶
 - **مبنا:** PERMISSION_MODEL بخش ۲ تا ۸؛ [CONVENTIONS](../phase1/CONVENTIONS.md) بخش ۳ و ۴؛ [SUBSCRIPTION_MODEL](../phase1/SUBSCRIPTION_MODEL.md) بخش ۳؛ [AI_ARCHITECTURE](AI_ARCHITECTURE.md) بخش ۵ و ۶؛ [AI_TOOL_REGISTRY](AI_TOOL_REGISTRY.md)
 - **سندهای هم‌خانواده:** [AI_DATA_GOVERNANCE](AI_DATA_GOVERNANCE.md) · [AI_COMMERCIAL_MODEL](AI_COMMERCIAL_MODEL.md)
