@@ -33,8 +33,8 @@ export function Ecosystem({ className }: { className?: string }) {
     <svg viewBox="0 0 600 600" className={className} role="img" aria-label="PAX" direction="ltr" style={{ direction: 'ltr' }}>
       <defs>
         <radialGradient id="eco-core" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#5daef4" stopOpacity="0.55" />
-          <stop offset="100%" stopColor="#5daef4" stopOpacity="0" />
+          <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#2dd4bf" stopOpacity="0" />
         </radialGradient>
       </defs>
       {/* orbit rings */}
@@ -44,7 +44,7 @@ export function Ecosystem({ className }: { className?: string }) {
       {pts.map((p) => (
         <g key={`c${p.id}`}>
           <line x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="currentColor" strokeOpacity="0.14" />
-          <line x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="#5daef4" strokeOpacity="0.9" strokeWidth="1.6" strokeLinecap="round"
+          <line x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="#2dd4bf" strokeOpacity="0.9" strokeWidth="1.6" strokeLinecap="round"
             strokeDasharray="6 240" className="eco-pulse" style={{ animationDelay: `${(p.i * 0.83) % 7}s` }} />
         </g>
       ))}
@@ -63,7 +63,7 @@ export function Ecosystem({ className }: { className?: string }) {
       })}
       {/* core */}
       <circle cx={cx} cy={cy} r="70" fill="url(#eco-core)" className="eco-breathe" />
-      <circle cx={cx} cy={cy} r="34" fill="#0f2533" stroke="#5daef4" strokeOpacity="0.6" />
+      <circle cx={cx} cy={cy} r="34" fill="#0f2533" stroke="#2dd4bf" strokeOpacity="0.6" />
       <text x={cx} y={cy + 6} textAnchor="middle" fill="#ffffff" style={{ font: '600 17px "Inter Variable", system-ui, sans-serif', letterSpacing: '0.06em' }}>PAX</text>
       {/* modules */}
       {pts.map((p) => {

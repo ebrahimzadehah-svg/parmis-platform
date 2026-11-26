@@ -76,13 +76,14 @@ describe.each(['light', 'dark'] as const)('%s theme', (mode) => {
 });
 
 describe('logo keeps its own colours (not the UI accent)', () => {
-  it('navy outline and Sky beam on light, white outline on dark', () => {
-    expect(LOGO_COLORS.light).toEqual({ ink: '#0f2533', accent: '#5daef4' });
-    expect(LOGO_COLORS.dark).toEqual({ ink: '#ffffff', accent: '#5daef4' });
+  it('navy outline and the website teal beam (ADR-026), white outline on dark', () => {
+    expect(LOGO_COLORS.light).toEqual({ ink: '#0f2533', accent: '#0d9488' });
+    expect(LOGO_COLORS.dark).toEqual({ ink: '#ffffff', accent: '#2dd4bf' });
     expect(LOGO_COLORS.light.accent).not.toBe(LIGHT.accent.toLowerCase());
   });
-  it('Sky is never usable as text on light surfaces (2.38:1)', () => {
-    expect(contrast('#5DAEF4', '#FFFFFF')).toBeLessThan(3);
+  it('the teal beam stands out as a graphic on both backgrounds (>= 3:1, WCAG 1.4.11)', () => {
+    expect(contrast(LOGO_COLORS.light.accent, '#FFFFFF')).toBeGreaterThanOrEqual(3);
+    expect(contrast(LOGO_COLORS.dark.accent, '#131B26')).toBeGreaterThanOrEqual(3);
   });
   it('the navy outline stays legible on the light background', () => {
     expect(contrast(LOGO_COLORS.light.ink, LIGHT.bg)).toBeGreaterThanOrEqual(7);

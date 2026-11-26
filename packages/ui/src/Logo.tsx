@@ -1,6 +1,8 @@
 /* Pax logo: vector trace of the owner's original logo file (1405/09/05, docs/phase2/assets/pax-logo-reference.png,
    1408 x 800 px). Coordinates are in that file's pixel space, measured from the image (stroke centre lines):
-     outline 12 px, colour #0F2533 (dark navy); solid beam #5DAEF4 (sky blue).
+     outline 12 px, colour #0F2533 (dark navy); solid beam #5DAEF4 (sky blue) in the original file.
+   Owner revision (1405/09/05, ADR-026): beam in the website's teal (#0D9488 on light, #2DD4BF on dark) instead of sky blue,
+   and a stronger outline (26 px instead of 12) for presence at small sizes; geometry unchanged.
    P  - one closed outline with a slanted cut at the top-left; outer bowl ellipse rx 172 ry 186, inner rx 102.5 ry 108.25
    A  - no crossbar: outer apex (739.5,34), inner apex (739.25,239.5), the right leg stops at y 409 with a foot
    X  - the descending beam is an outline broken around the solid blue rising beam
@@ -9,11 +11,11 @@
 
 export type LogoConcept = 'pax';
 
-/** Logo colours are fixed by the owner (navy outline, Sky beam) and are NOT the UI accent (Emerald, ADR-017). */
+/** Logo colours (owner, ADR-026): navy outline and the website's teal beam; separate from the UI accent tokens (ADR-017). */
 
 export const LOGO_COLORS = {
-  light: { ink: '#0f2533', accent: '#5daef4' },
-  dark: { ink: '#ffffff', accent: '#5daef4' },
+  light: { ink: '#0f2533', accent: '#0d9488' },
+  dark: { ink: '#ffffff', accent: '#2dd4bf' },
 } as const;
 
 export const LOGO_TAGLINE = 'Platform for Administration & eXecution';
@@ -22,6 +24,7 @@ const P = 'M43.3 37H340.5A172 186 0 0 1 512 223A172 186 0 0 1 342.5 409H116V610H
 const A = 'M451.5 610L739.5 34L927 409H824L739.25 239.5L554 610Z';
 const X_UPPER = 'M1071.8 305L898.1 34H1003.6L1124.1 222';
 const X_LOWER = 'M1145.5 420L1267.3 610H1372.8L1198.5 338';
+export const LOGO_STROKE = 26;
 const X_SOLID = 'M1268.8 32H1373.8L1002.2 610H898.2Z';
 
 interface WordmarkProps {
@@ -42,7 +45,7 @@ export function PaxWordmark({ height = 28, on = 'light', mono, tagline = false, 
     <svg height={height * (vbH / 608)} width={height * (1376 / 608)} viewBox={`16 14 1376 ${vbH}`} role="img"
       aria-label={tagline ? `${title}: ${LOGO_TAGLINE}` : title} style={{ display: 'block', flexShrink: 0 }}>
       <title>{title}</title>
-      <g fill="none" stroke={mono || ink} strokeWidth="12" strokeLinejoin="miter" strokeMiterlimit="8">
+      <g fill="none" stroke={mono || ink} strokeWidth={LOGO_STROKE} strokeLinejoin="miter" strokeMiterlimit="8">
         <path d={P} /><path d={A} /><path d={X_UPPER} /><path d={X_LOWER} />
       </g>
       <path d={X_SOLID} fill={mono || accent} />

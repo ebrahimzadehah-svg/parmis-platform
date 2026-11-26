@@ -1,6 +1,6 @@
 import { PaxWordmark } from '@pax/ui/logo';
 
-/* The owner's logo, unchanged geometry and colours (navy outline, Sky beam; white outline on dark).
+/* The owner's logo (geometry unchanged; navy outline and teal beam, white outline on dark; ADR-026).
    Both versions are rendered and CSS picks one by theme, so no client JS is needed. */
 export function SiteLogo({ height = 22 }: { height?: number }) {
   return (

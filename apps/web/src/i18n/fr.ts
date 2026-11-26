@@ -35,8 +35,8 @@ export const fr: Dict = {
     common: 'Trop courant ou trop simple.', 'contains-context': 'Ne doit pas reprendre votre nom ou votre e-mail.', hint: 'Choisissez une longue phrase de passe : au moins 15 caractères. Un gestionnaire de mots de passe aide.',
   },
   auth: {
-    showPassword: 'Afficher le mot de passe', hidePassword: 'Masquer le mot de passe', emailPlaceholder: 'vous@entreprise.com', newToPax: 'Nouveau sur PAX ?', requestDemo: 'Demander une démo', privacy: 'Confidentialité', terms: 'Conditions', support: 'Assistance', kicker: 'L’entreprise connectée', oneLine: 'Une plateforme. Toutes les équipes. Une intelligence connectée.',
-    connected: 'Connecté par l’intelligence.', sessionExpired: 'Votre session a expiré. Reconnectez-vous pour continuer.', design: 'Design', designA: 'A · Minimal', designB: 'B · Technologie', designC: 'C · Écran partagé', designD: 'D · Cartes modules', designNote: 'Aperçu sur staging : choisissez le design de connexion',
+    showPassword: 'Afficher le mot de passe', hidePassword: 'Masquer le mot de passe', emailPlaceholder: 'vous@entreprise.com', newToPax: 'Nouveau sur PAX ?', requestDemo: 'Demander une démo', privacy: 'Confidentialité', terms: 'Conditions', support: 'Assistance',
+    connected: 'Connecté par l’intelligence.', sessionExpired: 'Votre session a expiré. Reconnectez-vous pour continuer.',
     signInTitle: 'Bon retour', signInSub: 'Connectez-vous à votre espace PAX.', password: 'Mot de passe', signIn: 'Se connecter', signingIn: 'Connexion…',
     forgot: 'Mot de passe oublié ?', forgotTitle: 'Réinitialiser le mot de passe', forgotSub: 'Nous envoyons un lien à votre adresse e-mail. Il est valable 30 minutes.',
     sendLink: 'Envoyer le lien', linkSent: 'Si un compte existe pour cette adresse, un lien est en route. Consultez votre boîte (et les indésirables).', backToSignIn: 'Retour à la connexion',

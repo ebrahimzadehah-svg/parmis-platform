@@ -33,8 +33,8 @@ export const en = {
     common: 'Too common or too simple.', 'contains-context': 'Must not be built from your name or e-mail.', hint: 'Use a long passphrase: at least 15 characters. A password manager helps.',
   },
   auth: {
-    showPassword: 'Show password', hidePassword: 'Hide password', emailPlaceholder: 'you@company.com', newToPax: 'New to PAX?', requestDemo: 'Request a demo', privacy: 'Privacy', terms: 'Terms', support: 'Support', kicker: 'The connected enterprise', oneLine: 'One platform. Every team. Connected intelligence.',
-    connected: 'Connected by Intelligence.', sessionExpired: 'Your session has ended. Sign in again to continue.', design: 'Design', designA: 'A · Minimal', designB: 'B · Technology', designC: 'C · Split screen', designD: 'D · Module cards', designNote: 'Design preview on staging: choose the sign-in design',
+    showPassword: 'Show password', hidePassword: 'Hide password', emailPlaceholder: 'you@company.com', newToPax: 'New to PAX?', requestDemo: 'Request a demo', privacy: 'Privacy', terms: 'Terms', support: 'Support',
+    connected: 'Connected by Intelligence.', sessionExpired: 'Your session has ended. Sign in again to continue.',
     signInTitle: 'Welcome back', signInSub: 'Sign in to your PAX workspace.', password: 'Password', signIn: 'Sign in', signingIn: 'Signing in…',
     forgot: 'Forgot password?', forgotTitle: 'Reset your password', forgotSub: 'We will send a link to your e-mail address. It works for 30 minutes.',
     sendLink: 'Send link', linkSent: 'If an account exists for this address, a link is on its way. Check your inbox (and spam folder).', backToSignIn: 'Back to sign-in',

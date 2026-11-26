@@ -2,11 +2,11 @@
 
 **PAX** · Unified Enterprise Management Platform · *From Strategy to Execution.*
 
-> **خلاصه‌ی فارسی:** این سند نظام طراحی نهایی PAX است: **گزینه‌ی A (الهام از Attio) با رنگ تأکید زمردی** (ADR-017). رابط روشن و جدول‌محور است؛ منوی کناری به نوار آیکون جمع می‌شود و در فارسی سمت راست است؛ پالت مالک (زمینه `#FAFAFA`، سطح سفید، منو `#F4F4F5`، خط `#E4E4E7`، متن `#18181B`) با زمردی `#168575`؛ لوگو بدون تغییر (خط سرمه‌ای و تیر آبی `#5DAEF4`، که رنگ رابط نیست). قلم‌ها Inter و Vazirmatn، شبکه‌ی ۴ پیکسلی، گوشه‌ی ۴ تا ۸ پیکسل، خط ۱ پیکسلی، سایه فقط برای لایه‌های شناور، حالت روشن و تیره، دو تراکم، Lucide برای آیکون و WCAG 2.2 AA با تست خودکار. پیاده‌سازی در `packages/ui` (Tailwind CSS v4 + Radix UI با الگوی shadcn/ui) است و نمونه‌ی زنده‌ی هفت صفحه در `apps/ui-preview`. هیچ منطق کسب‌وکار، محاسبه، گردش کار، مجوز یا امنیتی با این سند تغییر نمی‌کند.
+> **خلاصه‌ی فارسی:** این سند نظام طراحی نهایی PAX است: **گزینه‌ی A (الهام از Attio) با رنگ تأکید زمردی** (ADR-017). رابط روشن و جدول‌محور است؛ منوی کناری به نوار آیکون جمع می‌شود و در فارسی سمت راست است؛ پالت مالک (زمینه `#FAFAFA`، سطح سفید، منو `#F4F4F5`، خط `#E4E4E7`، متن `#18181B`) با زمردی `#168575`؛ لوگو (خط سرمه‌ای و تیر سبزآبی وب‌سایت `#0D9488`، روی تیره `#2DD4BF`؛ ADR-026؛ رنگ رابط نیست). قلم‌ها Inter و Vazirmatn، شبکه‌ی ۴ پیکسلی، گوشه‌ی ۴ تا ۸ پیکسل، خط ۱ پیکسلی، سایه فقط برای لایه‌های شناور، حالت روشن و تیره، دو تراکم، Lucide برای آیکون و WCAG 2.2 AA با تست خودکار. پیاده‌سازی در `packages/ui` (Tailwind CSS v4 + Radix UI با الگوی shadcn/ui) است و نمونه‌ی زنده‌ی هفت صفحه در `apps/ui-preview`. هیچ منطق کسب‌وکار، محاسبه، گردش کار، مجوز یا امنیتی با این سند تغییر نمی‌کند.
 
 | | |
 |---|---|
-| **Status** | Final design system. **ADR-015**: brand base (name, logo, owner palette, fonts). **ADR-016**: *superseded for the UI accent* (the logo beam keeps Sky `#5DAEF4`). **ADR-017**: application UI = **Option A (Attio-inspired) with the Emerald accent**; technology Tailwind CSS v4 + Radix UI (shadcn/ui pattern) + Lucide + TanStack Table; Mantine retired. Living document: change by ADR. |
+| **Status** | Final design system. **ADR-015**: brand base (name, logo, owner palette, fonts). **ADR-016**: *superseded for the UI accent* (the logo beam: website teal, ADR-026). **ADR-017**: application UI = **Option A (Attio-inspired) with the Emerald accent**; technology Tailwind CSS v4 + Radix UI (shadcn/ui pattern) + Lucide + TanStack Table; Mantine retired. Living document: change by ADR. |
 | **Applies to** | Public Website · Platform Owner Console · Company Workspace · Module Workspaces · Project Workspace |
 | **Implementation** | `packages/ui` (`@pax/ui`): `styles.css` (tokens + Tailwind theme), `tokens.ts`, `brand.ts`, `Logo.tsx`, `contrast.ts`, `responsive.ts`, `components/`, `charts/`, `shell/`, `blocks/`, `table/` (`@pax/ui/table`, the generic DataTable). Live reference: `apps/ui-preview` (`npm run dev --workspace @pax/ui-preview` → http://127.0.0.1:5185, Option A), desktop, tablet and mobile. Tests: `packages/ui/test`. |
 | **Scope limit** | Visual layer only. Business logic, calculations, workflows, permissions and security architecture are **not** changed by this document. |
@@ -44,7 +44,7 @@ The owner's original file (`docs/phase2/assets/pax-logo-reference.png`) traced t
 
 | Rule | Value |
 |---|---|
-| Colours (`LOGO_COLORS`) | Light: outline **Navy `#0F2533`**, beam **Sky `#5DAEF4`**. Dark: outline white, beam Sky. Single colour: `#18181B` or white. **Logo colours are not the UI accent** (Emerald) and Sky is never used elsewhere in the interface (tested: no `#5DAEF4` in `styles.css`). |
+| Colours (`LOGO_COLORS`) | **ADR-026:** Light: outline **Navy `#0F2533`**, beam **Teal `#0D9488`**. Dark: outline white, beam **`#2DD4BF`**. Outline 26 (was 12) in the original file's scale. Single colour: `#18181B` or white. Logo colours are defined apart from the UI accent (Emerald); the beam's contrast as a graphic (3:1) is tested. |
 | Monogram | `PaxMonogram`: white P on a navy tile, 16–64 px. Used in the company switcher, favicon and app icon. |
 | Minimum size | Wordmark letter height 16 px; below that use the monogram. |
 | Direction | Always LTR, never mirrored or translated. |
@@ -105,7 +105,7 @@ All values are CSS custom properties in `packages/ui/src/styles.css` (switched l
 | focus | `#22A690` | 6.22 surface |
 | success / warning / danger / info / neutral / purple | `#4ADE80` / `#FBBF24` / `#F87171` / `#6EA8FE` / `#A1A1AA` / `#B195F5` (soft `#0F2418` / `#2A1F08` / `#2C1213` / `#0F1D33` / `#1C1C1F` / `#1F1730`) | all ≥ 6.3 on their soft background |
 
-Dark mode follows the user's choice (profile menu); the default is light. The logo switches to its dark version (white outline, Sky beam).
+Dark mode follows the user's choice (profile menu); the default is light. The logo switches to its dark version (white outline, teal beam `#2DD4BF`).
 
 ### 3.3 Typography
 
@@ -329,7 +329,7 @@ Rules: logical properties only (the drawer and pinned columns follow the reading
 
 | Do | Don't |
 |---|---|
-| Neutral surfaces, 1-px borders, one Emerald accent | Sky/logo blue as UI colour, rainbow UI, coloured card headers |
+| Neutral surfaces, 1-px borders, one Emerald accent | Logo beam colour as a UI colour, rainbow UI, coloured card headers |
 | Tables as the hero; side panel for records | Big rounded cards, decorative tiles without operational value |
 | Radii 4–8; shadows only on floating layers | Gradients, glows, heavy shadows |
 | 30–36-px rows, 13–14-px text, tabular numbers | Excessive whitespace, oversized icons, unlabelled numbers |
