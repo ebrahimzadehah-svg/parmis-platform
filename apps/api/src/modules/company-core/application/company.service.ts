@@ -2,7 +2,6 @@
    memberships, role assignments, legal entities, org units, the project register. All tenant data goes through the
    tenant-scoped handle; the only cross-tenant read is the membership directory (one query, user's own rows). */
 import { Inject, Injectable } from '@nestjs/common';
-import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { systemContext, type RequestContext } from '@pax/shared';
@@ -400,7 +399,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     if (json.length > 32_768) throw invalid('The setting is too large');
     await this.db(ctx).insertInto('core_user_settings')
       .values({ id: toBin(uuidv7()), user_id: toBin(userId), setting_key: key, value: json, updated_at: instant(new Date()) })
-      .onDuplicateKeyUpdate({ value: json, version: sql`version + 1`, updated_at: instant(new Date()) }).execute();
+      .onDuplicateKeyUpdate((eb) => ({ value: json, version: eb('version', '+', 1), updated_at: instant(new Date()) })).execute();
   }
 
 }
