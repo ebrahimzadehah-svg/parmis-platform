@@ -151,7 +151,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
             {error && <Alert>{error}</Alert>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={close} disabled={busy}>{t.common.cancel}</Button>
-              <Button type="submit" disabled={busy || !password}>{busy ? t.common.saving : t.stepUp.confirm}</Button>
+              <Button variant="primary" type="submit" disabled={busy || !password}>{busy ? t.common.saving : t.stepUp.confirm}</Button>
             </div>
           </form>
         </DialogContent>
@@ -180,7 +180,7 @@ export function FormDialog({ open, onOpenChange, title, description, submitLabel
           {error && <Alert>{error}</Alert>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={busy}>{t.common.cancel}</Button>
-            <Button type="submit" disabled={busy || !canSubmit}>{busy ? t.common.saving : submitLabel}</Button>
+            <Button variant="primary" type="submit" disabled={busy || !canSubmit}>{busy ? t.common.saving : submitLabel}</Button>
           </div>
         </form>
       </DialogContent>

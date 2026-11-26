@@ -35,6 +35,7 @@ export const fa: Dict = {
     common: 'بیش از حد رایج یا ساده است.', 'contains-context': 'نباید از نام یا ایمیل شما ساخته شده باشد.', hint: 'یک عبارت بلند به کار ببرید: دست‌کم ۱۵ نویسه. مدیر گذرواژه کمک می‌کند.',
   },
   auth: {
+    connected: 'متصل با هوشمندی.', sessionExpired: 'نشست شما پایان یافته است. برای ادامه دوباره وارد شوید.', design: 'طرح', designA: 'A · مینیمال', designB: 'B · فناوری', designC: 'C · دوبخشی', designNote: 'پیش‌نمایش طرح در Staging: طرح صفحهٔ ورود را انتخاب کنید',
     signInTitle: 'ورود به PAX', signInSub: 'با ایمیلی که شرکت‌تان ثبت کرده وارد شوید.', password: 'گذرواژه', signIn: 'ورود', signingIn: 'در حال ورود…',
     forgot: 'گذرواژه را فراموش کرده‌اید؟', forgotTitle: 'بازنشانی گذرواژه', forgotSub: 'پیوندی به ایمیل شما می‌فرستیم که ۳۰ دقیقه اعتبار دارد.',
     sendLink: 'ارسال پیوند', linkSent: 'اگر حسابی با این نشانی باشد، پیوند در راه است. صندوق ایمیل (و پوشهٔ هرزنامه) را ببینید.', backToSignIn: 'بازگشت به ورود',
@@ -103,6 +104,7 @@ export const fa: Dict = {
     stale: 'درخواست در این فاصله پیش رفته بود و دوباره بارگذاری شد.', decided: 'تصمیم شما ثبت شد.', fallback: 'جایگزین',
   },
   notifications: {
+    kinds: { 'workflow.task': 'نیاز به تأیید: {subject}', 'workflow.decided': '{subject}: {status}', 'workflow.notify': 'برای اطلاع: {subject}', 'workflow.overdue': 'مهلت گذشته: {subject}' },
     title: 'اعلان‌ها', markAllRead: 'همه خوانده شد', unreadOnly: 'فقط خوانده‌نشده', empty: 'اعلانی نیست.', live: 'زنده',
   },
   account: {

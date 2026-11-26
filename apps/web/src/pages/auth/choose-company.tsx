@@ -20,7 +20,7 @@ export function ChooseCompanyPage() {
     <AuthLayout title={t.auth.chooseCompany} sub={state.companies.length > 1 ? t.auth.chooseCompanySub : undefined}
       footer={<div className="flex justify-center gap-4"><LinkButton onClick={() => navigate('/account')}>{t.nav.account}</LinkButton><LinkButton onClick={() => void signOut()}>{t.auth.signOut}</LinkButton></div>}>
       <div className="flex flex-col gap-2">
-        {shown && <Alert>{shown.text}{shown.mfa && <div className="mt-2"><Button size="sm" onClick={() => navigate('/account', { tab: 'security' })}>{t.home.setupMfa}</Button></div>}</Alert>}
+        {shown && <Alert>{shown.text}{shown.mfa && <div className="mt-2"><Button variant="primary" size="sm" onClick={() => navigate('/account', { tab: 'security' })}>{t.home.setupMfa}</Button></div>}</Alert>}
         {state.companies.length === 0 && <Alert tone="info">{t.auth.noCompanies}</Alert>}
         {state.companies.map((c) => (
           <button key={c.tenantId} type="button" disabled={busy !== null}

@@ -13,6 +13,7 @@ import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { useToast, errorText } from '@/lib/ui';
 import { useCounts } from './counts';
+import { avatarName } from '@/pages/common';
 
 export interface Crumb { label: string; path?: string }
 
@@ -114,7 +115,7 @@ function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolea
       <div className="flex flex-col gap-px border-t border-line p-2">
         <UserMenu side={collapsed ? 'right' : 'top'} trigger={
           <button type="button" aria-label={t.nav.account} className={cn('flex h-9 items-center gap-2 rounded-md text-start outline-none hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-focus', collapsed ? 'justify-center' : 'px-2')}>
-            <Avatar name={ready.user.displayName} seed={ready.user.id} size={22} />
+            <Avatar name={avatarName(ready.user.displayName)} seed={ready.user.id} size={22} />
             {!collapsed && <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{ready.user.displayName}</span><span className="block truncate text-xs text-fg-2s" dir="ltr">{ready.user.email}</span></span>}
           </button>
         } />

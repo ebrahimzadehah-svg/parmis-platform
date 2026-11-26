@@ -6,3 +6,20 @@
 
 html, body, #root { height: 100%; }
 body { background: var(--bg); color: var(--fg); }
+
+/* ---------------------------------------------------------------- sign-in designs (motion is decorative only) */
+@keyframes auth-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.auth-enter { animation: auth-enter 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes eco-pulse { from { stroke-dashoffset: 246; } to { stroke-dashoffset: 0; } }
+.eco-pulse { animation: eco-pulse 7s linear infinite; }
+.eco-pulse-slow { animation-duration: 11s; }
+@keyframes eco-spin { to { transform: rotate(360deg); } }
+.eco-spin { transform-origin: 300px 300px; animation: eco-spin 120s linear infinite; }
+@keyframes eco-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.eco-breathe { animation: eco-breathe 6s ease-in-out infinite; }
+@keyframes glow-drift { 0%, 100% { transform: translate3d(-3%, -2%, 0) scale(1); opacity: 0.9; } 50% { transform: translate3d(3%, 2%, 0) scale(1.06); opacity: 1; } }
+.glow-drift { animation: glow-drift 14s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .auth-enter, .eco-pulse, .eco-spin, .eco-breathe, .glow-drift { animation: none !important; }
+  .eco-pulse { stroke-opacity: 0; }
+}

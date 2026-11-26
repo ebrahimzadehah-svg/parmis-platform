@@ -33,6 +33,7 @@ export const en = {
     common: 'Too common or too simple.', 'contains-context': 'Must not be built from your name or e-mail.', hint: 'Use a long passphrase: at least 15 characters. A password manager helps.',
   },
   auth: {
+    connected: 'Connected by Intelligence.', sessionExpired: 'Your session has ended. Sign in again to continue.', design: 'Design', designA: 'A · Minimal', designB: 'B · Technology', designC: 'C · Split screen', designNote: 'Design preview on staging: choose the sign-in design',
     signInTitle: 'Sign in to PAX', signInSub: 'Use the e-mail address your company registered.', password: 'Password', signIn: 'Sign in', signingIn: 'Signing in…',
     forgot: 'Forgot password?', forgotTitle: 'Reset your password', forgotSub: 'We will send a link to your e-mail address. It works for 30 minutes.',
     sendLink: 'Send link', linkSent: 'If an account exists for this address, a link is on its way. Check your inbox (and spam folder).', backToSignIn: 'Back to sign-in',
@@ -101,6 +102,7 @@ export const en = {
     stale: 'The request moved on in the meantime. It has been reloaded.', decided: 'Your decision was recorded.', fallback: 'fallback',
   },
   notifications: {
+    kinds: { 'workflow.task': 'Approval needed: {subject}', 'workflow.decided': '{subject}: {status}', 'workflow.notify': 'For information: {subject}', 'workflow.overdue': 'Overdue: {subject}' },
     title: 'Notifications', markAllRead: 'Mark all as read', unreadOnly: 'Unread only', empty: 'No notifications.', live: 'Live',
   },
   account: {

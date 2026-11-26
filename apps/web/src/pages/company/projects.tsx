@@ -36,7 +36,7 @@ export function ProjectsPage() {
   return (
     <Shell crumbs={[{ label: t.nav.projects }]}>
       <PageHeader title={t.projects.title}>
-        {can('company-core.project.create') && <Button onClick={() => setCreating(true)} disabled={!r.data?.entities.length}><Plus className="size-4" />{t.projects.newProject}</Button>}
+        {can('company-core.project.create') && <Button variant="primary" onClick={() => setCreating(true)} disabled={!r.data?.entities.length}><Plus className="size-4" />{t.projects.newProject}</Button>}
       </PageHeader>
       <Loaded r={r}>{(d) => <>
         <ProjectTable {...d} />

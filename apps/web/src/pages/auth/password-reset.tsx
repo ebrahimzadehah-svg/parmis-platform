@@ -21,7 +21,7 @@ export function ForgotPasswordPage() {
         }}>
           <TextField label={t.common.email} type="email" autoComplete="username" value={email} onChange={setEmail} required dir="ltr" autoFocus inputMode="email" />
           {error && <Alert>{error}</Alert>}
-          <Button type="submit" size="lg" disabled={busy || !email}>{t.auth.sendLink}</Button>
+          <Button variant="primary" type="submit" size="lg" disabled={busy}>{t.auth.sendLink}</Button>
         </form>
       )}
     </AuthLayout>
@@ -39,7 +39,7 @@ export function ResetPasswordPage({ token }: { token: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   if (!token) return <AuthLayout title={t.auth.resetTitle}><Alert>{t.auth.missingToken}</Alert></AuthLayout>;
-  if (done) return <AuthLayout title={t.auth.resetTitle}><div className="flex flex-col gap-4"><Alert tone="success">{t.auth.resetDone}</Alert><Button onClick={() => navigate('/sign-in')}>{t.auth.signIn}</Button></div></AuthLayout>;
+  if (done) return <AuthLayout title={t.auth.resetTitle}><div className="flex flex-col gap-4"><Alert tone="success">{t.auth.resetDone}</Alert><Button variant="primary" onClick={() => navigate('/sign-in')}>{t.auth.signIn}</Button></div></AuthLayout>;
   const mismatch = pw2.length > 0 && pw !== pw2;
   return (
     <AuthLayout title={t.auth.resetTitle} sub={t.auth.resetSub}>
@@ -57,7 +57,7 @@ export function ResetPasswordPage({ token }: { token: string | null }) {
         <TextField label={t.auth.confirmPassword} type="password" autoComplete="new-password" value={pw2} onChange={setPw2} required error={mismatch ? t.auth.mismatch : undefined} />
         {needCode && <TextField label={`${t.auth.codeLabel} / ${t.auth.recoveryLabel}`} value={code} onChange={setCode} autoComplete="one-time-code" dir="ltr" />}
         {error && <Alert>{error}</Alert>}
-        <Button type="submit" size="lg" disabled={busy || !pw || pw !== pw2}>{t.auth.setPassword}</Button>
+        <Button variant="primary" type="submit" size="lg" disabled={busy || !pw || pw !== pw2}>{t.auth.setPassword}</Button>
       </form>
     </AuthLayout>
   );

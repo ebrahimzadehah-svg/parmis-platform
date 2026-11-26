@@ -8,7 +8,7 @@ import type { Access, Company, CurrentSession, User } from './types';
 
 export type SessionState =
   | { kind: 'loading' }
-  | { kind: 'anonymous' }
+  | { kind: 'anonymous'; expired?: boolean }
   | { kind: 'mfa'; user: User }
   | { kind: 'choose-company'; user: User; aal: number; companies: Company[]; error?: string }
   | { kind: 'ready'; user: User; aal: number; companies: Company[]; company: Company; access: Access };
@@ -33,7 +33,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let me: CurrentSession;
     try { me = await api<CurrentSession>('GET', '/identity/sessions/current', { quiet: true }); }
     catch (e) {
-      if (e instanceof ApiError && e.status === 401) { setCsrf(null); setState({ kind: 'anonymous' }); return; }
+      if (e instanceof ApiError && e.status === 401) {
+        setCsrf(null);
+        /* the server ended a session that was in use (timeout, revocation): say so on the sign-in screen */
+        setState((prev) => ({ kind: 'anonymous', expired: prev.kind === 'ready' || prev.kind === 'choose-company' || prev.kind === 'mfa' }));
+        return;
+      }
       throw e;
     }
     if (me.mfaPending) { setState({ kind: 'mfa', user: me.user }); return; }

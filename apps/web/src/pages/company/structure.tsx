@@ -26,7 +26,7 @@ export function StructurePage() {
   return (
     <Shell crumbs={[{ label: t.nav.company }, { label: t.nav.structure }]}>
       <PageHeader title={t.company.structureTitle}>
-        {can('company-core.legal-entity.manage') && <Button onClick={() => setNewEntity(true)}><Plus className="size-4" />{t.company.newLegalEntity}</Button>}
+        {can('company-core.legal-entity.manage') && <Button variant="primary" onClick={() => setNewEntity(true)}><Plus className="size-4" />{t.company.newLegalEntity}</Button>}
       </PageHeader>
       <Loaded r={r}>{({ entities, units }) => (
         <div className="flex flex-col gap-4">

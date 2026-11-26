@@ -5,7 +5,7 @@ import { Badge, Button, type Tone } from '@pax/ui';
 import type { ApiError } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { api } from '@/lib/api';
-import { useT } from '@/lib/i18n';
+import { fill, useT } from '@/lib/i18n';
 import type { Person } from '@/lib/types';
 import { Alert, errorText } from '@/lib/ui';
 
@@ -70,3 +70,17 @@ export function useWorkflowNames() {
     group: (type: string, label: string, fallback?: boolean) => (fallback || label === 'fallback' ? t.request.groups.fallback : shipped(type) ? (t.request.groups as Record<string, string>)[label] ?? label : label),
   };
 }
+
+/* Notification text in the reader's language: known kinds are worded here from the subject (and the decision) */
+export function useNotificationText() {
+  const { t } = useT();
+  return (n: { kind: string; title: string; body: string | null }): { title: string; body: string | null } => {
+    const tpl = (t.notifications.kinds as Record<string, string>)[n.kind];
+    if (!tpl) return { title: n.title, body: n.body };
+    const status = n.body ? (t.status as Record<string, string>)[n.body] ?? n.body : '';
+    return { title: fill(tpl, { subject: n.title, status }), body: n.kind === 'workflow.decided' ? null : n.body };
+  };
+}
+
+/* Initials come from the name without a bracketed role, e.g. "Paul Durand (Subcontractor)" -> "Paul Durand" */
+export const avatarName = (n: string | null | undefined) => (n ?? '?').replace(/\s*[(（][^)）]*[)）]\s*/g, ' ').trim() || '?';

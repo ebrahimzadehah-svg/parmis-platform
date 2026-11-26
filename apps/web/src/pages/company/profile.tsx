@@ -68,7 +68,7 @@ function ProfileForm({ p, editable, onSaved }: { p: Profile; editable: boolean; 
         </fieldset>
       </Panel>
       {error && <Alert>{error}</Alert>}
-      {editable && <div><Button type="submit" disabled={busy || !name.trim()}>{busy ? t.common.saving : t.common.save}</Button></div>}
+      {editable && <div><Button variant="primary" type="submit" disabled={busy || !name.trim()}>{busy ? t.common.saving : t.common.save}</Button></div>}
     </form>
   );
 }

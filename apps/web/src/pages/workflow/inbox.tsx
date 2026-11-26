@@ -23,7 +23,7 @@ export function InboxPage() {
   return (
     <Shell crumbs={[{ label: t.nav.inbox }]}>
       <PageHeader title={t.inbox.title}>
-        <Button onClick={() => setCreating(true)}><FilePlus2 className="size-4" />{t.inbox.newRequest}</Button>
+        <Button variant="primary" onClick={() => setCreating(true)}><FilePlus2 className="size-4" />{t.inbox.newRequest}</Button>
       </PageHeader>
       <Tabs value={tab} onValueChange={(v) => navigate('/inbox', { tab: v === 'mine' ? 'mine' : undefined }, { replace: true })}>
         <TabsList><TabsTrigger value="waiting">{t.inbox.waiting}</TabsTrigger><TabsTrigger value="mine">{t.inbox.mine}</TabsTrigger></TabsList>

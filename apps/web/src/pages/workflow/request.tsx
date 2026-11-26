@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ApprovalTimeline, Badge, Button, Panel, type TimelineStep } from '@pax/ui';
 import { api, ApiError, newIdempotencyKey } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -41,7 +41,7 @@ function RequestView({ d, reload }: { d: RequestDetail; reload: () => void }) {
   const canAct = d.status === 'in_progress' && current !== undefined && current.groups.some((g) => g.members.includes(me)) && !decidedHere;
   const isRequester = d.requester === me;
 
-  const steps = useMemo<TimelineStep[]>(() => {
+  const steps: TimelineStep[] = (() => {
     const idx = d.route.findIndex((s) => s.key === d.currentStage);
     return d.route.map((s, i) => {
       const acts = d.history.filter((h) => h.round === d.round && h.stage === s.key && h.action !== 'comment');
@@ -53,7 +53,7 @@ function RequestView({ d, reload }: { d: RequestDetail; reload: () => void }) {
         badges: acts.length ? <>{acts.map((a) => <Badge key={a.seq} tone={a.action === 'approve' || a.action === 'review' ? 'success' : a.action === 'reject' ? 'danger' : 'warning'}>{actionLabel(a.action)}</Badge>)}</> : undefined,
       };
     });
-  }, [d, t, fmt, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  })();
 
   return (
     <>

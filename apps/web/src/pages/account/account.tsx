@@ -61,11 +61,13 @@ function Security({ user }: { user: User }) {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* the session is refreshed only after the codes were stored: a refresh may enter the company and leave this view */
+  const on = user.mfaEnabled || codes !== null;
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      <Panel title={t.account.mfaTitle} icon={user.mfaEnabled ? <ShieldCheck /> : <ShieldOff />} actions={<Badge tone={user.mfaEnabled ? 'success' : 'warning'}>{user.mfaEnabled ? t.status.active : t.status.inactive}</Badge>}>
+      <Panel title={t.account.mfaTitle} icon={on ? <ShieldCheck /> : <ShieldOff />} actions={<Badge tone={on ? 'success' : 'warning'}>{on ? t.status.active : t.status.inactive}</Badge>}>
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-fg-2">{user.mfaEnabled ? t.account.mfaOn : t.account.mfaOff}</p>
+          <p className="text-sm text-fg-2">{on ? t.account.mfaOn : t.account.mfaOff}</p>
           {error && <Alert>{error}</Alert>}
           {codes ? <RecoveryCodes codes={codes} onDone={() => { setCodes(null); void refresh(); }} />
             : enrol ? <Enrol data={enrol} onCancel={() => setEnrol(null)} onConfirmed={(c) => { setEnrol(null); setCodes(c); }} />
@@ -117,7 +119,7 @@ function Enrol({ data, onCancel, onConfirmed }: { data: { otpauthUri: string; se
         </div>
       </div>
       {error && <Alert>{error}</Alert>}
-      <div className="flex gap-2"><Button type="submit" disabled={busy || code.length !== 6}>{t.account.mfaConfirm}</Button><Button type="button" variant="ghost" onClick={onCancel}>{t.common.cancel}</Button></div>
+      <div className="flex gap-2"><Button variant="primary" type="submit" disabled={busy || code.length !== 6}>{t.account.mfaConfirm}</Button><Button type="button" variant="ghost" onClick={onCancel}>{t.common.cancel}</Button></div>
     </form>
   );
 }
@@ -132,7 +134,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
       <ul dir="ltr" className="grid grid-cols-2 gap-1 font-mono text-sm">{codes.map((c) => <li key={c} className="rounded-sm bg-surface-2 px-2 py-1">{c}</li>)}</ul>
       <div className="flex gap-2">
         <Button variant="secondary" onClick={() => { void navigator.clipboard?.writeText(codes.join('\n')).then(() => setCopied(true)); }}><Copy className="size-4" />{copied ? t.common.copied : t.common.copy}</Button>
-        <Button onClick={onDone}>{t.account.recoveryDone}</Button>
+        <Button variant="primary" onClick={onDone}>{t.account.recoveryDone}</Button>
       </div>
     </div>
   );

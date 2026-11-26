@@ -35,6 +35,7 @@ function NotFound() {
 }
 
 function Router() {
+  const { t } = useT();
   const { state } = useSession();
   const route = useRoute();
   const [first, second] = route.segments;
@@ -50,7 +51,7 @@ function Router() {
   if (route.path === '/reset-password') return <ResetPasswordPage token={token} />;
   if (route.path === '/accept-invitation') return state.kind === 'loading' ? <Loading /> : <AcceptInvitationPage token={token} />;
   if (state.kind === 'loading') return <div className="flex h-full items-center justify-center"><Loading /></div>;
-  if (state.kind === 'anonymous') return route.path === '/forgot-password' ? <ForgotPasswordPage /> : <SignInPage />;
+  if (state.kind === 'anonymous') return route.path === '/forgot-password' ? <ForgotPasswordPage /> : <SignInPage notice={state.expired ? t.auth.sessionExpired : undefined} />;
   if (state.kind === 'mfa') return <MfaPage />;
   if (state.kind === 'choose-company') return route.path === '/account' ? <AccountPage /> : <ChooseCompanyPage />;
 

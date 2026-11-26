@@ -35,6 +35,7 @@ export const fr: Dict = {
     common: 'Trop courant ou trop simple.', 'contains-context': 'Ne doit pas reprendre votre nom ou votre e-mail.', hint: 'Choisissez une longue phrase de passe : au moins 15 caractères. Un gestionnaire de mots de passe aide.',
   },
   auth: {
+    connected: 'Connecté par l’intelligence.', sessionExpired: 'Votre session a expiré. Reconnectez-vous pour continuer.', design: 'Design', designA: 'A · Minimal', designB: 'B · Technologie', designC: 'C · Écran partagé', designNote: 'Aperçu sur staging : choisissez le design de connexion',
     signInTitle: 'Connexion à PAX', signInSub: 'Utilisez l\'adresse e-mail enregistrée par votre société.', password: 'Mot de passe', signIn: 'Se connecter', signingIn: 'Connexion…',
     forgot: 'Mot de passe oublié ?', forgotTitle: 'Réinitialiser le mot de passe', forgotSub: 'Nous envoyons un lien à votre adresse e-mail. Il est valable 30 minutes.',
     sendLink: 'Envoyer le lien', linkSent: 'Si un compte existe pour cette adresse, un lien est en route. Consultez votre boîte (et les indésirables).', backToSignIn: 'Retour à la connexion',
@@ -103,6 +104,7 @@ export const fr: Dict = {
     stale: 'La demande avait évolué entre-temps ; elle a été rechargée.', decided: 'Votre décision est enregistrée.', fallback: 'suppléant',
   },
   notifications: {
+    kinds: { 'workflow.task': 'Approbation requise : {subject}', 'workflow.decided': '{subject} : {status}', 'workflow.notify': 'Pour information : {subject}', 'workflow.overdue': 'En retard : {subject}' },
     title: 'Notifications', markAllRead: 'Tout marquer comme lu', unreadOnly: 'Non lues uniquement', empty: 'Aucune notification.', live: 'En direct',
   },
   account: {

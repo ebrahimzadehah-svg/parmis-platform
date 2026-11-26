@@ -1,5 +1,5 @@
 import { Bell, CheckCircle2, Circle, FolderKanban, Inbox, Users } from 'lucide-react';
-import { Badge, Button, KpiTile, Panel } from '@pax/ui';
+import { Button, KpiTile, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -8,7 +8,7 @@ import { useReady } from '@/lib/session';
 import type { InboxItem, LegalEntity, Member, Notification, Project } from '@/lib/types';
 import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
-import { Loaded, PageHeader } from './common';
+import { Loaded, PageHeader, useNotificationText } from './common';
 
 /* Home: what needs the user (approvals, notifications), the company at a glance, and the first set-up steps for an
    administrator. Every block is shown only with its permission. */
@@ -16,6 +16,7 @@ export function HomePage() {
   const { t, fmt } = useT();
   const { ready, can } = useReady();
   const counts = useCounts();
+  const text = useNotificationText();
   const inbox = useResource((signal) => api<{ items: InboxItem[] }>('GET', '/workflow/inbox', { signal }), [], ['inbox']);
   const notes = useResource((signal) => api<{ items: Notification[]; unread: number }>('GET', '/notification/items', { signal }), [], ['notifications']);
   const projects = useResource((signal) => (can('company-core.project.view') ? api<{ items: Project[] }>('GET', '/company-core/projects', { signal }) : Promise.resolve({ items: [] })), [], ['projects']);
@@ -56,7 +57,7 @@ export function HomePage() {
               : <ul className="divide-y divide-line">{d.items.slice(0, 5).map((n) => (
                 <li key={n.id} className="flex items-start gap-3 px-3 py-2.5 text-sm">
                   <span className={n.read ? 'mt-1.5 size-2 shrink-0 rounded-full bg-transparent' : 'mt-1.5 size-2 shrink-0 rounded-full bg-accent'} aria-hidden />
-                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{n.title}</span>{n.body && <span className="block truncate text-fg-2">{n.body}</span>}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{text(n).title}</span>{text(n).body && <span className="block truncate text-fg-2">{text(n).body}</span>}</span>
                   <span className="shrink-0 text-xs text-fg-2">{fmt.ago(n.createdAt)}</span>
                 </li>))}</ul>}
             </Loaded>
@@ -73,8 +74,7 @@ export function HomePage() {
             </Panel>
           )}
           <Panel title={t.home.modulesTitle}>
-            <div className="flex flex-wrap gap-1.5">{ready.access.modules.map((m) => <Badge key={m} variant="outline">{m}</Badge>)}</div>
-            <p className="mt-3 text-xs text-fg-2">{t.home.modulesNote}</p>
+            <p className="text-sm text-fg-2">{t.home.modulesNote}</p>
           </Panel>
         </div>
       </div>

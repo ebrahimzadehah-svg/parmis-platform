@@ -328,7 +328,7 @@ export class WorkflowService {
       const people = [...new Set(s.groups.flatMap((g) => g.members))];
       for (const u of people) {
         await trx.insertInto('wf_tasks').values({ id: toBin(uuidv7()), request_id: toBin(requestId), round, stage_key: stage!, assignee_id: toBin(u), kind: s.kind, status: 'open', due_at: state.due ? instant(new Date(state.due)) : null }).execute();
-        await this.notifications.notify(trx, { recipientUserId: u, kind: 'workflow.task', title: `Approval needed: ${r.subject_title}`, link: `/inbox/${requestId}` });
+        await this.notifications.notify(trx, { recipientUserId: u, kind: 'workflow.task', title: r.subject_title, link: `/inbox/${requestId}` });
       }
       await this.outbox.publish(trx, ctx, { type: 'workflow.stage.activated', aggregateType: 'request', aggregateId: requestId, payload: { stage, assignees: people, due: state.due } });
       if (state.due) await this.queue.enqueue(trx, 'workflow.stage-deadline', { requestId, round, stage }, { runAt: new Date(state.due), dedupKey: `wf:${requestId}:${round}:${stage}` });
@@ -338,10 +338,10 @@ export class WorkflowService {
       const subject = { module: r.subject_module, type: r.subject_type, id: fromBin(r.subject_id), title: r.subject_title };
       const type = status === 'approved' || status === 'rejected' ? 'workflow.request.decided' : `workflow.request.${status}`;
       await this.outbox.publish(trx, ctx, { type, aggregateType: 'request', aggregateId: requestId, payload: { requestType: r.request_type, subject, round, outcome: status } });
-      await this.notifications.notify(trx, { recipientUserId: fromBin(r.requester_id), kind: 'workflow.decided', title: `${r.subject_title}: ${status}`, link: `/requests/${requestId}` });
+      await this.notifications.notify(trx, { recipientUserId: fromBin(r.requester_id), kind: 'workflow.decided', title: r.subject_title, body: status, link: `/requests/${requestId}` });
       if (status === 'approved') {
         for (const s of route.stages.filter((x) => x.kind === 'notify' && x.notifyActive)) {
-          for (const u of new Set(s.groups.flatMap((g) => g.members))) await this.notifications.notify(trx, { recipientUserId: u, kind: 'workflow.notify', title: `For information: ${r.subject_title}`, link: `/requests/${requestId}` });
+          for (const u of new Set(s.groups.flatMap((g) => g.members))) await this.notifications.notify(trx, { recipientUserId: u, kind: 'workflow.notify', title: r.subject_title, link: `/requests/${requestId}` });
         }
       }
     }
@@ -490,6 +490,7 @@ export class WorkflowService {
     return true;
   }
 
+  /* Notifications carry the subject as title and the kind; the web app words them in the reader's language */
   /* ---------- deadline job (2-5): reminder to the stage's people; no automatic decision ever ---------- */
   async onDeadline(ctx: RequestContext, payload: { requestId: string; round: number; stage: string }): Promise<void> {
     const db = this.database.tenant(ctx);
@@ -499,7 +500,7 @@ export class WorkflowService {
       const stage = json<ResolvedRoute>(r.route).stages.find((s) => s.key === payload.stage)!;
       const targets = new Set(stage.groups.flatMap((g) => g.members));
       if (stage.escalateTo) for (const u of await this.company.holdersOf(trx, stage.escalateTo.replace(/^role:/, ''), {})) targets.add(u);
-      for (const u of targets) await this.notifications.notify(trx, { recipientUserId: u, kind: 'workflow.overdue', title: `Overdue: ${r.subject_title}`, link: `/inbox/${payload.requestId}` });
+      for (const u of targets) await this.notifications.notify(trx, { recipientUserId: u, kind: 'workflow.overdue', title: r.subject_title, link: `/inbox/${payload.requestId}` });
       await this.outbox.publish(trx, ctx, { type: 'workflow.stage.escalated', aggregateType: 'request', aggregateId: payload.requestId, payload: { stage: payload.stage, targets: [...targets] } });
     });
   }

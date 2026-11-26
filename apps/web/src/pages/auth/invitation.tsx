@@ -38,7 +38,7 @@ export function AcceptInvitationPage({ token }: { token: string | null }) {
       <AuthLayout title={t.auth.inviteTitle}>
         <div className="flex flex-col gap-4">
           <Alert tone="success">{t.auth.inviteDone} {!signedIn && t.auth.inviteSignInNow}</Alert>
-          <Button onClick={() => navigate(signedIn ? '/' : '/sign-in')}>{signedIn ? t.common.open : t.auth.signIn}</Button>
+          <Button variant="primary" onClick={() => navigate(signedIn ? '/' : '/sign-in')}>{signedIn ? t.common.open : t.auth.signIn}</Button>
         </div>
       </AuthLayout>
     );
@@ -48,7 +48,7 @@ export function AcceptInvitationPage({ token }: { token: string | null }) {
       <AuthLayout title={t.auth.inviteTitle} footer={<LinkButton onClick={() => void signOut()}>{t.auth.signOut}</LinkButton>}>
         <div className="flex flex-col gap-4">
           {error && <Alert>{error}</Alert>}
-          <Button size="lg" disabled={busy} onClick={() => void accept({})}>{fill(t.auth.inviteAcceptAs, { email: state.user.email })}</Button>
+          <Button variant="primary" size="lg" disabled={busy} onClick={() => void accept({})}>{fill(t.auth.inviteAcceptAs, { email: state.user.email })}</Button>
         </div>
       </AuthLayout>
     );
@@ -60,7 +60,7 @@ export function AcceptInvitationPage({ token }: { token: string | null }) {
         <TextField label={t.auth.displayName} value={name} onChange={setName} autoComplete="name" required autoFocus maxLength={200} />
         <TextField label={t.auth.password} type="password" autoComplete="new-password" value={pw} onChange={setPw} required hint={t.policy.hint} />
         {error && <Alert>{error}</Alert>}
-        <Button type="submit" size="lg" disabled={busy || !name.trim() || !pw}>{t.auth.accept}</Button>
+        <Button variant="primary" type="submit" size="lg" disabled={busy || !name.trim() || !pw}>{t.auth.accept}</Button>
       </form>
     </AuthLayout>
   );

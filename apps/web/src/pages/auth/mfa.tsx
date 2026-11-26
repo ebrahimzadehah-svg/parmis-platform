@@ -25,7 +25,7 @@ export function MfaPage() {
           ? <TextField key="r" label={t.auth.recoveryLabel} value={value} onChange={setValue} autoComplete="off" dir="ltr" autoFocus maxLength={20} />
           : <TextField key="c" label={t.auth.codeLabel} value={value} onChange={(v) => setValue(v.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus />}
         {error && <Alert>{error}</Alert>}
-        <Button type="submit" size="lg" disabled={busy || !ok}>{busy ? t.common.loading : t.auth.verify}</Button>
+        <Button variant="primary" type="submit" size="lg" disabled={busy || !ok}>{busy ? t.common.loading : t.auth.verify}</Button>
         <div className="flex justify-center"><LinkButton onClick={() => { setRecovery(!recovery); setValue(''); setError(null); }}>{recovery ? t.auth.useApp : t.auth.useRecovery}</LinkButton></div>
       </form>
     </AuthLayout>

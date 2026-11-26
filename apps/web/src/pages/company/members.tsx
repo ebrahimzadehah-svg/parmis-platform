@@ -11,7 +11,7 @@ import { useTableSetup } from '@/lib/table';
 import type { Assignment, LegalEntity, Member, OrgUnit, Project, Role } from '@/lib/types';
 import { ConfirmDialog, FormDialog, SelectField, TextField, useStepUp, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
-import { Loaded, PageHeader, StatusBadge, roleName } from '../common';
+import { Loaded, PageHeader, StatusBadge, avatarName, roleName } from '../common';
 
 const VIEWS: SavedView[] = [
   { id: 'active', builtIn: 'active', filters: [{ id: 'a', field: 'status', op: 'is', value: 'active' }], group: 'none' },
@@ -37,7 +37,7 @@ export function MembersPage() {
   return (
     <Shell crumbs={[{ label: t.nav.company }, { label: t.nav.members }]}>
       <PageHeader title={t.members.title}>
-        {can('company-core.member.invite') && <Button onClick={() => setInviting(true)}><UserPlus className="size-4" />{t.members.invite}</Button>}
+        {can('company-core.member.invite') && <Button variant="primary" onClick={() => setInviting(true)}><UserPlus className="size-4" />{t.members.invite}</Button>}
       </PageHeader>
       <Loaded r={r}>{(d) => <>
         <MemberTable members={d.members} roles={d.roles} />
@@ -56,7 +56,7 @@ function MemberTable({ members, roles }: { members: Member[]; roles: Role[] }) {
     const ch = createColumnHelper<Member>();
     return [
       ch.accessor((m) => m.displayName ?? '', { id: 'name', header: t.common.name, size: 240, meta: { label: t.common.name, kind: 'text', sticky: true },
-        cell: ({ row }) => <span className="flex min-w-0 items-center gap-2"><Avatar name={row.original.displayName ?? '?'} seed={row.original.userId} size={20} /><span className="truncate font-medium">{row.original.displayName ?? t.common.unknownPerson}</span>{row.original.userId === ready.user.id && <Badge>{t.common.you}</Badge>}</span> }),
+        cell: ({ row }) => <span className="flex min-w-0 items-center gap-2"><Avatar name={avatarName(row.original.displayName)} seed={row.original.userId} size={20} /><span className="truncate font-medium">{row.original.displayName ?? t.common.unknownPerson}</span>{row.original.userId === ready.user.id && <Badge>{t.common.you}</Badge>}</span> }),
       ch.accessor((m) => m.email ?? '', { id: 'email', header: t.common.email, size: 240, meta: { label: t.common.email, kind: 'text' }, cell: ({ getValue }) => <span className="truncate text-fg-2" dir="ltr">{getValue()}</span> }),
       ch.accessor('memberType', { id: 'kind', header: t.members.memberType, size: 130, meta: { label: t.members.memberType, kind: 'enum' }, cell: ({ getValue }) => <span className="text-fg-2">{status(getValue())}</span> }),
       ch.accessor('status', { id: 'status', header: t.common.status, size: 120, meta: { label: t.common.status, kind: 'status' }, cell: ({ getValue }) => <StatusBadge status={getValue()} /> }),
