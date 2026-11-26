@@ -2,7 +2,22 @@
    them all before Nest starts (ARCHITECTURE_BLUEPRINT section 1, ADR-009). */
 import type { Provider, Type } from '@nestjs/common';
 import type { Migration } from 'kysely';
-import type { ModuleManifestInput } from '@pax/shared';
+import type { ModuleManifestInput, RequestContext } from '@pax/shared';
+
+/* Resolves a provider of the running application (cron and job context) */
+export type Get = <T>(token: unknown) => T;
+
+export interface JobContext { ctx: RequestContext; payload: unknown; taskId: string; get: Get }
+export type JobHandler = (c: JobContext) => Promise<void>;
+
+export interface EventEnvelope {
+  id: string; tenantId: string; type: string; schemaVersion: number; aggregateType: string; aggregateId: string | null;
+  payload: unknown; actorId: string | null; channel: string; occurredAt: string;
+}
+export type EventHandler = (e: EventEnvelope, c: { ctx: RequestContext; get: Get }) => Promise<void>;
+
+/* Runs from Cron every everyMinutes minutes (no persistent worker on this host, ADR-007) */
+export interface CronTask { name: string; everyMinutes: number; run(get: Get): Promise<void> }
 
 export interface PaxModule {
   readonly manifest: ModuleManifestInput;
@@ -12,6 +27,9 @@ export interface PaxModule {
   readonly migrations?: Readonly<Record<string, Migration>>;
   /* Migrations for the separate audit database (SECURITY_ARCHITECTURE 4-3), given its schema name; only the audit module */
   readonly auditMigrations?: (schema: string) => Readonly<Record<string, Migration>>;
-  /* Cron work items, run by jobs.runDue in later packages; declared here so the registry knows them */
-  readonly jobs?: readonly string[];
+  /* Queued work: kind -> handler; kinds are <module>.<name> */
+  readonly jobHandlers?: Readonly<Record<string, JobHandler>>;
+  /* Event consumers: event type -> consumer name -> handler; the event must be in manifest.events.consumes */
+  readonly eventHandlers?: Readonly<Record<string, Readonly<Record<string, EventHandler>>>>;
+  readonly cronTasks?: readonly CronTask[];
 }

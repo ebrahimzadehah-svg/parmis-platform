@@ -46,3 +46,7 @@ export interface MembershipDirectory {
   requiresMfa(tenantId: string, userId: string): Promise<boolean>;
 }
 export const MEMBERSHIP_DIRECTORY = Symbol('MEMBERSHIP_DIRECTORY');
+
+/* The validated module registry (job handlers, event consumers, cron tasks) for the jobs module's runners */
+export type RegistryRef = import('./module-registry').Registry;
+export const REGISTRY = Symbol('REGISTRY');

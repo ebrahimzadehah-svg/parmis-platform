@@ -1,2 +1,2 @@
-/* Public API of the audit module. audit.record(ctx, event) is added in package 3.5. */
-export {};
+/* Public API of the audit module: record() in the caller's transaction; seal and verify for operations. */
+export { AuditService, type AuditEvent } from './application/audit.service';

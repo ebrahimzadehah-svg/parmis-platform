@@ -23,5 +23,5 @@ export const manifest = defineManifest({
   ],
   /* Changing who can do what (F-3 of AI_ACTION_POLICY; step-up, PERMISSION_MODEL 7) */
   sensitivePermissions: ['company-core.role.manage', 'company-core.role.assign', 'company-core.member.manage', 'company-core.security-policy.manage'],
-  events: { emits: ['company-core.access.changed', 'company-core.member.activated', 'company-core.project.created'] },
+  events: { emits: ['company-core.access.changed', 'company-core.member.activated', 'company-core.project.created', 'company-core.project.archived'] },
 });

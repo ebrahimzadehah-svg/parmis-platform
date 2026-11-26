@@ -3,7 +3,7 @@
    with every issue listed, so a broken module never runs half-configured (AC-04). */
 import { moduleManifestSchema, type ModuleId, type ModuleManifest } from '@pax/shared';
 import type { Migration } from 'kysely';
-import type { PaxModule } from './module';
+import type { CronTask, EventHandler, JobHandler, PaxModule } from './module';
 
 export interface RegisteredModule extends Omit<PaxModule, 'manifest'> { readonly manifest: ModuleManifest }
 
@@ -15,6 +15,10 @@ export interface Registry {
   readonly auditMigrations: (schema: string) => Readonly<Record<string, Migration>>;
   readonly permissions: readonly string[];
   readonly sensitivePermissions: ReadonlySet<string>;
+  readonly jobHandlers: ReadonlyMap<string, JobHandler>;
+  /* event type -> [consumer, handler] */
+  readonly eventConsumers: ReadonlyMap<string, readonly (readonly [string, EventHandler])[]>;
+  readonly cronTasks: readonly CronTask[];
 }
 
 export class RegistryError extends Error {
@@ -85,13 +89,47 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
     Object.assign(migrations, m.migrations ?? {});
   }
 
+  /* Jobs, event consumers, cron tasks: names belong to the declaring module; consumed events are declared */
+  const jobHandlers = new Map<string, JobHandler>();
+  const eventConsumers = new Map<string, [string, EventHandler][]>();
+  const cronTasks: CronTask[] = [];
+  for (const m of parsed) {
+    const id = m.manifest.id;
+    for (const [kind, h] of Object.entries(m.jobHandlers ?? {})) {
+      if (!kind.startsWith(`${id}.`)) issues.push(`${id}: job ${kind} must start with ${id}.`);
+      if (jobHandlers.has(kind)) issues.push(`${id}: job ${kind} declared twice`);
+      jobHandlers.set(kind, h);
+    }
+    for (const [event, consumers] of Object.entries(m.eventHandlers ?? {})) {
+      if (!m.manifest.events.consumes.includes(event)) issues.push(`${id}: handles ${event} without declaring it in events.consumes`);
+      for (const [consumer, h] of Object.entries(consumers)) {
+        const name = `${id}.${consumer}`;
+        const list = eventConsumers.get(event) ?? [];
+        if (list.some(([n]) => n === name)) issues.push(`${id}: consumer ${name} declared twice for ${event}`);
+        list.push([name, h]); eventConsumers.set(event, list);
+      }
+    }
+    for (const t of m.cronTasks ?? []) {
+      if (!t.name.startsWith(`${id}.`)) issues.push(`${id}: cron task ${t.name} must start with ${id}.`);
+      if (!(t.everyMinutes >= 1)) issues.push(`${id}: cron task ${t.name} needs everyMinutes >= 1`);
+      cronTasks.push(t);
+    }
+    /* PR-07: whatever announces creation must also announce its end, so derived data (search, AI) can be removed */
+    for (const e of m.manifest.events.emits.filter((x) => x.endsWith('.created'))) {
+      const base = e.slice(0, -'.created'.length);
+      if (!['deleted', 'voided', 'archived'].some((v) => m.manifest.events.emits.includes(`${base}.${v}`))) issues.push(`${id}: ${e} needs a matching .deleted, .voided or .archived event (PR-07)`);
+    }
+  }
+  const emitted = new Set(parsed.flatMap((m) => m.manifest.events.emits));
+  for (const event of eventConsumers.keys()) if (!emitted.has(event)) issues.push(`event ${event} is consumed but no module emits it`);
+
   const ordered = topologicalOrder(parsed, byId, issues);
   if (issues.length) throw new RegistryError(issues);
 
   const auditModule = byId.get('audit');
   const auditMigrations = (schema: string) => ({ ...(auditModule?.auditMigrations?.(schema) ?? {}) });
   const sensitivePermissions = new Set(parsed.flatMap((m) => m.manifest.sensitivePermissions));
-  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions };
+  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions, jobHandlers, eventConsumers, cronTasks };
 }
 
 /* Required dependencies must form a DAG; optional ones may point either way and do not order */

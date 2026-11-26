@@ -21,6 +21,11 @@ const moduleOf = (file: string) => relative(MODULES_DIR, file).split(sep)[0]!;
 
 /* Legacy spike migration keeps its original env read (database name); removed once the history is squashed */
 const ENV_EXCEPTIONS = new Set(['platform/legacy-spike.ts']);
+/* Reviewed cross-tenant paths (Database.unscoped): each reads by its own key only, documented in the file */
+const UNSCOPED_ALLOWED = new Set([
+  'company-core/application/company.service.ts', 'jobs/application/queue.service.ts', 'jobs/application/outbox.service.ts',
+  'audit/application/audit.service.ts',
+]);
 
 describe('architecture rules', () => {
   const moduleFiles = files(MODULES_DIR);
@@ -79,7 +84,7 @@ describe('architecture rules', () => {
       const src = readFileSync(f, 'utf8');
       if (/\.platform\(\)/.test(src) && !/^(platform|identity)\//.test(rel)) bad.push(`${rel} uses the platform database`);
       if (/database\.db\b/.test(src) && !rel.endsWith('health.controller.ts')) bad.push(`${rel} uses the unscoped database`);
-      if (/unscopedForDirectory\(/.test(src) && rel !== 'company-core/application/company.service.ts') bad.push(`${rel} uses the cross-tenant directory handle`);
+      if (/\.unscoped\(/.test(src) && !UNSCOPED_ALLOWED.has(rel)) bad.push(`${rel} uses the unscoped handle`);
     }
     expect(bad).toEqual([]);
   });

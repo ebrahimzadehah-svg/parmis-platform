@@ -9,6 +9,8 @@ import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { PERMISSION_CATALOGUE, type MembershipDirectory, type MembershipSink, type PermissionCatalogue } from '../../../kernel/tokens';
 import type { ScopeType } from './authz-engine';
+import { AuditService } from '../../audit/public-api';
+import { OutboxService } from '../../jobs/public-api';
 import { activeTenantsOf } from '../infra/membership-directory';
 import { applyScope, AuthzService } from './authz.service';
 import { ROLE_TEMPLATES } from './role-templates';
@@ -33,6 +35,8 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     @Inject(Database) private readonly database: Database,
     @Inject(PERMISSION_CATALOGUE) private readonly catalogue: PermissionCatalogue,
     @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -61,6 +65,9 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
         id: toBin(uuidv7()), membership_id: toBin(membershipId), role_id: toBin(roleIds.get('company-admin')!), scope_type: 'company', scope_id: null,
         valid_from: instant(new Date()), source: 'onboarding', reason: 'company setup',
       }).execute();
+      const sys = this.sys(tenantId);
+      await this.audit.record(trx, sys, { action: 'company-core.company.set-up', objectModule: 'company-core', objectType: 'company', changes: { name: input.name, adminUserId } });
+      await this.outbox.publish(trx, sys, { type: 'company-core.member.activated', aggregateType: 'membership', aggregateId: membershipId, payload: { userId: adminUserId, source: 'onboarding' } });
       return { membershipId, legalEntityId };
     });
   }
@@ -105,12 +112,15 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
         }).execute();
       }
       await AuthzService.bumpMember(trx, fromBin(m.id));
+      const sys = this.sys(tenantId);
+      await this.audit.record(trx, sys, { action: 'company-core.member.activated', objectModule: 'company-core', objectType: 'membership', objectId: fromBin(m.id), changes: { userId, roleKeys } });
+      await this.outbox.publish(trx, sys, { type: 'company-core.member.activated', aggregateType: 'membership', aggregateId: fromBin(m.id), payload: { userId, source: 'invitation' } });
     });
   }
 
   /* MembershipDirectory: companies of one identity. The single cross-tenant read: the user's own membership rows. */
   async tenantsOf(userId: string): Promise<{ tenantId: string }[]> {
-    return (await activeTenantsOf(this.database.unscopedForDirectory(), userId)).map((tenantId) => ({ tenantId }));
+    return (await activeTenantsOf(this.database.unscoped(), userId)).map((tenantId) => ({ tenantId }));
   }
 
   /* The company's policy asks for a second factor for one of this member's roles (CONVENTIONS 5: always company-admin) */
@@ -143,6 +153,8 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       if (status === 'suspended') await this.assertNotLastAdmin(trx, membershipId);
       await trx.updateTable('core_memberships').set({ status }).where('id', '=', toBin(membershipId)).execute();
       await AuthzService.bumpMember(trx, membershipId);
+      await this.audit.record(trx, ctx, { action: `company-core.member.${status === 'active' ? 'reactivated' : 'suspended'}`, objectModule: 'company-core', objectType: 'membership', objectId: membershipId });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: membershipId, payload: { reason: `member-${status}` } });
     });
   }
 
@@ -187,6 +199,12 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
         reason: req.reason, source: 'manual', granted_by: toBin(actorUserId),
       }).execute();
       await AuthzService.bumpMember(trx, req.membershipId);
+      await this.audit.record(trx, ctx, {
+        action: 'company-core.role.assigned', objectModule: 'company-core', objectType: 'role-assignment', objectId: id,
+        projectId: req.scope.type === 'project' ? req.scope.id : null,
+        changes: { membershipId: req.membershipId, role: req.roleKey, scope: req.scope, binding: req.binding ?? 'fixed', validTo: req.validTo?.toISOString() ?? null, reason: req.reason },
+      });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: req.membershipId, payload: { reason: 'role-assigned', role: req.roleKey } });
       return id;
     });
   }
@@ -200,6 +218,8 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       if (a.key === 'company-admin') await this.assertNotLastAdmin(trx, fromBin(a.membership_id), assignmentId);
       await trx.updateTable('core_role_assignments').set({ revoked_at: instant(new Date()), revoked_by: toBin(actorUserId) }).where('id', '=', toBin(assignmentId)).execute();
       await AuthzService.bumpMember(trx, fromBin(a.membership_id));
+      await this.audit.record(trx, ctx, { action: 'company-core.role.revoked', objectModule: 'company-core', objectType: 'role-assignment', objectId: assignmentId, changes: { role: a.key, membershipId: fromBin(a.membership_id) } });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: fromBin(a.membership_id), payload: { reason: 'role-revoked', role: a.key } });
     });
   }
 
@@ -238,6 +258,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       version: version + 1, updated_by: toBin(actorUserId), updated_at: instant(new Date()),
     }).where('version', '=', version).executeTakeFirst();
     if (Number(r.numUpdatedRows) !== 1) throw new ProblemException(409, 'conflict', 'The profile was changed by someone else; reload');
+    await this.audit.record(db, ctx, { action: 'company-core.profile.updated', objectModule: 'company-core', objectType: 'company', changes: patch });
   }
 
   async listLegalEntities(ctx: RequestContext) {
@@ -250,6 +271,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     await this.db(ctx).insertInto('core_legal_entities').values({
       id: toBin(id), name: input.name, country: input.country, currency: input.currency, registration_no: input.registrationNo ?? null, created_by: toBin(actorUserId),
     }).execute();
+    await this.audit.record(this.db(ctx), ctx, { action: 'company-core.legal-entity.created', objectModule: 'company-core', objectType: 'legal-entity', objectId: id, changes: { name: input.name, country: input.country } });
     return id;
   }
 
@@ -272,6 +294,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       }).execute();
       /* the org tree feeds everyone's scope coverage */
       await AuthzService.bumpTenant(trx);
+      await this.audit.record(trx, ctx, { action: 'company-core.org-unit.created', objectModule: 'company-core', objectType: 'org-unit', objectId: id, changes: { code: input.code, name: input.name, parentId: input.parentId ?? null } });
     });
     return id;
   }
@@ -316,6 +339,8 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
         throw e;
       }
       await AuthzService.bumpTenant(trx);
+      await this.audit.record(trx, ctx, { action: 'company-core.project.created', objectModule: 'company-core', objectType: 'project', objectId: id, projectId: id, changes: { code: input.code, name: input.name } });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.project.created', aggregateType: 'project', aggregateId: id, payload: { code: input.code, name: input.name } });
     });
     return id;
   }

@@ -4,6 +4,9 @@ import { aiModule } from './modules/ai';
 import { auditModule } from './modules/audit';
 import { companyCoreModule } from './modules/company-core';
 import { identityModule } from './modules/identity';
+import { jobsModule } from './modules/jobs';
+import { notificationModule } from './modules/notification';
+import { numberingModule } from './modules/numbering';
 import { platformModule } from './modules/platform';
 
-export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, aiModule];
+export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, aiModule];

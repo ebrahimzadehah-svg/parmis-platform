@@ -74,3 +74,22 @@ describe('module registry', () => {
     expect(issues).toContain('identity: permission identity.user.view already declared by identity');
   });
 });
+
+describe('module registry: jobs, events, cron (3.5)', () => {
+  const noop = async () => {};
+  it('job kinds, cron task names and consumers belong to their module; consumed events are declared and emitted', () => {
+    const issues = issuesOf([
+      { ...mod('jobs', 'shared-service', 'job_'), jobHandlers: { 'other.x': noop }, cronTasks: [{ name: 'jobs.tick', everyMinutes: 0, run: noop }] },
+      { ...mod('notification', 'shared-service', 'ntf_', { events: { consumes: ['company-core.project.created'] } }), eventHandlers: { 'company-core.project.archived': { welcome: noop } } },
+    ]);
+    expect(issues).toContain('jobs: job other.x must start with jobs.');
+    expect(issues).toContain('jobs: cron task jobs.tick needs everyMinutes >= 1');
+    expect(issues).toContain('notification: handles company-core.project.archived without declaring it in events.consumes');
+    expect(issues).toContain('event company-core.project.archived is consumed but no module emits it');
+  });
+  it('PR-07: a module that emits <entity>.created must also emit its end (deleted, voided or archived)', () => {
+    expect(issuesOf([mod('company-core', 'platform', 'core_', { events: { emits: ['company-core.project.created'] } })]))
+      .toContain('company-core: company-core.project.created needs a matching .deleted, .voided or .archived event (PR-07)');
+    expect(issuesOf([mod('company-core', 'platform', 'core_', { events: { emits: ['company-core.project.created', 'company-core.project.archived'] } })])).toEqual([]);
+  });
+});

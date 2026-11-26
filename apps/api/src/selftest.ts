@@ -10,6 +10,8 @@
         TOTP enrolment and replay, recovery code, password reset that does not bypass MFA, session revocation
      7. company-core and the permission engine over HTTP: two synthetic companies, project scope, 404 outside scope,
         isolation between companies, immediate revocation (MP-05), last-admin protection, suspended membership
+     8. shared services: audit sequence, seals and tamper detection; outbox delivered once; job queue success, failure,
+        de-duplication; numbering under concurrency and rollback; notifications within the tenant
    Exit code 0 only if every check passes. */
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
@@ -135,16 +137,29 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 7. Company core and permissions */
     await companySelftest(app, selftestEmails, selftestTenants);
+
+    /* 8. Shared services */
+    await sharedServicesSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, String(errCode(e)));
   } finally {
     try {
       await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
       await sql`DROP TABLE IF EXISTS ${sql.id(P)}`.execute(mig);
-      if (AUDIT && auditRow) await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE id = ${auditRow}`.execute(mig);
+      if (AUDIT && auditRow) {
+        await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE id = ${auditRow}`.execute(mig);
+        await sql`DELETE FROM ${sql.id(AUDIT, 'aud_chain_seals')} WHERE chain = ${`tenant:${A}`}`.execute(mig);
+      }
       /* company-core rows of the synthetic companies, children first */
       for (const tid of selftestTenants) {
         const t = toBin(tid);
+        for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications']) {
+          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
+        }
+        if (AUDIT) {
+          await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE tenant_id = ${t}`.execute(mig);
+          await sql`DELETE FROM ${sql.id(AUDIT, 'aud_chain_seals')} WHERE chain = ${`tenant:${tid}`}`.execute(mig);
+        }
         for (const table of ['core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
           'core_projects', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
           if (table === 'core_org_units') await sql`UPDATE core_org_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
@@ -366,6 +381,15 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('company: another company\'s project list is empty', (await call('GET', '/v1/company-core/projects', { token: a2 })).json().items.length === 0);
     record('company: switching into a company without membership is refused', (await call('POST', '/v1/identity/sessions/current/company', { token: a2, body: { tenantId: t1 } })).statusCode === 400);
 
+    /* Idempotency-Key (API_STRATEGY 6-2) */
+    const key = '0190f5a2-1111-7000-8000-000000000001';
+    const idem = (body: unknown) => http.inject({ method: 'POST', url: '/v1/company-core/projects', payload: body as never,
+      headers: { host: HOST, origin: `https://${HOST}`, cookie: `__Host-pax_sid=${a1}`, 'x-csrf-token': csrfTokenFor(a1), 'idempotency-key': key } });
+    const first = await idem({ code: 'IDEM', name: 'Idempotent', legalEntityId: le1 });
+    const again = await idem({ code: 'IDEM', name: 'Idempotent', legalEntityId: le1 });
+    record('shared: a repeated request with the same Idempotency-Key replays the stored response', first.statusCode === 201 && again.statusCode === 201 && again.headers['idempotency-replayed'] === 'true' && again.json().id === first.json().id);
+    record('shared: the same Idempotency-Key with another body is refused (422)', (await idem({ code: 'IDEM2', name: 'Other', legalEntityId: le1 })).statusCode === 422);
+
     /* Immediate revocation (MP-05) */
     const assignmentId = assign.json().id as string;
     record('company: revoking the assignment succeeds', (await call('DELETE', `/v1/company-core/role-assignments/${assignmentId}`, { token: a1 })).statusCode === 204);
@@ -376,6 +400,87 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('company: the last company administrator cannot be removed', typeOf(await call('DELETE', `/v1/company-core/role-assignments/${adminAssignments[0].id}`, { token: a1 })) === 'last-company-admin');
     await call('PUT', `/v1/company-core/members/${memberRow.id}/status`, { token: a1, body: { status: 'suspended' } });
     record('company: a suspended member is signed out of the company (401)', typeOf(await call('GET', '/v1/company-core/me/access', { token: m1.token })) === 'membership-inactive');
+  } finally {
+    await app.close();
+  }
+}
+
+/* ---------- 8. shared services ---------- */
+async function sharedServicesSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { PlatformService } = await import('./modules/platform/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { AuditService } = await import('./modules/audit/public-api');
+    const { OutboxService, QueueService } = await import('./modules/jobs/public-api');
+    const { NumberingService } = await import('./modules/numbering/public-api');
+    const { NotificationService } = await import('./modules/notification/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const audit = app.get(AuditService); const outbox = app.get(OutboxService); const queue = app.get(QueueService);
+    const numbering = app.get(NumberingService); const notifications = app.get(NotificationService);
+    const get = <T>(token: unknown) => app.get(token as never) as T;
+
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-shared-${stamp}`, displayName: 'Selftest shared', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' });
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const email = `selftest+shared${stamp}@example.invalid`; emails.push(email);
+    const adminId = await identity.createUser(email, 'Selftest shared', `${randomToken(18)} long enough`);
+    await company.setupCompany(tid, { name: 'Selftest Shared', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, adminId);
+    const ctx = { ...anonymousContext('selftest-shared'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    const tdb = database.tenant(ctx);
+
+    /* Audit: sequence, seals, tamper detection */
+    for (let i = 0; i < 3; i++) await tdb.transaction().execute((trx) => audit.record(trx, ctx, { action: 'audit.selftest.ran', objectModule: 'audit', objectType: 'selftest', changes: { i, password: 'never stored' } }));
+    const events = await mig.withSchema(AUDIT!).selectFrom('aud_events').select(['seq', 'changes']).where('tenant_id', '=', toBin(tid)).orderBy('seq').execute();
+    record('shared: audit events get a gap-free per-tenant sequence', events.length >= 4 && events.every((e, i) => Number(e.seq) === i + 1), `${events.length} events`);
+    record('shared: secret-looking values never reach the audit record', events.every((e) => !String(e.changes ?? '').includes('never stored')));
+    await audit.sealAll(Date.now() + 10_000);
+    const v1 = await audit.verify(tid);
+    record('shared: audit seals verify', v1.ok && v1.seals >= 1, `${v1.seals} seals`);
+    await sql`UPDATE ${sql.id(AUDIT!, 'aud_events')} SET action = 'audit.selftest.tampered' WHERE tenant_id = ${toBin(tid)} AND seq = 2`.execute(mig);
+    const v2 = await audit.verify(tid);
+    record('shared: an edited audit row is detected by the seals', !v2.ok && v2.brokenAt !== undefined);
+
+    /* Outbox: a fresh event, dispatched at once (the real Cron also dispatches every minute), reaches a consumer once */
+    await tdb.transaction().execute((trx) => outbox.publish(trx, ctx, { type: 'company-core.member.activated', aggregateType: 'membership', payload: { selftest: true } }));
+    let delivered = 0;
+    const consumers = new Map([['company-core.member.activated', [['selftest.counter', async (e: { tenantId: string }) => { if (e.tenantId === tid) delivered++; }] as const]]]);
+    await outbox.dispatch(consumers as never, get, Date.now() + 10_000);
+    await outbox.dispatch(consumers as never, get, Date.now() + 10_000);
+    record('shared: an outbox event reaches its consumer exactly once', delivered === 1, `${delivered}`);
+
+    /* Queue: success, final failure, de-duplication */
+    let ran = 0;
+    await tdb.transaction().execute(async (trx) => {
+      await queue.enqueue(trx, 'selftest.ok', { n: 1 });
+      await queue.enqueue(trx, 'selftest.ok', { n: 2 }, { dedupKey: 'once' });
+      await queue.enqueue(trx, 'selftest.ok', { n: 3 }, { dedupKey: 'once' });
+      await queue.enqueue(trx, 'selftest.fail', {}, { maxAttempts: 1 });
+    });
+    const handlers = new Map<string, (c: { ctx: { tenantId?: string } }) => Promise<void>>([
+      ['selftest.ok', async (c) => { if (c.ctx.tenantId === tid) ran++; }], ['selftest.fail', async () => { throw new Error('planned failure'); }],
+    ]);
+    await queue.runDue(handlers as never, get, Date.now() + 15_000);
+    const tasks = await tdb.selectFrom('job_tasks').select(['kind', 'status', 'last_error']).execute();
+    record('shared: queued jobs run in their tenant context; a de-duplicated job runs once', ran === 2, `${ran}`);
+    record('shared: a job that keeps failing ends as failed with its error', tasks.some((t) => t.kind === 'selftest.fail' && t.status === 'failed' && String(t.last_error).includes('planned')));
+
+    /* Numbering: concurrency and rollback */
+    await numbering.createSeries(ctx, { documentType: 'selftest.document', scope: { type: 'company', id: null }, pattern: 'ST-{YYYY}-{SEQ:3}', reset: 'year', calendar: 'persian' });
+    const owner = () => ({ module: 'selftest', type: 'document', id: uuidv7() });
+    const numbers = await Promise.all(Array.from({ length: 12 }, () => tdb.transaction().execute((trx) => numbering.next(trx, { documentType: 'selftest.document', scope: {}, date: '2026-11-26', owner: owner() }))));
+    const sorted = [...numbers].sort();
+    record('shared: concurrent numbers are unique and contiguous (D-74)', new Set(numbers).size === 12 && sorted[0] === 'ST-1405-001' && sorted[11] === 'ST-1405-012', sorted[11]);
+    await tdb.transaction().execute(async (trx) => { await numbering.next(trx, { documentType: 'selftest.document', scope: {}, date: '2026-11-26', owner: owner() }); throw new Error('rollback'); }).catch(() => undefined);
+    const after = await tdb.transaction().execute((trx) => numbering.next(trx, { documentType: 'selftest.document', scope: {}, date: '2026-11-26', owner: owner() }));
+    record('shared: a rolled-back document gives its number back', after === 'ST-1405-013', after);
+
+    /* Notifications: members only */
+    const sent = await tdb.transaction().execute((trx) => notifications.notify(trx, { recipientUserId: adminId, kind: 'selftest', title: 'Hello', link: '/inbox' }));
+    const stranger = await tdb.transaction().execute((trx) => notifications.notify(trx, { recipientUserId: uuidv7(), kind: 'selftest', title: 'Nobody' }));
+    record('shared: notifications reach members and skip non-members', sent !== null && stranger === null && (await notifications.unreadCount(ctx, adminId)) === 1);
   } finally {
     await app.close();
   }

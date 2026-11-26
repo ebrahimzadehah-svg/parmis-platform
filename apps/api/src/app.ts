@@ -1,17 +1,18 @@
 /* Builds the Nest application from the module registry. Shared by main.ts and the tests. */
 import 'reflect-metadata';
 import { Module, type Provider, type Type } from '@nestjs/common';
-import { APP_GUARD, NestFactory } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { assertRoutesDeclareAccess, DenyByDefaultGuard } from './kernel/access';
 import { BOOT_INFO, type BootInfo } from './kernel/boot-info';
 import { Database } from './kernel/db';
 import type { PaxModule } from './kernel/module';
 import { buildRegistry, type Registry } from './kernel/module-registry';
+import { IdempotencyInterceptor } from './kernel/idempotency';
 import { mailerFromEnv } from './kernel/mailer';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
 import { attachContext, contextOf } from './kernel/request-context';
-import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, REGISTRY, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
 export interface AppOptions {
   modules: readonly PaxModule[];
@@ -23,7 +24,8 @@ export interface AppOptions {
   sessionResolver?: SessionResolver;
 }
 
-export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApplication; registry: Registry }> {
+/* The Nest module of this build; used by the HTTP app and by Cron (application context, no HTTP) */
+export function buildAppModule(opts: AppOptions): { AppModule: Type<unknown>; registry: Registry } {
   const registry = buildRegistry(opts.modules);
   const controllers = registry.modules.flatMap((m) => m.controllers ?? []) as Type<unknown>[];
   assertRoutesDeclareAccess(controllers, registry.permissions);
@@ -38,8 +40,10 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const providers: Provider[] = [
     { provide: Database, useValue: opts.database ?? new Database() },
     { provide: BOOT_INFO, useValue: boot },
+    { provide: REGISTRY, useValue: registry },
     { provide: MAILER, useValue: opts.mailer ?? mailerFromEnv() },
     { provide: APP_GUARD, useClass: DenyByDefaultGuard },
+    { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
     { provide: MODULE_REQUIREMENTS, useValue: new Map(registry.modules.map((m) => [m.manifest.id, m.manifest.dependsOn.required])) },
     {
       provide: CONTROLLER_ENTITLEMENTS,
@@ -57,6 +61,11 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
 
   @Module({ controllers, providers })
   class AppModule {}
+  return { AppModule, registry };
+}
+
+export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApplication; registry: Registry }> {
+  const { AppModule, registry } = buildAppModule(opts);
 
   /* Passenger mounts the app under /api; strip the prefix so routes are the same everywhere */
   const adapter = new FastifyAdapter({
