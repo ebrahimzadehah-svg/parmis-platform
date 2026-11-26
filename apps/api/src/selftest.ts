@@ -586,6 +586,11 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
 
     /* General approval request (3.8): executives decide; with nobody else holding the role, the company administrators */
     record('workflow: a member without the submit permission cannot file a general request', (await slug(wf.submitGeneral(ctxOf(req), { title: 'General selftest' }))) === 'permission-denied');
+    {
+      const pid = await company.createProject(ctxOf(admin), { code: 'WF-P', name: 'WF project', legalEntityId: (await company.listLegalEntities(sys))[0]!.id }, admin);
+      await company.assignRole(sys, { membershipId: mid(req), roleKey: 'project-member', scope: { type: 'project', id: pid }, reason: 'selftest' }, admin);
+      record('workflow: a project member filing without a project is told to choose one (400 project-required)', (await slug(wf.submitGeneral(ctxOf(req), { title: 'General selftest' }))) === 'project-required');
+    }
     await company.assignRole(sys, { membershipId: mid(p1), roleKey: 'executive', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
     const g = await wf.submitGeneral(ctxOf(p1), { title: 'General selftest', description: 'Buy two safety harnesses' });
     record('workflow: a general request goes to the fallback administrators when no other executive exists', (await wf.inbox(ctxOf(admin), admin)).some((t) => t.requestId === g.requestId));

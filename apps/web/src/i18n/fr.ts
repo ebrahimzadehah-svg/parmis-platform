@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    'project-required': 'Choisissez le projet concerné par cette demande.',
     generic: 'Une erreur est survenue. Réessayez ; si elle persiste, prévenez votre administrateur.', network: 'Pas de connexion au serveur. Vérifiez le réseau et réessayez.',
     'not-found': 'Introuvable, ou vous n\'y avez pas accès.', 'permission-denied': 'Vous n\'avez pas l\'autorisation pour cette action.',
     'invalid-credentials': 'L\'e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',

@@ -180,6 +180,11 @@ export class WorkflowService {
       const p = await this.company.getProject(ctx, input.projectId);
       scope = { legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId, projectId: p.id };
     }
+    /* A member whose permission is limited to projects must name one: say so instead of a bare 404 */
+    if (!input.projectId) {
+      const d = await this.authz.check(ctx, 'workflow.general.submit', scope);
+      if (!d.allowed && d.reason === 'out-of-scope') throw problem(400, 'project-required', 'Choose the project this request is about');
+    }
     await this.authz.assert(ctx, 'workflow.general.submit', scope);
     const db = this.database.tenant(ctx);
     return db.transaction().execute(async (trx) => {

@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    'project-required': 'Choose the project this request is about.',
     generic: 'Something went wrong. Try again; if it keeps happening, tell your administrator.', network: 'No connection to the server. Check your network and try again.',
     'not-found': 'Not found, or you do not have access to it.', 'permission-denied': 'You do not have permission for this action.',
     'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
