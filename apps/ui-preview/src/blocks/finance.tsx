@@ -11,16 +11,16 @@ import { FINANCE_DOCS, type DocStatus, type DocType, type FinanceDoc } from '@/d
 import { PEOPLE, PROJECTS, ME, type PersonId } from '@/data/core';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
+import { cn } from '@pax/ui';
 import { daysBetween } from '@/lib/format';
-import { Avatar, Badge, Code, Input, Kbd, Separator } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Checkbox, Segmented, Select, Switch } from '@/components/ui/controls';
+import { Avatar, Badge, Code, Input, Kbd, Separator } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Checkbox, Segmented, Select, Switch } from '@pax/ui';
 import {
   Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger,
   SheetContent, Tooltip,
-} from '@/components/ui/overlays';
+} from '@pax/ui';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DocStatusBadge, DocStatusIcon } from './meta';
 import { ProjectDot } from '@/components/shell/common';

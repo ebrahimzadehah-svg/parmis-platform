@@ -8,13 +8,13 @@ import { ME, MODULES, PEOPLE, PROJECTS, moduleById, projectById } from '@/data/c
 import { APPROVALS, TASKS } from '@/data/work';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
-import { Avatar, Badge, Code, Kbd, Progress } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Segmented } from '@/components/ui/controls';
+import { cn } from '@pax/ui';
+import { Avatar, Badge, Code, Kbd, Progress } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Segmented } from '@pax/ui';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, SheetContent, Tooltip,
-} from '@/components/ui/overlays';
+} from '@pax/ui';
 import { Breadcrumbs, CompanySwitcher, NewMenu, NotificationsPopover, ProjectDot, ProjectSwitcher, UNREAD_COUNT, UserMenu } from '@/components/shell/common';
 import { NavItem, TasksPopover, useInward } from '@/components/shell/nav';
 import { useShell } from '@/components/shell/context';

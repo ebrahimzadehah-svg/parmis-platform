@@ -8,12 +8,13 @@ import { ME, MODULES, PEOPLE, PROJECTS, moduleById, projectById } from '@/data/c
 import { APPROVALS, TASKS } from '@/data/work';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
+import { cn } from '@pax/ui';
 import { TODAY } from '@/lib/format';
-import { Avatar, Badge, Code, Kbd } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger, Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls';
-import { SheetContent, Tooltip } from '@/components/ui/overlays';
+import { Avatar, Badge, Code, Kbd } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { SheetContent, Tooltip } from '@pax/ui';
+import { Sidebar, SidebarSectionLabel, TopBar } from '@pax/ui';
 import { Breadcrumbs, CompanySwitcher, NewMenu, NotificationsPopover, ProjectDot, ProjectSwitcher, UNREAD_COUNT, UserMenu } from '@/components/shell/common';
 import { ApprovalsPopover, NavItem, TasksPopover, useInward } from '@/components/shell/nav';
 import { useShell } from '@/components/shell/context';
@@ -41,7 +42,7 @@ function SidebarA() {
   const page = prefs.page;
 
   return (
-    <aside aria-label={t.nav.mainNav} className={cn('flex h-full shrink-0 flex-col border-e border-line bg-sidebar transition-[width] duration-150', collapsed ? 'w-[52px]' : 'w-60')}>
+    <Sidebar label={t.nav.mainNav} collapsed={collapsed}>
       <div className={cn('flex h-12 items-center gap-1 px-2', collapsed && 'justify-center')}>
         <CompanySwitcher collapsed={collapsed} />
         {!collapsed && (
@@ -77,7 +78,7 @@ function SidebarA() {
         </div>
 
         <div className="flex flex-col gap-px">
-          {!collapsed && <p className="flex h-7 items-center px-2 text-xs font-medium text-fg-2s">{t.nav.modules}</p>}
+          {!collapsed && <SidebarSectionLabel>{t.nav.modules}</SidebarSectionLabel>}
           {pinned.map((id) => {
             const m = moduleById(id);
             const active = activeModule === id;
@@ -144,7 +145,7 @@ function SidebarA() {
           </button>
         } />
       </div>
-    </aside>
+    </Sidebar>
   );
 }
 
@@ -152,9 +153,8 @@ function TopBarA({ crumbs, right }: { crumbs: Array<{ label: React.ReactNode; on
   const { t, l } = useT();
   const { projectId } = useShell();
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-      <Breadcrumbs items={crumbs} />
-      <div className="ms-auto flex items-center gap-1.5">
+    <TopBar end={
+      <>
         {right}
         <ProjectSwitcher align="end" trigger={
           <Button variant="ghost" size="sm" aria-label={t.shell.projectContext}>
@@ -163,8 +163,10 @@ function TopBarA({ crumbs, right }: { crumbs: Array<{ label: React.ReactNode; on
             <ChevronDown className="size-3 text-fg-2" />
           </Button>
         } />
-      </div>
-    </div>
+      </>
+    }>
+      <Breadcrumbs items={crumbs} />
+    </TopBar>
   );
 }
 

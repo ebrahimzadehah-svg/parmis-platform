@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { cn } from '@/lib/cn';
+import { cn } from '../cn';
 
 /* Hand-written SVG charts: one y-axis, thin horizontal gridlines, hover tooltip, legend for >= 2 series,
    time always left-to-right (the plot is dir="ltr" in Persian too; labels are localised by the caller).

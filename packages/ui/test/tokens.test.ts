@@ -1,72 +1,107 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BRAND_COLORS, contrast, createPaxTheme, DEFAULT_BRAND, DIRECTIONS, luminance, type Brand } from '../src';
+import {
+  CHART, CSS_VAR, DARK, DEFAULT_BRAND, DENSITY, LIGHT, LOGO_COLORS, NON_TEXT_PAIRS, OWNER_PALETTE, RADIUS, SPACE, TEXT_PAIRS, contrast,
+  type ThemeTokens,
+} from '../src';
 
-const AA = 4.5;
+/* The design system (ADR-017: Option A, Emerald accent) is checked here:
+   palette values, CSS = TypeScript tokens, WCAG 2.2 AA for every text/background pair, logo colours. */
 
-describe.each(Object.values(DIRECTIONS))('direction $id', d => {
-  it('links and indicators are readable in light mode (white and Snow pages)', () => {
-    const c = d.primary[d.primaryShadeLight];
-    expect(contrast(c, '#ffffff')).toBeGreaterThanOrEqual(AA);
-    expect(contrast(c, '#F7F8FA')).toBeGreaterThanOrEqual(AA);
+const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+
+function block(selector: string): Record<string, string> {
+  const start = css.indexOf(`\n${selector} {`);
+  if (start < 0) throw new Error(`missing ${selector}`);
+  const body = css.slice(start, css.indexOf('\n}', start));
+  const vars: Record<string, string> = {};
+  for (const m of body.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})/g)) vars[m[1]] = m[2].toUpperCase();
+  return vars;
+}
+
+const THEMES: Record<'light' | 'dark', ThemeTokens> = { light: LIGHT, dark: DARK };
+const cssVars = { light: block(':root'), dark: { ...block(':root'), ...block('[data-theme="dark"]') } };
+
+describe('owner palette and accent (ADR-015, ADR-017)', () => {
+  it('light mode uses the owner palette unchanged', () => {
+    expect(LIGHT.bg).toBe(OWNER_PALETTE.background);
+    expect(LIGHT.surface).toBe(OWNER_PALETTE.surface);
+    expect(LIGHT.sidebar).toBe(OWNER_PALETTE.sidebar);
+    expect(LIGHT.line).toBe(OWNER_PALETTE.border);
+    expect(LIGHT.fg).toBe(OWNER_PALETTE.text);
   });
-  it('filled buttons: Carbon text on the button shade', () => {
-    expect(contrast(d.primary[d.buttonShade], '#08090A')).toBeGreaterThanOrEqual(AA);
-    expect(contrast(d.primary[d.buttonShade - 1], '#08090A')).toBeGreaterThanOrEqual(AA);
+  it('accent is Emerald #168575 with its AA steps', () => {
+    expect(LIGHT.accent).toBe('#168575');
+    expect(LIGHT.accent).toBe(OWNER_PALETTE.emerald);
+    expect(LIGHT.accentText).toBe('#127A6C');
+    expect(LIGHT.onAccent).toBe('#FFFFFF');
+    expect(DARK.accent).toBe('#22A690');
+    expect(DARK.onAccent).toBe('#09090B');
   });
-  it('primary colour is readable on the dark-mode page', () => {
-    expect(contrast(d.primary[d.primaryShadeDark], d.dark[7])).toBeGreaterThanOrEqual(AA);
+  it('the brief secondary text #71717A fails on the sidebar, so the AA step #6B6B73 is used', () => {
+    expect(contrast(OWNER_PALETTE.textSecondary, OWNER_PALETTE.sidebar)).toBeLessThan(4.5);
+    expect(LIGHT.fg2).toBe('#6B6B73');
+    expect(contrast(LIGHT.fg2, LIGHT.sidebar)).toBeGreaterThanOrEqual(4.5);
   });
-  it('body and secondary text are readable in light mode', () => {
-    expect(contrast(d.neutral[9], '#ffffff')).toBeGreaterThanOrEqual(7);
-    expect(contrast(d.neutral[6], '#ffffff')).toBeGreaterThanOrEqual(AA);
+  it('the decorative border is too faint for form controls, so controls use the input-border token', () => {
+    expect(contrast(LIGHT.line, LIGHT.surface)).toBeLessThan(3);
+    expect(contrast(LIGHT.lineInput, LIGHT.surface)).toBeGreaterThanOrEqual(3);
   });
-  it('body text is readable in dark mode', () => {
-    expect(contrast(d.dark[0], d.dark[7])).toBeGreaterThanOrEqual(7);
+  it('dark mode base values', () => {
+    expect([DARK.bg, DARK.surface, DARK.sidebar, DARK.line, DARK.fg, DARK.fg2]).toEqual(['#09090B', '#111113', '#0C0C0E', '#27272A', '#FAFAFA', '#A1A1AA']);
   });
-  it('shades go from light to dark', () => {
-    const l = d.primary.map((x: string) => luminance(x));
-    for (let i = 1; i < l.length; i++) expect(l[i]).toBeLessThan(l[i - 1]);
+  it('chart palette in fixed order', () => {
+    expect(CHART.light).toEqual(['#14907F', '#3B6FD4', '#C9671C']);
+    expect(CHART.dark).toEqual(['#22A690', '#5B8DEF', '#D4742A']);
+  });
+  it('there is no second accent in the stylesheet (Sky is logo-only)', () => {
+    expect(css).not.toMatch(/data-accent/);
+    expect(css.toLowerCase()).not.toContain('#5daef4');
   });
 });
 
-describe('brand is configuration, not code (Master Prompt §6, TD-17)', () => {
-  it('a second brand changes name and fonts follow the locale, with no code change', () => {
-    const other: Brand = { ...DEFAULT_BRAND, productName: { fa: 'سازه‌یار', en: 'Sazeyar' } };
-    const a = createPaxTheme(DEFAULT_BRAND, 'fa');
-    const b = createPaxTheme(other, 'en');
-    const c = createPaxTheme(other, 'fr');
-    expect((a.other as any).brand.productName.en).toBe('PAX');
-    expect((b.other as any).brand.productName.en).toBe('Sazeyar');
-    expect(a.fontFamily).toMatch(/^"Vazirmatn Variable"/);
-    expect(b.fontFamily).toMatch(/^"Inter Variable"/);
-    expect(c.fontFamily).toMatch(/^"Inter Variable"/);
+describe.each(['light', 'dark'] as const)('%s theme', (mode) => {
+  const t = THEMES[mode];
+  it('styles.css matches tokens.ts for every token', () => {
+    for (const [k, v] of Object.entries(CSS_VAR) as Array<[keyof ThemeTokens, string]>) {
+      expect(cssVars[mode][v], `${k} (${v})`).toBe(t[k]);
+    }
+  });
+  it.each(TEXT_PAIRS)('text %s on %s >= 4.5:1', (fg, bg) => {
+    expect(contrast(t[fg], t[bg])).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(NON_TEXT_PAIRS)('non-text %s on %s >= 3:1', (fg, bg) => {
+    expect(contrast(t[fg], t[bg])).toBeGreaterThanOrEqual(3);
   });
 });
 
-describe('owner palette (ADR-015, ADR-016)', () => {
-  it('uses the brief colours and the logo blue unchanged', () => {
-    const d = DIRECTIONS.pax;
-    expect(d.primary[4]).toBe(BRAND_COLORS.sky);
-    expect(d.primary[d.buttonShade]).toBe(BRAND_COLORS.sky);
-    expect(d.neutral[1]).toBe(BRAND_COLORS.snow);
-    expect(d.neutral[5]).toBe(BRAND_COLORS.steel);
-    expect(d.neutral[9]).toBe(BRAND_COLORS.graphite);
-    expect(d.dark[6]).toBe(BRAND_COLORS.graphite);
-    expect(d.dark[7]).toBe(BRAND_COLORS.carbon);
+describe('logo keeps its own colours (not the UI accent)', () => {
+  it('navy outline and Sky beam on light, white outline on dark', () => {
+    expect(LOGO_COLORS.light).toEqual({ ink: '#0f2533', accent: '#5daef4' });
+    expect(LOGO_COLORS.dark).toEqual({ ink: '#ffffff', accent: '#5daef4' });
+    expect(LOGO_COLORS.light.accent).not.toBe(LIGHT.accent.toLowerCase());
   });
-  it('dark-mode accent is readable on Graphite cards too', () => {
-    const d = DIRECTIONS.pax;
-    expect(contrast(d.primary[d.primaryShadeDark], d.dark[6])).toBeGreaterThanOrEqual(AA);
+  it('Sky is never usable as text on light surfaces (2.38:1)', () => {
+    expect(contrast('#5DAEF4', '#FFFFFF')).toBeLessThan(3);
   });
-  it('Steel is not used for text on light surfaces (3.08:1), secondary text step is', () => {
-    expect(contrast(BRAND_COLORS.steel, '#ffffff')).toBeLessThan(AA);
-    expect(contrast(DIRECTIONS.pax.neutral[6], BRAND_COLORS.snow)).toBeGreaterThanOrEqual(AA);
+  it('the navy outline stays legible on the light background', () => {
+    expect(contrast(LOGO_COLORS.light.ink, LIGHT.bg)).toBeGreaterThanOrEqual(7);
   });
 });
 
-describe('theme overrides never contain undefined values', () => {
-  it.each(['fa', 'en'] as const)('locale %s', l => {
-    const th = createPaxTheme(DEFAULT_BRAND, l) as Record<string, unknown>;
-    for (const [k, v] of Object.entries(th)) expect(v, k).not.toBeUndefined();
+describe('scales and brand', () => {
+  it('spacing is on the 4-px grid and radii stay small', () => {
+    for (const v of Object.values(SPACE)) expect(v % 4).toBe(0);
+    expect(Math.max(...Object.values(RADIUS))).toBeLessThanOrEqual(8);
+  });
+  it('density rows 30–36 px and controls 28–32 px', () => {
+    expect(DENSITY.comfortable).toMatchObject({ row: 36, control: 32 });
+    expect(DENSITY.compact).toMatchObject({ row: 30, control: 28 });
+  });
+  it('brand is configuration (renamable without code changes)', () => {
+    expect(DEFAULT_BRAND.productName.en).toBe('PAX');
+    expect(DEFAULT_BRAND.slogan.en).toBe('From Strategy to Execution.');
+    const other = { ...DEFAULT_BRAND, productName: { fa: 'سازه‌یار', en: 'Sazeyar' } };
+    expect(other.descriptor).toBe(DEFAULT_BRAND.descriptor);
   });
 });

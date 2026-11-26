@@ -3,10 +3,10 @@ import { ArrowUpRight, Bell, CircleCheck, CircleDashed, Lock, Pin, PinOff, Searc
 import { MODULES, RECENT_MODULES, moduleById, type Entitlement, type ModuleDef, type ModuleId } from '@/data/core';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
-import { Badge, Input, Kbd } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Tooltip } from '@/components/ui/overlays';
+import { cn } from '@pax/ui';
+import { Badge, Input, Kbd } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Tooltip } from '@pax/ui';
 import { useShell } from '@/components/shell/context';
 import { ModuleIcon } from './meta';
 

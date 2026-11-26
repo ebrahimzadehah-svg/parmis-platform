@@ -1,90 +1,203 @@
-/* PAX design tokens (DESIGN.md §3). Source of truth for every surface: public website, Platform Owner Console,
-   Company Workspace, Module Workspaces, Project Workspace. Components never hard-code a colour, size or name.
-   Owner brief 1405/09/05 (ADR-015): Carbon #08090A, Graphite #15181D, Snow #F7F8FA, Steel #8B949E; Inter (en, fr) and
-   Vazirmatn (fa). Accent: the logo blue Sky #5DAEF4 (owner, ADR-016; replaces the brief's Emerald). Extra steps exist only where WCAG 2.2 AA requires them (DESIGN.md §3.1). */
+/* PAX design tokens as TypeScript constants (DESIGN.md §3). They mirror the CSS variables in styles.css, which is what
+   components actually read; packages/ui/test checks that both stay identical and that every text pair meets WCAG 2.2 AA.
+   Base: owner palette (ADR-015). UI accent: Emerald (ADR-017, which supersedes ADR-016 for the UI accent).
+   The logo keeps its own colours (navy outline, Sky beam): see Logo.tsx. Logo colours are NOT the UI accent. */
 
-/** Ten shades, lightest to darkest (Mantine colour tuple convention). */
-export type Shades = readonly [string, string, string, string, string, string, string, string, string, string];
-
-export const BRAND_COLORS = {
-  carbon: '#08090A',
-  graphite: '#15181D',
-  snow: '#F7F8FA',
-  steel: '#8B949E',
-  /** Logo blue, the UI accent (ADR-016). */
-  sky: '#5DAEF4',
+/** The owner's suggested palette, as given in the brief (light mode). */
+export const OWNER_PALETTE = {
+  background: '#FAFAFA',
+  surface: '#FFFFFF',
+  sidebar: '#F4F4F5',
+  border: '#E4E4E7',
+  text: '#18181B',
+  /** Brief value; 4.40:1 on Sidebar, so secondary text uses the AA step `fg2` instead (DESIGN.md §3.1). */
+  textSecondary: '#71717A',
+  emerald: '#168575',
 } as const;
 
-export interface Direction {
-  id: 'pax';
-  name: { fa: string; en: string };
-  idea: { fa: string; en: string };
-  primary: Shades;
-  /** Shade for links, focus ring and thin indicators in light mode: >= 4.5:1 on white and Snow. */
-  primaryShadeLight: number;
-  /** Shade used everywhere in dark mode: >= 4.5:1 on Carbon and Graphite. */
-  primaryShadeDark: number;
-  /** Shade of filled primary buttons in both modes (with Carbon text). */
-  buttonShade: number;
-  neutral: Shades;
-  dark: Shades;
-  radius: 'sm' | 'md';
-  chart: { light: readonly [string, string, string]; dark: readonly [string, string, string] };
+export interface ThemeTokens {
+  bg: string;
+  surface: string;
+  surface2: string;
+  surface3: string;
+  sidebar: string;
+  sidebarHover: string;
+  sidebarActive: string;
+  line: string;
+  lineStrong: string;
+  /** Boundary of form controls: >= 3:1 against surface and background (WCAG 1.4.11). */
+  lineInput: string;
+  fg: string;
+  fg2: string;
+  fg2Sidebar: string;
+  /** Icons and decoration only, never text. */
+  fg3: string;
+  success: string;
+  successSoft: string;
+  warning: string;
+  warningSoft: string;
+  danger: string;
+  dangerSoft: string;
+  info: string;
+  infoSoft: string;
+  neutral: string;
+  neutralSoft: string;
+  purple: string;
+  purpleSoft: string;
+  accent: string;
+  accentHover: string;
+  onAccent: string;
+  accentText: string;
+  accentSoft: string;
+  accentSoftStrong: string;
+  focus: string;
+  chart1: string;
+  chart2: string;
+  chart3: string;
 }
 
-export const DIRECTIONS: Record<Direction['id'], Direction> = {
-  pax: {
-    id: 'pax',
-    name: { fa: 'PAX', en: 'PAX' },
-    idea: { fa: 'دقیق، کم‌رنگ و مهندسی‌شده: کربن، گرافیت، برفی، فولادی و آبی لوگو', en: 'Precise, restrained and engineered: Carbon, Graphite, Snow, Steel and the logo blue' },
-    /* Sky (logo blue) #5DAEF4 = shade 4: 2.38:1 on white, so never text on light surfaces; 8.38:1 under Carbon text,
-       so filled buttons are Sky with Carbon text in both modes. Light-mode links, focus ring and indicators use
-       shade 7 #1C64A8 (6.11 on white, 5.75 on Snow). Dark mode uses Sky itself (8.38 on Carbon, 7.48 on Graphite). */
-    primary: ['#EEF6FE', '#D9ECFC', '#B5D9F9', '#8CC4F7', '#5DAEF4', '#3A94E2', '#2478C8', '#1C64A8', '#175188', '#123D66'],
-    primaryShadeLight: 7,
-    primaryShadeDark: 4,
-    buttonShade: 4,
-    /* Steel neutrals from Snow (1) to Graphite (9). Steel #8B949E (5) is for icons and borders only (3.08:1 on white);
-       secondary text uses shade 6 #5E6A75 (5.53:1). */
-    neutral: ['#FBFBFC', '#F7F8FA', '#EEF0F3', '#E2E5EA', '#C9CED6', '#8B949E', '#5E6A75', '#3D4550', '#22272E', '#15181D'],
-    /* Dark surfaces: body Carbon (7), cards and inputs Graphite (6), dimmed text Steel (2). */
-    dark: ['#ECEEF1', '#C1C7CF', '#8B949E', '#4B535D', '#2A2F37', '#1E2229', '#15181D', '#08090A', '#050506', '#000000'],
-    radius: 'md',
-    /* Reference data-viz palette, first three slots (blue first, all-pairs safe in both modes). */
-    chart: { light: ['#2A78D6', '#EB6834', '#1BAF7A'], dark: ['#3987E5', '#D95926', '#199E70'] },
-  },
+export const LIGHT: ThemeTokens = {
+  bg: '#FAFAFA',
+  surface: '#FFFFFF',
+  surface2: '#F4F4F5',
+  surface3: '#ECECEE',
+  sidebar: '#F4F4F5',
+  sidebarHover: '#E9E9EC',
+  sidebarActive: '#E4E4E7',
+  line: '#E4E4E7',
+  lineStrong: '#C9C9CF',
+  lineInput: '#8F8F98',
+  fg: '#18181B',
+  fg2: '#6B6B73',
+  fg2Sidebar: '#63636B',
+  fg3: '#A1A1AA',
+  success: '#15803D',
+  successSoft: '#ECFDF3',
+  warning: '#B45309',
+  warningSoft: '#FFF7E6',
+  danger: '#C42B2B',
+  dangerSoft: '#FDF0F0',
+  info: '#1D5FBF',
+  infoSoft: '#EEF4FD',
+  neutral: '#63636B',
+  neutralSoft: '#F4F4F5',
+  purple: '#7342C7',
+  purpleSoft: '#F4EFFC',
+  accent: '#168575',
+  accentHover: '#127A6C',
+  onAccent: '#FFFFFF',
+  accentText: '#127A6C',
+  accentSoft: '#E7F3F1',
+  accentSoftStrong: '#CFE8E3',
+  focus: '#168575',
+  chart1: '#14907F',
+  chart2: '#3B6FD4',
+  chart3: '#C9671C',
 };
 
-/** Semantic status colours (never reused as chart series; always with icon + label). */
-export const STATUS = {
-  success: 'green',
-  warning: 'yellow',
-  danger: 'red',
-  info: 'blue',
+export const DARK: ThemeTokens = {
+  bg: '#09090B',
+  surface: '#111113',
+  surface2: '#18181B',
+  surface3: '#222226',
+  sidebar: '#0C0C0E',
+  sidebarHover: '#18181B',
+  sidebarActive: '#212125',
+  line: '#27272A',
+  lineStrong: '#3F3F46',
+  lineInput: '#6B6B74',
+  fg: '#FAFAFA',
+  fg2: '#A1A1AA',
+  fg2Sidebar: '#A1A1AA',
+  fg3: '#63636B',
+  success: '#4ADE80',
+  successSoft: '#0F2418',
+  warning: '#FBBF24',
+  warningSoft: '#2A1F08',
+  danger: '#F87171',
+  dangerSoft: '#2C1213',
+  info: '#6EA8FE',
+  infoSoft: '#0F1D33',
+  neutral: '#A1A1AA',
+  neutralSoft: '#1C1C1F',
+  purple: '#B195F5',
+  purpleSoft: '#1F1730',
+  accent: '#22A690',
+  accentHover: '#2BB9A1',
+  onAccent: '#09090B',
+  accentText: '#2BB9A1',
+  accentSoft: '#0E2622',
+  accentSoftStrong: '#13362F',
+  focus: '#22A690',
+  chart1: '#22A690',
+  chart2: '#5B8DEF',
+  chart3: '#D4742A',
+};
+
+/** CSS custom property behind each token (styles.css). */
+export const CSS_VAR: Record<keyof ThemeTokens, string> = {
+  bg: '--bg', surface: '--surface', surface2: '--surface-2', surface3: '--surface-3', sidebar: '--sidebar', sidebarHover: '--sidebar-hover',
+  sidebarActive: '--sidebar-active', line: '--line', lineStrong: '--line-strong', lineInput: '--line-input', fg: '--fg', fg2: '--fg-2',
+  fg2Sidebar: '--fg-2-sidebar', fg3: '--fg-3', success: '--success', successSoft: '--success-soft', warning: '--warning', warningSoft: '--warning-soft',
+  danger: '--danger', dangerSoft: '--danger-soft', info: '--info', infoSoft: '--info-soft', neutral: '--neutral', neutralSoft: '--neutral-soft',
+  purple: '--purple', purpleSoft: '--purple-soft', accent: '--accent', accentHover: '--accent-hover', onAccent: '--on-accent',
+  accentText: '--accent-text', accentSoft: '--accent-soft', accentSoftStrong: '--accent-soft-strong', focus: '--focus',
+  chart1: '--chart-1', chart2: '--chart-2', chart3: '--chart-3',
+};
+
+/** Categorical chart series, fixed order, max three per chart (validated for colour-blind safety). */
+export const CHART = {
+  light: [LIGHT.chart1, LIGHT.chart2, LIGHT.chart3],
+  dark: [DARK.chart1, DARK.chart2, DARK.chart3],
 } as const;
 
-/* Fonts: Inter (en, fr) and Vazirmatn (fa), both OFL, self-hosted (no third-party CDN). */
-export const FONT_FA = {
-  vazirmatn: { name: 'Vazirmatn', family: '"Vazirmatn Variable"' },
-} as const;
-export const FONT_EN = {
-  inter: { name: 'Inter', family: '"Inter Variable"' },
-} as const;
-export type FontFa = keyof typeof FONT_FA;
-export type FontEn = keyof typeof FONT_EN;
+/** Text / background pairs the components actually use; all must reach 4.5:1 (AA, normal text). */
+export const TEXT_PAIRS: ReadonlyArray<readonly [keyof ThemeTokens, keyof ThemeTokens]> = [
+  ['fg', 'bg'], ['fg', 'surface'], ['fg', 'surface2'], ['fg', 'sidebar'],
+  ['fg2', 'bg'], ['fg2', 'surface'], ['fg2', 'surface2'], ['fg2Sidebar', 'sidebar'], ['fg2Sidebar', 'sidebarHover'], ['fg2Sidebar', 'sidebarActive'],
+  ['accentText', 'bg'], ['accentText', 'surface'], ['accentText', 'accentSoft'], ['onAccent', 'accent'], ['onAccent', 'accentHover'],
+  ['success', 'successSoft'], ['warning', 'warningSoft'], ['danger', 'dangerSoft'], ['info', 'infoSoft'], ['neutral', 'neutralSoft'], ['purple', 'purpleSoft'],
+  ['success', 'surface'], ['warning', 'surface'], ['danger', 'surface'], ['info', 'surface'], ['purple', 'surface'],
+];
 
-export function fontStack(locale: 'fa' | 'en' | 'fr', fa: FontFa, en: FontEn): string {
-  const [first, second] = locale === 'fa' ? [FONT_FA[fa].family, FONT_EN[en].family] : [FONT_EN[en].family, FONT_FA[fa].family];
-  return `${first}, ${second}, system-ui, -apple-system, "Segoe UI", sans-serif`;
+/** Non-text pairs (focus ring, form-control boundaries, chart marks): 3:1 (WCAG 1.4.11). */
+export const NON_TEXT_PAIRS: ReadonlyArray<readonly [keyof ThemeTokens, keyof ThemeTokens]> = [
+  ['focus', 'surface'], ['focus', 'bg'], ['lineInput', 'surface'], ['lineInput', 'bg'], ['accent', 'surface'],
+  ['chart1', 'surface'], ['chart2', 'surface'], ['chart3', 'surface'],
+];
+
+/* Typography: Inter (en, fr) and Vazirmatn (fa), variable, OFL, self-hosted. */
+export const FONT_FAMILY = { en: '"Inter Variable"', fa: '"Vazirmatn Variable"' } as const;
+export const FONT_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+
+/** Font stack for a locale: Latin first in every locale (Inter has no Arabic script, so Persian falls through to Vazirmatn). */
+export function fontStack(_locale: 'fa' | 'en' | 'fr' = 'fa'): string {
+  return `${FONT_FAMILY.en}, ${FONT_FAMILY.fa}, ui-sans-serif, system-ui, sans-serif`;
 }
 
-export const FONT_MONO = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
+/** Type ramp (px): size / line height. Weights 400, 500, 600 only. */
+export const TYPE = {
+  '2xs': [11, 16], xs: [12, 16], sm: [13, 20], base: [14, 20], lg: [16, 24], xl: [20, 28], '2xl': [24, 32],
+} as const;
+export const WEIGHTS = [400, 500, 600] as const;
 
-/** 4-px spacing grid (DESIGN.md §3.4). */
-export const SPACE = { 0: 0, 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40, 12: 48, 16: 64, 20: 80, 24: 96 } as const;
+/** 4-px spacing grid. */
+export const SPACE = { 0: 0, 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40, 12: 48, 16: 64 } as const;
 
-/** Breakpoints in px (DESIGN.md §8). */
-export const BREAKPOINTS = { xs: 480, sm: 768, md: 1024, lg: 1280, xl: 1536 } as const;
+/** Radii (px): nothing larger except avatars and pills. */
+export const RADIUS = { xs: 3, sm: 4, md: 6, lg: 8 } as const;
 
-/** Motion: short and functional only (DESIGN.md §3.7). */
-export const MOTION = { fast: '120ms', base: '180ms', slow: '240ms', ease: 'cubic-bezier(.2,0,0,1)' } as const;
+/** Density modes: row height, control height, cell padding (px). */
+export const DENSITY = {
+  comfortable: { row: 36, control: 32, cell: 12 },
+  compact: { row: 30, control: 28, cell: 10 },
+} as const;
+
+/** Layout constants of the application shell (px). */
+export const SHELL = { sidebar: 240, rail: 52, topBar: 44, pageGutter: 24, sheetMin: 480, sheetMax: 640 } as const;
+
+/** Breakpoints (px). */
+export const BREAKPOINTS = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 } as const;
+
+/** Motion: short and functional only. */
+export const MOTION = { fast: '120ms', base: '140ms', sheet: '180ms', ease: 'cubic-bezier(.2,.8,.2,1)' } as const;

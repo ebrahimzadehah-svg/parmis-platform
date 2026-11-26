@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Check, ChevronRight, X } from 'lucide-react';
-import { cn } from '@/lib/cn';
+import { cn } from '../cn';
 
 /* Floating layers: the only places that carry a shadow. */
 

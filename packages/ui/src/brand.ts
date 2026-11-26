@@ -1,23 +1,16 @@
 /* Brand configuration (Master Prompt §6: the product must be renamable without wide code changes; TD-17).
-   Product name: Pax (owner, 1405/09/05, ADR-014). A deployment or a white-label customer supplies its own Brand. */
-import type { LogoConcept } from './Logo';
-import type { Direction, FontEn, FontFa } from './tokens';
+   Product name PAX (ADR-014); descriptor and slogan per DESIGN.md §2. A white-label deployment supplies its own Brand.
+   Visual tokens live in tokens.ts / styles.css; the logo geometry and colours in Logo.tsx. */
 
 export interface Brand {
   productName: { fa: string; en: string };
-  /** Category line under the name (DESIGN.md §2). */
+  /** Category line under the name. */
   descriptor: { fa: string; en: string; fr: string };
-  /** Slogan (DESIGN.md §2). */
   slogan: { fa: string; en: string; fr: string };
-  /** One or two letters shown in the logo mark until a real logo exists. */
+  /** Letter of the monogram used below the wordmark's minimum size. */
   mark: string;
-  /** URL of a logo image (optional); when absent the mark is drawn from `mark` and the primary colour. */
+  /** URL of a customer logo image (white label); when absent the PAX wordmark is drawn. */
   logoUrl?: string;
-  /** Drawn logo used when there is no logo file (Pax wordmark). */
-  logo: LogoConcept;
-  direction: Direction['id'];
-  fontFa: FontFa;
-  fontEn: FontEn;
 }
 
 export const DEFAULT_BRAND: Brand = {
@@ -25,8 +18,4 @@ export const DEFAULT_BRAND: Brand = {
   descriptor: { fa: 'پلتفرم یکپارچه‌ی مدیریت سازمانی', en: 'Unified Enterprise Management Platform', fr: 'Plateforme unifiée de gestion d’entreprise' },
   slogan: { fa: 'از راهبرد تا اجرا.', en: 'From Strategy to Execution.', fr: 'De la stratégie à l’exécution.' },
   mark: 'P',
-  logo: 'pax',
-  direction: 'pax',
-  fontFa: 'vazirmatn',
-  fontEn: 'inter',
 };

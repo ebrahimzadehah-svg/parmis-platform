@@ -6,7 +6,7 @@
 |---|---|
 | Phase 0 — Discovery & Reverse Engineering | ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)) |
 | Phase 1 — Target SaaS Architecture | ✅ کامل ([برنامه](docs/phase1/PHASE1_PLAN.md)؛ تصمیم‌های بازبینی در ADR-012) |
-| Phase 2 — Product Website & Design System | **در جریان** ([برنامه](docs/phase2/PHASE2_PLAN.md))؛ هویت بصری نهایی: [DESIGN.md](DESIGN.md) (ADR-015) |
+| Phase 2 — Product Website & Design System | **در جریان** (رابط: گزینه‌ی A با زمردی، ADR-017) ([برنامه](docs/phase2/PHASE2_PLAN.md))؛ هویت بصری نهایی: [DESIGN.md](DESIGN.md) (ADR-015) |
 | Phase 3 تا 10 | شروع نشده |
 
 ## Phase 0 — جزئیات
@@ -230,3 +230,11 @@
 - **رنگ تأکید آبی لوگو (ADR-016)** و **نقشه‌ی سایت** (`docs/phase2/SITEMAP.md`)؛ اسکلت Astro در `apps/site` نیمه‌کاره و **متوقف** (اسکریپت‌ها تغییر نام دادند تا ساخت سراسری را خراب نکند).
 - **مالک طراحی رابط نرم‌افزار را رد کرد** و بازطراحی اساسی خواست (دستور کامل با منابع الهام Plane، Attio، Linear، Mercury، Untitled UI). ساخته شد: **`apps/ui-preview`** با سه گزینه (A شبیه Attio، B شبیه Linear، C شبیه Plane)، هر کدام هفت صفحه، فارسی و انگلیسی، روشن و تیره، دو رنگ تأکید (زمردی دستور تازه / آبی لوگو). فناوری: Tailwind v4 + Radix (الگوی shadcn/ui) + lucide + TanStack Table روی همان React و Vite. توضیح: [`docs/phase2/UI_OPTIONS.md`](docs/phase2/UI_OPTIONS.md). ۱۰۹ تست (هم‌خوانی واژه‌نامه‌ها، کنتراست).
 - **منتظر مالک:** انتخاب یکی از سه گزینه و رنگ تأکید (زمردی یا آبی؛ دستور تازه زمردی پیشنهاد کرده ولی ADR-016 آبی است). سپس Design System نهایی در DESIGN.md و اجرای سراسری.
+
+## Handover Summary — جلسه‌ی ۲۱ (۱۴۰۵/۰۹/۰۶)
+
+- **مالک گزینه‌ی A با رنگ زمردی را انتخاب کرد (ADR-017).** لوگو با تیر آبی می‌ماند؛ ADR-016 برای رابط جایگزین شد.
+- **Design System نهایی در `packages/ui` (`@pax/ui`)**: `styles.css` (توکن‌های روشن و تیره + تم Tailwind v4)، `components` (الگوی shadcn/ui روی Radix)، `charts`، `shell` (پوسته‌ی گزینه‌ی A، وابسته به Props)، `blocks`، `tokens.ts`، `brand.ts`، `Logo.tsx`، `contrast.ts`. **Mantine و `apps/ui-gallery` حذف شدند.** `apps/ui-preview` از `@pax/ui` استفاده می‌کند؛ B و C بایگانی.
+- **`DESIGN.md` بازنویسی شد** مطابق کد. TECH_STACK: Tailwind + Radix + Lucide + TanStack Table.
+- **تست‌ها:** ۸۳ در `packages/ui`، ۴ Preview، ۴ دامنه؛ هر ۲۱ صفحه بدون خطا بررسی شد.
+- **مانده:** انتقال جدول داده به `packages/ui`؛ طراحی موبایل؛ ادامه‌ی وب‌سایت (`apps/site` متوقف) با همین Design System.

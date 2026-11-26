@@ -1,17 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Check, CircleCheck, Clock, Ellipsis, FileArchive, FileSpreadsheet, FileText, Link2, Maximize2, Minimize2, Paperclip, Printer, Send,
+  CircleCheck, Clock, Ellipsis, FileArchive, FileSpreadsheet, FileText, Link2, Maximize2, Minimize2, Paperclip, Printer, Send,
   Undo2, X, CornerDownLeft, ShieldCheck, History,
 } from 'lucide-react';
 import { PEOPLE, projectById } from '@/data/core';
 import { STATEMENT, STATEMENT_AUDIT, STATEMENT_COMMENTS, STATEMENT_FILES, STATEMENT_LINES, STATEMENT_RELATED, STATEMENT_STEPS } from '@/data/statement';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
-import { Avatar, Badge, Code, Progress } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls';
-import { Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Tooltip } from '@/components/ui/overlays';
+import { cn } from '@pax/ui';
+import { ApprovalTimeline, Avatar, Badge, Code, Progress } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Tooltip } from '@pax/ui';
 import { useShell } from '@/components/shell/context';
 import { ProjectDot } from '@/components/shell/common';
 
@@ -165,27 +165,14 @@ export function StatementDetail({ mode, onClose, onToggleMode }: { mode: 'sheet'
   const timeline = (
     <section>
       <h2 className="mb-2 text-xs font-medium text-fg-2">{r.timeline}</h2>
-      <ol className="relative">
-        {STATEMENT_STEPS.map((st, i) => (
-          <li key={i} className="relative flex gap-3 pb-3 last:pb-0">
-            {i < STATEMENT_STEPS.length - 1 && <span aria-hidden className={cn('absolute start-[9px] top-5 h-[calc(100%-16px)] w-px', st.state === 'done' ? 'bg-success' : 'bg-line')} />}
-            <span className={cn('z-[1] mt-0.5 flex size-[19px] shrink-0 items-center justify-center rounded-full border',
-              st.state === 'done' ? 'border-success bg-success-soft text-success' : st.state === 'current' ? 'border-info bg-info-soft text-info' : 'border-line bg-surface text-fg-3')}>
-              {st.state === 'done' ? <Check className="size-3" strokeWidth={2.5} /> : st.state === 'current' ? <Clock className="size-3" /> : <span className="size-1 rounded-full bg-current" />}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 text-sm">
-                <span className="font-medium">{l(st.step)}</span>
-                <span className="text-fg-2">{l(PEOPLE[st.actor].name)}</span>
-                {st.decision && <Badge tone={st.state === 'done' ? 'success' : 'neutral'}>{l(st.decision)}</Badge>}
-                {st.state === 'current' && <Badge tone="info">{r.waitingYou}</Badge>}
-                <span className="ms-auto text-xs text-fg-2">{st.at ? `${fmt.date(st.at)} ${fmt.time(st.at)}` : st.state === 'current' ? r.stepCurrent : r.stepUpcoming}</span>
-              </div>
-              {st.comment && <p className="mt-1 rounded-md bg-surface-2 px-2.5 py-1.5 text-sm text-fg">{l(st.comment)}</p>}
-            </div>
-          </li>
-        ))}
-      </ol>
+      <ApprovalTimeline steps={STATEMENT_STEPS.map((st) => ({
+        title: l(st.step),
+        actor: l(PEOPLE[st.actor].name),
+        state: st.state === 'returned' ? 'done' : st.state,
+        when: st.at ? `${fmt.date(st.at)} ${fmt.time(st.at)}` : st.state === 'current' ? r.stepCurrent : r.stepUpcoming,
+        badges: <>{st.decision && <Badge tone={st.state === 'done' ? 'success' : 'neutral'}>{l(st.decision)}</Badge>}{st.state === 'current' && <Badge tone="info">{r.waitingYou}</Badge>}</>,
+        comment: st.comment ? l(st.comment) : undefined,
+      }))} />
     </section>
   );
 

@@ -9,6 +9,8 @@
 
 export type LogoConcept = 'pax';
 
+/** Logo colours are fixed by the owner (navy outline, Sky beam) and are NOT the UI accent (Emerald, ADR-017). */
+
 export const LOGO_COLORS = {
   light: { ink: '#0f2533', accent: '#5daef4' },
   dark: { ink: '#ffffff', accent: '#5daef4' },

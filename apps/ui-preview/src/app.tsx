@@ -1,6 +1,6 @@
 import { DirectionProvider } from '@radix-ui/react-direction';
 import { PrefsProvider, usePrefs } from '@/lib/prefs';
-import { TooltipProvider } from '@/components/ui/overlays';
+import { TooltipProvider } from '@pax/ui';
 import { ShellProvider } from '@/components/shell/context';
 import { CommandPalette, ShortcutsDialog } from '@/components/shell/common';
 import { PreviewToolbar } from '@/components/shell/preview-toolbar';

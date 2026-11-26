@@ -9,12 +9,12 @@ import { ME, MODULES, PEOPLE, PROJECTS, RECENT_MODULES, moduleById, projectById,
 import { APPROVALS, TASKS } from '@/data/work';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
+import { cn } from '@pax/ui';
 import { TODAY } from '@/lib/format';
-import { Avatar, Badge, Code, Progress } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger, Segmented, Select } from '@/components/ui/controls';
-import { Popover, PopoverContent, PopoverTrigger, SheetContent, Tooltip } from '@/components/ui/overlays';
+import { Avatar, Badge, Code, Progress } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, Segmented, Select } from '@pax/ui';
+import { Popover, PopoverContent, PopoverTrigger, SheetContent, Tooltip } from '@pax/ui';
 import { Breadcrumbs, CompanySwitcher, NewMenu, NotificationsPopover, ProjectDot, ProjectSwitcher, UNREAD_COUNT, UserMenu } from '@/components/shell/common';
 import { ApprovalsPopover, NavItem, TasksPopover, useInward } from '@/components/shell/nav';
 import { useShell } from '@/components/shell/context';

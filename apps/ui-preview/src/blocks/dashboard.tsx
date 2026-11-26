@@ -8,15 +8,15 @@ import { ACTIVITY, AGING, ALERTS, APPROVALS, CASH_FLOW, INSIGHTS, KPI, TASKS, ty
 import { CRITICAL } from '@/data/pc';
 import { useT } from '@/lib/i18n';
 import { usePrefs, type PageId } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
-import { Avatar, Badge, Code, Progress } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/controls';
+import { cn } from '@pax/ui';
+import { Avatar, Badge, Code, Progress } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Checkbox } from '@pax/ui';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuTrigger, Tooltip,
-} from '@/components/ui/overlays';
-import { BarChart, HBars, Legend, SERIES, Sparkline } from '@/components/charts/charts';
+} from '@pax/ui';
+import { BarChart, HBars, Legend, SERIES, Sparkline, KpiTile as DsKpiTile } from '@pax/ui';
 import { HealthBadge, IndexValue, ModuleIcon, toneIconClass } from './meta';
 import { Panel } from './panel';
 import { useShell } from '@/components/shell/context';
@@ -200,13 +200,13 @@ export function Widget({ id, size }: { id: WidgetId; size: WidgetSize }) {
 
 function KpiTile({ label, value, sub, icon, tone, spark, onClick }: { label: string; value: ReactNode; sub: ReactNode; icon?: ReactNode; tone?: DataTone; spark?: number[]; onClick?: () => void }) {
   const { option } = usePrefs();
+  if (option === 'A') return <DsKpiTile label={label} value={value} sub={sub} icon={icon} tone={tone} onClick={onClick} />;
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
         'group flex min-w-0 flex-col items-start gap-1 text-start outline-none focus-visible:outline-2 focus-visible:outline-focus',
-        option === 'A' && 'rounded-lg border border-line bg-surface px-3 py-2.5 hover:border-line-strong',
         option === 'B' && 'px-3 py-2.5 hover:bg-surface-2',
         option === 'C' && 'rounded-md border border-line bg-surface px-3 py-2.5 hover:bg-surface-2',
       )}

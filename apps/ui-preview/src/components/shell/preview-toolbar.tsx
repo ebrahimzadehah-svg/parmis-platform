@@ -1,7 +1,7 @@
 import { ChevronDown, Eye, X } from 'lucide-react';
 import { OPTIONS, PAGES, usePrefs } from '@/lib/prefs';
 import { useT } from '@/lib/i18n';
-import { cn } from '@/lib/cn';
+import { cn } from '@pax/ui';
 
 /* Floating preview controls. Deliberately styled unlike the product (dark slab, dashed amber edge, fixed
    colours that ignore the theme) so nobody mistakes it for product UI. */
@@ -62,8 +62,9 @@ export function PreviewToolbar() {
         </button>
       </header>
       <div className="flex flex-col gap-1.5">
-        <Seg label={tb.option} value={p.option} options={OPTIONS.map((o) => ({ v: o, label: o }))} onChange={(v) => p.go(p.page, '', v)} />
-        <p className="ps-16 text-[10.5px] leading-4 text-[#a1a1aa]">{{ A: tb.optA, B: tb.optB, C: tb.optC }[p.option]}</p>
+        <Seg label={tb.option} value={p.option} options={OPTIONS.map((o) => ({ v: o, label: o === 'A' ? `A · ${tb.chosen}` : o }))} onChange={(v) => p.go(p.page, '', v)} />
+        <p className={cn('ps-16 text-[10.5px] leading-4', p.option === 'A' ? 'text-[#a1a1aa]' : 'text-[#fbbf24]')}>{{ A: tb.optA, B: tb.optB, C: tb.optC }[p.option]}</p>
+        {p.option !== 'A' && <p className="ps-16 text-[10.5px] leading-4 text-[#a1a1aa]">{tb.archived}</p>}
         <div className="flex items-center gap-2">
           <label htmlFor="pv-page" className="w-14 shrink-0 text-[11px] text-[#a1a1aa]">{tb.page}</label>
           <div className="relative flex-1">
@@ -80,7 +81,6 @@ export function PreviewToolbar() {
         </div>
         <Seg label={tb.language} value={p.lang} options={[{ v: 'fa', label: 'FA' }, { v: 'en', label: 'EN' }]} onChange={(v) => p.set({ lang: v })} />
         <Seg label={tb.theme} value={p.theme} options={[{ v: 'light', label: t.shell.light }, { v: 'dark', label: t.shell.dark }]} onChange={(v) => p.set({ theme: v })} />
-        <Seg label={tb.accent} value={p.accent} options={[{ v: 'emerald', label: tb.emerald }, { v: 'sky', label: tb.sky }]} onChange={(v) => p.set({ accent: v })} />
         <Seg label={tb.density} value={p.density} options={[{ v: 'compact', label: t.shell.compact }, { v: 'comfortable', label: t.shell.comfortable }]} onChange={(v) => p.set({ density: v })} />
       </div>
     </section>

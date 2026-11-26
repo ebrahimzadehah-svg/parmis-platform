@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 /* Preview preferences: option, page (in the URL hash, so links are shareable) and the display
-   choices (in localStorage). Defaults per brief: A, dashboard, fa, light, Emerald, comfortable. */
+   choices (in localStorage). Defaults: A (chosen, ADR-017), dashboard, fa, light, comfortable.
+   The accent is no longer a choice: Emerald is the design system's only UI accent. */
 
 export const OPTIONS = ['A', 'B', 'C'] as const;
 export const PAGES = ['dashboard', 'launcher', 'project', 'finance', 'pc', 'record', 'roles'] as const;
@@ -9,7 +10,6 @@ export type OptionId = (typeof OPTIONS)[number];
 export type PageId = (typeof PAGES)[number];
 export type Lang = 'fa' | 'en';
 export type Theme = 'light' | 'dark';
-export type Accent = 'emerald' | 'sky';
 export type Density = 'compact' | 'comfortable';
 
 export interface Prefs {
@@ -19,13 +19,12 @@ export interface Prefs {
   sub: string;
   lang: Lang;
   theme: Theme;
-  accent: Accent;
   density: Density;
   collapsed: Record<OptionId, boolean>;
   toolbarOpen: boolean;
 }
 
-const STORE_KEY = 'pax-ui-preview:v1';
+const STORE_KEY = 'pax-ui-preview:v2';
 
 const DEFAULTS: Prefs = {
   option: 'A',
@@ -33,7 +32,6 @@ const DEFAULTS: Prefs = {
   sub: '',
   lang: 'fa',
   theme: 'light',
-  accent: 'emerald',
   density: 'comfortable',
   collapsed: { A: false, B: false, C: false },
   toolbarOpen: true,
@@ -90,7 +88,6 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     el.lang = prefs.lang;
     el.dir = prefs.lang === 'fa' ? 'rtl' : 'ltr';
     el.dataset.theme = prefs.theme;
-    el.dataset.accent = prefs.accent;
     el.dataset.density = prefs.density;
     el.dataset.option = option;
   }, [prefs]);

@@ -1,7 +1,6 @@
 import { forwardRef, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import * as SeparatorPrimitive from '@radix-ui/react-separator';
-import { cn } from '@/lib/cn';
-import { usePrefs } from '@/lib/prefs';
+import { cn } from '../cn';
 
 /* Small presentational primitives (shadcn pattern, written in place). */
 
@@ -127,11 +126,9 @@ export const toneClass = { text: toneText, bg: toneBg, dot: toneDot };
 export function Badge({
   tone = 'neutral', children, icon, variant = 'soft', className,
 }: { tone?: Tone; children: ReactNode; icon?: ReactNode; variant?: 'soft' | 'outline' | 'plain'; className?: string }) {
-  // Option B is monochrome: status keeps its coloured glyph but drops the tinted background.
-  const { option } = usePrefs();
-  if (option === 'B' && variant === 'soft') variant = 'plain';
   return (
     <span
+      data-badge={variant}
       className={cn(
         'inline-flex h-5 max-w-full items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-xs font-medium',
         variant === 'soft' && cn(toneBg[tone], toneText[tone]),
@@ -141,7 +138,7 @@ export function Badge({
         className,
       )}
     >
-      <span className={cn('inline-flex shrink-0', variant !== 'soft' && toneText[tone])}>{icon ?? <span aria-hidden className={cn('size-1.5 rounded-full', toneDot[tone])} />}</span>
+      <span className={cn('inline-flex shrink-0', toneText[tone])}>{icon ?? <span aria-hidden className={cn('size-1.5 rounded-full', toneDot[tone])} />}</span>
       <span className={cn('truncate', variant !== 'soft' && 'text-fg')}>{children}</span>
     </span>
   );

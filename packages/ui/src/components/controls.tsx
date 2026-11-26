@@ -6,7 +6,7 @@ import * as SelectPrimitive from '@radix-ui/react-select';
 import * as ScrollAreaPrimitive from '@radix-ui/react-scroll-area';
 import * as CollapsiblePrimitive from '@radix-ui/react-collapsible';
 import { Check, ChevronDown, Minus } from 'lucide-react';
-import { cn } from '@/lib/cn';
+import { cn } from '../cn';
 
 /* ---------------------------------------------------------------- tabs */
 

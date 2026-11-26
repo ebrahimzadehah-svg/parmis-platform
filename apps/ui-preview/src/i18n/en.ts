@@ -51,8 +51,9 @@ export const en = {
   },
   toolbar: {
     title: 'Design preview', notProduct: 'Preview controls, not part of the product', option: 'Option', page: 'Page', language: 'Language',
-    theme: 'Theme', accent: 'Accent', density: 'Density', hide: 'Hide preview controls', show: 'Show preview controls',
-    emerald: 'Emerald', sky: 'Sky', optA: 'A · Attio-like', optB: 'B · Linear-like', optC: 'C · Plane-like',
+    theme: 'Theme', density: 'Density', hide: 'Hide preview controls', show: 'Show preview controls',
+    chosen: 'chosen', archived: 'Rejected alternatives (archived): kept for reference only, not the design system.',
+    optA: 'A · Attio-inspired, Emerald: the design system (ADR-017)', optB: 'B · Linear-inspired: rejected alternative (archived)', optC: 'C · Plane-inspired: rejected alternative (archived)',
   },
   status: {
     draft: 'Draft', pending: 'In approval', returned: 'Returned', approved: 'Approved', posted: 'Posted', paid: 'Paid', rejected: 'Rejected',

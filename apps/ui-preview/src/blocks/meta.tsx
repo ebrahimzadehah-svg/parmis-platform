@@ -7,8 +7,8 @@ import type { ModuleId, ProjectHealth } from '@/data/core';
 import type { DocStatus } from '@/data/finance';
 import type { MsStatus } from '@/data/pc';
 import type { Dict } from '@/i18n/en';
-import { Badge, type Tone } from '@/components/ui/primitives';
-import { cn } from '@/lib/cn';
+import { Badge, type Tone } from '@pax/ui';
+import { cn } from '@pax/ui';
 
 /* Mapping of domain states to tone, icon and label. One icon per concept. */
 

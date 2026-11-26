@@ -3,10 +3,10 @@ import { PEOPLE } from '@/data/core';
 import { CRITICAL, EVM, LOOK_AHEAD, MILESTONES, SLIP_AREAS, SLIP_MONTHS, S_CURVE, GANTT } from '@/data/pc';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
+import { cn } from '@pax/ui';
 import { daysBetween } from '@/lib/format';
-import { Avatar, Badge, Code, Progress } from '@/components/ui/primitives';
-import { Legend, LineChart, SERIES } from '@/components/charts/charts';
+import { Avatar, Badge, Code, Progress } from '@pax/ui';
+import { Legend, LineChart, SERIES } from '@pax/ui';
 import { MsBadge } from './meta';
 import { Panel } from './panel';
 

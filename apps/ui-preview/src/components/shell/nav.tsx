@@ -2,12 +2,11 @@ import { forwardRef, type ReactNode } from 'react';
 import { ListTodo, Inbox } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
-import { Tooltip, Popover, PopoverContent, PopoverTrigger } from '@/components/ui/overlays';
+import { cn, NavItem as DsNavItem, Tooltip, Popover, PopoverContent, PopoverTrigger, useInward as dsUseInward } from '@pax/ui';
 import { ApprovalList, TaskList } from '@/blocks/dashboard';
 import { APPROVALS, TASKS } from '@/data/work';
 
-/* Sidebar item used by all shells. `look` picks the option's style; collapsed = icon rail with tooltip. */
+/* Sidebar item. Option A (the design system) renders @pax/ui's NavItem; looks B and C are the archived alternatives. */
 
 export type NavLook = 'A' | 'B' | 'C';
 
@@ -32,6 +31,9 @@ export const NavItem = forwardRef<HTMLButtonElement, NavItemProps>(function NavI
   ref,
 ) {
   const { dir } = usePrefs();
+  if (look === 'A') {
+    return <DsNavItem ref={ref} icon={icon} label={label} tooltip={tooltip} count={count} countTone={countTone} active={active} collapsed={collapsed} onClick={onClick} trailing={trailing} depth={depth} shortcut={shortcut} className={className} {...rest} />;
+  }
   const h = look === 'B' ? 'h-7' : 'h-8';
   const btn = (
     <button
@@ -44,14 +46,12 @@ export const NavItem = forwardRef<HTMLButtonElement, NavItemProps>(function NavI
         'group/nav relative flex w-full min-w-0 items-center gap-2 rounded-md text-start outline-none transition-colors',
         'focus-visible:outline-2 focus-visible:outline-focus [&_svg]:size-4 [&_svg]:shrink-0',
         h,
-        collapsed ? 'justify-center px-0' : depth === 0 ? 'px-2' : depth === 1 ? (look === 'C' ? 'ps-8 pe-2' : 'ps-8 pe-2') : 'ps-11 pe-2',
+        collapsed ? 'justify-center px-0' : depth === 0 ? 'px-2' : depth === 1 ? 'ps-8 pe-2' : 'ps-11 pe-2',
         look === 'B' ? 'text-[13px]' : 'text-sm',
         active
-          ? look === 'A'
-            ? 'bg-surface text-fg font-medium shadow-[0_0_0_1px_var(--line)]'
-            : look === 'B'
-              ? 'bg-sidebar-active text-fg'
-              : 'bg-accent-soft text-fg font-medium'
+          ? look === 'B'
+            ? 'bg-sidebar-active text-fg'
+            : 'bg-accent-soft text-fg font-medium'
           : 'text-fg-2s hover:bg-sidebar-hover hover:text-fg',
         className,
       )}
@@ -97,7 +97,4 @@ export function ApprovalsPopover({ trigger, side = 'right' }: { trigger: ReactNo
   );
 }
 
-/** Physical side that points from the sidebar into the content (Radix `side` is not direction-aware). */
-export function useInward(): 'left' | 'right' {
-  return usePrefs().dir === 'rtl' ? 'left' : 'right';
-}
+export const useInward = dsUseInward;

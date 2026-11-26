@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
+import { cn, Panel as DsPanel, PageTitle as DsPageTitle } from '@pax/ui';
 
 /* Section chrome that changes per option:
    A  card: white surface, 1-px border, 8-px radius, 40-px header
@@ -22,7 +22,7 @@ export function Panel({
   id?: string;
 }) {
   const { option } = usePrefs();
-  const headerA = 'flex h-10 items-center gap-2 border-b border-line px-3';
+  if (option === 'A') return <DsPanel title={title} meta={meta} actions={actions} icon={icon} className={className} bodyClassName={bodyClassName} flush={flush} id={id}>{children}</DsPanel>;
   const headerB = 'flex h-8 items-center gap-2 px-3';
   const headerC = 'flex h-9 items-center gap-2 border-b border-line bg-surface-2/60 px-3';
   return (
@@ -30,14 +30,13 @@ export function Panel({
       id={id}
       className={cn(
         'flex min-w-0 flex-col',
-        option === 'A' && 'rounded-lg border border-line bg-surface',
         option === 'B' && 'rounded-md border border-line bg-surface',
         option === 'C' && 'rounded-md border border-line bg-surface',
         className,
       )}
     >
       {title && (
-        <header className={option === 'A' ? headerA : option === 'B' ? headerB : headerC}>
+        <header className={option === 'B' ? headerB : headerC}>
           {icon && <span className="text-fg-2 [&_svg]:size-4">{icon}</span>}
           <h2 className={cn('truncate font-semibold text-fg', option === 'B' ? 'text-xs text-fg-2' : 'text-sm')}>{title}</h2>
           {meta && <span className="num truncate text-xs text-fg-2">{meta}</span>}
@@ -52,6 +51,7 @@ export function Panel({
 /** Page header used inside the content area (title, count, actions). Each option styles it differently. */
 export function PageTitle({ title, count, children, sub }: { title: ReactNode; count?: ReactNode; children?: ReactNode; sub?: ReactNode }) {
   const { option } = usePrefs();
+  if (option === 'A') return <DsPageTitle title={title} count={count} sub={sub}>{children}</DsPageTitle>;
   return (
     <div className={cn('flex min-w-0 items-center gap-3', option === 'B' ? 'h-11' : 'h-12')}>
       <div className="flex min-w-0 items-baseline gap-2">

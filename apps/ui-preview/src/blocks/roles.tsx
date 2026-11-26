@@ -4,11 +4,11 @@ import { MODULES, PEOPLE, type ModuleId } from '@/data/core';
 import { ACTIONS, AUTHORITY, ROLES, ROLE_MEMBERS, SENSITIVE, TEMPLATE_MODULES, extras, has, type Action, type Grant, type Role, type Scope } from '@/data/roles';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
-import { cn } from '@/lib/cn';
-import { Avatar, Badge, Code, Input } from '@/components/ui/primitives';
-import { Button } from '@/components/ui/button';
-import { Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls';
-import { Tooltip } from '@/components/ui/overlays';
+import { cn } from '@pax/ui';
+import { Avatar, Badge, Code, Input } from '@pax/ui';
+import { Button } from '@pax/ui';
+import { Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Tooltip } from '@pax/ui';
 import { ModuleIcon } from './meta';
 import { useShell } from '@/components/shell/context';
 
