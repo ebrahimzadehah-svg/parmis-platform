@@ -61,6 +61,16 @@ describe('architecture rules', () => {
     expect(bad).toEqual([]);
   });
 
+  it('modules use raw sql only in migrations (TH-07; DATA_MODEL 1-3)', () => {
+    const bad: string[] = [];
+    for (const f of moduleFiles) {
+      const rel = relative(MODULES_DIR, f).split(sep).join('/');
+      if (rel.includes('/migrations/') || ENV_EXCEPTIONS.has(rel) || rel.endsWith('health.controller.ts')) continue;
+      if (/import\s*\{[^}]*\bsql\b[^}]*\}\s*from\s*['"]kysely['"]/.test(readFileSync(f, 'utf8'))) bad.push(rel);
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('every module folder has a manifest and a public API', () => {
     for (const m of readdirSync(MODULES_DIR)) {
       expect(() => statSync(join(MODULES_DIR, m, 'manifest.ts')), `${m}/manifest.ts`).not.toThrow();

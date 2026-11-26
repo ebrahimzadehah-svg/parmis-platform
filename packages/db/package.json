@@ -1,0 +1,22 @@
+{
+  "name": "@pax/db",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Data access foundations: tenant-scoped Kysely (TENANCY_MODEL section 3 layer 2), UUIDv7 ids, table classification, migration helpers (DATA_MODEL section 1).",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pax/shared": "*",
+    "kysely": "^0.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

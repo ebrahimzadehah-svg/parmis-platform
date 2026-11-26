@@ -56,6 +56,15 @@ describe('module registry', () => {
     expect(issues).toContain('company-core: migration number 0003 already used by 0003_identity_users');
   });
 
+  it('only the audit module may declare audit-database migrations, and their names are checked too', () => {
+    expect(issuesOf([{ ...mod('identity', 'platform', 'idn_'), auditMigrations: () => ({ '0009_identity_x': noop }) }]))
+      .toContain('identity: only the audit module may declare audit migrations');
+    expect(issuesOf([
+      { ...mod('audit', 'shared-service', 'aud_'), auditMigrations: () => ({ '0005_audit_x': noop }) },
+      { ...mod('identity', 'platform', 'idn_'), migrations: { '0005_identity_y': noop } },
+    ])).toContain('identity: migration number 0005 already used by 0005_audit_x');
+  });
+
   it('rejects a permission declared by two modules', () => {
     /* The schema already prevents foreign prefixes, so a duplicate can only be within one module id registered twice */
     const issues = issuesOf([

@@ -5,6 +5,7 @@
 #   tools/deploy/api-staging.sh rollback   point dist to the release before the current one, restart, smoke test
 #   tools/deploy/api-staging.sh switch ID  point dist to release ID, restart, smoke test
 #   tools/deploy/api-staging.sh status     show current and available releases
+#   tools/deploy/api-staging.sh selftest   database isolation and privilege checks of the current release (runs after deploy too)
 # Release ids are UTC timestamps, so name order is release order. The spike's plain dist/ was kept as
 # releases/legacy-* but cannot start from there (it reads .env by a fixed relative path): never a rollback target.
 #
@@ -75,6 +76,7 @@ REMOTE
     cmd_rollback || true
     exit 1
   fi
+  cmd_selftest
 }
 
 cmd_switch() {
@@ -100,10 +102,15 @@ REMOTE
 
 cmd_rollback() { cmd_switch previous; }
 
+cmd_selftest() {
+  remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/selftest.js"
+}
+
 case "${1:-}" in
   deploy) cmd_deploy ;;
   rollback) cmd_rollback ;;
   switch) [[ -n "${2:-}" ]] || { echo "usage: $0 switch <release-id>" >&2; exit 2; }; cmd_switch "$2" ;;
   status) cmd_status ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  selftest) cmd_selftest ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
 esac

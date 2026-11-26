@@ -12,6 +12,7 @@ export interface Registry {
   readonly modules: readonly RegisteredModule[];
   readonly byId: ReadonlyMap<ModuleId, RegisteredModule>;
   readonly migrations: Readonly<Record<string, Migration>>;
+  readonly auditMigrations: (schema: string) => Readonly<Record<string, Migration>>;
   readonly permissions: readonly string[];
 }
 
@@ -62,28 +63,33 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
     }
   }
 
-  /* Migrations: unique names, owned by the declaring module, unique sequence numbers */
+  /* Migrations (main and audit database): unique names, owned by the declaring module, unique sequence numbers */
   const migrations: Record<string, Migration> = {};
+  const seen = new Set<string>();
   const numbers = new Map<string, string>();
   for (const m of parsed) {
-    for (const [name, migration] of Object.entries(m.migrations ?? {})) {
-      if (migrations[name]) { issues.push(`${m.manifest.id}: migration ${name} declared twice`); continue; }
-      if (!LEGACY_MIGRATIONS.has(name)) {
-        const match = MIGRATION_NAME.exec(name);
-        if (!match) { issues.push(`${m.manifest.id}: migration ${name} must be NNNN_<module>_<description>`); continue; }
-        if (match[2] !== m.manifest.id) issues.push(`${m.manifest.id}: migration ${name} is named for module ${match[2]}`);
-        const other = numbers.get(match[1]);
-        if (other) issues.push(`${m.manifest.id}: migration number ${match[1]} already used by ${other}`);
-        numbers.set(match[1], name);
-      }
-      migrations[name] = migration;
+    if (m.auditMigrations && m.manifest.id !== 'audit') issues.push(`${m.manifest.id}: only the audit module may declare audit migrations`);
+    const names = [...Object.keys(m.migrations ?? {}), ...Object.keys(m.auditMigrations?.('audit') ?? {})];
+    for (const name of names) {
+      if (seen.has(name)) { issues.push(`${m.manifest.id}: migration ${name} declared twice`); continue; }
+      seen.add(name);
+      if (LEGACY_MIGRATIONS.has(name)) continue;
+      const match = MIGRATION_NAME.exec(name);
+      if (!match) { issues.push(`${m.manifest.id}: migration ${name} must be NNNN_<module>_<description>`); continue; }
+      if (match[2] !== m.manifest.id) issues.push(`${m.manifest.id}: migration ${name} is named for module ${match[2]}`);
+      const other = numbers.get(match[1]!);
+      if (other) issues.push(`${m.manifest.id}: migration number ${match[1]} already used by ${other}`);
+      numbers.set(match[1]!, name);
     }
+    Object.assign(migrations, m.migrations ?? {});
   }
 
   const ordered = topologicalOrder(parsed, byId, issues);
   if (issues.length) throw new RegistryError(issues);
 
-  return { modules: ordered, byId, migrations, permissions: [...permissionOwner.keys()].sort() };
+  const auditModule = byId.get('audit');
+  const auditMigrations = (schema: string) => ({ ...(auditModule?.auditMigrations?.(schema) ?? {}) });
+  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort() };
 }
 
 /* Required dependencies must form a DAG; optional ones may point either way and do not order */

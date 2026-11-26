@@ -19,13 +19,20 @@ export function releaseId(dir: string = __dirname): string {
   return process.env.PAX_RELEASE || 'dev';
 }
 
-export function loadEnv(): void {
-  const file = process.env.PARMIS_ENV_FILE || resolve(envHome(), '.env');
-  if (!existsSync(file)) return;
+/* Parses KEY=VALUE lines of an environment file (missing file = empty) */
+export function readEnvFile(file: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!existsSync(file)) return out;
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2];
+    if (m) out[m[1]!] = m[2]!;
   }
+  return out;
+}
+
+/* Loads an environment file into process.env; never overrides variables that are already set */
+export function loadEnv(file: string = process.env.PARMIS_ENV_FILE || resolve(envHome(), '.env')): void {
+  for (const [k, v] of Object.entries(readEnvFile(file))) if (process.env[k] === undefined) process.env[k] = v;
 }
 export function need(name: string): string {
   const v = process.env[name];

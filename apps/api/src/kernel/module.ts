@@ -10,6 +10,8 @@ export interface PaxModule {
   readonly providers?: readonly Provider[];
   /* Names: NNNN_<module-id>_<description> (ROADMAP section 7); numbers are global across modules */
   readonly migrations?: Readonly<Record<string, Migration>>;
+  /* Migrations for the separate audit database (SECURITY_ARCHITECTURE 4-3), given its schema name; only the audit module */
+  readonly auditMigrations?: (schema: string) => Readonly<Record<string, Migration>>;
   /* Cron work items, run by jobs.runDue in later packages; declared here so the registry knows them */
   readonly jobs?: readonly string[];
 }
