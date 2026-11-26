@@ -18,12 +18,14 @@
     "hash-wasm": "^4.13.0",
     "kysely": "^0.28.0",
     "mysql2": "^3.11.0",
+    "nodemailer": "^7.0.13",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.2",
     "vitest": "^3.0.0"

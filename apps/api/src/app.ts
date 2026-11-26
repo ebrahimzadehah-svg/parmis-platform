@@ -8,7 +8,7 @@ import { BOOT_INFO, type BootInfo } from './kernel/boot-info';
 import { Database } from './kernel/db';
 import type { PaxModule } from './kernel/module';
 import { buildRegistry, type Registry } from './kernel/module-registry';
-import { LogMailer } from './kernel/mailer';
+import { mailerFromEnv } from './kernel/mailer';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
 import { attachContext, contextOf } from './kernel/request-context';
 import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
@@ -36,7 +36,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const providers: Provider[] = [
     { provide: Database, useValue: opts.database ?? new Database() },
     { provide: BOOT_INFO, useValue: boot },
-    { provide: MAILER, useValue: opts.mailer ?? new LogMailer() },
+    { provide: MAILER, useValue: opts.mailer ?? mailerFromEnv() },
     { provide: APP_GUARD, useClass: DenyByDefaultGuard },
     { provide: MODULE_REQUIREMENTS, useValue: new Map(registry.modules.map((m) => [m.manifest.id, m.manifest.dependsOn.required])) },
     {

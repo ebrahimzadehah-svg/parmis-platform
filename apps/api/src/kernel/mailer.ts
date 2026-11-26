@@ -19,3 +19,46 @@ export class MemoryMailer implements Mailer {
   readonly sent: MailMessage[] = [];
   async send(m: MailMessage): Promise<void> { this.sent.push(m); }
 }
+
+/* SMTP delivery (ADR-024): authenticated TLS to the domain's own mail server, sender notifications@pax-parmis.fr.
+   Outside production a recipient must be on PAX_MAIL_ALLOWLIST (comma-separated addresses or @domains);
+   everything else, and every message when the list is empty, goes only to the log mailer. The application never
+   logs message bodies of real sends (they can hold one-time links). */
+export interface SmtpSettings { host: string; port: number; user: string; password: string; from: string; allowlist: string[]; production: boolean }
+
+export function smtpFromEnv(env: NodeJS.ProcessEnv = process.env): SmtpSettings | null {
+  if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASSWORD) return null;
+  return {
+    host: env.SMTP_HOST, port: Number(env.SMTP_PORT ?? 465), user: env.SMTP_USER, password: env.SMTP_PASSWORD,
+    from: env.MAIL_FROM ?? env.SMTP_USER, production: env.PAX_ENV === 'production',
+    allowlist: (env.PAX_MAIL_ALLOWLIST ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  };
+}
+
+export const allowedRecipient = (to: string, s: Pick<SmtpSettings, 'allowlist' | 'production'>) => {
+  if (s.production) return true;
+  const addr = to.trim().toLowerCase();
+  return s.allowlist.some((a) => (a.startsWith('@') ? addr.endsWith(a) : addr === a));
+};
+
+type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }> };
+
+export class SmtpMailer implements Mailer {
+  private transport?: Transport;
+  constructor(private readonly s: SmtpSettings, private readonly fallback: Mailer = new LogMailer(), private readonly makeTransport?: () => Transport) {}
+
+  async send(m: MailMessage): Promise<void> {
+    if (!allowedRecipient(m.to, this.s)) return this.fallback.send(m);
+    this.transport ??= this.makeTransport?.() ?? (await import('nodemailer')).createTransport({
+      host: this.s.host, port: this.s.port, secure: this.s.port === 465, auth: { user: this.s.user, pass: this.s.password },
+      requireTLS: true, tls: { minVersion: 'TLSv1.2' }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
+    }) as Transport;
+    await this.transport.sendMail({ from: this.s.from, to: m.to, subject: m.subject, text: m.text });
+    await this.fallback.send({ ...m, text: '[sent by SMTP; body not logged]' });
+  }
+}
+
+export function mailerFromEnv(env: NodeJS.ProcessEnv = process.env): Mailer {
+  const s = smtpFromEnv(env);
+  return s ? new SmtpMailer(s) : new LogMailer();
+}
