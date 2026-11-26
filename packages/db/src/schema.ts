@@ -29,6 +29,8 @@ export function withStd<T extends string, C extends string>(b: CreateTableBuilde
 }
 
 /* Composite FK (tenant_id, column) -> ref(tenant_id, id): a row can never point at another tenant's row */
+/* Constraint names are unique per database in MariaDB, so the default name includes the source table */
 export function tenantForeignKey<T extends string, C extends string>(b: CreateTableBuilder<T, C>, column: C, refTable: string, name?: string) {
-  return b.addForeignKeyConstraint(name ?? `fk_${refTable}_${column}`.slice(0, 64), ['tenant_id' as C, column], refTable, ['tenant_id', 'id']);
+  const table = b.toOperationNode().table.table.identifier.name;
+  return b.addForeignKeyConstraint(name ?? `fk_${table}_${column}`.slice(0, 64), ['tenant_id' as C, column], refTable, ['tenant_id', 'id']);
 }

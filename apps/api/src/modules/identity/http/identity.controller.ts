@@ -1,7 +1,7 @@
 /* Identity API (API_STRATEGY: /api/v1/identity/...). Thin: validation, cookies and error mapping only. */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Res } from '@nestjs/common';
 import {
-  acceptInvitationBody, changePasswordBody, mfaBody, reauthenticateBody, resetRedeemBody, resetRequestBody, signInBody, totpConfirmBody,
+  acceptInvitationBody, changePasswordBody, switchCompanyBody, mfaBody, reauthenticateBody, resetRedeemBody, resetRequestBody, signInBody, totpConfirmBody,
 } from '@pax/shared';
 import type { z } from 'zod';
 import { Authenticated, Public, StepUp } from '../../../kernel/access';
@@ -22,6 +22,7 @@ const STATUS: Record<IdentityError['code'], [number, string]> = {
   'invalid-or-expired-token': [400, 'The link is invalid or has expired'],
   'not-available': [503, 'Not available yet'],
   conflict: [409, 'Already exists'],
+  'mfa-enrolment-required': [403, 'This company requires two-step sign-in for your role; turn it on first'],
 };
 
 async function mapped<T>(fn: () => Promise<T>): Promise<T> {
@@ -76,6 +77,18 @@ export class IdentityController {
     const token = await mapped(() => this.identity.reauthenticate(s, body.password, body.code, client));
     setSession(reply, token);
     return { csrfToken: csrfTokenFor(token) };
+  }
+
+  @Get('companies') @Authenticated()
+  async companies(@CurrentSession() s: RequestSession) { return { items: await this.identity.companies(s.userId), current: s.tenantId }; }
+
+  /* Choosing the active company: membership checked, session id rotated (CONVENTIONS 5). A company not found and one
+     the user does not belong to give the same answer. */
+  @Post('sessions/current/company') @Authenticated()
+  async switchCompany(@CurrentSession() s: RequestSession, @Body(new ZodPipe(switchCompanyBody)) body: z.infer<typeof switchCompanyBody>, @ClientIp() client: ClientInfo, @Res({ passthrough: true }) reply: Reply) {
+    const token = await mapped(() => this.identity.switchCompany(s, body.tenantId, client));
+    setSession(reply, token);
+    return { tenantId: body.tenantId, csrfToken: csrfTokenFor(token) };
   }
 
   @Get('sessions') @Authenticated()

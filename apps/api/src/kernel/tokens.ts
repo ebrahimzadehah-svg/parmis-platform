@@ -29,3 +29,20 @@ export const MAILER = Symbol('MAILER');
 /* Membership activation after an accepted invitation (company-core, package 3.4) */
 export interface MembershipSink { activate(tenantId: string, userId: string, roleKeys: readonly string[]): Promise<void> }
 export const MEMBERSHIP_SINK = Symbol('MEMBERSHIP_SINK');
+
+/* Permission catalogue from the registry (all permission keys, the sensitive ones, module of each) */
+export interface PermissionCatalogue { all: readonly string[]; sensitive: ReadonlySet<string> }
+export const PERMISSION_CATALOGUE = Symbol('PERMISSION_CATALOGUE');
+
+/* Steps 5 and 6 of the access order (implemented by company-core): active membership, then the permission in any scope */
+export type AuthorizeResult = 'allowed' | 'denied' | 'no-membership';
+export interface PermissionEngine { authorize(ctx: import('@pax/shared').RequestContext, permission: string): Promise<AuthorizeResult> }
+export const PERMISSION_ENGINE = Symbol('PERMISSION_ENGINE');
+
+/* Tenant directory for one identity (implemented by company-core; used by identity for the tenant switch) */
+export interface MembershipDirectory {
+  tenantsOf(userId: string): Promise<{ tenantId: string }[]>;
+  isActiveMember(tenantId: string, userId: string): Promise<boolean>;
+  requiresMfa(tenantId: string, userId: string): Promise<boolean>;
+}
+export const MEMBERSHIP_DIRECTORY = Symbol('MEMBERSHIP_DIRECTORY');

@@ -11,7 +11,7 @@ import { buildRegistry, type Registry } from './kernel/module-registry';
 import { mailerFromEnv } from './kernel/mailer';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
 import { attachContext, contextOf } from './kernel/request-context';
-import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
 export interface AppOptions {
   modules: readonly PaxModule[];
@@ -33,6 +33,8 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
     bootAt: new Date().toISOString(),
     modules: registry.modules.map((m) => `${m.manifest.id}@${m.manifest.version}`),
   };
+  const moduleProviders = registry.modules.flatMap((m) => m.providers ?? []);
+  const provided = (token: symbol) => moduleProviders.some((p) => typeof p === 'object' && 'provide' in p && p.provide === token);
   const providers: Provider[] = [
     { provide: Database, useValue: opts.database ?? new Database() },
     { provide: BOOT_INFO, useValue: boot },
@@ -44,10 +46,13 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
       useValue: new Map(registry.modules.flatMap((m) => (m.controllers ?? []).map((c) => [c, m.manifest.entitlement?.split(':')[0] ?? null] as const))),
     },
     /* Without a platform module nothing is entitled (fail closed) */
-    ...(registry.byId.has('platform') ? [] : [{ provide: ENTITLEMENT_SOURCE, useValue: { snapshot: async () => null } }]),
+    ...(provided(ENTITLEMENT_SOURCE) ? [] : [{ provide: ENTITLEMENT_SOURCE, useValue: { snapshot: async () => null } }]),
+    { provide: PERMISSION_CATALOGUE, useValue: { all: registry.permissions, sensitive: registry.sensitivePermissions } },
+    /* Without company-core nobody holds any permission (deny by default) */
+    ...(provided(PERMISSION_ENGINE) ? [] : [{ provide: PERMISSION_ENGINE, useValue: { authorize: async () => 'no-membership' } }]),
     /* Without an identity module there are no sessions */
-    ...(registry.byId.has('identity') && !opts.sessionResolver ? [] : [{ provide: SESSION_RESOLVER, useValue: opts.sessionResolver ?? { resolve: async () => null } }]),
-    ...registry.modules.flatMap((m) => m.providers ?? []),
+    ...(provided(SESSION_RESOLVER) && !opts.sessionResolver ? [] : [{ provide: SESSION_RESOLVER, useValue: opts.sessionResolver ?? { resolve: async () => null } }]),
+    ...moduleProviders.filter((p) => !(opts.sessionResolver && typeof p === 'object' && 'provide' in p && p.provide === SESSION_RESOLVER)),
   ];
 
   @Module({ controllers, providers })

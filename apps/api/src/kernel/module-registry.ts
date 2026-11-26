@@ -14,6 +14,7 @@ export interface Registry {
   readonly migrations: Readonly<Record<string, Migration>>;
   readonly auditMigrations: (schema: string) => Readonly<Record<string, Migration>>;
   readonly permissions: readonly string[];
+  readonly sensitivePermissions: ReadonlySet<string>;
 }
 
 export class RegistryError extends Error {
@@ -89,7 +90,8 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
 
   const auditModule = byId.get('audit');
   const auditMigrations = (schema: string) => ({ ...(auditModule?.auditMigrations?.(schema) ?? {}) });
-  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort() };
+  const sensitivePermissions = new Set(parsed.flatMap((m) => m.manifest.sensitivePermissions));
+  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions };
 }
 
 /* Required dependencies must form a DAG; optional ones may point either way and do not order */

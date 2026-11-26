@@ -35,6 +35,8 @@ export const moduleManifestSchema = z
       optional: z.array(moduleId).default([]),
     }).default({ required: [], optional: [] }),
     permissions: z.array(permissionName).default([]),
+    /* Never implied by view or edit; for AI always prohibited or high-risk (PERMISSION_MODEL P-6, AI_ACTION_POLICY AP-02) */
+    sensitivePermissions: z.array(permissionName).default([]),
     events: z.strictObject({
       emits: z.array(eventName).default([]),
       consumes: z.array(eventName).default([]),
@@ -51,6 +53,7 @@ export const moduleManifestSchema = z
     if (!kebab.test(m.id)) ctx.addIssue({ code: 'custom', path: ['id'], message: 'id must be kebab-case' });
     const own = (name: string) => name.split('.')[0] === m.id;
     m.permissions.forEach((p, i) => { if (!own(p)) ctx.addIssue({ code: 'custom', path: ['permissions', i], message: `permission ${p} must start with ${m.id}.` }); });
+    m.sensitivePermissions.forEach((p, i) => { if (!m.permissions.includes(p)) ctx.addIssue({ code: 'custom', path: ['sensitivePermissions', i], message: `sensitive permission ${p} is not declared in permissions` }); });
     m.events.emits.forEach((e, i) => { if (!own(e)) ctx.addIssue({ code: 'custom', path: ['events', 'emits', i], message: `emitted event ${e} must start with ${m.id}.` }); });
     m.ai.tools.forEach((t, i) => {
       if (!own(t.id)) ctx.addIssue({ code: 'custom', path: ['ai', 'tools', i, 'id'], message: `tool ${t.id} must start with ${m.id}.` });

@@ -46,6 +46,9 @@ export class Database {
      modules; the architecture test keeps every other module away from it. */
   platform(): Kysely<any> { return this.db.withPlugin(new PlatformOnlyPlugin()); }
 
+  /* Unscoped, for the one reviewed cross-tenant read (company-core/infra/membership-directory.ts) */
+  unscopedForDirectory(): Kysely<any> { return this.db; }
+
   async close(): Promise<void> { await this.instance?.destroy(); this.instance = undefined; }
 }
 

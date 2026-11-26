@@ -1,0 +1,30 @@
+/* Request bodies of the company-core API (one Zod contract for API, web app and later AI tools) */
+import { z } from 'zod';
+
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9._-]+$/);
+const name = z.string().trim().min(1).max(200);
+const country = z.string().regex(/^[A-Z]{2}$/);
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const reason = z.string().trim().min(3).max(500);
+export const SCOPE_TYPES = ['company', 'legal-entity', 'org-unit', 'project', 'own'] as const;
+
+export const updateProfileBody = z.strictObject({
+  version: z.number().int().positive(),
+  name: name.optional(), legalName: name.nullable().optional(), timezone: z.string().min(1).max(64).optional(),
+  settings: z.strictObject({ rounding: z.enum(['half-up', 'half-even']).optional(), calendar: z.enum(['persian', 'gregorian']).optional() }).optional(),
+});
+export const createLegalEntityBody = z.strictObject({ name, country, currency, registrationNo: z.string().trim().max(60).optional() });
+export const createOrgUnitBody = z.strictObject({ legalEntityId: uuid, parentId: uuid.nullable().optional(), code, name });
+export const createProjectBody = z.strictObject({ code, name, legalEntityId: uuid, orgUnitId: uuid.nullable().optional(), startDate: date.optional(), endDate: date.optional() });
+export const addProjectMemberBody = z.strictObject({ membershipId: uuid, title: z.string().trim().max(120).nullable().optional() });
+export const inviteMemberBody = z.strictObject({ email: z.string().trim().email().max(254), roleKeys: z.array(z.string().min(1).max(60)).max(10).default([]) });
+export const memberStatusBody = z.strictObject({ status: z.enum(['active', 'suspended']) });
+export const assignRoleBody = z.strictObject({
+  membershipId: uuid, roleKey: z.string().min(1).max(60),
+  scope: z.strictObject({ type: z.enum(SCOPE_TYPES), id: uuid.nullable(), includeDescendants: z.boolean().optional() }),
+  binding: z.enum(['fixed', 'member-of']).optional(), validTo: z.iso.datetime().nullable().optional(), reason,
+});
+export const switchCompanyBody = z.strictObject({ tenantId: uuid });
+export const idParam = uuid;

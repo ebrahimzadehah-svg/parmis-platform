@@ -1,0 +1,117 @@
+/* Company Core API (API_STRATEGY: /api/v1/company-core/...). Thin: validation and mapping. Every tenant route declares its
+   permission; record scope is enforced in the service (404 outside the caller's scope). */
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import {
+  addProjectMemberBody, assignRoleBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
+  updateProfileBody, type RequestContext,
+} from '@pax/shared';
+import type { z } from 'zod';
+import { Authenticated, Op, RequirePermission, StepUp } from '../../../kernel/access';
+import { ProblemException } from '../../../kernel/problem';
+import { Ctx } from '../../../kernel/request-context';
+import { ZodPipe } from '../../../kernel/validation';
+import { IdentityService } from '../../identity/public-api';
+import { PlatformService, QuotaExceededError } from '../../platform/public-api';
+import { AuthzService } from '../application/authz.service';
+import { CompanyService } from '../application/company.service';
+
+const userOf = (ctx: RequestContext) => (ctx.actor.kind === 'user' ? ctx.actor.userId : '');
+const id = new ZodPipe(idParam);
+
+@Controller('v1/company-core')
+export class CompanyController {
+  constructor(
+    @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(PlatformService) private readonly platform: PlatformService,
+    @Inject(IdentityService) private readonly identity: IdentityService,
+  ) {}
+
+  /* For the web app to show or hide controls; not a security control (PERMISSION_MODEL 3) */
+  @Get('me/access') @Authenticated()
+  async myAccess(@Ctx() ctx: RequestContext) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    const s = await this.authz.summary(ctx);
+    if (!s) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
+    const snapshot = await this.platform.snapshot(ctx.tenantId);
+    return { tenantId: ctx.tenantId, ...s, accessMode: snapshot?.accessMode ?? 'none', modules: snapshot ? Object.entries(snapshot.modules).filter(([, m]) => m.state === 'enabled').map(([k]) => k).sort() : [] };
+  }
+
+  @Get('profile') @RequirePermission('company-core.profile.view')
+  profile(@Ctx() ctx: RequestContext) { return this.company.profile(ctx); }
+
+  @Put('profile') @RequirePermission('company-core.profile.manage') @HttpCode(204)
+  async updateProfile(@Ctx() ctx: RequestContext, @Body(new ZodPipe(updateProfileBody)) b: z.infer<typeof updateProfileBody>) {
+    const { version, ...patch } = b;
+    await this.company.updateProfile(ctx, patch, version, userOf(ctx));
+  }
+
+  @Get('legal-entities') @RequirePermission('company-core.legal-entity.view')
+  async legalEntities(@Ctx() ctx: RequestContext) { return { items: await this.company.listLegalEntities(ctx) }; }
+
+  @Post('legal-entities') @RequirePermission('company-core.legal-entity.manage') @Op('expand')
+  async createLegalEntity(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createLegalEntityBody)) b: z.infer<typeof createLegalEntityBody>) {
+    try { await this.platform.reserve(ctx.tenantId!, 'legal_entities'); } catch (e) { throw quota(e); }
+    return { id: await this.company.createLegalEntity(ctx, b, userOf(ctx)) };
+  }
+
+  @Get('org-units') @RequirePermission('company-core.org-unit.view')
+  async orgUnits(@Ctx() ctx: RequestContext) { return { items: await this.company.listOrgUnits(ctx) }; }
+
+  @Post('org-units') @RequirePermission('company-core.org-unit.manage')
+  async createOrgUnit(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createOrgUnitBody)) b: z.infer<typeof createOrgUnitBody>) {
+    return { id: await this.company.createOrgUnit(ctx, b, userOf(ctx)) };
+  }
+
+  @Get('projects') @RequirePermission('company-core.project.view')
+  async projects(@Ctx() ctx: RequestContext) { return { items: await this.company.listProjects(ctx) }; }
+
+  @Get('projects/:id') @RequirePermission('company-core.project.view')
+  project(@Ctx() ctx: RequestContext, @Param('id', id) projectId: string) { return this.company.getProject(ctx, projectId); }
+
+  @Post('projects') @RequirePermission('company-core.project.create') @Op('expand')
+  async createProject(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createProjectBody)) b: z.infer<typeof createProjectBody>) {
+    try { await this.platform.reserve(ctx.tenantId!, 'active_projects'); } catch (e) { throw quota(e); }
+    return { id: await this.company.createProject(ctx, b, userOf(ctx)) };
+  }
+
+  @Post('projects/:id/members') @RequirePermission('company-core.project.manage') @HttpCode(204)
+  async addProjectMember(@Ctx() ctx: RequestContext, @Param('id', id) projectId: string, @Body(new ZodPipe(addProjectMemberBody)) b: z.infer<typeof addProjectMemberBody>) {
+    await this.company.addProjectMember(ctx, projectId, b.membershipId, b.title ?? null);
+  }
+
+  @Get('members') @RequirePermission('company-core.member.view')
+  async members(@Ctx() ctx: RequestContext) { return { items: await this.company.listMembers(ctx) }; }
+
+  @Post('members/invitations') @RequirePermission('company-core.member.invite') @Op('expand') @HttpCode(201)
+  async invite(@Ctx() ctx: RequestContext, @Body(new ZodPipe(inviteMemberBody)) b: z.infer<typeof inviteMemberBody>) {
+    if (b.roleKeys.includes('company-admin')) throw new ProblemException(400, 'validation', 'Company administrators are appointed by an existing administrator, not by invitation');
+    try { await this.platform.reserve(ctx.tenantId!, 'users_full'); } catch (e) { throw quota(e); }
+    return { id: await this.identity.createInvitation(ctx.tenantId!, b.email, b.roleKeys, userOf(ctx), 'https://staging.pax-parmis.fr/accept-invitation') };
+  }
+
+  @Put('members/:id/status') @RequirePermission('company-core.member.manage') @StepUp() @HttpCode(204)
+  async memberStatus(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string, @Body(new ZodPipe(memberStatusBody)) b: z.infer<typeof memberStatusBody>) {
+    await this.company.setMemberStatus(ctx, membershipId, b.status, userOf(ctx));
+  }
+
+  @Get('roles') @RequirePermission('company-core.role.view')
+  async roles(@Ctx() ctx: RequestContext) { return { items: await this.company.listRoles(ctx) }; }
+
+  @Get('members/:id/assignments') @RequirePermission('company-core.role.view')
+  async assignments(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string) { return { items: await this.company.listAssignments(ctx, membershipId) }; }
+
+  @Post('role-assignments') @RequirePermission('company-core.role.assign') @StepUp() @HttpCode(201)
+  async assign(@Ctx() ctx: RequestContext, @Body(new ZodPipe(assignRoleBody)) b: z.infer<typeof assignRoleBody>) {
+    return { id: await this.company.assignRole(ctx, { ...b, validTo: b.validTo ? new Date(b.validTo) : null }, userOf(ctx)) };
+  }
+
+  @Delete('role-assignments/:id') @RequirePermission('company-core.role.assign') @StepUp() @HttpCode(204)
+  async revoke(@Ctx() ctx: RequestContext, @Param('id', id) assignmentId: string) {
+    await this.company.revokeAssignment(ctx, assignmentId, userOf(ctx));
+  }
+}
+
+function quota(e: unknown): unknown {
+  return e instanceof QuotaExceededError ? new ProblemException(403, 'quota-exceeded', `The subscription limit for ${e.limitKey} is reached`) : e;
+}

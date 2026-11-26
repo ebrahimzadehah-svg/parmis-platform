@@ -8,7 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { checkAccess, type Operation } from '@pax/shared';
 import { ProblemException } from './problem';
 import { contextOf, sessionOf } from './request-context';
-import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, type ControllerEntitlements, type EntitlementSource } from './tokens';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, PERMISSION_ENGINE, type ControllerEntitlements, type EntitlementSource, type PermissionEngine } from './tokens';
 
 const PUBLIC = 'pax:access:public';
 const PERMISSION = 'pax:access:permission';
@@ -83,6 +83,7 @@ export class DenyByDefaultGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ENTITLEMENT_SOURCE) private readonly entitlements: EntitlementSource,
     @Inject(CONTROLLER_ENTITLEMENTS) private readonly owners: ControllerEntitlements,
+    @Inject(PERMISSION_ENGINE) private readonly permissions: PermissionEngine,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -101,15 +102,20 @@ export class DenyByDefaultGuard implements CanActivate {
     }
     if (auth) return true;
 
-    if (ctx.tenantId) {
-      const snapshot = await this.entitlements.snapshot(ctx.tenantId);
-      if (!snapshot) throw new ProblemException(403, 'tenant-suspended', DENIAL_TITLES['tenant-suspended']!);
-      const op = this.reflector.getAllAndOverride<Operation | undefined>(OPERATION, targets)
-        ?? (req.method === 'GET' || req.method === 'HEAD' ? 'read' : 'write');
-      const denial = checkAccess(snapshot, this.owners.get(context.getClass()) ?? null, op);
-      if (denial) throw new ProblemException(403, denial, DENIAL_TITLES[denial]!);
-    }
-    /* Permission engine arrives in 3.4 (authz.assert). Until then nothing beyond public routes is reachable. */
-    return false;
+    /* Tenant data needs an active company in the session (chosen with the tenant switch, never from the request) */
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    const snapshot = await this.entitlements.snapshot(ctx.tenantId);
+    if (!snapshot) throw new ProblemException(403, 'tenant-suspended', DENIAL_TITLES['tenant-suspended']!);
+    const op = this.reflector.getAllAndOverride<Operation | undefined>(OPERATION, targets)
+      ?? (req.method === 'GET' || req.method === 'HEAD' ? 'read' : 'write');
+    const denial = checkAccess(snapshot, this.owners.get(context.getClass()) ?? null, op);
+    if (denial) throw new ProblemException(403, denial, DENIAL_TITLES[denial]!);
+
+    /* Steps 5 and 6: active membership, then the permission in at least one scope. Record scope (step 7) is checked by
+       the module's service with authz.assert / applyScope and answers 404 outside the scope. */
+    const result = await this.permissions.authorize(ctx, permission!);
+    if (result === 'no-membership') throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
+    if (result !== 'allowed') throw new ProblemException(403, 'permission-denied', 'You do not have this permission');
+    return true;
   }
 }

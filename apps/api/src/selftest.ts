@@ -8,6 +8,8 @@
      5. platform: a sandbox tenant through provisioning, subscription, entitlement snapshot, override and quota
      6. identity, end to end over HTTP (in-process app on the staging database): sign-in, uniform errors, throttling,
         TOTP enrolment and replay, recovery code, password reset that does not bypass MFA, session revocation
+     7. company-core and the permission engine over HTTP: two synthetic companies, project scope, 404 outside scope,
+        isolation between companies, immediate revocation (MP-05), last-admin protection, suspended membership
    Exit code 0 only if every check passes. */
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
@@ -56,6 +58,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
   let auditRow: Buffer | undefined;
   let platformTenant: string | undefined;
   const selftestEmails: string[] = [];
+  const selftestTenants: string[] = [];
   try {
     await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
     await sql`DROP TABLE IF EXISTS ${sql.id(P)}`.execute(mig);
@@ -129,6 +132,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 6. Identity end to end */
     await identitySelftest(app, selftestEmails);
+
+    /* 7. Company core and permissions */
+    await companySelftest(app, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, String(errCode(e)));
   } finally {
@@ -136,6 +142,23 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
       await sql`DROP TABLE IF EXISTS ${sql.id(P)}`.execute(mig);
       if (AUDIT && auditRow) await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE id = ${auditRow}`.execute(mig);
+      /* company-core rows of the synthetic companies, children first */
+      for (const tid of selftestTenants) {
+        const t = toBin(tid);
+        for (const table of ['core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
+          'core_projects', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
+          if (table === 'core_org_units') await sql`UPDATE core_org_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
+          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
+        }
+        await sql`DELETE FROM idn_invitations WHERE tenant_id = ${t}`.execute(mig);
+        await sql`UPDATE idn_sessions SET active_tenant_id = NULL WHERE active_tenant_id = ${t}`.execute(mig);
+        for (const table of ['plat_usage_counters', 'plat_entitlement_snapshots', 'plat_entitlement_overrides', 'plat_subscription_items', 'plat_feature_flag_rules', 'plat_tenant_status_history']) {
+          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
+        }
+        await sql`DELETE h FROM plat_subscription_status_history h JOIN plat_subscriptions s ON s.id = h.subscription_id WHERE s.tenant_id = ${t}`.execute(mig);
+        await sql`DELETE FROM plat_subscriptions WHERE tenant_id = ${t}`.execute(mig);
+        await sql`DELETE FROM plat_tenants WHERE id = ${t}`.execute(mig);
+      }
       for (const email of selftestEmails) {
         const u = await sql<{ id: Buffer }>`SELECT id FROM idn_users WHERE email_normalized = ${normalizeEmail(email)}`.execute(mig);
         const id = u.rows[0]?.id;
@@ -251,6 +274,108 @@ async function identitySelftest(database: Database, emails: string[]) {
     const limited = await call('POST', '/v1/identity/sessions', { body: { email, password: newPassword } });
     record('identity: five failures in 15 minutes throttle the account (429, Retry-After)', limited.statusCode === 429 && Number(limited.headers['retry-after']) > 0);
     record('identity: notification mails went to the log mailer only', mailer.sent.some((m) => m.kind === 'mfa-enabled') && mailer.sent.some((m) => m.kind === 'password-changed'));
+  } finally {
+    await app.close();
+  }
+}
+
+/* ---------- 7. company core over HTTP ---------- */
+async function companySelftest(database: Database, emails: string[], tenants: string[]) {
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const http = app.getHttpAdapter().getInstance();
+  await http.ready();
+  const HOST = 'staging.pax-parmis.fr';
+  type Res = Awaited<ReturnType<typeof http.inject>>;
+  const call = (method: string, url: string, o: { token?: string; body?: unknown } = {}): Promise<Res> => http.inject({
+    method: method as never, url, payload: o.body as never,
+    headers: { host: HOST, origin: `https://${HOST}`, ...(o.token ? { cookie: `__Host-pax_sid=${o.token}`, 'x-csrf-token': csrfTokenFor(o.token) } : {}) },
+  });
+  const tokenOf = (r: Res) => /__Host-pax_sid=([A-Za-z0-9_-]{43})/.exec(String(r.headers['set-cookie'] ?? ''))?.[1];
+  const typeOf = (r: Res) => { try { return String(r.json().type ?? '').split('/').pop(); } catch { return ''; } };
+  const { IdentityService } = await import('./modules/identity/public-api');
+  const { PlatformService } = await import('./modules/platform/public-api');
+  const { CompanyService } = await import('./modules/company-core/public-api');
+  const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+
+  const stamp = Date.now();
+  const newUser = async (label: string) => {
+    const email = `selftest+${label}${stamp}@example.invalid`; emails.push(email);
+    const password = `${randomToken(18)} long enough`;
+    return { email, password, id: await identity.createUser(email, `Selftest ${label}`, password) };
+  };
+  const newTenant = async (label: string) => {
+    const id = await platform.createTenant({ slug: `selftest-${label}-${stamp}`, displayName: `Selftest ${label}`, kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+    tenants.push(id);
+    await platform.subscribe(id, [{ code: 'internal-all' }], 'active', 'selftest');
+    await platform.activateTenant(id, 'selftest');
+    return id;
+  };
+  /* Sign in; when asked, enrol TOTP (company administrators must) so the session reaches AAL2; then choose the company */
+  const signInTo = async (u: { email: string; password: string }, tenantId: string, enrol: boolean) => {
+    let token = tokenOf(await call('POST', '/v1/identity/sessions', { body: { email: u.email, password: u.password } }))!;
+    if (enrol) {
+      const secret = Buffer.from(decodeBase32((await call('POST', '/v1/identity/mfa/totp', { token })).json().secret));
+      token = tokenOf(await call('POST', '/v1/identity/mfa/totp/confirm', { token, body: { code: hotp(secret, stepAt(Date.now())) } }))!;
+    }
+    const sw = await call('POST', '/v1/identity/sessions/current/company', { token, body: { tenantId } });
+    return { token: tokenOf(sw) ?? token, status: sw.statusCode, type: typeOf(sw) };
+  };
+
+  try {
+    const [t1, t2] = [await newTenant('one'), await newTenant('two')];
+    const [admin1, admin2, member] = [await newUser('admin1'), await newUser('admin2'), await newUser('member')];
+    await company.setupCompany(t1, { name: 'Selftest One', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin1.id);
+    await company.setupCompany(t2, { name: 'Selftest Two', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin2.id);
+
+    const noMfa = await signInTo(admin1, t1, false);
+    record('company: an administrator without a second factor cannot enter the company', noMfa.status === 403 && noMfa.type === 'mfa-enrolment-required');
+    const a1 = (await signInTo(admin1, t1, true)).token;
+    const comps = await call('GET', '/v1/identity/companies', { token: a1 });
+    record('company: the company list shows only the user\'s companies', comps.json().items.length === 1 && comps.json().items[0].tenantId === t1);
+
+    const access = (await call('GET', '/v1/company-core/me/access', { token: a1 })).json();
+    record('company: administrator access summary includes role assignment, not AI or unbought modules', access.permissions.includes('company-core.role.assign') && !access.permissions.some((k: string) => k.startsWith('ai.')));
+
+    const le1 = (await call('GET', '/v1/company-core/legal-entities', { token: a1 })).json().items[0].id as string;
+    const unitN = (await call('POST', '/v1/company-core/org-units', { token: a1, body: { legalEntityId: le1, code: 'N', name: 'North' } })).json().id as string;
+    const unitN1 = (await call('POST', '/v1/company-core/org-units', { token: a1, body: { legalEntityId: le1, parentId: unitN, code: 'N1', name: 'North site' } })).json().id as string;
+    const pA = (await call('POST', '/v1/company-core/projects', { token: a1, body: { code: 'A', name: 'Project A', legalEntityId: le1, orgUnitId: unitN1 } })).json().id as string;
+    const pB = (await call('POST', '/v1/company-core/projects', { token: a1, body: { code: 'B', name: 'Project B', legalEntityId: le1 } })).json().id as string;
+    record('company: administrator creates legal structure and projects', Boolean(unitN && unitN1 && pA && pB));
+    record('company: duplicate project code is a conflict', (await call('POST', '/v1/company-core/projects', { token: a1, body: { code: 'A', name: 'Again', legalEntityId: le1 } })).statusCode === 409);
+
+    /* A member limited to project A (scenario 7) */
+    await company.activate(t1, member.id, []);
+    const memberRow = (await call('GET', '/v1/company-core/members', { token: a1 })).json().items.find((m: { userId: string }) => m.userId === member.id);
+    const assign = await call('POST', '/v1/company-core/role-assignments', { token: a1, body: { membershipId: memberRow.id, roleKey: 'project-member', scope: { type: 'project', id: pA }, reason: 'selftest scope' } });
+    record('company: assigning a role (step-up within 10 minutes) works', assign.statusCode === 201);
+    const wide = await call('POST', '/v1/company-core/role-assignments', { token: a1, body: { membershipId: memberRow.id, roleKey: 'project-member', scope: { type: 'company', id: null }, reason: 'too wide' } });
+    record('company: a role cannot be assigned wider than its maximum scope', wide.statusCode === 400);
+
+    const m1 = await signInTo(member, t1, false);
+    record('company: a member without an MFA-required role enters the company', m1.status === 201);
+    const list = (await call('GET', '/v1/company-core/projects', { token: m1.token })).json().items as { id: string }[];
+    record('company: the project list shows only the member\'s scope (scenario 7)', list.length === 1 && list[0]!.id === pA);
+    record('company: a project outside the scope answers 404 (not 403)', (await call('GET', `/v1/company-core/projects/${pB}`, { token: m1.token })).statusCode === 404);
+    record('company: no permission means 403 permission-denied', typeOf(await call('GET', '/v1/company-core/members', { token: m1.token })) === 'permission-denied');
+    record('company: a member cannot assign roles', typeOf(await call('POST', '/v1/company-core/role-assignments', { token: m1.token, body: { membershipId: memberRow.id, roleKey: 'executive', scope: { type: 'company', id: null }, reason: 'self promotion' } })) === 'permission-denied');
+
+    /* Isolation between companies (scenario 11) */
+    const a2 = (await signInTo(admin2, t2, true)).token;
+    record('company: another company\'s project answers 404', (await call('GET', `/v1/company-core/projects/${pA}`, { token: a2 })).statusCode === 404);
+    record('company: another company\'s project list is empty', (await call('GET', '/v1/company-core/projects', { token: a2 })).json().items.length === 0);
+    record('company: switching into a company without membership is refused', (await call('POST', '/v1/identity/sessions/current/company', { token: a2, body: { tenantId: t1 } })).statusCode === 400);
+
+    /* Immediate revocation (MP-05) */
+    const assignmentId = assign.json().id as string;
+    record('company: revoking the assignment succeeds', (await call('DELETE', `/v1/company-core/role-assignments/${assignmentId}`, { token: a1 })).statusCode === 204);
+    record('company: the revoked member loses access on the very next request', typeOf(await call('GET', '/v1/company-core/projects', { token: m1.token })) === 'permission-denied');
+
+    /* Last administrator and suspended membership */
+    const adminAssignments = (await call('GET', `/v1/company-core/members/${(await call('GET', '/v1/company-core/members', { token: a1 })).json().items.find((m: { userId: string }) => m.userId === admin1.id).id}/assignments`, { token: a1 })).json().items;
+    record('company: the last company administrator cannot be removed', typeOf(await call('DELETE', `/v1/company-core/role-assignments/${adminAssignments[0].id}`, { token: a1 })) === 'last-company-admin');
+    await call('PUT', `/v1/company-core/members/${memberRow.id}/status`, { token: a1, body: { status: 'suspended' } });
+    record('company: a suspended member is signed out of the company (401)', typeOf(await call('GET', '/v1/company-core/me/access', { token: m1.token })) === 'membership-inactive');
   } finally {
     await app.close();
   }

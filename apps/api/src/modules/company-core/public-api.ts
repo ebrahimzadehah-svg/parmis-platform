@@ -1,0 +1,4 @@
+/* Public API of company-core (ARCHITECTURE_BLUEPRINT section 1). Modules check access only through these (PERMISSION_MODEL 3). */
+export { AuthzService, applyScope } from './application/authz.service';
+export type { RecordScope, ScopeFilter, Decision } from './application/authz-engine';
+export { CompanyService, type CompanySetup } from './application/company.service';

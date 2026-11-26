@@ -12,12 +12,12 @@ import type { RequestContext } from '@pax/shared';
 
 const echoBody = z.object({ name: z.string().min(1) });
 
-@Controller('v1/company-core/probe')
+@Controller('v1/search/probe')
 class ProbeController {
   @Get('public') @Public()
   pub(@Ctx() ctx: RequestContext) { return { channel: ctx.actor.channel, locale: ctx.locale, hasId: ctx.requestId.length > 0 }; }
 
-  @Get('secret') @RequirePermission('company-core.probe.view')
+  @Get('secret') @RequirePermission('search.probe.view')
   secret() { return { leaked: true }; }
 
   @Post('echo') @Public()
@@ -27,11 +27,11 @@ class ProbeController {
   boom(): never { throw new Error('SELECT * FROM secret_table'); }
 }
 
-@Controller('v1/company-core/undeclared')
+@Controller('v1/search/undeclared')
 class UndeclaredController { @Get() handler() { return 1; } }
 
 const probeModule = {
-  manifest: { id: 'company-core', version: '0.0.0', kind: 'platform', tablePrefix: 'core_', entitlement: null, permissions: ['company-core.probe.view'] },
+  manifest: { id: 'search', version: '0.0.0', kind: 'shared-service', tablePrefix: 'srch_', entitlement: null, permissions: ['search.probe.view'] },
   controllers: [ProbeController],
 } as const;
 
@@ -64,13 +64,13 @@ describe('HTTP kernel', () => {
   });
 
   it('builds a request context with a server-generated id, echoed in x-request-id', async () => {
-    const r = await inject({ method: 'GET', url: '/v1/company-core/probe/public', headers: { 'accept-language': 'fr-FR,fa;q=0.8', 'x-request-id': 'attacker' } });
+    const r = await inject({ method: 'GET', url: '/v1/search/probe/public', headers: { 'accept-language': 'fr-FR,fa;q=0.8', 'x-request-id': 'attacker' } });
     expect(r.json()).toEqual({ channel: 'api', locale: 'fr', hasId: true });
     expect(r.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('denies by default: a permission route without a session is 401 problem+json', async () => {
-    const r = await inject({ method: 'GET', url: '/v1/company-core/probe/secret' });
+    const r = await inject({ method: 'GET', url: '/v1/search/probe/secret' });
     expect(r.statusCode).toBe(401);
     expect(r.headers['content-type']).toContain('application/problem+json');
     expect(r.json()).toMatchObject({ status: 401, type: expect.stringContaining('unauthenticated') });
@@ -84,15 +84,15 @@ describe('HTTP kernel', () => {
   });
 
   it('validation errors are 400 with field issues', async () => {
-    const r = await inject({ method: 'POST', url: '/v1/company-core/probe/echo', payload: { name: '' } });
+    const r = await inject({ method: 'POST', url: '/v1/search/probe/echo', payload: { name: '' } });
     expect(r.statusCode).toBe(400);
     expect(r.json().errors[0].path).toBe('name');
-    const ok = await inject({ method: 'POST', url: '/v1/company-core/probe/echo', payload: { name: 'PAX' } });
+    const ok = await inject({ method: 'POST', url: '/v1/search/probe/echo', payload: { name: 'PAX' } });
     expect(ok.json()).toEqual({ name: 'PAX' });
   });
 
   it('internal errors leak nothing and are logged with the request id', async () => {
-    const r = await inject({ method: 'GET', url: '/v1/company-core/probe/boom' });
+    const r = await inject({ method: 'GET', url: '/v1/search/probe/boom' });
     expect(r.statusCode).toBe(500);
     expect(r.body).not.toContain('secret_table');
     expect(logged).toContain(r.json().requestId);
@@ -104,7 +104,7 @@ describe('route access boot check', () => {
     expect(() => assertRoutesDeclareAccess([UndeclaredController], [])).toThrow(/UndeclaredController.handler: no @Public/);
   });
   it('refuses a permission no manifest declares', () => {
-    expect(() => assertRoutesDeclareAccess([ProbeController], [])).toThrow(/company-core.probe.view is not declared/);
+    expect(() => assertRoutesDeclareAccess([ProbeController], [])).toThrow(/search.probe.view is not declared/);
   });
   it('refuses to boot the app when a route is undeclared', async () => {
     const bad = { ...probeModule, controllers: [UndeclaredController] };

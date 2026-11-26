@@ -7,7 +7,7 @@ import { isIP } from 'node:net';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { FieldCipher, randomToken, safeEqual, sha256 } from '../../../kernel/crypto';
 import { Database } from '../../../kernel/db';
-import { MAILER, MEMBERSHIP_SINK, type Mailer, type MembershipSink, type ResolvedSession, type SessionResolver } from '../../../kernel/tokens';
+import { MAILER, MEMBERSHIP_DIRECTORY, MEMBERSHIP_SINK, type Mailer, type MembershipDirectory, type MembershipSink, type ResolvedSession, type SessionResolver } from '../../../kernel/tokens';
 import { burnVerification, checkPolicy, hashPassword, needsRehash, verifyPassword, type PolicyIssue } from './passwords';
 import { newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, otpauthUri, verifyTotp } from './totp';
 
@@ -20,7 +20,7 @@ const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;   // 3-6
 
 export type IdentityErrorCode =
   | 'invalid-credentials' | 'throttled' | 'mfa-required' | 'invalid-code' | 'password-policy'
-  | 'invalid-or-expired-token' | 'not-available' | 'conflict';
+  | 'invalid-or-expired-token' | 'not-available' | 'conflict' | 'mfa-enrolment-required';
 
 export class IdentityError extends Error {
   constructor(readonly code: IdentityErrorCode, readonly retryAfterS?: number, readonly issues?: PolicyIssue[]) {
@@ -56,7 +56,26 @@ export class IdentityService implements SessionResolver {
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(FIELD_CIPHER) private readonly cipher: CipherSource,
     @Optional() @Inject(MEMBERSHIP_SINK) private readonly memberships?: MembershipSink,
+    @Optional() @Inject(MEMBERSHIP_DIRECTORY) private readonly directory?: MembershipDirectory,
   ) {}
+
+  /* ---------- companies of the signed-in identity and the switch (CONVENTIONS 5: a new session id) ---------- */
+
+  async companies(userId: string): Promise<{ tenantId: string; name: string }[]> {
+    if (!this.directory) return [];
+    const ids = (await this.directory.tenantsOf(userId)).map((t) => t.tenantId);
+    if (!ids.length) return [];
+    const rows = await this.pdb.selectFrom('plat_tenants').select(['id', 'display_name', 'status']).where('id', 'in', ids.map(toBin)).where('status', '=', 'active').execute();
+    return rows.map((r) => ({ tenantId: fromBin(r.id), name: r.display_name })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async switchCompany(session: { sessionId: string; userId: string; aal: number }, tenantId: string, client: ClientInfo): Promise<string> {
+    if (!this.directory || !(await this.directory.isActiveMember(tenantId, session.userId))) throw new IdentityError('invalid-or-expired-token');
+    const t = await this.pdb.selectFrom('plat_tenants').select('status').where('id', '=', toBin(tenantId)).executeTakeFirst();
+    if (!t || t.status !== 'active') throw new IdentityError('invalid-or-expired-token');
+    if (session.aal < 2 && (await this.directory.requiresMfa(tenantId, session.userId))) throw new IdentityError('mfa-enrolment-required');
+    return this.rotate(session.sessionId, { tenantId }, client);
+  }
 
   private get pdb(): Kysely<any> { return this.database.platform(); }
 

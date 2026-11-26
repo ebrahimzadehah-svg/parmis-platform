@@ -79,6 +79,7 @@ describe('architecture rules', () => {
       const src = readFileSync(f, 'utf8');
       if (/\.platform\(\)/.test(src) && !/^(platform|identity)\//.test(rel)) bad.push(`${rel} uses the platform database`);
       if (/database\.db\b/.test(src) && !rel.endsWith('health.controller.ts')) bad.push(`${rel} uses the unscoped database`);
+      if (/unscopedForDirectory\(/.test(src) && rel !== 'company-core/application/company.service.ts') bad.push(`${rel} uses the cross-tenant directory handle`);
     }
     expect(bad).toEqual([]);
   });
