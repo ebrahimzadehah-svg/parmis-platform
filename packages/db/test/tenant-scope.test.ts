@@ -4,7 +4,7 @@ import {
   DummyDriver, Kysely, MysqlAdapter, MysqlIntrospector, MysqlQueryCompiler, sql, type CompiledQuery,
 } from 'kysely';
 import { describe, expect, it } from 'vitest';
-import { classifyTable, fromBin, isUuid, TenantScopeError, TenantScopePlugin, toBin, uuidv7 } from '../src';
+import { classifyTable, fromBin, isUuid, PlatformOnlyPlugin, TenantScopeError, TenantScopePlugin, toBin, uuidv7 } from '../src';
 
 const A = '0190f5a2-0000-7000-8000-00000000000a';
 const B = '0190f5a2-0000-7000-8000-00000000000b';
@@ -113,6 +113,20 @@ describe('tenant scope: fails closed', () => {
   it('allows raw expressions inside a scoped query', () => {
     const q = tdb.selectFrom('pc_projects').select(sql<number>`count(*)`.as('n')).compile();
     expect(q.sql).toBe('select count(*) as `n` from `pc_projects` where `pc_projects`.`tenant_id` = ?');
+  });
+});
+
+describe('platform database path', () => {
+  const pdb = base.withPlugin(new PlatformOnlyPlugin());
+  it('reaches platform tables unchanged', () => {
+    expect(pdb.selectFrom('plat_tenants as t').innerJoin('plat_subscriptions as s', 's.tenant_id', 't.id').select('t.id').compile().sql)
+      .toBe('select `t`.`id` from `plat_tenants` as `t` inner join `plat_subscriptions` as `s` on `s`.`tenant_id` = `t`.`id`');
+    expect(pdb.insertInto('plat_tenants').values({ slug: 'x' }).compile().sql).toBe('insert into `plat_tenants` (`slug`) values (?)');
+  });
+  it('refuses tenant data, unknown tables and raw statements', () => {
+    expect(() => pdb.selectFrom('pc_projects').selectAll().compile()).toThrow(/not a platform table/);
+    expect(() => pdb.selectFrom('plat_tenants').innerJoin('core_company_profiles', 'core_company_profiles.tenant_id', 'plat_tenants.id').selectAll().compile()).toThrow(/not a platform table/);
+    expect(() => pdb.schema.dropTable('plat_tenants').compile()).toThrow(/DropTableNode/);
   });
 });
 

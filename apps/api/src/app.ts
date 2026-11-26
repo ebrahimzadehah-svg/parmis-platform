@@ -10,6 +10,7 @@ import type { PaxModule } from './kernel/module';
 import { buildRegistry, type Registry } from './kernel/module-registry';
 import { ProblemFilter, type ErrorLogger } from './kernel/problem';
 import { attachContext } from './kernel/request-context';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MODULE_REQUIREMENTS } from './kernel/tokens';
 
 export interface AppOptions {
   modules: readonly PaxModule[];
@@ -32,6 +33,13 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
     { provide: Database, useValue: opts.database ?? new Database() },
     { provide: BOOT_INFO, useValue: boot },
     { provide: APP_GUARD, useClass: DenyByDefaultGuard },
+    { provide: MODULE_REQUIREMENTS, useValue: new Map(registry.modules.map((m) => [m.manifest.id, m.manifest.dependsOn.required])) },
+    {
+      provide: CONTROLLER_ENTITLEMENTS,
+      useValue: new Map(registry.modules.flatMap((m) => (m.controllers ?? []).map((c) => [c, m.manifest.entitlement?.split(':')[0] ?? null] as const))),
+    },
+    /* Without a platform module nothing is entitled (fail closed) */
+    ...(registry.byId.has('platform') ? [] : [{ provide: ENTITLEMENT_SOURCE, useValue: { snapshot: async () => null } }]),
     ...registry.modules.flatMap((m) => m.providers ?? []),
   ];
 

@@ -5,12 +5,15 @@
      2. tenant scope: B cannot read, update or delete A's rows through the scoped handle (layer 2)
      3. the app user has no DDL on the main database
      4. the app user may INSERT and SELECT the audit database but not UPDATE or DELETE it
+     5. platform: a sandbox tenant through provisioning, subscription, entitlement snapshot, override and quota
    Exit code 0 only if every check passes. */
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
 import { createTenantTable, tenantForeignKey, toBin, uuidv7, withStd } from '@pax/db';
 import { anonymousContext } from '@pax/shared';
+import { aiEnabled } from '@pax/shared';
 import { createDb, Database, type DbCredentials } from './kernel/db';
+import { PlatformService, QuotaExceededError } from './modules/platform/public-api';
 import { envHome, readEnvFile } from './kernel/env';
 
 const home = envHome();
@@ -28,7 +31,7 @@ const C = 'sys_selftest_children';
 type Result = { check: string; ok: boolean; detail?: string };
 const results: Result[] = [];
 const record = (check: string, ok: boolean, detail?: string) => results.push({ check, ok, detail });
-const errCode = (e: unknown) => (e as { code?: string })?.code ?? (e as Error)?.message?.slice(0, 80);
+const errCode = (e: unknown) => (e as { code?: string })?.code ?? ((e as Error)?.name && (e as Error).name !== 'Error' ? (e as Error).name : (e as Error)?.message?.slice(0, 120));
 async function expectFailure(check: string, fn: () => Promise<unknown>, codes: string[]) {
   try { await fn(); record(check, false, 'unexpectedly succeeded'); }
   catch (e) { const code = errCode(e); record(check, codes.includes(String(code)), String(code)); }
@@ -41,6 +44,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
   const ctxA = { ...anonymousContext('selftest'), tenantId: A };
   const ctxB = { ...anonymousContext('selftest'), tenantId: B };
   let auditRow: Buffer | undefined;
+  let platformTenant: string | undefined;
   try {
     await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
     await sql`DROP TABLE IF EXISTS ${sql.id(P)}`.execute(mig);
@@ -85,6 +89,32 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       await expectFailure('app user cannot DELETE from the audit database',
         () => sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE id = ${auditRow}`.execute(app.db), ['ER_TABLEACCESS_DENIED_ERROR']);
     }
+
+    /* 5. Platform lifecycle with a synthetic sandbox tenant */
+    const platform = new PlatformService(app, new Map());
+    platformTenant = await platform.createTenant({
+      slug: `selftest-${Date.now()}`, displayName: 'Selftest sandbox', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test',
+    });
+    const s0 = await platform.recompute(platformTenant);
+    record('platform: a provisioning tenant has access mode none', s0.accessMode === 'none', s0.accessMode);
+    await platform.subscribe(platformTenant, [{ code: 'internal-all' }], 'active', 'selftest');
+    const s1 = await platform.activateTenant(platformTenant, 'selftest');
+    record('platform: active tenant with a subscription has full access', s1.accessMode === 'full', s1.accessMode);
+    record('platform: core and shared services are always entitled (S-1)', s1.modules['company-core']?.state === 'enabled' && s1.modules.workflow?.state === 'enabled');
+    record('platform: coming-soon business modules are not entitled, even in Full Suite', s1.modules.finance === undefined);
+    record('platform: PAX Intelligence is off (not entitled, kill switch off)', !aiEnabled(s1) && !s1.flags.includes('ai.enabled'));
+    const s2 = await platform.addOverride(platformTenant, { kind: 'set_limit', key: 'users_full', value: 1, expiresAt: null, reason: 'selftest' });
+    record('platform: snapshot versions increase', s2.version === s1.version + 1, `${s1.version} -> ${s2.version}`);
+    record('platform: first reservation within the limit', (await platform.reserve(platformTenant, 'users_full')) === 1);
+    try { await platform.reserve(platformTenant, 'users_full'); record('platform: reservation over the limit is refused', false, 'accepted'); }
+    catch (e) { record('platform: reservation over the limit is refused', e instanceof QuotaExceededError); }
+    try { await platform.reserve(platformTenant, 'legal_entities'); record('platform: a limit not in the snapshot is 0 (fail closed)', false, 'accepted'); }
+    catch (e) { record('platform: a limit not in the snapshot is 0 (fail closed)', e instanceof QuotaExceededError); }
+    platform.invalidate(platformTenant);
+    const fresh = await platform.snapshot(platformTenant);
+    record('platform: stored snapshot reads back as the current version', fresh?.version === s2.version);
+    await expectFailure('platform: the tenant database cannot reach platform tables',
+      () => app.tenant(ctxA).selectFrom('plat_tenants').selectAll().execute(), ['TenantScopeError']);
   } catch (e) {
     record('selftest ran to completion', false, String(errCode(e)));
   } finally {
@@ -92,6 +122,15 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       await sql`DROP TABLE IF EXISTS ${sql.id(C)}`.execute(mig);
       await sql`DROP TABLE IF EXISTS ${sql.id(P)}`.execute(mig);
       if (AUDIT && auditRow) await sql`DELETE FROM ${sql.id(AUDIT, 'aud_events')} WHERE id = ${auditRow}`.execute(mig);
+      if (platformTenant) {
+        const t = toBin(platformTenant);
+        for (const table of ['plat_usage_counters', 'plat_entitlement_snapshots', 'plat_entitlement_overrides', 'plat_subscription_items', 'plat_feature_flag_rules', 'plat_tenant_status_history']) {
+          await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
+        }
+        await sql`DELETE h FROM plat_subscription_status_history h JOIN plat_subscriptions s ON s.id = h.subscription_id WHERE s.tenant_id = ${t}`.execute(mig);
+        await sql`DELETE FROM plat_subscriptions WHERE tenant_id = ${t}`.execute(mig);
+        await sql`DELETE FROM plat_tenants WHERE id = ${t}`.execute(mig);
+      }
     } catch (e) { record('cleanup', false, String(errCode(e))); }
     await app.close(); await mig.destroy();
   }

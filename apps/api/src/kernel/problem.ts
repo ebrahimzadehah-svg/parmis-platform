@@ -16,6 +16,11 @@ const TYPE_BY_STATUS: Record<number, { type: string; title: string }> = {
 
 export type ErrorLogger = (requestId: string, err: unknown) => void;
 
+/* An error with a specific problem type, e.g. 403 module-not-entitled (SUBSCRIPTION_MODEL 3-3) */
+export class ProblemException extends HttpException {
+  constructor(status: number, readonly slug: string, readonly title: string) { super(title, status); }
+}
+
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
   constructor(private readonly logError: ErrorLogger) {}
@@ -39,6 +44,9 @@ export function toProblem(err: unknown, requestId: string): Problem {
       ...TYPE_BY_STATUS[400]!, status: 400, requestId,
       errors: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     };
+  }
+  if (err instanceof ProblemException) {
+    return { type: `https://pax-parmis.fr/problems/${err.slug}`, title: err.title, status: err.getStatus(), requestId };
   }
   if (err instanceof HttpException) {
     const status = err.getStatus();

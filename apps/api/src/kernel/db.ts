@@ -1,10 +1,11 @@
 /* Database access. Lazy: the pool is created on first use, so the app boots (and health answers)
    even when the database is unreachable.
    - tenant(ctx): the only handle modules get for tenant data; every query is scoped by TenantScopePlugin
-   - db:          unscoped, for the kernel, migrations and (later) the platform module's PlatformDb path */
+   - platform():  plat_ and idn_ tables only, for the platform and identity modules
+   - db:          unscoped, for the kernel and migrations */
 import { Kysely, Migrator, MysqlDialect, type Migration } from 'kysely';
 import { createPool } from 'mysql2';
-import { TenantScopePlugin } from '@pax/db';
+import { PlatformOnlyPlugin, TenantScopePlugin } from '@pax/db';
 import type { RequestContext } from '@pax/shared';
 import { need } from './env';
 
@@ -40,6 +41,10 @@ export class Database {
     if (!ctx.tenantId) throw new Error('no tenant in request context');
     return this.db.withPlugin(new TenantScopePlugin(ctx.tenantId));
   }
+
+  /* Control-plane handle (DATA_MODEL 1-3, PlatformDb): plat_ and idn_ tables only. For the platform and identity
+     modules; the architecture test keeps every other module away from it. */
+  platform(): Kysely<any> { return this.db.withPlugin(new PlatformOnlyPlugin()); }
 
   async close(): Promise<void> { await this.instance?.destroy(); this.instance = undefined; }
 }

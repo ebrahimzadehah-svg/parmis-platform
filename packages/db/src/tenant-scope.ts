@@ -37,17 +37,28 @@ export class TenantScopePlugin implements KyselyPlugin {
   async transformResult({ result }: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> { return result; }
 }
 
+/* The platform path (DATA_MODEL 1-3, PlatformDb): only plat_ and idn_ tables, never tenant data.
+   Used by the platform and identity modules; tenant data is reached through their public APIs. */
+export class PlatformOnlyPlugin implements KyselyPlugin {
+  transformQuery({ node }: PluginTransformQueryArgs): RootOperationNode {
+    if (!ALLOWED_ROOTS.has(node.kind)) throw new TenantScopeError(`${node.kind} is not allowed through the platform database (no raw SQL or DDL)`);
+    return new Scoper(null).transformNode(node);
+  }
+  async transformResult({ result }: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> { return result; }
+}
+
 interface ScopedRef { reference: TableNode }
 
+/* tenant = null: platform mode (only platform tables, nothing added) */
 class Scoper extends OperationNodeTransformer {
   private readonly cteNames = new Set<string>();
-  constructor(private readonly tenant: Buffer) { super(); }
+  constructor(private readonly tenant: Buffer | null) { super(); }
 
   private predicate(ref: ScopedRef): OperationNode {
     return BinaryOperationNode.create(
       ReferenceNode.create(ColumnNode.create(TENANT_COLUMN), ref.reference),
       OperatorNode.create('='),
-      ValueNode.create(this.tenant),
+      ValueNode.create(this.tenant!),
     );
   }
 
@@ -69,6 +80,10 @@ class Scoper extends OperationNodeTransformer {
     const name = table.table.identifier.name;
     if (!table.table.schema && this.cteNames.has(name)) return null;
     const cls = classifyTable(name);
+    if (this.tenant === null) {
+      if (cls !== 'platform') throw new TenantScopeError(`table ${name} is not a platform table (the platform database reaches plat_ and idn_ only)`);
+      return null;
+    }
     if (cls === 'platform') throw new TenantScopeError(`platform table ${name} is not reachable through the tenant database`);
     if (cls === 'unknown') throw new TenantScopeError(`table ${name} is not in the module catalogue`);
     if (alias) return { reference: TableNode.create(alias) };
@@ -128,13 +143,13 @@ class Scoper extends OperationNodeTransformer {
     if (idx >= 0) {
       for (const row of rows) {
         const v = PrimitiveValueListNode.is(row) ? row.values[idx] : ValueListNode.is(row) ? valueOf(row.values[idx]) : undefined;
-        if (!sameTenant(v, this.tenant)) throw new TenantScopeError('INSERT with a tenant_id of another tenant');
+        if (!sameTenant(v, this.tenant!)) throw new TenantScopeError('INSERT with a tenant_id of another tenant');
       }
       return t;
     }
     const newRows = rows.map((row) => {
-      if (PrimitiveValueListNode.is(row)) return PrimitiveValueListNode.create([...row.values, this.tenant]);
-      if (ValueListNode.is(row)) return ValueListNode.create([...row.values, ValueNode.create(this.tenant)]);
+      if (PrimitiveValueListNode.is(row)) return PrimitiveValueListNode.create([...row.values, this.tenant!]);
+      if (ValueListNode.is(row)) return ValueListNode.create([...row.values, ValueNode.create(this.tenant!)]);
       throw new TenantScopeError(`unsupported INSERT row ${(row as OperationNode).kind}`);
     });
     return {

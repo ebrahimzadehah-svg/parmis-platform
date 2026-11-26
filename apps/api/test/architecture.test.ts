@@ -71,6 +71,18 @@ describe('architecture rules', () => {
     expect(bad).toEqual([]);
   });
 
+  it('only platform and identity use the platform database; no module uses the unscoped handle (DATA_MODEL 1-3)', () => {
+    const bad: string[] = [];
+    for (const f of moduleFiles) {
+      const rel = relative(MODULES_DIR, f).split(sep).join('/');
+      if (rel.includes('/migrations/') || ENV_EXCEPTIONS.has(rel)) continue;
+      const src = readFileSync(f, 'utf8');
+      if (/\.platform\(\)/.test(src) && !/^(platform|identity)\//.test(rel)) bad.push(`${rel} uses the platform database`);
+      if (/database\.db\b/.test(src) && !rel.endsWith('health.controller.ts')) bad.push(`${rel} uses the unscoped database`);
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('every module folder has a manifest and a public API', () => {
     for (const m of readdirSync(MODULES_DIR)) {
       expect(() => statSync(join(MODULES_DIR, m, 'manifest.ts')), `${m}/manifest.ts`).not.toThrow();

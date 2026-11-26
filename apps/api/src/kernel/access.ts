@@ -4,15 +4,29 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable, SetMetadata, type Type, UnauthorizedException } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
+import { checkAccess, type Operation } from '@pax/shared';
+import { ProblemException } from './problem';
 import { contextOf } from './request-context';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, type ControllerEntitlements, type EntitlementSource } from './tokens';
 
 const PUBLIC = 'pax:access:public';
 const PERMISSION = 'pax:access:permission';
+const OPERATION = 'pax:access:operation';
 
 /* Reachable without a session. Use sparingly: health, sign-in, public website forms. */
 export const Public = () => SetMetadata(PUBLIC, true);
 /* Permission name from the owning module's manifest: <module>.<resource>.<action> */
 export const RequirePermission = (permission: string) => SetMetadata(PERMISSION, permission);
+/* Kind of operation for the subscription check; default GET/HEAD = read, others = write. 'expand' adds users, projects, entities. */
+export const Op = (op: Operation) => SetMetadata(OPERATION, op);
+
+const DENIAL_TITLES: Record<string, string> = {
+  'tenant-suspended': 'The company account is not active',
+  'subscription-inactive': 'The subscription has ended; only export is available',
+  'subscription-read-only': 'The subscription is read-only',
+  'subscription-restricted': 'The subscription is restricted; adding users, projects or entities is not available',
+  'module-not-entitled': 'This module is not part of the subscription',
+};
 
 export interface RouteAccess { controller: string; handler: string; public: boolean; permission?: string }
 
@@ -47,18 +61,35 @@ export function assertRoutesDeclareAccess(controllers: readonly Type<unknown>[],
   if (issues.length) throw new Error(`route access check failed:\n  - ${issues.join('\n  - ')}`);
 }
 
+/* Access order (PERMISSION_MODEL, SUBSCRIPTION_MODEL 3-3): public routes; then a signed-in user; then steps 1 to 3
+   (tenant active, subscription allows the operation, module entitled) from the entitlement snapshot, failing closed
+   when there is none; then the permission engine (3.4). */
 @Injectable()
 export class DenyByDefaultGuard implements CanActivate {
-  /* Explicit token: the build has no emitDecoratorMetadata (build.mjs) */
-  constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
+  /* Explicit tokens: the build has no emitDecoratorMetadata (build.mjs) */
+  constructor(
+    @Inject(Reflector) private readonly reflector: Reflector,
+    @Inject(ENTITLEMENT_SOURCE) private readonly entitlements: EntitlementSource,
+    @Inject(CONTROLLER_ENTITLEMENTS) private readonly owners: ControllerEntitlements,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
     const permission = this.reflector.getAllAndOverride<string | undefined>(PERMISSION, targets);
     if (!permission) return false;
-    const ctx = contextOf(context.switchToHttp().getRequest());
+    const req = context.switchToHttp().getRequest<{ method?: string }>();
+    const ctx = contextOf(req);
     if (ctx.actor.kind !== 'user') throw new UnauthorizedException();
+
+    if (ctx.tenantId) {
+      const snapshot = await this.entitlements.snapshot(ctx.tenantId);
+      if (!snapshot) throw new ProblemException(403, 'tenant-suspended', DENIAL_TITLES['tenant-suspended']!);
+      const op = this.reflector.getAllAndOverride<Operation | undefined>(OPERATION, targets)
+        ?? (req.method === 'GET' || req.method === 'HEAD' ? 'read' : 'write');
+      const denial = checkAccess(snapshot, this.owners.get(context.getClass()) ?? null, op);
+      if (denial) throw new ProblemException(403, denial, DENIAL_TITLES[denial]!);
+    }
     /* Permission engine arrives in 3.4 (authz.assert). Until then nothing beyond public routes is reachable. */
     return false;
   }
