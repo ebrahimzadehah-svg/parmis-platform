@@ -131,5 +131,6 @@ ST-12 (بارگذاری)، ST-13 (XSS متن غنی)، ST-18 و ST-19 با سا�
 | بسته | وضعیت |
 |---|---|
 | 3.0 | **عمدتاً انجام شد (۱۴۰۵/۰۹/۰۶):** `packages/shared` (کاتالوگ ماژول‌ها، طرح Manifest با بخش رزرو `ai.tools` و هشت دسته، `RequestContext` با `channel`، RFC 9457)؛ Module Registry با بررسی وابستگی، چرخه، مجوز و Migration؛ بررسی Boot «هر مسیر `@Public` یا `@RequirePermission`»؛ Guard عمومی Deny by Default؛ `ZodPipe`؛ تست‌های معماری (فقط `public-api` بین ماژول‌ها، Controller نازک، بدون `process.env`/`fs` در ماژول‌ها)؛ Spike حذف شد؛ Node 24 روی Mac، CI و Staging؛ استقرار نسخه‌دار با برگشت روی Staging آزموده شد (AC-13). قلاب‌های AI انجام‌شده: PR-01، PR-02 + AP-01، PR-03. **مانده و منتقل‌شده:** ذخیره‌ی Idempotency-Key (به 3.5، همراه جدول‌های `sys_`)، تولید OpenAPI از Zod (همراه اولین Endpointهای واقعی در 3.3) |
-| 3.1 | بعدی |
-| 3.2 تا 3.9 | شروع نشده |
+| 3.1 | **انجام شد (۱۴۰۵/۰۹/۰۶):** `packages/db` با `TenantScopePlugin` (افزودن خودکار `tenant_id` به هر SELECT، JOIN، UPDATE و DELETE و گذاشتن آن در INSERT؛ رد جدول‌های پلتفرم و ناشناخته، SQL خام، DDL و INSERT…SELECT؛ ۱۷ تست)، UUIDv7، دسته‌بندی جدول با پیشوند، Helperهای Migration (کلید و FK ترکیبی)؛ `Database.tenant(ctx)` تنها راه دسترسی ماژول‌ها؛ ماژول `audit` با `aud_events` (ستون‌های `channel` و `ai_interaction_id`، PR-06)، `aud_platform_events`، `aud_chain_seals` در پایگاه داده‌ی جدا؛ Migration با کاربر `migrate`؛ روی Staging کاربر `app` بدون DDL و روی Audit فقط `SELECT, INSERT`. **Selftest روی Staging: ۱۴ از ۱۴** (FK ترکیبی، جداسازی خواندن، نوشتن، حذف و Join، نبود DDL، ST-15). فیلتر ستون بر اساس Data Class به 3.4 و مسیر `PlatformDb` به 3.2 رفت |
+| 3.2 | بعدی |
+| 3.3 تا 3.9 | شروع نشده |
