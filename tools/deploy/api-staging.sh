@@ -2,8 +2,11 @@
 # Versioned deploy of the API to STAGING only (PHASE3_PLAN 3.0, ROADMAP section 7).
 #
 #   tools/deploy/api-staging.sh deploy     build, upload to releases/<id>, migrate, switch, restart, smoke test
-#   tools/deploy/api-staging.sh rollback   point dist back to the previous release and restart
+#   tools/deploy/api-staging.sh rollback   point dist to the release before the current one, restart, smoke test
+#   tools/deploy/api-staging.sh switch ID  point dist to release ID, restart, smoke test
 #   tools/deploy/api-staging.sh status     show current and available releases
+# Release ids are UTC timestamps, so name order is release order. The spike's plain dist/ was kept as
+# releases/legacy-* but cannot start from there (it reads .env by a fixed relative path): never a rollback target.
 #
 # Layout on the host (Passenger app root ~/sites/staging/api, startup file dist/main.js):
 #   releases/<id>/dist/   bundle of one release      releases/<id>/RELEASE   its id
@@ -59,36 +62,48 @@ fi
 ( cd "releases/$ID" && UV_THREADPOOL_SIZE=2 "$NODE" --v8-pool-size=2 dist/migrate.js )
 ln -sfn "releases/$ID/dist" dist.next && mv -T dist.next dist
 mkdir -p tmp && touch tmp/restart.txt
+cloudlinux-selector restart --json --interpreter nodejs --app-root "$APP" >/dev/null
 # Keep the newest releases (never the current one)
 current="$(readlink dist)"
-ls -1dt releases/*/ | sed 's:/$::' | tail -n +"$((KEEP + 1))" | while read -r old; do
+ls -1 releases | grep -v '^legacy-' | sort -r | tail -n +"$((KEEP + 1))" | sed 's:^:releases/:' | while read -r old; do
   [[ "$current" == "$old/dist" ]] || rm -rf "$old"
 done
 echo "switched to $ID"
 REMOTE
   if ! smoke "$id"; then
     echo "rolling back" >&2
-    cmd_rollback
+    cmd_rollback || true
     exit 1
   fi
 }
 
-cmd_rollback() {
-  remote bash -s -- "$APP" <<'REMOTE'
+cmd_switch() {
+  local target="$1"
+  remote bash -s -- "$APP" "$target" <<'REMOTE'
 set -euo pipefail
-cd ~/"$1"
-current="$(readlink dist)"
-prev="$(ls -1dt releases/*/ | sed 's:/$::' | while read -r r; do [[ "$r/dist" != "$current" ]] && echo "$r" && break; done)"
-if [[ -z "$prev" ]]; then echo "no previous release" >&2; exit 1; fi
-ln -sfn "$prev/dist" dist.next && mv -T dist.next dist
+APP="$1"; T="$2"
+cd ~/"$APP"
+current="$(basename "$(dirname "$(readlink dist)")")"
+if [[ "$T" == "previous" ]]; then
+  T="$(ls -1 releases | grep -v '^legacy-' | sort -r | awk -v c="$current" 'found { print; exit } $0 == c { found = 1 }')"
+  [[ -n "$T" ]] || { echo "no release older than $current" >&2; exit 1; }
+fi
+[[ -d "releases/$T/dist" && "$T" != legacy-* ]] || { echo "release $T not found or not runnable" >&2; exit 1; }
+ln -sfn "releases/$T/dist" dist.next && mv -T dist.next dist
 touch tmp/restart.txt
-echo "rolled back to $prev (migrations are not reverted: forward-only)"
+cloudlinux-selector restart --json --interpreter nodejs --app-root "$APP" >/dev/null
+echo "$T" > .switched-to
+echo "switched from $current to $T (migrations are not reverted: forward-only)"
 REMOTE
+  smoke "$(remote "cat ~/$APP/.switched-to")"
 }
+
+cmd_rollback() { cmd_switch previous; }
 
 case "${1:-}" in
   deploy) cmd_deploy ;;
   rollback) cmd_rollback ;;
+  switch) [[ -n "${2:-}" ]] || { echo "usage: $0 switch <release-id>" >&2; exit 2; }; cmd_switch "$2" ;;
   status) cmd_status ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
