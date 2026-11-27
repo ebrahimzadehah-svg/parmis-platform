@@ -3,6 +3,9 @@
      node dist/demo.js reset   removes it and its synthetic users, then nothing is left
      node dist/demo.js experiment-fulltext   PR-15: Persian FULLTEXT on this MariaDB (temporary table, removed after)
      node dist/demo.js smtp-check       checks the SMTP connection and login, sends nothing
+     node dist/demo.js release-beta <module> [...]   moves business modules from coming soon to beta (staging only)
+     node dist/demo.js owner-roles      gives the owner's account in the demo company the safety officer and site
+                                        manager roles (the owner is the administrator who is not a synthetic person)
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
                                         created that anyone sees; the address is never written to the repository)
@@ -66,6 +69,12 @@ const PEOPLE = [
       await owner(database, fromBin(existing.id), process.argv[3] ?? '');
       return;
     }
+    if (cmd === 'release-beta') { await releaseBeta(database, process.argv.slice(3)); return; }
+    if (cmd === 'owner-roles') {
+      if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
+      await ownerRoles(database, fromBin(existing.id));
+      return;
+    }
     if (cmd === 'staff') { await consoleOwner(database, process.argv[3] ?? '', process.argv.slice(4).join(' ')); return; }
     if (cmd !== 'seed') { console.error('usage: demo.js seed | reset | owner <e-mail> | staff <e-mail> [name]'); process.exitCode = 2; return; }
     if (existing) { console.error('demo: the demo company exists; run "reset" first'); process.exitCode = 1; return; }
@@ -89,6 +98,49 @@ async function consoleOwner(database: Database, emailArg: string, nameArg: strin
   const token = existing ? await staff.issueSetup(existing) : (await staff.createStaff(email, name, 'owner', null)).setupToken;
   await mailerFromEnv().send(setupMail(email, name, setupLink(token)));
   console.log(`staff: console owner ${existing ? 'exists; a new setup link was sent' : 'created; a setup link was sent'} (valid 24 hours)`);
+}
+
+/* Business modules out of "coming soon" on staging, with the same checks as the console (owner's request 1405/09/06) */
+async function releaseBeta(database: Database, keys: string[]) {
+  if (!keys.length) { console.error('usage: demo.js release-beta <module> [...]'); process.exitCode = 2; return; }
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+  try {
+    const { CatalogueService } = await import('./modules/platform/public-api');
+    const catalogue = app.get(CatalogueService);
+    for (const key of keys) {
+      const r = await catalogue.updateModule(key, { availability: 'beta' });
+      console.log(`catalogue: ${key} ${r.from} -> ${r.availability} (${r.recomputed} entitlement snapshots recomputed)`);
+    }
+  } finally {
+    await app.close();
+  }
+}
+
+/* The safety officer and site manager roles for the owner's own account in the demo company (owner's request
+   1405/09/06): found as the company administrator who is not one of the synthetic people, so no address is needed */
+async function ownerRoles(database: Database, tid: string) {
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+  try {
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const company = app.get(CompanyService);
+    const sys: RequestContext = systemContext('demo-owner', 'demo', tid);
+    const admins = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
+      .innerJoin('core_memberships as m', 'm.id', 'a.membership_id').select(['m.id as mid', 'm.user_id as uid'])
+      .where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).execute();
+    const synthetic = new Set((await database.platform().selectFrom('idn_users').select('id').where('email', 'like', '%@example.invalid').execute()).map((u) => fromBin(u.id)));
+    const owners = admins.filter((a) => !synthetic.has(fromBin(a.uid)));
+    if (owners.length !== 1) { console.error(`demo: expected one owner account, found ${owners.length}`); process.exitCode = 1; return; }
+    const o = owners[0]!;
+    for (const roleKey of ['hse-officer', 'site-manager']) {
+      const has = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
+        .select('a.id').where('a.membership_id', '=', o.mid).where('r.key', '=', roleKey).where('a.revoked_at', 'is', null).executeTakeFirst();
+      if (has) { console.log(`demo: the owner already has ${roleKey}`); continue; }
+      await company.assignRole(sys, { membershipId: fromBin(o.mid), roleKey, scope: { type: 'company', id: null }, reason: 'Owner tries the site and safety modules on staging' }, fromBin(o.uid));
+      console.log(`demo: ${roleKey} given to the owner (whole company)`);
+    }
+  } finally {
+    await app.close();
+  }
 }
 
 /* The owner's own administrator account in the demo company (ADR-026 follow-up, owner's request 1405/09/05) */

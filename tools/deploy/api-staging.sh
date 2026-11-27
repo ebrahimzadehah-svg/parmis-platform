@@ -12,6 +12,8 @@
 #                                          (also done by deploy); same bundle, PAX_APP=console in ~/sites/admin-staging/.env
 #   tools/deploy/api-staging.sh console-web   build apps/console and publish it at the root of admin.staging (the folder's .htaccess,
 #                                          api/, .well-known/ and robots.txt stay; owner-IP rule kept)
+#   tools/deploy/api-staging.sh demo owner-roles   safety officer and site manager roles for the owner in the demo company
+#   tools/deploy/api-staging.sh demo release-beta MODULE...   business modules from coming soon to beta (catalogue checks apply)
 #   tools/deploy/api-staging.sh demo staff EMAIL [NAME]   console owner account; a setup link is e-mailed (address must be allowlisted)
 #   tools/deploy/api-staging.sh backup install|key FILE|run|list   nightly encrypted backup (tools/ops/backup; OA-2)
 #   tools/deploy/api-staging.sh design-review   build apps/design-review and publish it at /preview/app-design/ (owner IP only)
@@ -154,7 +156,10 @@ cmd_demo() {
     staff) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo staff EMAIL [NAME]" >&2; exit 2; }
       local name="${3:-}"; [[ "$name" =~ ^[[:alpha:][:space:].\'-]*$ ]] || { echo "name: letters, spaces, dots, dashes only" >&2; exit 2; }
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js staff '$2' '$name'" ;;
-    *) echo "usage: $0 demo seed|reset|smtp-check|owner EMAIL" >&2; exit 2 ;;
+    owner-roles) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner-roles" ;;
+    release-beta) shift; for k in "$@"; do [[ "$k" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo release-beta MODULE..." >&2; exit 2; }; done
+      remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js release-beta $*" ;;
+    *) echo "usage: $0 demo seed|reset|smtp-check|owner EMAIL|owner-roles|release-beta MODULE..." >&2; exit 2 ;;
   esac
 }
 
