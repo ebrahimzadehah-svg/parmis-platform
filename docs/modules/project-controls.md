@@ -28,7 +28,7 @@
 
 ## ۳. مجوزها (`<module>.<resource>.<action>`؛ پیاده‌شده: `schedule.view` و `schedule.manage`، قالب `project-controller`؛ بقیه با بخش خودشان)
 
-`project-controls.schedule.view`، `project-controls.schedule.manage` (فعالیت، رابطه، قید)، `project-controls.progress.update`، `project-controls.baseline.manage` (حساس: تعیین مبنا)، `project-controls.resources.manage` (منابع و قیمت‌ها؛ کتابخانه فقط در سطح شرکت)، `project-controls.cost.view` (دیدن قیمت و هزینه)، `project-controls.cost.manage` (حساب‌های هزینه، تعهدات، هزینه‌ها و تنظیمات EVM)، `project-controls.period.close` (حساس: بستن و بازگشایی دوره‌ی گزارش؛ ساخته شد در PC-8)، `project-controls.evm.view`. همه با Scope پروژه یا واحد مسئول یا کل شرکت (PERMISSION_MODEL ۴). نقش‌های پیشنهادی: «مدیر پروژه» (همه در پروژه‌ی خود)، «کنترل پروژه» (برنامه و پیشرفت)، «عضو پروژه» (دیدن).
+`project-controls.schedule.view`، `project-controls.schedule.manage` (فعالیت، رابطه، قید)، `project-controls.progress.update`، `project-controls.baseline.manage` (حساس: تعیین مبنا)، `project-controls.resources.manage` (منابع و قیمت‌ها؛ کتابخانه فقط در سطح شرکت)، `project-controls.cost.view` (دیدن قیمت و هزینه)، `project-controls.cost.manage` (حساب‌های هزینه، تعهدات، هزینه‌ها و تنظیمات EVM)، `project-controls.change.manage` (دفتر تغییرات، تصمیم کارفرما و اعمال)، `project-controls.period.close` (حساس: بستن و بازگشایی دوره‌ی گزارش؛ ساخته شد در PC-8)، `project-controls.evm.view`. همه با Scope پروژه یا واحد مسئول یا کل شرکت (PERMISSION_MODEL ۴). نقش‌های پیشنهادی: «مدیر پروژه» (همه در پروژه‌ی خود)، «کنترل پروژه» (برنامه و پیشرفت)، «عضو پروژه» (دیدن).
 
 ## ۴. رویدادها
 

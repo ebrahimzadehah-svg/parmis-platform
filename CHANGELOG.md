@@ -6,6 +6,14 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Change management (PC-8b) — 2026-11-27 [1405/09/06]
+- Domain changes.ts (ADR-039): the legacy flow, trend risk and approved totals, the schedule part of a change (a new
+  activity after the affected ones or lengthening them) and a baseline revision with only this change; 5 tests.
+- Migration 0026 pc_changes; permission change.manage, project-controller template v7; register with TR/CR numbers,
+  client decision with its own figures, applying in one transaction (approved cost into account budgets, schedule saved
+  through the normal path, variation baseline made current); money only with cost.view.
+- Web: Changes tab with indicators, register and trends, change dialog with the flow and applying. Selftest 248/248.
+
 ### Schedule quality, monthly report and period closing (PC-8) — 2026-11-27 [1405/09/06]
 - Domain dcma.ts (ADR-038, C-140 to C-143): DCMA 14 points with the legacy thresholds, a real critical path test on a
   copy, CPLI and BEI against the baseline; 3 tests.
