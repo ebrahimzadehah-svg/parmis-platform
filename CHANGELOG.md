@@ -6,6 +6,17 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Milestones and contract scope (PC-5) — 2026-11-27 [1405/09/06]
+- Contract scope of a project (permits, engineering, procurement, construction; ADR-034): migration 0021 on core_projects
+  (all sections by default), PUT company-core projects/:id/contract-scope (project.manage, audited, event); the project
+  dashboard shows and changes it; modules of a section outside the scope are hidden in the project, nothing is deleted.
+- Migration 0022: responsible party, contract section (inherited from the parent) and completion evidence on schedule
+  activities; saved with the schedule, evidence also with the progress (https links only).
+- Milestones page: tiles by responsible party, filters and search, target date from the current baseline (else the
+  plan), forecast, actual date, delay, status (done, done late, overdue, upcoming), evidence; record and add dialogs.
+- Schedule workspace: responsible and section in the details and as optional columns; activities outside the scope
+  marked "by others"; a row can be opened from the address. Selftest 214/214.
+
 ### Baselines (PC-4) — 2026-11-27 [1405/09/06]
 - Baseline dates and variances in the scheduling facade (planned percentage against the current baseline, C-35; summaries
   span their children; activities added later have none), 4 domain tests. Migration 0020 baselines (Rev.0.., reason,

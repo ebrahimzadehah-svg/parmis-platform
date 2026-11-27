@@ -48,6 +48,7 @@
 | ۱۴۰۵/۰۹/۰۶ | **PC-2:** انتشار دوباره‌ی برنامه‌ی وب در `/app/` (رونوشت قبلی در `app.prev`) با ورود و خروج P6، MS Project، اکسل و CSV در برنامه‌ی زمانی؛ همه‌ی پردازش فایل در مرورگر است و چیزی جز ذخیره‌ی معمول برنامه به سرور نمی‌رود. بدون Migration یا تغییر API | Claude (مالک: «بله، ادامه بده») | `app.prev` را به `app` برگردانید |
 | ۱۴۰۵/۰۹/۰۶ | **PC-3:** Migration `0019_project-controls_progress` (جدول تازه‌ی `pc_progress_points`؛ داده‌ای تغییر نکرد)؛ API پیشرفت؛ انتشار برنامه‌ی وب (`app.prev` نگه داشته شد). Selftest ۲۰۲ از ۲۰۲ | Claude (مالک: «گام پیشرفت را شروع کن») | `api-staging.sh rollback`؛ جدول تازه بی‌اثر می‌ماند؛ وب از `app.prev` |
 | ۱۴۰۵/۰۹/۰۶ | **PC-4:** Migration `0020_project-controls_baselines` (جدول تازه‌ی `pc_baselines`؛ داده‌ای تغییر نکرد)؛ API مبنا؛ انتشار برنامه‌ی وب (`app.prev`). Selftest ۲۰۷ از ۲۰۷ | Claude (مالک: «بله، مبنا») | `api-staging.sh rollback`؛ جدول تازه بی‌اثر می‌ماند؛ وب از `app.prev` |
+| ۱۴۰۵/۰۹/۰۶ | **PC-5:** Migration `0021_company-core_contract_scope` (ستون تازه در `core_projects` با پیش‌فرض همه‌ی بخش‌ها) و `0022_project-controls_milestones` (چهار ستون تازه‌ی خالی در `pc_activities`)؛ داده‌ای تغییر نکرد؛ نسخه‌ی `20261127-114102-06f210b`؛ انتشار وب (`app.prev`). Selftest ۲۱۴ از ۲۱۴ | Claude (مالک: «بله، شروع کن») | `api-staging.sh rollback`؛ ستون‌های تازه بی‌اثر می‌مانند؛ وب از `app.prev` |
 
 ## وضعیت فعلی
 
