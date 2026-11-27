@@ -21,15 +21,15 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* All company-core administration, including the sensitive access-management permissions.
        Not: sensitive data classes, AI permissions (PERMISSION_MODEL 15 item 2: granted explicitly, with audit). */
-    key: 'company-admin', version: 3, maxScope: 'company', locked: true, assignableToExternal: false,
+    key: 'company-admin', version: 4, maxScope: 'company', locked: true, assignableToExternal: false,
     name: { fa: 'مدیر شرکت', en: 'Company administrator', fr: "Administrateur de l'entreprise" },
-    /* v3: the forms (6.2), personnel forms and the form builder included */
+    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed */
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), ...ofModule(all, 'forms'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
-    key: 'executive', version: 4, maxScope: 'company', locked: false, assignableToExternal: false,
+    key: 'executive', version: 5, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
-    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2) */
+    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed */
     permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.entry.create', 'forms.personnel.view', 'forms.approval.decide'].filter((p) => all.includes(p)),
   },
   {
@@ -40,9 +40,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && p !== 'project-controls.cost.view' && !p.startsWith('forms.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
-    key: 'project-member', version: 4, maxScope: 'project', locked: false, assignableToExternal: true,
+    key: 'project-member', version: 5, maxScope: 'project', locked: false, assignableToExternal: true,
     name: { fa: 'عضو پروژه', en: 'Project member', fr: 'Membre du projet' },
-    /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule; v4: fills in forms (6.2) */
+    /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule; v4: fills in forms (6.2); v5: the forms permission renamed */
     permissions: (all) => ['company-core.project.view', 'workflow.general.submit', 'project-controls.schedule.view', 'forms.entry.create'].filter((p) => all.includes(p)),
   },
   /* ---------- the people of the forms' routes (6.2; docs/modules/forms.md 3): the legacy signature chains ---------- */
@@ -57,7 +57,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     ['document-controller', { fa: 'کنترل مدارک', en: 'Document controller', fr: 'Gestionnaire documentaire' }, ['forms.submission.view', 'forms.client.respond']],
     ['engineering-lead', { fa: 'سرپرست مهندسی', en: 'Engineering lead', fr: "Responsable d'ingénierie" }, ['project-controls.schedule.view', 'forms.submission.view']],
   ] as const).map(([key, name, extra]): RoleTemplate => ({
-    key, version: 1, maxScope: 'company', locked: false, assignableToExternal: false, name,
+    /* v2: the forms permissions renamed (no implied view of others' forms) */
+    key, version: 2, maxScope: 'company', locked: false, assignableToExternal: false, name,
     permissions: (all) => ['company-core.project.view', 'forms.entry.create', 'forms.approval.decide', ...extra].filter((p) => all.includes(p)),
   })),
   {
