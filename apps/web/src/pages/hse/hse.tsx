@@ -4,7 +4,7 @@
    the rest on the record's own page. */
 import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ClipboardCheck, Download, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, ordinal, type Tone } from '@pax/ui';
 import {
   INCIDENT_CATEGORIES, INCIDENT_KINDS, incidentCategory, INJURY_CLASSES, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, checkIncident, hseStats, toCsv,
   type HseStats, type IncidentCategory, type IncidentKind, type InjuryClass, type Potential,
@@ -177,7 +177,7 @@ function Months({ d }: { d: Dash }) {
   if (!rows.length) return null;
   return (
     <Panel title={h.months} flush>
-      <div className="p-3"><BarChart data={rows.map((r) => ({ x: r.key, values: [r.s.recordable, r.s.firstAid, r.s.nearMisses] }))} mode="stacked" series={[{ label: h.kpi.recordableS, role: 'negative' }, { label: h.kpi.firstAid, role: 'committed' }, { label: h.kpi.nearMisses, role: 'planned' }]} height={180}
+      <div className="p-3"><BarChart data={rows.map((r) => ({ x: r.key, values: [r.s.recordable, r.s.firstAid, r.s.nearMisses] }))} mode="stacked" series={[{ label: h.kpi.recordableS, color: ordinal(3)[0] }, { label: h.kpi.firstAid, color: ordinal(3)[1] }, { label: h.kpi.nearMisses, color: ordinal(3)[2] }]} height={180}
         xLabel={(x) => rows.find((r) => r.key === x)?.label ?? x} yFormat={(v) => fmt.qty(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={h.months} /></div>
       <div className="overflow-x-auto scroll-thin">
         <table className="w-full min-w-[720px] text-sm">

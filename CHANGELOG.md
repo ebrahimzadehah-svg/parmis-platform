@@ -7,7 +7,9 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
 ### Visualization system (ADR-045) — 2026-11-27 [1405/09/06]
-- Central chart layer in @pax/ui: tonal sage and graphite tokens with muted semantic colours (light and dark, CSS =
+- Central chart layer in @pax/ui with a palette registry: default per the owner's brief (Mineral Sage, Warm Stone,
+  Slate Blue, muted semantic colours, muted amber-to-red safety severity), the owner's five families and Paul Tol's
+  schemes kept for comparison in the Lab; contrast and colour-vision deficiency tested (light and dark, CSS =
   TypeScript, 3:1 for every mark), semantic series roles (actual, planned, budget, committed, forecast, baseline...),
   shared tested arithmetic (zero baseline, missing data as gaps, waterfall, shares, variance by meaning).
 - Components rebuilt or added: bar (grouped, stacked, budget-versus-actual overlap, target line, direct values), line

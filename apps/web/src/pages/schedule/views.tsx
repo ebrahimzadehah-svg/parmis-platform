@@ -98,7 +98,7 @@ export function PrintSheet({ title, sub, rows, kids, level, results, cols, dataD
     <div id="pax-print" className="hidden print:block">
       <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } body * { visibility: hidden !important; } #pax-print, #pax-print * { visibility: visible !important; } #pax-print { position: absolute; inset: 0; } #pax-print thead { display: table-header-group; } #pax-print tr { break-inside: avoid; } }'}</style>
       <div className="mb-2 flex items-end justify-between border-b-2 border-black pb-1 text-black"><div><div className="text-base font-bold">{title}</div><div className="text-[10px]">{sub}</div></div>
-        <div className="flex gap-3 text-[9px]"><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-critical)]" />{legend.critical}</span><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-sage-700)]" />{legend.normal}</span><span><span className="me-1 inline-block h-1 w-4 bg-black" />{legend.summary}</span>{dataDate && <span><span className="me-1 inline-block h-3 w-px bg-[var(--viz-warning)]" />{legend.dataDate}</span>}</div></div>
+        <div className="flex gap-3 text-[9px]"><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-critical)]" />{legend.critical}</span><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-primary-700)]" />{legend.normal}</span><span><span className="me-1 inline-block h-1 w-4 bg-black" />{legend.summary}</span>{dataDate && <span><span className="me-1 inline-block h-3 w-px bg-[var(--viz-warning)]" />{legend.dataDate}</span>}</div></div>
       <table className="w-full border-collapse text-[9px] text-black">
         <thead><tr className="border-b border-black">{cols.map((c) => <th key={c.key} className={cn('px-1 py-0.5 text-start font-semibold', c.num && 'text-end')}>{c.title}</th>)}
           <th className="p-0" style={{ width: GW }}><svg width={GW} height={14}>{ticks.map((x) => <g key={x.x}><line x1={x.x} x2={x.x} y1={0} y2={14} stroke="#999" /><text x={x.x + 2} y={10} fontSize="8">{x.label}</text></g>)}</svg></th></tr></thead>
@@ -113,7 +113,7 @@ export function PrintSheet({ title, sub, rows, kids, level, results, cols, dataD
                   {ticks.map((x) => <line key={x.x} x1={x.x} x2={x.x} y1={0} y2={12} stroke="#eee" />)}
                   {res && (r.milestone ? <path d={`M${s} 2 L${s + 4} 6 L${s} 10 L${s - 4} 6 z`} fill="#000" />
                     : sum ? <rect x={s} y={4} width={Math.max(1, f - s)} height={3} fill="#000" />
-                    : <><rect x={s} y={2} width={Math.max(1, f - s)} height={8} rx={1} fill={res.critical ? 'var(--viz-critical)' : 'var(--viz-sage-700)'} />{res.actualPct > 0 && <rect x={s} y={5} width={Math.max(1, (f - s) * Math.min(1, res.actualPct))} height={2} fill="#000" opacity={0.6} />}</>)}
+                    : <><rect x={s} y={2} width={Math.max(1, f - s)} height={8} rx={1} fill={res.critical ? 'var(--viz-critical)' : 'var(--viz-primary-700)'} />{res.actualPct > 0 && <rect x={s} y={5} width={Math.max(1, (f - s) * Math.min(1, res.actualPct))} height={2} fill="#000" opacity={0.6} />}</>)}
                   {dd !== null && <line x1={dd} x2={dd} y1={0} y2={12} stroke="var(--viz-warning)" />}
                 </svg></td>
               </tr>

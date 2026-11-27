@@ -138,7 +138,7 @@ function Trend({ d, p }: { d: ScheduleData; p: CostPicture }) {
     <Panel title={ct.trend} meta={ct.trendBand}>
       {pts.length < 2 ? <p className="text-sm text-fg-2">{ct.trendNeed}</p> : (
         <LineChart xs={pts.map((x) => x.date)} height={240} yMax={1.5} xTickEvery={Math.max(1, Math.round(pts.length / 6))}
-          series={[{ label: 'SPI', values: pts.map((x) => (x.spi === undefined ? undefined : Math.min(1.5, x.spi))), role: 'actual' }, { label: 'CPI', values: pts.map((x) => (x.cpi === undefined ? undefined : Math.min(1.5, x.cpi))), color: 'var(--viz-graphite-700)' }, { label: '1.0', values: pts.map(() => 1), role: 'baseline' }]}
+          series={[{ label: 'SPI', values: pts.map((x) => (x.spi === undefined ? undefined : Math.min(1.5, x.spi))), role: 'actual' }, { label: 'CPI', values: pts.map((x) => (x.cpi === undefined ? undefined : Math.min(1.5, x.cpi))), color: 'var(--viz-neutral-700)' }, { label: '1.0', values: pts.map(() => 1), role: 'baseline' }]}
           xLabel={(x) => fmt.date(x)} yFormat={(v) => fmt.qty(v)} valueFormat={(v) => fmt.qty(v)} ariaLabel={ct.trend} />
       )}
     </Panel>

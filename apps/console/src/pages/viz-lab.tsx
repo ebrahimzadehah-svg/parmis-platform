@@ -4,8 +4,8 @@
    and says so: this page is not a product feature and is not sold. */
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  BarChart, BulletChart, ChartInsight, DonutChart, HBars, HeatGrid, KpiStrip, LineChart, Panel, ProgressBar, ROLES, Segmented, Sparkline, VIZ_DARK, VIZ_LIGHT,
-  WaterfallChart, cn, viz, type VizRole,
+  BarChart, BulletChart, CATEGORICAL, ChartInsight, DonutChart, HBars, HeatGrid, KpiStrip, LineChart, Panel, ProgressBar, ROLES, Segmented, Sparkline,
+  VIZ_PALETTES, WaterfallChart, cn, ordinal, viz, type VizRole, type VizTokens,
 } from '@pax/ui';
 import { useT } from '@/lib/i18n';
 import { Shell } from '@/shell';
@@ -15,6 +15,7 @@ const LOC: Record<L, string> = { fa: 'fa-IR', en: 'en-GB', fr: 'fr-FR' };
 /* the words of the demo charts, in the three languages (the console's own words are in its dictionaries) */
 const W = {
   en: {
+    categorical: 'Categories', ramps: { primary: 'Mineral Sage', neutral: 'Warm Stone', secondary: 'Slate Blue' }, semantic: 'Semantic', ordinal: 'Safety severity, most severe first', source: 'Categories and series: the owner’s muted palette. Severity: Paul Tol, Colour Schemes, SRON/EPS/TN/09-002 issue 3.2 (2021), YlOrBr, colour-blind safe.',
     demo: 'Demo data — concept preview', palette: 'Palette', roles: 'Semantic roles', fin: 'Finance', pc: 'Project controls', mfg: 'Manufacturing', energy: 'Energy', com: 'Commercial', risk: 'Risk and safety', interaction: 'Interaction and data integrity',
     budget: 'Budget', actual: 'Actual', committed: 'Committed', planned: 'Planned', baseline: 'Baseline', forecast: 'Forecast', pv: 'Planned value', ev: 'Earned value', ac: 'Actual cost', capacity: 'Capacity',
     budgetVsActual: 'Budget versus actual by month', insightCost: 'Spending ran 6% over budget in the last quarter, driven by subcontracts.', accounts: 'Cost accounts: actual against budget',
@@ -27,6 +28,7 @@ const W = {
     spi: 'SPI', cpi: 'CPI', eac: 'Forecast at completion', overdue: 'Overdue actions', margin: 'Gross margin',
   },
   fa: {
+    categorical: 'دسته‌ها', ramps: { primary: 'سبز معدنی', neutral: 'سنگ گرم', secondary: 'آبی خاکستری' }, semantic: 'معنایی', ordinal: 'شدت ایمنی، شدیدترین اول', source: 'دسته‌ها و سری‌ها: پالت کم‌اشباع مالک. شدت: Paul Tol، Colour Schemes، SRON/EPS/TN/09-002 نسخه‌ی ۳٫۲ (۲۰۲۱)، YlOrBr، مناسب کوررنگی.',
     demo: 'داده‌ی نمونه — پیش‌نمایش مفهومی', palette: 'پالت رنگ', roles: 'نقش‌های معنایی', fin: 'مالی', pc: 'کنترل پروژه', mfg: 'تولید', energy: 'انرژی', com: 'بازرگانی', risk: 'ریسک و ایمنی', interaction: 'تعامل و درستی داده',
     budget: 'بودجه', actual: 'واقعی', committed: 'تعهدشده', planned: 'برنامه‌ای', baseline: 'مبنا', forecast: 'پیش‌بینی', pv: 'ارزش برنامه‌ای', ev: 'ارزش کسب‌شده', ac: 'هزینه‌ی واقعی', capacity: 'ظرفیت',
     budgetVsActual: 'بودجه در برابر واقعی، ماه به ماه', insightCost: 'هزینه در سه ماه اخیر ۶٪ بالاتر از بودجه بود، بیشتر به‌خاطر پیمانکاران.', accounts: 'حساب‌های هزینه: واقعی در برابر بودجه',
@@ -39,6 +41,7 @@ const W = {
     spi: 'SPI', cpi: 'CPI', eac: 'پیش‌بینی پایان کار', overdue: 'اقدام عقب‌افتاده', margin: 'سود ناخالص',
   },
   fr: {
+    categorical: 'Catégories', ramps: { primary: 'Sauge minérale', neutral: 'Pierre chaude', secondary: 'Bleu ardoise' }, semantic: 'Sémantique', ordinal: 'Gravité sécurité, la plus grave d’abord', source: 'Catégories et séries : palette atténuée du propriétaire. Gravité : Paul Tol, Colour Schemes, SRON/EPS/TN/09-002 version 3.2 (2021), YlOrBr, adaptée au daltonisme.',
     demo: 'Données de démonstration — aperçu', palette: 'Palette', roles: 'Rôles sémantiques', fin: 'Finance', pc: 'Pilotage de projet', mfg: 'Production', energy: 'Énergie', com: 'Commerce', risk: 'Risques et sécurité', interaction: 'Interaction et intégrité des données',
     budget: 'Budget', actual: 'Réel', committed: 'Engagé', planned: 'Prévu', baseline: 'Référence', forecast: 'Prévision', pv: 'Valeur planifiée', ev: 'Valeur acquise', ac: 'Coût réel', capacity: 'Capacité',
     budgetVsActual: 'Budget et réel par mois', insightCost: 'Les dépenses ont dépassé le budget de 6 % au dernier trimestre, surtout en sous-traitance.', accounts: 'Comptes de coût : réel et budget',
@@ -67,6 +70,9 @@ export function VizLabPage() {
   const [dir, setDir] = useState<'rtl' | 'ltr'>('rtl');
   const [width, setWidth] = useState<'full' | 'phone'>('full');
   const [picked, setPicked] = useState<string | null>(null);
+  const [palette, setPalette] = useState(VIZ_PALETTES[0]!.id);
+  const pal = VIZ_PALETTES.find((p) => p.id === palette)!;
+  const tok: VizTokens = theme === 'dark' ? pal.dark : pal.light;
   const w = W[lang];
   const nf = useMemo(() => new Intl.NumberFormat(LOC[lang], { maximumFractionDigits: 1 }), [lang]);
   const cf = useMemo(() => new Intl.NumberFormat(LOC[lang], { notation: 'compact', maximumFractionDigits: 1 }), [lang]);
@@ -91,29 +97,41 @@ export function VizLabPage() {
         <Segmented ariaLabel="theme" value={theme} onChange={setTheme} options={[{ value: 'light', label: '☀' }, { value: 'dark', label: '☾' }]} />
         <Segmented ariaLabel="direction" value={dir} onChange={setDir} options={[{ value: 'rtl', label: 'RTL' }, { value: 'ltr', label: 'LTR' }]} />
         <Segmented ariaLabel="width" value={width} onChange={setWidth} options={[{ value: 'full', label: '▭' }, { value: 'phone', label: '▯' }]} />
+        <Segmented ariaLabel="palette" value={palette} onChange={setPalette} options={VIZ_PALETTES.map((p) => ({ value: p.id, label: p.name[lang] }))} />
       </div>
-      <div data-theme={theme} dir={dir} lang={lang} className={cn('rounded-xl border border-line bg-canvas p-4 text-fg', width === 'phone' && 'mx-auto max-w-[390px]')}>
+      <div data-theme={theme} data-viz-palette={palette} dir={dir} lang={lang} className={cn('rounded-xl border border-line bg-canvas p-4 text-fg', width === 'phone' && 'mx-auto max-w-[390px]')}>
         <p className="mb-4 inline-flex rounded-full border border-line bg-surface px-3 py-1 text-xs text-fg-2">{w.demo}</p>
         <div className="flex flex-col gap-8">
           <Section title={w.palette}>
             <Panel>
-              {(['sage', 'graphite'] as const).map((ramp) => (
-                <div key={ramp} className="mb-3 flex flex-wrap gap-1.5">
-                  {(['900', '700', '500', '300', '100', '50'] as const).map((s) => {
-                    const k = `${ramp}${s}` as keyof typeof VIZ_LIGHT;
-                    return <div key={k} className="flex w-[72px] flex-col gap-1"><span className="h-10 rounded-md border border-line" style={{ background: viz(k) }} /><span className="num text-2xs text-fg-2">{ramp}-{s}</span><span className="num text-2xs text-fg-3">{(theme === 'dark' ? VIZ_DARK : VIZ_LIGHT)[k]}</span></div>;
+              {(['primary', 'neutral', 'secondary'] as const).map((ramp) => (
+                <div key={ramp} className="mb-3 flex flex-wrap items-end gap-1.5">
+                  <span className="w-16 text-2xs text-fg-2">{w.ramps[ramp]}</span>
+                  {(['900', '700', '500', '300', '100', '50'] as const).map((st) => {
+                    const k = `${ramp}${st}` as keyof VizTokens;
+                    return k in tok ? <div key={k} className="flex w-[64px] flex-col gap-1"><span className="h-9 rounded-md ring-1 ring-line/60 ring-inset" style={{ background: viz(k) }} /><span className="num text-2xs text-fg-3">{st} · {tok[k]}</span></div> : null;
                   })}
                 </div>
               ))}
-              <div className="flex flex-wrap gap-1.5">
-                {(['positive', 'warning', 'critical', 'info'] as const).map((k) => <div key={k} className="flex w-[72px] flex-col gap-1"><span className="h-10 rounded-md" style={{ background: viz(k) }} /><span className="text-2xs text-fg-2">{k}</span></div>)}
+              <div className="mb-3 flex flex-wrap items-end gap-1.5">
+                <span className="w-16 text-2xs text-fg-2">{w.semantic}</span>
+                {(['positive', 'warning', 'critical', 'info'] as const).map((k) => <div key={k} className="flex w-[64px] flex-col gap-1"><span className="h-9 rounded-md" style={{ background: viz(k) }} /><span className="text-2xs text-fg-3">{k}</span></div>)}
               </div>
+              <div className="mb-3 flex flex-wrap items-end gap-1.5">
+                <span className="w-16 text-2xs text-fg-2">{w.categorical}</span>
+                {CATEGORICAL.map((c, i) => <div key={c} className="flex w-[40px] flex-col gap-1"><span className="h-7 rounded-md" style={{ background: c }} /><span className="num text-2xs text-fg-3">{i + 1}</span></div>)}
+              </div>
+              <div className="flex flex-wrap items-end gap-1.5">
+                <span className="w-16 text-2xs text-fg-2">{w.ordinal}</span>
+                {ordinal(4).map((c, i) => <div key={c} className="flex w-[64px] flex-col gap-1"><span className="h-7 rounded-md" style={{ background: c }} /><span className="num text-2xs text-fg-3">{w.cats[i]}</span></div>)}
+              </div>
+              <p className="mt-3 text-2xs text-fg-3">{pal.source}</p>
             </Panel>
             <Panel title={w.roles}>
               <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
                 {(Object.keys(ROLES) as VizRole[]).map((r) => (
                   <li key={r} className="flex items-center gap-2">
-                    <svg width="28" height="10" aria-hidden><line x1="1" x2="27" y1="5" y2="5" stroke={ROLES[r].color} strokeWidth="3" strokeDasharray={ROLES[r].dashed ? '5 3' : undefined} strokeLinecap="round" /></svg>
+                    <svg width="34" height="10" aria-hidden><line x1="1" x2="33" y1="5" y2="5" stroke={ROLES[r].color} strokeWidth={ROLES[r].width ?? 2.5} strokeDasharray={ROLES[r].dash} strokeLinecap="round" /></svg>
                     <span className="num text-fg-2">{r}</span>
                   </li>
                 ))}
@@ -172,7 +190,8 @@ export function VizLabPage() {
               <div className="mt-4 flex flex-col gap-2 text-xs">{[[w.lines.a, 0.78], [w.lines.b, 0.88], [w.lines.c, 0.64]].map(([l, v]) => <div key={l as string} className="grid grid-cols-[80px_1fr_40px] items-center gap-2"><span className="text-fg-2">{l}</span><ProgressBar value={v as number} role={(v as number) < 0.7 ? 'warning' : 'actual'} /><span className="num text-end">{pf.format(v as number)}</span></div>)}</div>
             </Panel>
             <Panel title={w.output}>
-              <BarChart data={MONTHS.slice(-6).map((m, i) => ({ x: m, values: [1200, 1100 + i * 30] }))} series={[{ label: w.planned, role: 'planned' }, { label: w.actual, role: 'actual' }]} xLabel={month} yFormat={c} valueFormat={(v) => `${n(v)} t`} ariaLabel={w.output} showValues />
+              <BarChart data={[...MONTHS.slice(-6), '2026-12-15', '2027-01-15'].map((m, i) => ({ x: m, values: [1200, i < 6 ? 1100 + i * 30 : null, i >= 6 ? 1260 + (i - 6) * 25 : null] }))}
+                series={[{ label: w.planned, role: 'planned' }, { label: w.actual, role: 'actual' }, { label: w.forecast, role: 'forecast' }]} xLabel={month} yFormat={c} valueFormat={(v) => `${n(v)} t`} ariaLabel={w.output} />
             </Panel>
           </Section>
 
@@ -204,7 +223,7 @@ export function VizLabPage() {
             </Panel>
             <Panel title={w.incidents}>
               <BarChart mode="stacked" data={MONTHS.map((m, i) => ({ x: m, values: [i === 7 ? 1 : 0, (i * 3) % 4 === 0 ? 1 : 0, 1 + (i % 3), 2 + ((i * 5) % 4)] }))}
-                series={[{ label: w.cats[0]!, role: 'negative' }, { label: w.cats[1]!, role: 'warning' }, { label: w.cats[2]!, role: 'committed' }, { label: w.cats[3]!, role: 'planned' }]} xLabel={month} yFormat={n} valueFormat={n} ariaLabel={w.incidents} />
+                series={w.cats.map((label, i) => ({ label, color: ordinal(4)[i] }))} xLabel={month} yFormat={n} valueFormat={n} ariaLabel={w.incidents} />
               <KpiStrip className="mt-3" items={[{ label: w.overdue, value: n(3), tone: 'critical', spark: [1, 2, 2, 4, 3, 3] }, { label: 'TRIR', value: n2.format(0.42), delta: { text: '−0.08', role: 'positive' } }, { label: 'LTIFR', value: n(1.6) }]} />
             </Panel>
           </Section>

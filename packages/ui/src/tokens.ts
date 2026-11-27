@@ -90,9 +90,9 @@ export const LIGHT: ThemeTokens = {
   accentSoft: '#E7F3F1',
   accentSoftStrong: '#CFE8E3',
   focus: '#168575',
-  chart1: '#527565',
-  chart2: '#7A8185',
-  chart3: '#728F7D',
+  chart1: '#527568',
+  chart2: '#627B8C',
+  chart3: '#555D57',
 };
 
 export const DARK: ThemeTokens = {
@@ -129,9 +129,9 @@ export const DARK: ThemeTokens = {
   accentSoft: '#0E2622',
   accentSoftStrong: '#13362F',
   focus: '#22A690',
-  chart1: '#8FB39E',
-  chart2: '#8E9599',
-  chart3: '#6E917D',
+  chart1: '#9AB6A9',
+  chart2: '#A3B5C1',
+  chart3: '#C3C8C3',
 };
 
 /** CSS custom property behind each token (styles.css). */
@@ -145,7 +145,7 @@ export const CSS_VAR: Record<keyof ThemeTokens, string> = {
   chart1: '--chart-1', chart2: '--chart-2', chart3: '--chart-3',
 };
 
-/** First three tones of the categorical sequence of the visualization system (charts/viz.ts, ADR-045): tonal sage and graphite. */
+/** Legacy chart tones (first three categories of the default palette); new charts use the roles and palettes of charts/viz.ts (ADR-045). */
 export const CHART = {
   light: [LIGHT.chart1, LIGHT.chart2, LIGHT.chart3],
   dark: [DARK.chart1, DARK.chart2, DARK.chart3],

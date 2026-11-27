@@ -362,11 +362,11 @@ function Histogram({ L, resources }: { L: LoadInput; resources: ResourceView[] }
             {ticks.map((v) => <g key={v}><line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--viz-grid)" /><text x={pad.l - 4} y={y(v)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--fg-2)">{fmt.compact(v)}</text></g>)}
             {bars.map((b, i) => (
               <g key={b.label}>
-                <rect x={pad.l + i * bw + bw * 0.15} y={y(b.v)} width={bw * 0.7} height={Math.max(0, y(0) - y(b.v))} fill={cap && b.v > cap + 1e-9 ? 'var(--viz-critical)' : 'var(--viz-sage-700)'} rx={2}><title>{`${fmt.date(b.label)}: ${fmt.qty(b.v)}`}</title></rect>
+                <rect x={pad.l + i * bw + bw * 0.15} y={y(b.v)} width={bw * 0.7} height={Math.max(0, y(0) - y(b.v))} fill={cap && b.v > cap + 1e-9 ? 'var(--viz-critical)' : 'var(--viz-primary-700)'} rx={2}><title>{`${fmt.date(b.label)}: ${fmt.qty(b.v)}`}</title></rect>
                 {i % every === 0 && <text x={pad.l + i * bw + bw / 2} y={H - 8} textAnchor="middle" fontSize="10" fill="var(--fg-2)">{fmt.date(b.label)}</text>}
               </g>
             ))}
-            {cap && <line x1={pad.l} x2={W - pad.r} y1={y(cap)} y2={y(cap)} stroke="var(--viz-graphite-700)" strokeDasharray="5 4" strokeWidth={1.25} />}
+            {cap && <line x1={pad.l} x2={W - pad.r} y1={y(cap)} y2={y(cap)} stroke="var(--viz-neutral-700)" strokeDasharray="5 4" strokeWidth={1.25} />}
           </svg>
           <div className="mt-1 flex flex-wrap gap-4 text-2xs text-fg-2" dir="auto">
             <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-accent" />{rs.demand}</span>

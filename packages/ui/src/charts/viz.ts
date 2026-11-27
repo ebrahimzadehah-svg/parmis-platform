@@ -1,39 +1,113 @@
 /* PAX Visualization System, foundation (docs/design/VISUALIZATION_SYSTEM.md; ADR-045). One place for the colours of
-   every chart (tonal sage and graphite, muted semantic colours, light and dark), the meaning of each series (actual,
+   every chart (palettes with a default and alternatives for comparison, light and dark), the meaning of each series (actual,
    planned, budget, forecast...) and the pure arithmetic every chart shares (scales with a zero baseline, gaps for
    missing data, waterfall steps). Components never hard-code a colour: they ask for a role or a categorical index,
    so a change of theme here changes every chart of every module. */
 
-/* ---------------------------------------------------------------- tokens */
+/* ---------------------------------------------------------------- tokens and palettes */
 
 export interface VizTokens {
-  sage900: string; sage700: string; sage500: string; sage300: string; sage100: string; sage50: string;
-  graphite900: string; graphite700: string; graphite500: string; graphite300: string; graphite100: string; graphite50: string;
+  primary900: string; primary700: string; primary500: string; primary300: string; primary100: string; primary50: string;
+  neutral900: string; neutral700: string; neutral500: string; neutral300: string; neutral100: string; neutral50: string;
+  secondary900: string; secondary700: string; secondary500: string; secondary300: string; secondary100: string;
   positive: string; warning: string; critical: string; info: string;
   grid: string; axis: string;
+  /** independent categories, in order */
+  cat1: string; cat2: string; cat3: string; cat4: string; cat5: string; cat6: string; cat7: string; cat8: string;
+  /** ordered safety severity, most severe first */
+  ord1: string; ord2: string; ord3: string; ord4: string;
+  /** cells of a risk matrix and the ink written on them (riskInk on low and medium, riskInkStrong on high and critical) */
+  riskLow: string; riskMedium: string; riskHigh: string; riskCritical: string; riskInk: string; riskInkStrong: string;
 }
+export interface VizPalette { id: string; name: { fa: string; en: string; fr: string }; source: string; light: VizTokens; dark: VizTokens }
 
-/* the owner's starting palette (amendment "Global Data Visualization", 4), one step darker for sage-500 so that a
-   mark in it keeps 3:1 against the surface (WCAG 1.4.11) */
-export const VIZ_LIGHT: VizTokens = {
-  sage900: '#29483C', sage700: '#527565', sage500: '#728F7D', sage300: '#B4C7B9', sage100: '#DDE5DE', sage50: '#EEF1EE',
-  graphite900: '#292D30', graphite700: '#50565A', graphite500: '#7A8185', graphite300: '#ABB0B3', graphite100: '#D8DBDD', graphite50: '#F0F1F2',
-  positive: '#4F8A5B', warning: '#A87A2C', critical: '#B5524A', info: '#5A7394',
+/* Refined (default, the owner's brief of 1405/09/06): Mineral Sage as the analytical family, Warm Stone for budgets,
+   baselines, history and background series, Slate Blue only where more differentiation is needed, muted semantic
+   colours, and muted amber to red for safety severity. Tonal first: categories alternate sage and slate and change
+   lightness every second step, so that the first four stay apart under protanopia and deuteranopia too (Viénot 1999
+   simulation, CIELAB distance 16 or more; tested). The dark theme turns each ramp over (the strong tone is the light one). */
+const REFINED_LIGHT: VizTokens = {
+  primary900: '#29473E', primary700: '#527568', primary500: '#87A397', primary300: '#B8CBC1', primary100: '#E5ECE7', primary50: '#F2F5F3',
+  neutral900: '#252A27', neutral700: '#555D57', neutral500: '#8B928C', neutral300: '#D6DAD5', neutral100: '#E9ECE8', neutral50: '#F7F8F6',
+  secondary900: '#3C5060', secondary700: '#627B8C', secondary500: '#96AAB7', secondary300: '#C4D0D8', secondary100: '#E8EDF0',
+  positive: '#4F8064', warning: '#B58B47', critical: '#B45550', info: '#627B8C',
+  grid: '#ECEEEB', axis: '#D6DAD5',
+  cat1: '#527568', cat2: '#627B8C', cat3: '#B8CBC1', cat4: '#3C5060', cat5: '#8B928C', cat6: '#29473E', cat7: '#96AAB7', cat8: '#555D57',
+  ord1: '#7E3A36', ord2: '#B45550', ord3: '#B58B47', ord4: '#E2D0A8',
+  riskLow: '#E5ECE7', riskMedium: '#EFD9A6', riskHigh: '#DDAE6E', riskCritical: '#C97C75', riskInk: '#252A27', riskInkStrong: '#252A27',
+};
+const REFINED_DARK: VizTokens = {
+  primary900: '#E5ECE7', primary700: '#9AB6A9', primary500: '#6B8C7E', primary300: '#3A5248', primary100: '#202C27', primary50: '#18201C',
+  neutral900: '#F0F1EF', neutral700: '#C3C8C3', neutral500: '#8E958F', neutral300: '#454B47', neutral100: '#2B302D', neutral50: '#1D201E',
+  secondary900: '#E8EDF0', secondary700: '#A3B5C1', secondary500: '#71899A', secondary300: '#3A4A56', secondary100: '#232C33',
+  positive: '#82B496', warning: '#D6AE6C', critical: '#DB8780', info: '#A3B5C1',
+  grid: '#232724', axis: '#3A403C',
+  cat1: '#9AB6A9', cat2: '#71899A', cat3: '#3A5248', cat4: '#E8EDF0', cat5: '#8E958F', cat6: '#C3C8C3', cat7: '#6B8C7E', cat8: '#A3B5C1',
+  ord1: '#E59A93', ord2: '#C7655F', ord3: '#D6AE6C', ord4: '#5A5040',
+  riskLow: '#22302A', riskMedium: '#544829', riskHigh: '#B08850', riskCritical: '#E08F87', riskInk: '#F0F1EF', riskInkStrong: '#18201C',
+};
+
+/* The owner's earlier palette (five muted families, the brown one removed), kept for comparison in the Lab. */
+const FAMILIES_LIGHT: VizTokens = {
+  primary900: '#254D49', primary700: '#477B72', primary500: '#83A69B', primary300: '#B9D0C6', primary100: '#E5EDE8', primary50: '#F2F6F4',
+  neutral900: '#292D30', neutral700: '#50565A', neutral500: '#7A8185', neutral300: '#ABB0B3', neutral100: '#D8DBDD', neutral50: '#F0F1F2',
+  secondary900: '#30465C', secondary700: '#57758E', secondary500: '#8CA5B8', secondary300: '#C0D0DC', secondary100: '#E8EDF2',
+  positive: '#4F8A5B', warning: '#A87A2C', critical: '#B5524A', info: '#57758E',
   grid: '#EDEFF0', axis: '#C9CDD0',
+  cat1: '#477B72', cat2: '#646D91', cat3: '#737E57', cat4: '#57758E', cat5: '#648477', cat6: '#254D49', cat7: '#3C405D', cat8: '#454D35',
+  ord1: '#662506', ord2: '#CC4C02', ord3: '#FB9A29', ord4: '#FEE391',
+  riskLow: '#E5EDE8', riskMedium: '#FEE391', riskHigh: '#FB9A29', riskCritical: '#CC4C02', riskInk: '#292D30', riskInkStrong: '#FFFFFF',
 };
-/* dark mode: the same ramps turned over (the strong tone is the light one) */
-export const VIZ_DARK: VizTokens = {
-  sage900: '#E3ECE5', sage700: '#8FB39E', sage500: '#6E917D', sage300: '#4B6556', sage100: '#2F3F36', sage50: '#222B26',
-  graphite900: '#E6E8EA', graphite700: '#BCC1C4', graphite500: '#8E9599', graphite300: '#62686C', graphite100: '#3A3F42', graphite50: '#26292B',
-  positive: '#7DB58A', warning: '#D4A85C', critical: '#DE857C', info: '#93A9C6',
+const FAMILIES_DARK: VizTokens = {
+  primary900: '#E5EDE8', primary700: '#83A69B', primary500: '#477B72', primary300: '#2F524D', primary100: '#1C302D', primary50: '#162220',
+  neutral900: '#E6E8EA', neutral700: '#BCC1C4', neutral500: '#8E9599', neutral300: '#62686C', neutral100: '#3A3F42', neutral50: '#26292B',
+  secondary900: '#E8EDF2', secondary700: '#8CA5B8', secondary500: '#57758E', secondary300: '#30465C', secondary100: '#1E2A36',
+  positive: '#7DB58A', warning: '#D4A85C', critical: '#DE857C', info: '#8CA5B8',
   grid: '#232629', axis: '#3A3F42',
+  cat1: '#83A69B', cat2: '#959EBB', cat3: '#A0AA88', cat4: '#8CA5B8', cat5: '#96ADA0', cat6: '#477B72', cat7: '#646D91', cat8: '#737E57',
+  ord1: '#CC4C02', ord2: '#FB9A29', ord3: '#FEC44F', ord4: '#FFF7BC',
+  riskLow: '#1C302D', riskMedium: '#5C4A1C', riskHigh: '#8A5414', riskCritical: '#A33C0A', riskInk: '#E6E8EA', riskInkStrong: '#E6E8EA',
 };
+
+/* Paul Tol, "Colour Schemes", SRON/EPS/TN/09-002 issue 3.2 (18 August 2021): "muted" for categories (in the order the
+   note recommends) and "YlOrBr" for order, both colour-blind safe; values read from the note. Kept for comparison. */
+export const TOL_MUTED = { rose: '#CC6677', indigo: '#332288', sand: '#DDCC77', green: '#117733', cyan: '#88CCEE', wine: '#882255', teal: '#44AA99', olive: '#999933', purple: '#AA4499' } as const;
+export const TOL_YLORBR = ['#FFFFE5', '#FFF7BC', '#FEE391', '#FEC44F', '#FB9A29', '#EC7014', '#CC4C02', '#993404', '#662506'] as const;
+const TOL_LIGHT: VizTokens = { ...FAMILIES_LIGHT,
+  cat1: TOL_MUTED.rose, cat2: TOL_MUTED.indigo, cat3: TOL_MUTED.sand, cat4: TOL_MUTED.green, cat5: TOL_MUTED.cyan, cat6: TOL_MUTED.wine, cat7: TOL_MUTED.teal, cat8: TOL_MUTED.olive };
+const TOL_DARK: VizTokens = { ...FAMILIES_DARK,
+  cat1: TOL_MUTED.rose, cat2: TOL_MUTED.sand, cat3: TOL_MUTED.cyan, cat4: TOL_MUTED.teal, cat5: TOL_MUTED.olive, cat6: TOL_MUTED.purple, cat7: TOL_MUTED.green, cat8: TOL_MUTED.indigo };
+
+export const VIZ_PALETTES: readonly VizPalette[] = [
+  { id: 'refined', name: { fa: 'پالت نهایی (پیش‌فرض)', en: 'Refined (default)', fr: 'Affinée (par défaut)' }, source: 'Owner brief 1405/09/06: Mineral Sage, Warm Stone, Slate Blue', light: REFINED_LIGHT, dark: REFINED_DARK },
+  { id: 'families', name: { fa: 'پنج خانواده', en: 'Five families', fr: 'Cinq familles' }, source: 'Owner palette 1405/09/06 (taupe removed); severity Tol YlOrBr', light: FAMILIES_LIGHT, dark: FAMILIES_DARK },
+  { id: 'tol', name: { fa: 'پاول تول', en: 'Paul Tol', fr: 'Paul Tol' }, source: 'Paul Tol, SRON/EPS/TN/09-002 issue 3.2: muted and YlOrBr', light: TOL_LIGHT, dark: TOL_DARK },
+];
+export const VIZ_LIGHT: VizTokens = REFINED_LIGHT;
+export const VIZ_DARK: VizTokens = REFINED_DARK;
+
 const kebab = (k: string) => k.replace(/([a-z])([0-9])/g, '$1-$2').replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
-/** CSS custom property of each token: sage700 -> --viz-sage-700 */
+/** CSS custom property of each token: primary700 -> --viz-primary-700, riskLow -> --viz-risk-low */
 export const VIZ_VAR = Object.fromEntries(Object.keys(VIZ_LIGHT).map((k) => [k, `--viz-${kebab(k)}`])) as Record<keyof VizTokens, string>;
 export const viz = (k: keyof VizTokens) => `var(${VIZ_VAR[k]})`;
 /** tones that draw a meaningful mark on their own: 3:1 against the surface (the light tones are references and fills) */
-export const VIZ_MARKS: (keyof VizTokens)[] = ['sage900', 'sage700', 'sage500', 'graphite900', 'graphite700', 'graphite500', 'positive', 'warning', 'critical', 'info'];
+export const VIZ_MARKS: (keyof VizTokens)[] = ['primary900', 'primary700', 'neutral900', 'neutral700', 'secondary900', 'secondary700', 'positive', 'warning', 'critical', 'info', 'cat1', 'cat2', 'ord1', 'ord2'];
+
+/** the CSS of every palette (styles.css carries it between the viz markers; a test keeps the two equal) */
+export function vizCss(): string {
+  const block = (sel: string, t: VizTokens) => `${sel} {\n${(Object.keys(t) as (keyof VizTokens)[]).map((k) => `  ${VIZ_VAR[k]}: ${t[k].toLowerCase()};`).join('\n')}\n}`;
+  const [def, ...alts] = VIZ_PALETTES;
+  return [
+    block(':root', def!.light), block('[data-theme="dark"]', def!.dark),
+    ...alts.flatMap((p) => [block(`[data-viz-palette="${p.id}"]`, p.light), block(`[data-theme="dark"] [data-viz-palette="${p.id}"],\n[data-viz-palette="${p.id}"][data-theme="dark"]`, p.dark)]),
+    block('[data-viz-palette="refined"]', def!.light), block(`[data-theme="dark"] [data-viz-palette="refined"],\n[data-viz-palette="refined"][data-theme="dark"]`, def!.dark),
+  ].join('\n');
+}
+
+export const CAT_VAR = Array.from({ length: 8 }, (_, i) => `--viz-cat-${i + 1}`);
+export const ORD_VAR = Array.from({ length: 4 }, (_, i) => `--viz-ord-${i + 1}`);
+/** n ordered levels, most severe first (n up to 4) */
+export const ordinal = (n: number) => ORD_VAR.slice(0, Math.max(1, Math.min(4, n))).map((v) => `var(${v})`);
 
 /* ---------------------------------------------------------------- semantic roles */
 
@@ -41,27 +115,39 @@ export const VIZ_MARKS: (keyof VizTokens)[] = ['sage900', 'sage700', 'sage500', 
 export type VizRole =
   | 'actual' | 'planned' | 'budget' | 'committed' | 'forecast' | 'baseline' | 'historical'
   | 'positive' | 'negative' | 'warning' | 'info' | 'selected' | 'unselected' | 'neutral';
-export interface RoleStyle { color: string; dashed?: boolean; fill?: string; label?: 'strong' | 'muted' }
+export interface RoleStyle {
+  color: string;
+  /** a dash pattern for lines (forecast dashes, baseline dots) */
+  dash?: string;
+  /** line width; the actual is the strongest line */
+  width?: number;
+  /** bars of a forecast are hatched, so they read as not yet real without colour */
+  pattern?: 'hatch';
+  label?: 'strong' | 'muted';
+}
+/* Actual, planned and forecast differ by colour hierarchy AND by line style, width and pattern, never by colour alone */
 export const ROLES: Record<VizRole, RoleStyle> = {
-  actual: { color: viz('sage700'), label: 'strong' },
-  planned: { color: viz('graphite300'), label: 'muted' },
-  budget: { color: viz('sage100'), label: 'muted' },
-  committed: { color: viz('sage500') },
-  forecast: { color: viz('sage700'), dashed: true },
-  baseline: { color: viz('graphite500'), dashed: true, label: 'muted' },
-  historical: { color: viz('graphite300'), label: 'muted' },
+  actual: { color: viz('primary700'), width: 2.25, label: 'strong' },
+  planned: { color: viz('primary500'), width: 1.5, label: 'muted' },
+  budget: { color: viz('neutral300'), width: 1.5, label: 'muted' },
+  committed: { color: viz('secondary700'), width: 1.75 },
+  forecast: { color: viz('primary700'), dash: '5 4', width: 1.75, pattern: 'hatch' },
+  baseline: { color: viz('neutral700'), dash: '1.5 3', width: 1.5, label: 'muted' },
+  historical: { color: viz('neutral500'), width: 1.5, label: 'muted' },
   positive: { color: viz('positive') },
   negative: { color: viz('critical') },
   warning: { color: viz('warning') },
   info: { color: viz('info') },
-  selected: { color: viz('sage900'), label: 'strong' },
-  unselected: { color: viz('graphite100'), label: 'muted' },
-  neutral: { color: viz('graphite500') },
+  selected: { color: viz('primary900'), width: 2.5, label: 'strong' },
+  unselected: { color: viz('neutral300'), width: 1.25, label: 'muted' },
+  neutral: { color: viz('neutral500') },
 };
-/** independent categories without a meaning: tonal steps that alternate sage and graphite so neighbours stay apart */
-export const CATEGORICAL: string[] = [viz('sage700'), viz('graphite500'), viz('sage500'), viz('graphite700'), viz('sage300'), viz('graphite300'), viz('sage900')];
+/** independent categories without a meaning: --viz-cat-1..8 of the active palette */
+export const CATEGORICAL: string[] = CAT_VAR.map((v) => `var(${v})`);
 export const seriesColor = (i: number, role?: VizRole, color?: string) => color ?? (role ? ROLES[role].color : CATEGORICAL[i % CATEGORICAL.length]!);
-export const seriesDashed = (role?: VizRole, dashed?: boolean) => dashed ?? (role ? !!ROLES[role].dashed : false);
+export const seriesDash = (role?: VizRole, dashed?: boolean) => (dashed ? '5 4' : dashed === false ? undefined : role ? ROLES[role].dash : undefined);
+export const seriesDashed = (role?: VizRole, dashed?: boolean) => !!seriesDash(role, dashed);
+export const seriesWidth = (role?: VizRole) => (role ? ROLES[role].width : undefined) ?? 1.75;
 
 /* a variance is good or bad by what is measured: more production is good, more cost than budget is not */
 export const varianceRole = (delta: number, higherIsBetter: boolean): VizRole => (delta === 0 ? 'neutral' : (delta > 0) === higherIsBetter ? 'positive' : 'negative');
