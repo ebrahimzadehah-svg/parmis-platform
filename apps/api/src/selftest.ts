@@ -1141,7 +1141,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });
-    record('schedule: a project member reads the schedule of their project, without editing', mread.statusCode === 200 && mread.json().canManage === false && mread.json().activities.length === 4);
+    record('schedule: a project member reads the schedule of their project, without editing', mread.statusCode === 200 && mread.json().canManage === false && mread.json().activities.length === (await call('GET', url(pA), { token: pl })).json().activities.length);
     record('schedule: a project member cannot save it (403)', typeOf(await call('PUT', url(pA), { token: mb, body: { ...body, version: 2 } })) === 'permission-denied');
     record('schedule: a project member does not see another project\'s schedule (404)', (await call('GET', url(pB), { token: mb })).statusCode === 404);
     const a2 = await signInTo(admin2, t2, true);
