@@ -65,12 +65,12 @@ export class ResourceService {
   }
 
   async saveLibrary(ctx: RequestContext, body: SaveResourceLibraryBody, actorUserId: string): Promise<{ count: number }> {
-    /* the library is the company's: a grant at company scope */
-    await this.authz.assert(ctx, 'project-controls.resources.manage', {});
+    /* the library is the company's: only a grant at company scope may change it (a project-scoped planner gets 403) */
+    if (!(await this.authz.check(ctx, 'project-controls.resources.manage', {})).allowed) throw new ProblemException(403, 'permission-denied', 'Changing the company resource library needs this permission for the whole company');
     const prices = (await this.authz.check(ctx, 'project-controls.cost.view')).allowed;
     return this.db(ctx).transaction().execute(async (trx) => {
       const changes = await this.upsert(trx, null, body.resources, prices, actorUserId);
-      await this.audit.record(trx, ctx, { action: 'project-controls.resource-library.saved', objectModule: 'project-controls', objectType: 'resource-library', objectId: 'library', changes });
+      await this.audit.record(trx, ctx, { action: 'project-controls.resource-library.saved', objectModule: 'project-controls', objectType: 'resource-library', objectId: ctx.tenantId!, changes });
       return { count: body.resources.length };
     });
   }
