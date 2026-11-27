@@ -96,7 +96,28 @@ export const fr: Dict = {
     scopeNote: '« Toute la société » est un type d’accès, pas un lieu : les personnes ayant des rôles au niveau société voient aussi ce projet.',
     find: 'Chercher un projet', none: 'Toute la société', empty: 'Aucun projet trouvé', hint: 'Projets visibles', choose: 'Choisir un projet',
   },
+  schedule: {
+    tab: 'Planning', title: 'Planning', none: 'Pas encore de planning', calculated: 'Calculé {at} · version {v}', save: 'Enregistrer et calculer', discard: 'Annuler les modifications', saved: 'Planning enregistré et calculé.',
+    start: 'Début du projet', calendar: 'Semaine de travail', deadline: 'Date limite', holidays: 'Jours fériés', holidaysHint: 'Dates au format 2026-03-21, séparées par des virgules.',
+    calendars: { all: 'Tous les jours travaillés', fri: 'Vendredi chômé', thufri: 'Jeudi et vendredi chômés' },
+    finish: 'Fin calculée', late: 'Après la date limite', onTime: 'Avant la date limite', criticalCount: '{n} activités critiques', unsaved: 'Modifications non enregistrées',
+    activities: 'Activités', add: 'Ajouter une activité', empty: 'Aucune activité.', emptyEdit: 'Aucune activité. Ajoutez la première, puis indentez des activités sous un récapitulatif pour construire l\'OTP (WBS).',
+    predHint: 'Prédécesseurs par code : A10 (fin-début), A20SS+2, A30FF-1. Durées en jours ouvrés.',
+    code: 'Code', name: 'Activité', duration: 'Durée', milestone: 'Jalon', predecessors: 'Prédécesseurs', es: 'Début au plus tôt', ef: 'Fin au plus tôt', tf: 'Marge', actions: 'Actions',
+    indent: 'Indenter (sous la ligne du dessus)', outdent: 'Désindenter', up: 'Monter', down: 'Descendre', remove: 'Supprimer',
+    gantt: 'Diagramme à barres', ganttSub: 'Dates au plus tôt ; activités critiques en rouge.', ganttStale: 'Montre le dernier calcul enregistré ; enregistrez pour le mettre à jour.',
+    legendCritical: 'Critique', legendNormal: 'Avec marge', legendSummary: 'Récapitulatif',
+    noAccess: 'Vous n\'avez pas accès au planning de ce projet.',
+    unknownPred: 'Prédécesseur inconnu : {code}', badDuration: 'La durée doit être un nombre de jours.', fixRows: 'Corrigez d\'abord les lignes signalées.', badHolidays: 'Les jours fériés doivent être des dates comme 2026-03-21.',
+    invalid: 'Le planning n\'a pas été enregistré : corrigez les lignes signalées.', conflict: 'Quelqu\'un d\'autre a enregistré ce planning entre-temps. Rechargez la page pour voir sa version.',
+    issues: {
+      cycle: 'Ces activités dépendent les unes des autres en boucle.', 'zero-duration': 'Seul un jalon peut avoir une durée nulle.', 'unknown-predecessor': 'Un prédécesseur n\'existe pas.',
+      'self-predecessor': 'Une activité ne peut pas se suivre elle-même.', 'unknown-parent': 'Le récapitulatif au-dessus manque.', 'duplicate-id': 'Activité en double.', 'parent-after-child': 'Un récapitulatif doit précéder ses activités.',
+      'duplicate-code': 'Ce code est utilisé deux fois.',
+    },
+  },
   modulePage: {
+    chooseProject: 'Ce module fonctionne dans un projet. Ouvrez-en un :', noProject: 'Vous ne voyez encore aucun projet.',
     notEntitled: 'Ce module ne fait pas partie de l’abonnement de votre société, ou votre rôle ne l’inclut pas.', coming: 'Ce module fait partie de votre abonnement et est en construction. Ses pages apparaîtront ici à sa publication.',
     noneInProject: 'Aucun module projet n’est encore actif. Rapports de chantier, contrôle de projet, QHSE et autres arrivent dans les prochaines phases.',
   },
@@ -120,7 +141,7 @@ export const fr: Dict = {
     actions: { view: 'voir', manage: 'gérer', create: 'créer', invite: 'inviter', assign: 'attribuer', override: 'décision spéciale', reassign: 'réattribuer', submit: 'soumettre', approve: 'valider' },
   },
   roles: {
-    title: 'Rôles', locked: 'Intégré', maxScope: 'Périmètre maximal', permissions: '{n} autorisations', external: 'Attribuable à des externes', template: 'Modèle',
+    title: 'Rôles', locked: 'Intégré', maxScope: 'Périmètre maximal', permissions: '{n} autorisations', external: 'Attribuable à des externes', template: 'Modèle', proposals: 'Mises à jour des modèles', proposalsSub: 'Votre entreprise a modifié ces rôles : ils ne se mettent pas à jour seuls. Choisissez ce que vous reprenez.', adds: '{n} nouvelles', removes: '{n} hors du modèle', takeAdd: 'Ajouter les nouvelles permissions', takeAddSub: 'Le rôle garde vos modifications et reçoit les nouvelles permissions de son modèle.', reset: 'Revenir au modèle', resetSub: 'Le rôle redevient exactement son modèle et le suit désormais ; vos modifications sont retirées.',
   },
   inbox: {
     waiting: 'En attente de moi', mine: 'Mes demandes', newRequest: 'Nouvelle demande', newTitle: 'Nouvelle demande d\'approbation', newSub: 'Votre demande est transmise à la direction pour décision. Vous êtes prévenu de la décision.', subject: 'Objet', description: 'Description', project: 'Projet', submitted: 'Demande envoyée.', mineEmpty: 'Vous n\'avez encore envoyé aucune demande.', submittedAt: 'Envoyée',

@@ -104,7 +104,7 @@ function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolea
   const top = route.segments[0] ?? '';
   const go = (path: string) => { navigate(path); shell.afterNavigate(); };
   const item = (path: string, icon: ReactNode, label: string, extra: Partial<Parameters<typeof NavItem>[0]> = {}) => (
-    <NavItem collapsed={collapsed} icon={icon} label={label} active={`/${top}` === path || (path === '/' && top === '')} onClick={() => go(path)} {...extra} />
+    <NavItem key={path} collapsed={collapsed} icon={icon} label={label} active={`/${top}` === path || (path === '/' && top === '')} onClick={() => go(path)} {...extra} />
   );
   const modules = visibleModules(ready.access.modules, ready.access.permissions);
   const companyItems = [

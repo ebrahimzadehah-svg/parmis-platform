@@ -10,7 +10,8 @@ import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import type { Member, Project } from '@/lib/types';
 import { Alert, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
-import { visibleModules } from '@/modules/registry';
+import { projectPages, visibleModules } from '@/modules/registry';
+import { ScheduleTab } from './project-schedule';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
 import { Avatar } from '@pax/ui';
@@ -21,6 +22,8 @@ export function ProjectPage({ id }: { id: string }) {
   const { t } = useT();
   const route = useRoute();
   const r = useResource((signal) => api<Project>('GET', `/company-core/projects/${id}`, { signal }), [id], ['projects']);
+  const { ready } = useReady();
+  const pages = projectPages(ready.access.modules, ready.access.permissions);
   const tab = route.query.get('tab') ?? 'overview';
   if (r.error && r.error instanceof ApiError && (r.error.status === 404 || r.error.status === 403)) {
     return <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }]}><div className="py-8"><Alert>{t.project.notFound}</Alert><Button className="mt-3" onClick={() => navigate('/')}>{t.nav.home}</Button></div></Shell>;
@@ -33,11 +36,13 @@ export function ProjectPage({ id }: { id: string }) {
           <TabsList>
             <TabsTrigger value="overview">{t.project.overview}</TabsTrigger>
             <TabsTrigger value="team">{t.project.team}</TabsTrigger>
+            {pages.map((pg) => <TabsTrigger key={pg.path} value={pg.path}>{(t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey}</TabsTrigger>)}
             <TabsTrigger value="modules">{t.nav.modules}</TabsTrigger>
           </TabsList>
           <div className="pt-4">
             <TabsContent value="overview"><Overview p={p} /></TabsContent>
             <TabsContent value="team"><Team id={id} /></TabsContent>
+            {pages.some((pg) => pg.path === 'schedule') && <TabsContent value="schedule"><ScheduleTab projectId={id} /></TabsContent>}
             <TabsContent value="modules"><ProjectModules id={id} /></TabsContent>
           </div>
         </Tabs>
@@ -112,7 +117,7 @@ function ProjectModules({ id }: { id: string }) {
       {mods.length === 0 ? <p className="text-sm text-fg-2">{t.modulePage.noneInProject}</p> : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {mods.map((m) => (
-            <button key={m.key} type="button" onClick={() => navigate(`/m/${m.key}`, { project: id })} className="flex items-center gap-3 rounded-lg border border-line p-3 text-start text-sm hover:border-line-strong">
+            <button key={m.key} type="button" onClick={() => { const pg = m.pages.find((x) => x.scope === 'project'); if (pg) navigate(`/p/${id}`, { tab: pg.path }); else navigate(`/m/${m.key}`, { project: id }); }} className="flex items-center gap-3 rounded-lg border border-line p-3 text-start text-sm hover:border-line-strong">
               <m.icon className="size-5 text-accent-text" /><span className="font-medium">{(t.moduleNames as Record<string, string>)[m.key] ?? m.key}</span>
             </button>
           ))}

@@ -11,7 +11,7 @@ export interface ModulePage { path: string; labelKey: string; permission: string
 export interface WebModule { key: string; icon: LucideIcon; scope: ModuleScope; pages: ModulePage[] }
 
 export const BUSINESS_MODULES: WebModule[] = [
-  { key: 'project-controls', icon: Gauge, scope: 'project', pages: [] },
+  { key: 'project-controls', icon: Gauge, scope: 'project', pages: [{ path: 'schedule', labelKey: 'schedule', permission: 'project-controls.schedule.view', scope: 'project' }] },
   { key: 'site', icon: HardHat, scope: 'project', pages: [] },
   { key: 'engineering', icon: FileText, scope: 'hybrid', pages: [] },
   { key: 'correspondence', icon: Mail, scope: 'hybrid', pages: [] },
@@ -32,6 +32,11 @@ export const BUSINESS_MODULES: WebModule[] = [
 ];
 
 export const moduleOf = (key: string) => BUSINESS_MODULES.find((m) => m.key === key);
+
+/* Project tabs of the entitled modules whose page permission the user holds somewhere (the API decides per project) */
+export function projectPages(entitled: readonly string[], permissions: readonly string[]): (ModulePage & { module: string })[] {
+  return BUSINESS_MODULES.filter((m) => entitled.includes(m.key)).flatMap((m) => m.pages.filter((p) => p.scope === 'project' && permissions.includes(p.permission)).map((p) => ({ ...p, module: m.key })));
+}
 
 /* Modules shown to this user: entitled to the company, and either the user holds one of its permissions or the module
    has no pages yet (then its landing page explains that it is coming). */

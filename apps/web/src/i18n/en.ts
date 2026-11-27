@@ -94,7 +94,28 @@ export const en = {
     scopeNote: '"Whole company" is a kind of access, not a place: people with company-wide roles see this project too.',
     find: 'Find a project', none: 'Whole company', empty: 'No project found', hint: 'Projects you can see', choose: 'Choose a project',
   },
+  schedule: {
+    tab: 'Schedule', title: 'Schedule', none: 'No schedule yet', calculated: 'Calculated {at} · version {v}', save: 'Save and calculate', discard: 'Discard changes', saved: 'Schedule saved and calculated.',
+    start: 'Project start', calendar: 'Working week', deadline: 'Deadline', holidays: 'Holidays', holidaysHint: 'Dates as 2026-03-21, separated by commas.',
+    calendars: { all: 'Every day is a working day', fri: 'Friday off', thufri: 'Thursday and Friday off' },
+    finish: 'Calculated finish', late: 'After the deadline', onTime: 'Before the deadline', criticalCount: '{n} critical activities', unsaved: 'Unsaved changes',
+    activities: 'Activities', add: 'Add activity', empty: 'No activities yet.', emptyEdit: 'No activities yet. Add the first one, then indent activities under a summary to build the WBS.',
+    predHint: 'Predecessors by code: A10 (finish-to-start), A20SS+2, A30FF-1. Durations in working days.',
+    code: 'Code', name: 'Activity', duration: 'Duration', milestone: 'Milestone', predecessors: 'Predecessors', es: 'Early start', ef: 'Early finish', tf: 'Float', actions: 'Actions',
+    indent: 'Indent (under the row above)', outdent: 'Outdent', up: 'Move up', down: 'Move down', remove: 'Remove',
+    gantt: 'Bar chart', ganttSub: 'Early dates; critical activities in red.', ganttStale: 'Shows the last saved calculation; save to update it.',
+    legendCritical: 'Critical', legendNormal: 'With float', legendSummary: 'Summary',
+    noAccess: 'You do not have access to the schedule of this project.',
+    unknownPred: 'Unknown predecessor: {code}', badDuration: 'The duration must be a number of days.', fixRows: 'Correct the marked rows first.', badHolidays: 'Holidays must be dates like 2026-03-21.',
+    invalid: 'The schedule was not saved: correct the marked rows.', conflict: 'Someone else saved this schedule in the meantime. Reload the page to see their version.',
+    issues: {
+      cycle: 'These activities depend on each other in a loop.', 'zero-duration': 'Only a milestone may have zero duration.', 'unknown-predecessor': 'A predecessor does not exist.',
+      'self-predecessor': 'An activity cannot follow itself.', 'unknown-parent': 'The summary above is missing.', 'duplicate-id': 'Duplicate activity.', 'parent-after-child': 'A summary must come before its activities.',
+      'duplicate-code': 'This code is used twice.',
+    },
+  },
   modulePage: {
+    chooseProject: 'This module works inside a project. Open one:', noProject: 'You do not see any project yet.',
     notEntitled: 'This module is not part of your company\'s subscription, or your role does not include it.', coming: 'This module is part of your subscription and is being built. Its pages appear here when it is released.',
     noneInProject: 'No project module is active yet. Site reports, project controls, HSE and other modules arrive in the next phases.',
   },
@@ -118,7 +139,7 @@ export const en = {
     actions: { view: 'view', manage: 'manage', create: 'create', invite: 'invite', assign: 'assign', override: 'override', reassign: 'reassign', submit: 'submit', approve: 'approve' },
   },
   roles: {
-    title: 'Roles', locked: 'Built-in', maxScope: 'Widest scope', permissions: '{n} permissions', external: 'Assignable to external people', template: 'Template',
+    title: 'Roles', locked: 'Built-in', maxScope: 'Widest scope', permissions: '{n} permissions', external: 'Assignable to external people', template: 'Template', proposals: 'Template updates', proposalsSub: 'Your company changed these roles, so they are not updated by themselves. Choose what to take.', adds: '{n} new', removes: '{n} not in the template', takeAdd: 'Add the new permissions', takeAddSub: 'The role keeps your changes and gains the new permissions of its template.', reset: 'Back to the template', resetSub: 'The role becomes exactly its template again and follows it from now on; your changes to it are removed.',
   },
   inbox: {
     waiting: 'Waiting for me', mine: 'My requests', newRequest: 'New request', newTitle: 'New approval request', newSub: 'Your request goes to management for a decision. You are notified when it is decided.', subject: 'Subject', description: 'Description', project: 'Project', submitted: 'Request submitted.', mineEmpty: 'You have not submitted any request yet.', submittedAt: 'Submitted',
