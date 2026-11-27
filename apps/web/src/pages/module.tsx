@@ -9,6 +9,8 @@ import { BUSINESS_MODULES, moduleOf, visibleModules } from '@/modules/registry';
 import { useProjects } from '@/lib/project';
 import { Shell } from '@/shell/shell';
 import { PageHeader } from './common';
+import { useRoute } from '@/lib/router';
+import { ResourceLibrary } from './schedule/resources';
 
 export function ModulePage({ moduleKey }: { moduleKey: string }) {
   const { t } = useT();
@@ -16,6 +18,16 @@ export function ModulePage({ moduleKey }: { moduleKey: string }) {
   const m = moduleOf(moduleKey);
   const name = (t.moduleNames as Record<string, string>)[moduleKey] ?? moduleKey;
   const visible = m && visibleModules(ready.access.modules, ready.access.permissions).some((x) => x.key === moduleKey);
+  const route = useRoute();
+  /* the company's resource library (PC-6): a company page of project controls */
+  if (moduleKey === 'project-controls' && route.segments[2] === 'resource-library') {
+    return (
+      <Shell crumbs={[{ label: t.nav.modules, path: '/m' }, { label: name, path: '/m/project-controls' }, { label: t.res.library.title }]}>
+        <PageHeader title={t.res.library.title} />
+        {visible ? <ResourceLibrary /> : <Alert>{t.modulePage.notEntitled}</Alert>}
+      </Shell>
+    );
+  }
   return (
     <Shell crumbs={[{ label: t.nav.modules }, { label: name }]}>
       <PageHeader title={name} />

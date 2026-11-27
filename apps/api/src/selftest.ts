@@ -1047,6 +1047,30 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('scope: the project manager narrows the contract scope; the schedule reports it', sc1.statusCode === 204 && JSON.stringify((await call('GET', url(pA), { token: pl })).json().contractScope) === JSON.stringify(['E', 'C']));
     record('scope: permits alone is refused (one of engineering, procurement or construction stays)', (await call('PUT', scopeUrl, { token: a, body: { scope: ['G'] } })).statusCode === 400);
     record('scope: the planner without project management cannot change it (403)', typeOf(await call('PUT', scopeUrl, { token: pl, body: { scope: ['E'] } })) === 'permission-denied');
+    /* resources, assignments and costs (PC-6) */
+    const [rL, rM, rS] = [uuidv7(), uuidv7(), uuidv7()];
+    const resBody = { resources: [
+      { id: rL, code: 'L-MAS', name: 'Mason', kind: 'labor', unit: 'person-day', unitPrice: 120, currency: 'EUR', capacity: 4 },
+      { id: rM, code: 'M-CON', name: 'Concrete C30', kind: 'material', unit: 'm3', unitPrice: 95.5, currency: 'EUR' },
+      { id: rS, code: 'S-STEEL', name: 'Steel erection (subcontract)', kind: 'subcontract', unit: 'ton', unitPrice: 800, currency: 'EUR' },
+    ], overheads: [{ resourceId: rL, unitsPerDay: 1, from: null, to: null }] };
+    const resUrl = `/v1/project-controls/projects/${pA}/resources`;
+    const rs1 = await call('PUT', resUrl, { token: pl, body: resBody });
+    const g7 = (await call('GET', url(pA), { token: pl })).json();
+    record('resources: the planner saves labor, material and subcontract resources with prices and an overhead row', rs1.statusCode === 200 && g7.resources.length === 3 && g7.resources.find((r: { id: string }) => r.id === rM)?.unitPrice === 95.5 && g7.overheads.length === 1 && g7.canCost === true, `${rs1.statusCode} ${rs1.body.slice(0, 160)}`);
+    const v7 = g7.schedule.version as number;
+    const withRes = acts.map((x) => (x.id === x2 ? { ...x, internalDays: 4, resources: [{ resourceId: rL, unitsPerDay: 3 }, { resourceId: rM, quantity: 40 }] } : x.id === x3 ? { ...x, resources: [{ resourceId: rS, quantity: 12 }] } : x));
+    const sv8 = await call('PUT', url(pA), { token: pl, body: { ...body, version: v7, activities: withRes } });
+    const g8 = (await call('GET', url(pA), { token: pl })).json();
+    const a8 = g8.activities.find((x: { id: string }) => x.id === x2);
+    record('resources: assignments (per day and by quantity) and the internal duration are saved with the schedule', sv8.statusCode === 200 && a8?.internalDays === 4 && a8?.resources.length === 2 && a8.resources.find((r: { resourceId: string }) => r.resourceId === rM)?.quantity === 40, `${sv8.statusCode} ${sv8.body.slice(0, 160)}`);
+    const unk = await call('PUT', url(pA), { token: pl, body: { ...body, version: v7 + 1, activities: acts.map((x) => (x.id === x2 ? { ...x, resources: [{ resourceId: uuidv7(), unitsPerDay: 1 }] } : x)) } });
+    record('resources: an activity cannot name a resource of another project or none (422)', unk.statusCode === 422 && typeOf(unk) === 'unknown-resource');
+    record('resources: a resource used by an activity is not removed (409)', typeOf(await call('PUT', resUrl, { token: pl, body: { resources: resBody.resources.filter((r) => r.id !== rM), overheads: resBody.overheads } })) === 'resource-in-use');
+    const mres = (await call('GET', url(pA), { token: mb })).json();
+    record('resources: a project member sees resources and assignments but no prices', mres.canCost === false && mres.resources.length === 3 && mres.resources.every((r: { unitPrice: unknown }) => r.unitPrice === null) && mres.activities.find((x: { id: string }) => x.id === x2)?.resources.length === 2);
+    record('resources: a project member cannot change resources (403)', typeOf(await call('PUT', resUrl, { token: mb, body: resBody })) === 'permission-denied');
+    record('resources: the planner on one project cannot edit the company resource library (403)', typeOf(await call('PUT', '/v1/project-controls/resource-library', { token: pl, body: { resources: [] } })) === 'permission-denied');
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });
@@ -1055,6 +1079,15 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('schedule: a project member does not see another project\'s schedule (404)', (await call('GET', url(pB), { token: mb })).statusCode === 404);
     const a2 = await signInTo(admin2, t2, true);
     record('schedule: a company without the module gets module-not-entitled', typeOf(await call('GET', url(pA), { token: a2 })) === 'module-not-entitled');
+    /* the company resource library: a project-controls role at company scope */
+    const asg3 = await call('POST', '/v1/company-core/role-assignments', { token: a, body: { membershipId: mid(member), roleKey: 'project-controller', scope: { type: 'company', id: null }, reason: 'selftest company-wide planner' } });
+    const mb2 = await signInTo(member, t1, false);
+    const libId = uuidv7();
+    const lib1 = await call('PUT', '/v1/project-controls/resource-library', { token: mb2, body: { resources: [{ id: libId, code: 'L-WELD', name: 'Welder', kind: 'labor', unit: 'person-day', unitPrice: 150, currency: 'EUR', capacity: null }, { id: uuidv7(), code: 'M-REBAR', name: 'Rebar', kind: 'material', unit: 'ton', unitPrice: 700, currency: 'EUR' }] } });
+    const lib2 = (await call('GET', '/v1/project-controls/resource-library', { token: mb2 })).json();
+    record('library: a company-wide planner keeps the company resource library with prices', asg3.statusCode === 201 && lib1.statusCode === 200 && lib2.items.length === 2 && lib2.items.find((r: { id: string }) => r.id === libId)?.unitPrice === 150 && lib2.canEdit === true, `${lib1.statusCode} ${lib1.body.slice(0, 120)}`);
+    record('library: library resources are not project resources', (await call('GET', url(pA), { token: pl })).json().resources.length === 3);
+    record('library: two resources with the same code are refused', typeOf(await call('PUT', '/v1/project-controls/resource-library', { token: mb2, body: { resources: [{ id: uuidv7(), code: 'X', name: 'a', kind: 'other', unit: 'LS', currency: 'EUR' }, { id: uuidv7(), code: 'x', name: 'b', kind: 'other', unit: 'LS', currency: 'EUR' }] } })) === 'duplicate-code');
   } finally {
     await app.close();
     if (flip && prev) await mig.updateTable('plat_modules').set({ availability: prev }).where('key', '=', 'project-controls').execute();

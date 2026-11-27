@@ -4,7 +4,7 @@
    with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, Bell, BookOpen, Building2, CalendarRange, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
+  ArrowLeft, Bell, BookOpen, Building2, Boxes, CalendarRange, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
   KeyRound, Languages, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
 } from 'lucide-react';
 import {
@@ -47,11 +47,12 @@ function useNav() {
   const company: Item[] = [
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
     ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: `/m/${m.key}`, active: first === 'm' && route.segments[1] === m.key })),
+    ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
     ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),
   ];
   const project: Item[] = projectId ? [
     { key: 'overview', label: t.shell.projectDashboard, icon: Gauge, path: `/p/${projectId}`, active: tab === 'overview' },
-    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
+    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
     { key: 'team', label: t.shell.team, icon: Users, path: `/p/${projectId}`, query: { tab: 'team' }, active: tab === 'team' },
     { key: 'modules', label: t.nav.modules, icon: LayoutGrid, path: `/p/${projectId}`, query: { tab: 'modules' }, active: tab === 'modules' },
   ] : [];

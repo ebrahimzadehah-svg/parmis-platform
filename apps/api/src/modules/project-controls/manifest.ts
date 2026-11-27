@@ -10,7 +10,9 @@ export const manifest = defineManifest({
   tablePrefix: 'pc_',
   entitlement: 'project-controls',
   dependsOn: { required: ['company-core', 'audit', 'jobs'] },
-  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage', 'project-controls.progress.update', 'project-controls.baseline.manage'],
+  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage', 'project-controls.progress.update', 'project-controls.baseline.manage',
+    /* PC-6: the resource library and project resources (prices included); seeing unit prices and costs */
+    'project-controls.resources.manage', 'project-controls.cost.view'],
   /* setting the baseline changes what every delay is measured against (docs/modules/project-controls.md 3) */
   sensitivePermissions: ['project-controls.baseline.manage'],
   events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set'] },

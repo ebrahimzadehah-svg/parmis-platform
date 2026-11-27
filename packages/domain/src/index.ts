@@ -12,3 +12,4 @@ export * from './io/msp';
 export * from './io/table';
 export * from './io/xlsx';
 export { parseXml, escapeXml } from './io/xml';
+export * from './resources';

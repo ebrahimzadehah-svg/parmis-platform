@@ -13,7 +13,29 @@ export const RESPONSIBLES = ['employer', 'contractor', 'consultant', 'other'] as
 export const PHASES = ['G', 'E', 'P', 'C'] as const;
 const evidenceRef = z.string().trim().max(120).nullable();
 const evidenceUrl = z.string().trim().max(500).regex(/^https:\/\/\S+$/, 'https:// link').nullable();
-export const SCHEDULE_LIMITS = { activities: 2000, predecessors: 50, holidays: 400 } as const;
+export const SCHEDULE_LIMITS = { activities: 2000, predecessors: 50, holidays: 400, assignments: 40, resources: 2000, overheads: 300 } as const;
+
+/* Resources (PC-6): five kinds; labor and equipment are counted per working day, the others by quantity */
+export const RESOURCE_KINDS = ['labor', 'equipment', 'material', 'subcontract', 'other'] as const;
+const qty = z.number().min(0).max(1e12);
+export const assignmentBody = z.strictObject({ resourceId: uuid, unitsPerDay: qty.nullable().optional(), quantity: qty.nullable().optional() })
+  .refine((a) => (a.unitsPerDay ?? 0) > 0 || (a.quantity ?? 0) > 0, { message: 'A number per day or a quantity', path: ['quantity'] });
+export const resourceBody = z.strictObject({
+  id: uuid, libraryId: uuid.nullable().optional(),
+  code: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(200), kind: z.enum(RESOURCE_KINDS),
+  unit: z.string().trim().min(1).max(20),
+  /* left out by someone who may not see prices: the stored price is kept */
+  unitPrice: z.number().min(0).max(1e14).nullable().optional(),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/),
+  capacity: z.number().min(0).max(1e9).nullable().optional(),
+  group: z.string().trim().max(100).nullable().optional(), note: z.string().trim().max(500).nullable().optional(), active: z.boolean().optional(),
+});
+export const overheadBody = z.strictObject({ resourceId: uuid, unitsPerDay: z.number().gt(0).max(1e6), from: date.nullable(), to: date.nullable(), note: z.string().trim().max(200).nullable().optional() })
+  .refine((o) => !o.from || !o.to || o.from <= o.to, { message: 'From is after to', path: ['to'] });
+export const saveProjectResourcesBody = z.strictObject({ resources: z.array(resourceBody).max(SCHEDULE_LIMITS.resources), overheads: z.array(overheadBody).max(SCHEDULE_LIMITS.overheads) });
+export type SaveProjectResourcesBody = z.infer<typeof saveProjectResourcesBody>;
+export const saveResourceLibraryBody = z.strictObject({ resources: z.array(resourceBody.omit({ libraryId: true })).max(SCHEDULE_LIMITS.resources) });
+export type SaveResourceLibraryBody = z.infer<typeof saveResourceLibraryBody>;
 
 export const scheduleActivityBody = z.strictObject({
   id: uuid,
@@ -34,6 +56,9 @@ export const scheduleActivityBody = z.strictObject({
   phase: z.enum(PHASES).nullable().optional(),
   evidenceRef: evidenceRef.optional(),
   evidenceUrl: evidenceUrl.optional(),
+  /* resources (PC-6): the internal estimated duration and the resources of the activity */
+  internalDays: z.number().min(0).max(36500).nullable().optional(),
+  resources: z.array(assignmentBody).max(SCHEDULE_LIMITS.assignments).optional(),
 });
 
 export const saveScheduleBody = z.strictObject({

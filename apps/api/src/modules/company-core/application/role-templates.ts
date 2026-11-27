@@ -26,15 +26,16 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
-    key: 'executive', version: 2, maxScope: 'company', locked: false, assignableToExternal: false,
+    key: 'executive', version: 3, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
-    /* v2: decides general approval requests and may submit them */
+    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6) */
     permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve'].filter((p) => all.includes(p)),
   },
   {
     key: 'read-only', version: 1, maxScope: 'company', locked: false, assignableToExternal: true,
     name: { fa: 'فقط مشاهده', en: 'Read only', fr: 'Lecture seule' },
-    permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
+    /* never the company's prices and costs (project-controls.cost.view): this role may be given to outsiders */
+    permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && p !== 'project-controls.cost.view' && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
     key: 'project-member', version: 3, maxScope: 'project', locked: false, assignableToExternal: true,
@@ -44,10 +45,10 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   },
   {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
-    key: 'project-controller', version: 3, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
+    key: 'project-controller', version: 4, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
     name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },
-    /* v2: records progress (PC-3); v3: sets baselines (PC-4) */
-    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'project-controls').filter((p) => /^project-controls\.(schedule|progress|baseline)\./.test(p))],
+    /* v2: records progress (PC-3); v3: sets baselines (PC-4); v4: resources, prices and costs (PC-6) */
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'project-controls').filter((p) => /^project-controls\.(schedule|progress|baseline|resources|cost)\./.test(p))],
   },
 ];
 

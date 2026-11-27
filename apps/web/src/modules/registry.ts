@@ -14,6 +14,7 @@ export const BUSINESS_MODULES: WebModule[] = [
   { key: 'project-controls', icon: Gauge, scope: 'project', pages: [
     { path: 'schedule', labelKey: 'schedule', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'milestones', labelKey: 'milestones', permission: 'project-controls.schedule.view', scope: 'project' },
+    { path: 'resources', labelKey: 'res', permission: 'project-controls.schedule.view', scope: 'project' },
   ] },
   { key: 'site', icon: HardHat, scope: 'project', pages: [] },
   { key: 'engineering', icon: FileText, scope: 'hybrid', pages: [] },

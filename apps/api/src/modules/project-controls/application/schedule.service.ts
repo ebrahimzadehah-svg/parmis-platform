@@ -14,6 +14,7 @@ import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { ResourceService, type OverheadView, type ResourceView } from './resource.service';
 
 /* Recorded with every result so a later engine change can be told apart */
 export const SCHEDULE_ENGINE = 'cpm-v2+golden-03+progress';
@@ -30,6 +31,8 @@ interface Act {
   progress: number; actualStart: string | null; actualFinish: string | null;
   /* PC-5 */
   responsible: Responsible | null; phase: Phase | null; evidenceRef: string | null; evidenceUrl: string | null;
+  /* PC-6 */
+  internalDays: number | null; resources: { resourceId: string; unitsPerDay: number | null; quantity: number | null }[];
 }
 type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
 type Phase = 'G' | 'E' | 'P' | 'C';
@@ -50,6 +53,8 @@ export interface ScheduleView {
   canBaseline: boolean;
   /* the project's contract scope (company-core): activities of a section outside it are done by others */
   contractScope: string[];
+  /* PC-6: the project's resources (prices only with cost.view) and overhead rows */
+  resources: ResourceView[]; overheads: OverheadView[]; canResources: boolean; canCost: boolean;
 }
 
 function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null): ScheduleInput {
@@ -71,6 +76,7 @@ export class ScheduleService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(ResourceService) private readonly resourceService: ResourceService,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -86,6 +92,7 @@ export class ScheduleService {
   private async load(db: Kysely<any> | Transaction<any>, scheduleId: Buffer): Promise<Act[]> {
     const acts = await db.selectFrom('pc_activities').selectAll().where('schedule_id', '=', scheduleId).orderBy('sort').execute();
     const rels = await db.selectFrom('pc_relationships').selectAll().where('schedule_id', '=', scheduleId).execute();
+    const asg = await db.selectFrom('pc_assignments').selectAll().where('schedule_id', '=', scheduleId).orderBy('sort').execute();
     return acts.map((a) => {
       const id = fromBin(a.id);
       return {
@@ -94,6 +101,8 @@ export class ScheduleService {
         predecessors: rels.filter((r) => fromBin(r.to_activity_id) === id).map((r) => ({ id: fromBin(r.from_activity_id), type: r.type, lagDays: Number(r.lag_days) })),
         progress: Number(a.progress ?? 0), actualStart: day(a.actual_start), actualFinish: day(a.actual_finish),
         responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidence_ref ?? null, evidenceUrl: a.evidence_url ?? null,
+        internalDays: a.internal_days === null || a.internal_days === undefined ? null : Number(a.internal_days),
+        resources: asg.filter((x) => fromBin(x.activity_id) === id).map((x) => ({ resourceId: fromBin(x.resource_id), unitsPerDay: x.units_per_day === null ? null : Number(x.units_per_day), quantity: x.quantity === null ? null : Number(x.quantity) })),
       };
     });
   }
@@ -104,9 +113,12 @@ export class ScheduleService {
     const canManage = (await this.authz.check(ctx, 'project-controls.schedule.manage', record)).allowed;
     const canProgress = canManage || (await this.authz.check(ctx, 'project-controls.progress.update', record)).allowed;
     const canBaseline = (await this.authz.check(ctx, 'project-controls.baseline.manage', record)).allowed;
+    const canResources = (await this.authz.check(ctx, 'project-controls.resources.manage', record)).allowed;
+    const canCost = (await this.authz.check(ctx, 'project-controls.cost.view', record)).allowed;
     const db = this.db(ctx);
+    const res = { ...(await this.resourceService.ofProject(db, projectId, canCost)), canResources, canCost };
     const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline, contractScope };
+    if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline, contractScope, ...res };
     const acts = await this.load(db, s.id);
     const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
     const results = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
@@ -122,7 +134,7 @@ export class ScheduleService {
         .map((b) => ({ id: fromBin(b.id), number: Number(b.number), reason: b.reason, note: b.note, status: b.status, isCurrent: Boolean(b.is_current), scheduleVersion: Number(b.schedule_version), finish: day(b.finish)!,
           activities: json<unknown[]>(b.snapshot).length, responseCode: b.response_code, responseRef: b.response_ref, responseDate: day(b.response_date), createdAt: `${String(b.created_at).replace(' ', 'T')}Z` })),
       currentBaseline: await this.currentBaseline(db, s.id),
-      canManage, canProgress, canBaseline, contractScope,
+      canManage, canProgress, canBaseline, contractScope, ...res,
     };
   }
 
@@ -224,7 +236,15 @@ export class ScheduleService {
       id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
       constraint: a.constraint ?? null, predecessors: a.predecessors, progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
       responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef || null, evidenceUrl: a.evidenceUrl || null,
+      internalDays: a.internalDays || null, resources: (a.resources ?? []).map((x) => ({ resourceId: x.resourceId, unitsPerDay: x.unitsPerDay || null, quantity: x.quantity || null })),
     }));
+    /* every assigned resource must be one of this project's resources */
+    const used = [...new Set(acts.flatMap((a) => a.resources.map((x) => x.resourceId)))];
+    if (used.length) {
+      const known = new Set((await this.db(ctx).selectFrom('pc_resources').select('id').where('project_id', '=', toBin(projectId)).where('id', 'in', used.map(toBin)).execute()).map((r) => fromBin(r.id)));
+      const unknown = used.filter((id) => !known.has(id));
+      if (unknown.length) throw new ProblemException(422, 'unknown-resource', 'An activity names a resource that is not one of the project\'s resources', {}, unknown.map((id) => ({ path: 'resources', message: id })));
+    }
     const existing = await this.db(ctx).selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
     const baseline = existing ? (await this.currentBaseline(this.db(ctx), existing.id))?.dates ?? null : null;
     const result = acts.length ? calculateSchedule(engineInput(settings, acts, baseline)) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [], baselineFinish: null, finishVariance: null } };
@@ -244,6 +264,7 @@ export class ScheduleService {
         scheduleId = s.id; version = Number(s.version) + 1;
         await trx.updateTable('pc_schedules').set({ ...values, version }).where('id', '=', s.id).execute();
         await trx.deleteFrom('pc_relationships').where('schedule_id', '=', s.id).execute();
+        await trx.deleteFrom('pc_assignments').where('schedule_id', '=', s.id).execute();
         await trx.deleteFrom('pc_activities').where('schedule_id', '=', s.id).execute();
       } else {
         scheduleId = toBin(uuidv7()); version = 1;
@@ -256,13 +277,15 @@ export class ScheduleService {
             code: a.code, name: a.name, duration_days: a.durationDays, milestone: a.milestone, milestone_kind: a.milestoneKind,
             constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
             progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish,
-            responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, created_by: toBin(actorUserId),
+            responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, internal_days: a.internalDays, created_by: toBin(actorUserId),
           }))).execute();
         } catch (e) {
           /* an activity id that belongs to another schedule of the company */
           if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'conflict', 'An activity id is already used elsewhere');
           throw e;
         }
+        const asg = acts.flatMap((a) => a.resources.map((x, i) => ({ id: toBin(uuidv7()), schedule_id: scheduleId, activity_id: toBin(a.id), resource_id: toBin(x.resourceId), units_per_day: x.unitsPerDay, quantity: x.quantity, sort: i })));
+        if (asg.length) await trx.insertInto('pc_assignments').values(asg).execute();
         const rels = acts.flatMap((a) => a.predecessors.map((p) => ({ from: p.id, to: a.id, type: p.type, lag: p.lagDays })));
         if (rels.length) {
           await trx.insertInto('pc_relationships').values(rels.map((r) => ({

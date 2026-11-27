@@ -18,6 +18,11 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   const cal = lang === 'fa' ? 'fa-IR-u-ca-persian' : loc;
   const n0 = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 });
   const p0 = new Intl.NumberFormat(loc, { style: 'percent', maximumFractionDigits: 0 });
+  const n2 = new Intl.NumberFormat(loc, { maximumFractionDigits: 2 });
+  const nc = new Intl.NumberFormat(loc, { notation: 'compact', maximumFractionDigits: 1 });
+  /* months of the reader's calendar (Persian months in Persian): a sortable key and a label */
+  const mKey = new Intl.DateTimeFormat(lang === 'fa' ? 'en-u-ca-persian' : 'en', { year: 'numeric', month: 'numeric', timeZone: 'UTC' });
+  const mLabel = new Intl.DateTimeFormat(cal, { year: 'numeric', month: 'short', timeZone: 'UTC' });
   const date = new Intl.DateTimeFormat(cal, lang === 'fa' ? { year: 'numeric', month: '2-digit', day: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' });
   const dateTime = new Intl.DateTimeFormat(cal, lang === 'fa'
     ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
@@ -27,6 +32,13 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   return {
     lang,
     num: (v: number) => n0.format(v),
+    /* quantities and prices: up to two decimals */
+    qty: (v: number) => n2.format(v),
+    /* an amount in a currency (ISO code after the number; no symbol guessing) */
+    money: (v: number, currency: string) => `${n0.format(v)} ${currency}`,
+    /* short numbers for chart axes (1.2M, ۱٫۲ میلیون) */
+    compact: (v: number) => nc.format(v),
+    monthOf: (iso: string) => { const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`); const p = mKey.formatToParts(d); const y = p.find((x) => x.type === 'year')!.value; const m = p.find((x) => x.type === 'month')!.value; return { key: `${y.replace(/\D/g, '')}-${m.padStart(2, '0')}`, label: mLabel.format(d) }; },
     /* 0..1 as a percentage in the reader's convention (Persian: ۶۰٪) */
     pct: (v: number) => p0.format(v),
     date: (v: string | Date | null | undefined) => { const d = toInstant(v); return d ? date.format(d) : dash; },
