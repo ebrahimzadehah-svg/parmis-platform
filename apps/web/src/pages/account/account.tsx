@@ -22,7 +22,7 @@ export function AccountPage() {
   if (state.kind !== 'ready' && state.kind !== 'choose-company') return null;
   const body = (
     <>
-      <PageHeader title={t.account.title} />
+      <PageHeader title={t.account.title}><Button variant="secondary" onClick={() => navigate('/account/access')}>{t.access.mine}</Button></PageHeader>
       <Tabs value={tab} onValueChange={(v) => navigate('/account', { tab: v }, { replace: true })}>
         <TabsList><TabsTrigger value="security">{t.account.security}</TabsTrigger><TabsTrigger value="sessions">{t.account.sessions}</TabsTrigger><TabsTrigger value="profile">{t.account.profile}</TabsTrigger></TabsList>
         <TabsContent value="security" className="pt-4"><Security user={state.user} /></TabsContent>

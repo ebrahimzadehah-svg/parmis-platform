@@ -255,6 +255,92 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     });
   }
 
+  /* ---------- individual exceptions (PERMISSION_MODEL 4-2 steps 3 and 5; 8-4 validity) ---------- */
+
+  async listOverrides(ctx: RequestContext, membershipId: string) {
+    const db = this.db(ctx);
+    if (!(await db.selectFrom('core_memberships').select('id').where('id', '=', toBin(membershipId)).executeTakeFirst())) throw notFound();
+    const rows = await db.selectFrom('core_access_overrides').selectAll().where('membership_id', '=', toBin(membershipId)).orderBy('created_at', 'desc').limit(200).execute();
+    const now = new Date();
+    return rows.map((o) => {
+      const from = new Date(`${String(o.valid_from).replace(' ', 'T')}Z`); const to = o.valid_to ? new Date(`${String(o.valid_to).replace(' ', 'T')}Z`) : null;
+      return {
+        id: fromBin(o.id), permissionKey: o.permission_key, effect: o.effect as 'allow' | 'deny',
+        scope: { type: o.scope_type as ScopeType, id: o.scope_id ? fromBin(o.scope_id) : null, includeDescendants: Boolean(o.include_descendants) },
+        validFrom: o.valid_from, validTo: o.valid_to, reason: o.reason, grantedBy: o.granted_by ? fromBin(o.granted_by) : null, createdAt: o.created_at, revokedAt: o.revoked_at,
+        active: o.revoked_at === null && from <= now && (to === null || now < to),
+      };
+    });
+  }
+
+  async addOverride(ctx: RequestContext, membershipId: string, req: { permissionKey: string; effect: 'allow' | 'deny'; scope: { type: ScopeType; id: string | null; includeDescendants?: boolean }; validFrom: Date | null; validTo: Date | null; reason: string }, actorUserId: string): Promise<string> {
+    if (!this.catalogue.all.includes(req.permissionKey)) throw invalid(`Unknown permission ${req.permissionKey}`);
+    if (!req.reason.trim()) throw invalid('A reason is required');
+    if ((req.scope.type === 'company' || req.scope.type === 'own') !== (req.scope.id === null)) throw invalid('Scope id does not match the scope type');
+    const from = req.validFrom ?? new Date();
+    if (req.validTo && req.validTo <= from) throw invalid('The end must be after the start');
+    const db = this.db(ctx);
+    return db.transaction().execute(async (trx) => {
+      const m = await trx.selectFrom('core_memberships').select(['id', 'member_type']).where('id', '=', toBin(membershipId)).executeTakeFirst();
+      if (!m) throw notFound();
+      if (m.member_type === 'external' && req.effect === 'allow' && req.scope.type === 'company') throw invalid('An external member cannot be given company-wide access (T-13)');
+      if (req.scope.id) await this.assertScopeTarget(trx, req.scope.type, req.scope.id);
+      /* a deny on access administration must not lock the company out (6-1) */
+      if (req.effect === 'deny' && req.permissionKey.startsWith('company-core.role.')) {
+        const admin = await trx.selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id').select('a.id')
+          .where('a.membership_id', '=', m.id).where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).executeTakeFirst();
+        if (admin) await this.assertNotLastAdmin(trx, membershipId);
+      }
+      const id = uuidv7();
+      await trx.insertInto('core_access_overrides').values({
+        id: toBin(id), membership_id: m.id, permission_key: req.permissionKey, effect: req.effect, scope_type: req.scope.type,
+        scope_id: req.scope.id && toBin(req.scope.id), include_descendants: req.scope.includeDescendants ?? false,
+        valid_from: instant(from), valid_to: req.validTo ? instant(req.validTo) : null, reason: req.reason, granted_by: toBin(actorUserId),
+      }).execute();
+      await AuthzService.bumpMember(trx, membershipId);
+      await this.audit.record(trx, ctx, {
+        action: 'company-core.access-override.added', objectModule: 'company-core', objectType: 'access-override', objectId: id,
+        projectId: req.scope.type === 'project' ? req.scope.id : null,
+        changes: { membershipId, permission: req.permissionKey, effect: req.effect, scope: req.scope, validFrom: from.toISOString(), validTo: req.validTo?.toISOString() ?? null, reason: req.reason },
+      });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: membershipId, payload: { reason: 'override-added', permission: req.permissionKey, effect: req.effect } });
+      return id;
+    });
+  }
+
+  async revokeOverride(ctx: RequestContext, membershipId: string, overrideId: string, reason: string): Promise<void> {
+    if (!reason.trim()) throw invalid('A reason is required');
+    const db = this.db(ctx);
+    await db.transaction().execute(async (trx) => {
+      const o = await trx.selectFrom('core_access_overrides').select(['permission_key', 'effect']).where('id', '=', toBin(overrideId))
+        .where('membership_id', '=', toBin(membershipId)).where('revoked_at', 'is', null).executeTakeFirst();
+      if (!o) throw notFound();
+      await trx.updateTable('core_access_overrides').set({ revoked_at: instant(new Date()) }).where('id', '=', toBin(overrideId)).execute();
+      await AuthzService.bumpMember(trx, membershipId);
+      await this.audit.record(trx, ctx, { action: 'company-core.access-override.revoked', objectModule: 'company-core', objectType: 'access-override', objectId: overrideId, changes: { membershipId, permission: o.permission_key, effect: o.effect, reason } });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: membershipId, payload: { reason: 'override-revoked', permission: o.permission_key } });
+    });
+  }
+
+  permissionList() {
+    return this.catalogue.all.map((key) => ({ key, module: key.split('.')[0]!, sensitive: this.catalogue.sensitive.has(key) }));
+  }
+
+  /* Names for scopes shown in the access viewer (legal entities, units, projects of this company) */
+  async scopeNames(ctx: RequestContext) {
+    const db = this.db(ctx);
+    const [le, ou, pr] = await Promise.all([
+      db.selectFrom('core_legal_entities').select(['id', 'name']).execute(),
+      db.selectFrom('core_org_units').select(['id', 'name', 'code']).execute(),
+      db.selectFrom('core_projects').select(['id', 'name', 'code']).execute(),
+    ]);
+    return {
+      legalEntities: Object.fromEntries(le.map((r) => [fromBin(r.id), r.name])),
+      orgUnits: Object.fromEntries(ou.map((r) => [fromBin(r.id), r.name])),
+      projects: Object.fromEntries(pr.map((r) => [fromBin(r.id), r.code ? `${r.code} — ${r.name}` : r.name])),
+    };
+  }
+
   async listAssignments(ctx: RequestContext, membershipId: string) {
     /* a membership of another company (or none) answers 404, like every record outside the caller's company (ST-01) */
     if (!(await this.db(ctx).selectFrom('core_memberships').select('id').where('id', '=', toBin(membershipId)).executeTakeFirst())) throw notFound();

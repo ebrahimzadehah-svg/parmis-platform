@@ -153,6 +153,37 @@ export class AuthzService implements PermissionEngine {
     return { ...scopeFilter(l.access, permission, l.org), principal: l.principal };
   }
 
+  /* ---------- effective access of a member (PERMISSION_MODEL 4-2; the viewer shows exactly the engine's result, T-02) ---------- */
+
+  private async loadMember(ctx: RequestContext, membershipId: string): Promise<Loaded | null> {
+    if (!ctx.tenantId) return null;
+    const db = this.database.tenant(ctx);
+    const m = await db.selectFrom('core_memberships as m').innerJoin('core_company_profiles as c', 'c.tenant_id', 'm.tenant_id')
+      .select(['m.id', 'm.user_id', 'm.authz_version', 'c.authz_generation']).where('m.id', '=', toBin(membershipId)).executeTakeFirst();
+    if (!m) return null;
+    return this.compile(db, ctx.tenantId, membershipId, fromBin(m.user_id), Number(m.authz_generation), Number(m.authz_version));
+  }
+
+  async effectiveOf(ctx: RequestContext, membershipId: string) {
+    const l = await this.loadMember(ctx, membershipId);
+    if (!l) return null;
+    const keys = [...new Set([...l.access.grants.keys(), ...l.access.denies.keys()])].sort();
+    return {
+      membershipId, projectIds: [...l.principal.projectIds], validUntil: l.access.validUntil?.toISOString() ?? null,
+      permissions: keys.map((key) => ({
+        key, allowed: evaluate(l.access, key, l.principal, l.org).allowed,
+        grants: (l.access.grants.get(key) ?? []).map((g) => ({ scope: g.scope, conditions: [...g.conditions], source: g.source })),
+        denies: [...(l.access.denies.get(key) ?? [])],
+      })),
+    };
+  }
+
+  /* "May this member do this here?" with the reason (granted, no-grant, out-of-scope, denied-by-override, condition-failed) */
+  async explainFor(ctx: RequestContext, membershipId: string, permission: string, record?: RecordScope): Promise<Decision | null> {
+    const l = await this.loadMember(ctx, membershipId);
+    return l ? evaluate(l.access, permission, l.principal, l.org, record) : null;
+  }
+
   /* Summary for the web app (GET /company-core/me/access): not a security control (PERMISSION_MODEL 3) */
   async summary(ctx: RequestContext): Promise<{ membershipId: string; permissions: string[] } | null> {
     const l = await this.load(ctx);

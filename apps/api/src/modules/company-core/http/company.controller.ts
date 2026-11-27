@@ -1,8 +1,8 @@
 /* Company Core API (API_STRATEGY: /api/v1/company-core/...). Thin: validation and mapping. Every tenant route declares its
    permission; record scope is enforced in the service (404 outside the caller's scope). */
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
-  addProjectMemberBody, assignRoleBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
+  accessOverrideBody, addProjectMemberBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
   updateProfileBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -19,6 +19,9 @@ const userOf = (ctx: RequestContext) => (ctx.actor.kind === 'user' ? ctx.actor.u
 const id = new ZodPipe(idParam);
 const settingKey = new ZodPipe(z.string().regex(/^[a-z0-9][a-z0-9.:-]{0,119}$/));
 const settingBody = z.strictObject({ value: z.unknown() });
+const explainQuery = z.strictObject({
+  permission: z.string().regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/), projectId: z.string().uuid().optional(), orgUnitId: z.string().uuid().optional(), legalEntityId: z.string().uuid().optional(),
+});
 
 @Controller('v1/company-core')
 export class CompanyController {
@@ -132,6 +135,50 @@ export class CompanyController {
 
   @Get('roles') @RequirePermission('company-core.role.view')
   async roles(@Ctx() ctx: RequestContext) { return { items: await this.company.listRoles(ctx) }; }
+
+  /* Effective access of a member (PERMISSION_MODEL 4-2), straight from the engine: every permission with its scopes, the
+     role or exception it comes from, and the individual denies. Names of the scopes for display. */
+  @Get('members/:id/effective-access') @RequirePermission('company-core.role.view')
+  async effective(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string) {
+    const e = await this.authz.effectiveOf(ctx, membershipId);
+    if (!e) throw new ProblemException(404, 'not-found', 'Not found');
+    return { ...e, roles: await this.company.listRoles(ctx), names: await this.company.scopeNames(ctx) };
+  }
+
+  /* The signed-in member's own effective access (any member: "what can I do, and why") */
+  @Get('me/effective-access') @Authenticated()
+  async myEffective(@Ctx() ctx: RequestContext) {
+    const s = ctx.tenantId ? await this.authz.summary(ctx) : null;
+    if (!s) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
+    const e = (await this.authz.effectiveOf(ctx, s.membershipId))!;
+    return { ...e, roles: await this.company.listRoles(ctx), names: await this.company.scopeNames(ctx) };
+  }
+
+  /* "May this member do X here, and why not?" for one permission, optionally on a project, unit or legal entity */
+  @Get('members/:id/effective-access/explain') @RequirePermission('company-core.role.view')
+  async explain(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string, @Query(new ZodPipe(explainQuery)) q: z.infer<typeof explainQuery>) {
+    const record = q.projectId || q.orgUnitId || q.legalEntityId ? { projectId: q.projectId ?? null, orgUnitId: q.orgUnitId ?? null, legalEntityId: q.legalEntityId ?? null } : undefined;
+    const d = await this.authz.explainFor(ctx, membershipId, q.permission, record);
+    if (!d) throw new ProblemException(404, 'not-found', 'Not found');
+    return { allowed: d.allowed, reason: d.reason, grants: d.grants, denies: d.denies };
+  }
+
+  /* Permissions that exist (for the exception form): key, module, whether sensitive */
+  @Get('permissions') @RequirePermission('company-core.role.view')
+  permissions() { return { items: this.company.permissionList() }; }
+
+  @Get('members/:id/overrides') @RequirePermission('company-core.role.view')
+  async overrides(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string) { return { items: await this.company.listOverrides(ctx, membershipId) }; }
+
+  @Post('members/:id/overrides') @RequirePermission('company-core.role.assign') @StepUp() @HttpCode(201)
+  async addOverride(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string, @Body(new ZodPipe(accessOverrideBody)) b: z.infer<typeof accessOverrideBody>) {
+    return { id: await this.company.addOverride(ctx, membershipId, { ...b, validFrom: b.validFrom ? new Date(b.validFrom) : null, validTo: b.validTo ? new Date(b.validTo) : null }, userOf(ctx)) };
+  }
+
+  @Post('members/:id/overrides/:overrideId/revoke') @RequirePermission('company-core.role.assign') @StepUp() @HttpCode(204)
+  async revokeOverride(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string, @Param('overrideId', id) overrideId: string, @Body(new ZodPipe(revokeOverrideBody)) b: z.infer<typeof revokeOverrideBody>) {
+    await this.company.revokeOverride(ctx, membershipId, overrideId, b.reason);
+  }
 
   @Get('members/:id/assignments') @RequirePermission('company-core.role.view')
   async assignments(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string) { return { items: await this.company.listAssignments(ctx, membershipId) }; }

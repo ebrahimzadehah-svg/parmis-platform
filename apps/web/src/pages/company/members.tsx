@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
-import { Ban, Plus, RotateCcw, Trash2, UserPlus } from 'lucide-react';
+import { Ban, KeyRound, Plus, RotateCcw, Trash2, UserPlus } from 'lucide-react';
+import { navigate } from '@/lib/router';
 import { Avatar, Badge, Button, Checkbox, Panel } from '@pax/ui';
 import { DataTable, type FilterField, type SavedView } from '@pax/ui/table';
 import { api } from '@/lib/api';
@@ -114,6 +115,7 @@ function MemberDetail({ member, roles }: { member: Member; roles: Role[] }) {
           </Loaded>
         </Panel>
       )}
+      {can('company-core.role.view') && <div><Button size="sm" variant="secondary" onClick={() => navigate(`/members/${member.id}/access`)}><KeyRound className="size-3.5" />{t.access.open}</Button></div>}
       {can('company-core.member.manage') && !self && member.status !== 'ended' && (
         <div>
           {member.status === 'active'

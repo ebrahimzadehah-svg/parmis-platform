@@ -26,5 +26,12 @@ export const assignRoleBody = z.strictObject({
   scope: z.strictObject({ type: z.enum(SCOPE_TYPES), id: uuid.nullable(), includeDescendants: z.boolean().optional() }),
   binding: z.enum(['fixed', 'member-of']).optional(), validTo: z.iso.datetime().nullable().optional(), reason,
 });
+/* Individual exception (PERMISSION_MODEL 4-2 steps 3 and 5): allow or deny one permission in one scope, for a period */
+export const accessOverrideBody = z.strictObject({
+  permissionKey: z.string().regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/).max(120), effect: z.enum(['allow', 'deny']),
+  scope: z.strictObject({ type: z.enum(SCOPE_TYPES), id: uuid.nullable(), includeDescendants: z.boolean().optional() }),
+  validFrom: z.iso.datetime().nullable().optional(), validTo: z.iso.datetime().nullable().optional(), reason,
+});
+export const revokeOverrideBody = z.strictObject({ reason });
 export const switchCompanyBody = z.strictObject({ tenantId: uuid });
 export const idParam = uuid;

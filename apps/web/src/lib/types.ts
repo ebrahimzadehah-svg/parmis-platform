@@ -21,3 +21,11 @@ export interface RequestDetail {
 export interface Notification { id: string; kind: string; title: string; body: string | null; link: string | null; createdAt: string; read: boolean }
 export interface SessionRow { id: string; createdAt: string; lastSeenAt: string; userAgent: string | null; aal: number; current: boolean }
 export interface MyRequest { id: string; requestType: string; title: string; status: string; round: number; currentStage: string | null; due: string | null; submittedAt: string }
+export interface ScopeRef { type: string; id: string | null; includeDescendants?: boolean }
+export interface EffectiveAccess {
+  membershipId: string; projectIds: string[]; validUntil: string | null;
+  permissions: { key: string; allowed: boolean; grants: { scope: ScopeRef; conditions: string[]; source: string }[]; denies: ScopeRef[] }[];
+  roles: Role[]; names: { legalEntities: Record<string, string>; orgUnits: Record<string, string>; projects: Record<string, string> };
+}
+export interface AccessOverride { id: string; permissionKey: string; effect: 'allow' | 'deny'; scope: ScopeRef; validFrom: string; validTo: string | null; reason: string; createdAt: string; revokedAt: string | null; active: boolean }
+export interface PermissionInfo { key: string; module: string; sensitive: boolean }

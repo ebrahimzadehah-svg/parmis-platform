@@ -19,6 +19,7 @@ import { SignInPage } from '@/pages/auth/sign-in';
 import { Loading } from '@/pages/common';
 import { CompanyProfilePage } from '@/pages/company/profile';
 import { MembersPage } from '@/pages/company/members';
+import { MemberAccessPage, MyAccessPage } from '@/pages/company/access';
 import { ProjectsPage } from '@/pages/company/projects';
 import { RolesPage } from '@/pages/company/roles';
 import { StructurePage } from '@/pages/company/structure';
@@ -73,10 +74,10 @@ function Router() {
           case 'notifications': return <NotificationsPage />;
           case 'projects': return <ProjectsPage />;
           case 'structure': return <StructurePage />;
-          case 'members': return <MembersPage />;
+          case 'members': return second ? <MemberAccessPage key={second} membershipId={second} /> : <MembersPage />;
           case 'roles': return <RolesPage />;
           case 'company': return <CompanyProfilePage />;
-          case 'account': return <AccountPage />;
+          case 'account': return second === 'access' ? <MyAccessPage /> : <AccountPage />;
           default: return <NotFound />;
         }
       })()}
