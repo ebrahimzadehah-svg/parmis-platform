@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { calculateSchedule, type ScheduleInput, type ScheduledActivity, type ScheduleTotals } from '@pax/domain';
+import { applyVariation, calculateSchedule, variationBaseline, type BaselineEntry, type ScheduleInput, type ScheduledActivity, type ScheduleTotals } from '@pax/domain';
 import type { BaselineResponseBody, CreateBaselineBody, RequestContext, SaveProgressBody, SaveScheduleBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -265,6 +265,11 @@ export class ScheduleService {
   /* Whole schedule (plan and progress). Validates and calculates first: an invalid schedule is answered 422. */
   async save(ctx: RequestContext, projectId: string, body: SaveScheduleBody, actorUserId: string): Promise<{ version: number; finish: string }> {
     await this.project(ctx, projectId, 'project-controls.schedule.manage');
+    return this.db(ctx).transaction().execute((trx) => this.saveIn(trx, ctx, projectId, body, actorUserId));
+  }
+
+  /* the whole-schedule save inside a transaction the caller holds (also used by an approved change, PC-8b) */
+  async saveIn(trx: Transaction<any>, ctx: RequestContext, projectId: string, body: SaveScheduleBody, actorUserId: string): Promise<{ version: number; finish: string }> {
     const codes = new Set<string>();
     for (const a of body.activities) {
       if (codes.has(a.code.toLowerCase())) throw invalid([{ code: 'duplicate-code', activityIds: [a.id] }]);
@@ -280,74 +285,123 @@ export class ScheduleService {
     /* every assigned resource must be one of this project's resources */
     const used = [...new Set(acts.flatMap((a) => a.resources.map((x) => x.resourceId)))];
     if (used.length) {
-      const known = new Set((await this.db(ctx).selectFrom('pc_resources').select('id').where('project_id', '=', toBin(projectId)).where('id', 'in', used.map(toBin)).execute()).map((r) => fromBin(r.id)));
+      const known = new Set((await trx.selectFrom('pc_resources').select('id').where('project_id', '=', toBin(projectId)).where('id', 'in', used.map(toBin)).execute()).map((r) => fromBin(r.id)));
       const unknown = used.filter((id) => !known.has(id));
       if (unknown.length) throw new ProblemException(422, 'unknown-resource', 'An activity names a resource that is not one of the project\'s resources', {}, unknown.map((id) => ({ path: 'resources', message: id })));
     }
-    const existing = await this.db(ctx).selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    const baseline = existing ? (await this.currentBaseline(this.db(ctx), existing.id))?.dates ?? null : null;
+    const existing = await trx.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const baseline = existing ? (await this.currentBaseline(trx, existing.id))?.dates ?? null : null;
     const result = acts.length ? calculateSchedule(engineInput(settings, acts, baseline)) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [], baselineFinish: null, finishVariance: null } };
     if (!result.ok) throw invalid(result.issues);
 
-    return this.db(ctx).transaction().execute(async (trx) => {
-      const s = await trx.selectFrom('pc_schedules').select(['id', 'version']).where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
-      if ((s ? Number(s.version) : null) !== body.version) throw new ProblemException(409, 'conflict', 'The schedule was changed by someone else; reload it');
-      if (s) {
-        const stored = await trx.selectFrom('pc_schedules').select('data_date').where('id', '=', s.id).executeTakeFirst();
-        ScheduleService.checkLock(await this.periods.lockOf(trx, projectId), settings.dataDate, day(stored?.data_date), await this.load(trx, s.id), acts);
+    const s = await trx.selectFrom('pc_schedules').select(['id', 'version']).where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+    if ((s ? Number(s.version) : null) !== body.version) throw new ProblemException(409, 'conflict', 'The schedule was changed by someone else; reload it');
+    if (s) {
+      const stored = await trx.selectFrom('pc_schedules').select('data_date').where('id', '=', s.id).executeTakeFirst();
+      ScheduleService.checkLock(await this.periods.lockOf(trx, projectId), settings.dataDate, day(stored?.data_date), await this.load(trx, s.id), acts);
+    }
+    const now = new Date();
+    const values = {
+      start_date: settings.startDate, calendar_mode: settings.calendar, holidays: JSON.stringify(settings.holidays), deadline: settings.deadline, data_date: settings.dataDate,
+      calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish, calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }),
+      updated_at: instant(now), updated_by: toBin(actorUserId),
+    };
+    let scheduleId: Buffer; let version: number;
+    if (s) {
+      scheduleId = s.id; version = Number(s.version) + 1;
+      await trx.updateTable('pc_schedules').set({ ...values, version }).where('id', '=', s.id).execute();
+      await trx.deleteFrom('pc_relationships').where('schedule_id', '=', s.id).execute();
+      await trx.deleteFrom('pc_assignments').where('schedule_id', '=', s.id).execute();
+      await trx.deleteFrom('pc_activities').where('schedule_id', '=', s.id).execute();
+    } else {
+      scheduleId = toBin(uuidv7()); version = 1;
+      await trx.insertInto('pc_schedules').values({ id: scheduleId, project_id: toBin(projectId), ...values, created_by: toBin(actorUserId) }).execute();
+    }
+    if (acts.length) {
+      try {
+        await trx.insertInto('pc_activities').values(acts.map((a, i) => ({
+          id: toBin(a.id), schedule_id: scheduleId, project_id: toBin(projectId), parent_id: a.parentId ? toBin(a.parentId) : null, sort: i,
+          code: a.code, name: a.name, duration_days: a.durationDays, milestone: a.milestone, milestone_kind: a.milestoneKind,
+          constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
+          progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish,
+          responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, internal_days: a.internalDays, created_by: toBin(actorUserId),
+        }))).execute();
+      } catch (e) {
+        /* an activity id that belongs to another schedule of the company */
+        if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'conflict', 'An activity id is already used elsewhere');
+        throw e;
       }
-      const now = new Date();
-      const values = {
-        start_date: settings.startDate, calendar_mode: settings.calendar, holidays: JSON.stringify(settings.holidays), deadline: settings.deadline, data_date: settings.dataDate,
-        calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish, calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }),
-        updated_at: instant(now), updated_by: toBin(actorUserId),
-      };
-      let scheduleId: Buffer; let version: number;
-      if (s) {
-        scheduleId = s.id; version = Number(s.version) + 1;
-        await trx.updateTable('pc_schedules').set({ ...values, version }).where('id', '=', s.id).execute();
-        await trx.deleteFrom('pc_relationships').where('schedule_id', '=', s.id).execute();
-        await trx.deleteFrom('pc_assignments').where('schedule_id', '=', s.id).execute();
-        await trx.deleteFrom('pc_activities').where('schedule_id', '=', s.id).execute();
-      } else {
-        scheduleId = toBin(uuidv7()); version = 1;
-        await trx.insertInto('pc_schedules').values({ id: scheduleId, project_id: toBin(projectId), ...values, created_by: toBin(actorUserId) }).execute();
+      const asg = acts.flatMap((a) => a.resources.map((x, i) => ({ id: toBin(uuidv7()), schedule_id: scheduleId, activity_id: toBin(a.id), resource_id: toBin(x.resourceId), units_per_day: x.unitsPerDay, quantity: x.quantity, sort: i })));
+      if (asg.length) await trx.insertInto('pc_assignments').values(asg).execute();
+      const rels = acts.flatMap((a) => a.predecessors.map((p) => ({ from: p.id, to: a.id, type: p.type, lag: p.lagDays })));
+      if (rels.length) {
+        await trx.insertInto('pc_relationships').values(rels.map((r) => ({
+          id: toBin(uuidv7()), schedule_id: scheduleId, from_activity_id: toBin(r.from), to_activity_id: toBin(r.to), type: r.type, lag_days: r.lag,
+        }))).execute();
       }
-      if (acts.length) {
-        try {
-          await trx.insertInto('pc_activities').values(acts.map((a, i) => ({
-            id: toBin(a.id), schedule_id: scheduleId, project_id: toBin(projectId), parent_id: a.parentId ? toBin(a.parentId) : null, sort: i,
-            code: a.code, name: a.name, duration_days: a.durationDays, milestone: a.milestone, milestone_kind: a.milestoneKind,
-            constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
-            progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish,
-            responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, internal_days: a.internalDays, created_by: toBin(actorUserId),
-          }))).execute();
-        } catch (e) {
-          /* an activity id that belongs to another schedule of the company */
-          if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'conflict', 'An activity id is already used elsewhere');
-          throw e;
-        }
-        const asg = acts.flatMap((a) => a.resources.map((x, i) => ({ id: toBin(uuidv7()), schedule_id: scheduleId, activity_id: toBin(a.id), resource_id: toBin(x.resourceId), units_per_day: x.unitsPerDay, quantity: x.quantity, sort: i })));
-        if (asg.length) await trx.insertInto('pc_assignments').values(asg).execute();
-        const rels = acts.flatMap((a) => a.predecessors.map((p) => ({ from: p.id, to: a.id, type: p.type, lag: p.lagDays })));
-        if (rels.length) {
-          await trx.insertInto('pc_relationships').values(rels.map((r) => ({
-            id: toBin(uuidv7()), schedule_id: scheduleId, from_activity_id: toBin(r.from), to_activity_id: toBin(r.to), type: r.type, lag_days: r.lag,
-          }))).execute();
-        }
-      }
-      await this.point(trx, scheduleId, settings.dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));
-      const critical = result.activities.filter((a) => a.critical && !a.summary).length;
-      await this.audit.record(trx, ctx, {
-        action: 'project-controls.schedule.saved', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(scheduleId), projectId,
-        changes: { version, activities: acts.length, finish: result.projectFinish, critical, dataDate: settings.dataDate, actual: result.totals.actualPct, engine: SCHEDULE_ENGINE },
-      });
-      await this.outbox.publish(trx, ctx, {
-        type: 'project-controls.schedule.calculated', aggregateType: 'schedule', aggregateId: fromBin(scheduleId),
-        payload: { projectId, version, finish: result.projectFinish, forecastFinish: result.totals.forecastFinish, deadline: settings.deadline },
-      });
-      return { version, finish: result.projectFinish };
+    }
+    await this.point(trx, scheduleId, settings.dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));
+    const critical = result.activities.filter((a) => a.critical && !a.summary).length;
+    await this.audit.record(trx, ctx, {
+      action: 'project-controls.schedule.saved', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(scheduleId), projectId,
+      changes: { version, activities: acts.length, finish: result.projectFinish, critical, dataDate: settings.dataDate, actual: result.totals.actualPct, engine: SCHEDULE_ENGINE },
     });
+    await this.outbox.publish(trx, ctx, {
+      type: 'project-controls.schedule.calculated', aggregateType: 'schedule', aggregateId: fromBin(scheduleId),
+      payload: { projectId, version, finish: result.projectFinish, forecastFinish: result.totals.forecastFinish, deadline: settings.deadline },
+    });
+    return { version, finish: result.projectFinish };
+  }
+
+  /* PC-8b: the schedule part of an approved change, inside the caller's transaction. The activities change (a new
+     activity after the affected ones, or the affected ones lengthened), the schedule is saved as usual (validation,
+     period lock, audit), and a new baseline revision carries only this change (@pax/domain variationBaseline). */
+  async variationIn(trx: Transaction<any>, ctx: RequestContext, projectId: string, x: { days: number; mode: 'new' | 'extend'; affected: string[]; number: string; title: string; reference: string | null }, actorUserId: string): Promise<{ activityId: string | null; baselineNumber: number; version: number }> {
+    const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+    if (!s) throw new ProblemException(409, 'invalid-state', 'Save a schedule first');
+    const acts = await this.load(trx, s.id);
+    const newId = uuidv7();
+    let code = `VO-${x.number}`.slice(0, 40); let n = 2; while (acts.some((a) => a.code.toLowerCase() === code.toLowerCase())) code = `VO-${x.number}-${n++}`.slice(0, 40);
+    const name = `${x.reference ? `${x.reference} — ` : ''}${x.number}: ${x.title}`.slice(0, 300);
+    const plan = applyVariation({ activities: acts.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.durationDays, milestone: a.milestone, predecessors: a.predecessors })), days: x.days, mode: x.mode, affected: x.affected, newActivity: { id: newId, code, name } });
+    const byId = new Map(acts.map((a) => [a.id, a]));
+    const added = plan.find((a) => a.id === newId) ?? null;
+    const body: SaveScheduleBody = {
+      version: Number(s.version), startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: day(s.data_date),
+      activities: plan.map((p) => {
+        const a = byId.get(p.id);
+        return {
+          id: p.id, parentId: p.parentId, code: p.code, name: p.name, durationDays: p.durationDays, milestone: p.milestone, milestoneKind: a?.milestoneKind ?? null,
+          constraint: (a?.constraint as SaveScheduleBody['activities'][number]['constraint']) ?? null, predecessors: p.predecessors as SaveScheduleBody['activities'][number]['predecessors'],
+          progress: a?.progress ?? 0, actualStart: a?.actualStart ?? null, actualFinish: a?.actualFinish ?? null,
+          responsible: a?.responsible ?? (a ? null : 'contractor'), phase: a?.phase ?? null, evidenceRef: a?.evidenceRef ?? null, evidenceUrl: a?.evidenceUrl ?? null,
+          internalDays: a?.internalDays ?? null, resources: a?.resources.map((r) => ({ resourceId: r.resourceId, unitsPerDay: r.unitsPerDay, quantity: r.quantity })) ?? [],
+        };
+      }),
+    };
+    const saved = await this.saveIn(trx, ctx, projectId, body, actorUserId);
+    /* the next baseline revision: the current baseline with only this change (or the plan as saved, without a baseline) */
+    const cur = await trx.selectFrom('pc_baselines').select(['snapshot']).where('schedule_id', '=', s.id).where('is_current', '=', true).executeTakeFirst();
+    const fresh = await trx.selectFrom('pc_schedules').select(['calc_result', 'version']).where('id', '=', s.id).executeTakeFirstOrThrow();
+    const calc = json<{ activities: ScheduledActivity[] }>(fresh.calc_result);
+    const now = await this.load(trx, s.id);
+    const res = new Map(calc.activities.map((a) => [a.id, a]));
+    const asEntry = (a: Act): BaselineEntry => { const r = res.get(a.id); return { id: a.id, code: a.code, name: a.name, start: r?.earlyStart ?? day(s.start_date)!, finish: r?.earlyFinish ?? day(s.start_date)!, duration: r?.durationDays ?? a.durationDays, milestone: a.milestone, summary: Boolean(r?.summary), parentId: a.parentId }; };
+    const snapshot = cur
+      ? variationBaseline(json<BaselineEntry[]>(cur.snapshot), { days: x.days, mode: x.mode, affected: x.affected, added: added ? { id: added.id, code: added.code, name: added.name, parentId: added.parentId } : null })
+      : now.map(asEntry);
+    const last = await trx.selectFrom('pc_baselines').select((eb) => eb.fn.max('number').as('n')).where('schedule_id', '=', s.id).executeTakeFirst();
+    const number = last?.n === null || last?.n === undefined ? 0 : Number(last.n) + 1;
+    await trx.updateTable('pc_baselines').set({ is_current: false }).where('schedule_id', '=', s.id).execute();
+    const id = uuidv7();
+    const finish = snapshot.reduce((m, b) => (b.finish > m ? b.finish : m), day(s.start_date)!);
+    await trx.insertInto('pc_baselines').values({
+      id: toBin(id), schedule_id: s.id, number, reason: number === 0 ? 'initial' : 'variation', note: `${x.number}${x.reference ? ` (${x.reference})` : ''}: ${x.days > 0 ? '+' : ''}${x.days} — ${x.title}`.slice(0, 1000),
+      status: 'approved', is_current: true, schedule_version: Number(fresh.version), finish, snapshot: JSON.stringify(snapshot), created_by: toBin(actorUserId),
+    }).execute();
+    await this.recalc(trx, { ...s, version: fresh.version });
+    await this.audit.record(trx, ctx, { action: 'project-controls.baseline.set', objectModule: 'project-controls', objectType: 'baseline', objectId: id, projectId, changes: { number, reason: 'variation', change: x.number, days: x.days, mode: x.mode, finish } });
+    return { activityId: added?.id ?? null, baselineNumber: number, version: saved.version };
   }
 
   /* Progress only (PC-3): percent and actual dates at a data date; the plan stays as it is */

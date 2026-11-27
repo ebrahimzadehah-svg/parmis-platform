@@ -16,8 +16,10 @@ export const manifest = defineManifest({
     /* PC-7: cost accounts, commitments, recorded costs and EVM settings */
     'project-controls.cost.manage',
     /* PC-8: closing the reporting period fixes reported figures (sensitive, docs/modules/project-controls.md 3) */
-    'project-controls.period.close'],
+    'project-controls.period.close',
+    /* PC-8b: trends, change requests, client decisions and applying approved changes */
+    'project-controls.change.manage'],
   /* setting the baseline changes what every delay is measured against (docs/modules/project-controls.md 3) */
   sensitivePermissions: ['project-controls.baseline.manage', 'project-controls.period.close'],
-  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set', 'project-controls.cost.recorded', 'project-controls.period.closed'] },
+  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set', 'project-controls.cost.recorded', 'project-controls.period.closed', 'project-controls.change.decided', 'project-controls.change.implemented'] },
 });

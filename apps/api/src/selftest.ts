@@ -1113,6 +1113,31 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     const ro = await call('POST', `${perUrl}/reopen`, { token: pl, body: { reason: 'Invoice of January arrived late' } });
     const late = await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-15', amount: 10, currency: 'EUR', costAccountId: accL, description: 'late invoice' } });
     record('period: reopening with a reason allows the correction again', ro.statusCode === 204 && late.statusCode === 201 && (await call('GET', url(pA), { token: pl })).json().period.closedThrough === null);
+    /* change management (PC-8b) */
+    const chUrl = `/v1/project-controls/projects/${pA}/changes`;
+    const chBody = { title: 'Extra steel platform', source: 'employer', identifiedOn: '2026-01-21', currency: 'EUR', estRevenue: 3000, estCost: 2000, estDays: 5, activities: [x3], costSplit: [{ accountId: accS, amount: 2000 }], probability: 40 };
+    const tr = await call('POST', chUrl, { token: pl, body: { ...chBody, kind: 'trend' } });
+    const trId = tr.json().id as string;
+    const toDraft = await call('POST', `${chUrl}/${trId}/transition`, { token: pl, body: { to: 'draft', date: '2026-01-22' } });
+    const l1 = (await call('GET', chUrl, { token: pl })).json();
+    const c1x = l1.items.find((x: { id: string }) => x.id === trId);
+    record('change: a trend becomes a change request with a CR number and keeps its trend number', tr.statusCode === 201 && tr.json().number === 'TR-001' && toDraft.statusCode === 204 && c1x?.number === 'CR-001' && c1x.trendNumber === 'TR-001' && c1x.status === 'draft', `${tr.statusCode} ${tr.body.slice(0, 100)}`);
+    record('change: a request cannot be approved before it is submitted (409)', (await call('POST', `${chUrl}/${trId}/transition`, { token: pl, body: { to: 'approved', date: '2026-01-23' } })).statusCode === 409);
+    const sub = await call('POST', `${chUrl}/${trId}/transition`, { token: pl, body: { to: 'submitted', date: '2026-01-23', reference: 'LTR-0090' } });
+    const apr = await call('POST', `${chUrl}/${trId}/transition`, { token: pl, body: { to: 'approved', date: '2026-01-26', reference: 'VO-01', approved: { revenue: 2800, cost: 1800, days: 4 } } });
+    record('change: submitted to the client and approved as a variation order with its own figures', sub.statusCode === 204 && apr.statusCode === 204);
+    record('change: a submitted change can no longer be edited (409)', (await call('PUT', `${chUrl}/${trId}?version=${c1x.version + 2}`, { token: pl, body: chBody })).statusCode === 409);
+    const ml = (await call('GET', chUrl, { token: mb })).json();
+    record('change: a project member sees the register without money and cannot apply (403)', ml.canCost === false && ml.items[0]?.est.cost === null && ml.items[0]?.approved?.days === 4
+      && typeOf(await call('POST', `${chUrl}/${trId}/apply`, { token: mb, body: { budget: true, schedule: null } })) === 'permission-denied');
+    const blBefore = (await call('GET', url(pA), { token: pl })).json().currentBaseline?.number ?? -1;
+    const ap = await call('POST', `${chUrl}/${trId}/apply`, { token: pl, body: { budget: true, schedule: { mode: 'new' } } });
+    const g11 = (await call('GET', url(pA), { token: pl })).json();
+    const vo = g11.activities.find((x: { code: string }) => x.code === 'VO-CR-001');
+    const accS2 = (await call('GET', costUrl, { token: pl })).json().accounts.find((a: { id: string }) => a.id === accS);
+    record('change: applying adds the approved cost to the account budget, a 4-day activity after the affected one and a variation baseline', ap.statusCode === 201 && accS2?.budgetChanges === 1800 && vo?.durationDays === 4 && vo.predecessors[0]?.id === x3
+      && g11.currentBaseline?.number === blBefore + 1 && g11.baselines[0]?.reason === 'variation', `${ap.statusCode} ${ap.body.slice(0, 160)}`);
+    record('change: an applied part cannot be applied twice and an implemented change stays in the register (409)', (await call('POST', `${chUrl}/${trId}/apply`, { token: pl, body: { budget: true, schedule: null } })).statusCode === 409 && (await call('DELETE', `${chUrl}/${trId}`, { token: pl })).statusCode === 409);
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });

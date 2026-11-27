@@ -128,3 +128,28 @@ export const closePeriodBody = z.strictObject({ through: date, reason: z.string(
 export type ClosePeriodBody = z.infer<typeof closePeriodBody>;
 export const reopenPeriodBody = z.strictObject({ reason: z.string().trim().min(3).max(500) });
 export type ReopenPeriodBody = z.infer<typeof reopenPeriodBody>;
+
+/* Change management (PC-8b) */
+export const CHANGE_SOURCES = ['employer', 'design', 'site', 'regulatory', 'contractor'] as const;
+const amount = z.number().min(-1e15).max(1e15);
+export const changeBody = z.strictObject({
+  title: z.string().trim().min(1).max(300), source: z.enum(CHANGE_SOURCES), identifiedOn: date, description: z.string().trim().max(4000).nullable().optional(),
+  probability: z.number().int().min(0).max(100).nullable().optional(), currency,
+  /* left out by someone who may not see costs: the stored figures are kept */
+  estRevenue: amount.optional(), estCost: amount.optional(), estDays: z.number().int().min(-3650).max(3650),
+  activities: z.array(uuid).max(50), costSplit: z.array(z.strictObject({ accountId: uuid, amount })).max(30).optional(),
+});
+export type ChangeBody = z.infer<typeof changeBody>;
+export const createChangeBody = changeBody.extend({ kind: z.enum(['trend', 'cr']) });
+export type CreateChangeBody = z.infer<typeof createChangeBody>;
+export const changeTransitionBody = z.strictObject({
+  to: z.enum(['draft', 'submitted', 'approved', 'rejected', 'withdrawn']), date, reference: z.string().trim().max(120).optional(),
+  /* the client's approval: what the variation order grants */
+  approved: z.strictObject({ revenue: amount, cost: amount, days: z.number().int().min(-3650).max(3650) }).optional(),
+});
+export type ChangeTransitionBody = z.infer<typeof changeTransitionBody>;
+export const applyChangeBody = z.strictObject({
+  budget: z.boolean(), accountId: uuid.nullable().optional(),
+  schedule: z.strictObject({ mode: z.enum(['new', 'extend']) }).nullable(),
+});
+export type ApplyChangeBody = z.infer<typeof applyChangeBody>;

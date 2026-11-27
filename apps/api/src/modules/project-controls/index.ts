@@ -1,8 +1,10 @@
 import type { PaxModule } from '../../kernel/module';
+import { ChangeService } from './application/change.service';
 import { CostService } from './application/cost.service';
 import { PeriodService } from './application/period.service';
 import { ResourceService } from './application/resource.service';
 import { ScheduleService } from './application/schedule.service';
+import { ChangeController } from './http/change.controller';
 import { CostController } from './http/cost.controller';
 import { ResourceController } from './http/resource.controller';
 import { ScheduleController } from './http/schedule.controller';
@@ -14,10 +16,11 @@ import { projectControlsMilestones } from './migrations/0022_project-controls_mi
 import { projectControlsResources } from './migrations/0023_project-controls_resources';
 import { projectControlsCost } from './migrations/0024_project-controls_cost';
 import { projectControlsPeriods } from './migrations/0025_project-controls_periods';
+import { projectControlsChanges } from './migrations/0026_project-controls_changes';
 
 export const projectControlsModule: PaxModule = {
   manifest,
-  controllers: [ScheduleController, ResourceController, CostController],
-  providers: [ScheduleService, ResourceService, CostService, PeriodService],
-  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods },
+  controllers: [ScheduleController, ResourceController, CostController, ChangeController],
+  providers: [ScheduleService, ResourceService, CostService, PeriodService, ChangeService],
+  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges },
 };
