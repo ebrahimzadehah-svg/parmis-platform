@@ -9,6 +9,7 @@ import { hseCore } from './migrations/0041_hse_core';
 import { hseCategory } from './migrations/0042_hse_category';
 import { hseCase } from './migrations/0044_hse_case';
 import { hseInvestigation } from './migrations/0045_hse_investigation';
+import { hsePlaces } from './migrations/0048_hse_places';
 
 export const hseQualityModule: PaxModule = {
   manifest,
@@ -20,5 +21,5 @@ export const hseQualityModule: PaxModule = {
     graph: hseIncidentProcedure(p), mandatoryControls: HSE_PROCEDURE_CONTROLS,
   })),
   providers: [HseService, InvestigationService, IncidentService],
-  migrations: { '0041_hse-quality_core': hseCore, '0042_hse-quality_category': hseCategory, '0044_hse-quality_case': hseCase, '0045_hse-quality_investigation': hseInvestigation },
+  migrations: { '0041_hse-quality_core': hseCore, '0042_hse-quality_category': hseCategory, '0044_hse-quality_case': hseCase, '0045_hse-quality_investigation': hseInvestigation, '0048_hse-quality_places': hsePlaces },
 };

@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  clock, completeStage, deadlineFor, evalCondition, isHuman, ladderTimes, startRun,
+  clock, completeStage, deadlineFor, evalCondition, isHuman, ladderTimes, reopenAt, startRun,
   type DeadlineKind, type DeadlineTrigger, type Effect, type LadderStep, type ProcedureGraph, type ProcNode, type RouteContext, type RunState, type Text,
 } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
@@ -162,6 +162,47 @@ export class ProcedureService {
     const missed = graph.nodes.filter((n) => state.stages[n.id]?.status === 'skipped' && n.condition && evalCondition(n.condition, next)).map((n) => n.id);
     await this.event(db, run, 'context-changed', null, this.actor(ctx), { changed: Object.fromEntries(changed.map((k) => [k, { from: cur[k] ?? null, to: patch[k] ?? null }])), nowRequired: missed });
     return missed;
+  }
+
+  /* the subject reopens (new evidence, an action not effective): its last run goes back to a stage, as a new round;
+     the history keeps everything that happened before */
+  async reopen(db: Kysely<any>, ctx: RequestContext, s: RunSubject, nodeId: string, reason: string): Promise<boolean> {
+    const run = await this.runOf(db, s, true);
+    if (!run || run.status === 'cancelled') return false;
+    const graph = await this.graphOf(db, run);
+    if (!graph.nodes.some((n) => n.id === nodeId)) return false;
+    const now = Date.now();
+    const r = reopenAt(graph, json<RunState>(run.state), nodeId, this.ctxOf(run), now);
+    await db.updateTable('wf_run_stages').set({ status: 'cancelled' }).where('run_id', '=', run.id).where('status', '=', 'active').execute();
+    await db.updateTable('wf_procedure_runs').set((eb) => ({ status: 'active', open_guard: '1', closed_at: null, state: JSON.stringify(r.state), version: eb('version', '+', 1) })).where('id', '=', run.id).execute();
+    await this.event(db, run, 'reopened', nodeId, this.actor(ctx), { reason });
+    await this.apply(db, ctx, { ...run, status: 'active', state: JSON.stringify(r.state) }, graph, r.effects, now);
+    return true;
+  }
+
+  /* a person the procedure names by field changed (the leader of the investigation): later stages resolve it */
+  async setPeople(db: Kysely<any>, s: RunSubject, key: string, users: string[]): Promise<void> {
+    const run = await this.runOf(db, s, true);
+    if (!run || run.status !== 'active') return;
+    const c = json<Record<string, unknown> & { people?: Record<string, string[]> }>(run.context);
+    await db.updateTable('wf_procedure_runs').set((eb) => ({ context: JSON.stringify({ ...c, people: { ...(c.people ?? {}), [key]: users } }), version: eb('version', '+', 1) })).where('id', '=', run.id).execute();
+  }
+  /* the subject a deadline belongs to (so the owner module checks its reader before acting on it) */
+  async deadlineSubject(db: Kysely<any>, deadlineId: string): Promise<RunSubject | null> {
+    const d = await db.selectFrom('wf_deadlines as d').innerJoin('wf_procedure_runs as r', 'r.id', 'd.run_id').select(['r.subject_module', 'r.subject_type', 'r.subject_id']).where('d.id', '=', toBin(deadlineId)).executeTakeFirst();
+    return d ? { module: d.subject_module, type: d.subject_type, id: fromBin(d.subject_id) } : null;
+  }
+  async extensionSubject(db: Kysely<any>, extensionId: string): Promise<RunSubject | null> {
+    const x = await db.selectFrom('wf_deadline_extensions').select('deadline_id').where('id', '=', toBin(extensionId)).executeTakeFirst();
+    return x ? this.deadlineSubject(db, fromBin(x.deadline_id)) : null;
+  }
+
+  /* the stages active now, with whether the reader is one of their people */
+  async activeOf(db: Kysely<any>, s: RunSubject): Promise<{ node: string; kind: string; people: string[] }[]> {
+    const run = await this.runOf(db, s);
+    if (!run || run.status !== 'active') return [];
+    const rows = await db.selectFrom('wf_run_stages').select(['node_id', 'kind', 'assignees']).where('run_id', '=', run.id).where('status', '=', 'active').execute();
+    return rows.map((r) => ({ node: r.node_id, kind: r.kind, people: json<string[]>(r.assignees) }));
   }
 
   async cancel(db: Kysely<any>, ctx: RequestContext, s: RunSubject, reason: string): Promise<void> {

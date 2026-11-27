@@ -2,7 +2,7 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  actionDetailsBody, actionEvidenceBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
+  actionDetailsBody, actionEvidenceBody, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
   type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
   type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
 } from '@pax/shared';
@@ -54,6 +54,24 @@ export class HseController {
 
   @Put('incidents/:id/regulatory') @Authenticated()
   regulatory(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(regulatoryBody)) b: RegulatoryBody) { return this.cases.saveRegulatory(ctx, iid, b); }
+
+  /* ADR-047: incidents of a site, factory or plant without a project */
+  @Get('units/:uid/incidents') @Authenticated()
+  unitIncidents(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Query('status') status?: string) { return this.cases.list(ctx, { unitId: uid }, { status }); }
+
+  @Post('units/:uid/incidents') @Authenticated()
+  unitReport(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Body(new ZodPipe(quickReportBody)) b: QuickReportBody) { return this.cases.quickReport(ctx, { unitId: uid }, b); }
+
+  @Post('incidents/:id/procedure/stages/:node') @Authenticated()
+  finishStage(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('node') node: string, @Body(new ZodPipe(procedureStageBody)) b: { note?: string | null; expectedVersion: number }) {
+    return this.cases.finishStage(ctx, iid, node.slice(0, 60), b.note ?? null, b.expectedVersion);
+  }
+
+  @Post('incidents/:id/procedure/deadlines/:did/extension') @Authenticated() @HttpCode(204)
+  async procExtension(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('did', id) did: string, @Body(new ZodPipe(procedureExtensionBody)) b: { to: string; reason: string }) { await this.cases.requestExtension(ctx, iid, did, b.to, b.reason); }
+
+  @Post('incidents/:id/procedure/extensions/:xid/decide') @Authenticated() @HttpCode(204)
+  async procDecide(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('xid', id) xid: string, @Body(new ZodPipe(procedureDecisionBody)) b: { approve: boolean; note?: string | null }) { await this.cases.decideExtension(ctx, iid, xid, b.approve, b.note ?? null); }
 
   @Get('incidents/:id/procedure') @Authenticated()
   procedure(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.cases.procedure(ctx, iid); }

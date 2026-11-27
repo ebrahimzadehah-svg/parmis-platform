@@ -63,11 +63,23 @@ export const quickReportBody = z.strictObject({
   occurredOn: date, occurredTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(), title: z.string().trim().min(3).max(300), location: text(200), activityId: uuid.nullable().optional(),
   description: text(5000), immediateAction: text(3000), eventTypes: z.array(z.enum(HSE_EVENT_TYPES)).min(1).max(8),
   persons: z.array(reporterPerson).max(50), potential: z.enum(HSE_POTENTIALS), photos: z.array(uuid).max(8), privacy: z.boolean().optional(), draft: z.boolean().optional(),
+  /* flash report (ADR-047): when it was found and when the employer knew (triggers of legal deadlines), the emergency response, facts still to verify */
+  discoveredAt: z.string().datetime().nullable().optional(), employerAwareAt: z.string().datetime().nullable().optional(),
+  emergency: z.enum(['none', 'first-aid', 'medical', 'ambulance', 'fire-brigade', 'evacuation', 'unknown']).nullable().optional(),
+  toVerify: z.array(z.enum(['time', 'location', 'persons', 'consequences', 'potential', 'description'])).max(6).optional(),
 });
 export const incidentDetailsBody = z.strictObject({
   occurredOn: date, occurredTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(), title: z.string().trim().min(3).max(300), location: text(200), activityId: uuid.nullable().optional(),
   description: text(5000), immediateAction: text(3000), eventTypes: z.array(z.enum(HSE_EVENT_TYPES)).min(1).max(8), privacy: z.boolean(), photos: z.array(uuid).max(8), expectedVersion: z.number().int(),
+  /* flash report (ADR-047): when it was found and when the employer knew (triggers of legal deadlines), the emergency response, facts still to verify */
+  discoveredAt: z.string().datetime().nullable().optional(), employerAwareAt: z.string().datetime().nullable().optional(),
+  emergency: z.enum(['none', 'first-aid', 'medical', 'ambulance', 'fire-brigade', 'evacuation', 'unknown']).nullable().optional(),
+  toVerify: z.array(z.enum(['time', 'location', 'persons', 'consequences', 'potential', 'description'])).max(6).optional(),
 });
+/* a stage of the case's procedure finished by hand (containment verified, preliminary investigation, action plan…) */
+export const procedureStageBody = z.strictObject({ note: text(1000), expectedVersion: z.number().int() });
+export const procedureExtensionBody = z.strictObject({ to: z.string().datetime(), reason: z.string().trim().min(5).max(1000) });
+export const procedureDecisionBody = z.strictObject({ approve: z.boolean(), note: text(1000) });
 export const personsBody = z.strictObject({
   persons: z.array(z.strictObject({
     id: z.string().max(40).optional(), person: z.string().trim().min(1).max(200), employer: z.enum(HSE_EMPLOYERS), employerName: text(200), jobTitle: text(120),

@@ -46,7 +46,7 @@ export class InvestigationService {
     const { w, version } = await this.load(a.db, r);
     const ro = this.roles(r, a, w);
     if (!a.view && !ro.team && !ro.leader) throw new ProblemException(404, 'not-found', 'Not found');
-    const c = await this.hse.controls(a.db, fromBin(r.project_id));
+    const c = await this.hse.controls(a.db, this.hse.where(r));
     const category = incidentCategory({ kind: r.kind, injuryClass: r.injury_class, permanent: Boolean(r.permanent) });
     const potential = (r.severity ? json<{ potential?: Record<string, number> }>(r.severity) : {}).potential;
     const formal = needsFormalInvestigation(c.on('hse.formal-investigation-team'), isHighPotential(potential) || category === 1, category);
@@ -95,7 +95,7 @@ export class InvestigationService {
       else await trx.insertInto('hse_investigations').values({ id: toBin(uuidv7()), incident_id: r.id, project_id: r.project_id, data: JSON.stringify(w), report_status: 'draft', created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'investigation', id: incidentId }, 'attachment', fileIds);
       const validated = w.causes.filter((c) => c.status === 'validated' && old.get(c.id)?.status !== 'validated').map((c) => c.id);
-      await this.audit.record(trx, ctx, { action: 'hse.investigation.saved', objectModule: 'hse-quality', objectType: 'incident', objectId: incidentId, projectId: fromBin(r.project_id),
+      await this.audit.record(trx, ctx, { action: 'hse.investigation.saved', objectModule: 'hse-quality', objectType: 'incident', objectId: incidentId, projectId: this.hse.pid(r),
         changes: { causes: w.causes.length, validated, evidence: w.evidence.length, interviews: w.interviews.length } });
     });
     return { version: cur.version + 1 };
@@ -119,7 +119,7 @@ export class InvestigationService {
     const report = step === 'submit' ? { ...cur.w.report, status: 'submitted' as const, submittedBy: a.me, submittedAt: new Date().toISOString() } : { ...cur.w.report, status: 'draft' as const, submittedBy: null, submittedAt: null };
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_investigations').set((eb) => ({ data: JSON.stringify({ ...cur.w, report }), report_status: report.status, updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', cur.id as never).execute();
-      await this.audit.record(trx, ctx, { action: `hse.investigation.${step}`, objectModule: 'hse-quality', objectType: 'incident', objectId: incidentId, projectId: fromBin(r.project_id), changes: {} });
+      await this.audit.record(trx, ctx, { action: `hse.investigation.${step}`, objectModule: 'hse-quality', objectType: 'incident', objectId: incidentId, projectId: this.hse.pid(r), changes: {} });
     });
   }
 

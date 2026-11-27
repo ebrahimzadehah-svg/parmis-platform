@@ -201,6 +201,17 @@ export function completeStage(g: ProcedureGraph, state: RunState, nodeId: string
   return { state: m.s, effects: m.effects };
 }
 
+/* a closed or advanced run goes back to a stage (a reopened case, new evidence): what came after it waits again */
+export function reopenAt(g: ProcedureGraph, state: RunState, nodeId: string, ctx: RouteContext, now: number): { state: RunState; effects: Effect[] } {
+  const m = new Mover(g, { ...clone(state), status: 'active' }, ctx, now);
+  m.node(nodeId);
+  for (const [k, v] of Object.entries(m.s.stages)) if (v.status === 'active' && k !== nodeId) { v.status = 'waiting'; m.effects.push({ type: 'reset', node: k }); }
+  m.resetAfter(nodeId);
+  for (const n of g.nodes.filter((x) => x.kind === 'end')) m.st(n.id).status = 'waiting';
+  m.activate(nodeId);
+  return { state: m.s, effects: m.effects };
+}
+
 /* the data of the run changed (a reclassification): stages not yet reached are judged again when they come; active
    ones stay, and the service evaluates added requirements (for example a now high-potential event) */
 export const activeStages = (s: RunState) => Object.entries(s.stages).filter(([, x]) => x.status === 'active').map(([k]) => k);

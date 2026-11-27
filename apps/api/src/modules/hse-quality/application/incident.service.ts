@@ -10,7 +10,7 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   DIMENSIONS, casesOf, checkPersons, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
-  investigationBlocks, needsFormalInvestigation, requiresInvestigation, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
+  investigationBlocks, needsFormalInvestigation, requiresInvestigation, zonedTime, type IncidentRunFacts, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
   type AffectedPerson, type CaseFacts, type IncidentStatus, type IncidentStep, type InjuryClass, type ProcessSafety, type Regulatory, type Severity, type SeveritySet,
 } from '@pax/domain';
 import type { ClassificationBody, IncidentDetailsBody, IncidentStepBody, PersonsBody, ProcessSafetyBody, QuickReportBody, RegulatoryBody, RequestContext } from '@pax/shared';
@@ -21,6 +21,8 @@ import { NumberingService } from '../../numbering/public-api';
 import { HseService } from './hse.service';
 import { InvestigationService } from './investigation.service';
 import { ProcedureService } from '../../workflow/public-api';
+import { CalendarService } from '../../company-core/public-api';
+import type { Where } from './hse.service';
 
 type Row = Record<string, any>;
 type Access = Awaited<ReturnType<HseService['access']>>;
@@ -38,6 +40,9 @@ const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ZERO: SeveritySet = { people: 0, environment: 0, asset: 0, operations: 0 };
 const OPEN: IncidentStatus[] = ['draft', 'reported', 'assessed', 'investigating', 'review', 'actions'];
+const SUBJECT = (id: string) => ({ module: 'hse-quality', type: 'incident', id });
+/* stages a person finishes by hand from the timeline; the others follow the steps of the case */
+const MANUAL_STAGES: Record<string, { manageOnly: boolean }> = { contain: { manageOnly: false }, prelim: { manageOnly: false }, regulatory: { manageOnly: true }, formal: { manageOnly: false }, capa: { manageOnly: true }, effect: { manageOnly: true } };
 
 @Injectable()
 export class IncidentService {
@@ -45,6 +50,7 @@ export class IncidentService {
     @Inject(HseService) private readonly hse: HseService,
     @Inject(InvestigationService) private readonly investigations: InvestigationService,
     @Inject(ProcedureService) private readonly procedures: ProcedureService,
+    @Inject(CalendarService) private readonly calendars: CalendarService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
@@ -73,7 +79,7 @@ export class IncidentService {
     const ps = r.process_safety ? json<ProcessSafety>(r.process_safety) : null;
     const reg = r.regulatory ? json<Regulatory>(r.regulatory) : null;
     return {
-      id: fromBin(r.id), projectId: fromBin(r.project_id), number: r.number, status: r.status as IncidentStatus, kind: r.kind, eventTypes: r.event_types ? json<string[]>(r.event_types) : [],
+      id: fromBin(r.id), projectId: r.project_id ? fromBin(r.project_id) : null, unitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, number: r.number, status: r.status as IncidentStatus, kind: r.kind, eventTypes: r.event_types ? json<string[]>(r.event_types) : [],
       occurredOn: day(r.occurred_on)!, occurredTime: r.occurred_time ?? null, title: r.title, location: r.location ?? null, activityId: r.activity_id ? fromBin(r.activity_id) : null,
       description: r.description ?? null, immediateAction: r.immediate_action ?? null, privacy: Boolean(r.privacy),
       severity: s, actualSeverity: worst(s.actual), potentialSeverity: worst(s.potential), highPotential: isHighPotential(s.potential), sifPotential: isSifPotential(s.potential),
@@ -85,18 +91,23 @@ export class IncidentService {
       investigation: r.investigation ? json<Investigation>(r.investigation) : null, reviewedBy: r.reviewed_by ? fromBin(r.reviewed_by) : null, reviewedAt: iso(r.reviewed_at),
       processSafety: ps ? { ...ps, suggestedTier: suggestTier(ps) } : null, pseTier: ps?.confirmedTier ?? null,
       regulatory: reg, regulatoryOverdue: regulatoryOverdue(reg, today()), reopened: Number(r.reopened),
+      discoveredAt: iso(r.discovered_at), employerAwareAt: iso(r.employer_aware_at), emergency: r.emergency ?? null, toVerify: r.to_verify ? json<string[]>(r.to_verify) : [],
       reportedBy: fromBin(r.reported_by), reportedAt: iso(r.created_at), closedBy: r.closed_by ? fromBin(r.closed_by) : null, closedAt: iso(r.closed_at), voidReason: r.void_reason ?? null, version: Number(r.version),
     };
   }
 
-  async list(ctx: RequestContext, projectId: string, q: { status?: string; kind?: string }) {
-    const a = await this.hse.access(ctx, projectId);
-    let s = a.db.selectFrom('hse_incidents').selectAll().where('project_id', '=', toBin(projectId));
+  /* the incidents of a project, or of a site or plant itself (those without a project) */
+  async list(ctx: RequestContext, at: string | Where, q: { status?: string; kind?: string }) {
+    const where: Where = typeof at === 'string' ? { projectId: at } : at;
+    const a = await this.hse.accessAt(ctx, where);
+    let s = where.projectId ? a.db.selectFrom('hse_incidents').selectAll().where('project_id', '=', toBin(where.projectId))
+      : a.db.selectFrom('hse_incidents').selectAll().where('operational_unit_id', '=', toBin(where.unitId!)).where('project_id', 'is', null);
     if (!a.view) s = s.where('reported_by', '=', toBin(a.me));
     if (q.status === 'open') s = s.where('status', 'in', OPEN); else if (q.status) s = s.where('status', '=', q.status);
     if (q.kind) s = s.where('kind', '=', q.kind);
     const items = (await s.orderBy('occurred_on', 'desc').orderBy('number', 'desc').limit(1000).execute()).map((r) => this.view(r));
-    const open = await a.db.selectFrom('hse_actions').select(['source_id', 'status', 'due_on']).where('project_id', '=', toBin(projectId)).where('source_type', '=', 'incident').where('status', 'in', ['open', 'done']).execute();
+    const ids = items.map((i) => toBin(i.id));
+    const open = ids.length ? await a.db.selectFrom('hse_actions').select(['source_id', 'status', 'due_on']).where('source_type', '=', 'incident').where('source_id', 'in', ids).where('status', 'in', ['open', 'done']).execute() : [];
     const t = today();
     return {
       items: items.map((i) => { const mine = open.filter((x) => fromBin(x.source_id) === i.id); const { investigation, regulatory, processSafety, ...rest } = i; void investigation; void regulatory; void processSafety;
@@ -109,7 +120,7 @@ export class IncidentService {
 
   private async facts(db: Kysely<any>, r: Row, persons: AffectedPerson[]): Promise<CaseFacts & { hipo: boolean; reviewWhy: string | null; formal: boolean }> {
     const s = this.severities(r);
-    const c = await this.hse.controls(db, fromBin(r.project_id));
+    const c = await this.hse.controls(db, this.hse.where(r));
     /* a root cause counts once a person validated it in the workspace (phase C) */
     const ws = (await this.investigations.load(db, r)).w;
     const open = await db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
@@ -132,7 +143,7 @@ export class IncidentService {
     const history = (await a.db.selectFrom('hse_incident_history').selectAll().where('incident_id', '=', r.id).orderBy('at').execute()).map((h) => ({
       kind: h.kind, from: h.from_value ? json<unknown>(h.from_value) : null, to: h.to_value ? json<unknown>(h.to_value) : null, note: h.note ?? null, by: fromBin(h.by_user), at: iso(h.at),
     }));
-    const c = await this.hse.controls(a.db, v.projectId);
+    const c = await this.hse.controls(a.db, this.hse.where(r));
     const own = fromBin(r.reported_by) === a.me;
     const visible = this.personsFor(persons, r, a);
     const names = [v.reportedBy, v.closedBy ?? '', v.assessedBy ?? '', v.investigationOwner ?? '', v.reviewedBy ?? '', ...(v.investigation?.team ?? []), v.investigation?.by ?? '', ...history.map((h) => h.by),
@@ -146,6 +157,54 @@ export class IncidentService {
       can: { edit: a.manage || (own && ['draft', 'reported'].includes(r.status)), manage: a.manage, medical: a.manage, view: a.view },
       controls: { profile: c.profile, ...c.map }, names: await this.hse.names(names),
     };
+  }
+
+  /* ---------------------------------------------------------------- the procedure of the case (ADR-047) */
+
+  /* what the procedure judges its optional stages on, from the case as it stands */
+  private async runFacts(db: Kysely<any>, r: Row): Promise<IncidentRunFacts> {
+    const persons = await this.personsOf(db, r.id);
+    const f = await this.facts(db, r, persons);
+    const acts = await db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', '!=', 'cancelled').execute();
+    const ps = r.process_safety ? json<ProcessSafety>(r.process_safety) : null;
+    return { investigationRequired: f.investigationRequired, formal: f.formal, reviewRequired: f.reviewRequired && f.investigationRequired, highPotential: f.hipo,
+      category: incidentCategory({ kind: r.kind, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }), processSafety: !!ps?.lopc, hasActions: acts.length > 0 };
+  }
+
+  /* the report starts the procedure of the place's profile; its clocks start at the occurrence (local time of the place),
+     the discovery and the employer's awareness; the report itself is the flash report */
+  private async startProcedure(db: Kysely<any>, ctx: RequestContext, id: string): Promise<void> {
+    const r = await db.selectFrom('hse_incidents').selectAll().where('id', '=', toBin(id)).executeTakeFirstOrThrow();
+    if (await this.procedures.runOf(db, SUBJECT(id))) return;
+    const where = this.hse.where(r);
+    const profile = (await this.hse.controls(db, where)).profile;
+    const cal = await this.calendars.forPlace(db, { projectId: where.projectId, operationalUnitId: where.unitId });
+    const now = Date.now();
+    const occurrence = Math.min(now, zonedTime(day(r.occurred_on)!, r.occurred_time ?? '00:00', cal.timeZone));
+    const at = (v: unknown) => (v ? Date.parse(iso(v)!) : null);
+    await this.procedures.start(db, ctx, {
+      procedureKey: `hse-quality.incident.${profile}`, subject: { ...SUBJECT(id), title: `${r.number} — ${r.title}`, link: `/hse/inc/${id}` },
+      place: { projectId: where.projectId, operationalUnitId: where.unitId, legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null },
+      context: { ...(await this.runFacts(db, r)) }, people: { reporter: [fromBin(r.reported_by)], leader: r.investigation_owner ? [fromBin(r.investigation_owner)] : [] },
+      triggers: { occurrence, discovery: at(r.discovered_at) ?? occurrence, 'employer-awareness': at(r.employer_aware_at) ?? now, submission: now },
+    });
+    await this.procedures.finish(db, { ...ctx, actor: { kind: 'user', userId: fromBin(r.reported_by), channel: 'ui' } } as RequestContext, SUBJECT(id), 'flash');
+  }
+
+  /* the case changed (people, classification, process safety, actions): the procedure judges what is still to come on it */
+  async syncProcedure(db: Kysely<any>, ctx: RequestContext, id: string): Promise<string[]> {
+    const r = await db.selectFrom('hse_incidents').selectAll().where('id', '=', toBin(id)).executeTakeFirstOrThrow();
+    return this.procedures.updateContext(db, ctx, SUBJECT(id), { ...(await this.runFacts(db, r)) });
+  }
+
+  /* a step of the case needs its stage of the procedure to be reached first (no step skips the procedure) */
+  private async needStage(db: Kysely<any>, id: string, node: string): Promise<void> {
+    const run = await this.procedures.runOf(db, SUBJECT(id));
+    if (!run || run.status !== 'active') return;
+    const st = json<{ stages: Record<string, { status: string }> }>(run.state).stages[node]?.status;
+    if (st === 'active' || st === 'skipped' || st === 'done') return;
+    const open = (await this.procedures.activeOf(db, SUBJECT(id))).map((x) => x.node);
+    throw new ProblemException(409, 'procedure-stages-open', `Finish these stages of the procedure first: ${open.join(', ')}`, { stages: open.join(',') });
   }
 
   /* ---------------------------------------------------------------- quick report */
@@ -163,8 +222,10 @@ export class IncidentService {
     await db.insertInto('hse_incident_history').values({ id: toBin(uuidv7()), incident_id: incidentId as never, kind, from_value: from === null ? null : JSON.stringify(from), to_value: JSON.stringify(to), note, by_user: toBin(by) }).execute();
   }
 
-  async quickReport(ctx: RequestContext, projectId: string, b: QuickReportBody): Promise<{ id: string; number: string }> {
-    const a = await this.hse.access(ctx, projectId);
+  async quickReport(ctx: RequestContext, at: string | Where, b: QuickReportBody): Promise<{ id: string; number: string }> {
+    const where: Where = typeof at === 'string' ? { projectId: at } : at;
+    const a = await this.hse.accessAt(ctx, where);
+    const projectId = a.p.id;
     if (!a.create) throw denied('Reporting an incident needs the right to report safety records');
     if (b.occurredOn > today()) throw new ProblemException(400, 'validation', 'An incident is of today or before', {}, [{ path: 'occurredOn', message: 'future' }]);
     const persons: AffectedPerson[] = b.persons.map((p, i) => ({ id: String(i), person: p.person, employer: p.employer, employerName: p.employerName ?? null }));
@@ -174,23 +235,27 @@ export class IncidentService {
     return a.db.transaction().execute(async (trx) => {
       const id = uuidv7();
       const number = await this.numbering.next(trx, {
-        documentType: 'hse.incident', scope: { ...a.scope, operationalUnitId: null }, date: b.occurredOn, vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'incident', id },
-        fallback: { scope: { type: 'project', id: a.scope.projectId }, pattern: '{PRJ}-INC-{SEQ:3}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
+        documentType: 'hse.incident', scope: { ...a.scope, operationalUnitId: projectId ? null : a.p.operationalUnitId }, date: b.occurredOn, vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'incident', id },
+        fallback: { scope: projectId ? { type: 'project', id: projectId } : { type: 'operational-unit', id: a.p.operationalUnitId! }, pattern: '{PRJ}-INC-{SEQ:3}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
       });
       const status: IncidentStatus = b.draft ? 'draft' : 'reported';
       await trx.insertInto('hse_incidents').values({
-        id: toBin(id), project_id: toBin(projectId), legal_entity_id: a.scope.legalEntityId && toBin(a.scope.legalEntityId), org_unit_id: a.scope.orgUnitId && toBin(a.scope.orgUnitId), number,
+        id: toBin(id), project_id: projectId ? toBin(projectId) : null, operational_unit_id: a.p.operationalUnitId ? toBin(a.p.operationalUnitId) : null,
+        discovered_at: b.discoveredAt ? instant(new Date(b.discoveredAt)) : null, employer_aware_at: b.employerAwareAt ? instant(new Date(b.employerAwareAt)) : null, emergency: b.emergency ?? null, to_verify: JSON.stringify(b.toVerify ?? []),
+        legal_entity_id: a.scope.legalEntityId && toBin(a.scope.legalEntityId), org_unit_id: a.scope.orgUnitId && toBin(a.scope.orgUnitId), number,
         kind: this.kindOf(persons, ZERO, b.eventTypes), event_types: JSON.stringify(b.eventTypes), occurred_on: b.occurredOn, occurred_time: b.occurredTime ?? null, title: b.title, location: b.location ?? null,
         activity_id: b.activityId ? toBin(b.activityId) : null, description: b.description ?? null, immediate_action: b.immediateAction ?? null, potential: b.potential, severity: JSON.stringify(sev),
         privacy: !!b.privacy, status, reported_by: toBin(a.me), created_by: toBin(a.me), updated_by: toBin(a.me),
       }).execute();
       let seq = 0;
-      for (const p of b.persons) await trx.insertInto('hse_incident_persons').values({ id: toBin(uuidv7()), incident_id: toBin(id), project_id: toBin(projectId), person: p.person, employer: p.employer, employer_name: p.employerName ?? null, seq: seq++, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      for (const p of b.persons) await trx.insertInto('hse_incident_persons').values({ id: toBin(uuidv7()), incident_id: toBin(id), project_id: projectId ? toBin(projectId) : null, person: p.person, employer: p.employer, employer_name: p.employerName ?? null, seq: seq++, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'incident', id }, 'photo', b.photos);
       await this.history(trx, toBin(id), 'status', null, status, null, a.me);
       await this.audit.record(trx, ctx, { action: 'hse.incident.reported', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId, changes: { number, eventTypes: b.eventTypes, potential: b.potential, persons: b.persons.length, draft: !!b.draft } });
       /* notified at once, before any assessment or approval (hse.immediate-notification); a draft is not yet a report */
       if (!b.draft) await this.hse.alert(trx, a.scope, a.me, `${number} — ${b.title}`, [a.p.code, b.occurredOn, isHighPotential(potential) ? 'HIGH POTENTIAL' : null].filter(Boolean).join(' · '), `/hse/inc/${id}`);
+      /* ADR-047: a report starts the case's procedure; the report itself is the flash report */
+      if (!b.draft) await this.startProcedure(trx, ctx, id);
       return { id, number };
     });
   }
@@ -210,9 +275,11 @@ export class IncidentService {
     await a.db.transaction().execute(async (trx) => {
       const persons = await this.personsOf(trx, r.id);
       await this.bump(trx, r, a.me, { title: b.title, occurred_on: b.occurredOn, occurred_time: b.occurredTime ?? null, location: b.location ?? null, activity_id: b.activityId ? toBin(b.activityId) : null,
-        description: b.description ?? null, immediate_action: b.immediateAction ?? null, event_types: JSON.stringify(b.eventTypes), privacy: b.privacy, kind: this.kindOf(persons, this.severities(r).actual, b.eventTypes) });
+        description: b.description ?? null, immediate_action: b.immediateAction ?? null, event_types: JSON.stringify(b.eventTypes), privacy: b.privacy, kind: this.kindOf(persons, this.severities(r).actual, b.eventTypes),
+        ...(b.discoveredAt !== undefined ? { discovered_at: b.discoveredAt ? instant(new Date(b.discoveredAt)) : null } : {}), ...(b.employerAwareAt !== undefined ? { employer_aware_at: b.employerAwareAt ? instant(new Date(b.employerAwareAt)) : null } : {}),
+        ...(b.emergency !== undefined ? { emergency: b.emergency } : {}), ...(b.toVerify !== undefined ? { to_verify: JSON.stringify(b.toVerify) } : {}) });
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'incident', id }, 'photo', b.photos);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.changed', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { eventTypes: b.eventTypes, privacy: b.privacy } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.changed', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { eventTypes: b.eventTypes, privacy: b.privacy } });
     });
     return { version: Number(r.version) + 1 };
   }
@@ -246,7 +313,8 @@ export class IncidentService {
         investigation_required: r.assessed_at ? requiresInvestigation(persons, after.potential, Boolean(r.investigation_required)) : Boolean(r.investigation_required),
         person: null, job_title: null, body_part: null, nature: null });
       if (peopleSeverity(before) !== peopleSeverity(persons)) await this.history(trx, r.id, 'classification', { people: peopleSeverity(before) }, { people: peopleSeverity(persons) }, b.justification ?? null, a.me);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.persons', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { persons: persons.length, cases: c.cases, recordable: c.recordable, lti: c.lti } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.persons', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { persons: persons.length, cases: c.cases, recordable: c.recordable, lti: c.lti } });
+      await this.syncProcedure(trx, ctx, id);
     });
     return { version: Number(r.version) + 1 };
   }
@@ -272,7 +340,8 @@ export class IncidentService {
       await this.bump(trx, r, a.me, { severity: JSON.stringify(after), potential: potentialWord(worst(after.potential)), kind: this.kindOf(persons, after.actual, json<string[]>(r.event_types ?? '[]')),
         investigation_required: r.assessed_at ? requiresInvestigation(persons, after.potential, Boolean(r.investigation_required)) : Boolean(r.investigation_required) });
       await this.history(trx, r.id, 'classification', before, after, b.justification ?? null, a.me);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.classified', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { before, after, justification: b.justification ?? null } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.classified', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { before, after, justification: b.justification ?? null } });
+      await this.syncProcedure(trx, ctx, id);
     });
     return { version: Number(r.version) + 1 };
   }
@@ -292,7 +361,8 @@ export class IncidentService {
     await a.db.transaction().execute(async (trx) => {
       await this.bump(trx, r, a.me, { process_safety: JSON.stringify(ps) });
       await this.history(trx, r.id, 'process-safety', old ? { confirmedTier: old.confirmedTier ?? null } : null, { suggestedTier: tier, confirmedTier: ps.confirmedTier ?? null }, b.note ?? null, a.me);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.process-safety', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { lopc: b.lopc, suggestedTier: tier, confirmedTier: ps.confirmedTier ?? null } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.process-safety', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { lopc: b.lopc, suggestedTier: tier, confirmedTier: ps.confirmedTier ?? null } });
+      await this.syncProcedure(trx, ctx, id);
     });
     return { version: Number(r.version) + 1, suggestedTier: tier };
   }
@@ -302,11 +372,23 @@ export class IncidentService {
     if (!a.manage) throw denied('The safety officers record the regulatory reporting');
     if (r.status === 'void') throw state('A void incident does not change');
     this.version(r, b.expectedVersion);
-    const { expectedVersion, ...reg } = b; void expectedVersion;
+    const { expectedVersion, ...input } = b; void expectedVersion;
+    const old = r.regulatory ? json<Regulatory & { deadlineId?: string | null }>(r.regulatory) : null;
+    const reg: Regulatory & { deadlineId?: string | null } = { ...input, deadlineId: old?.deadlineId ?? null };
     await a.db.transaction().execute(async (trx) => {
+      /* ADR-047: a notification the law requires becomes a statutory deadline of its own (never extended, never
+         changed by the internal procedure); the reporting stage is done once the obligation is assessed */
+      if (reg.reportable === 'yes' && reg.deadline && !reg.deadlineId) {
+        const cal = await this.calendars.forPlace(trx, { projectId: this.hse.where(r).projectId, operationalUnitId: this.hse.where(r).unitId });
+        const due = zonedTime(reg.deadline, '24:00', cal.timeZone) - 1;
+        const aware = r.employer_aware_at ? Date.parse(iso(r.employer_aware_at)!) : Date.parse(iso(r.created_at)!);
+        reg.deadlineId = await this.procedures.addDeadline(trx, ctx, SUBJECT(id), { kind: 'statutory', label: [reg.authority, reg.jurisdiction].filter(Boolean).join(' — ') || 'Notification to the authority', source: `Assessed by the safety officer${reg.jurisdiction ? ` (${reg.jurisdiction})` : ''}; deadline as recorded on the case`, trigger: 'employer-awareness', triggerAt: Math.min(aware, due), due, owners: [a.me] });
+      }
+      if (reg.deadlineId && reg.notifiedOn) await this.procedures.meetDeadline(trx, ctx, reg.deadlineId, [reg.notifiedOn, reg.reference].filter(Boolean).join(' · '));
+      if (reg.reportable !== 'to-assess') await this.procedures.finish(trx, ctx, SUBJECT(id), 'regulatory');
       await this.bump(trx, r, a.me, { regulatory: JSON.stringify(reg) });
       await this.history(trx, r.id, 'regulatory', r.regulatory ? json<unknown>(r.regulatory) : null, reg, null, a.me);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.regulatory', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { reportable: reg.reportable, deadline: reg.deadline ?? null, notifiedOn: reg.notifiedOn ?? null } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.regulatory', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { reportable: reg.reportable, deadline: reg.deadline ?? null, notifiedOn: reg.notifiedOn ?? null } });
     });
     return { version: Number(r.version) + 1 };
   }
@@ -314,9 +396,53 @@ export class IncidentService {
   /* the procedure the case follows (ADR-047): its stages, deadlines and history; null before it has one; medical
      details never appear in it */
   async procedure(ctx: RequestContext, id: string) {
-    const { a } = await this.row(ctx, id);
+    const { r, a } = await this.row(ctx, id);
     if (!a.view) throw denied('The procedure is read by those who see the safety records');
-    return { timeline: await this.procedures.timeline(a.db, { module: 'hse-quality', type: 'incident', id }) };
+    const timeline = await this.procedures.timeline(a.db, SUBJECT(id));
+    if (!timeline) return { timeline: null, can: { stages: [], deadlines: {} } };
+    const open = OPEN.includes(r.status);
+    const stages = open ? timeline.nodes.filter((n) => n.status === 'active' && MANUAL_STAGES[n.id] && (a.manage || (!MANUAL_STAGES[n.id]!.manageOnly && n.people.includes(a.me)))).map((n) => n.id) : [];
+    const deadlines: Record<string, { ask: boolean; decide: boolean }> = {};
+    for (const d of timeline.deadlines.filter((x) => x.status === 'open')) deadlines[d.id] = await this.procedures.extensionRights(a.db, d.id, a.me);
+    return { timeline, can: { stages, deadlines } };
+  }
+
+  /* a stage without a step of its own is finished from the timeline, with a note */
+  async finishStage(ctx: RequestContext, id: string, node: string, note: string | null, expectedVersion: number): Promise<{ version: number }> {
+    const { r, a } = await this.row(ctx, id);
+    this.open(r); this.version(r, expectedVersion);
+    const spec = MANUAL_STAGES[node];
+    if (!spec) throw new ProblemException(400, 'validation', 'This stage follows a step of the case', {}, [{ path: 'node', message: 'not-manual' }]);
+    const active = (await this.procedures.activeOf(a.db, SUBJECT(id))).find((x) => x.node === node);
+    if (!active) throw state('This stage is not in progress');
+    if (!(a.manage || (!spec.manageOnly && active.people.includes(a.me)))) throw denied('The people of the stage or the safety officers finish it');
+    if (node === 'formal') {
+      const w = (await this.investigations.load(a.db, r)).w;
+      if (!w.termsOfReference?.trim() || w.team.length < 2) throw new ProblemException(409, 'investigation-incomplete', 'A formal investigation needs its terms of reference and a team of two or more', { missing: 'terms-of-reference,team' });
+    }
+    if (node === 'effect') {
+      const open = await a.db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
+      if (open.length) throw new ProblemException(409, 'actions-open', `${open.length} action(s) are not verified yet`, { count: String(open.length) });
+    }
+    await a.db.transaction().execute(async (trx) => {
+      await this.procedures.finish(trx, ctx, SUBJECT(id), node, 'done', note);
+      await this.bump(trx, r, a.me, {});
+      await this.audit.record(trx, ctx, { action: 'hse.incident.stage', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { stage: node, note } });
+    });
+    return { version: Number(r.version) + 1 };
+  }
+
+  async requestExtension(ctx: RequestContext, id: string, deadlineId: string, to: string, reason: string): Promise<void> {
+    const { a } = await this.row(ctx, id);
+    const s = await this.procedures.deadlineSubject(a.db, deadlineId);
+    if (!s || s.id !== id) throw notFound();
+    await a.db.transaction().execute((trx) => this.procedures.requestExtension(trx, ctx, deadlineId, Date.parse(to), reason));
+  }
+  async decideExtension(ctx: RequestContext, id: string, extensionId: string, approve: boolean, note: string | null): Promise<void> {
+    const { a } = await this.row(ctx, id);
+    const s = await this.procedures.extensionSubject(a.db, extensionId);
+    if (!s || s.id !== id) throw notFound();
+    await a.db.transaction().execute((trx) => this.procedures.decideExtension(trx, ctx, extensionId, approve, note));
   }
 
   /* ---------------------------------------------------------------- lifecycle */
@@ -338,6 +464,10 @@ export class IncidentService {
       const blocks = investigationBlocks((await this.investigations.load(a.db, r)).w, f.formal);
       if (blocks.length) throw new ProblemException(409, 'investigation-incomplete', `Still missing: ${blocks.join(', ')}`, { missing: blocks.join(',') });
     }
+    /* ADR-047: the investigation is complete only once the procedure reaches its analysis; the case closes only from
+       the closing stage (containment, reporting, action plan and effectiveness finished before) */
+    if (b.step === 'complete-investigation') await this.needStage(a.db, id, 'rca');
+    if (b.step === 'close') await this.needStage(a.db, id, 'closure');
     if (b.step === 'close' && f.investigationRequired && !f.hasRootCause) throw new ProblemException(409, 'investigation-needed', 'Record the investigation and its root cause first');
     if (b.step === 'close' && f.reviewRequired && f.investigationRequired && !r.reviewed_at) throw new ProblemException(409, 'review-needed', 'The management review comes first');
     const note = b.note?.trim() || null;
@@ -359,10 +489,20 @@ export class IncidentService {
     await a.db.transaction().execute(async (trx) => {
       await this.bump(trx, r, a.me, set);
       await this.history(trx, r.id, 'status', r.status, to, note, a.me);
-      await this.audit.record(trx, ctx, { action: `hse.incident.${b.step}`, objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { from: r.status, to, note } });
+      await this.audit.record(trx, ctx, { action: `hse.incident.${b.step}`, objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { from: r.status, to, note } });
       if ((b.step === 'complete-investigation' && to === 'actions') || b.step === 'approve-review') await this.investigations.approveReport(trx, r, a.me);
       if (b.step === 'return-review' || b.step === 'reopen') await this.investigations.reopenReport(trx, r, a.me);
       if (b.step === 'submit') await this.hse.alert(trx, this.hse.scopeOf(r), a.me, `${r.number} — ${r.title}`, day(r.occurred_on)!, `/hse/inc/${id}`);
+      /* the steps of the case move its procedure */
+      const S = SUBJECT(id);
+      if (b.step === 'submit') await this.startProcedure(trx, ctx, id);
+      if (b.step === 'assess') { await this.syncProcedure(trx, ctx, id); await this.procedures.finish(trx, ctx, S, 'assess'); }
+      if (b.step === 'start-investigation') await this.procedures.setPeople(trx, S, 'leader', [b.owner ?? a.me]);
+      if (b.step === 'complete-investigation') await this.procedures.finish(trx, ctx, S, 'rca', 'done', note);
+      if (b.step === 'approve-review') await this.procedures.finish(trx, ctx, S, 'review', 'done', note);
+      if (b.step === 'return-review') await this.procedures.finish(trx, ctx, S, 'review', 'returned', note);
+      if (b.step === 'close') await this.procedures.finish(trx, ctx, S, 'closure', 'done', note);
+      if (b.step === 'reopen') await this.procedures.reopen(trx, ctx, S, 'rca', note ?? '');
       if (b.step === 'start-investigation' && b.owner && b.owner !== a.me) await this.hse.notify(trx, b.owner, 'hse.investigation', `${r.number} — ${r.title}`, b.due ?? undefined, `/hse/inc/${id}`);
       if (b.step === 'complete-investigation' && to === 'review') await this.hse.alert(trx, this.hse.scopeOf(r), a.me, `${r.number} — ${r.title}`, 'management review', `/hse/inc/${id}`);
     });
@@ -378,7 +518,8 @@ export class IncidentService {
       await trx.updateTable('hse_actions').set((eb) => ({ status: 'cancelled', updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
       await this.numbering.void(trx, 'hse-quality', id);
       await this.history(trx, r.id, 'status', r.status, 'void', reason, a.me);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.voided', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { reason } });
+      await this.procedures.cancel(trx, ctx, SUBJECT(id), reason);
+      await this.audit.record(trx, ctx, { action: 'hse.incident.voided', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { reason } });
     });
   }
 

@@ -21,9 +21,12 @@ import { NotificationService } from '../../notification/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { SiteService } from '../../site/public-api';
+import { ProcedureService } from '../../workflow/public-api';
 
 type Row = Record<string, any>;
-type Scope = { projectId: string | null; legalEntityId: string | null; orgUnitId: string | null };
+type Scope = { projectId: string | null; legalEntityId: string | null; orgUnitId: string | null; operationalUnitId?: string | null };
+/* where a record is: a project, or a site, factory or plant without a project (ADR-047) */
+export type Where = { projectId?: string | null; unitId?: string | null };
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
 const iso = (v: unknown) => (v ? `${String(v).replace(' ', 'T')}Z` : null);
@@ -45,6 +48,7 @@ export class HseService {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(ProcedureService) private readonly procedures: ProcedureService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
@@ -58,7 +62,25 @@ export class HseService {
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Safety records are written by people'); return ctx.actor.userId; }
   private async can(ctx: RequestContext, permission: string, scope: Scope) { return (await this.authz.check(ctx, permission, scope)).allowed; }
   async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
-  scopeOf(r: Row): Scope { return { projectId: fromBin(r.project_id), legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null }; }
+  scopeOf(r: Row): Scope { return { projectId: r.project_id ? fromBin(r.project_id) : null, legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null }; }
+  where(r: Row): Where { return { projectId: r.project_id ? fromBin(r.project_id) : null, unitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null }; }
+  pid(r: Row): string | undefined { return r.project_id ? fromBin(r.project_id) : undefined; }
+
+  /* the person's rights where a record is: its project, else its site or plant (the unit's legal entity and org unit) */
+  async accessAt(ctx: RequestContext, w: Where) {
+    if (w.projectId) return this.access(ctx, w.projectId);
+    if (!w.unitId) throw notFound();
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    const u = await db.selectFrom('core_operational_units').select(['id', 'code', 'name', 'legal_entity_id', 'org_unit_id', 'status']).where('id', '=', toBin(w.unitId)).executeTakeFirst();
+    if (!u) throw notFound();
+    const scope = { projectId: null as string | null, legalEntityId: fromBin(u.legal_entity_id) as string | null, orgUnitId: (u.org_unit_id ? fromBin(u.org_unit_id) : null) as string | null, operationalUnitId: w.unitId as string | null };
+    const manage = await this.can(ctx, P.manage, scope);
+    const view = manage || (await this.can(ctx, P.view, scope));
+    const create = manage || (await this.can(ctx, P.create, scope));
+    if (!create && !view) throw denied('Not on this site\'s safety records');
+    return { p: { id: null as string | null, code: u.code as string, name: u.name as string, legalEntityId: scope.legalEntityId!, orgUnitId: scope.orgUnitId, operationalUnitId: w.unitId as string | null }, scope, me, db, manage, view, create };
+  }
 
   /* the project, read with the person's project access, and his rights in it */
   async access(ctx: RequestContext, projectId: string) {
@@ -69,11 +91,13 @@ export class HseService {
     const view = manage || (await this.can(ctx, P.view, scope));
     const create = manage || (await this.can(ctx, P.create, scope));
     if (!create && !view) throw denied('Not on this project\'s safety records');
-    return { p, scope, me, db: this.db(ctx), manage, view, create };
+    const place = { id: p.id as string | null, code: p.code as string, name: p.name as string, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId, operationalUnitId: p.operationalUnitId };
+    return { p: place, scope: { ...scope, operationalUnitId: p.operationalUnitId }, me, db: this.db(ctx), manage, view, create };
   }
   /* the profile of the project and the state of the module's controls (ADR-046) */
-  async controls(db: Kysely<any>, projectId: string) {
-    const e = await this.profiles.effective(db, 'hse-quality', { projectId });
+  async controls(db: Kysely<any>, at: string | Where) {
+    const w: Where = typeof at === 'string' ? { projectId: at } : at;
+    const e = await this.profiles.effective(db, 'hse-quality', { projectId: w.projectId ?? null, unitId: w.projectId ? null : w.unitId ?? null });
     return { profile: e.profile, on: e.active, map: Object.fromEntries(e.controls.map((c) => [c.id, c.active])) as Record<string, boolean> };
   }
 
@@ -81,7 +105,7 @@ export class HseService {
 
   /* the safety officers and the project managers of the project hear of a new incident at once */
   async alert(db: Kysely<any>, scope: Scope, except: string, title: string, body: string, link: string) {
-    const record = { projectId: scope.projectId, legalEntityId: scope.legalEntityId, orgUnitId: scope.orgUnitId } as never;
+    const record = { projectId: scope.projectId, legalEntityId: scope.legalEntityId, orgUnitId: scope.orgUnitId, operationalUnitId: scope.operationalUnitId ?? null } as never;
     const to = new Set([...(await this.company.holdersOf(db, 'hse-officer', record)), ...(await this.company.holdersOf(db, 'project-manager', record))]);
     to.delete(except);
     for (const u of to) await this.notifications.notify(db, { recipientUserId: u, kind: 'hse.incident', title, body, link });
@@ -92,7 +116,7 @@ export class HseService {
   async incidentRow(ctx: RequestContext, id: string) {
     const r = await this.db(ctx).selectFrom('hse_incidents').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!r) throw notFound();
-    const a = await this.access(ctx, fromBin(r.project_id)).catch(() => { throw notFound(); });
+    const a = await this.accessAt(ctx, this.where(r)).catch(() => { throw notFound(); });
     if (!a.view && fromBin(r.reported_by) !== a.me) throw notFound();
     return { r, a };
   }
@@ -116,7 +140,7 @@ export class HseService {
   private async actionRow(ctx: RequestContext, actionId: string) {
     const x = await this.db(ctx).selectFrom('hse_actions').selectAll().where('id', '=', toBin(actionId)).executeTakeFirst();
     if (!x) throw notFound();
-    const a = await this.access(ctx, fromBin(x.project_id)).catch(() => { throw notFound(); });
+    const a = await this.accessAt(ctx, this.where(x)).catch(() => { throw notFound(); });
     const owner = fromBin(x.owner_user_id) === a.me;
     if (!owner && !a.view) throw notFound();
     return { x, a, owner };
@@ -141,10 +165,10 @@ export class HseService {
     const id = uuidv7();
     await a.db.transaction().execute(async (trx) => {
       const reference = await this.numbering.next(trx, {
-        documentType: 'hse.action', scope: { ...a.scope, operationalUnitId: null }, date: today(), vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'action', id },
+        documentType: 'hse.action', scope: { ...a.scope, operationalUnitId: a.scope.projectId ? null : a.scope.operationalUnitId ?? null }, date: today(), vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'action', id },
         fallback: { scope: { type: 'project', id: a.scope.projectId }, pattern: '{PRJ}-CAPA-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
       });
-      await trx.insertInto('hse_actions').values({ id: toBin(id), project_id: r.project_id, source_type: type, source_id: r.id, title: b.title, kind: b.kind, owner_user_id: toBin(b.owner), due_on: b.dueOn, original_due: b.dueOn, status: 'open', history: JSON.stringify([]),
+      await trx.insertInto('hse_actions').values({ id: toBin(id), project_id: r.project_id, operational_unit_id: r.operational_unit_id ?? null, source_type: type, source_id: r.id, title: b.title, kind: b.kind, owner_user_id: toBin(b.owner), due_on: b.dueOn, original_due: b.dueOn, status: 'open', history: JSON.stringify([]),
         reference, action_type: b.actionType ?? (b.kind === 'preventive' ? 'preventive' : 'corrective'), priority: b.priority ?? 'medium', control_level: b.controlLevel ?? null, cause_id: b.causeId ?? null, effectiveness_criteria: b.effectivenessCriteria ?? null,
         created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       /* a recommendation of the investigation now points to its action */
@@ -152,7 +176,9 @@ export class HseService {
         const w = await trx.selectFrom('hse_investigations').select(['id', 'data']).where('incident_id', '=', r.id).executeTakeFirst();
         if (w) { const d = json<{ recommendations?: { id: string; actionId?: string | null }[] }>(w.data); for (const rec of d.recommendations ?? []) if (rec.id === b.recommendationId) rec.actionId = id; await trx.updateTable('hse_investigations').set({ data: JSON.stringify(d) }).where('id', '=', w.id).execute(); }
       }
-      await this.audit.record(trx, ctx, { action: 'hse.action.assigned', objectModule: 'hse-quality', objectType: 'action', objectId: id, projectId: fromBin(r.project_id), changes: { source: `${type}:${sourceId}`, owner: b.owner, dueOn: b.dueOn } });
+      /* ADR-047: an incident with actions needs its action plan approved and their effectiveness verified */
+      if (type === 'incident') await this.procedures.updateContext(trx, ctx, { module: 'hse-quality', type: 'incident', id: sourceId }, { hasActions: true });
+      await this.audit.record(trx, ctx, { action: 'hse.action.assigned', objectModule: 'hse-quality', objectType: 'action', objectId: id, projectId: this.pid(r), changes: { source: `${type}:${sourceId}`, owner: b.owner, dueOn: b.dueOn } });
       if (b.owner !== a.me) await this.notifications.notify(trx, { recipientUserId: b.owner, kind: 'hse.action', title: b.title, body: [r.number, b.dueOn].join(' · '), link: `/hse/${type === 'incident' ? 'inc' : 'obs'}/${sourceId}` });
     });
     return { id };
@@ -169,7 +195,7 @@ export class HseService {
       if (x.status !== 'open') throw state('Only an open action is marked done');
       if (!note) throw new ProblemException(400, 'validation', 'Say what was done', {}, [{ path: 'note', message: 'required' }]);
       /* Professional and above: a high or critical action is marked done with its evidence (files or a reference) */
-      if ((x.priority === 'high' || x.priority === 'critical') && (await this.controls(a.db, fromBin(x.project_id))).on('hse.action-evidence')) {
+      if ((x.priority === 'high' || x.priority === 'critical') && (await this.controls(a.db, this.where(x))).on('hse.action-evidence')) {
         const files = await this.documents.list(a.db, { module: 'hse-quality', type: 'action', id: actionId }, 'attachment');
         if (!files.length && !x.evidence_note) throw new ProblemException(400, 'evidence-required', 'Attach the evidence of implementation first', {}, [{ path: 'evidence', message: 'required' }]);
       }
@@ -177,7 +203,7 @@ export class HseService {
     } else if (b.step === 'verify') {
       if (!a.manage) throw denied('A safety officer verifies an action');
       /* Professional and above (and at high-risk places): someone other than the owner verifies; in Essentials a safety officer may verify his own */
-      if (owner && (await this.controls(a.db, fromBin(x.project_id))).on('hse.independent-verification')) throw denied('Nobody verifies his own action');
+      if (owner && (await this.controls(a.db, this.where(x))).on('hse.independent-verification')) throw denied('Nobody verifies his own action');
       if (x.status !== 'done') throw state('Only a done action is verified');
       set = { status: 'verified', verified_by: toBin(a.me), verified_at: now };
     } else if (b.step === 'reopen') {
@@ -194,7 +220,12 @@ export class HseService {
     const history: Step[] = [...(x.history ? json<Step[]>(x.history) : []), { at: new Date().toISOString(), by: a.me, step: b.step, note }].slice(-50);
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_actions').set((eb) => ({ ...set, history: JSON.stringify(history), updated_by: toBin(a.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: `hse.action.${b.step}`, objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: fromBin(x.project_id), changes: { note } });
+      await this.audit.record(trx, ctx, { action: `hse.action.${b.step}`, objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { note } });
+      /* ADR-047: once every action of an incident is verified or cancelled, the effectiveness stage of its procedure is done */
+      if ((b.step === 'verify' || b.step === 'cancel') && x.source_type === 'incident') {
+        const left = await trx.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', x.source_id).where('status', 'in', ['open', 'done']).execute();
+        if (!left.length) await this.procedures.finish(trx, ctx, { module: 'hse-quality', type: 'incident', id: fromBin(x.source_id) }, 'effect', 'done', 'All actions verified or cancelled');
+      }
       if (b.step === 'reopen' && !owner) await this.notifications.notify(trx, { recipientUserId: fromBin(x.owner_user_id), kind: 'hse.action', title: x.title, body: note ?? undefined, link: `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}` });
     });
   }
@@ -208,7 +239,7 @@ export class HseService {
       await trx.updateTable('hse_actions').set((eb) => ({ title: b.title, action_type: b.actionType, priority: b.priority, control_level: b.controlLevel ?? null, cause_id: b.causeId ?? null, risk_objective: b.riskObjective ?? null, responsible_org: b.responsibleOrg ?? null,
         estimated_cost: b.estimatedCost ?? null, actual_cost: b.actualCost ?? null, currency: b.currency ?? null, effectiveness_criteria: b.effectivenessCriteria ?? null, effectiveness_due: b.effectivenessDue ?? null,
         updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'hse.action.changed', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: fromBin(x.project_id), changes: { priority: b.priority, actionType: b.actionType, controlLevel: b.controlLevel ?? null } });
+      await this.audit.record(trx, ctx, { action: 'hse.action.changed', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { priority: b.priority, actionType: b.actionType, controlLevel: b.controlLevel ?? null } });
     });
   }
 
@@ -226,8 +257,8 @@ export class HseService {
     const ext: Extension = { id: uuidv7().slice(-12), from: day(x.due_on)!, to: b.to, reason: b.reason, by: a.me, at: now, status: direct ? 'approved' : 'pending', decidedBy: direct ? a.me : null, decidedAt: direct ? now : null };
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_actions').set((eb) => ({ extensions: JSON.stringify([...extensions, ext]), ...(direct ? { due_on: b.to } : {}), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'hse.action.extension', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: fromBin(x.project_id), changes: { from: ext.from, to: b.to, status: ext.status, reason: b.reason } });
-      if (!direct) await this.alert(trx, this.scopeOf({ project_id: x.project_id, legal_entity_id: null, org_unit_id: null }), a.me, `${x.reference ?? ''} ${x.title}`.trim(), `${ext.from} → ${b.to}`, `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}`);
+      await this.audit.record(trx, ctx, { action: 'hse.action.extension', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { from: ext.from, to: b.to, status: ext.status, reason: b.reason } });
+      if (!direct) await this.alert(trx, this.scopeOf({ project_id: x.project_id, operational_unit_id: x.operational_unit_id, legal_entity_id: null, org_unit_id: null }), a.me, `${x.reference ?? ''} ${x.title}`.trim(), `${ext.from} → ${b.to}`, `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}`);
     });
     return { status: ext.status as 'approved' | 'pending' };
   }
@@ -242,7 +273,7 @@ export class HseService {
     p.status = approve ? 'approved' : 'rejected'; p.decidedBy = a.me; p.decidedAt = new Date().toISOString(); p.note = note;
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_actions').set((eb) => ({ extensions: JSON.stringify(extensions), ...(approve ? { due_on: p.to } : {}), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: `hse.action.extension-${approve ? 'approved' : 'rejected'}`, objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: fromBin(x.project_id), changes: { to: p.to, note } });
+      await this.audit.record(trx, ctx, { action: `hse.action.extension-${approve ? 'approved' : 'rejected'}`, objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { to: p.to, note } });
       if (p.by !== a.me) await this.notifications.notify(trx, { recipientUserId: p.by, kind: 'hse.action', title: x.title, body: approve ? `→ ${p.to}` : note ?? undefined, link: `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}` });
     });
   }
@@ -255,7 +286,7 @@ export class HseService {
     await a.db.transaction().execute(async (trx) => {
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'action', id: actionId }, 'attachment', fileIds);
       await trx.updateTable('hse_actions').set((eb) => ({ evidence_note: note, updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'hse.action.evidence', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: fromBin(x.project_id), changes: { files: fileIds.length } });
+      await this.audit.record(trx, ctx, { action: 'hse.action.evidence', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { files: fileIds.length } });
     });
   }
 
@@ -283,7 +314,7 @@ export class HseService {
 
   private observationView(r: Row) {
     return {
-      id: fromBin(r.id), projectId: fromBin(r.project_id), number: r.number, kind: r.kind, category: r.category, observedOn: day(r.observed_on)!, location: r.location ?? null, description: r.description,
+      id: fromBin(r.id), projectId: this.pid(r), number: r.number, kind: r.kind, category: r.category, observedOn: day(r.observed_on)!, location: r.location ?? null, description: r.description,
       risk: r.risk, stopWork: Boolean(r.stop_work), assignee: r.assignee_user_id ? fromBin(r.assignee_user_id) : null, dueOn: day(r.due_on), status: r.status as 'open' | 'closed' | 'void',
       closeNote: r.close_note ?? null, closedBy: r.closed_by ? fromBin(r.closed_by) : null, closedAt: iso(r.closed_at), voidReason: r.void_reason ?? null, reportedBy: fromBin(r.reported_by),
       overdue: r.status === 'open' && !!r.due_on && day(r.due_on)! < today(),
@@ -293,7 +324,7 @@ export class HseService {
   private async observationRow(ctx: RequestContext, id: string) {
     const r = await this.db(ctx).selectFrom('hse_observations').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!r) throw notFound();
-    const a = await this.access(ctx, fromBin(r.project_id)).catch(() => { throw notFound(); });
+    const a = await this.accessAt(ctx, this.where(r)).catch(() => { throw notFound(); });
     const mine = fromBin(r.reported_by) === a.me || (r.assignee_user_id && fromBin(r.assignee_user_id) === a.me);
     if (!a.view && !mine) throw notFound();
     return { r, a };
@@ -315,7 +346,7 @@ export class HseService {
     return {
       ...v, actions, photos: await this.documents.list(a.db, { module: 'hse-quality', type: 'observation', id }, 'photo'),
       closePhotos: await this.documents.list(a.db, { module: 'hse-quality', type: 'observation', id }, 'attachment'),
-      can: { close: v.status === 'open' && (a.manage || v.assignee === a.me), manage: a.manage }, controls: await this.controls(a.db, v.projectId).then((c) => ({ profile: c.profile, ...c.map })),
+      can: { close: v.status === 'open' && (a.manage || v.assignee === a.me), manage: a.manage }, controls: await this.controls(a.db, v.projectId!).then((c) => ({ profile: c.profile, ...c.map })),
       names: await this.names([v.reportedBy, v.assignee ?? '', v.closedBy ?? '', ...actions.flatMap((x) => [x.owner, x.verifiedBy ?? ''])]),
     };
   }
@@ -357,11 +388,11 @@ export class HseService {
     const { r, a } = await this.observationRow(ctx, id);
     if (!(a.manage || (r.assignee_user_id && fromBin(r.assignee_user_id) === a.me))) throw denied('The person it is assigned to or a safety officer closes it');
     if (r.status !== 'open') throw state('Only an open observation is closed');
-    if (r.risk === 'high' && !b.photos.length && (await this.controls(a.db, fromBin(r.project_id))).on('hse.photo-for-high-risk-close')) throw new ProblemException(400, 'validation', 'A high risk is closed with a photo of the fix', {}, [{ path: 'photos', message: 'required' }]);
+    if (r.risk === 'high' && !b.photos.length && (await this.controls(a.db, this.where(r))).on('hse.photo-for-high-risk-close')) throw new ProblemException(400, 'validation', 'A high risk is closed with a photo of the fix', {}, [{ path: 'photos', message: 'required' }]);
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_observations').set((eb) => ({ status: 'closed', close_note: b.note, closed_by: toBin(a.me), closed_at: instant(new Date()), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'observation', id }, 'attachment', b.photos);
-      await this.audit.record(trx, ctx, { action: 'hse.observation.closed', objectModule: 'hse-quality', objectType: 'observation', objectId: id, projectId: fromBin(r.project_id), changes: { photos: b.photos.length } });
+      await this.audit.record(trx, ctx, { action: 'hse.observation.closed', objectModule: 'hse-quality', objectType: 'observation', objectId: id, projectId: this.pid(r), changes: { photos: b.photos.length } });
     });
   }
 
@@ -372,7 +403,7 @@ export class HseService {
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_observations').set((eb) => ({ status: 'void', void_reason: reason, updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await this.numbering.void(trx, 'hse-quality', id);
-      await this.audit.record(trx, ctx, { action: 'hse.observation.voided', objectModule: 'hse-quality', objectType: 'observation', objectId: id, projectId: fromBin(r.project_id), changes: { reason } });
+      await this.audit.record(trx, ctx, { action: 'hse.observation.voided', objectModule: 'hse-quality', objectType: 'observation', objectId: id, projectId: this.pid(r), changes: { reason } });
     });
   }
 

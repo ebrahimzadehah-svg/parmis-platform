@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HSE_PROCEDURE_CONTROLS, activeStages, checkProcedure, completeStage, hseIncidentProcedure, ladderTimes, startRun, type ProcedureGraph, type RunState } from '../src';
+import { HSE_PROCEDURE_CONTROLS, activeStages, reopenAt, checkProcedure, completeStage, hseIncidentProcedure, ladderTimes, startRun, type ProcedureGraph, type RunState } from '../src';
 
 const name = { en: 'x', fr: 'x', fa: 'x' };
 const minimal = (): ProcedureGraph => ({
@@ -36,7 +36,7 @@ describe('checking a procedure before it is published', () => {
 
 describe('running the incident procedure', () => {
   const g = hseIncidentProcedure('professional');
-  const minor = { investigationRequired: false, formal: false, reviewRequired: false, highPotential: false, category: 4, processSafety: false };
+  const minor = { investigationRequired: false, formal: false, reviewRequired: false, highPotential: false, category: 4, processSafety: false, hasActions: false };
   const run = (ctx: Record<string, unknown>) => {
     let r = startRun(g, ctx as never, 0);
     const step = (id: string, outcome: 'done' | 'rejected' | 'returned' = 'done') => { r = completeStage(g, r.state, id, outcome, ctx as never, 1); return r; };
@@ -53,8 +53,9 @@ describe('running the incident procedure', () => {
     x.step('regulatory');
     expect(x.get().state.stages.formal!.status).toBe('skipped');
     expect(x.get().state.stages.rca!.status).toBe('skipped');
-    expect(activeStages(x.get().state)).toEqual(['capa']);
-    x.step('capa'); x.step('effect'); x.step('closure');
+    expect(x.get().state.stages.capa!.status).toBe('skipped');
+    expect(activeStages(x.get().state)).toEqual(['closure']);
+    x.step('closure');
     expect(x.get().state.status).toBe('completed');
     expect(x.get().state.stages.review!.status).toBe('skipped');
   });
@@ -66,22 +67,39 @@ describe('running the incident procedure', () => {
     expect(x.get().state.stages.join!.status).toBe('waiting');
     x.step('contain');
     expect(activeStages(x.get().state)).toEqual(['formal']);
-    x.step('formal'); x.step('rca'); x.step('capa');
+    x.step('formal'); x.step('rca');
     expect(activeStages(x.get().state)).toEqual(['review']);
+    x.step('review');
+    expect(activeStages(x.get().state)).toEqual(['capa']);
   });
   it('the management review returns the case to the root cause analysis; the later stages wait again', () => {
     const x = run({ ...minor, investigationRequired: true, reviewRequired: true });
-    for (const s of ['flash', 'assess', 'contain', 'prelim', 'regulatory', 'rca', 'capa']) x.step(s);
+    for (const s of ['flash', 'assess', 'contain', 'prelim', 'regulatory', 'rca']) x.step(s);
     x.step('review', 'returned');
     const st: RunState = x.get().state;
     expect(activeStages(st)).toEqual(['rca']);
     expect(st.stages.rca!.round).toBe(2);
-    expect(st.stages.capa!.status).toBe('waiting');
-    expect(() => completeStage(g, st, 'capa', 'done', minor as never, 2)).toThrow(/not active/);
+    expect(st.stages.review!.status).toBe('waiting');
+    expect(() => completeStage(g, st, 'review', 'done', minor as never, 2)).toThrow(/not active/);
   });
   it('a stage that cannot be returned refuses the outcome', () => {
     const x = run(minor);
     expect(() => x.step('flash', 'returned')).toThrow(/cannot be returned/);
+  });
+});
+
+describe('reopening', () => {
+  it('a closed case reopens at the root cause analysis; the later stages wait again', () => {
+    const g = hseIncidentProcedure('essentials');
+    const ctx = { investigationRequired: true, formal: false, reviewRequired: false, highPotential: false, category: 3, processSafety: false, hasActions: true };
+    let r = startRun(g, ctx as never, 0);
+    for (const s of ['flash', 'assess', 'contain', 'prelim', 'regulatory', 'rca', 'capa', 'effect', 'closure']) r = completeStage(g, r.state, s, 'done', ctx as never, 1);
+    expect(r.state.status).toBe('completed');
+    const o = reopenAt(g, r.state, 'rca', ctx as never, 2);
+    expect(o.state.status).toBe('active');
+    expect(activeStages(o.state)).toEqual(['rca']);
+    expect(o.state.stages.closure!.status).toBe('waiting');
+    expect(o.state.stages.rca!.round).toBe(2);
   });
 });
 

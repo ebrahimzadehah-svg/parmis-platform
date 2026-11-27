@@ -1688,6 +1688,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await grant(officer, 'hse-officer', pA);
     const ver = async (id: string) => (await cases.get(ctxOf(officer), id)).version;
     const step = async (u: string, id: string, st: string, extra: Record<string, unknown> = {}) => cases.step(ctxOf(u), id, { step: st as never, expectedVersion: await ver(id), ...extra });
+    /* ADR-047: stages of the case's procedure finished from the timeline (those that are active) */
+    const stages = async (u: string, id: string, nodes: string[]) => { for (const n of nodes) { try { await cases.finishStage(ctxOf(u), id, n, null, await ver(id)); } catch (e) { if ((e as { slug?: string }).slug !== 'invalid-state') throw e; } } };
     const persons = async (id: string, list: Record<string, unknown>[], justification?: string) => cases.savePersons(ctxOf(officer), id, { persons: list as never, justification: justification ?? null, expectedVersion: await ver(id) });
     const quick = { occurredOn: '2026-01-11', occurredTime: '10:30', title: 'Hand caught in rebar bender', location: 'Block A', eventTypes: ['injury' as const], persons: [{ person: 'Worker A', employer: 'subcontractor' as const, employerName: 'Rebar Co' }], potential: 'high' as const, photos: [], privacy: true };
     record('case: no incident on a day that has not come', (await slug(cases.quickReport(ctxOf(rep), pA, { ...quick, occurredOn: '2099-01-01' }))) === 'validation');
@@ -1729,6 +1731,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await inv.get(ctxOf(officer), inc1.id)).interviews[0]?.person === 'Worker A' && (await inv.get(ctxOf(officer), inc1.id)).timeline.length === 1);
     record('investigation: a link to evidence that does not exist is refused', (await slug(ws(officer, inc1.id, (w) => { w.causes[0].evidenceIds = ['nope']; }))) === 'validation');
     await ws(officer, inc1.id, (w) => { for (const c of w.causes) c.status = 'validated'; w.recommendations = [{ id: 'r1', text: 'Order guards for long bars', causeId: 'c3', actionId: null }]; });
+    await stages(officer, inc1.id, ['contain', 'prelim', 'regulatory']);
     record('investigation: the safety officer who validated a cause is kept', (await inv.get(ctxOf(officer), inc1.id)).causes.every((c: { validatedBy?: string | null }) => c.validatedBy === officer));
     record('case: without a high potential, the investigation goes straight to the actions (Professional)', (await step(officer, inc1.id, 'complete-investigation')).status === 'actions');
     record('investigation: the report is approved when the investigation is completed', (await inv.get(ctxOf(officer), inc1.id)).report.status === 'approved' && (await slug(ws(officer, inc1.id, (w) => { w.plan = 'x'; }))) === 'invalid-state');
@@ -1744,6 +1747,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await slug(hse.actionStep(ctxOf(officer), act2.id, { step: 'verify', note: null }))) === 'permission-denied');
     await hse.actionStep(ctxOf(officer), act1.id, { step: 'verify', note: 'Checked on site' });
     await hse.actionStep(ctxOf(officer), act2.id, { step: 'cancel', note: 'Merged with the weekly talk' });
+    record('procedure: the case cannot close while stages of its procedure are open (the action plan is not approved yet)', (await slug(step(officer, inc1.id, 'close'))) === 'procedure-stages-open');
+    await stages(officer, inc1.id, ['capa', 'effect']);
     record('case: once its actions are verified, the safety officer closes the incident', (await step(officer, inc1.id, 'close')).status === 'closed');
     await step(officer, inc1.id, 'reopen', { note: 'Same injury again on the second bender' });
     await hse.actionStep(ctxOf(officer), act1.id, { step: 'reopen', note: 'Guard missing on bender 2' });
@@ -1752,7 +1757,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await hse.actionStep(ctxOf(rep), act1.id, { step: 'done', note: 'Guards on both benders' });
     await hse.actionStep(ctxOf(officer), act1.id, { step: 'verify', note: 'Checked' });
     await step(officer, inc1.id, 'complete-investigation');
+    await stages(officer, inc1.id, ['capa', 'effect']);
     await step(officer, inc1.id, 'close');
+    const tlInc1 = (await cases.procedure(ctxOf(officer), inc1.id)).timeline!;
+    record('procedure: the reopened case went back to the analysis (round 2) and closed again; its history keeps both rounds',
+      tlInc1.status === 'completed' && tlInc1.nodes.find((n) => n.id === 'rca')!.round === 2 && tlInc1.events.some((e) => e.kind === 'reopened') && tlInc1.nodes.find((n) => n.id === 'flash')!.status === 'done');
 
     /* scenario D: a near miss with no harm but a fatal potential is escalated, investigated and reviewed by someone other than its investigator */
     const incD = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-14', title: 'Scaffold board fell next to a walkway', eventTypes: ['near-miss', 'dropped-object'], persons: [], potential: 'critical', privacy: false });
@@ -1760,11 +1769,15 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('case: a fatal-potential near miss is high-potential and must be investigated', (await cases.get(ctxOf(officer), incD.id)).highPotential && (await slug(step(officer, incD.id, 'close'))) === 'invalid-state');
     await step(officer, incD.id, 'start-investigation', { owner: officer });
     await ws(officer, incD.id, (w) => { w.team = [officer]; w.causes = [{ id: 'c1', level: 'root', category: 'procedure', text: 'No toe boards on the scaffold', status: 'validated', parentId: null, evidenceIds: [] }]; });
+    record('procedure: the investigation is not completed before containment, the preliminary investigation and the reporting assessment', (await slug(step(officer, incD.id, 'complete-investigation'))) === 'procedure-stages-open');
+    await stages(officer, incD.id, ['contain', 'prelim', 'regulatory']);
     const toReview = await step(officer, incD.id, 'complete-investigation');
     record('case: a fatal-potential near miss goes through investigation and management review whatever the profile (scenario D)', toReview.status === 'review');
     record('case: the investigation leader cannot approve the management review', (await slug(step(officer, incD.id, 'approve-review'))) === 'permission-denied');
     await grant(pm, 'hse-officer', pA);
-    record('case: another safety manager approves the review; the case then closes', (await step(pm, incD.id, 'approve-review')).status === 'actions' && (await inv.get(ctxOf(officer), incD.id)).report.status === 'approved' && (await step(pm, incD.id, 'close')).status === 'closed');
+    const approved = (await step(pm, incD.id, 'approve-review')).status === 'actions';
+    await stages(pm, incD.id, ['capa', 'effect']);
+    record('case: another safety manager approves the review; the case then closes', approved && (await inv.get(ctxOf(officer), incD.id)).report.status === 'approved' && (await step(pm, incD.id, 'close')).status === 'closed');
 
     /* scenario F: an amputation is category 1 and high-potential; scenario E: a loss of containment with a lost-time injury */
     const inc2 = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-02', title: 'Finger amputated', persons: [{ person: 'Worker B', employer: 'own' }], potential: 'critical' });
@@ -1779,6 +1792,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await slug(cases.saveProcessSafety(ctxOf(officer), incP.id, { lopc: true, consequences: ['workforce-recordable'], tier3: null, material: 'Naphtha', confirmedTier: 2, note: null, expectedVersion: await ver(incP.id) }))) === 'justification-required');
     await cases.saveRegulatory(ctxOf(officer), incP.id, { reportable: 'yes', jurisdiction: 'FR', authority: 'Inspection du travail', deadline: '2026-01-18', notifiedOn: null, reference: null, clientRequired: true, expectedVersion: await ver(incP.id) });
     record('case: a reportable incident past its deadline without notification is flagged overdue', (await cases.get(ctxOf(officer), incP.id)).regulatoryOverdue);
+    const tlP = (await cases.procedure(ctxOf(officer), incP.id)).timeline!;
+    const legal = tlP.deadlines.find((d) => d.kind === 'statutory');
+    record('procedure: a notification the law requires becomes a statutory deadline of its own, already missed here; the reporting stage is done',
+      !!legal && !!legal.breachedAt && legal.originalDue!.startsWith('2026-01-18') && tlP.nodes.find((n) => n.id === 'regulatory')!.status === 'done', legal?.due ?? 'none');
+    record('procedure: the safety officer cannot extend a statutory deadline', (await slug(cases.requestExtension(ctxOf(officer), incP.id, legal!.id, '2026-02-01T00:00:00.000Z', 'Too much work this month'))) === 'fixed-deadline');
 
     /* phase C: corrective actions with priority, extensions and evidence (Professional) */
     const actC = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Replace the flange gaskets on line 4', kind: 'corrective', owner: rep, dueOn: '2026-02-01', priority: 'critical', controlLevel: 'engineering' });
@@ -1849,7 +1867,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const H = 3_600_000;
     const subj = { module: 'hse-quality', type: 'incident', id: uuidv7() };
     const occurred = Date.now() - 30 * H;
-    const hipoCtx = { investigationRequired: true, formal: true, reviewRequired: true, highPotential: true, category: 6, processSafety: false };
+    const hipoCtx = { investigationRequired: true, formal: true, reviewRequired: true, highPotential: true, category: 6, processSafety: false, hasActions: false };
     await tdb.transaction().execute((trx) => proc.start(trx, ctxOf(officer), { procedureKey: 'hse-quality.incident.enterprise', subject: { ...subj, title: 'Selftest dropped object', link: '/hse/inc/x' }, place: { projectId: pA }, context: hipoCtx, people: { reporter: [rep], leader: [officer] }, triggers: { occurrence: occurred, submission: Date.now() } }));
     const tl0 = (await proc.timeline(tdb, subj))!;
     const flash = tl0.nodes.find((n) => n.id === 'flash')!;
@@ -1892,15 +1910,15 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
 
     /* to the end: the review returns once to the analysis, then the case closes */
     await tdb.transaction().execute(async (trx) => {
-      for (const n of ['contain', 'prelim', 'regulatory', 'formal', 'rca', 'capa']) await proc.finish(trx, ctxOf(officer), subj, n);
+      for (const n of ['contain', 'prelim', 'regulatory', 'formal', 'rca']) await proc.finish(trx, ctxOf(officer), subj, n);
       await proc.finish(trx, ctxOf(admin), subj, 'review', 'returned', 'Barrier analysis missing');
     });
     const tl3 = (await proc.timeline(tdb, subj))!;
     record('procedure: the management review returns the case to the root cause analysis (round 2)', tl3.nodes.find((n) => n.id === 'rca')!.status === 'active' && tl3.nodes.find((n) => n.id === 'rca')!.round === 2 && tl3.nodes.find((n) => n.id === 'review')!.status === 'waiting');
     await tdb.transaction().execute(async (trx) => {
-      for (const n of ['rca', 'capa']) await proc.finish(trx, ctxOf(officer), subj, n);
+      await proc.finish(trx, ctxOf(officer), subj, 'rca');
       await proc.finish(trx, ctxOf(admin), subj, 'review');
-      for (const n of ['effect', 'closure']) await proc.finish(trx, ctxOf(officer), subj, n);
+      for (const n of ['capa', 'effect', 'closure']) await proc.finish(trx, ctxOf(officer), subj, n);
     });
     const tl4 = (await proc.timeline(tdb, subj))!;
     record('procedure: the run completes; its internal deadlines close, the statutory one stays open until met',
@@ -1915,6 +1933,24 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     });
     const missed = await tdb.transaction().execute((trx) => proc.updateContext(trx, ctxOf(officer), subj2, { investigationRequired: true, highPotential: true }));
     record('procedure: a reclassification to high potential names the skipped investigation that now applies, and is in the history', missed.includes('prelim') && (await proc.timeline(tdb, subj2))!.events.some((e) => e.kind === 'context-changed'), missed.join(','));
+
+    /* ---------- ADR-047 phase 3: an incident at a factory without a project (scenario H), on its procedure ---------- */
+    const factory = (await app.get(StructureService).createUnit(ctxOf(admin), { code: 'FA1', name: 'Factory 1', type: 'factory', legalEntityId: le } as never) as { id: string }).id;
+    record('case: a project member cannot report at a factory where he has no right (403)', (await slug(cases.quickReport(ctxOf(rep), { unitId: factory }, { ...quick, persons: [] }))) === 'permission-denied');
+    await company.assignRole(sys, { membershipId: mid(officer), roleKey: 'hse-officer', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
+    const incF = await cases.quickReport(ctxOf(officer), { unitId: factory }, { ...quick, occurredOn: '2026-01-21', title: 'Forklift touched a rack', eventTypes: ['near-miss', 'vehicle'], persons: [], potential: 'medium', privacy: false,
+      discoveredAt: '2026-01-21T09:00:00.000Z', employerAwareAt: '2026-01-21T09:30:00.000Z', emergency: 'none', toVerify: ['location'] });
+    const caseF = await cases.get(ctxOf(officer), incF.id);
+    const tlF = (await cases.procedure(ctxOf(officer), incF.id)).timeline!;
+    record('case: an incident at a factory without a project is numbered by the factory, keeps its flash report details and follows its procedure (scenario H)',
+      incF.number === 'FA1-INC-001' && caseF.projectId === null && caseF.unitId === factory && caseF.emergency === 'none' && caseF.toVerify.includes('location')
+      && tlF.nodes.find((n) => n.id === 'flash')!.status === 'done' && tlF.nodes.find((n) => n.id === 'assess')!.status === 'active' && tlF.procedure.key === 'hse-quality.incident.professional', incF.number);
+    record('case: the factory lists its own incidents', (await cases.list(ctxOf(officer), { unitId: factory }, {})).items.some((i) => i.id === incF.id));
+    await step(officer, incF.id, 'assess');
+    record('procedure: a near miss with nothing to correct cannot close before containment and the reporting assessment', (await slug(step(officer, incF.id, 'close'))) === 'procedure-stages-open');
+    await stages(officer, incF.id, ['contain']);
+    await cases.saveRegulatory(ctxOf(officer), incF.id, { reportable: 'no', expectedVersion: await ver(incF.id) } as never);
+    record('procedure: then it closes, and its procedure is complete', (await step(officer, incF.id, 'close')).status === 'closed' && (await cases.procedure(ctxOf(officer), incF.id)).timeline!.status === 'completed');
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
