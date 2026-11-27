@@ -20,6 +20,14 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phase 1 (ADR-047) — 2026-11-27 [1405/09/06]
+- Owner's amendment on enterprise incident management and procedure automation recorded as ADR-047.
+- Architecture audit and gap analysis: what the workflow, jobs, notification, audit and documents modules already
+  give, what is missing for a shared procedure engine (stages, parallel branches, hour-level and calendar deadlines,
+  multi-level escalation, timeline, unified task inbox, shared actions), and the structural gaps of HSE (project
+  required, no events, no local timezone, fixed lifecycle). Proposed design of the procedure engine and phase plan.
+  Docs only; nothing operational changed.
+
 ### HSE phase C: investigation workspace and full corrective actions (ADR-046) — 2026-11-27 [1405/09/06]
 - Investigation workspace per incident: scope, objectives, terms of reference, plan, team and methods; timeline of
   facts and hypotheses with sources; evidence register (E1, E2…) with files and chain of custody; interviews, the
