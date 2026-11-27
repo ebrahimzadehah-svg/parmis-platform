@@ -689,6 +689,7 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
   const prevCookie = process.env.PAX_SESSION_COOKIE;
   process.env.PAX_SESSION_COOKIE = 'pax_console';
   const consoleMailer = new MemoryMailer();
+  let customerToken = ''; let staffToken = '';
   const { app } = await createApp({ modules: CONSOLE_MODULES, database, mailer: consoleMailer, logError: (id, e) => console.error('selftest console error', id, e), release: 'selftest' });
   try {
     const http = app.getHttpAdapter().getInstance();
@@ -748,8 +749,11 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     const idn = app.get(IdentityService);
     const adminPassword = `${randomToken(18)} admin`;
     let signedIn = false;
-    if (welcomeToken) { await idn.redeemPasswordReset(welcomeToken, adminPassword, {}); signedIn = Boolean((await idn.signIn(adminEmail, adminPassword, {})).token); }
+    if (welcomeToken) { await idn.redeemPasswordReset(welcomeToken, adminPassword, {}); customerToken = (await idn.signIn(adminEmail, adminPassword, {})).token ?? ''; signedIn = Boolean(customerToken); }
     record('console: the administrator chooses a password with the link and signs in to the app', signedIn);
+    staffToken = ok;
+    record('sessions: a customer session is not accepted by the console, even under the console cookie name',
+      Boolean(customerToken) && (await call('GET', '/v1/console/me', { token: customerToken })).statusCode === 401);
     record('console: the same short name cannot be used twice', (await call('POST', '/v1/console/tenants', { token: ok, body: wizard })).statusCode === 409);
     const locked = await call('PUT', `/v1/console/tenants/${run.tenantId}/status`, { token: ok, body: { status: 'locked', reason: 'selftest lock' } });
     record('console: locking a company removes all access at once', locked.statusCode === 200 && locked.json().accessMode === 'none');
@@ -815,5 +819,18 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
   } finally {
     await app.close();
     if (prevCookie === undefined) delete process.env.PAX_SESSION_COOKIE; else process.env.PAX_SESSION_COOKIE = prevCookie;
+  }
+  /* the other direction: the customer application does not accept a staff session (PHASE4_PLAN 4.5) */
+  const customer = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest customer error', id, e), release: 'selftest' });
+  try {
+    const http = customer.app.getHttpAdapter().getInstance();
+    await http.ready();
+    const me = (token: string, name: string) => http.inject({ method: 'GET', url: '/v1/identity/sessions/current', headers: { host: 'staging.pax-parmis.fr', cookie: `${name}=${token}` } });
+    record('sessions: the customer application accepts its own session (control)', Boolean(customerToken) && (await me(customerToken, '__Host-pax_sid')).statusCode === 200);
+    record('sessions: a console staff session is not accepted by the customer application',
+      Boolean(staffToken) && (await me(staffToken, '__Host-pax_sid')).statusCode === 401 && (await me(staffToken, '__Host-pax_console')).statusCode === 401);
+    record('console routes do not exist in the customer application', (await http.inject({ method: 'GET', url: '/v1/console/me', headers: { host: 'staging.pax-parmis.fr' } })).statusCode === 404);
+  } finally {
+    await customer.app.close();
   }
 }

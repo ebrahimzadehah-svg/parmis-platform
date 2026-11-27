@@ -89,6 +89,29 @@ describe('architecture rules', () => {
     expect(bad).toEqual([]);
   });
 
+  /* PHASE4_PLAN 4.5 / TENANCY_MODEL 5: the console reads control-plane data only. It reaches other modules through three
+     public APIs, never a database handle, and of company-core and identity it may only set up a new company and its
+     administrator (writes on the company's own setup, never reads of its operational records). */
+  it('the console reads no customer operational data', () => {
+    const consoleFiles = moduleFiles.filter((f) => moduleOf(f) === 'console');
+    const bad: string[] = [];
+    const ALLOWED_MODULES = new Set(['platform', 'identity', 'company-core', 'console']);
+    const ALLOWED_CALLS: Record<string, RegExp> = { company: /^setupCompany$/, identity: /^(ensureAdminAccount|sendAdminWelcome|redeemPasswordReset|signIn)$/ };
+    for (const f of consoleFiles) {
+      const text = readFileSync(f, 'utf8');
+      for (const spec of importsOf(f)) {
+        if (/kernel\/db$/.test(spec) || spec.startsWith('@pax/db') || spec === 'kysely') bad.push(`${relative(SRC, f)} imports ${spec}`);
+        const target = spec.startsWith('.') ? resolve(f, '..', spec) : '';
+        if (target.startsWith(MODULES_DIR + sep) && !ALLOWED_MODULES.has(moduleOf(target))) bad.push(`${relative(SRC, f)} imports ${spec}`);
+      }
+      for (const [field, allowed] of Object.entries(ALLOWED_CALLS)) {
+        for (const m of text.matchAll(new RegExp(`this\\.${field}\\.(\\w+)`, 'g'))) if (!allowed.test(m[1]!)) bad.push(`${relative(SRC, f)} calls ${field}.${m[1]}`);
+      }
+    }
+    expect(consoleFiles.length).toBeGreaterThan(5);
+    expect(bad).toEqual([]);
+  });
+
   it('every module folder has a manifest and a public API', () => {
     for (const m of readdirSync(MODULES_DIR)) {
       expect(() => statSync(join(MODULES_DIR, m, 'manifest.ts')), `${m}/manifest.ts`).not.toThrow();
