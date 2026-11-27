@@ -22,7 +22,6 @@ export const ALWAYS: WorkCalendar = { timeZone: 'UTC', workDays: [0, 1, 2, 3, 4,
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const DAY_MS = 24 * HOUR;
 const fmts = new Map<string, Intl.DateTimeFormat>();
 function fmt(tz: string): Intl.DateTimeFormat {
   let f = fmts.get(tz);
