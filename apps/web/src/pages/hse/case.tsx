@@ -20,6 +20,7 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { InvestigationWorkspace } from './investigation';
+import { Obligations } from './obligations';
 import { ClockBadge, LifecycleBar, ProcedureTimeline, liveClock, nextDeadline, type ProcDeadline, type ProcNodeView, type ProcTimeline } from '../workflow/procedure';
 type ProcRead = { timeline: ProcTimeline | null; can: { stages: string[]; deadlines: Record<string, { ask: boolean; decide: boolean }> } };
 import { ActionTable, CategoryBadge, INC_TONE, NewActionDialog, PersonPick, SeverityBadge, type HseAction, type IncidentStatus } from './hse';
@@ -175,6 +176,7 @@ function CaseView({ d }: { d: Case }) {
 
       {tab === 'pse' && <ProcessSafetyPanel d={d} onEdit={() => setDlg('pse')} />}
 
+      {tab === 'regulatory' && <div className="mb-4"><Obligations incidentId={d.id} /></div>}
       {tab === 'regulatory' && <Panel title={c.tabs.regulatory} icon={<FileClock className="size-4" />} actions={d.can.manage && d.status !== 'void' && <Button size="sm" variant="secondary" onClick={() => setDlg('reg')}>{t.common.edit}</Button>}>
         {!d.regulatory ? <p className="text-sm text-fg-2">{c.noRegulatory}</p> : (
           <dl className="grid grid-cols-[minmax(160px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">

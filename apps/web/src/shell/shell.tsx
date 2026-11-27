@@ -56,7 +56,7 @@ function useNav() {
     ...(showPortfolios ? [{ key: 'portfolios', label: t.nav.portfolios, icon: Briefcase, path: '/portfolios', active: first === 'portfolios' }] : []),
     ...(showUnits ? [{ key: 'operations', label: t.nav.operations, icon: Factory, path: '/operations', active: first === 'operations' || first === 'u' }] : []),
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
-    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: `/m/${m.key}`, active: first === 'm' && route.segments[1] === m.key })),
+    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : `/m/${m.key}`, active: (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && !route.segments[1]) })),
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
     ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),
   ];

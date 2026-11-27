@@ -20,6 +20,16 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phase 5a: obligations, indicators, company-wide safety (ADR-047) — 2026-11-28 [1405/09/07]
+- Reporting obligations: rules with jurisdiction, authority, legal reference, official page and date read (OSHA
+  1904.39; France CSS R441-3 and Code du travail R4121-5), each marked "specialist review pending"; PAX suggests from
+  the country and outcomes, a safety officer decides; the deadline follows the rule (trigger, Sundays and holidays not
+  counted where the rule says so) and becomes a statutory deadline citing its source; nothing is sent by PAX.
+- Indicator register (formula, base, scope, version, review) and company-wide safety page: every project and site,
+  company rates from summed counts and hours (incomplete, not lower, when a site has no man-hours), response times,
+  procedure deadline compliance by stage, the definitions of each indicator.
+- Site statistics without a project. Selftest 475/475. Lessons learned and safety alerts follow (phase 5b).
+
 ### Procedure-driven platform, phase 4b: evidence and analysis (ADR-047) — 2026-11-28 [1405/09/07]
 - Evidence: every file read is checked against its upload fingerprint (an altered file is not served; the attempt is
   logged and audited); legal hold with its reason keeps files linked and out of cleanup; who read which evidence file;

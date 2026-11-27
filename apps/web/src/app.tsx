@@ -21,6 +21,7 @@ import { CompanyProfilePage } from '@/pages/company/profile';
 import { ProfilesPage } from '@/pages/company/profiles';
 import { MembersPage } from '@/pages/company/members';
 import { MyTasksPage } from '@/pages/workflow/procedure';
+import { SafetyOverviewPage } from '@/pages/hse/overview';
 import { MemberAccessPage, MyAccessPage } from '@/pages/company/access';
 import { ProjectsPage } from '@/pages/company/projects';
 import { RolesPage } from '@/pages/company/roles';
@@ -101,6 +102,7 @@ function Router() {
             const rid = route.segments[2];
             if (second === 'inc' && rid) return <IncidentPage key={rid} id={rid} />;
             if (second === 'obs' && rid) return <ObservationPage key={rid} id={rid} />;
+            if (!second) return <SafetyOverviewPage />;
             return <NotFound />;
           }
           case 'dr-day': return second && route.segments[2] ? <DayPrintPage projectId={second} date={route.segments[2]} /> : <NotFound />;
