@@ -407,6 +407,9 @@ export const en = {
     note: 'This register shows the forms. Letters of every kind will be kept in the correspondence module, which will take these entries over.',
   },
   hse: {
+    categoryL: 'Category', catN: 'Cat. {n}', categoriesTitle: 'Incidents by category', categoriesHelp: 'The category says what actually happened; the potential says what could have happened. Category 1 and 2 incidents are investigated and reported to management at once.',
+    cats: { 1: 'Death, amputation or permanent disability', 2: 'Lost time: a day or more away from work', 3: 'Restricted work or medical treatment', 4: 'First aid only', 5: 'Damage to assets or the environment, nobody hurt', 6: 'Near miss: nothing hurt or damaged' },
+    permanent: 'Amputation or permanent disability', permanentHelp: 'Puts the incident in category 1, whatever the days away.',
     tab: 'Safety (HSE)', views: { dashboard: 'Statistics', incidents: 'Incidents', observations: 'Observations', actions: 'Actions' },
     newIncident: 'Report an incident', newIncidentHelp: 'Report it now; the safety officer investigates and completes it. An injury, a near miss, a spill or damage.', report: 'Report', reported: 'Reported: {n}',
     newObservation: 'Record an observation', newObservationHelp: 'What you saw on site: an unsafe act or condition, an environmental issue, or a good practice.', recorded: 'Recorded: {n}',

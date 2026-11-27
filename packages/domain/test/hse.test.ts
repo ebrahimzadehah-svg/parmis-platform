@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkIncident, hoursByDay, hseStats, isLti, isRecordable, needsInvestigation, type StatIncident } from '../src/hse';
+import { checkIncident, hoursByDay, hseStats, incidentCategory, isLti, isRecordable, needsInvestigation, type StatIncident } from '../src/hse';
 
 const lead = { toolbox: 0, toolboxPeople: 0, inspections: 0, trainingHours: 0 };
 const inc = (x: Partial<StatIncident> & { occurredOn: string }): StatIncident => ({ id: x.occurredOn, kind: 'injury', potential: 'medium', status: 'reported', ...x });
@@ -14,6 +14,21 @@ describe('classification (OSHA 1904.7)', () => {
   it('a high-potential near miss is investigated; a first-aid case is not', () => {
     expect(needsInvestigation({ kind: 'near-miss', potential: 'high' })).toBe(true);
     expect(needsInvestigation({ kind: 'injury', potential: 'low', injuryClass: 'first-aid' })).toBe(false);
+  });
+});
+
+describe('categories by what happened', () => {
+  it('1 death or permanent harm, 2 lost time, 3 restricted or medical, 4 first aid, 5 assets or environment only, 6 near miss', () => {
+    expect(incidentCategory({ kind: 'injury', injuryClass: 'fatality' })).toBe(1);
+    expect(incidentCategory({ kind: 'injury', injuryClass: 'restricted', permanent: true })).toBe(1);
+    expect(incidentCategory({ kind: 'injury', injuryClass: 'lost-time' })).toBe(2);
+    expect(incidentCategory({ kind: 'injury', injuryClass: 'medical' })).toBe(3);
+    expect(incidentCategory({ kind: 'injury', injuryClass: 'first-aid' })).toBe(4);
+    expect([incidentCategory({ kind: 'property' }), incidentCategory({ kind: 'environment' }), incidentCategory({ kind: 'near-miss' })]).toEqual([5, 5, 6]);
+  });
+  it('a permanent harm is investigated even after first aid; it belongs to injuries only', () => {
+    expect(needsInvestigation({ kind: 'injury', potential: 'low', injuryClass: 'first-aid', permanent: true })).toBe(true);
+    expect(checkIncident({ kind: 'property', occurredOn: '2026-11-20', potential: 'low', title: 'Crane hit', permanent: true }, '2026-11-27').map((i) => i.code)).toContain('class');
   });
 });
 
@@ -46,6 +61,7 @@ describe('statistics of a period (legacy drHseData, corrected)', () => {
     expect(s.ltifr).toBe(10);
     expect(s.trir).toBe(2);
     expect(s.severity).toBe(24);
+    expect([s.byCategory[2], s.byCategory[4], s.byCategory[6], s.byCategory[1]]).toEqual([1, 1, 1, 0]);
   });
   it('days without LTI run to the end of the period, from the last LTI before it (H-D3)', () => {
     const s = hseStats({ ...base, incidents: [inc({ occurredOn: '2026-10-10', injuryClass: 'lost-time', daysAway: 2 })] });

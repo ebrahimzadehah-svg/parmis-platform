@@ -21,7 +21,7 @@ export const incidentBody = z.strictObject({
   injuryClass: z.enum(HSE_INJURY_CLASSES).nullable().optional(), daysAway: z.number().int().min(0).max(180).nullable().optional(), daysRestricted: z.number().int().min(0).max(180).nullable().optional(),
   /* the person: a member's id or a name */
   person: text(200), employer: z.enum(['own', 'subcontractor']).nullable().optional(), employerName: text(200), jobTitle: text(120), bodyPart: text(120), nature: text(200),
-  privacy: z.boolean().optional(), photos: z.array(uuid).max(8),
+  privacy: z.boolean().optional(), permanent: z.boolean().optional(), photos: z.array(uuid).max(8),
   expectedVersion: z.number().int().optional(),
 });
 export const investigationBody = z.strictObject({

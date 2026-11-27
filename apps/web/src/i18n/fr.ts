@@ -409,6 +409,9 @@ export const fr: Dict = {
     note: 'Ce registre montre les formulaires. Les courriers de toute nature seront tenus dans le module courrier, qui reprendra ces entrées.',
   },
   hse: {
+    categoryL: 'Catégorie', catN: 'Cat. {n}', categoriesTitle: 'Incidents par catégorie', categoriesHelp: 'La catégorie dit ce qui s\'est réellement passé ; le potentiel, ce qui aurait pu se passer. Les incidents de catégorie 1 et 2 sont analysés et signalés aussitôt à la direction.',
+    cats: { 1: 'Décès, amputation ou invalidité permanente', 2: 'Arrêt de travail : un jour ou plus', 3: 'Travail aménagé ou soins médicaux', 4: 'Premiers soins seulement', 5: 'Dommages aux biens ou à l\'environnement, sans blessé', 6: 'Presque-accident : ni blessé ni dommage' },
+    permanent: 'Amputation ou invalidité permanente', permanentHelp: 'Place l\'incident en catégorie 1, quels que soient les jours d\'arrêt.',
     tab: 'Sécurité (HSE)', views: { dashboard: 'Statistiques', incidents: 'Incidents', observations: 'Observations', actions: 'Actions' },
     newIncident: 'Déclarer un incident', newIncidentHelp: 'Déclarez-le tout de suite ; le responsable HSE l\'analyse et le complète. Blessure, presque-accident, déversement ou dommage.', report: 'Déclarer', reported: 'Déclaré : {n}',
     newObservation: 'Noter une observation', newObservationHelp: 'Ce que vous avez vu : un acte ou une situation dangereux, un problème environnemental ou une bonne pratique.', recorded: 'Enregistrée : {n}',

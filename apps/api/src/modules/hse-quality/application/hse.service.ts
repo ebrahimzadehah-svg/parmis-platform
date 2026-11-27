@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkIncident, hoursByDay, hseStats, needsInvestigation, type IncidentKind, type InjuryClass, type Potential } from '@pax/domain';
+import { checkIncident, hoursByDay, hseStats, incidentCategory, needsInvestigation, type IncidentKind, type InjuryClass, type Potential } from '@pax/domain';
 import {
   hasEntitlement, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentBody, type InvestigationBody, type ObservationBody, type ObservationCloseBody, type RequestContext,
 } from '@pax/shared';
@@ -34,7 +34,7 @@ const state = (m: string) => new ProblemException(409, 'invalid-state', m);
 /* the company's day may run ahead of UTC (Tehran +3:30): one day of tolerance */
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const P = { create: 'hse-quality.record.create', view: 'hse-quality.record.view', manage: 'hse-quality.record.manage' } as const;
+const P = { create: 'hse-quality.report.create', view: 'hse-quality.record.view', manage: 'hse-quality.record.manage' } as const;
 
 interface Investigation { method: string; whys: string[]; rootCauses: string[]; findings: string | null; team: string[]; by: string; at: string }
 interface Step { at: string; by: string; step: string; note: string | null }
@@ -91,9 +91,10 @@ export class HseService {
       title: r.title, location: r.location ?? null, activityId: r.activity_id ? fromBin(r.activity_id) : null, description: r.description ?? null, immediateAction: r.immediate_action ?? null,
       potential: r.potential as Potential, injuryClass: (r.injury_class ?? null) as InjuryClass | null, daysAway: Number(r.days_away), daysRestricted: Number(r.days_restricted),
       person: hidden ? null : r.person ?? null, personHidden: hidden, employer: r.employer ?? null, employerName: r.employer_name ?? null, jobTitle: hidden ? null : r.job_title ?? null,
-      bodyPart: r.body_part ?? null, nature: r.nature ?? null, privacy: Boolean(r.privacy),
+      bodyPart: r.body_part ?? null, nature: r.nature ?? null, privacy: Boolean(r.privacy), permanent: Boolean(r.permanent),
+      category: incidentCategory({ kind: r.kind, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }),
       status: r.status as 'reported' | 'investigating' | 'closed' | 'void', investigation: r.investigation ? json<Investigation>(r.investigation) : null,
-      needsInvestigation: needsInvestigation({ kind: r.kind, potential: r.potential, injuryClass: r.injury_class }),
+      needsInvestigation: needsInvestigation({ kind: r.kind, potential: r.potential, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }),
       reportedBy: fromBin(r.reported_by), reportedAt: iso(r.created_at), closedBy: r.closed_by ? fromBin(r.closed_by) : null, closedAt: iso(r.closed_at), voidReason: r.void_reason ?? null, version: Number(r.version),
     };
   }
@@ -141,7 +142,7 @@ export class HseService {
       description: b.description ?? null, immediate_action: b.immediateAction ?? null, potential: b.potential,
       injury_class: injury ? b.injuryClass ?? null : null, days_away: injury ? b.daysAway ?? 0 : 0, days_restricted: injury ? b.daysRestricted ?? 0 : 0,
       person: injury ? b.person ?? null : null, employer: injury ? b.employer ?? null : null, employer_name: injury ? b.employerName ?? null : null, job_title: injury ? b.jobTitle ?? null : null,
-      body_part: injury ? b.bodyPart ?? null : null, nature: injury ? b.nature ?? null : null, privacy: injury ? !!b.privacy : false,
+      body_part: injury ? b.bodyPart ?? null : null, nature: injury ? b.nature ?? null : null, privacy: injury ? !!b.privacy : false, permanent: injury ? !!b.permanent : false,
     };
   }
   private check(b: IncidentBody) {
@@ -179,7 +180,7 @@ export class HseService {
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_incidents').set((eb) => ({ ...this.values(b), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'incident', id }, 'photo', b.photos);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.changed', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { kind: b.kind, potential: b.potential, injuryClass: b.injuryClass ?? null, daysAway: b.daysAway ?? 0 } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.changed', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { kind: b.kind, potential: b.potential, injuryClass: b.injuryClass ?? null, permanent: !!b.permanent, daysAway: b.daysAway ?? 0 } });
     });
     return { version: Number(r.version) + 1 };
   }
@@ -201,7 +202,7 @@ export class HseService {
     if (!a.manage) throw denied('The safety officers close an incident');
     if (r.status === 'closed' || r.status === 'void') throw state('Already closed or void');
     const inv = r.investigation ? json<Investigation>(r.investigation) : null;
-    if (needsInvestigation({ kind: r.kind, potential: r.potential, injuryClass: r.injury_class }) && !(inv && inv.rootCauses.length)) throw new ProblemException(409, 'investigation-needed', 'Record the investigation and its root cause first');
+    if (needsInvestigation({ kind: r.kind, potential: r.potential, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }) && !(inv && inv.rootCauses.length)) throw new ProblemException(409, 'investigation-needed', 'Record the investigation and its root cause first');
     const pending = await a.db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
     if (pending.length) throw new ProblemException(409, 'actions-open', `${pending.length} action(s) are not verified yet`, { count: String(pending.length) });
     await a.db.updateTable('hse_incidents').set((eb) => ({ status: 'closed', closed_by: toBin(a.me), closed_at: instant(new Date()), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
@@ -463,7 +464,7 @@ export class HseService {
     return {
       from: q.from, to: q.to, site, stats, lead,
       days: [...hours.entries()].filter(([d]) => d >= q.from).sort(([x], [y]) => x.localeCompare(y)).map(([date, h]) => ({ date, hours: Math.round(h * 10) / 10 })),
-      incidents: incidents.filter((i) => i.occurredOn >= q.from && i.status !== 'void').map((i) => ({ id: i.id, number: i.number, occurredOn: i.occurredOn, kind: i.kind, potential: i.potential, injuryClass: i.injuryClass, daysAway: i.daysAway, daysRestricted: i.daysRestricted, status: i.status, title: i.title })),
+      incidents: incidents.filter((i) => i.occurredOn >= q.from && i.status !== 'void').map((i) => ({ id: i.id, number: i.number, occurredOn: i.occurredOn, kind: i.kind, potential: i.potential, injuryClass: i.injuryClass, permanent: i.permanent, category: i.category, daysAway: i.daysAway, daysRestricted: i.daysRestricted, status: i.status, title: i.title })),
       observations: observations.map((o) => ({ ...o })),
     };
   }

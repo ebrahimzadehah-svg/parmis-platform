@@ -14,7 +14,7 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import {
-  ActionTable, INC_TONE, IncidentFields, NewActionDialog, POT_TONE, RISK_TONE, incidentBody, type HseAction, type Incident, type IncidentForm,
+  ActionTable, CategoryBadge, INC_TONE, IncidentFields, NewActionDialog, POT_TONE, RISK_TONE, incidentBody, type HseAction, type Incident, type IncidentForm,
 } from './hse';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,6 +51,7 @@ function IncidentView({ d }: { d: IncidentDetail }) {
       <PageHeader title={`${d.number} — ${d.title}`} sub={<span className="inline-flex flex-wrap items-center gap-2">
         <span>{h.kinds[d.kind]}{d.injuryClass && ` · ${h.classes[d.injuryClass]}`}</span><span>{fmt.date(d.occurredOn)}{d.occurredTime && ` ${d.occurredTime}`}</span>
         <span>{h.reportedBy}: {d.names[d.reportedBy] ?? '—'}</span></span>}>
+        <CategoryBadge c={d.category} />
         <Badge tone={POT_TONE[d.potential]}>{h.potentials[d.potential]}</Badge>
         <Badge tone={INC_TONE[d.status]}>{h.statuses[d.status]}</Badge>
         {d.can.edit && open && <Button variant="secondary" onClick={() => setDlg('edit')}>{t.common.edit}</Button>}
@@ -62,12 +63,14 @@ function IncidentView({ d }: { d: IncidentDetail }) {
         <div className="flex min-w-0 flex-col gap-4">
           <Panel title={h.details}>
             <dl className="grid grid-cols-[minmax(120px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
+              {row(h.categoryL, <span className="flex items-center gap-2"><CategoryBadge c={d.category} /><span className="text-xs text-fg-2">{h.cats[d.category]}</span></span>)}
               {row(h.location, d.location ?? '—')}
               {d.kind === 'injury' && <>
                 {row(h.person, person)}
                 {row(h.employer, d.employer ? `${h.employers[d.employer]}${d.employerName ? ` — ${d.employerName}` : ''}` : '—')}
                 {row(h.jobTitle, d.personHidden ? h.hidden : d.jobTitle ?? '—')}
                 {row(h.bodyPart, d.bodyPart ?? '—')}{row(h.nature, d.nature ?? '—')}
+                {row(h.permanent, d.permanent ? t.common.yes : t.common.no)}
                 {row(h.daysAwayL, <span className="num">{fmt.num(d.daysAway)}</span>)}{row(h.daysRestrictedL, <span className="num">{fmt.num(d.daysRestricted)}</span>)}
                 {row(h.recordableQ, d.injuryClass && ['medical', 'restricted', 'lost-time', 'fatality'].includes(d.injuryClass) ? t.common.yes : t.common.no)}
               </>}
@@ -115,7 +118,7 @@ function EditIncident({ d, onClose }: { d: IncidentDetail; onClose: () => void }
   const { t } = useT();
   const [f, setF] = useState<IncidentForm>({
     kind: d.kind, occurredOn: d.occurredOn, occurredTime: d.occurredTime ?? '', title: d.title, location: d.location ?? '', description: d.description ?? '', immediateAction: d.immediateAction ?? '', potential: d.potential,
-    injuryClass: (d.injuryClass ?? '') as InjuryClass | '', daysAway: String(d.daysAway), daysRestricted: String(d.daysRestricted), person: d.person ?? '', employer: d.employer ?? 'own', employerName: d.employerName ?? '',
+    injuryClass: (d.injuryClass ?? '') as InjuryClass | '', daysAway: String(d.daysAway), daysRestricted: String(d.daysRestricted), permanent: !!d.permanent, person: d.person ?? '', employer: d.employer ?? 'own', employerName: d.employerName ?? '',
     jobTitle: d.jobTitle ?? '', bodyPart: d.bodyPart ?? '', nature: d.nature ?? '', privacy: d.privacy, photos: d.photos.map((p) => p.id),
   });
   const [meta, setMeta] = useState<Record<string, FileMeta>>(() => Object.fromEntries(d.photos.map((p) => [p.id, p])));

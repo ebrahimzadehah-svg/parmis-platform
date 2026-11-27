@@ -1684,6 +1684,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const seenBySup = await hse.incident(ctxOf(sup), inc1.id);
     const seenByOfficer = await hse.incident(ctxOf(officer), inc1.id);
     record('hse: a private case hides the person from those who only see the records, not from the safety officer', seenBySup.personHidden && seenBySup.person === null && seenByOfficer.person === 'Worker A');
+    record('hse: a lost-time injury is category 2; an amputation is category 1 whatever its days', seenByOfficer.category === 2
+      && (await hse.incident(ctxOf(officer), (await hse.createIncident(ctxOf(officer), pA, { ...injury, occurredOn: '2026-01-02', injuryClass: 'restricted', daysAway: 0, daysRestricted: 10, permanent: true, potential: 'critical', title: 'Finger amputated' })).id)).category === 1);
     record('hse: another member without the right to see safety records, or a member of another project, does not see it (404)', (await slug(hse.incident(ctxOf(rep2), inc1.id))) === 'not-found' && (await slug(hse.incident(ctxOf(outsider), inc1.id))) === 'not-found');
     record('hse: the reporter does not investigate; nothing is closed before its investigation', (await slug(hse.investigate(ctxOf(rep), inc1.id, { method: '5-why', whys: ['x'], rootCauses: ['equipment'], findings: null, team: [], expectedVersion: 1 }))) === 'permission-denied'
       && (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'investigation-needed');
@@ -1707,11 +1709,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('hse: manual man-hours never overlap another manual figure', (await slug(hse.addExposure(ctxOf(officer), pA, { from: '2026-01-05', to: '2026-01-06', hours: 10 }))) === 'overlap');
     const hd = await hse.dashboard(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-31' });
     record('hse: one lost-time case, recordable, counted once; man-hours from approved reports plus the manual figure for its days; close rate never above 100%',
-      hd.stats.lti === 1 && hd.stats.recordable === 1 && hd.stats.daysAway === 3 && hd.stats.manHours > 1000 && hd.stats.ltifr !== null && hd.stats.closeRate === 50 && hd.stats.positive === 1 && hd.stats.daysWithoutLti === 20,
+      hd.stats.lti === 1 && hd.stats.recordable === 2 && hd.stats.byCategory[1] === 1 && hd.stats.byCategory[2] === 1 && hd.stats.daysAway === 3 && hd.stats.manHours > 1000 && hd.stats.ltifr !== null && hd.stats.closeRate === 50 && hd.stats.positive === 1 && hd.stats.daysWithoutLti === 20,
       JSON.stringify({ lti: hd.stats.lti, mh: hd.stats.manHours, cr: hd.stats.closeRate, d: hd.stats.daysWithoutLti }));
     record('hse: a project member without the right to see the safety records does not read the statistics', (await slug(hse.dashboard(ctxOf(rep), pA, { from: '2026-01-01', to: '2026-01-31' }))) === 'permission-denied');
     const mineOnly = await hse.incidents(ctxOf(rep2), pA, {});
-    record('hse: a member sees only the incidents he reported', mineOnly.items.length === 0 && (await hse.incidents(ctxOf(rep), pA, {})).items.length === 1);
+    record('hse: a member sees only the incidents he reported', mineOnly.items.length === 0 && (await hse.incidents(ctxOf(rep), pA, {})).items.length === 1 && (await hse.incidents(ctxOf(sup), pA, {})).items.length === 2);
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

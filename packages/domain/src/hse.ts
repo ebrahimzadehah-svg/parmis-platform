@@ -21,13 +21,28 @@ export const DAYS_CAP = 180;
 export const isRecordable = (c: InjuryClass | null | undefined) => c === 'medical' || c === 'restricted' || c === 'lost-time' || c === 'fatality';
 export const isLti = (c: InjuryClass | null | undefined) => c === 'lost-time' || c === 'fatality';
 export const isDart = (c: InjuryClass | null | undefined) => c === 'restricted' || c === 'lost-time';
+
+/* The category of an incident by what actually happened (the owner's request, 1405/09/06; close to the categories large
+   manufacturers use): 1 death, amputation or a permanent disability; 2 lost time (a day away or more); 3 restricted work
+   or medical treatment; 4 first aid; 5 damage to assets or the environment only, nobody hurt; 6 a near miss. The
+   potential (what could have happened) stays apart. */
+export const INCIDENT_CATEGORIES = [1, 2, 3, 4, 5, 6] as const;
+export type IncidentCategory = (typeof INCIDENT_CATEGORIES)[number];
+export function incidentCategory(i: { kind: IncidentKind; injuryClass?: InjuryClass | null; permanent?: boolean | null }): IncidentCategory {
+  if (i.kind === 'near-miss') return 6;
+  if (i.kind !== 'injury') return 5;
+  if (i.injuryClass === 'fatality' || i.permanent) return 1;
+  if (i.injuryClass === 'lost-time') return 2;
+  if (i.injuryClass === 'restricted' || i.injuryClass === 'medical') return 3;
+  return 4;
+}
 /* a near miss that could have killed or maimed is investigated like an injury */
-export const needsInvestigation = (i: { kind: IncidentKind; potential: Potential; injuryClass?: InjuryClass | null }) =>
-  (i.kind === 'injury' && i.injuryClass !== 'first-aid') || i.potential === 'high' || i.potential === 'critical';
+export const needsInvestigation = (i: { kind: IncidentKind; potential: Potential; injuryClass?: InjuryClass | null; permanent?: boolean | null }) =>
+  (i.kind === 'injury' && (i.injuryClass !== 'first-aid' || !!i.permanent)) || i.potential === 'high' || i.potential === 'critical';
 
 export interface IncidentInput {
   kind: IncidentKind; occurredOn: string; potential: Potential; title: string; description?: string | null;
-  injuryClass?: InjuryClass | null; daysAway?: number | null; daysRestricted?: number | null; person?: string | null;
+  injuryClass?: InjuryClass | null; daysAway?: number | null; daysRestricted?: number | null; person?: string | null; permanent?: boolean | null;
 }
 export interface HseIssue { path: string; code: 'required' | 'future' | 'range' | 'class' | 'days' }
 
@@ -44,7 +59,7 @@ export function checkIncident(i: IncidentInput, today: string): HseIssue[] {
     /* the days must agree with the class: days away only for a lost-time case, restricted days not for first aid */
     if (away > 0 && i.injuryClass !== 'lost-time') out.push({ path: 'daysAway', code: 'days' });
     if (restricted > 0 && (i.injuryClass === 'first-aid' || i.injuryClass === 'medical')) out.push({ path: 'daysRestricted', code: 'days' });
-  } else if (i.injuryClass || i.daysAway || i.daysRestricted) out.push({ path: 'injuryClass', code: 'class' });
+  } else if (i.injuryClass || i.daysAway || i.daysRestricted || i.permanent) out.push({ path: 'injuryClass', code: 'class' });
   return out;
 }
 
@@ -69,7 +84,7 @@ export function hoursByDay(reported: readonly { date: string; hours: number }[],
 
 /* ---------- statistics of a period ---------- */
 
-export interface StatIncident { id: string; occurredOn: string; kind: IncidentKind; potential: Potential; injuryClass?: InjuryClass | null; daysAway?: number | null; daysRestricted?: number | null; status: string }
+export interface StatIncident { id: string; occurredOn: string; kind: IncidentKind; potential: Potential; injuryClass?: InjuryClass | null; daysAway?: number | null; daysRestricted?: number | null; permanent?: boolean | null; status: string }
 export interface StatObservation { createdOn: string; kind: ObservationKind; status: string; closedOn?: string | null }
 export interface StatAction { dueOn: string | null; status: string }
 export interface LeadCounts { toolbox: number; toolboxPeople: number; inspections: number; trainingHours: number }
@@ -77,7 +92,7 @@ export interface LeadCounts { toolbox: number; toolboxPeople: number; inspection
 export interface HseStats {
   manHours: number; incidents: number; nearMisses: number; seriousNearMisses: number; firstAid: number; recordable: number; lti: number; fatalities: number;
   daysAway: number; daysRestricted: number; trir: number | null; ltifr: number | null; dart: number | null; severity: number | null;
-  daysWithoutLti: number | null; lastLti: string | null;
+  daysWithoutLti: number | null; lastLti: string | null; byCategory: Record<IncidentCategory, number>;
   observations: number; unsafe: number; closedUnsafe: number; closeRate: number | null; positive: number;
   openActions: number; overdueActions: number;
   lead: LeadCounts & { perThousandHours: { inspections: number | null; trainingHours: number | null }; leadingToLagging: number | null };
@@ -113,6 +128,7 @@ export function hseStats(p: {
     firstAid: inj.filter((i) => i.injuryClass === 'first-aid').length, recordable, lti, fatalities: inj.filter((i) => i.injuryClass === 'fatality').length,
     daysAway, daysRestricted: inj.reduce((x, i) => x + Math.min(DAYS_CAP, i.daysRestricted ?? 0), 0),
     trir: rate(recordable, manHours, 200_000), ltifr: rate(lti, manHours, 1_000_000), dart: rate(inj.filter((i) => isDart(i.injuryClass)).length, manHours, 200_000), severity: rate(daysAway, manHours, 200_000),
+    byCategory: Object.fromEntries(INCIDENT_CATEGORIES.map((c) => [c, inc.filter((i) => incidentCategory(i) === c).length])) as Record<IncidentCategory, number>,
     daysWithoutLti: since ? Math.max(0, Math.round((Date.parse(`${p.to}T12:00:00Z`) - Date.parse(`${since}T12:00:00Z`)) / DAY)) : null, lastLti,
     observations: obs.length, unsafe: unsafe.length, closedUnsafe, closeRate: unsafe.length ? Math.round((closedUnsafe / unsafe.length) * 100) : null, positive: obs.length - unsafe.length,
     openActions: live2.length, overdueActions: live2.filter((a) => a.status === 'open' && !!a.dueOn && a.dueOn < p.today).length,

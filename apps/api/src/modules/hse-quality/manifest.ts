@@ -10,8 +10,8 @@ export const manifest = defineManifest({
   entitlement: 'hse-quality',
   dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform'], optional: ['site'] },
   permissions: [
-    /* report incidents and record observations; see one's own */
-    'hse-quality.record.create',
+    /* report incidents and record observations; see one's own (its own resource: a create on 'record' would imply seeing every record) */
+    'hse-quality.report.create',
     /* see every safety record of the project and its statistics (not the name of a private case) */
     'hse-quality.record.view',
     /* classify, investigate, assign and verify actions, close and void, manual man-hours, names of private cases */
