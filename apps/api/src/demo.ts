@@ -96,6 +96,23 @@ const PEOPLE = [
       } finally { await app.close(); }
       return;
     }
+    if (cmd === 'companies') {
+      /* read only: each company (not the automated test ones) with its real (not synthetic) members, whether the
+         safety officer role exists there and what its entitlements say of the site and safety modules */
+      const ts = await mig.selectFrom('plat_tenants').select(['id', 'slug', 'display_name', 'kind', 'status']).where('status', '!=', 'deleted').where('slug', 'not like', 'selftest%').execute();
+      const synthetic = new Set((await mig.selectFrom('idn_users').select('id').where('email', 'like', '%@example.invalid').execute()).map((u) => fromBin(u.id)));
+      for (const t of ts) {
+        const tid = fromBin(t.id);
+        const sys: RequestContext = systemContext('demo-report', 'demo', tid);
+        const tdb = database.tenant(sys);
+        const members = (await tdb.selectFrom('core_memberships').select('user_id').where('status', '=', 'active').execute()).filter((m) => !synthetic.has(fromBin(m.user_id)));
+        const roles = (await tdb.selectFrom('core_roles').select('key').where('status', '=', 'active').execute()).map((r) => r.key);
+        const snap = await mig.selectFrom('plat_entitlement_snapshots').select('content').where('tenant_id', '=', t.id).where('is_current', '=', 1).executeTakeFirst();
+        const c = snap ? (typeof snap.content === 'string' ? JSON.parse(snap.content) : snap.content) : null;
+        console.log(`${t.slug} [${t.kind}] "${t.display_name}": real members ${members.length}; hse-officer role ${roles.includes('hse-officer') ? 'yes' : 'NO'}; site-manager role ${roles.includes('site-manager') ? 'yes' : 'NO'}; site ${c?.modules?.site?.state ?? 'none'}; hse-quality ${c?.modules?.['hse-quality']?.state ?? 'none'}`);
+      }
+      return;
+    }
     if (cmd === 'release-beta') { await releaseBeta(database, process.argv.slice(3)); return; }
     if (cmd === 'owner-roles') {
       if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
