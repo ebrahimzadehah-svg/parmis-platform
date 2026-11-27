@@ -10,6 +10,6 @@ export const manifest = defineManifest({
   tablePrefix: 'pc_',
   entitlement: 'project-controls',
   dependsOn: { required: ['company-core', 'audit', 'jobs'] },
-  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage'],
-  events: { emits: ['project-controls.schedule.calculated'] },
+  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage', 'project-controls.progress.update'],
+  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded'] },
 });

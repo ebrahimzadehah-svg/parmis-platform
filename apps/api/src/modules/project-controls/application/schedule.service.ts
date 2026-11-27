@@ -1,12 +1,14 @@
 /* The project schedule (docs/modules/project-controls.md; PHASE6_PLAN 6.1). Access: company-core decides, on THIS project
    (PERMISSION_MODEL 4; a schedule outside the caller's projects is "not found", scenario 7). Every save validates and
    calculates on the server with the verified engine (packages/domain scheduling: D-01 cycles and D-02 zero durations are
-   rejected) and keeps the result with the schedule; nothing is saved when the schedule is not valid. */
+   rejected; progress C-32..C-37 with D-03) and keeps the result with the schedule; nothing is saved when the schedule is
+   not valid. Two ways to save: the whole schedule (schedule.manage) or only progress at a data date (progress.update),
+   both version guarded. Every save with a data date records a progress point (D-07) for the actual S-curve. */
 import { Inject, Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { calculateSchedule, type ScheduleInput, type ScheduledActivity } from '@pax/domain';
-import type { RequestContext, SaveScheduleBody } from '@pax/shared';
+import { calculateSchedule, type ScheduleInput, type ScheduledActivity, type ScheduleTotals } from '@pax/domain';
+import type { RequestContext, SaveProgressBody, SaveScheduleBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -14,22 +16,36 @@ import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { OutboxService } from '../../jobs/public-api';
 
 /* Recorded with every result so a later engine change can be told apart */
-export const SCHEDULE_ENGINE = 'cpm-v2+golden-03';
+export const SCHEDULE_ENGINE = 'cpm-v2+golden-03+progress';
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) as T;
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
+const invalid = (issues: { code: string; activityIds: string[] }[]) => new ProblemException(422, 'schedule-invalid', 'The schedule is not valid', {}, issues.map((i) => ({ path: i.code, message: i.activityIds.join(',') })));
+
+type Cal = 'all' | 'fri' | 'thufri';
+interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
+interface Act {
+  id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null;
+  constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: string; lagDays: number }[];
+  progress: number; actualStart: string | null; actualFinish: string | null;
+}
 
 export interface ScheduleView {
-  schedule: null | {
-    version: number; startDate: string; calendar: 'all' | 'fri' | 'thufri'; holidays: string[]; deadline: string | null; dataDate: string | null;
-    calculatedAt: string | null; finish: string | null; engine: string | null;
-  };
-  activities: {
-    id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null;
-    constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: string; lagDays: number }[];
-    result: ScheduledActivity | null;
-  }[];
+  schedule: null | (Settings & { version: number; calculatedAt: string | null; finish: string | null; engine: string | null; totals: ScheduleTotals | null; progressPoints: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] });
+  activities: (Act & { result: ScheduledActivity | null })[];
   canManage: boolean;
+  canProgress: boolean;
+}
+
+function engineInput(s: Settings, acts: Act[]): ScheduleInput {
+  return {
+    start: s.startDate, calendar: { mode: s.calendar, holidays: s.holidays }, deadline: s.deadline, dataDate: s.dataDate,
+    activities: acts.map((a) => ({
+      id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestoneKind ?? undefined,
+      predecessors: a.predecessors as ScheduleInput['activities'][number]['predecessors'], constraint: (a.constraint as ScheduleInput['activities'][number]['constraint']) ?? null,
+      progress: a.actualFinish ? 1 : a.progress / 100, actualStart: a.actualStart, actualFinish: a.actualFinish,
+    })),
+  };
 }
 
 @Injectable()
@@ -52,59 +68,65 @@ export class ScheduleService {
     return { project: p, record };
   }
 
+  private async load(db: Kysely<any> | Transaction<any>, scheduleId: Buffer): Promise<Act[]> {
+    const acts = await db.selectFrom('pc_activities').selectAll().where('schedule_id', '=', scheduleId).orderBy('sort').execute();
+    const rels = await db.selectFrom('pc_relationships').selectAll().where('schedule_id', '=', scheduleId).execute();
+    return acts.map((a) => {
+      const id = fromBin(a.id);
+      return {
+        id, parentId: a.parent_id ? fromBin(a.parent_id) : null, code: a.code, name: a.name, durationDays: Number(a.duration_days),
+        milestone: Boolean(a.milestone), milestoneKind: a.milestone_kind, constraint: a.constraint_type ? { type: a.constraint_type, date: day(a.constraint_date) } : null,
+        predecessors: rels.filter((r) => fromBin(r.to_activity_id) === id).map((r) => ({ id: fromBin(r.from_activity_id), type: r.type, lagDays: Number(r.lag_days) })),
+        progress: Number(a.progress ?? 0), actualStart: day(a.actual_start), actualFinish: day(a.actual_finish),
+      };
+    });
+  }
+
   async get(ctx: RequestContext, projectId: string): Promise<ScheduleView> {
     const { record } = await this.project(ctx, projectId, 'project-controls.schedule.view');
     const canManage = (await this.authz.check(ctx, 'project-controls.schedule.manage', record)).allowed;
+    const canProgress = canManage || (await this.authz.check(ctx, 'project-controls.progress.update', record)).allowed;
     const db = this.db(ctx);
     const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    if (!s) return { schedule: null, activities: [], canManage };
-    const acts = await db.selectFrom('pc_activities').selectAll().where('schedule_id', '=', s.id).orderBy('sort').execute();
-    const rels = await db.selectFrom('pc_relationships').selectAll().where('schedule_id', '=', s.id).execute();
-    const results = new Map((json<{ activities: ScheduledActivity[] } | null>(s.calc_result)?.activities ?? []).map((a) => [a.id, a]));
+    if (!s) return { schedule: null, activities: [], canManage, canProgress };
+    const acts = await this.load(db, s.id);
+    const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
+    const results = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
+    const points = await db.selectFrom('pc_progress_points').select(['data_date', 'planned_pct', 'actual_pct', 'forecast_finish']).where('schedule_id', '=', s.id).orderBy('data_date').execute();
     return {
       schedule: {
         version: Number(s.version), startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: day(s.data_date),
-        calculatedAt: s.calc_at ? `${String(s.calc_at).replace(' ', 'T')}Z` : null, finish: day(s.calc_finish), engine: s.calc_engine,
+        calculatedAt: s.calc_at ? `${String(s.calc_at).replace(' ', 'T')}Z` : null, finish: day(s.calc_finish), engine: s.calc_engine, totals: calc?.totals ?? null,
+        progressPoints: points.map((p) => ({ dataDate: day(p.data_date)!, planned: Number(p.planned_pct), actual: Number(p.actual_pct), forecastFinish: day(p.forecast_finish)! })),
       },
-      activities: acts.map((a) => {
-        const id = fromBin(a.id);
-        return {
-          id, parentId: a.parent_id ? fromBin(a.parent_id) : null, code: a.code, name: a.name, durationDays: Number(a.duration_days),
-          milestone: Boolean(a.milestone), milestoneKind: a.milestone_kind, constraint: a.constraint_type ? { type: a.constraint_type, date: day(a.constraint_date) } : null,
-          predecessors: rels.filter((r) => fromBin(r.to_activity_id) === id).map((r) => ({ id: fromBin(r.from_activity_id), type: r.type, lagDays: Number(r.lag_days) })),
-          result: results.get(id) ?? null,
-        };
-      }),
-      canManage,
+      activities: acts.map((a) => ({ ...a, result: results.get(a.id) ?? null })),
+      canManage, canProgress,
     };
   }
 
-  /* Validates and calculates first: an invalid schedule is answered 422 with the issues and nothing is stored */
+  /* Whole schedule (plan and progress). Validates and calculates first: an invalid schedule is answered 422. */
   async save(ctx: RequestContext, projectId: string, body: SaveScheduleBody, actorUserId: string): Promise<{ version: number; finish: string }> {
     await this.project(ctx, projectId, 'project-controls.schedule.manage');
     const codes = new Set<string>();
     for (const a of body.activities) {
-      if (codes.has(a.code.toLowerCase())) throw new ProblemException(422, 'schedule-invalid', 'The schedule is not valid', {}, [{ path: 'duplicate-code', message: a.id }]);
+      if (codes.has(a.code.toLowerCase())) throw invalid([{ code: 'duplicate-code', activityIds: [a.id] }]);
       codes.add(a.code.toLowerCase());
     }
-    const input: ScheduleInput = {
-      start: body.startDate, calendar: { mode: body.calendar, holidays: body.holidays }, deadline: body.deadline,
-      activities: body.activities.map((a) => ({
-        id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestoneKind ?? undefined,
-        predecessors: a.predecessors, constraint: a.constraint ?? null,
-      })),
-    };
-    const result = body.activities.length ? calculateSchedule(input) : { ok: true as const, projectFinish: body.startDate, activities: [] };
-    if (!result.ok) throw new ProblemException(422, 'schedule-invalid', 'The schedule is not valid', {}, result.issues.map((i) => ({ path: i.code, message: i.activityIds.join(',') })));
+    const settings: Settings = { startDate: body.startDate, calendar: body.calendar, holidays: body.holidays, deadline: body.deadline, dataDate: body.dataDate };
+    const acts: Act[] = body.activities.map((a) => ({
+      id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
+      constraint: a.constraint ?? null, predecessors: a.predecessors, progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
+    }));
+    const result = acts.length ? calculateSchedule(engineInput(settings, acts)) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [] } };
+    if (!result.ok) throw invalid(result.issues);
 
-    const db = this.db(ctx);
-    return db.transaction().execute(async (trx) => {
+    return this.db(ctx).transaction().execute(async (trx) => {
       const s = await trx.selectFrom('pc_schedules').select(['id', 'version']).where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
       if ((s ? Number(s.version) : null) !== body.version) throw new ProblemException(409, 'conflict', 'The schedule was changed by someone else; reload it');
       const now = new Date();
       const values = {
-        start_date: body.startDate, calendar_mode: body.calendar, holidays: JSON.stringify(body.holidays), deadline: body.deadline, data_date: body.dataDate,
-        calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish, calc_result: JSON.stringify({ activities: result.activities }),
+        start_date: settings.startDate, calendar_mode: settings.calendar, holidays: JSON.stringify(settings.holidays), deadline: settings.deadline, data_date: settings.dataDate,
+        calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish, calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }),
         updated_at: instant(now), updated_by: toBin(actorUserId),
       };
       let scheduleId: Buffer; let version: number;
@@ -117,35 +139,88 @@ export class ScheduleService {
         scheduleId = toBin(uuidv7()); version = 1;
         await trx.insertInto('pc_schedules').values({ id: scheduleId, project_id: toBin(projectId), ...values, created_by: toBin(actorUserId) }).execute();
       }
-      if (body.activities.length) {
+      if (acts.length) {
         try {
-          await trx.insertInto('pc_activities').values(body.activities.map((a, i) => ({
+          await trx.insertInto('pc_activities').values(acts.map((a, i) => ({
             id: toBin(a.id), schedule_id: scheduleId, project_id: toBin(projectId), parent_id: a.parentId ? toBin(a.parentId) : null, sort: i,
-            code: a.code, name: a.name, duration_days: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestone_kind: a.milestone ? a.milestoneKind ?? 'finish' : null,
-            constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null, created_by: toBin(actorUserId),
+            code: a.code, name: a.name, duration_days: a.durationDays, milestone: a.milestone, milestone_kind: a.milestoneKind,
+            constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
+            progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, created_by: toBin(actorUserId),
           }))).execute();
         } catch (e) {
           /* an activity id that belongs to another schedule of the company */
           if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'conflict', 'An activity id is already used elsewhere');
           throw e;
         }
-        const rels = body.activities.flatMap((a) => a.predecessors.map((p) => ({ from: p.id, to: a.id, type: p.type, lag: p.lagDays })));
+        const rels = acts.flatMap((a) => a.predecessors.map((p) => ({ from: p.id, to: a.id, type: p.type, lag: p.lagDays })));
         if (rels.length) {
           await trx.insertInto('pc_relationships').values(rels.map((r) => ({
             id: toBin(uuidv7()), schedule_id: scheduleId, from_activity_id: toBin(r.from), to_activity_id: toBin(r.to), type: r.type, lag_days: r.lag,
           }))).execute();
         }
       }
+      await this.point(trx, scheduleId, settings.dataDate, result.totals, version, actorUserId);
       const critical = result.activities.filter((a) => a.critical && !a.summary).length;
       await this.audit.record(trx, ctx, {
         action: 'project-controls.schedule.saved', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(scheduleId), projectId,
-        changes: { version, activities: body.activities.length, finish: result.projectFinish, critical, engine: SCHEDULE_ENGINE },
+        changes: { version, activities: acts.length, finish: result.projectFinish, critical, dataDate: settings.dataDate, actual: result.totals.actualPct, engine: SCHEDULE_ENGINE },
       });
       await this.outbox.publish(trx, ctx, {
         type: 'project-controls.schedule.calculated', aggregateType: 'schedule', aggregateId: fromBin(scheduleId),
-        payload: { projectId, version, finish: result.projectFinish, deadline: body.deadline },
+        payload: { projectId, version, finish: result.projectFinish, forecastFinish: result.totals.forecastFinish, deadline: settings.deadline },
       });
       return { version, finish: result.projectFinish };
     });
+  }
+
+  /* Progress only (PC-3): percent and actual dates at a data date; the plan stays as it is */
+  async saveProgress(ctx: RequestContext, projectId: string, body: SaveProgressBody, actorUserId: string): Promise<{ version: number; actual: number; forecastFinish: string }> {
+    await this.project(ctx, projectId, 'project-controls.progress.update');
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+      if (!s) throw new ProblemException(404, 'not-found', 'Not found');
+      if (Number(s.version) !== body.version) throw new ProblemException(409, 'conflict', 'The schedule was changed by someone else; reload it');
+      const acts = await this.load(trx, s.id);
+      const byId = new Map(acts.map((a) => [a.id, a]));
+      for (const it of body.items) {
+        const a = byId.get(it.id);
+        if (!a) throw new ProblemException(404, 'not-found', 'Not found');
+        if (it.actualFinish && it.actualStart && it.actualFinish < it.actualStart) throw invalid([{ code: 'finish-before-start', activityIds: [a.id] }]);
+        if ((it.actualStart && it.actualStart > body.dataDate) || (it.actualFinish && it.actualFinish > body.dataDate)) throw invalid([{ code: 'actual-after-data-date', activityIds: [a.id] }]);
+        a.progress = it.actualFinish ? 100 : it.progress; a.actualStart = it.actualStart ?? (it.progress > 0 ? a.actualStart : null); a.actualFinish = it.actualFinish;
+      }
+      const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: body.dataDate };
+      const result = calculateSchedule(engineInput(settings, acts));
+      if (!result.ok) throw invalid(result.issues);
+      const now = new Date(); const version = Number(s.version) + 1;
+      await trx.updateTable('pc_schedules').set({
+        data_date: body.dataDate, calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish,
+        calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }), updated_at: instant(now), updated_by: toBin(actorUserId), version,
+      }).where('id', '=', s.id).execute();
+      for (const it of body.items) {
+        const a = byId.get(it.id)!;
+        await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, updated_at: instant(now), updated_by: toBin(actorUserId) })
+          .where('id', '=', toBin(it.id)).where('schedule_id', '=', s.id).execute();
+      }
+      await this.point(trx, s.id, body.dataDate, result.totals, version, actorUserId);
+      await this.audit.record(trx, ctx, {
+        action: 'project-controls.progress.recorded', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(s.id), projectId,
+        changes: { version, dataDate: body.dataDate, items: body.items.length, actual: result.totals.actualPct, planned: result.totals.plannedPct, forecastFinish: result.totals.forecastFinish },
+      });
+      await this.outbox.publish(trx, ctx, {
+        type: 'project-controls.progress.recorded', aggregateType: 'schedule', aggregateId: fromBin(s.id),
+        payload: { projectId, version, dataDate: body.dataDate, actual: result.totals.actualPct, planned: result.totals.plannedPct, forecastFinish: result.totals.forecastFinish },
+      });
+      return { version, actual: result.totals.actualPct, forecastFinish: result.totals.forecastFinish };
+    });
+  }
+
+  /* one point per data date: the latest save of that date wins (D-07) */
+  private async point(trx: Transaction<any>, scheduleId: Buffer, dataDate: string | null, t: ScheduleTotals, version: number, actorUserId: string) {
+    if (!dataDate) return;
+    const v = { planned_pct: t.plannedPct, actual_pct: t.actualPct, forecast_finish: t.forecastFinish, schedule_version: version, recorded_at: instant(new Date()), recorded_by: toBin(actorUserId) };
+    const existing = await trx.selectFrom('pc_progress_points').select('id').where('schedule_id', '=', scheduleId).where('data_date', '=', dataDate).executeTakeFirst();
+    if (existing) await trx.updateTable('pc_progress_points').set(v).where('id', '=', existing.id).execute();
+    else await trx.insertInto('pc_progress_points').values({ id: toBin(uuidv7()), schedule_id: scheduleId, data_date: dataDate, ...v }).execute();
   }
 }

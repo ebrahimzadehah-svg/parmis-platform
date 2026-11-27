@@ -1,7 +1,7 @@
 /* Project controls API (API_STRATEGY: /api/v1/project-controls/...). Thin: validation and mapping; access on the project
    is decided in the service. The module entitlement is checked by the kernel guard for every route (manifest). */
 import { Body, Controller, Get, Inject, Param, Put } from '@nestjs/common';
-import { idParam, saveScheduleBody, type RequestContext, type SaveScheduleBody } from '@pax/shared';
+import { idParam, saveProgressBody, saveScheduleBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody } from '@pax/shared';
 import { RequirePermission } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
@@ -20,5 +20,11 @@ export class ScheduleController {
   @Put('projects/:projectId/schedule') @RequirePermission('project-controls.schedule.manage')
   async save(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(saveScheduleBody)) b: SaveScheduleBody) {
     return this.schedules.save(ctx, projectId, b, userOf(ctx));
+  }
+
+  /* progress at a data date without changing the plan (PC-3) */
+  @Put('projects/:projectId/schedule/progress') @RequirePermission('project-controls.progress.update')
+  async progress(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(saveProgressBody)) b: SaveProgressBody) {
+    return this.schedules.saveProgress(ctx, projectId, b, userOf(ctx));
   }
 }

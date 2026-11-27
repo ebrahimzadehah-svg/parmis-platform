@@ -7,7 +7,7 @@
      D-05  FSM (finish-to-start plus calendar months) stays a relationship type; XER export converts it later.
    Other validation: unknown predecessor, predecessor on itself, parent unknown, duplicate ids. Nothing here touches I/O. */
 import { dn2iso, iso2dn } from './legacy/dates.js';
-import { compute } from './legacy/progress.js';
+import { compute, planFrac } from './legacy/progress.js';
 import type { ConstraintType, RelType } from './cpm';
 
 export type CalendarMode = 'all' | 'fri' | 'thufri';
@@ -16,11 +16,17 @@ export interface ScheduleActivity {
   predecessors: { id: string; type: RelType; lagDays: number }[];
   constraint?: { type: ConstraintType; date: string | null } | null;
   calendarId?: string | null;
+  /* progress (PC-3): 0..1; actual dates ISO. An actual finish means complete (C-32). */
+  progress?: number;
+  actualStart?: string | null;
+  actualFinish?: string | null;
 }
 export interface ScheduleInput {
   start: string; calendar: { mode: CalendarMode; holidays: string[] };
   calendars?: { id: string; mode: CalendarMode; holidays: string[] }[];
   deadline?: string | null;
+  /* data date (status date) of the progress; without it the schedule is a plan only */
+  dataDate?: string | null;
   /* parent before children, siblings in display order */
   activities: ScheduleActivity[];
 }
@@ -30,8 +36,14 @@ export interface ScheduledActivity {
   id: string; wbs: string; summary: boolean; milestone: boolean; durationDays: number;
   earlyStart: string; earlyFinish: string; lateStart: string | null; lateFinish: string | null;
   totalFloat: number | null; freeFloat: number | null; critical: boolean; nearCritical: boolean; longestPath: boolean;
+  /* progress at the data date (C-32..C-37); forecast dates from the remaining work (cpmNow) */
+  plannedPct: number; actualPct: number; status: ActivityStatus;
+  forecastStart: string; forecastFinish: string; forecastFloat: number | null; forecastCritical: boolean;
 }
-export type ScheduleResult = { ok: true; projectFinish: string; activities: ScheduledActivity[] } | { ok: false; issues: ScheduleIssue[] };
+/* D-03: "done" only with an actual finish; 100 % without it is "complete, finish date missing" */
+export type ActivityStatus = 'done' | 'complete-no-finish' | 'in-progress' | 'late' | 'late-start' | 'not-started';
+export interface ScheduleTotals { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[] }
+export type ScheduleResult = { ok: true; projectFinish: string; activities: ScheduledActivity[]; totals: ScheduleTotals } | { ok: false; issues: ScheduleIssue[] };
 
 /* Structural checks, including cycles through summaries (an activity depending on its own summary is a cycle) */
 export function validateSchedule(input: ScheduleInput): ScheduleIssue[] {
@@ -81,7 +93,8 @@ function stronglyConnected(nodes: string[], deps: Map<string, string[]>): string
 }
 
 /* What the engine computes per row (legacy/progress.js compute(): R.C) */
-interface EngineRow { wbs: string; sum: boolean; dur: number; es: number; ef: number; ls: number | null; lf: number | null; tf: number | null; ff: number | null; crit: boolean; near: boolean; lp: boolean }
+interface EngineRow { wbs: string; sum: boolean; dur: number; es: number; ef: number; ls: number | null; lf: number | null; tf: number | null; ff: number | null; crit: boolean; near: boolean; lp: boolean;
+  plan: number; eff: number; st: string; xs: number; xf: number; xtf: number | null; xcrit: boolean; wd: number; bs: number; bf: number }
 
 export function calculateSchedule(input: ScheduleInput): ScheduleResult {
   const issues = validateSchedule(input);
@@ -95,10 +108,12 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
     tasks: input.activities.map((a) => ({
       id: a.id, lvl: level.get(a.id)!, name: a.name, ms: Boolean(a.milestone), mk: a.milestoneKind === 'start' ? 's' : a.milestoneKind === 'finish' ? 'f' : undefined,
       d: a.milestone ? 0 : a.durationDays, pr: a.predecessors.map((p) => ({ id: p.id, t: p.type, lag: p.lagDays })),
-      ct: a.constraint?.type, cs: a.constraint?.date ?? null, cal: a.calendarId ?? undefined, it: '', pct: 0, as: null, af: null,
+      ct: a.constraint?.type, cs: a.constraint?.date ?? null, cal: a.calendarId ?? undefined, it: '',
+      pct: Math.min(1, Math.max(0, a.progress ?? 0)), as: a.actualStart ?? null, af: a.actualFinish ?? null,
     })),
   };
-  const R = compute(P, iso2dn(input.start));
+  const R = compute(P, iso2dn(input.dataDate ?? input.start));
+  const ST: Record<string, ActivityStatus> = { done: 'done', prog: 'in-progress', late: 'late', latestart: 'late-start', notstarted: 'not-started' };
   const iso = (v: number | null | undefined) => (v === null || v === undefined ? null : dn2iso(v) as string);
   return {
     ok: true,
@@ -109,7 +124,33 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
         id: t.id, wbs: c.wbs, summary: Boolean(c.sum), milestone: Boolean(t.ms), durationDays: c.dur,
         earlyStart: iso(c.es)!, earlyFinish: iso(c.ef)!, lateStart: iso(c.ls), lateFinish: iso(c.lf),
         totalFloat: c.tf ?? null, freeFloat: c.ff ?? null, critical: Boolean(c.crit), nearCritical: Boolean(c.near), longestPath: Boolean(c.lp),
+        plannedPct: c.plan ?? 0, actualPct: c.eff ?? 0,
+        status: c.st === 'done' && !c.sum && !input.activities[i]!.actualFinish ? 'complete-no-finish' : ST[c.st] ?? 'not-started',
+        /* without a data date the schedule is a plan only: the forecast is the plan */
+        ...(input.dataDate
+          ? { forecastStart: iso(c.xs ?? c.es)!, forecastFinish: iso(c.xf ?? c.ef)!, forecastFloat: c.xtf ?? null, forecastCritical: Boolean(c.xcrit) }
+          : { forecastStart: iso(c.es)!, forecastFinish: iso(c.ef)!, forecastFloat: c.tf ?? null, forecastCritical: Boolean(c.crit) }),
       };
     }),
+    totals: totalsOf(R as unknown as Parameters<typeof totalsOf>[0], iso, Boolean(input.dataDate)),
   };
+}
+
+/* Whole-project figures over the leaves (C-33: weighted by duration while no money weights exist) and the planned
+   S-curve sampled between the earliest baseline start and the latest finish (C-34). */
+function totalsOf(R: { C: EngineRow[]; T: { ms?: boolean }[]; fcEnd?: number | null; projEnd: number }, iso: (v: number | null | undefined) => string | null, withData: boolean): ScheduleTotals {
+  const leaves = R.C.map((c, i) => ({ c, ms: Boolean(R.T[i]!.ms) })).filter((x) => !x.c.sum);
+  const wsum = leaves.reduce((n, x) => n + (x.c.wd || 0), 0);
+  const weight = (x: { c: EngineRow }) => (wsum > 0 ? x.c.wd || 0 : 1);
+  const total = wsum > 0 ? wsum : leaves.length || 1;
+  const at = (d: number) => leaves.reduce((n, x) => n + weight(x) * planFrac(x.c, d, x.ms), 0) / total;
+  const actual = leaves.reduce((n, x) => n + weight(x) * (x.c.eff || 0), 0) / total;
+  const planned = leaves.reduce((n, x) => n + weight(x) * (x.c.plan || 0), 0) / total;
+  const lo = Math.min(...leaves.map((x) => Math.min(x.c.bs, x.c.es))); const hi = Math.max(...leaves.map((x) => Math.max(x.c.bf, x.c.ef)));
+  const curve: { date: string; planned: number }[] = [];
+  if (leaves.length && Number.isFinite(lo) && Number.isFinite(hi)) {
+    const step = Math.max(1, Math.ceil((hi - lo + 2) / 60));
+    for (let d = lo - 1; ; d += step) { const dd = Math.min(d, hi); curve.push({ date: iso(dd)!, planned: at(dd) }); if (dd >= hi) break; }
+  }
+  return { plannedPct: withData ? planned : 0, actualPct: actual, forecastFinish: iso(withData ? R.fcEnd ?? R.projEnd : R.projEnd)!, curve };
 }

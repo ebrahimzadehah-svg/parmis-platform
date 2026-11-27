@@ -1006,6 +1006,17 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('schedule: a longer activity moves the finish (version 2)', v2.statusCode === 200 && v2.json().version === 2 && v2.json().finish > saved.json().finish);
     record('schedule: saving over a newer version is a conflict', (await call('PUT', url(pA), { token: pl, body: { ...body, version: 1 } })).statusCode === 409);
 
+    /* progress at a data date (PC-3), with the plan unchanged */
+    const prog = (b: unknown, token = pl) => call('PUT', `${url(pA)}/progress`, { token, body: b });
+    const p1 = await prog({ version: 2, dataDate: '2026-02-20', items: [{ id: x2, progress: 100, actualStart: '2026-01-05', actualFinish: '2026-01-15' }, { id: x3, progress: 100, actualStart: '2026-01-16', actualFinish: null }] });
+    const pv = (await call('GET', url(pA), { token: pl })).json();
+    const st = (id: string) => pv.activities.find((a: { id: string }) => a.id === id)?.result?.status;
+    record('progress: the planner records progress at a data date without touching the plan (version 3)', p1.statusCode === 200 && p1.json().version === 3 && p1.json().actual > 0 && pv.schedule.dataDate === '2026-02-20', `${p1.statusCode} ${p1.body.slice(0, 160)}`);
+    record('progress: an actual finish makes an activity done; 100 % without it is reported (D-03)', st(x2) === 'done' && st(x3) === 'complete-no-finish', `${st(x2)}/${st(x3)}`);
+    record('progress: each data date leaves a point for the actual S-curve (D-07)', pv.schedule.progressPoints.length === 1 && pv.schedule.progressPoints[0].dataDate === '2026-02-20' && pv.schedule.totals.curve.length > 1);
+    record('progress: an actual date after the data date is refused', (await prog({ version: 3, dataDate: '2026-02-20', items: [{ id: x3, progress: 50, actualStart: '2026-03-01', actualFinish: null }] })).statusCode === 422);
+    record('progress: a project member without the progress permission cannot record progress (403)', typeOf(await prog({ version: 3, dataDate: '2026-02-21', items: [] }, mb)) === 'permission-denied');
+
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });
     record('schedule: a project member reads the schedule of their project, without editing', mread.statusCode === 200 && mread.json().canManage === false && mread.json().activities.length === 4);

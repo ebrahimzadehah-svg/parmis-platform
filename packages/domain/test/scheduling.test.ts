@@ -62,3 +62,52 @@ describe('scheduling: dates from the verified engine', () => {
     expect(r.ok && r.activities.find((a) => a.id === 'A')!.earlyFinish).toBe('2026-01-10');
   });
 });
+
+describe('progress at the data date (PC-3: C-32..C-37, D-03)', () => {
+  const base = (over: Record<string, Partial<import('../src').ScheduleActivity>> = {}, dataDate: string | null = '2026-01-20') => calculateSchedule({
+    start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, dataDate,
+    activities: [
+      { id: 'A', name: 'A', parentId: null, durationDays: 10, predecessors: [], ...over.A },
+      { id: 'B', name: 'B', parentId: null, durationDays: 10, predecessors: [{ id: 'A', type: 'FS', lagDays: 0 }], ...over.B },
+      { id: 'C', name: 'C', parentId: null, durationDays: 20, predecessors: [{ id: 'B', type: 'FS', lagDays: 0 }], ...over.C },
+    ],
+  });
+  it('without progress the totals are zero and the forecast equals the plan', () => {
+    const r = base({}, null);
+    if (!r.ok) throw new Error('invalid');
+    expect(r.totals.actualPct).toBe(0);
+    expect(r.totals.forecastFinish).toBe(r.projectFinish);
+    expect(r.activities.every((a) => a.status === 'not-started')).toBe(true);
+  });
+  it('an actual finish makes an activity done (100 %); progress is weighted by duration', () => {
+    const r = base({ A: { actualStart: '2026-01-03', actualFinish: '2026-01-12' }, B: { actualStart: '2026-01-13', progress: 0.5 } });
+    if (!r.ok) throw new Error('invalid');
+    const by = new Map(r.activities.map((a) => [a.id, a]));
+    expect(by.get('A')!.actualPct).toBe(1);
+    expect(by.get('A')!.status).toBe('done');
+    expect(by.get('B')!.status).toBe('in-progress');
+    expect(r.totals.actualPct).toBeCloseTo((10 * 1 + 10 * 0.5) / 40, 5);
+    expect(r.totals.plannedPct).toBeGreaterThan(0);
+  });
+  it('D-03: 100 % without an actual finish is reported, not silently "done"', () => {
+    const r = base({ A: { actualStart: '2026-01-03', progress: 1 } });
+    if (!r.ok) throw new Error('invalid');
+    expect(r.activities.find((a) => a.id === 'A')!.status).toBe('complete-no-finish');
+  });
+  it('an activity not started after its planned start is a late start and pushes the forecast', () => {
+    const r = base({}, '2026-01-20');
+    if (!r.ok) throw new Error('invalid');
+    const a = r.activities.find((x) => x.id === 'A')!;
+    expect(a.status).toBe('late-start');
+    expect(a.forecastStart > a.earlyStart).toBe(true);
+    expect(r.totals.forecastFinish > r.projectFinish).toBe(true);
+  });
+  it('the planned S-curve rises from 0 to 1', () => {
+    const r = base();
+    if (!r.ok) throw new Error('invalid');
+    const v = r.totals.curve.map((p) => p.planned);
+    expect(v[0]).toBe(0);
+    expect(v[v.length - 1]).toBe(1);
+    expect(v.every((x, i) => i === 0 || x >= v[i - 1]!)).toBe(true);
+  });
+});

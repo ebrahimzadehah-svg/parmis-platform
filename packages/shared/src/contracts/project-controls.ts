@@ -20,6 +20,10 @@ export const scheduleActivityBody = z.strictObject({
   milestoneKind: z.enum(['start', 'finish']).nullable().optional(),
   constraint: z.strictObject({ type: z.enum(CONSTRAINT_TYPES), date: date.nullable() }).nullable().optional(),
   predecessors: z.array(z.strictObject({ id: uuid, type: z.enum(REL_TYPES), lagDays: z.number().min(-3650).max(3650) })).max(SCHEDULE_LIMITS.predecessors),
+  /* progress (PC-3): percent 0..100 and actual dates */
+  progress: z.number().min(0).max(100).optional(),
+  actualStart: date.nullable().optional(),
+  actualFinish: date.nullable().optional(),
 });
 
 export const saveScheduleBody = z.strictObject({
@@ -33,3 +37,12 @@ export const saveScheduleBody = z.strictObject({
   activities: z.array(scheduleActivityBody).max(SCHEDULE_LIMITS.activities),
 });
 export type SaveScheduleBody = z.infer<typeof saveScheduleBody>;
+
+/* Progress update without changing the plan (permission project-controls.progress.update) */
+export const progressItem = z.strictObject({ id: uuid, progress: z.number().min(0).max(100), actualStart: date.nullable(), actualFinish: date.nullable() });
+export const saveProgressBody = z.strictObject({
+  version: z.number().int().min(1),
+  dataDate: date,
+  items: z.array(progressItem).max(SCHEDULE_LIMITS.activities),
+});
+export type SaveProgressBody = z.infer<typeof saveProgressBody>;
