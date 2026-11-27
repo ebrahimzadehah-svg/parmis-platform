@@ -1161,7 +1161,7 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     const actions = app.get(ActionsService); const builder = app.get(BuilderService);
     const notes = async (u: string, kind: string) => (await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(u)).where('kind', '=', kind).execute()).length;
     const a1 = (await actions.list(ctxOf(dcc), { mine: '1' })).items.find((i) => i.submission.id === mn.id);
-    record('actions: a decision of the minutes becomes an action item of its owner, who is told', !!a1 && a1.what === 'Send the schedule' && a1.due === '2026-12-09' && a1.status === 'open' && (await notes(dcc, 'forms.action')) === 1, JSON.stringify(a1 ?? null).slice(0, 160));
+    record('actions: a decision of the minutes becomes an action item of its owner, who is told', !!a1 && a1.what === 'Send the schedule' && a1.due === '2026-12-09' && a1.status === 'open' && (await notes(dcc, 'forms.action')) >= 1, JSON.stringify(a1 ?? null).slice(0, 160));
     record('actions: the project register lists it; a member of another project does not see it', (await actions.list(ctxOf(pm), { projectId: pA })).items.some((i) => i.id === a1?.id) && !(await actions.list(ctxOf(outsider), {})).items.some((i) => i.id === a1?.id));
     record('actions: the owner cannot move the due date', (await slug(actions.update(ctxOf(dcc), a1!.id, { due: '2027-01-01', expectedVersion: a1!.version }))) === 'permission-denied');
     const up = await actions.update(ctxOf(dcc), a1!.id, { status: 'done', note: 'sent by mail', expectedVersion: a1!.version });

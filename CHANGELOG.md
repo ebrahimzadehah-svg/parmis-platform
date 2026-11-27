@@ -6,6 +6,15 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Forms F-3: files, signed copy, sent and received register, company logo — 2026-11-27 [1405/09/06]
+- Documents shared service: upload with a type allowlist read from the content (PDF, images, Office, DWG/DXF, ZIP,
+  CSV/text; never HTML, SVG, XML or programs), cleaned names, plan file size (25 MB by default), storage usage, links to
+  records, downloads through the owner module as attachments only, Cron removal of unlinked files (migration 0037).
+- Files field in the engine and the builder, attached files on twelve ready-made forms; signed copy and archive number
+  (migration 0038); automatic outgoing letter numbers and the event forms.client.sent; sent and received register with
+  CSV export (formula injection neutralised); punch list items followed as action items; company logo on printed forms.
+- No virus scanning yet (open question Q-03, owner's decision).
+
 ### Forms F-2: form builder, approval routes, action items — 2026-11-27 [1405/09/06]
 - Form builder for company forms: draft with named problems, immutable published versions carrying their own settings,
   start from blank, a ready-made form or a copy; fields, tables, column sums, conditions, calculated values, help text,
