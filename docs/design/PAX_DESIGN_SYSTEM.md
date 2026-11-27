@@ -1,6 +1,6 @@
 # PAX Design System v2 (upgrade of DESIGN.md)
 
-- **Status:** proposal for the design review (2026-11-27). The implemented base remains [DESIGN.md](../../DESIGN.md) and `packages/ui` (ADR-017: Option A, Emerald). This document records what changes after the owner chooses alternative A or B; until then nothing in the product changes.
+- **Status:** **alternative B chosen (ADR-033, 2026-11-27)**; being implemented in `packages/ui`, the customer app and the console. The implemented base remains [DESIGN.md](../../DESIGN.md) and `packages/ui` (ADR-017: Option A, Emerald). This document records what changes after the owner chooses alternative A or B; until then nothing in the product changes.
 - **Executable preview:** `apps/design-review` ([DESIGN_REVIEW](DESIGN_REVIEW.md)).
 - **Evidence:** [UX_BENCHMARK_REPORT](UX_BENCHMARK_REPORT.md).
 

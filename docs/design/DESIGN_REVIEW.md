@@ -1,6 +1,6 @@
 # Design Review 2 — two executable alternatives
 
-- **Status:** published for the owner's consolidated design selection (2026-11-27). Code: `apps/design-review` (`@pax/design-review`). Synthetic data only; no real company data, no API calls, no AI provider.
+- **Status:** decided 2026-11-27: **alternative B (Premium Hybrid)**. The owner saw the difference mainly in the sidebar colour and delegated the choice (ADR-033). Published for the owner's consolidated design selection (2026-11-27). Code: `apps/design-review` (`@pax/design-review`). Synthetic data only; no real company data, no API calls, no AI provider.
 - **Where:** staging, owner IP only: `https://staging.pax-parmis.fr/preview/app-design/` (alternative A: `/preview/app-design/a/`, alternative B: `/preview/app-design/b/`). Locally: `npm run dev -w @pax/design-review` → http://127.0.0.1:5186.
 - **Publish:** `tools/deploy/api-staging.sh design-review` (refuses to publish if the /preview access rule is missing).
 
