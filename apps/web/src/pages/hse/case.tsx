@@ -20,18 +20,20 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { InvestigationWorkspace } from './investigation';
-import { ProcedureTimeline, type ProcTimeline } from '../workflow/procedure';
+import { ClockBadge, LifecycleBar, ProcedureTimeline, liveClock, nextDeadline, type ProcDeadline, type ProcNodeView, type ProcTimeline } from '../workflow/procedure';
+type ProcRead = { timeline: ProcTimeline | null; can: { stages: string[]; deadlines: Record<string, { ask: boolean; decide: boolean }> } };
 import { ActionTable, CategoryBadge, INC_TONE, NewActionDialog, PersonPick, SeverityBadge, type HseAction, type IncidentStatus } from './hse';
 
 type Sev = Record<'people' | 'environment' | 'asset' | 'operations', number>;
 interface Person { id: string; seq: number; person: string | null; employer: 'own' | 'subcontractor' | 'third-party'; employerName: string | null; jobTitle?: string | null; injuryClass: string | null; illness?: boolean; permanent?: boolean; bodyPart?: string | null; nature?: string | null; daysAway?: number; daysRestricted?: number; returnToWork?: string | null; hidden?: boolean }
 interface Case {
-  id: string; projectId: string; number: string; status: IncidentStatus; kind: string; eventTypes: string[]; occurredOn: string; occurredTime: string | null; title: string; location: string | null;
+  id: string; number: string; status: IncidentStatus; kind: string; eventTypes: string[]; occurredOn: string; occurredTime: string | null; title: string; location: string | null;
   description: string | null; immediateAction: string | null; privacy: boolean; severity: { actual: Sev; potential: Sev }; actualSeverity: number; potentialSeverity: number; highPotential: boolean; sifPotential: boolean;
   category: 1 | 2 | 3 | 4 | 5 | 6; verified: boolean; assessedBy: string | null; assessedAt: string | null; investigationRequired: boolean; investigationOwner: string | null; investigationDue: string | null; investigationOverdue: boolean;
   reviewedBy: string | null; reviewedAt: string | null;
   processSafety: null | { lopc: boolean; consequences: PseConsequence[]; tier3?: string | null; material?: string | null; confirmedTier?: number | null; suggestedTier: number; note?: string | null };
   regulatory: null | { reportable: 'yes' | 'no' | 'to-assess'; jurisdiction?: string | null; authority?: string | null; deadline?: string | null; notifiedOn?: string | null; reference?: string | null; clientRequired?: boolean; clientReference?: string | null; clientNotifiedOn?: string | null; insuranceReference?: string | null };
+  projectId: string | null; unitId: string | null; discoveredAt: string | null; employerAwareAt: string | null; emergency: string | null; toVerify: string[];
   regulatoryOverdue: boolean; reopened: number; reportedBy: string; reportedAt: string | null; closedAt: string | null; voidReason: string | null; version: number;
   persons: Person[]; cases: { cases: number; recordable: number; lti: number; thirdParty: number }; personsCount: number; actions: HseAction[]; photos: FileMeta[];
   history: { kind: string; from: unknown; to: unknown; note: string | null; by: string; at: string | null }[];
@@ -44,7 +46,8 @@ export function IncidentPage({ id }: { id: string }) {
   const { t } = useT();
   const r = useResource((signal) => api<Case>('GET', `/hse/incidents/${id}`, { signal }), [id], ['hse']);
   return (
-    <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, ...(r.data ? [{ label: t.hse.tab, path: `/p/${r.data.projectId}?tab=hse&view=incidents` }] : []), { label: r.data?.number ?? '…' }]}>
+    <Shell crumbs={[...(r.data && !r.data.projectId && r.data.unitId ? [{ label: t.ops.title, path: '/operations' }, { label: t.hse.tab, path: `/u/${r.data.unitId}?tab=hse` }]
+      : [{ label: t.nav.projects, path: '/projects' }, ...(r.data ? [{ label: t.hse.tab, path: `/p/${r.data.projectId}?tab=hse&view=incidents` }] : [])]), { label: r.data?.number ?? '…' }]}>
       <Loaded r={r}>{(d) => <CaseView key={`${d.id}-${d.version}`} d={d} />}</Loaded>
     </Shell>
   );
@@ -56,9 +59,10 @@ function CaseView({ d }: { d: Case }) {
   const c = h.caseUi;
   const me = useReady().ready.user.id;
   const [tab, setTab] = useState('overview');
+  const [procDlg, setProcDlg] = useState<null | { stage: ProcNodeView } | { extend: ProcDeadline } | { decide: string }>(null);
   const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
   /* ADR-047: the procedure the case follows, when it has one */
-  const proc = useResource((signal) => (d.can.view ? api<{ timeline: ProcTimeline | null }>('GET', `/hse/incidents/${d.id}/procedure`, { signal }) : Promise.resolve({ timeline: null })), [d.id, d.version], ['hse']);
+  const proc = useResource((signal) => (d.can.view ? api<ProcRead>('GET', `/hse/incidents/${d.id}/procedure`, { signal }) : Promise.resolve({ timeline: null, can: { stages: [], deadlines: {} } } as ProcRead)), [d.id, d.version], ['hse']);
   const showPse = d.can.manage && (d.eventTypes.includes('loss-of-containment') || !!d.processSafety || d.controls['hse.process-safety-classification'] === true);
   const tabs = [
     { value: 'overview', label: c.tabs.overview }, { value: 'people', label: `${c.tabs.people}${d.personsCount ? ` (${fmt.num(d.personsCount)})` : ''}` },
@@ -94,6 +98,7 @@ function CaseView({ d }: { d: Case }) {
         <Fact label={c.reporting} warn={d.regulatoryOverdue}>{d.regulatory ? (h.reportable as Record<string, string>)[d.regulatory.reportable] : '—'}</Fact>
       </div>
 
+      {proc.data?.timeline && <ProcedureStrip tl={proc.data.timeline} onOpen={() => setTab('procedure')} />}
       <Lifecycle d={d} onStep={(step) => setDlg({ step })} />
 
       <div className="mb-4 max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
@@ -103,6 +108,10 @@ function CaseView({ d }: { d: Case }) {
           <dl className="grid grid-cols-[minmax(120px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-fg-2">{h.location}</dt><dd>{d.location ?? '—'}</dd>
             <dt className="text-fg-2">{h.categoryL}</dt><dd className="flex items-center gap-2"><CategoryBadge c={d.category} /><span className="text-xs text-fg-2">{h.cats[d.category]}</span></dd>
+            {d.discoveredAt && <><dt className="text-fg-2">{h.flash.discoveredAt}</dt><dd className="num">{fmt.dateTime(d.discoveredAt)}</dd></>}
+            {d.employerAwareAt && <><dt className="text-fg-2">{h.flash.awareAt}</dt><dd className="num">{fmt.dateTime(d.employerAwareAt)}</dd></>}
+            {d.emergency && <><dt className="text-fg-2">{h.flash.emergency}</dt><dd>{(h.flash.emergencies as Record<string, string>)[d.emergency]}</dd></>}
+            {(d.toVerify ?? []).length > 0 && <><dt className="text-fg-2">{h.flash.toVerify}</dt><dd className="flex flex-wrap gap-1">{d.toVerify.map((k) => <Badge key={k} tone="warning">{(h.flash.verifyKeys as Record<string, string>)[k]}</Badge>)}</dd></>}
           </dl>
           {d.description && <p className="mt-3 whitespace-pre-wrap text-sm"><b className="text-fg-2">{h.description}: </b>{d.description}</p>}
           {d.immediateAction && <p className="mt-2 whitespace-pre-wrap text-sm"><b className="text-fg-2">{h.immediateAction}: </b>{d.immediateAction}</p>}
@@ -151,7 +160,18 @@ function CaseView({ d }: { d: Case }) {
         <p className="border-t border-line px-3 py-2 text-2xs text-fg-2">{h.capa.controlHelp}</p>
       </Panel>}
 
-      {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline} />}
+      {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline}
+        stageAction={(n) => proc.data!.can.stages.includes(n.id) ? <Button size="sm" variant="secondary" onClick={() => setProcDlg({ stage: n })}>{t.proc.markDone}</Button> : null}
+        deadlineAction={(d2) => {
+          const r2 = proc.data!.can.deadlines[d2.id];
+          const pending = d2.extensions.find((x) => x.status === 'pending');
+          if (pending && r2?.decide) return <Button size="sm" variant="secondary" onClick={() => setProcDlg({ decide: pending.id })}>{t.proc.decide}</Button>;
+          if (!pending && r2?.ask) return <Button size="sm" variant="ghost" onClick={() => setProcDlg({ extend: d2 })}>{t.proc.askMore}</Button>;
+          return null;
+        }} />}
+      {procDlg && 'stage' in procDlg && <StageDoneDialog d={d} n={procDlg.stage} onClose={() => setProcDlg(null)} />}
+      {procDlg && 'extend' in procDlg && <ExtendDialog d={d} dl={procDlg.extend} onClose={() => setProcDlg(null)} />}
+      {procDlg && 'decide' in procDlg && <DecideDialog d={d} extensionId={procDlg.decide} onClose={() => setProcDlg(null)} />}
 
       {tab === 'pse' && <ProcessSafetyPanel d={d} onEdit={() => setDlg('pse')} />}
 
@@ -418,3 +438,59 @@ function ReasonForm({ title, onClose, onSubmit }: { title: string; onClose: () =
   </FormDialog>;
 }
 
+/* ---------------------------------------------------------------- the procedure of the case (ADR-047) */
+
+/* under the header: where the procedure stands, and its nearest deadline */
+function ProcedureStrip({ tl, onOpen }: { tl: ProcTimeline; onOpen: () => void }) {
+  const { t, lang } = useT();
+  const nd = nextDeadline(tl);
+  const node = nd?.nodeId ? tl.nodes.find((n) => n.id === nd.nodeId) : null;
+  return (
+    <div className="mb-3 rounded-lg border border-line bg-surface p-3">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" className="font-medium hover:text-accent hover:underline" onClick={onOpen}>{t.proc.procedure}: {tl.procedure.name[lang]}</button>
+        {nd && <span className="ms-auto inline-flex items-center gap-2 text-fg-2">{t.proc.next}: {node ? node.name[lang] : nd.label}<ClockBadge c={liveClock(nd, Date.parse(tl.now))} /></span>}
+      </div>
+      <LifecycleBar tl={tl} onSelect={onOpen} />
+    </div>
+  );
+}
+
+function StageDoneDialog({ d, n, onClose }: { d: Case; n: ProcNodeView; onClose: () => void }) {
+  const { t, lang } = useT();
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={fill(t.proc.markDoneTitle, { s: n.name[lang] })} description={t.proc.markDoneHelp} submitLabel={t.proc.markDone}
+      onSubmit={async () => { try { await api('POST', `/hse/incidents/${d.id}/procedure/stages/${n.id}`, { body: { note: note.trim() || null, expectedVersion: d.version } }); invalidate('hse'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
+      <TextField label={t.hse.caseUi.note} value={note} onChange={setNote} maxLength={1000} optional />
+    </FormDialog>
+  );
+}
+
+function ExtendDialog({ d, dl, onClose }: { d: Case; dl: ProcDeadline; onClose: () => void }) {
+  const { t } = useT();
+  const toast = useToast();
+  const [to, setTo] = useState('');
+  const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={t.proc.askMore} description={t.hse.capa.extHelp} submitLabel={t.proc.askMore} canSubmit={!!to && reason.trim().length >= 5 && new Date(to).getTime() > Date.parse(dl.due ?? '')}
+      onSubmit={async () => { try { await api('POST', `/hse/incidents/${d.id}/procedure/deadlines/${dl.id}/extension`, { body: { to: new Date(to).toISOString(), reason: reason.trim() } }); invalidate('hse'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
+      <TextField label={t.proc.newDue} type="datetime-local" dir="ltr" value={to} onChange={setTo} />
+      <TextField label={t.proc.reason} value={reason} onChange={setReason} maxLength={1000} />
+    </FormDialog>
+  );
+}
+
+function DecideDialog({ d, extensionId, onClose }: { d: Case; extensionId: string; onClose: () => void }) {
+  const { t } = useT();
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  const decide = async (approve: boolean) => { try { await api('POST', `/hse/incidents/${d.id}/procedure/extensions/${extensionId}/decide`, { body: { approve, note: note.trim() || null } }); invalidate('hse'); onClose(); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={t.proc.decide} description={t.hse.capa.extHelp} submitLabel={t.proc.grant} onSubmit={() => decide(true)}>
+      <TextField label={t.hse.caseUi.note} value={note} onChange={setNote} maxLength={1000} optional />
+      <Button variant="ghost" size="sm" className="self-start" disabled={note.trim().length < 3} onClick={() => void decide(false)}>{t.proc.refuse}</Button>
+    </FormDialog>
+  );
+}

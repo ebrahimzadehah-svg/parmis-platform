@@ -79,7 +79,7 @@ const MYTASKS = { now: new Date(NOW).toISOString(), items: [
   { stageId: 's3', runId: 'r1', node: 'prelim', kind: 'investigation', name: T('Preliminary investigation', 'بررسی مقدماتی', 'Analyse préliminaire'), round: 1, activatedAt: at(5.2), timeZone: 'Asia/Tehran', subject: { module: 'hse-quality', type: 'incident', id: 'i1', title: 'A-INC-001 — گیر کردن دست هنگام باز کردن فلنج خط نفتا', link: '/hse/inc/i1' }, due: at(48), originalDue: at(24), breached: true, clock: null },
 ] };
 const caseOf = (i) => ({
-  ...i, projectId: P1, description: 'هنگام باز کردن فلنج خط نفتا، دست کارگر بین فلنج و آچار گیر کرد و مقداری نفتا نشت کرد.', immediateAction: 'خط ایزوله شد، کمک‌های اولیه و انتقال به درمانگاه.', privacy: true,
+  ...i, projectId: P1, unitId: null, discoveredAt: i.id === 'i1' ? at(0.2) : null, employerAwareAt: i.id === 'i1' ? at(0.4) : null, emergency: i.id === 'i1' ? 'first-aid' : null, toVerify: i.id === 'i1' ? ['location'] : [], description: 'هنگام باز کردن فلنج خط نفتا، دست کارگر بین فلنج و آچار گیر کرد و مقداری نفتا نشت کرد.', immediateAction: 'خط ایزوله شد، کمک‌های اولیه و انتقال به درمانگاه.', privacy: true,
   severity: { actual: { people: i.actualSeverity, environment: 1, asset: 1, operations: 2 }, potential: { people: i.potentialSeverity, environment: 2, asset: 2, operations: 3 } }, sifPotential: i.potentialSeverity >= 4,
   assessedBy: i.verified ? U1 : null, assessedAt: i.verified ? '2026-10-24T10:00:00Z' : null, investigationRequired: true, investigationOwner: i.status === 'reported' ? null : U2, investigationDue: '2026-11-10', investigationOverdue: false,
   investigation: i.status === 'reported' ? null : { method: '5-why', whys: ['محافظ برداشته شده بود', 'محافظ با کار تداخل داشت', 'محافظ مناسب سفارش داده نشده بود'], rootCauses: ['equipment', 'management'], findings: 'نبود محافظ مناسب', team: [U1, U2], by: U1, at: '2026-10-25T09:00:00Z' },
@@ -119,8 +119,8 @@ const routes = [
   ['GET', /^\/hse\/projects\/[^/]+\/exposure$/, () => [200, { items: [], can: { manage: true }, site: true }]],
   ['GET', /^\/hse\/projects\/[^/]+\/actions/, () => [200, { items: HACT, can: { manage: true }, controls: { 'hse.independent-verification': true }, me: U1, names }]],
   ['GET', /^\/hse\/incidents\/[^/]+\/investigation$/, () => [200, WS]],
-  ['GET', /^\/hse\/incidents\/i1\/procedure$/, () => [200, { timeline: TIMELINE }]],
-  ['GET', /^\/hse\/incidents\/[^/]+\/procedure$/, () => [200, { timeline: null }]],
+  ['GET', /^\/hse\/incidents\/i1\/procedure$/, () => [200, { timeline: TIMELINE, can: { stages: ['prelim', 'regulatory'], deadlines: { d4: { ask: true, decide: true }, d5: { ask: true, decide: true } } } }]],
+  ['GET', /^\/hse\/incidents\/[^/]+\/procedure$/, () => [200, { timeline: null, can: { stages: [], deadlines: {} } }]],
   ['GET', /^\/workflow\/my-tasks$/, () => [200, MYTASKS]],
   ['GET', /^\/hse\/actions\/[^/]+$/, (u) => [200, ACTION(u.split('/').pop())]],
   ['GET', /^\/hse\/incidents\/[^/]+$/, (u) => [200, caseOf(HINC.find((x) => u.endsWith(`/${x.id}`)) ?? HINC[2])]],

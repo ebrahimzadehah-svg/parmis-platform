@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    'procedure-stages-open': 'Some stages of the procedure are still open: finish them first (Procedure tab).', 'fixed-deadline': 'A deadline set by law, contract or insurer cannot be extended.', 'run-open': 'This record already follows a procedure.', 'extension-pending': 'A request for more time is already waiting.',
     'request-open': 'This form is already in approval.', 'already-approved': 'This form is already approved.', 'no-approver': 'Nobody but you could approve this form. Ask your administrator to give the approval roles to colleagues.', 'version-conflict': 'Someone changed this form in the meantime. Reload and try again.', 'numbering-not-configured': 'Numbering is not set up for this form yet.',
     'project-required': 'Choose the project this request is about.',
     generic: 'Something went wrong. Try again; if it keeps happening, tell your administrator.', network: 'No connection to the server. Check your network and try again.',
@@ -421,6 +422,7 @@ export const en = {
     raisedRisk: 'raised to {p}: high-risk activity ({t})', raisedLock: 'raised to {p}: minimum locked at {l}', why: { mandatory: 'always on', 'high-risk': 'high-risk place', profile: 'by profile', off: 'off in this profile' },
   },
   proc: {
+    markDone: 'Mark done', markDoneTitle: 'Stage done: {s}', markDoneHelp: 'Say briefly what was done; it stays in the history.', askMore: 'Ask for more time', decide: 'Decide', grant: 'Grant', refuse: 'Refuse', newDue: 'New due date', reason: 'Reason', next: 'Next deadline', now: 'Now',
     myTasks: 'My tasks', myTasksSub: 'Every stage of a procedure waiting for you, across all modules, the most urgent first.', none: 'Nothing is waiting for you.', open: 'Open',
     procedure: 'Procedure', version: 'version {n}', timeZone: 'Times in {tz}', views: { stages: 'Stages', deadlines: 'Deadlines', history: 'History' },
     status: { waiting: 'To come', active: 'In progress', done: 'Done', skipped: 'Not needed', rejected: 'Rejected' }, approval: 'awaiting approval', returned: 'returned', round: 'round {n}',
@@ -429,7 +431,7 @@ export const en = {
     since: '{t} since it started', hm: '{h} h {m} min', dh: '{d} d {h} h', m: '{m} min',
     kinds: { internal: 'Internal procedure', statutory: 'Statutory', contractual: 'Contractual', insurance: 'Insurance', investigation: 'Investigation', action: 'Action' },
     source: 'Source', trigger: 'Starts from', triggers: { occurrence: 'occurrence', discovery: 'discovery', 'employer-awareness': 'employer awareness', submission: 'report', classification: 'classification', assignment: 'assignment', 'stage-start': 'start of the stage', 'previous-stage-done': 'end of the previous stage', 'regulatory-trigger': 'legal trigger', 'capa-approval': 'action plan approval' },
-    events: { started: 'Procedure started', 'stage-activated': 'Stage started', 'stage-done': 'Stage done', 'stage-rejected': 'Stage rejected', 'stage-returned': 'Returned', 'stage-skipped': 'Stage not needed', 'stage-reset': 'Stage to do again', reminder: 'Reminder sent', warning: 'Deadline approaching', breach: 'Deadline missed', escalation: 'Escalated to management', notified: 'Notification', escalated: 'Escalation', 'context-changed': 'Classification changed', 'deadline-added': 'Deadline added', 'deadline-met': 'Deadline met', 'extension-requested': 'More time asked', 'extension-approved': 'More time granted', 'extension-rejected': 'More time refused', completed: 'Procedure completed', cancelled: 'Procedure cancelled' },
+    events: { reopened: 'Reopened', started: 'Procedure started', 'stage-activated': 'Stage started', 'stage-done': 'Stage done', 'stage-rejected': 'Stage rejected', 'stage-returned': 'Returned', 'stage-skipped': 'Stage not needed', 'stage-reset': 'Stage to do again', reminder: 'Reminder sent', warning: 'Deadline approaching', breach: 'Deadline missed', escalation: 'Escalated to management', notified: 'Notification', escalated: 'Escalation', 'context-changed': 'Classification changed', 'deadline-added': 'Deadline added', 'deadline-met': 'Deadline met', 'extension-requested': 'More time asked', 'extension-approved': 'More time granted', 'extension-rejected': 'More time refused', completed: 'Procedure completed', cancelled: 'Procedure cancelled' },
     nowRequired: 'Now required after the reclassification: {s}', parallel: 'in parallel', noRun: 'No procedure runs for this record yet.',
   },
   hse: {
@@ -492,6 +494,12 @@ export const en = {
     reportable: { yes: 'Reportable', no: 'Not reportable', 'to-assess': 'To assess' },
     quickHelp: 'Say what happened now; the safety officer classifies it. Nothing here is final.', whatKind: 'What happened?', anyoneHurt: 'Was anyone hurt or taken ill?', anyoneHurtHelp: 'Only the names: the safety officer records the outcome.',
     addPersonQ: 'Add a person', couldBe: 'How bad could it have been?', saveDraft: 'Keep as a draft',
+    flash: {
+      discoveredAt: 'Found at', awareAt: 'Employer aware at', awareHelp: 'Legal deadlines often count from here.', emergency: 'Emergency response',
+      emergencies: { none: 'None needed', 'first-aid': 'First aid on site', medical: 'Medical care', ambulance: 'Ambulance called', 'fire-brigade': 'Fire brigade called', evacuation: 'Evacuation', unknown: 'Not known yet' },
+      toVerify: 'Still to verify', toVerifyHelp: 'Tick what you are not sure of: the safety officer checks it.', verifyKeys: { time: 'Time', location: 'Location', persons: 'People', consequences: 'Consequences', potential: 'How bad it could have been', description: 'Description' },
+      place: 'Site', siteIncidents: 'Incidents of the site (without a project)',
+    },
     caseUi: {
       tabs: { overview: 'Overview', people: 'People affected', classification: 'Classification', investigation: 'Investigation', actions: 'Actions', pse: 'Process safety', regulatory: 'Reporting', history: 'History' },
       sif: 'Fatal potential', preliminaryManage: 'Preliminary information from the reporter: give each person his outcome, classify, then assess.', preliminary: 'Your report is received. The safety officer is assessing it.',

@@ -20,6 +20,18 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phase 3: incidents on their procedure (ADR-047) — 2026-11-28 [1405/09/07]
+- Incidents no longer need a project: a site, factory or plant reports and follows its own (Safety tab on the unit
+  page); access, profile, numbering and alerts follow the place. Migration 0048 (additive).
+- Flash report: when it was found, when the employer knew, the emergency response, what is still to verify.
+- Every report runs the procedure of its place's profile; the steps of the case move its stages and none skips them
+  (completing the investigation needs the analysis stage, closing needs the closing stage); stages without a step are
+  finished from the timeline; the effectiveness stage finishes itself once every action is verified; reopening goes back
+  to the analysis; classification and actions keep the procedure's data current and name stages that became required.
+- A reportable notification becomes a statutory deadline of its own (never extended); the case page shows the procedure
+  bar and the nearest deadline; stage buttons and requests for more time in the procedure tab.
+- Selftest 456/456.
+
 ### Procedure-driven platform, phase 2: shared procedure infrastructure (ADR-047) — 2026-11-27 [1405/09/06]
 - Deadline arithmetic in the time zone of a place: calendar and working hours and days, holidays, daylight-saving
   changes (tested for Paris, New York, Tehran), statutory rules in calendar time with their own trigger, live clocks.

@@ -20,3 +20,6 @@
 | N — مصاحبه‌ی محرمانه | بیننده‌ی سوابق فقط وجودش را می‌بیند و با ذخیره از بین نمی‌برد | Selftest «investigation: a confidential interview is hidden…» |
 | O — تمدید اقدام بحرانی | درخواست‌کننده تأیید نمی‌کند؛ مسئول ایمنی دیگر؛ مهلت اولیه می‌ماند | Selftest «capa: more time on a critical action…» و «once approved the due date moves…» |
 | P — شواهد اجرا | اقدام با اولویت بالا در پروفایل حرفه‌ای بی شواهد انجام‌شده نمی‌شود | Selftest «capa: a high-priority action is marked done with its evidence» |
+| ADR-047 H — شرکت کوچک بی پروژه | حادثه در کارخانه بی پروژه، شماره با کد کارخانه، رویه‌ی پروفایل، بستن فقط پس از مرحله‌های لازم | Selftest «an incident at a factory without a project… (scenario H)» و «a near miss with nothing to correct cannot close before…» |
+| ADR-047 E — بررسی دیرهنگام | گزارش ۳۰ ساعت پس از وقوع: مهلت گذشته از همان ابتدا، یادآوری، گذشتن مهلت، تشدید، تمدید با حفظ مهلت اولیه | Selftest «procedure: …breached at once», «at the deadline the breach is recorded…», «once approved, the date in force moves…» |
+| ADR-047 G — الزام قانونی | مهلت قانونی جدا، از آگاهی کارفرما، تمدیدناپذیر | Selftest «a notification the law requires becomes a statutory deadline…» و «cannot extend a statutory deadline» |

@@ -85,9 +85,9 @@ export function HsePage({ projectId, projectCode }: { projectId: string; project
               <Button size="sm" variant="primary" onClick={() => setDlg('incident')}><AlertTriangle className="size-3.5" />{h.newIncident}</Button>
             </div>}
           </div>
-          {v === 'incidents' ? <Incidents projectId={projectId} code={projectCode} /> : v === 'observations' ? <Observations projectId={projectId} code={projectCode} />
+          {v === 'incidents' ? <IncidentRegister base={`/hse/projects/${projectId}`} code={projectCode} /> : v === 'observations' ? <Observations projectId={projectId} code={projectCode} />
             : v === 'actions' ? <Actions projectId={projectId} /> : <Dashboard projectId={projectId} manage={d.can.manage} />}
-          {dlg === 'incident' && <QuickReport projectId={projectId} onClose={() => setDlg(null)} />}
+          {dlg === 'incident' && <QuickReport path={`/hse/projects/${projectId}/incidents`} onClose={() => setDlg(null)} />}
           {dlg === 'observation' && <ObservationDialog projectId={projectId} onClose={() => setDlg(null)} />}
         </div>
       );
@@ -279,13 +279,14 @@ function ExposureDialog({ projectId, onClose }: { projectId: string; onClose: ()
 
 /* ---------------------------------------------------------------- incidents */
 
-function Incidents({ projectId, code }: { projectId: string; code: string }) {
+/* the incidents of a project or of a site (base: /hse/projects/<id> or /hse/units/<id>) */
+export function IncidentRegister({ base, code }: { base: string; code: string }) {
   const { t, fmt } = useT();
   const h = t.hse;
   const [status, setStatus] = useState('');
   const [kind, setKind] = useState('');
   const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(kind ? { kind } : {}) }).toString();
-  const r = useResource((signal) => api<{ items: Incident[]; names: Record<string, string | null> }>('GET', `/hse/projects/${projectId}/incidents${qs ? `?${qs}` : ''}`, { signal }), [projectId, qs], ['hse']);
+  const r = useResource((signal) => api<{ items: Incident[]; names: Record<string, string | null> }>('GET', `${base}/incidents${qs ? `?${qs}` : ''}`, { signal }), [base, qs], ['hse']);
   const sel = 'h-8 rounded-md border border-line-input bg-surface px-2 text-sm';
   return (
     <Panel flush>
@@ -340,7 +341,7 @@ export function PersonPick({ value, onChange }: { value: string; onChange: (v: s
 }
 
 /* the quick report: what anyone can say in a minute, on a phone too; the safety officer classifies it afterwards */
-export function QuickReport({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+export function QuickReport({ path, onClose }: { path: string; onClose: () => void }) {
   const { t } = useT();
   const h = t.hse;
   const toast = useToast();
@@ -357,10 +358,17 @@ export function QuickReport({ projectId, onClose }: { projectId: string; onClose
   const [privacy, setPrivacy] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [meta, setMeta] = useState<Record<string, FileMeta>>({});
+  /* ADR-047 flash report: when it was found and when the employer knew (the clocks of legal deadlines), the emergency response, what is still to verify */
+  const [discoveredAt, setDiscoveredAt] = useState('');
+  const [awareAt, setAwareAt] = useState('');
+  const [emergency, setEmergency] = useState<string>('');
+  const [toVerify, setToVerify] = useState<string[]>([]);
+  const instantOf = (v: string) => (v ? new Date(v).toISOString() : null);
   const toggle = (k: string) => setTypes((x) => (x.includes(k) ? x.filter((y) => y !== k) : x.length < 8 ? [...x, k] : x));
   const ok = title.trim().length >= 3 && types.length > 0 && occurredOn <= todayIso() && (!hurt || (people.length > 0 && people.every((p) => p.person.trim())));
   const send = async (draft: boolean) => {
-    const x = await api<{ id: string; number: string }>('POST', `/hse/projects/${projectId}/incidents`, { body: {
+    const x = await api<{ id: string; number: string }>('POST', path, { body: {
+      discoveredAt: instantOf(discoveredAt), employerAwareAt: instantOf(awareAt), emergency: emergency || null, toVerify,
       occurredOn, occurredTime: occurredTime || null, title: title.trim(), location: location.trim() || null, description: description.trim() || null, immediateAction: immediateAction.trim() || null,
       eventTypes: types, persons: hurt ? people.map((p) => ({ person: p.person.trim(), employer: p.employer, employerName: p.employerName.trim() || null })) : [], potential, photos, privacy: hurt && privacy, draft,
     } });
@@ -390,12 +398,20 @@ export function QuickReport({ projectId, onClose }: { projectId: string; onClose
         {people.length < 50 && <Button size="sm" variant="ghost" className="self-start" onClick={() => setPeople((x) => [...x, { person: '', employer: 'own', employerName: '' }])}><Plus className="size-3.5" />{h.addPersonQ}</Button>}
         <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} /><span>{h.privacy}<span className="block text-xs text-fg-2">{h.privacyHelp}</span></span></label>
       </div>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label={h.flash.discoveredAt} type="datetime-local" dir="ltr" value={discoveredAt} onChange={setDiscoveredAt} optional />
+        <TextField label={h.flash.awareAt} type="datetime-local" dir="ltr" value={awareAt} onChange={setAwareAt} optional hint={h.flash.awareHelp} />
+        <SelectField label={h.flash.emergency} value={emergency} onChange={setEmergency} options={[{ value: '', label: '—' }, ...(['none', 'first-aid', 'medical', 'ambulance', 'fire-brigade', 'evacuation', 'unknown'] as const).map((k) => ({ value: k, label: h.flash.emergencies[k] }))]} />
+      </div>
       <SelectField label={h.couldBe} value={potential} onChange={(v) => setPotential(v as Potential)} options={POTENTIALS.map((p) => ({ value: p, label: `${h.potentials[p]} — ${h.potentialHelp[p]}` }))} />
       <label className="flex flex-col gap-1 text-sm font-medium">{h.description}
         <textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}
         <textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <div className="flex flex-col gap-1 text-sm font-medium">{h.photos}<FilesInput value={photos} onChange={setPhotos} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={8} /></div>
+      <div className="flex flex-col gap-1.5"><span className="text-sm font-medium">{h.flash.toVerify}</span><span className="text-xs text-fg-2">{h.flash.toVerifyHelp}</span>
+        <div className="flex flex-wrap gap-1.5">{(['time', 'location', 'persons', 'consequences', 'potential', 'description'] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={toVerify.includes(k)} onClick={() => setToVerify((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))} className={cn('rounded-full border px-2.5 py-1 text-xs', toVerify.includes(k) ? 'border-warning bg-warning-soft text-fg' : 'border-line text-fg-2')}>{h.flash.verifyKeys[k]}</button>))}</div></div>
       <Button variant="ghost" size="sm" className="self-start" disabled={!ok} onClick={() => void send(true)}>{h.saveDraft}</Button>
     </FormDialog>
   );

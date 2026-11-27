@@ -15,6 +15,7 @@ export const fa: Dict = {
     employee: 'کارمند', external: 'بیرونی', contractor: 'پیمانکار',
   },
   errors: {
+    'procedure-stages-open': 'هنوز مرحله‌هایی از رویه باز است: اول آن‌ها را تمام کنید (زبانه‌ی «رویه»).', 'fixed-deadline': 'مهلتی که قانون، قرارداد یا بیمه تعیین کرده تمدید نمی‌شود.', 'run-open': 'این رکورد از قبل یک رویه دارد.', 'extension-pending': 'یک درخواست مهلت بیشتر در انتظار است.',
     'request-open': 'این فرم هم‌اکنون در تأیید است.', 'already-approved': 'این فرم قبلاً تأیید شده است.', 'no-approver': 'کسی جز خود شما نمی‌تواند این فرم را تأیید کند. از مدیر سامانه بخواهید نقش‌های تأیید را به همکاران بدهد.', 'version-conflict': 'کس دیگری در این فاصله فرم را تغییر داده است. صفحه را تازه کنید و دوباره امتحان کنید.', 'numbering-not-configured': 'شماره‌گذاری این فرم هنوز تنظیم نشده است.',
     'project-required': 'پروژه‌ای را که این درخواست درباره‌ی آن است انتخاب کنید.',
     generic: 'مشکلی پیش آمد. دوباره تلاش کنید؛ اگر تکرار شد به مدیر سامانه خبر دهید.', network: 'ارتباط با سرور برقرار نیست. شبکه را بررسی و دوباره تلاش کنید.',
@@ -423,6 +424,7 @@ export const fa: Dict = {
     raisedRisk: 'افزایش به {p}: فعالیت پرخطر ({t})', raisedLock: 'افزایش به {p}: حداقل قفل‌شده در {l}', why: { mandatory: 'همیشه روشن', 'high-risk': 'محل پرخطر', profile: 'بر اساس پروفایل', off: 'در این پروفایل خاموش' },
   },
   proc: {
+    markDone: 'انجام شد', markDoneTitle: 'پایان مرحله: {s}', markDoneHelp: 'کوتاه بنویسید چه شد؛ در سابقه می‌ماند.', askMore: 'درخواست مهلت بیشتر', decide: 'تصمیم', grant: 'پذیرفتن', refuse: 'رد', newDue: 'مهلت تازه', reason: 'دلیل', next: 'مهلت بعدی', now: 'اکنون',
     myTasks: 'کارهای من', myTasksSub: 'هر مرحله‌ای از رویه‌ها که منتظر شماست، در همه‌ی ماژول‌ها، فوری‌ترین اول.', none: 'چیزی منتظر شما نیست.', open: 'باز کردن',
     procedure: 'رویه', version: 'نسخه‌ی {n}', timeZone: 'زمان‌ها به وقت {tz}', views: { stages: 'مرحله‌ها', deadlines: 'مهلت‌ها', history: 'سابقه' },
     status: { waiting: 'در پیش', active: 'در جریان', done: 'انجام‌شده', skipped: 'لازم نیست', rejected: 'ردشده' }, approval: 'در انتظار تأیید', returned: 'برگشت داده شد', round: 'دور {n}',
@@ -431,7 +433,7 @@ export const fa: Dict = {
     since: '{t} از شروع', hm: '{h} ساعت و {m} دقیقه', dh: '{d} روز و {h} ساعت', m: '{m} دقیقه',
     kinds: { internal: 'رویه‌ی داخلی', statutory: 'قانونی', contractual: 'قراردادی', insurance: 'بیمه', investigation: 'بررسی', action: 'اقدام' },
     source: 'منبع', trigger: 'شروع از', triggers: { occurrence: 'وقوع', discovery: 'کشف', 'employer-awareness': 'آگاهی کارفرما', submission: 'گزارش', classification: 'طبقه‌بندی', assignment: 'تعیین مسئول', 'stage-start': 'شروع مرحله', 'previous-stage-done': 'پایان مرحله‌ی قبل', 'regulatory-trigger': 'رویداد قانونی', 'capa-approval': 'تأیید برنامه‌ی اقدام' },
-    events: { started: 'شروع رویه', 'stage-activated': 'شروع مرحله', 'stage-done': 'پایان مرحله', 'stage-rejected': 'رد مرحله', 'stage-returned': 'برگشت', 'stage-skipped': 'مرحله لازم نبود', 'stage-reset': 'مرحله باید دوباره انجام شود', reminder: 'یادآوری فرستاده شد', warning: 'نزدیک شدن مهلت', breach: 'مهلت گذشت', escalation: 'ارجاع به مدیریت', notified: 'اعلان', escalated: 'تشدید', 'context-changed': 'تغییر طبقه‌بندی', 'deadline-added': 'افزودن مهلت', 'deadline-met': 'انجام در مهلت', 'extension-requested': 'درخواست مهلت بیشتر', 'extension-approved': 'تمدید پذیرفته شد', 'extension-rejected': 'تمدید رد شد', completed: 'پایان رویه', cancelled: 'لغو رویه' },
+    events: { reopened: 'بازگشایی', started: 'شروع رویه', 'stage-activated': 'شروع مرحله', 'stage-done': 'پایان مرحله', 'stage-rejected': 'رد مرحله', 'stage-returned': 'برگشت', 'stage-skipped': 'مرحله لازم نبود', 'stage-reset': 'مرحله باید دوباره انجام شود', reminder: 'یادآوری فرستاده شد', warning: 'نزدیک شدن مهلت', breach: 'مهلت گذشت', escalation: 'ارجاع به مدیریت', notified: 'اعلان', escalated: 'تشدید', 'context-changed': 'تغییر طبقه‌بندی', 'deadline-added': 'افزودن مهلت', 'deadline-met': 'انجام در مهلت', 'extension-requested': 'درخواست مهلت بیشتر', 'extension-approved': 'تمدید پذیرفته شد', 'extension-rejected': 'تمدید رد شد', completed: 'پایان رویه', cancelled: 'لغو رویه' },
     nowRequired: 'پس از تغییر طبقه‌بندی اکنون لازم است: {s}', parallel: 'هم‌زمان', noRun: 'هنوز رویه‌ای برای این رکورد اجرا نشده.',
   },
   hse: {
@@ -494,6 +496,12 @@ export const fa: Dict = {
     reportable: { yes: 'باید اعلام شود', no: 'اعلام لازم نیست', 'to-assess': 'نیازمند بررسی' },
     quickHelp: 'همین حالا بگویید چه شد؛ طبقه‌بندی با مسئول ایمنی است. چیزی در این فرم قطعی نیست.', whatKind: 'چه اتفاقی افتاد؟', anyoneHurt: 'کسی آسیب دید یا بیمار شد؟', anyoneHurtHelp: 'فقط نام‌ها: پیامد را مسئول ایمنی ثبت می‌کند.',
     addPersonQ: 'افزودن نفر', couldBe: 'چقدر می‌توانست بدتر باشد؟', saveDraft: 'نگه داشتن به‌صورت پیش‌نویس',
+    flash: {
+      discoveredAt: 'زمان کشف', awareAt: 'زمان آگاهی کارفرما', awareHelp: 'مهلت‌های قانونی اغلب از این لحظه شمرده می‌شوند.', emergency: 'واکنش اضطراری',
+      emergencies: { none: 'لازم نبود', 'first-aid': 'کمک‌های اولیه در محل', medical: 'درمان پزشکی', ambulance: 'آمبولانس خبر شد', 'fire-brigade': 'آتش‌نشانی خبر شد', evacuation: 'تخلیه', unknown: 'هنوز معلوم نیست' },
+      toVerify: 'نیاز به تأیید', toVerifyHelp: 'آنچه را مطمئن نیستید علامت بزنید: مسئول ایمنی آن را بررسی می‌کند.', verifyKeys: { time: 'زمان', location: 'محل', persons: 'افراد', consequences: 'پیامدها', potential: 'شدت بالقوه', description: 'شرح' },
+      place: 'محل', siteIncidents: 'حادثه‌های این محل (بی پروژه)',
+    },
     caseUi: {
       tabs: { overview: 'نمای کلی', people: 'افراد آسیب‌دیده', classification: 'طبقه‌بندی', investigation: 'بررسی', actions: 'اقدام‌ها', pse: 'ایمنی فرایند', regulatory: 'اعلان و گزارش', history: 'سابقه' },
       sif: 'پتانسیل مرگبار', preliminaryManage: 'اطلاعات اولیه‌ی گزارش‌دهنده است: پیامد هر نفر را ثبت کنید، طبقه‌بندی کنید، بعد «ارزیابی انجام شد».', preliminary: 'گزارش شما رسید. مسئول ایمنی در حال ارزیابی آن است.',

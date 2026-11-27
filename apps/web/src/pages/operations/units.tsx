@@ -3,7 +3,7 @@
    (construction, expansion, repowering) and it outlives them. Modules work "for" a unit the same way they work for a
    project: the same pages and data, opened from the unit. */
 import { useMemo, useState } from 'react';
-import { ChevronRight, FolderKanban, Layers, MapPin, Pencil, Plus } from 'lucide-react';
+import { ChevronRight, FolderKanban, Layers, MapPin, Pencil, Plus, AlertTriangle } from 'lucide-react';
 import { Badge, Button, cn, Code, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { CAPABILITIES, LIFECYCLE_STAGE_KEYS, LIFECYCLE_STAGES, OPERATIONAL_UNIT_TYPE_KEYS } from '@pax/shared';
 import { api } from '@/lib/api';
@@ -18,6 +18,7 @@ import { moduleOf } from '@/modules/registry';
 import { navigate as go, useRoute } from '@/lib/router';
 import { FormsRegister } from '../forms/register';
 import { Shell } from '@/shell/shell';
+import { IncidentRegister, QuickReport } from '../hse/hse';
 import { Loaded, PageHeader, StatusBadge } from '../common';
 
 const STAGE_TONE: Record<string, 'info' | 'success' | 'warning' | 'neutral'> = { operation: 'success', maintenance: 'warning', decommissioning: 'neutral' };
@@ -170,6 +171,8 @@ export function UnitPage({ id }: { id: string }) {
   const route = useRoute();
   const { can } = useReady();
   const tab = route.query.get('tab') ?? 'overview';
+  /* ADR-047: a site, factory or plant reports and follows its own incidents, without a project */
+  const safety = ready.access.modules.includes('hse-quality') && (can('hse-quality.report.create') || can('hse-quality.record.view'));
   return (
     <Shell crumbs={[{ label: o.title, path: '/operations' }, { label: r.data ? `${r.data.code} — ${r.data.name}` : '…' }]}>
       <Loaded r={r}>{(u) => {
@@ -186,7 +189,9 @@ export function UnitPage({ id }: { id: string }) {
               {u.canManage && <Button variant="secondary" onClick={() => setEdit(true)}><Pencil className="size-4" />{t.common.edit}</Button>}
             </PageHeader>
             <Tabs value={tab} onValueChange={(v) => go(`/u/${id}`, { tab: v }, { replace: true })}>
-            <TabsList><TabsTrigger value="overview">{t.project.overview}</TabsTrigger>{can('forms.entry.create') && <TabsTrigger value="forms">{t.forms.tab}</TabsTrigger>}</TabsList>
+            <TabsList><TabsTrigger value="overview">{t.project.overview}</TabsTrigger>{can('forms.entry.create') && <TabsTrigger value="forms">{t.forms.tab}</TabsTrigger>}
+              {safety && <TabsTrigger value="hse">{t.hse.tab}</TabsTrigger>}</TabsList>
+            {safety && <TabsContent value="hse" className="pt-4"><SiteSafety unitId={id} code={u.code} /></TabsContent>}
             {can('forms.entry.create') && <TabsContent value="forms" className="pt-4"><FormsRegister projectId={null} unitId={id} /></TabsContent>}
             <TabsContent value="overview" className="pt-4">
             <div className="flex flex-col gap-4">
@@ -243,5 +248,21 @@ export function UnitPage({ id }: { id: string }) {
         );
       }}</Loaded>
     </Shell>
+  );
+}
+
+function SiteSafety({ unitId, code }: { unitId: string; code: string }) {
+  const { t } = useT();
+  const { can } = useReady();
+  const [report, setReport] = useState(false);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-fg-2">{t.hse.flash.siteIncidents}</p>
+        {can('hse-quality.report.create') && <Button size="sm" className="ms-auto" onClick={() => setReport(true)}><AlertTriangle className="size-3.5" />{t.hse.newIncident}</Button>}
+      </div>
+      <IncidentRegister base={`/hse/units/${unitId}`} code={code} />
+      {report && <QuickReport path={`/hse/units/${unitId}/incidents`} onClose={() => setReport(false)} />}
+    </div>
   );
 }

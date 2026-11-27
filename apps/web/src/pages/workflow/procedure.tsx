@@ -121,7 +121,7 @@ export function LifecycleBar({ tl, selected, onSelect }: { tl: ProcTimeline; sel
 }
 
 /* the stages, deadlines and history of a run */
-export function ProcedureTimeline({ tl }: { tl: ProcTimeline }) {
+export function ProcedureTimeline({ tl, stageAction, deadlineAction }: { tl: ProcTimeline; stageAction?: (n: ProcNodeView) => ReactNode; deadlineAction?: (d: ProcDeadline) => ReactNode }) {
   const { t, lang, fmt } = useT();
   const [view, setView] = useState<'stages' | 'deadlines' | 'history'>('stages');
   const [selected, setSelected] = useState<string | null>(() => tl.nodes.find((n) => n.status === 'active')?.id ?? null);
@@ -146,7 +146,7 @@ export function ProcedureTimeline({ tl }: { tl: ProcTimeline }) {
               <Badge tone={n.status === 'active' ? 'info' : n.status === 'done' ? 'success' : n.status === 'rejected' ? 'danger' : 'neutral'}>{t.proc.status[n.status]}</Badge>
               {n.outcome === 'returned' && <Badge tone="warning">{t.proc.returned}</Badge>}
               {n.round > 1 && <span className="text-2xs text-fg-2">{fill(t.proc.round, { n: fmt.num(n.round) })}</span>}
-              {(n.status === 'active' || n.status === 'done') && <span className="ms-auto"><ClockBadge c={c} /></span>}
+              {(n.status === 'active' || n.status === 'done') && <span className="ms-auto flex items-center gap-2"><ClockBadge c={c} />{n.status === 'active' && stageAction?.(n)}</span>}
             </div>
             {n.status !== 'waiting' && n.status !== 'skipped' && <dl className="mt-2 grid grid-cols-[minmax(120px,auto)_1fr] gap-x-3 gap-y-0.5 text-xs">
               <dt className="text-fg-2">{t.proc.responsible}</dt><dd>{n.people.map(name).join('، ') || '—'}</dd>
@@ -162,7 +162,7 @@ export function ProcedureTimeline({ tl }: { tl: ProcTimeline }) {
       {view === 'deadlines' && <ul className="flex flex-col gap-2">{tl.deadlines.map((d) => (
         <li key={d.id} className="rounded-lg border border-line p-3 text-xs">
           <div className="flex flex-wrap items-center gap-2"><Badge tone={d.kind === 'statutory' || d.kind === 'contractual' ? 'warning' : 'neutral'}>{t.proc.kinds[d.kind]}</Badge><span className="text-sm font-medium">{d.nodeId ? nodeName(d.nodeId) : d.label}</span>
-            <span className="ms-auto"><ClockBadge c={liveClock(d, now)} /></span></div>
+            <span className="ms-auto flex items-center gap-2"><ClockBadge c={liveClock(d, now)} />{deadlineAction?.(d)}</span></div>
           <p className="mt-1 text-fg-2">{t.proc.trigger}: {(t.proc.triggers as Record<string, string>)[d.trigger] ?? d.trigger} ({at(d.triggerAt)}) · {t.proc.originalDue}: <span className="num">{at(d.originalDue)}</span>{d.extended && <> · {t.proc.revisedDue}: <span className="num">{at(d.due)}</span></>}</p>
           <p className="text-2xs text-fg-3">{t.proc.source}: {d.source}</p>
           {d.extensions.map((x) => <p key={x.id} className="mt-1 rounded bg-surface-2 px-2 py-1">{at(x.at)} · {name(x.by)}: {at(x.from)} → {at(x.to)} — {x.reason} · <b>{(t.hse.capa.extStates as Record<string, string>)[x.status]}</b>{x.decidedBy && ` (${name(x.decidedBy)})`}</p>)}
@@ -215,4 +215,9 @@ export function MyTasksPage() {
       </Panel>
     </Shell>
   );
+}
+
+/* the nearest open deadline of a run, for the header of a record */
+export function nextDeadline(tl: ProcTimeline): ProcDeadline | null {
+  return tl.deadlines.filter((d) => d.status === 'open' && d.due).sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!))[0] ?? null;
 }

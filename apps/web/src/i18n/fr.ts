@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    'procedure-stages-open': 'Des étapes de la procédure sont encore ouvertes : terminez-les d\'abord (onglet Procédure).', 'fixed-deadline': 'Une échéance fixée par la loi, un contrat ou un assureur ne se prolonge pas.', 'run-open': 'Cet enregistrement suit déjà une procédure.', 'extension-pending': 'Une demande de délai est déjà en attente.',
     'request-open': 'Ce formulaire est déjà en approbation.', 'already-approved': 'Ce formulaire est déjà approuvé.', 'no-approver': "Personne d'autre que vous ne peut approuver ce formulaire. Demandez à l'administrateur d'attribuer les rôles d'approbation.", 'version-conflict': 'Quelqu\'un a modifié ce formulaire entre-temps. Rechargez et réessayez.', 'numbering-not-configured': "La numérotation de ce formulaire n'est pas encore configurée.",
     'project-required': 'Choisissez le projet concerné par cette demande.',
     generic: 'Une erreur est survenue. Réessayez ; si elle persiste, prévenez votre administrateur.', network: 'Pas de connexion au serveur. Vérifiez le réseau et réessayez.',
@@ -423,6 +424,7 @@ export const fr: Dict = {
     raisedRisk: 'relevé à {p} : activité à haut risque ({t})', raisedLock: 'relevé à {p} : minimum verrouillé au niveau {l}', why: { mandatory: 'toujours actif', 'high-risk': 'lieu à haut risque', profile: 'selon le profil', off: 'inactif dans ce profil' },
   },
   proc: {
+    markDone: 'Terminé', markDoneTitle: 'Étape terminée : {s}', markDoneHelp: 'Dites brièvement ce qui a été fait ; cela reste dans l\'historique.', askMore: 'Demander un délai', decide: 'Décider', grant: 'Accorder', refuse: 'Refuser', newDue: 'Nouvelle échéance', reason: 'Motif', next: 'Prochaine échéance', now: 'Maintenant',
     myTasks: 'Mes tâches', myTasksSub: 'Chaque étape de procédure qui vous attend, dans tous les modules, la plus urgente d\'abord.', none: 'Rien ne vous attend.', open: 'Ouvrir',
     procedure: 'Procédure', version: 'version {n}', timeZone: 'Heures de {tz}', views: { stages: 'Étapes', deadlines: 'Échéances', history: 'Historique' },
     status: { waiting: 'À venir', active: 'En cours', done: 'Fait', skipped: 'Non requis', rejected: 'Rejeté' }, approval: 'en attente d\'approbation', returned: 'renvoyé', round: 'tour {n}',
@@ -431,7 +433,7 @@ export const fr: Dict = {
     since: '{t} depuis le début', hm: '{h} h {m} min', dh: '{d} j {h} h', m: '{m} min',
     kinds: { internal: 'Procédure interne', statutory: 'Légale', contractual: 'Contractuelle', insurance: 'Assurance', investigation: 'Analyse', action: 'Action' },
     source: 'Source', trigger: 'À partir de', triggers: { occurrence: 'la survenance', discovery: 'la découverte', 'employer-awareness': 'la connaissance par l\'employeur', submission: 'le signalement', classification: 'la classification', assignment: 'la désignation', 'stage-start': 'le début de l\'étape', 'previous-stage-done': 'la fin de l\'étape précédente', 'regulatory-trigger': 'le fait générateur légal', 'capa-approval': 'l\'approbation du plan d\'actions' },
-    events: { started: 'Procédure démarrée', 'stage-activated': 'Étape démarrée', 'stage-done': 'Étape terminée', 'stage-rejected': 'Étape rejetée', 'stage-returned': 'Renvoyé', 'stage-skipped': 'Étape non requise', 'stage-reset': 'Étape à refaire', reminder: 'Rappel envoyé', warning: 'Échéance proche', breach: 'Échéance dépassée', escalation: 'Escalade à la direction', notified: 'Notification', escalated: 'Escalade', 'context-changed': 'Classification modifiée', 'deadline-added': 'Échéance ajoutée', 'deadline-met': 'Échéance tenue', 'extension-requested': 'Délai demandé', 'extension-approved': 'Délai accordé', 'extension-rejected': 'Délai refusé', completed: 'Procédure terminée', cancelled: 'Procédure annulée' },
+    events: { reopened: 'Rouvert', started: 'Procédure démarrée', 'stage-activated': 'Étape démarrée', 'stage-done': 'Étape terminée', 'stage-rejected': 'Étape rejetée', 'stage-returned': 'Renvoyé', 'stage-skipped': 'Étape non requise', 'stage-reset': 'Étape à refaire', reminder: 'Rappel envoyé', warning: 'Échéance proche', breach: 'Échéance dépassée', escalation: 'Escalade à la direction', notified: 'Notification', escalated: 'Escalade', 'context-changed': 'Classification modifiée', 'deadline-added': 'Échéance ajoutée', 'deadline-met': 'Échéance tenue', 'extension-requested': 'Délai demandé', 'extension-approved': 'Délai accordé', 'extension-rejected': 'Délai refusé', completed: 'Procédure terminée', cancelled: 'Procédure annulée' },
     nowRequired: 'Requis après la reclassification : {s}', parallel: 'en parallèle', noRun: 'Aucune procédure en cours pour cet enregistrement.',
   },
   hse: {
@@ -494,6 +496,12 @@ export const fr: Dict = {
     reportable: { yes: 'À déclarer', no: 'Non déclarable', 'to-assess': 'À évaluer' },
     quickHelp: 'Dites ce qui s\'est passé maintenant ; le responsable HSE classe ensuite. Rien ici n\'est définitif.', whatKind: 'Que s\'est-il passé ?', anyoneHurt: 'Quelqu\'un a-t-il été blessé ou malade ?', anyoneHurtHelp: 'Seulement les noms : le responsable HSE enregistre la conséquence.',
     addPersonQ: 'Ajouter une personne', couldBe: 'Quelle aurait pu être la gravité ?', saveDraft: 'Garder en brouillon',
+    flash: {
+      discoveredAt: 'Découvert à', awareAt: 'Connu de l\'employeur à', awareHelp: 'Les délais légaux partent souvent de là.', emergency: 'Secours',
+      emergencies: { none: 'Aucun', 'first-aid': 'Premiers soins sur place', medical: 'Soins médicaux', ambulance: 'Ambulance appelée', 'fire-brigade': 'Pompiers appelés', evacuation: 'Évacuation', unknown: 'Pas encore connu' },
+      toVerify: 'À vérifier', toVerifyHelp: 'Cochez ce dont vous n\'êtes pas sûr : le responsable HSE le vérifie.', verifyKeys: { time: 'Heure', location: 'Lieu', persons: 'Personnes', consequences: 'Conséquences', potential: 'Gravité potentielle', description: 'Description' },
+      place: 'Site', siteIncidents: 'Incidents du site (hors projet)',
+    },
     caseUi: {
       tabs: { overview: 'Vue d\'ensemble', people: 'Victimes', classification: 'Classification', investigation: 'Analyse', actions: 'Actions', pse: 'Sécurité des procédés', regulatory: 'Déclarations', history: 'Historique' },
       sif: 'Potentiel mortel', preliminaryManage: 'Informations préliminaires du déclarant : donnez la conséquence de chaque personne, classez, puis validez l\'évaluation.', preliminary: 'Votre déclaration est reçue. Le responsable HSE l\'évalue.',
