@@ -27,10 +27,10 @@ export class FormsController {
   }
 
   /* one's own forms need no view permission: the creating permission opens the register */
-  @Get('submissions') @RequirePermission('forms.submission.create')
+  @Get('submissions') @RequirePermission('forms.entry.create')
   list(@Ctx() ctx: RequestContext, @Query(new ZodPipe(submissionQuery)) q: SubmissionQuery) { return this.forms.list(ctx, q); }
 
-  @Post('submissions') @RequirePermission('forms.submission.create') @HttpCode(201)
+  @Post('submissions') @RequirePermission('forms.entry.create') @HttpCode(201)
   create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createSubmissionBody)) b: CreateSubmissionBody) { return this.forms.create(ctx, b); }
 
   /* approvers read the form they decide on without any forms permission: the service checks participation */
@@ -40,27 +40,27 @@ export class FormsController {
     return this.forms.get(ctx, sid);
   }
 
-  @Put('submissions/:id') @RequirePermission('forms.submission.create')
+  @Put('submissions/:id') @RequirePermission('forms.entry.create')
   update(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(updateSubmissionBody)) b: UpdateSubmissionBody) { return this.forms.update(ctx, sid, b.data, b.expectedVersion); }
 
-  @Post('submissions/:id/submit') @RequirePermission('forms.submission.create')
+  @Post('submissions/:id/submit') @RequirePermission('forms.entry.create')
   submit(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(submitSubmissionBody)) b: SubmitSubmissionBody) { return this.forms.submit(ctx, sid, b.expectedVersion); }
 
-  @Post('submissions/:id/withdraw') @RequirePermission('forms.submission.create') @HttpCode(204)
+  @Post('submissions/:id/withdraw') @RequirePermission('forms.entry.create') @HttpCode(204)
   async withdraw(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(withdrawBody)) b: { reason?: string }) { await this.forms.withdraw(ctx, sid, b.reason); }
 
-  @Post('submissions/:id/void') @RequirePermission('forms.submission.create') @HttpCode(204)
+  @Post('submissions/:id/void') @RequirePermission('forms.entry.create') @HttpCode(204)
   async void(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(voidSubmissionBody)) b: VoidSubmissionBody) { await this.forms.void(ctx, sid, b.reason); }
 
-  @Delete('submissions/:id') @RequirePermission('forms.submission.create') @HttpCode(204)
+  @Delete('submissions/:id') @RequirePermission('forms.entry.create') @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('id', id) sid: string) { await this.forms.remove(ctx, sid); }
 
-  @Post('submissions/:id/client-sent') @RequirePermission('forms.submission.respond') @HttpCode(204)
+  @Post('submissions/:id/client-sent') @RequirePermission('forms.client.respond') @HttpCode(204)
   async sent(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(clientSentBody)) b: ClientSentBody) { await this.forms.sendToClient(ctx, sid, b); }
 
-  @Post('submissions/:id/client-answer') @RequirePermission('forms.submission.respond') @HttpCode(204)
+  @Post('submissions/:id/client-answer') @RequirePermission('forms.client.respond') @HttpCode(204)
   async answer(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(clientAnswerBody)) b: ClientAnswerBody) { await this.forms.clientAnswer(ctx, sid, b); }
 
-  @Post('submissions/:id/revise') @RequirePermission('forms.submission.create') @HttpCode(201)
+  @Post('submissions/:id/revise') @RequirePermission('forms.entry.create') @HttpCode(201)
   revise(@Ctx() ctx: RequestContext, @Param('id', id) sid: string) { return this.forms.revise(ctx, sid); }
 }

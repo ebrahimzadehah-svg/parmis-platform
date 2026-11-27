@@ -191,8 +191,8 @@ export class FormsService {
     await this.follow(db, rows);
     return {
       items: rows.map((r) => this.summary(r)),
-      canCreate: scope ? await this.can(ctx, 'forms.submission.create', scope) : (await this.authz.check(ctx, 'forms.submission.create')).allowed,
-      canRespond: scope ? await this.can(ctx, 'forms.submission.respond', scope) : false,
+      canCreate: scope ? await this.can(ctx, 'forms.entry.create', scope) : (await this.authz.check(ctx, 'forms.entry.create')).allowed,
+      canRespond: scope ? await this.can(ctx, 'forms.client.respond', scope) : false,
     };
   }
 
@@ -206,7 +206,7 @@ export class FormsService {
     const scope = this.scopeOf(r);
     const own = !!r.created_by && fromBin(r.created_by) === me;
     const trail = r.request_id ? await this.workflow.trail(db, fromBin(r.request_id)) : null;
-    const respond = await this.can(ctx, 'forms.submission.respond', scope);
+    const respond = await this.can(ctx, 'forms.client.respond', scope);
     const s = this.summary(r);
     const people = new Set<string>([s.createdBy, ...(trail ? [...trail.history.map((h) => h.actor), ...trail.route.flatMap((x) => x.groups.flatMap((g) => g.members))] : [])]);
     const names = await this.identity.namesOf([...people].filter(Boolean));
@@ -234,7 +234,7 @@ export class FormsService {
   private async scopeFor(ctx: RequestContext, t: FormTemplate, projectId: string | null): Promise<Scope> {
     if (t.scope === 'project' && !projectId) throw new ProblemException(400, 'project-required', 'Choose the project this form is about');
     if (!projectId) {
-      const d = await this.authz.check(ctx, 'forms.submission.create', { projectId: null, legalEntityId: null, orgUnitId: null });
+      const d = await this.authz.check(ctx, 'forms.entry.create', { projectId: null, legalEntityId: null, orgUnitId: null });
       if (!d.allowed && d.reason !== 'no-grant') throw new ProblemException(400, 'project-required', 'Choose the project this form is about');
       return { projectId: null, legalEntityId: null, orgUnitId: null };
     }
@@ -266,7 +266,7 @@ export class FormsService {
     const me = this.me(ctx);
     const t = this.template(b.form);
     const scope = await this.scopeFor(ctx, t, b.projectId);
-    await this.authz.assert(ctx, 'forms.submission.create', scope);
+    await this.authz.assert(ctx, 'forms.entry.create', scope);
     return this.db(ctx).transaction().execute(async (trx) => {
       const d = await this.ensureDefinition(trx, t, me);
       const values = this.check(d.schema, b.data, !!b.submit);
@@ -277,7 +277,7 @@ export class FormsService {
         title: await this.titleOf(t, d.schema, values), data: JSON.stringify(values), amount: formAmount(d.schema, values), currency: typeof values.cur === 'string' ? values.cur : null,
         status: 'draft', created_by: toBin(me), updated_by: toBin(me),
       }).execute();
-      await this.audit.record(trx, ctx, { action: 'forms.submission.created', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, projectId: scope.projectId } });
+      await this.audit.record(trx, ctx, { action: 'forms.entry.created', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, projectId: scope.projectId } });
       if (!b.submit) return { id, status: 'draft' as FormStatus, number: null };
       const r = await this.load(trx, id, true);
       return this.submitIn(trx, ctx, r, t, me);
@@ -316,7 +316,7 @@ export class FormsService {
   private async submitIn(trx: Kysely<any>, ctx: RequestContext, r: Row, t: FormTemplate, me: string): Promise<{ id: string; status: FormStatus; number: string | null }> {
     const id = fromBin(r.id);
     const scope = this.scopeOf(r);
-    await this.authz.assert(ctx, 'forms.submission.create', scope);
+    await this.authz.assert(ctx, 'forms.entry.create', scope);
     const schema = await this.schemaOf(trx, r.version_id);
     const values = this.check(schema, json<FormValues>(r.data), true);
     /* the number on the first sending (D-74); kept when it comes back and in every revision */
@@ -394,7 +394,7 @@ export class FormsService {
     const me = this.me(ctx);
     const r = await this.load(trx, id, true);
     if (!(await this.mayRead(ctx, r, me))) throw notFound();
-    await this.authz.assert(ctx, 'forms.submission.respond', this.scopeOf(r));
+    await this.authz.assert(ctx, 'forms.client.respond', this.scopeOf(r));
     const t = this.template(r.form_key);
     if (!t.client) throw new ProblemException(409, 'invalid-state', 'This form does not go to the client');
     return { r, t, me };
@@ -437,7 +437,7 @@ export class FormsService {
       const r = await this.load(trx, id, true);
       if (!(await this.mayRead(ctx, r, me))) throw notFound();
       const own = !!r.created_by && fromBin(r.created_by) === me;
-      if (!own) await this.authz.assert(ctx, 'forms.submission.respond', this.scopeOf(r));
+      if (!own) await this.authz.assert(ctx, 'forms.client.respond', this.scopeOf(r));
       if (r.client_status !== 'revise' || r.superseded_by) throw new ProblemException(409, 'invalid-state', 'A revision is opened when the client asks for changes');
       const t = this.template(r.form_key);
       const d = await this.ensureDefinition(trx, t, me);

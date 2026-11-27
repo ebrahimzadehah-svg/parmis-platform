@@ -11,15 +11,15 @@ export const manifest = defineManifest({
   dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs'] },
   permissions: [
     /* fill in and send forms in the projects (or the company) of the scope; one's own forms are always visible */
-    'forms.submission.create',
+    'forms.entry.create',
     /* see every form of the scope, except personnel forms (leave, penalty, advance...) */
     'forms.submission.view',
     /* personnel forms of others: only HR and management (docs/modules/forms.md 3) */
     'forms.personnel.view',
     /* record sending to the client and the client's answer */
-    'forms.submission.respond',
+    'forms.client.respond',
     /* approver in the forms' routes (the route decides who; this permission is the right to decide at all) */
-    'forms.submission.approve',
+    'forms.approval.decide',
     /* form builder and company settings of the forms (F-2) */
     'forms.definition.manage',
   ],

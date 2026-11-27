@@ -30,7 +30,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: 'executive', version: 4, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
     /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2) */
-    permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.submission.create', 'forms.personnel.view', 'forms.submission.approve'].filter((p) => all.includes(p)),
+    permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.entry.create', 'forms.personnel.view', 'forms.approval.decide'].filter((p) => all.includes(p)),
   },
   {
     key: 'read-only', version: 1, maxScope: 'company', locked: false, assignableToExternal: true,
@@ -43,22 +43,22 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: 'project-member', version: 4, maxScope: 'project', locked: false, assignableToExternal: true,
     name: { fa: 'عضو پروژه', en: 'Project member', fr: 'Membre du projet' },
     /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule; v4: fills in forms (6.2) */
-    permissions: (all) => ['company-core.project.view', 'workflow.general.submit', 'project-controls.schedule.view', 'forms.submission.create'].filter((p) => all.includes(p)),
+    permissions: (all) => ['company-core.project.view', 'workflow.general.submit', 'project-controls.schedule.view', 'forms.entry.create'].filter((p) => all.includes(p)),
   },
   /* ---------- the people of the forms' routes (6.2; docs/modules/forms.md 3): the legacy signature chains ---------- */
   ...([
     ['project-manager', { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' },
-      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.submission.respond']],
+      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond']],
     ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view']],
     ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view']],
     ['finance-officer', { fa: 'مالی و حسابداری', en: 'Finance officer', fr: 'Comptable' }, ['forms.submission.view', 'project-controls.cost.view']],
     ['storekeeper', { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' }, []],
-    ['qc-engineer', { fa: 'کنترل کیفیت', en: 'Quality control engineer', fr: 'Ingénieur qualité' }, ['project-controls.schedule.view', 'forms.submission.view', 'forms.submission.respond']],
-    ['document-controller', { fa: 'کنترل مدارک', en: 'Document controller', fr: 'Gestionnaire documentaire' }, ['forms.submission.view', 'forms.submission.respond']],
+    ['qc-engineer', { fa: 'کنترل کیفیت', en: 'Quality control engineer', fr: 'Ingénieur qualité' }, ['project-controls.schedule.view', 'forms.submission.view', 'forms.client.respond']],
+    ['document-controller', { fa: 'کنترل مدارک', en: 'Document controller', fr: 'Gestionnaire documentaire' }, ['forms.submission.view', 'forms.client.respond']],
     ['engineering-lead', { fa: 'سرپرست مهندسی', en: 'Engineering lead', fr: "Responsable d'ingénierie" }, ['project-controls.schedule.view', 'forms.submission.view']],
   ] as const).map(([key, name, extra]): RoleTemplate => ({
     key, version: 1, maxScope: 'company', locked: false, assignableToExternal: false, name,
-    permissions: (all) => ['company-core.project.view', 'forms.submission.create', 'forms.submission.approve', ...extra].filter((p) => all.includes(p)),
+    permissions: (all) => ['company-core.project.view', 'forms.entry.create', 'forms.approval.decide', ...extra].filter((p) => all.includes(p)),
   })),
   {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */

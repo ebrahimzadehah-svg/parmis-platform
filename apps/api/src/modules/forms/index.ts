@@ -18,7 +18,7 @@ export const formsModule: PaxModule = {
   migrations: { '0029_forms_core': formsCore },
   /* one request type per ready-made form that is approved; the company changes the route in the workflow definitions */
   requestTypes: FORM_TEMPLATES.filter((t) => t.approval).map((t) => ({
-    key: `forms.${t.key}`, money: t.definition.fields.some((f) => f.amount), approvePermission: 'forms.submission.approve',
+    key: `forms.${t.key}`, money: t.definition.fields.some((f) => f.amount), approvePermission: 'forms.approval.decide',
     template: { name: t.name.en, version: formRoute(t) },
   })),
   eventHandlers: {
