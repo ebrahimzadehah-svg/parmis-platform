@@ -122,7 +122,7 @@ function ReportBody({ d, c, project, month }: { d: ScheduleData; c: CostData | n
         [<b>{rp.total}</b>, fmt.pct(totals.plannedPct), <b>{fmt.pct(totals.actualPct)}</b>, <span className={diff < 0 ? 'text-danger' : ''}>{fmt.pct(diff)}</span>],
       ]} />
       {totals.curve.length > 1 && <div className="mt-3"><LineChart xs={totals.curve.map((x) => x.date)} height={200} yMax={100} xTickEvery={Math.max(1, Math.round(totals.curve.length / 8))}
-        series={[{ label: rp.planned, values: totals.curve.map((x) => x.planned * 100), dashed: true }, { label: rp.actual, values: totals.curve.map((x) => { const p = (s.progressPoints ?? []).filter((q) => q.dataDate <= x.date).pop(); return x.date > s.dataDate! ? undefined : (p ? p.actual * 100 : 0); }) }]}
+        series={[{ label: rp.planned, values: totals.curve.map((x) => x.planned * 100), role: 'planned' }, { label: rp.actual, role: 'actual', values: totals.curve.map((x) => { const p = (s.progressPoints ?? []).filter((q) => q.dataDate <= x.date).pop(); return x.date > s.dataDate! ? undefined : (p ? p.actual * 100 : 0); }) }]}
         xLabel={(x) => fmt.date(x)} yFormat={(v) => `${fmt.num(v)}%`} valueFormat={(v) => `${fmt.num(Math.round(v))}%`} ariaLabel={rp.s.progress} /></div>}
 
       {e && c && <>

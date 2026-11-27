@@ -35,7 +35,7 @@ export const fr: Dict = {
   },
   nav: {
     industries: 'Solutions sectorielles',
-    systemPage: 'Système et sécurité', readiness: 'Maturité des modules',
+    systemPage: 'Système et sécurité', vizLab: 'Atelier de visualisation', readiness: 'Maturité des modules',
     console: 'Console', main: 'Navigation principale', overview: 'Vue d’ensemble', companies: 'Sociétés', catalogue: 'Catalogue', flags: 'Interrupteurs de fonctions', activity: 'Journal d’activité', staff: 'Personnel',
     account: 'Compte', language: 'Langue', theme: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Système', collapse: 'Réduire le menu', expand: 'Déplier le menu', openMenu: 'Ouvrir le menu',
   },

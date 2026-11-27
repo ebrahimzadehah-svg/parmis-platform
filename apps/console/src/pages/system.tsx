@@ -4,7 +4,7 @@
    reaches this page (the API returns counts by kind only). */
 import { useState } from 'react';
 import { Activity, Bot, Boxes, CheckCircle2, Clock, Database, KeyRound, Lock, Rocket, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
-import { Badge, BarChart, Button, KpiTile, Legend, Panel, Progress, SERIES, Tabs, TabsContent, TabsList, TabsTrigger, cn, type Tone } from '@pax/ui';
+import { Badge, BarChart, Button, KpiTile, Panel, Progress, Tabs, TabsContent, TabsList, TabsTrigger, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
@@ -175,9 +175,8 @@ function SecurityTab() {
           </div>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Panel title={t.system.signIns14}>
-              <BarChart data={s.daily.map((d) => ({ x: d.day, values: [d.ok, d.failed] }))} series={[t.system.succeeded, t.system.failedLabel]} height={200}
+              <BarChart data={s.daily.map((d) => ({ x: d.day, values: [d.ok, d.failed] }))} series={[{ label: t.system.succeeded, role: 'actual' }, { label: t.system.failedLabel, role: 'negative' }]} height={200}
                 xLabel={(x) => dayLabel.format(new Date(`${x}T12:00:00Z`))} yFormat={(v) => fmt.num(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={t.system.signIns14} />
-              <Legend className="mt-2" items={[{ label: t.system.succeeded, color: SERIES[0] }, { label: t.system.failedLabel, color: SERIES[1] }]} />
             </Panel>
             <Panel title={t.system.last7}>
               <div className="divide-y divide-line">

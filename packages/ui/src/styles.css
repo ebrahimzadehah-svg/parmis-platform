@@ -59,9 +59,28 @@
   --focus: #168575;
 
   /* chart series, fixed order */
-  --chart-1: #14907f;
-  --chart-2: #3b6fd4;
-  --chart-3: #c9671c;
+  --chart-1: #527565;
+  --chart-2: #7a8185;
+  --chart-3: #728f7d;
+  /* Visualization system (ADR-045; charts/viz.ts): tonal sage and graphite, muted semantic colours */
+  --viz-sage-900: #29483c;
+  --viz-sage-700: #527565;
+  --viz-sage-500: #728f7d;
+  --viz-sage-300: #b4c7b9;
+  --viz-sage-100: #dde5de;
+  --viz-sage-50: #eef1ee;
+  --viz-graphite-900: #292d30;
+  --viz-graphite-700: #50565a;
+  --viz-graphite-500: #7a8185;
+  --viz-graphite-300: #abb0b3;
+  --viz-graphite-100: #d8dbdd;
+  --viz-graphite-50: #f0f1f2;
+  --viz-positive: #4f8a5b;
+  --viz-warning: #a87a2c;
+  --viz-critical: #b5524a;
+  --viz-info: #5a7394;
+  --viz-grid: #edeff0;
+  --viz-axis: #c9cdd0;
 
   /* density (comfortable) */
   --row-h: 36px;
@@ -128,9 +147,28 @@
   --accent-soft-strong: #13362f;
   --focus: #22a690;
 
-  --chart-1: #22a690;
-  --chart-2: #5b8def;
-  --chart-3: #d4742a;
+  --chart-1: #8fb39e;
+  --chart-2: #8e9599;
+  --chart-3: #6e917d;
+  /* Visualization system (ADR-045; charts/viz.ts): tonal sage and graphite, muted semantic colours */
+  --viz-sage-900: #e3ece5;
+  --viz-sage-700: #8fb39e;
+  --viz-sage-500: #6e917d;
+  --viz-sage-300: #4b6556;
+  --viz-sage-100: #2f3f36;
+  --viz-sage-50: #222b26;
+  --viz-graphite-900: #e6e8ea;
+  --viz-graphite-700: #bcc1c4;
+  --viz-graphite-500: #8e9599;
+  --viz-graphite-300: #62686c;
+  --viz-graphite-100: #3a3f42;
+  --viz-graphite-50: #26292b;
+  --viz-positive: #7db58a;
+  --viz-warning: #d4a85c;
+  --viz-critical: #de857c;
+  --viz-info: #93a9c6;
+  --viz-grid: #232629;
+  --viz-axis: #3a3f42;
 
   --nav-bg: #0a0b0d;
   --nav-hover: #18181b;

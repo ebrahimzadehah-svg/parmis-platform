@@ -6,6 +6,18 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Visualization system (ADR-045) — 2026-11-27 [1405/09/06]
+- Central chart layer in @pax/ui: tonal sage and graphite tokens with muted semantic colours (light and dark, CSS =
+  TypeScript, 3:1 for every mark), semantic series roles (actual, planned, budget, committed, forecast, baseline...),
+  shared tested arithmetic (zero baseline, missing data as gaps, waterfall, shares, variance by meaning).
+- Components rebuilt or added: bar (grouped, stacked, budget-versus-actual overlap, target line, direct values), line
+  and area, horizontal bars with references, bullet, progress, donut, waterfall, risk heat grid, sparkline, KPI strip,
+  toggling dot legends, keyboard tooltips, click to drill down.
+- Every existing chart moved to semantic roles; resource histogram and printed Gantt on the tokens; the on-screen
+  Gantt stays an engineering exception. Owner console: Visualization Lab (demo data, themes, RTL/LTR, fa/en/fr, phone
+  width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
+  enterprise-grade standard and the management profiles to come.
+
 ### Health and safety, step H-1 (PHASE6_PLAN 6.3a) — 2026-11-27 [1405/09/06]
 - New module hse-quality. Numbered incidents (injury or illness, near miss, environmental, property damage) with
   potential, outcome per OSHA 1904.7 (first aid, medical treatment, restricted work, lost time, fatality), days away

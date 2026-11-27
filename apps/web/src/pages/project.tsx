@@ -227,7 +227,7 @@ function SCurve({ totals, points, dataDate }: { totals: { curve: { date: string;
     <Panel title={t.project.sCurve} meta={t.project.sCurveSub}>
       {!points.length && <p className="mb-2 text-xs text-fg-2">{t.project.noProgressYet}</p>}
       <LineChart xs={xs} height={240} xTickEvery={Math.max(1, Math.round(xs.length / 8))} yMax={100}
-        series={[{ label: t.project.plannedSeries, values: totals.curve.map((c) => c.planned * 100), dashed: true }, { label: t.project.actualSeries, values: actual }]}
+        series={[{ label: t.project.plannedSeries, values: totals.curve.map((c) => c.planned * 100), role: 'planned' }, { label: t.project.actualSeries, values: actual, role: 'actual', area: true }]}
         xLabel={(x) => fmt.date(x)} yFormat={(v) => `${fmt.num(v)}%`} valueFormat={(v) => `${fmt.num(Math.round(v))}%`} ariaLabel={t.project.sCurve}
         marker={marker >= 0 ? { index: marker, label: t.schedule.pg.dataDate } : undefined} />
     </Panel>

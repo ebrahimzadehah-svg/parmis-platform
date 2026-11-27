@@ -33,7 +33,7 @@ export const en = {
   },
   nav: {
     industries: 'Industry solutions',
-    systemPage: 'System and security', readiness: 'Module readiness',
+    systemPage: 'System and security', vizLab: 'Visualization Lab', readiness: 'Module readiness',
     console: 'Console', main: 'Main navigation', overview: 'Overview', companies: 'Companies', catalogue: 'Catalogue', flags: 'Feature switches', activity: 'Activity log', staff: 'Staff',
     account: 'Account', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', collapse: 'Collapse sidebar', expand: 'Expand sidebar', openMenu: 'Open menu',
   },

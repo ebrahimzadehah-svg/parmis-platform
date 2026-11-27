@@ -35,7 +35,7 @@ export const fa: Dict = {
   },
   nav: {
     industries: 'راهکارهای صنعتی',
-    systemPage: 'سامانه و امنیت', readiness: 'آمادگی ماژول‌ها',
+    systemPage: 'سامانه و امنیت', vizLab: 'آزمایشگاه نمودارها', readiness: 'آمادگی ماژول‌ها',
     console: 'کنسول', main: 'منوی اصلی', overview: 'نمای کلی', companies: 'شرکت‌ها', catalogue: 'کاتالوگ', flags: 'کلیدهای امکانات', activity: 'گزارش فعالیت‌ها', staff: 'کارکنان',
     account: 'حساب', language: 'زبان', theme: 'پوسته', light: 'روشن', dark: 'تیره', system: 'مانند سیستم', collapse: 'جمع کردن منو', expand: 'باز کردن منو', openMenu: 'باز کردن منو',
   },

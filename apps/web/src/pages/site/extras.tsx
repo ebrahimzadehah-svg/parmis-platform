@@ -420,9 +420,9 @@ export function Dashboard({ projectId }: { projectId: string }) {
               <KpiTile label="TRIR" value={rate(d.safety.trir)} sub={x.trirHelp} />
             </div>
             <div className="grid gap-4 xl:grid-cols-2">
-              <Panel title={x.peoplePerDay}><BarChart data={d.series.map((s) => ({ x: s.date, values: [s.people] }))} series={[t.site.kpi.people]} height={200} xLabel={label} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={x.peoplePerDay} /></Panel>
-              <Panel title={x.manHoursPerDay}><BarChart data={d.series.map((s) => ({ x: s.date, values: [s.manHours] }))} series={[t.site.manHoursLabel]} height={200} xLabel={label} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={x.manHoursPerDay} /></Panel>
-              <Panel title={x.machinesStoppages}><BarChart data={d.series.map((s) => ({ x: s.date, values: [s.equipment, s.stoppageHours] }))} series={[t.site.kpi.equipment, t.site.kpi.stoppage]} height={200} xLabel={label} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={x.machinesStoppages} /></Panel>
+              <Panel title={x.peoplePerDay}><BarChart data={d.series.map((s) => ({ x: s.date, values: [s.people] }))} series={[{ label: t.site.kpi.people, role: 'actual' }]} height={200} xLabel={label} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={x.peoplePerDay} /></Panel>
+              <Panel title={x.manHoursPerDay}><BarChart data={d.series.map((s) => ({ x: s.date, values: [s.manHours] }))} series={[{ label: t.site.manHoursLabel, role: 'actual' }]} height={200} xLabel={label} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={x.manHoursPerDay} /></Panel>
+              <Panel title={x.machinesStoppages}><BarChart data={d.series.map((s) => ({ x: s.date, values: [s.equipment, s.stoppageHours] }))} series={[{ label: t.site.kpi.equipment, role: 'actual' }, { label: t.site.kpi.stoppage, role: 'warning' }]} height={200} xLabel={label} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num(v)} ariaLabel={x.machinesStoppages} /></Panel>
               <Panel title={x.safety}>
                 <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
                   <dt className="text-fg-2">{x.approvedManHours}</dt><dd className="num">{fmt.num(d.safety.manHours)}</dd>

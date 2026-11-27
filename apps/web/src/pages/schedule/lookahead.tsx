@@ -100,7 +100,7 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
       </Panel>
 
       {stats.weeks.length > 1 && <Panel title={la.ppcTrend}><LineChart xs={stats.weeks.map((w) => w.weekStart)} height={200} yMax={100} xTickEvery={Math.max(1, Math.round(stats.weeks.length / 6))}
-        series={[{ label: 'PPC', values: stats.weeks.map((w) => w.ppc * 100) }, { label: '80%', values: stats.weeks.map(() => 80), dashed: true }]} xLabel={(x) => fmt.date(x)} yFormat={(v) => `${fmt.num(v)}%`} valueFormat={(v) => `${fmt.num(Math.round(v))}%`} ariaLabel={la.ppcTrend} /></Panel>}
+        series={[{ label: 'PPC', values: stats.weeks.map((w) => w.ppc * 100), role: 'actual' }, { label: '80%', values: stats.weeks.map(() => 80), role: 'baseline' }]} xLabel={(x) => fmt.date(x)} yFormat={(v) => `${fmt.num(v)}%`} valueFormat={(v) => `${fmt.num(Math.round(v))}%`} ariaLabel={la.ppcTrend} /></Panel>}
 
       <Panel title={la.plans} flush>
         {p.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{la.noPlans}</p> : <div className="divide-y divide-line">{p.items.slice(0, 8).map((x) => <PlanCard key={x.weekStart} projectId={projectId} plan={x} canEdit={p.canEdit} />)}</div>}

@@ -122,7 +122,7 @@ function Curves({ d, c, p }: { d: ScheduleData; c: CostData; p: CostPicture }) {
   return (
     <Panel title={ct.curve} meta={unit}>
       <LineChart xs={xs} height={240} xTickEvery={Math.max(1, Math.round(xs.length / 7))}
-        series={[{ label: 'PV', values: xs.map((x) => pvAt(curve, x) / scale), dashed: true }, { label: 'EV', values: xs.map((x) => { const v = evAt(x); return v === undefined ? undefined : v / scale; }) }, { label: 'AC', values: xs.map((x) => (x > dd ? undefined : actualCostAt(costs, x, c.settings.advancesInAc) / scale)) }]}
+        series={[{ label: 'PV', values: xs.map((x) => pvAt(curve, x) / scale), role: 'planned' }, { label: 'EV', role: 'actual', values: xs.map((x) => { const v = evAt(x); return v === undefined ? undefined : v / scale; }) }, { label: 'AC', role: 'committed', values: xs.map((x) => (x > dd ? undefined : actualCostAt(costs, x, c.settings.advancesInAc) / scale)) }]}
         xLabel={(x) => fmt.date(x)} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.money(v * scale, c.settings.baseCurrency)} ariaLabel={ct.curve}
         marker={{ index: xs.indexOf(dd), label: t.schedule.pg.dataDate }} />
     </Panel>
@@ -138,7 +138,7 @@ function Trend({ d, p }: { d: ScheduleData; p: CostPicture }) {
     <Panel title={ct.trend} meta={ct.trendBand}>
       {pts.length < 2 ? <p className="text-sm text-fg-2">{ct.trendNeed}</p> : (
         <LineChart xs={pts.map((x) => x.date)} height={240} yMax={1.5} xTickEvery={Math.max(1, Math.round(pts.length / 6))}
-          series={[{ label: 'SPI', values: pts.map((x) => (x.spi === undefined ? undefined : Math.min(1.5, x.spi))) }, { label: 'CPI', values: pts.map((x) => (x.cpi === undefined ? undefined : Math.min(1.5, x.cpi))) }, { label: '1.0', values: pts.map(() => 1), dashed: true }]}
+          series={[{ label: 'SPI', values: pts.map((x) => (x.spi === undefined ? undefined : Math.min(1.5, x.spi))), role: 'actual' }, { label: 'CPI', values: pts.map((x) => (x.cpi === undefined ? undefined : Math.min(1.5, x.cpi))), color: 'var(--viz-graphite-700)' }, { label: '1.0', values: pts.map(() => 1), role: 'baseline' }]}
           xLabel={(x) => fmt.date(x)} yFormat={(v) => fmt.qty(v)} valueFormat={(v) => fmt.qty(v)} ariaLabel={ct.trend} />
       )}
     </Panel>
@@ -162,7 +162,7 @@ function Monthly({ c, p }: { c: CostData; p: CostPicture }) {
   const top = Math.max(1, ...keys.map((k) => Math.max(plan.get(k) ?? 0, act.get(k) ?? 0))); const scale = top >= 1e10 ? 1e9 : top >= 1e7 ? 1e6 : top >= 1e4 ? 1e3 : 1;
   return (
     <Panel title={ct.monthly} meta={scale > 1 ? `×${fmt.compact(scale)} ${c.settings.baseCurrency}` : c.settings.baseCurrency}>
-      <BarChart data={keys.map((k) => ({ x: k, values: [(plan.get(k) ?? 0) / scale, (act.get(k) ?? 0) / scale] }))} series={[ct.planned, ct.actual]} height={220}
+      <BarChart data={keys.map((k) => ({ x: k, values: [(plan.get(k) ?? 0) / scale, (act.get(k) ?? 0) / scale] }))} series={[{ label: ct.planned, role: 'budget' }, { label: ct.actual, role: 'actual' }]} mode="overlap" height={220}
         xLabel={(k) => labels.get(k) ?? k} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.money(v * scale, c.settings.baseCurrency)} ariaLabel={ct.monthly} />
     </Panel>
   );

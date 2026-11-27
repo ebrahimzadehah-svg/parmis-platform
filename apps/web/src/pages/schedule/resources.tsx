@@ -359,14 +359,14 @@ function Histogram({ L, resources }: { L: LoadInput; resources: ResourceView[] }
       {bars.every((b) => !b.v) ? <p className="text-sm text-fg-2">{rs.noDemand}</p> : (
         <div dir="ltr">
           <svg viewBox={`0 0 ${W} ${H}`} className="h-[220px] w-full" role="img" aria-label={rs.histTitle} preserveAspectRatio="none">
-            {ticks.map((v) => <g key={v}><line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--line)" /><text x={pad.l - 4} y={y(v)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--fg-2)">{fmt.compact(v)}</text></g>)}
+            {ticks.map((v) => <g key={v}><line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--viz-grid)" /><text x={pad.l - 4} y={y(v)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--fg-2)">{fmt.compact(v)}</text></g>)}
             {bars.map((b, i) => (
               <g key={b.label}>
-                <rect x={pad.l + i * bw + bw * 0.15} y={y(b.v)} width={bw * 0.7} height={Math.max(0, y(0) - y(b.v))} fill={cap && b.v > cap + 1e-9 ? 'var(--danger)' : 'var(--accent)'} opacity={0.85}><title>{`${fmt.date(b.label)}: ${fmt.qty(b.v)}`}</title></rect>
+                <rect x={pad.l + i * bw + bw * 0.15} y={y(b.v)} width={bw * 0.7} height={Math.max(0, y(0) - y(b.v))} fill={cap && b.v > cap + 1e-9 ? 'var(--viz-critical)' : 'var(--viz-sage-700)'} rx={2}><title>{`${fmt.date(b.label)}: ${fmt.qty(b.v)}`}</title></rect>
                 {i % every === 0 && <text x={pad.l + i * bw + bw / 2} y={H - 8} textAnchor="middle" fontSize="10" fill="var(--fg-2)">{fmt.date(b.label)}</text>}
               </g>
             ))}
-            {cap && <line x1={pad.l} x2={W - pad.r} y1={y(cap)} y2={y(cap)} stroke="var(--danger)" strokeDasharray="5 4" strokeWidth={1.5} />}
+            {cap && <line x1={pad.l} x2={W - pad.r} y1={y(cap)} y2={y(cap)} stroke="var(--viz-graphite-700)" strokeDasharray="5 4" strokeWidth={1.25} />}
           </svg>
           <div className="mt-1 flex flex-wrap gap-4 text-2xs text-fg-2" dir="auto">
             <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-accent" />{rs.demand}</span>
@@ -398,9 +398,9 @@ function CostCurve({ L, defs }: { L: LoadInput; defs: ResourceDef[] }) {
     <Panel title={rs.costTitle} actions={currencies.length > 1 && <Segmented ariaLabel={rs.cols.currency} value={c} onChange={setCur} options={currencies.map((x) => ({ value: x, label: x }))} />}>
       <div className="grid gap-4 lg:grid-cols-2">
         <div><p className="mb-1 text-xs font-medium text-fg-2">{rs.monthly} ({unit})</p>
-          <BarChart data={xs.map((x) => ({ x, values: [months.get(x)! / scale] }))} series={[rs.monthly]} height={220} xLabel={(x) => labels.get(x) ?? x} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.money(v * scale, c)} ariaLabel={rs.monthly} /></div>
+          <BarChart data={xs.map((x) => ({ x, values: [months.get(x)! / scale] }))} series={[{ label: rs.monthly, role: 'actual' }]} height={220} xLabel={(x) => labels.get(x) ?? x} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.money(v * scale, c)} ariaLabel={rs.monthly} /></div>
         <div><p className="mb-1 text-xs font-medium text-fg-2">{rs.cumulative} ({unit})</p>
-          <LineChart xs={xs} height={220} xTickEvery={Math.max(1, Math.round(xs.length / 6))} series={[{ label: rs.cumulative, values: cum.map((v) => v / scale) }]} xLabel={(x) => labels.get(x) ?? x} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.money(v * scale, c)} ariaLabel={rs.cumulative} /></div>
+          <LineChart xs={xs} height={220} xTickEvery={Math.max(1, Math.round(xs.length / 6))} series={[{ label: rs.cumulative, values: cum.map((v) => v / scale), role: 'actual', area: true }]} xLabel={(x) => labels.get(x) ?? x} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.money(v * scale, c)} ariaLabel={rs.cumulative} /></div>
       </div>
     </Panel>
   );

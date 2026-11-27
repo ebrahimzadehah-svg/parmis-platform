@@ -1,56 +1,58 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../cn';
+import {
+  CATEGORICAL, ROLES, areaPath, isValue, labelStep, linePath, niceScale, seriesColor, seriesDashed, shares, varianceRole, viz, waterfall,
+  type Value, type VizRole, type WaterfallStep,
+} from './viz';
 
-/* Hand-written SVG charts: one y-axis, thin horizontal gridlines, hover tooltip, legend for >= 2 series,
-   time always left-to-right (the plot is dir="ltr" in Persian too; labels are localised by the caller).
-   Series colours come from --chart-1..3 (fixed order, validated for colour-blind safety). */
+/* PAX Visualization System, components (docs/design/VISUALIZATION_SYSTEM.md; ADR-045). Hand-written SVG, no chart
+   library: full control of RTL, Persian numbers and dates, dark mode and the size of the bundle, and no licence to
+   carry. Every colour comes from a semantic role or the tonal categorical sequence in viz.ts. Common rules: zero
+   baseline for bars, a missing value is a gap (never a zero), hairline gridlines, small dot legends that toggle a
+   series, a tooltip on hover and on keyboard focus, click to drill down when the caller allows it. The plot keeps time
+   left to right in Persian too (dir="ltr" on the plot only); labels and the legend follow the reader's direction. */
 
-export const SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)'] as const;
+/** kept for older callers: the first categorical tones */
+export const SERIES = [CATEGORICAL[0]!, CATEGORICAL[1]!, CATEGORICAL[2]!] as const;
+export interface SeriesSpec { label: string; role?: VizRole; color?: string; dashed?: boolean }
+const spec = (s: string | SeriesSpec): SeriesSpec => (typeof s === 'string' ? { label: s } : s);
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
     if (!ref.current) return;
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e!.contentRect.width)));
     ro.observe(ref.current);
     return () => ro.disconnect();
   }, []);
   return [ref, w] as const;
 }
 
-function niceMax(v: number, ticks = 4) {
-  const raw = v / ticks;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
-  return { max: step * ticks, step };
-}
+/* ---------------------------------------------------------------- legend, tooltip, insight */
 
-export function Legend({ items, className }: { items: Array<{ label: string; color: string; dashed?: boolean }>; className?: string }) {
+export function Legend({ items, className, hidden, onToggle }: {
+  items: Array<{ label: string; color: string; dashed?: boolean }>; className?: string; hidden?: ReadonlySet<number>; onToggle?: (i: number) => void;
+}) {
   return (
-    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-2', className)}>
-      {items.map((it) => (
-        <span key={it.label} className="inline-flex items-center gap-1.5">
-          {it.dashed ? (
-            <svg width="14" height="6" aria-hidden><line x1="0" x2="14" y1="3" y2="3" stroke={it.color} strokeWidth="2" strokeDasharray="3 2" /></svg>
-          ) : (
-            <span aria-hidden className="h-2 w-2.5 rounded-[2px]" style={{ background: it.color }} />
-          )}
-          {it.label}
-        </span>
-      ))}
+    <div className={cn('flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-fg-2', className)}>
+      {items.map((it, i) => {
+        const off = hidden?.has(i);
+        const glyph = it.dashed
+          ? <svg width="14" height="6" aria-hidden><line x1="0" x2="14" y1="3" y2="3" stroke={it.color} strokeWidth="2" strokeDasharray="3 2" /></svg>
+          : <span aria-hidden className="size-2 rounded-full" style={{ background: it.color }} />;
+        return onToggle ? (
+          <button key={it.label} type="button" aria-pressed={!off} onClick={() => onToggle(i)} className={cn('inline-flex items-center gap-1.5 rounded px-0.5 hover:text-fg', off && 'opacity-40 line-through')}>{glyph}{it.label}</button>
+        ) : <span key={it.label} className="inline-flex items-center gap-1.5">{glyph}{it.label}</span>;
+      })}
     </div>
   );
 }
 
 function Tip({ x, y, w, children }: { x: number; y: number; w: number; children: ReactNode }) {
-  const left = Math.min(Math.max(x + 12, 4), w - 168);
+  const left = Math.min(Math.max(x + 12, 4), Math.max(4, w - 180));
   return (
-    <div
-      role="status"
-      className="pointer-events-none absolute z-10 min-w-36 rounded-md border border-line bg-surface px-2.5 py-2 text-xs text-fg shadow-float"
-      style={{ left, top: Math.max(0, y - 8) }}
-    >
+    <div role="status" className="pointer-events-none absolute z-10 min-w-40 rounded-md border border-line bg-surface px-2.5 py-2 text-xs text-fg shadow-float" style={{ left, top: Math.max(0, y - 8) }}>
       {children}
     </div>
   );
@@ -59,93 +61,151 @@ function Tip({ x, y, w, children }: { x: number; y: number; w: number; children:
 export function TipRow({ color, label, value, dashed }: { color: string; label: string; value: string; dashed?: boolean }) {
   return (
     <div className="flex items-center gap-2 py-0.5">
-      <span aria-hidden className={cn('h-0.5 w-2.5 rounded', dashed && 'opacity-70')} style={{ background: color }} />
+      {dashed ? <svg width="10" height="4" aria-hidden><line x1="0" x2="10" y1="2" y2="2" stroke={color} strokeWidth="2" strokeDasharray="3 2" /></svg>
+        : <span aria-hidden className="size-2 rounded-full" style={{ background: color }} />}
       <span className="text-fg-2">{label}</span>
       <span className="num ms-auto ps-3 font-medium">{value}</span>
     </div>
   );
 }
 
-/* ---------------------------------------------------------------- grouped bar chart */
+/** the one sentence a chart is about ("Spending rose 12% in Aban, driven by subcontractors") */
+export function ChartInsight({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn('mb-2 text-sm text-fg', className)}>{children}</p>;
+}
 
+function useSeriesToggle(n: number) {
+  const [hidden, setHidden] = useState<Set<number>>(new Set());
+  const toggle = (i: number) => setHidden((h) => { const x = new Set(h); if (x.has(i)) x.delete(i); else if (x.size < n - 1) x.add(i); return x; });
+  return [hidden, toggle] as const;
+}
+
+const Y_TEXT = { fontSize: 10, fill: 'var(--fg-3)' } as const;
+const X_TEXT = { fontSize: 11, fill: 'var(--fg-2)' } as const;
+const missing = '—';
+
+/* ---------------------------------------------------------------- bar chart (grouped, stacked, benchmark) */
+
+/** mode grouped: side by side; stacked: one column; overlap: the first series is the reference (budget, capacity)
+ *  behind the second (actual), Bullet-style. Missing values draw nothing and read "—" in the tooltip. */
 export function BarChart({
-  data, series, height = 180, xLabel, yFormat, valueFormat, ariaLabel,
+  data, series, height = 180, xLabel, yFormat, valueFormat, ariaLabel, mode = 'grouped', onSelect, showValues, legend, target,
 }: {
-  data: Array<{ x: string; values: number[] }>;
-  series: string[];
+  data: Array<{ x: string; values: Value[] }>;
+  series: Array<string | SeriesSpec>;
   height?: number;
   xLabel: (x: string) => string;
   yFormat: (v: number) => string;
   valueFormat: (v: number) => string;
   ariaLabel: string;
+  mode?: 'grouped' | 'stacked' | 'overlap';
+  onSelect?: (x: string, index: number) => void;
+  showValues?: boolean;
+  legend?: boolean;
+  target?: { value: number; label: string };
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const pad = { t: 8, r: 4, b: 22, l: 36 };
+  const specs = series.map(spec);
+  const [hidden, toggle] = useSeriesToggle(specs.length);
+  const on = specs.map((_, i) => !hidden.has(i));
+  const stackedTotals = data.map((d) => d.values.reduce<number>((a, v, i) => a + (on[i] && isValue(v) && v > 0 ? v : 0), 0));
+  const domain = mode === 'stacked' ? [...stackedTotals, ...data.flatMap((d) => d.values.filter((v, i) => on[i] && isValue(v) && v < 0))] : data.flatMap((d) => d.values.filter((_, i) => on[i]));
+  const sc = niceScale([...domain, target?.value]);
+  const pad = { t: showValues ? 16 : 8, r: 4, b: 22, l: 40 };
   const iw = Math.max(0, w - pad.l - pad.r);
   const ih = height - pad.t - pad.b;
-  const { max, step } = niceMax(Math.max(...data.flatMap((d) => d.values)));
+  const y = (v: number) => pad.t + ih - ((v - sc.min) / (sc.max - sc.min || 1)) * ih;
   const band = data.length ? iw / data.length : 0;
+  const visible = specs.map((_, i) => i).filter((i) => on[i]);
   const gap = 2;
-  const barW = Math.min(18, (band * 0.62 - gap * (series.length - 1)) / series.length);
-  const labelEvery = band > 0 ? Math.max(1, Math.ceil(64 / band)) : 1;
-  const y = (v: number) => pad.t + ih - (v / max) * ih;
+  const barW = mode === 'grouped' ? Math.max(2, Math.min(28, (band * 0.68 - gap * (visible.length - 1)) / Math.max(1, visible.length))) : Math.max(3, Math.min(36, band * 0.6));
+  const every = labelStep(band);
+  const showLegend = legend ?? specs.length > 1;
+  const bar = (x: number, bw: number, v: number, base: number, color: string, key: string | number, opacity = 1) => {
+    const a = y(base); const b = y(base + v); const top = Math.min(a, b); const h = Math.abs(a - b);
+    if (h < 0.5) return null;
+    const r = Math.min(2, bw / 2, h);
+    /* rounded only at the value's end */
+    const d = v >= 0
+      ? `M${x},${top + h} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${top + h} Z`
+      : `M${x},${top} V${top + h - r} Q${x},${top + h} ${x + r},${top + h} H${x + bw - r} Q${x + bw},${top + h} ${x + bw},${top + h - r} V${top} Z`;
+    return <path key={key} d={d} fill={color} opacity={opacity} />;
+  };
+  const key = (e: KeyboardEvent, i: number) => { if ((e.key === 'Enter' || e.key === ' ') && onSelect) { e.preventDefault(); onSelect(data[i]!.x, i); } };
   return (
-    <div ref={ref} dir="ltr" className="relative w-full select-none" style={{ height }}>
-      {w > 0 && (
-        <svg width={w} height={height} role="img" aria-label={ariaLabel} onMouseLeave={() => setHover(null)}>
-          {Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step).map((v) => (
-            <g key={v}>
-              <line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth={1} />
-              <text x={pad.l - 6} y={y(v)} dy="0.32em" textAnchor="end" fontSize="11" fill="var(--fg-2)" className="num">{yFormat(v)}</text>
-            </g>
-          ))}
-          {data.map((d, i) => {
-            const cx = pad.l + band * i + band / 2;
-            const groupW = barW * series.length + gap * (series.length - 1);
-            return (
-              <g key={d.x} onMouseEnter={() => setHover(i)}>
-                <rect x={pad.l + band * i} y={pad.t} width={band} height={ih} fill={hover === i ? 'var(--surface-2)' : 'transparent'} />
-                {d.values.map((v, s) => {
-                  const x = cx - groupW / 2 + s * (barW + gap);
-                  const top = y(v);
-                  const h = pad.t + ih - top;
-                  const r = Math.min(3, barW / 2, h);
-                  return (
-                    <path
-                      key={s}
-                      d={`M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${pad.t + ih} Z`}
-                      fill={SERIES[s]}
-                    />
-                  );
-                })}
-                {/* many narrow bars: label every few so the labels do not run into each other */}
-                {(data.length - 1 - i) % labelEvery === 0 && <text x={cx} y={height - 6} textAnchor="middle" fontSize="11" fill="var(--fg-2)">{xLabel(d.x)}</text>}
+    <div className="flex flex-col gap-2">
+      {showLegend && <Legend items={specs.map((s, i) => ({ label: s.label, color: seriesColor(i, s.role, s.color), }))} hidden={hidden} onToggle={toggle} />}
+      <div ref={ref} dir="ltr" className="relative w-full select-none" style={{ height }}>
+        {w > 0 && (
+          <svg width={w} height={height} role="img" aria-label={ariaLabel} onMouseLeave={() => setHover(null)}>
+            {sc.ticks.map((v) => (
+              <g key={v}>
+                <line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? viz('axis') : viz('grid')} strokeWidth={1} />
+                <text x={pad.l - 6} y={y(v)} dy="0.32em" textAnchor="end" className="num" {...Y_TEXT}>{yFormat(v)}</text>
               </g>
-            );
-          })}
-        </svg>
-      )}
-      {hover !== null && data[hover] && (
-        <Tip x={pad.l + band * hover + band / 2} y={pad.t} w={w}>
-          <div className="mb-1 font-medium">{xLabel(data[hover].x)}</div>
-          {series.map((s, i) => <TipRow key={s} color={SERIES[i]} label={s} value={valueFormat(data[hover].values[i])} />)}
-        </Tip>
-      )}
+            ))}
+            {data.map((d, i) => {
+              const cx = pad.l + band * i + band / 2;
+              const groupW = barW * visible.length + gap * (visible.length - 1);
+              let up = 0; let down = 0;
+              return (
+                <g key={d.x} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} onClick={onSelect ? () => onSelect(d.x, i) : undefined}
+                  onKeyDown={(e) => key(e, i)} tabIndex={onSelect ? 0 : -1} role={onSelect ? 'button' : undefined} aria-label={onSelect ? xLabel(d.x) : undefined} className={cn(onSelect && 'cursor-pointer outline-none')}>
+                  <rect x={pad.l + band * i} y={pad.t} width={band} height={ih} fill={hover === i ? viz('grid') : 'transparent'} opacity={0.7} />
+                  {mode === 'overlap' ? (() => {
+                    const [refI, actI] = [visible[0], visible[1]];
+                    const ref0 = refI !== undefined ? d.values[refI] : null; const act = actI !== undefined ? d.values[actI] : null;
+                    const wide = barW; const narrow = Math.max(2, barW * 0.55);
+                    return <>
+                      {refI !== undefined && isValue(ref0) && bar(cx - wide / 2, wide, ref0, 0, seriesColor(refI, specs[refI]!.role ?? 'budget', specs[refI]!.color), 'r')}
+                      {actI !== undefined && isValue(act) && bar(cx - narrow / 2, narrow, act, 0, seriesColor(actI, specs[actI]!.role ?? 'actual', specs[actI]!.color), 'a')}
+                    </>;
+                  })() : visible.map((s, k) => {
+                    const v = d.values[s];
+                    if (!isValue(v)) return null;
+                    const color = seriesColor(s, specs[s]!.role, specs[s]!.color);
+                    if (mode === 'stacked') { const base = v >= 0 ? up : down; if (v >= 0) up += v; else down += v; return bar(cx - barW / 2, barW, v, base, color, s); }
+                    return bar(cx - groupW / 2 + k * (barW + gap), barW, v, 0, color, s);
+                  })}
+                  {showValues && (() => {
+                    const total = mode === 'stacked' ? stackedTotals[i]! : mode === 'overlap' ? d.values[visible[1] ?? 0] : visible.length === 1 ? d.values[visible[0]!] : null;
+                    return isValue(total) ? <text x={cx} y={y(Math.max(0, total)) - 4} textAnchor="middle" className="num" fontSize={10} fill="var(--fg-2)">{valueFormat(total)}</text> : null;
+                  })()}
+                  {((data.length - 1 - i) % every === 0) && <text x={cx} y={height - 6} textAnchor="middle" {...X_TEXT}>{xLabel(d.x)}</text>}
+                </g>
+              );
+            })}
+            {target && <g><line x1={pad.l} x2={w - pad.r} y1={y(target.value)} y2={y(target.value)} stroke={viz('graphite700')} strokeDasharray="4 3" />
+              <text x={pad.l + 4} y={y(target.value) - 4} textAnchor="start" fontSize={10} fill="var(--fg-2)" style={{ unicodeBidi: 'plaintext' }}>{target.label}</text></g>}
+          </svg>
+        )}
+        {hover !== null && data[hover] && (
+          <Tip x={pad.l + band * hover + band / 2} y={pad.t} w={w}>
+            <div className="mb-1 font-medium">{xLabel(data[hover]!.x)}</div>
+            {specs.map((s, i) => on[i] && <TipRow key={s.label} color={seriesColor(i, s.role, s.color)} label={s.label} value={isValue(data[hover]!.values[i]) ? valueFormat(data[hover]!.values[i] as number) : missing} />)}
+            {mode === 'stacked' && visible.length > 1 && <div className="mt-1 border-t border-line pt-1"><TipRow color="transparent" label="Σ" value={valueFormat(stackedTotals[hover]!)} /></div>}
+          </Tip>
+        )}
+      </div>
     </div>
   );
 }
 
-/* ---------------------------------------------------------------- line chart (S-curve) */
+/* ---------------------------------------------------------------- line and area chart */
 
 export interface LineSeries {
   label: string;
-  values: Array<number | undefined>;
+  values: Value[];
   dashed?: boolean;
+  role?: VizRole;
+  color?: string;
+  /** a very light fill under the line */
+  area?: boolean;
 }
 
 export function LineChart({
-  xs, series, height = 220, xLabel, xTickEvery = 3, yFormat, valueFormat, ariaLabel, marker, yMax,
+  xs, series, height = 220, xLabel, xTickEvery, yFormat, valueFormat, ariaLabel, marker, yMax, onSelect, legend,
 }: {
   xs: string[];
   series: LineSeries[];
@@ -157,102 +217,308 @@ export function LineChart({
   ariaLabel: string;
   marker?: { index: number; label: string };
   yMax?: number;
+  onSelect?: (x: string, index: number) => void;
+  legend?: boolean;
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const pad = { t: 10, r: 8, b: 22, l: 34 };
+  const [hidden, toggle] = useSeriesToggle(series.length);
+  const shown = series.map((_, i) => !hidden.has(i));
+  const sc = niceScale([...series.flatMap((s, i) => (shown[i] ? s.values : [])), yMax]);
+  const pad = { t: 10, r: 8, b: 22, l: 40 };
   const iw = Math.max(0, w - pad.l - pad.r);
   const ih = height - pad.t - pad.b;
-  const { max, step } = niceMax(yMax ?? Math.max(...series.flatMap((s) => s.values.filter((v): v is number => v !== undefined))));
-  const x = (i: number) => pad.l + (xs.length > 1 ? (i / (xs.length - 1)) * iw : 0);
-  const y = (v: number) => pad.t + ih - (v / max) * ih;
-  const path = (vals: Array<number | undefined>) =>
-    vals.reduce<string>((acc, v, i) => (v === undefined ? acc : `${acc}${acc && vals[i - 1] !== undefined ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`), '');
-  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(((e.clientX - rect.left - pad.l) / iw) * (xs.length - 1));
-    setHover(i < 0 || i >= xs.length ? null : i);
-  };
+  const x = (i: number) => pad.l + (xs.length > 1 ? (i / (xs.length - 1)) * iw : iw / 2);
+  const y = (v: number) => pad.t + ih - ((v - sc.min) / (sc.max - sc.min || 1)) * ih;
+  const every = xTickEvery ?? labelStep(xs.length > 1 ? iw / (xs.length - 1) : iw, 64);
+  const showLegend = legend ?? series.length > 1;
+  const pick = (clientX: number, rect: DOMRect) => { const i = Math.round(((clientX - rect.left - pad.l) / (iw || 1)) * (xs.length - 1)); return i < 0 || i >= xs.length ? null : i; };
+  return (
+    <div className="flex flex-col gap-2">
+      {showLegend && <Legend items={series.map((s, i) => ({ label: s.label, color: seriesColor(i, s.role, s.color), dashed: seriesDashed(s.role, s.dashed) }))} hidden={hidden} onToggle={toggle} />}
+      <div ref={ref} dir="ltr" className="relative w-full select-none" style={{ height }}>
+        {w > 0 && (
+          <svg width={w} height={height} role="img" aria-label={ariaLabel} tabIndex={0} className={cn('outline-none', onSelect && 'cursor-pointer')}
+            onMouseMove={(e) => setHover(pick(e.clientX, e.currentTarget.getBoundingClientRect()))} onMouseLeave={() => setHover(null)}
+            onClick={onSelect ? (e) => { const i = pick(e.clientX, e.currentTarget.getBoundingClientRect()); if (i !== null) onSelect(xs[i]!, i); } : undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setHover((h) => Math.max(0, Math.min(xs.length - 1, (h ?? -1) + (e.key === 'ArrowRight' ? 1 : -1)))); }
+              if ((e.key === 'Enter' || e.key === ' ') && onSelect && hover !== null) { e.preventDefault(); onSelect(xs[hover]!, hover); }
+            }} onBlur={() => setHover(null)}>
+            {sc.ticks.map((v) => (
+              <g key={v}>
+                <line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? viz('axis') : viz('grid')} strokeWidth={1} />
+                <text x={pad.l - 6} y={y(v)} dy="0.32em" textAnchor="end" className="num" {...Y_TEXT}>{yFormat(v)}</text>
+              </g>
+            ))}
+            {xs.map((d, i) => ((xs.length - 1 - i) % every === 0 ? <text key={`${d}-${i}`} x={x(i)} y={height - 6} textAnchor="middle" {...X_TEXT}>{xLabel(d)}</text> : null))}
+            {marker && (
+              <g>
+                <line x1={x(marker.index)} x2={x(marker.index)} y1={pad.t} y2={pad.t + ih} stroke={viz('graphite500')} strokeDasharray="2 3" />
+                <text x={x(marker.index) + 4} y={pad.t + 9} fontSize="10" fill="var(--fg-2)">{marker.label}</text>
+              </g>
+            )}
+            {series.map((s, i) => shown[i] && s.area && <path key={`a-${s.label}`} d={areaPath(s.values, x, y, y(Math.max(sc.min, 0)))} fill={seriesColor(i, s.role, s.color)} opacity={0.08} />)}
+            {series.map((s, i) => shown[i] && (
+              <path key={s.label} d={linePath(s.values, x, y)} fill="none" stroke={seriesColor(i, s.role, s.color)} strokeWidth={s.role === 'actual' || s.role === 'selected' ? 2.25 : 1.75}
+                strokeLinejoin="round" strokeLinecap="round" strokeDasharray={seriesDashed(s.role, s.dashed) ? '5 4' : undefined} />
+            ))}
+            {hover !== null && (
+              <g>
+                <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + ih} stroke={viz('axis')} />
+                {series.map((s, i) => { const v = s.values[hover]; return shown[i] && isValue(v) ? <circle key={s.label} cx={x(hover)} cy={y(v)} r={3.5} fill={seriesColor(i, s.role, s.color)} stroke="var(--surface)" strokeWidth={2} /> : null; })}
+              </g>
+            )}
+          </svg>
+        )}
+        {hover !== null && xs[hover] !== undefined && (
+          <Tip x={x(hover)} y={pad.t} w={w}>
+            <div className="mb-1 font-medium">{xLabel(xs[hover]!)}</div>
+            {series.map((s, i) => shown[i] && <TipRow key={s.label} color={seriesColor(i, s.role, s.color)} label={s.label} value={isValue(s.values[hover]) ? valueFormat(s.values[hover] as number) : missing} dashed={seriesDashed(s.role, s.dashed)} />)}
+          </Tip>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- horizontal bars and bullets */
+
+/** ranked horizontal bars; an optional reference per row (budget, capacity, target) is drawn as a light band and a tick */
+export function HBars({
+  rows, valueFormat, color, onSelect, labelWidth = 96,
+}: {
+  rows: Array<{ label: string; value: Value; emphasis?: boolean; reference?: number; role?: VizRole }>;
+  valueFormat: (v: number) => string;
+  color?: string;
+  onSelect?: (index: number) => void;
+  labelWidth?: number;
+}) {
+  const max = Math.max(0, ...rows.flatMap((r) => [isValue(r.value) ? r.value : 0, r.reference ?? 0])) || 1;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {rows.map((r, i) => {
+        const c = r.role ? ROLES[r.role].color : color ?? viz('sage700');
+        const Row = onSelect ? 'button' : 'div';
+        return (
+          <Row key={`${r.label}-${i}`} type={onSelect ? 'button' : undefined} onClick={onSelect ? () => onSelect(i) : undefined}
+            className={cn('grid items-center gap-2 rounded-sm text-start text-xs', onSelect && 'hover:bg-surface-2')} style={{ gridTemplateColumns: `${labelWidth}px 1fr auto` }}
+            title={`${r.label}: ${isValue(r.value) ? valueFormat(r.value) : missing}`}>
+            <span className="truncate text-fg-2">{r.label}</span>
+            <span className="relative h-2.5 overflow-hidden rounded-full" style={{ background: viz('graphite50') }}>
+              {r.reference !== undefined && <span className="absolute inset-y-0 start-0 rounded-full" style={{ width: `${(r.reference / max) * 100}%`, background: viz('sage100') }} />}
+              {isValue(r.value) && <span className="absolute inset-y-0 start-0 rounded-full" style={{ width: `${(Math.max(0, r.value) / max) * 100}%`, background: c, opacity: r.emphasis === false ? 0.55 : 1 }} />}
+              {r.reference !== undefined && <span className="absolute inset-y-0 w-0.5" style={{ insetInlineStart: `calc(${(r.reference / max) * 100}% - 1px)`, background: viz('graphite700') }} />}
+            </span>
+            <span className="num min-w-14 text-end font-medium text-fg">{isValue(r.value) ? valueFormat(r.value) : missing}</span>
+          </Row>
+        );
+      })}
+    </div>
+  );
+}
+
+/** budget versus actual, capacity versus use: the reference is the background, the actual the foreground, the target a tick;
+ *  an actual beyond the reference turns to the variance colour of its meaning (over budget is bad, over target may be good) */
+export function BulletChart({
+  rows, valueFormat, higherIsBetter = false, labelWidth = 112,
+}: {
+  rows: Array<{ label: string; actual: Value; reference: number; target?: number; sub?: string }>;
+  valueFormat: (v: number) => string;
+  higherIsBetter?: boolean;
+  labelWidth?: number;
+}) {
+  const max = Math.max(1, ...rows.flatMap((r) => [isValue(r.actual) ? r.actual : 0, r.reference, r.target ?? 0])) * 1.05;
+  return (
+    <div className="flex flex-col gap-2.5">
+      {rows.map((r, i) => {
+        const over = isValue(r.actual) && r.actual > r.reference;
+        const c = over ? ROLES[varianceRole(r.actual as number - r.reference, higherIsBetter)].color : ROLES.actual.color;
+        return (
+          <div key={`${r.label}-${i}`} className="grid items-center gap-x-3 text-xs" style={{ gridTemplateColumns: `${labelWidth}px 1fr auto` }}>
+            <span className="truncate text-fg-2" title={r.label}>{r.label}</span>
+            <span className="relative h-3">
+              <span className="absolute inset-y-0 start-0 rounded-[3px]" style={{ width: `${(r.reference / max) * 100}%`, background: viz('sage100') }} />
+              {isValue(r.actual) && <span className="absolute start-0 top-[3px] h-1.5 rounded-[2px]" style={{ width: `${(Math.max(0, r.actual) / max) * 100}%`, background: c }} />}
+              {r.target !== undefined && <span className="absolute -top-0.5 h-4 w-0.5" style={{ insetInlineStart: `calc(${(r.target / max) * 100}% - 1px)`, background: viz('graphite900') }} />}
+            </span>
+            <span className="num text-end"><span className="font-medium text-fg">{isValue(r.actual) ? valueFormat(r.actual) : missing}</span><span className="text-fg-3"> / {valueFormat(r.reference)}</span>{r.sub && <span className="block text-2xs text-fg-3">{r.sub}</span>}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** a single proportion (0..1); inside tables and cards */
+export function ProgressBar({ value, role = 'actual', className, label }: { value: Value; role?: VizRole; className?: string; label?: string }) {
+  const v = isValue(value) ? Math.max(0, Math.min(1, value)) : null;
+  return (
+    <span className={cn('relative block h-1.5 w-full overflow-hidden rounded-full', className)} style={{ background: viz('graphite100') }} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={v === null ? undefined : Math.round(v * 100)} aria-label={label}>
+      {v !== null && <span className="absolute inset-y-0 start-0 rounded-full" style={{ width: `${v * 100}%`, background: ROLES[role].color }} />}
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------------- donut */
+
+/** few parts of one whole; the main figure in the centre; the parts listed with value and share (no long legend) */
+export function DonutChart({
+  slices, size = 148, thickness = 16, center, valueFormat, pctFormat, ariaLabel, onSelect,
+}: {
+  slices: Array<{ label: string; value: Value; role?: VizRole; color?: string }>;
+  size?: number; thickness?: number; center?: { value: string; label: string };
+  valueFormat: (v: number) => string; pctFormat: (share: number) => string; ariaLabel: string; onSelect?: (index: number) => void;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const sh = useMemo(() => shares(slices.map((s) => s.value)), [slices]);
+  const r = size / 2 - thickness / 2; const c = 2 * Math.PI * r;
+  let acc = 0;
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <svg width={size} height={size} role="img" aria-label={ariaLabel} className="shrink-0">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={viz('graphite50')} strokeWidth={thickness} />
+        {slices.map((s, i) => {
+          const len = sh[i]! * c; const gapPx = sh[i]! > 0 && sh.filter((x) => x > 0).length > 1 ? 1.5 : 0;
+          const el = len > 0 ? (
+            <circle key={s.label} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={seriesColor(i, s.role, s.color)} strokeWidth={hover === i ? thickness + 3 : thickness}
+              strokeDasharray={`${Math.max(0, len - gapPx)} ${c - Math.max(0, len - gapPx)}`} strokeDashoffset={-acc} transform={`rotate(-90 ${size / 2} ${size / 2})`}
+              onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={onSelect ? () => onSelect(i) : undefined} className={cn(onSelect && 'cursor-pointer')} />
+          ) : null;
+          acc += len;
+          return el;
+        })}
+        {center && <>
+          <text x={size / 2} y={size / 2 - 2} textAnchor="middle" className="num" fontSize={20} fontWeight={600} fill="var(--fg)">{hover !== null && isValue(slices[hover]!.value) ? valueFormat(slices[hover]!.value as number) : center.value}</text>
+          <text x={size / 2} y={size / 2 + 16} textAnchor="middle" fontSize={11} fill="var(--fg-2)">{hover !== null ? slices[hover]!.label : center.label}</text>
+        </>}
+      </svg>
+      <ul className="flex min-w-0 flex-1 flex-col gap-1.5 text-xs">
+        {slices.map((s, i) => (
+          <li key={s.label} className={cn('flex items-center gap-2 rounded px-1', hover === i && 'bg-surface-2')} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: seriesColor(i, s.role, s.color) }} />
+            <span className="min-w-0 flex-1 truncate text-fg-2">{s.label}</span>
+            <span className="num font-medium text-fg">{isValue(s.value) ? valueFormat(s.value) : missing}</span>
+            <span className="num w-10 text-end text-fg-3">{pctFormat(sh[i]!)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- waterfall */
+
+/** from one total to another through its changes (cost bridge, cash flow, margin); increases and decreases take the
+ *  colour of their meaning (an increase of cost is not good) */
+export function WaterfallChart({
+  steps, height = 200, valueFormat, yFormat, ariaLabel, higherIsBetter = true,
+}: { steps: WaterfallStep[]; height?: number; valueFormat: (v: number) => string; yFormat: (v: number) => string; ariaLabel: string; higherIsBetter?: boolean }) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const bars = waterfall(steps);
+  const sc = niceScale(bars.flatMap((b) => [b.from, b.to]));
+  const pad = { t: 16, r: 4, b: 22, l: 44 };
+  const iw = Math.max(0, w - pad.l - pad.r); const ih = height - pad.t - pad.b;
+  const y = (v: number) => pad.t + ih - ((v - sc.min) / (sc.max - sc.min || 1)) * ih;
+  const band = bars.length ? iw / bars.length : 0; const bw = Math.min(44, band * 0.62);
+  const every = labelStep(band, 64);
   return (
     <div ref={ref} dir="ltr" className="relative w-full select-none" style={{ height }}>
       {w > 0 && (
-        <svg width={w} height={height} role="img" aria-label={ariaLabel} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-          {Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step).map((v) => (
-            <g key={v}>
-              <line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth={1} />
-              <text x={pad.l - 6} y={y(v)} dy="0.32em" textAnchor="end" fontSize="11" fill="var(--fg-2)" className="num">{yFormat(v)}</text>
-            </g>
-          ))}
-          {xs.map((d, i) => (i % xTickEvery === 0 ? <text key={d} x={x(i)} y={height - 6} textAnchor="middle" fontSize="11" fill="var(--fg-2)">{xLabel(d)}</text> : null))}
-          {marker && (
-            <g>
-              <line x1={x(marker.index)} x2={x(marker.index)} y1={pad.t} y2={pad.t + ih} stroke="var(--fg-3)" strokeDasharray="2 3" />
-              <text x={x(marker.index) + 4} y={pad.t + 9} fontSize="11" fill="var(--fg-2)">{marker.label}</text>
-            </g>
-          )}
-          {series.map((s, i) => (
-            <path key={s.label} d={path(s.values)} fill="none" stroke={SERIES[i]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dashed ? '5 4' : undefined} />
-          ))}
-          {hover !== null && (
-            <g>
-              <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + ih} stroke="var(--fg-3)" />
-              {series.map((s, i) => {
-                const v = s.values[hover];
-                return v === undefined ? null : <circle key={s.label} cx={x(hover)} cy={y(v)} r={4} fill={SERIES[i]} stroke="var(--surface)" strokeWidth={2} />;
-              })}
-            </g>
-          )}
+        <svg width={w} height={height} role="img" aria-label={ariaLabel}>
+          {sc.ticks.map((v) => <g key={v}><line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? viz('axis') : viz('grid')} /><text x={pad.l - 6} y={y(v)} dy="0.32em" textAnchor="end" className="num" {...Y_TEXT}>{yFormat(v)}</text></g>)}
+          {bars.map((b, i) => {
+            const x = pad.l + band * i + (band - bw) / 2; const top = Math.min(y(b.from), y(b.to)); const h = Math.max(1, Math.abs(y(b.from) - y(b.to)));
+            const color = b.kind === 'total' ? viz('graphite700') : ROLES[varianceRole(b.value, higherIsBetter)].color;
+            return (
+              <g key={`${b.label}-${i}`}>
+                <rect x={x} y={top} width={bw} height={h} rx={2} fill={color} />
+                {i < bars.length - 1 && <line x1={x + bw} x2={x + band} y1={y(b.to)} y2={y(b.to)} stroke={viz('graphite300')} strokeDasharray="2 2" />}
+                <text x={x + bw / 2} y={top - 4} textAnchor="middle" className="num" fontSize={10} fill="var(--fg-2)">{b.kind === 'total' ? valueFormat(b.value) : `${b.value > 0 ? '+' : ''}${valueFormat(b.value)}`}</text>
+                {((bars.length - 1 - i) % every === 0 || i === 0) && <text x={x + bw / 2} y={height - 6} textAnchor="middle" {...X_TEXT}>{b.label}</text>}
+              </g>
+            );
+          })}
         </svg>
       )}
-      {hover !== null && (
-        <Tip x={x(hover)} y={pad.t} w={w}>
-          <div className="mb-1 font-medium">{xLabel(xs[hover])}</div>
-          {series.map((s, i) =>
-            s.values[hover] === undefined ? null : <TipRow key={s.label} color={SERIES[i]} label={s.label} value={valueFormat(s.values[hover]!)} dashed={s.dashed} />,
-          )}
-        </Tip>
-      )}
     </div>
   );
 }
 
-/* ---------------------------------------------------------------- horizontal bars (aging) */
+/* ---------------------------------------------------------------- heat grid (risk matrix) */
 
-export function HBars({
-  rows, valueFormat, color = SERIES[0],
-}: { rows: Array<{ label: string; value: number; emphasis?: boolean }>; valueFormat: (v: number) => string; color?: string }) {
-  const max = Math.max(...rows.map((r) => r.value));
-  const [hover, setHover] = useState<number | null>(null);
+/** a matrix whose cells carry a level: one of the engineering exceptions where distinct colours are kept on purpose
+ *  (risk matrix, HAZOP ranking), always with the level written in the cell as well */
+export function HeatGrid({
+  rows, cols, cell, ariaLabel, rowTitle, colTitle,
+}: {
+  rows: string[]; cols: string[]; ariaLabel: string; rowTitle?: string; colTitle?: string;
+  cell: (r: number, c: number) => { level: 'low' | 'medium' | 'high' | 'critical'; text?: string; count?: number; onClick?: () => void };
+}) {
+  const bg = { low: viz('sage100'), medium: '#E9D9AE', high: '#E5B79A', critical: '#D98F86' } as const;
   return (
-    <div className="flex flex-col gap-1.5">
-      {rows.map((r, i) => (
-        <div
-          key={r.label}
-          className={cn('grid grid-cols-[88px_1fr_auto] items-center gap-2 rounded-sm text-xs', hover === i && 'bg-surface-2')}
-          onMouseEnter={() => setHover(i)}
-          onMouseLeave={() => setHover(null)}
-          title={`${r.label}: ${valueFormat(r.value)}`}
-        >
-          <span className="truncate text-fg-2">{r.label}</span>
-          <span className="h-3 overflow-hidden rounded-e-[3px]">
-            <span className="block h-full rounded-e-[3px]" style={{ width: `${(r.value / max) * 100}%`, background: color, opacity: r.emphasis ? 1 : 0.55 }} />
-          </span>
-          <span className="num min-w-14 text-end font-medium text-fg">{valueFormat(r.value)}</span>
+    <div role="table" aria-label={ariaLabel} className="inline-grid gap-0.5 text-xs" style={{ gridTemplateColumns: `auto repeat(${cols.length}, minmax(44px, 1fr))` }}>
+      {rowTitle && <div className="text-2xs text-fg-3" style={{ gridColumn: `1 / span ${cols.length + 1}` }}>{rowTitle}</div>}
+      {rows.map((rl, r) => (
+        <div key={rl} role="row" className="contents">
+          <div role="rowheader" className="flex items-center pe-2 text-fg-2">{rl}</div>
+          {cols.map((cl, c) => {
+            const x = cell(r, c);
+            return (
+              <button key={cl} type="button" role="cell" onClick={x.onClick} disabled={!x.onClick} aria-label={`${rl} × ${cl}: ${x.text ?? x.level}${x.count ? ` (${x.count})` : ''}`}
+                className={cn('flex h-10 flex-col items-center justify-center rounded-[3px] text-[10px] leading-tight text-[#292D30]', x.onClick && 'hover:ring-2 hover:ring-fg/30')} style={{ background: bg[x.level] }}>
+                {x.count ? <span className="num text-sm font-semibold">{x.count}</span> : null}<span className="opacity-75">{x.text}</span>
+              </button>
+            );
+          })}
         </div>
       ))}
+      <div />
+      {cols.map((cl) => <div key={cl} className="pt-1 text-center text-fg-2">{cl}</div>)}
+      {colTitle && <div className="text-center text-2xs text-fg-3" style={{ gridColumn: `2 / span ${cols.length}` }}>{colTitle}</div>}
     </div>
   );
 }
 
-/* ---------------------------------------------------------------- sparkline */
+/* ---------------------------------------------------------------- sparkline and KPI strip */
 
-export function Sparkline({ values, width = 64, height = 20, color = SERIES[0] }: { values: number[]; width?: number; height?: number; color?: string }) {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const pts = values.map((v, i) => `${((i / (values.length - 1)) * (width - 2) + 1).toFixed(1)},${(height - 2 - ((v - min) / (max - min || 1)) * (height - 4)).toFixed(1)}`);
+export function Sparkline({ values, width = 72, height = 20, color, role = 'actual', ariaLabel }: { values: Value[]; width?: number; height?: number; color?: string; role?: VizRole; ariaLabel?: string }) {
+  const vs = values.filter(isValue);
+  if (vs.length < 2) return <svg width={width} height={height} aria-hidden className="shrink-0" />;
+  const min = Math.min(...vs); const max = Math.max(...vs);
+  const x = (i: number) => (i / (values.length - 1)) * (width - 4) + 2;
+  const y = (v: number) => height - 3 - ((v - min) / (max - min || 1)) * (height - 6);
+  const last = values.length - 1 - [...values].reverse().findIndex(isValue);
+  const c = color ?? ROLES[role].color;
   return (
-    <svg width={width} height={height} aria-hidden className="shrink-0">
-      <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+    <svg width={width} height={height} className="shrink-0" role={ariaLabel ? 'img' : undefined} aria-label={ariaLabel} aria-hidden={ariaLabel ? undefined : true}>
+      <path d={linePath(values, x, y)} fill="none" stroke={c} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={x(last)} cy={y(values[last] as number)} r={2} fill={c} />
     </svg>
+  );
+}
+
+/** the main figures of a dashboard in one quiet row: typography and thin dividers, not a wall of cards */
+export function KpiStrip({ items, className }: {
+  items: Array<{ label: string; value: ReactNode; sub?: ReactNode; delta?: { text: string; role: VizRole }; spark?: Value[]; tone?: 'critical' | 'warning'; onClick?: () => void }>;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex flex-wrap overflow-hidden rounded-lg border border-line bg-surface', className)}>
+      {items.map((k) => {
+        const Box = k.onClick ? 'button' : 'div';
+        return (
+          <Box key={k.label} type={k.onClick ? 'button' : undefined} onClick={k.onClick} className={cn('-ms-px flex min-w-[150px] flex-1 flex-col gap-1 border-s border-line px-4 py-3 text-start', k.onClick && 'hover:bg-surface-2')}>
+            <span className="truncate text-xs text-fg-2">{k.label}</span>
+            <span className="flex items-end justify-between gap-2">
+              <span className={cn('num text-xl font-semibold leading-none', k.tone === 'critical' ? 'text-danger' : k.tone === 'warning' ? 'text-warning' : 'text-fg')}>{k.value}</span>
+              {k.spark && <Sparkline values={k.spark} role={k.tone === 'critical' ? 'negative' : 'actual'} />}
+            </span>
+            {(k.sub || k.delta) && <span className="flex flex-wrap items-center gap-x-2 text-2xs text-fg-3">
+              {k.delta && <span className="num font-medium" style={{ color: ROLES[k.delta.role].color }}>{k.delta.text}</span>}{k.sub}</span>}
+          </Box>
+        );
+      })}
+    </div>
   );
 }
