@@ -14,7 +14,7 @@ export interface Assignment { id: string; roleKey: string; scope: { type: string
 export interface InboxItem { requestId: string; stage: string; kind: string; due: string | null; title: string; requestType: string; round: number; onBehalfOf: string | null }
 export interface RequestDetail {
   id: string; requestType: string; title: string; status: string; round: number; currentStage: string | null; due: string | null;
-  requester: string; submittedAt: string; description: string | null;
+  requester: string; submittedAt: string; description: string | null; subject?: { module: string; type: string; id: string };
   route: { key: string; name: string; kind: string; skipped: boolean; groups: { label: string; members: string[]; fallback?: boolean }[] }[];
   history: { seq: number; round: number; stage: string | null; action: string; actor: string; onBehalfOf: string | null; comment: string | null; reason: string | null; at: string }[];
 }

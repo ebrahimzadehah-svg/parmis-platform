@@ -10,6 +10,8 @@ import { Alert, ConfirmDialog, Field, errorText, useToast } from '@/lib/ui';
 import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, usePeople, useWorkflowNames } from '../common';
+import { FormValuesView, useActivities } from '../forms/fields';
+import type { SubmissionDetail } from '../forms/model';
 
 type Action = 'approve' | 'review' | 'return' | 'reject' | 'comment';
 
@@ -63,6 +65,7 @@ function RequestView({ d, reload }: { d: RequestDetail; reload: () => void }) {
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="flex min-w-0 flex-col gap-4">
           {d.description && <Panel title={t.request.description}><p className="whitespace-pre-wrap text-sm">{d.description}</p></Panel>}
+          {d.subject?.module === 'forms' && <FormSubject id={d.subject.id} />}
           <Panel title={t.request.route}><ApprovalTimeline steps={steps} /></Panel>
           <Panel title={t.request.history} flush>
             <ol className="divide-y divide-line">
@@ -137,6 +140,19 @@ function WithdrawPanel({ id, onDone }: { id: string; onDone: () => void }) {
       <Button variant="secondary" onClick={() => setOpen(true)}>{t.request.withdraw}</Button>
       <ConfirmDialog open={open} onOpenChange={setOpen} title={t.request.withdrawConfirm} confirmLabel={t.request.withdraw} danger
         onConfirm={async () => { await api('POST', `/workflow/requests/${id}/withdraw`, { body: {} }); onDone(); navigate('/inbox'); }} />
+    </Panel>
+  );
+}
+
+/* the form an approver decides on (6.2): its content, read from the forms module (approvers may read it) */
+function FormSubject({ id }: { id: string }) {
+  const { t } = useT();
+  const f = useResource((signal) => api<SubmissionDetail>('GET', `/forms/submissions/${id}`, { signal, quiet: true }), [id], ['forms']);
+  const acts = useActivities(f.data?.projectId ?? null, !!f.data?.schema.fields.some((x) => x.type === 'activity'));
+  if (!f.data) return null;
+  return (
+    <Panel title={t.forms.sheet.page} actions={<Button size="sm" variant="link" onClick={() => navigate(`/forms/${id}`)}>{t.forms.open}</Button>}>
+      <FormValuesView def={f.data.schema} values={f.data.data} names={f.data.names} activities={acts.data ?? []} />
     </Panel>
   );
 }

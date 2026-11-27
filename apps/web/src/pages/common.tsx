@@ -6,6 +6,7 @@ import type { ApiError } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { api } from '@/lib/api';
 import { fill, useT } from '@/lib/i18n';
+import { loc, useFormCatalogue } from './forms/model';
 import type { Person } from '@/lib/types';
 import { Alert, errorText } from '@/lib/ui';
 
@@ -62,12 +63,24 @@ export function roleName(name: Record<string, string> | string, lang: string, ke
 
 /* Names of shipped request types, steps and groups are translated here; company-defined names are shown as written */
 export function useWorkflowNames() {
-  const { t } = useT();
+  const { t, lang } = useT();
+  const forms = useFormCatalogue();
   const shipped = (type: string) => type in t.request.types;
+  /* forms.<key>: the form's name and the labels of its route (6.2) */
+  const form = (type: string) => (type.startsWith('forms.') ? forms.data?.find((f) => `forms.${f.key}` === type) : undefined);
   return {
-    type: (type: string) => (t.request.types as Record<string, string>)[type] ?? type,
-    stage: (type: string, key: string, name: string) => (shipped(type) ? (t.request.stages as Record<string, string>)[key] ?? name : name),
-    group: (type: string, label: string, fallback?: boolean) => (fallback || label === 'fallback' ? t.request.groups.fallback : shipped(type) ? (t.request.groups as Record<string, string>)[label] ?? label : label),
+    type: (type: string) => (t.request.types as Record<string, string>)[type] ?? (form(type) ? loc(form(type)!.name, lang) : type),
+    stage: (type: string, key: string, name: string) => {
+      const f = form(type);
+      if (f) return loc(f.stages.find((s) => s.key === key)?.label, lang) || name;
+      return shipped(type) ? (t.request.stages as Record<string, string>)[key] ?? name : name;
+    },
+    group: (type: string, label: string, fallback?: boolean) => {
+      if (fallback || label === 'fallback') return t.request.groups.fallback;
+      const f = form(type);
+      if (f) return loc(f.stages.find((s) => s.label.en === label)?.label, lang) || label;
+      return shipped(type) ? (t.request.groups as Record<string, string>)[label] ?? label : label;
+    },
   };
 }
 

@@ -29,6 +29,9 @@ import { ProjectPage } from '@/pages/project';
 import { NotificationsPage } from '@/pages/notifications';
 import { InboxPage } from '@/pages/workflow/inbox';
 import { RequestPage } from '@/pages/workflow/request';
+import { FormsPage } from '@/pages/forms/register';
+import { FormEditPage, FormNewPage } from '@/pages/forms/editor';
+import { FormPage } from '@/pages/forms/detail';
 import { Shell } from '@/shell/shell';
 import { Alert } from '@/lib/ui';
 import { Button } from '@pax/ui';
@@ -73,6 +76,10 @@ function Router() {
           case undefined: return <HomePage />;
           case 'inbox': return <InboxPage />;
           case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
+          case 'forms':
+            if (second === 'new') return <FormNewPage key={route.query.get('form') ?? ''} form={route.query.get('form') ?? ''} projectId={route.query.get('project')} />;
+            if (second && route.segments[2] === 'edit') return <FormEditPage key={second} id={second} />;
+            return second ? <FormPage key={second} id={second} /> : <FormsPage />;
           case 'notifications': return <NotificationsPage />;
           case 'projects': return <ProjectsPage />;
           case 'structure': return <StructurePage />;

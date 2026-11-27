@@ -33,6 +33,10 @@ export class FormsController {
   @Post('submissions') @RequirePermission('forms.entry.create') @HttpCode(201)
   create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createSubmissionBody)) b: CreateSubmissionBody) { return this.forms.create(ctx, b); }
 
+  /* who would approve this form if it were sent now */
+  @Post('route-preview') @RequirePermission('forms.entry.create') @HttpCode(200)
+  preview(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createSubmissionBody)) b: CreateSubmissionBody) { return this.forms.previewRoute(ctx, b); }
+
   /* approvers read the form they decide on without any forms permission: the service checks participation */
   @Get('submissions/:id') @Authenticated()
   get(@Ctx() ctx: RequestContext, @Param('id', id) sid: string) {

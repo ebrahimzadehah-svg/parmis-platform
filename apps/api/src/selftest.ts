@@ -924,6 +924,10 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
 
     record('forms: the catalogue has the 20 ready-made forms', forms.catalogue().length === 20);
 
+    /* who would approve, before sending */
+    const pv = await forms.previewRoute(ctxOf(emp), { form: 'leave', projectId: pA, data: { p: emp } });
+    record('forms: the route preview names the approvers before sending', pv.stages.map((x) => x.key).join() === 'supervisor,hr,pm' && pv.stages[0]!.groups[0]!.members.includes(sup) && !!pv.names[sup], JSON.stringify(pv.stages.map((x) => x.groups.map((g) => g.members.length))));
+
     /* leave request: draft, full check on sending, number, route supervisor -> HR -> project manager */
     const d1 = await forms.create(ctxOf(emp), { form: 'leave', projectId: pA, data: { p: emp, from: '2026-12-01' } });
     record('forms: an incomplete draft is kept', d1.status === 'draft' && d1.number === null);

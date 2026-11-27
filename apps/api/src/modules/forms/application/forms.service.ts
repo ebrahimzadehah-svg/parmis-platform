@@ -333,7 +333,7 @@ export class FormsService {
     const now = instant(new Date());
     let status: FormStatus = 'final'; let requestId: string | null = null;
     if (t.approval) {
-      const fields = Object.fromEntries(Object.entries(values).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 200) : v])) as Record<string, string | number | boolean>;
+      const fields = FormsService.fieldsOf(values);
       const started = await this.workflow.startRequest(trx, ctx, {
         requestType: `forms.${t.key}`, subject: { module: 'forms', type: 'submission', id, title: `${number} — ${r.title}` },
         context: { ...scope, amount: r.amount === null ? null : Number(r.amount), currency: r.currency ?? null, fields },
@@ -347,6 +347,29 @@ export class FormsService {
     await this.audit.record(trx, ctx, { action: 'forms.submission.submitted', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, number, status } });
     await this.outbox.publish(trx, ctx, { type: 'forms.submission.submitted', aggregateType: 'submission', aggregateId: id, payload: { form: t.key, number, projectId: scope.projectId, status } });
     return { id, status, number };
+  }
+
+  private static fieldsOf(values: FormValues): Record<string, string | number | boolean> {
+    return Object.fromEntries(Object.entries(values).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 200) : v])) as Record<string, string | number | boolean>;
+  }
+
+  /* who would decide, before sending (the route resolved now; the real one is fixed when the form is sent) */
+  async previewRoute(ctx: RequestContext, b: CreateSubmissionBody) {
+    this.me(ctx);
+    const t = this.template(b.form);
+    if (!t.approval) return { error: null, stages: [], names: {} };
+    const scope = await this.scopeFor(ctx, t, b.projectId);
+    await this.authz.assert(ctx, 'forms.entry.create', scope);
+    const route = await this.workflow.previewRoute(ctx, {
+      requestType: `forms.${t.key}`, subject: { module: 'forms', type: 'submission', id: uuidv7(), title: t.name.en },
+      context: { ...scope, amount: formAmount(t.definition, b.data), fields: FormsService.fieldsOf(b.data) },
+    });
+    const ids = [...new Set(route.stages.flatMap((x) => x.groups.flatMap((g) => g.members)))];
+    const names = await this.identity.namesOf(ids);
+    return {
+      error: route.error, stages: route.stages.map((x) => ({ key: x.key, skipped: x.skipped, groups: x.groups.map((g) => ({ members: g.members, fallback: g.fallback })) })),
+      names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
+    };
   }
 
   async withdraw(ctx: RequestContext, id: string, reason?: string): Promise<void> {

@@ -17,6 +17,7 @@ import { CostPage } from './schedule/cost';
 import { ReportPage } from './schedule/report';
 import { ChangesPage } from './schedule/changes';
 import { LookaheadPage } from './schedule/lookahead';
+import { FormsRegister } from './forms/register';
 import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
@@ -28,8 +29,9 @@ export function ProjectPage({ id }: { id: string }) {
   const { t } = useT();
   const route = useRoute();
   const r = useResource((signal) => api<Project>('GET', `/company-core/projects/${id}`, { signal }), [id], ['projects']);
-  const { ready } = useReady();
+  const { ready, can } = useReady();
   const pages = projectPages(ready.access.modules, ready.access.permissions);
+  const formsOn = can('forms.entry.create');
   const tab = route.query.get('tab') ?? 'overview';
   if (tab === 'schedule' && pages.some((pg) => pg.path === 'schedule')) return <ScheduleRoute id={id} />;
   if (r.error && r.error instanceof ApiError && (r.error.status === 404 || r.error.status === 403)) {
@@ -44,6 +46,7 @@ export function ProjectPage({ id }: { id: string }) {
             <TabsTrigger value="overview">{t.project.overview}</TabsTrigger>
             <TabsTrigger value="team">{t.project.team}</TabsTrigger>
             {pages.map((pg) => <TabsTrigger key={pg.path} value={pg.path}>{(t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey}</TabsTrigger>)}
+            {formsOn && <TabsTrigger value="forms">{t.forms.tab}</TabsTrigger>}
             <TabsTrigger value="modules">{t.nav.modules}</TabsTrigger>
           </TabsList>
           <div className="pt-4">
@@ -55,6 +58,7 @@ export function ProjectPage({ id }: { id: string }) {
             {pages.some((pg) => pg.path === 'lookahead') && <TabsContent value="lookahead"><LookaheadPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'changes') && <TabsContent value="changes"><ChangesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'report') && <TabsContent value="report"><ReportPage projectId={id} project={{ code: p.code, name: p.name }} /></TabsContent>}
+            {formsOn && <TabsContent value="forms"><FormsRegister projectId={id} /></TabsContent>}
             <TabsContent value="modules"><ProjectModules id={id} scope={p.contractScope} /></TabsContent>
           </div>
         </Tabs>
