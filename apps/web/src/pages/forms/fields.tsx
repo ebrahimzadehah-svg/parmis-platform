@@ -170,7 +170,7 @@ export function FormFields({ def, values, onChange, errors, ctx }: { def: FormDe
             {computed ? <div id={`fld-${f.key}`} className="num flex h-8 items-center rounded-md border border-line bg-surface-2 px-2 text-sm text-fg-2">{live !== undefined ? fmt.num(live as number) : typeof values[f.key] === 'number' ? fmt.num(values[f.key] as number) : '—'}</div>
               : f.type === 'table' ? <TableInput f={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} errors={errors} ctx={ctx} />
               : <Input f={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} bad={!!err} id={`fld-${f.key}`} ctx={ctx} />}
-            {err && <p role="alert" className="text-2xs text-danger">{err}</p>}
+            {err ? <p role="alert" className="text-2xs text-danger">{err}</p> : f.help && loc(f.help, lang) ? <p className="text-2xs text-fg-3">{loc(f.help, lang)}</p> : null}
           </div>
         );
       })}

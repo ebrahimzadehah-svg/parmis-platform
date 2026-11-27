@@ -10,7 +10,17 @@ export interface CatalogueForm {
   key: string; code: string; group: FormGroup; owner: string; scope: 'project' | 'either'; name: Localized; approval: boolean;
   client: { kind: ClientKind; dueDays: number } | null; incoming: boolean; personnel: boolean; requester: Localized;
   stages: { key: string; label: Localized }[]; extraSignatures: Localized[]; titleFields: string[]; definition: FormDefinition;
+  /* a form the company built (F-2) */
+  custom?: boolean;
 }
+export type ActionStatus = 'open' | 'done' | 'cancelled';
+export interface ActionItem {
+  id: string; what: string; owner: { userId: string | null; name: string | null }; due: string | null; status: ActionStatus;
+  overdue: boolean; note: string | null; closedAt: string | null; closedBy: string | null; version: number;
+  submission: { id: string; form: string; code: string; number: string | null; revision: number; title: string };
+  projectId: string | null; operationalUnitId: string | null; can: { update: boolean; manage: boolean };
+}
+export const ACTION_TONE: Record<ActionStatus, Tone> = { open: 'info', done: 'success', cancelled: 'neutral' };
 export type FormStatus = 'draft' | 'in_approval' | 'returned' | 'approved' | 'rejected' | 'final' | 'voided';
 export interface SubmissionSummary {
   id: string; form: string; code: string; number: string | null; revision: number; title: string; status: FormStatus;
@@ -22,6 +32,7 @@ export interface SubmissionDetail extends SubmissionSummary {
   data: Record<string, unknown>; schema: FormDefinition; returnReason: string | null; voidReason: string | null;
   client: SubmissionSummary['client'] & { sentRef: string | null; answer: string | null; answeredOn: string | null; answerRef: string | null };
   previousId: string | null; supersededBy: string | null;
+  actions: ActionItem[]; formInfo: { custom: boolean; name: Localized; approval: boolean; requester: Localized };
   request: null | {
     id: string; status: string; round: number; currentStage: string | null; due: string | null;
     route: { key: string; name: string; kind: string; skipped: boolean | string | null; groups: { label: string; members: string[]; fallback?: boolean }[] }[];
@@ -32,6 +43,8 @@ export interface SubmissionDetail extends SubmissionSummary {
 }
 
 let cache: { tenant: string; items: CatalogueForm[] } | null = null;
+/* after the builder publishes or archives a form */
+export function clearFormCatalogue() { cache = null; }
 export function useFormCatalogue() {
   const { ready } = useReady();
   const tenant = ready.company.tenantId;
@@ -40,7 +53,7 @@ export function useFormCatalogue() {
     const r = await api<{ items: CatalogueForm[] }>('GET', '/forms/catalogue', { signal, quiet: true });
     cache = { tenant, items: r.items };
     return r.items;
-  }, [tenant]);
+  }, [tenant], ['form-catalogue']);
 }
 
 export const loc = (l: Localized | undefined, lang: string) => (l ? (l as Record<string, string>)[lang] || l.en : '');

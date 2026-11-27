@@ -2,7 +2,7 @@
    counters of what needs attention (in approval, returned to me, waiting for the client, overdue answers), filters and
    search; "New form" opens the picker of ready-made forms grouped as internal and with the client. */
 import { useMemo, useState } from 'react';
-import { ClipboardList, Lock, Plus, Search } from 'lucide-react';
+import { ClipboardList, Hammer, ListTodo, Lock, Plus, Search, Sparkles } from 'lucide-react';
 import { Badge, Button, cn, Dialog, DialogContent, KpiTile, Panel, Segmented } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
@@ -21,9 +21,13 @@ interface Register { items: SubmissionSummary[]; canCreate: boolean; canRespond:
 /* company page: all the forms the person sees, across projects, plus the company's own */
 export function FormsPage() {
   const { t } = useT();
+  const { ready } = useReady();
   return (
     <Shell crumbs={[{ label: t.forms.title }]}>
-      <PageHeader title={t.forms.title} sub={t.forms.sub} />
+      <PageHeader title={t.forms.title} sub={t.forms.sub}>
+        <Button variant="secondary" onClick={() => navigate('/forms/actions', { mine: '1' })}><ListTodo className="size-4" />{t.actions.nav}</Button>
+        {ready.access.permissions.includes('forms.definition.manage') && <Button variant="secondary" onClick={() => navigate('/forms/builder')}><Hammer className="size-4" />{t.builder.nav}</Button>}
+      </PageHeader>
       <FormsRegister projectId={null} />
     </Shell>
   );
@@ -141,12 +145,12 @@ function PickDialog({ forms, projectId, unitId, onClose }: { forms: CatalogueFor
             <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.forms.search} className="h-9 w-full rounded-md border border-line-input bg-surface ps-7 pe-2 text-sm" />
           </label>
-          {(['internal', 'client'] as const).map((g) => {
-            const list = shown.filter((f) => f.group === g);
+          {(['own', 'internal', 'client'] as const).map((g) => {
+            const list = shown.filter((f) => (g === 'own' ? !!f.custom : !f.custom && f.group === g));
             if (!list.length) return null;
             return (
               <section key={g} className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold text-fg-2">{t.forms.groups[g]}</h3>
+                <h3 className="flex items-center gap-1 text-xs font-semibold text-fg-2">{g === 'own' && <Sparkles className="size-3.5" />}{g === 'own' ? t.builder.ownForms : t.forms.groups[g]}</h3>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {list.map((f) => (
                     <button key={f.key} type="button" onClick={() => go(f)}
@@ -155,7 +159,7 @@ function PickDialog({ forms, projectId, unitId, onClose }: { forms: CatalogueFor
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium">{loc(f.name, lang)}</span>
                         <span className="mt-0.5 block text-2xs text-fg-2">
-                          {f.approval ? f.stages.map((s) => loc(s.label, lang)).join(lang === 'fa' ? ' ← ' : ' → ') : t.forms.routeNone}
+                          {f.approval ? (f.stages.length ? f.stages.map((s) => loc(s.label, lang)).join(lang === 'fa' ? ' ← ' : ' → ') : t.builder.ownRoute) : t.forms.routeNone}
                           {f.client ? ` · ${fill(t.forms.client.dueHint, { n: fmt.num(f.client.dueDays) })}` : ''}
                         </span>
                         {f.personnel && <span className="mt-1 inline-flex items-center gap-1 text-2xs text-fg-3" title={t.forms.personnel}><Lock className="size-3" />{t.forms.personnelShort}</span>}

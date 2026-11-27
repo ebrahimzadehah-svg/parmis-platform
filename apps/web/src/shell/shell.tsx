@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  KeyRound, Languages, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
+  GitBranch, Hammer, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
 } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -48,7 +48,8 @@ function useNav() {
     { key: 'home', label: t.shell.myDay, icon: Home, path: '/', active: first === undefined },
     { key: 'inbox', label: t.nav.inbox, icon: CheckCheck, path: '/inbox', count: counts.inbox || undefined, active: first === 'inbox' || first === 'requests' },
     { key: 'notifications', label: t.nav.notifications, icon: Bell, path: '/notifications', count: counts.unread || undefined, active: first === 'notifications' },
-    ...(can('forms.entry.create') ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' }] : []),
+    ...(can('forms.entry.create') ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' && route.segments[1] !== 'actions' && route.segments[1] !== 'builder' }] : []),
+    { key: 'actions', label: t.actions.nav, icon: ListTodo, path: '/forms/actions', query: { mine: '1' }, active: first === 'forms' && route.segments[1] === 'actions' },
   ];
   const company: Item[] = [
     ...(showPortfolios ? [{ key: 'portfolios', label: t.nav.portfolios, icon: Briefcase, path: '/portfolios', active: first === 'portfolios' }] : []),
@@ -70,6 +71,8 @@ function useNav() {
     ...(can('company-core.role.view') ? [{ key: 'roles', label: t.nav.roles, icon: KeyRound, path: '/roles', active: first === 'roles' }] : []),
     ...((can('company-core.legal-entity.view') || can('company-core.org-unit.view')) ? [{ key: 'structure', label: t.nav.structure, icon: Network, path: '/structure', active: first === 'structure' }] : []),
     ...(can('company-core.profile.view') ? [{ key: 'company', label: t.nav.profile, icon: Building2, path: '/company', active: first === 'company' }] : []),
+    ...(can('forms.definition.manage') ? [{ key: 'builder', label: t.builder.nav, icon: Hammer, path: '/forms/builder', active: first === 'forms' && route.segments[1] === 'builder' }] : []),
+    ...(can('workflow.definition.view') ? [{ key: 'routes', label: t.routes.nav, icon: GitBranch, path: '/routes', active: first === 'routes' }] : []),
   ];
   const context = useCurrentContext();
   return { work, company, project, admin, projectId, context };

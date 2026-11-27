@@ -232,7 +232,7 @@ export class FormsService {
       ...s, data: json<FormValues>(r.data), schema: await this.schemaOf(db, r.version_id), returnReason: r.return_reason ?? null, voidReason: r.void_reason ?? null,
       client: { ...s.client, sentRef: r.client_sent_ref ?? null, answer: r.client_answer ?? null, answeredOn: day(r.client_answered_on), answerRef: r.client_answer_ref ?? null },
       previousId: r.previous_id ? fromBin(r.previous_id) : null, supersededBy: r.superseded_by ? fromBin(r.superseded_by) : null, actions,
-      form: { custom: t.custom, name: t.name, approval: t.approval, requester: t.requester },
+      formInfo: { custom: t.custom, name: t.name, approval: t.approval, requester: t.requester },
       request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
       can: {
@@ -395,7 +395,7 @@ export class FormsService {
     const ids = [...new Set(route.stages.flatMap((x) => x.groups.flatMap((g) => g.members)))];
     const names = await this.identity.namesOf(ids);
     return {
-      error: route.error, stages: route.stages.map((x) => ({ key: x.key, skipped: x.skipped, groups: x.groups.map((g) => ({ members: g.members, fallback: g.fallback })) })),
+      error: route.error, stages: route.stages.map((x) => ({ key: x.key, name: x.name, skipped: x.skipped, groups: x.groups.map((g) => ({ members: g.members, fallback: g.fallback })) })),
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
     };
   }

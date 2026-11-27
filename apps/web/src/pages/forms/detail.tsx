@@ -17,9 +17,16 @@ import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { FormValuesView, useActivities } from './fields';
+import { ActionsPanel } from './actions';
 import { CLIENT_TONE, loc, numberOf, STATUS_TONE, useFormCatalogue, type CatalogueForm, type SubmissionDetail } from './model';
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/* a company form no longer in the catalogue (archived): read as its pinned version published it */
+function archivedForm(d: SubmissionDetail): CatalogueForm | null {
+  if (!d.formInfo?.custom) return null;
+  return { key: d.form, code: d.code, group: 'internal', owner: 'custom', scope: 'either', name: d.formInfo.name, approval: d.formInfo.approval, client: null, incoming: false, personnel: false, requester: d.formInfo.requester, stages: [], extraSignatures: [], titleFields: [], definition: d.schema, custom: true };
+}
 
 export function FormPage({ id }: { id: string }) {
   const { t } = useT();
@@ -28,7 +35,7 @@ export function FormPage({ id }: { id: string }) {
   return (
     <Shell crumbs={[{ label: t.forms.title, path: '/forms' }, { label: d.data ? (numberOf(d.data) ?? d.data.title) : '…' }]}>
       <Loaded r={cat}>{(items) => <Loaded r={d}>{(x) => {
-        const c = items.find((i) => i.key === x.form);
+        const c = items.find((i) => i.key === x.form) ?? archivedForm(x);
         return c ? <FormDetail c={c} d={x} reload={d.reload} /> : <Alert>{t.errors['not-found']}</Alert>;
       }}</Loaded>}</Loaded>
     </Shell>
@@ -40,7 +47,9 @@ function useSteps(c: CatalogueForm, d: SubmissionDetail) {
   const { t, lang, fmt } = useT();
   const req = d.request;
   const name = (u: string) => d.names[u] ?? '—';
-  return c.stages.map((s) => {
+  /* the route the form really took (the company may have changed the shipped one in the route editor, F-2) */
+  const stages = req ? req.route.map((x) => ({ key: x.key, label: c.stages.find((s) => s.key === x.key)?.label ?? { fa: x.name, en: x.name, fr: x.name } })) : c.stages;
+  return stages.map((s) => {
     const r = req?.route.find((x) => x.key === s.key);
     const acts = req?.history.filter((h) => h.round === req.round && h.stage === s.key && h.action !== 'comment') ?? [];
     const last = acts[acts.length - 1];
@@ -107,6 +116,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
         <div className="flex min-w-0 flex-col gap-4">
           {d.form === 'mission-report' && <MissionBalance d={d} />}
           <Panel><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities.data ?? []} /></Panel>
+          <ActionsPanel items={d.actions ?? []} names={d.names} reload={reload} />
           {d.request && d.request.history.length > 0 && (
             <Panel title={t.forms.history} icon={<History className="size-4" />} flush>
               <ol className="divide-y divide-line">

@@ -77,7 +77,7 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
   const projectOk = c.scope === 'either' || !!projectId || !!unitId;
 
   /* who would approve it now (debounced: the route may depend on the amount and the named people) */
-  const [route, setRoute] = useState<{ error: string | null; stages: { key: string; skipped: string | null; groups: { members: string[]; fallback: boolean }[] }[]; names: Record<string, string | null> } | null>(null);
+  const [route, setRoute] = useState<{ error: string | null; stages: { key: string; name?: string; skipped: string | null; groups: { members: string[]; fallback: boolean }[] }[]; names: Record<string, string | null> } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const routeKey = JSON.stringify([projectId, unitId, values.p2, values.amt, values.adv, c.key]);
   useEffect(() => {
@@ -125,7 +125,9 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
 
   const steps: TimelineStep[] = useMemo(() => {
     if (!c.approval) return [];
-    return c.stages.map((s) => {
+    /* the company's route as the server resolves it (it may differ from the shipped one: route editor, F-2) */
+    const stages = route ? route.stages.map((x) => ({ key: x.key, label: c.stages.find((s) => s.key === x.key)?.label ?? { fa: x.name ?? x.key, en: x.name ?? x.key, fr: x.name ?? x.key } })) : c.stages;
+    return stages.map((s) => {
       const r = route?.stages.find((x) => x.key === s.key);
       const members = r?.groups.flatMap((g) => g.members) ?? [];
       const fallback = r?.groups.some((g) => g.fallback) ?? false;
