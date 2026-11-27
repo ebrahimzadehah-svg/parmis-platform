@@ -2,14 +2,16 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentBody, investigationBody, observationBody, observationCloseBody,
-  type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentBody, type InvestigationBody, type ObservationBody, type ObservationCloseBody, type RequestContext,
+  classificationBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, investigationBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
+  type ClassificationBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type InvestigationBody, type ObservationBody, type ObservationCloseBody,
+  type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { HseService } from '../application/hse.service';
+import { IncidentService } from '../application/incident.service';
 
 const id = new ZodPipe(idParam);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -17,7 +19,7 @@ type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => 
 
 @Controller('v1/hse')
 export class HseController {
-  constructor(@Inject(HseService) private readonly hse: HseService) {}
+  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService) {}
 
   private file(reply: Reply, f: { name: string; mime: string; bytes: Uint8Array }) {
     reply.header('content-type', f.mime);
@@ -27,33 +29,45 @@ export class HseController {
     return reply.send(Buffer.from(f.bytes));
   }
 
-  /* ---------- incidents ---------- */
+  /* ---------- incidents: quick report and the professional case ---------- */
   @Get('projects/:projectId/incidents') @Authenticated()
-  incidents(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ status: z.enum(['reported', 'investigating', 'closed', 'void']).optional(), kind: z.enum(['injury', 'near-miss', 'environment', 'property']).optional() }))) q: { status?: string; kind?: string }) { return this.hse.incidents(ctx, pid, q); }
+  incidents(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ status: z.enum(['open', 'draft', 'reported', 'assessed', 'investigating', 'review', 'actions', 'closed', 'archived', 'void']).optional(), kind: z.enum(['injury', 'near-miss', 'environment', 'property']).optional() }))) q: { status?: string; kind?: string }) { return this.cases.list(ctx, pid, q); }
 
   @Post('projects/:projectId/incidents') @Authenticated() @HttpCode(201)
-  createIncident(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(incidentBody)) b: IncidentBody) { return this.hse.createIncident(ctx, pid, b); }
+  report(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(quickReportBody)) b: QuickReportBody) { return this.cases.quickReport(ctx, pid, b); }
 
   @Get('incidents/:id') @Authenticated()
-  incident(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.hse.incident(ctx, iid); }
+  incident(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.cases.get(ctx, iid); }
 
   @Put('incidents/:id') @Authenticated()
-  updateIncident(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(incidentBody)) b: IncidentBody) { return this.hse.updateIncident(ctx, iid, b); }
+  details(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(incidentDetailsBody)) b: IncidentDetailsBody) { return this.cases.saveDetails(ctx, iid, b); }
+
+  @Put('incidents/:id/persons') @Authenticated()
+  persons(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(personsBody)) b: PersonsBody) { return this.cases.savePersons(ctx, iid, b); }
+
+  @Put('incidents/:id/classification') @Authenticated()
+  classify(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(classificationBody)) b: ClassificationBody) { return this.cases.classify(ctx, iid, b); }
+
+  @Put('incidents/:id/process-safety') @Authenticated()
+  processSafety(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(processSafetyBody)) b: ProcessSafetyBody) { return this.cases.saveProcessSafety(ctx, iid, b); }
+
+  @Put('incidents/:id/regulatory') @Authenticated()
+  regulatory(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(regulatoryBody)) b: RegulatoryBody) { return this.cases.saveRegulatory(ctx, iid, b); }
 
   @Put('incidents/:id/investigation') @Authenticated()
-  investigate(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(investigationBody)) b: InvestigationBody) { return this.hse.investigate(ctx, iid, b); }
+  investigate(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(investigationBody)) b: InvestigationBody) { return this.cases.investigate(ctx, iid, b); }
 
-  @Post('incidents/:id/close') @Authenticated() @HttpCode(204)
-  async closeIncident(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { await this.hse.closeIncident(ctx, iid); }
+  @Post('incidents/:id/step') @Authenticated()
+  step(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(incidentStepBody)) b: IncidentStepBody) { return this.cases.step(ctx, iid, b); }
 
   @Post('incidents/:id/void') @Authenticated() @HttpCode(204)
-  async voidIncident(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(hseReasonBody)) b: { reason: string }) { await this.hse.voidIncident(ctx, iid, b.reason); }
+  async voidIncident(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(hseReasonBody)) b: { reason: string }) { await this.cases.void(ctx, iid, b.reason); }
 
   @Post('incidents/:id/actions') @Authenticated() @HttpCode(201)
   incidentAction(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(hseActionBody)) b: HseActionBody) { return this.hse.addAction(ctx, 'incident', iid, b); }
 
   @Get('incidents/:id/photos/:fileId') @Authenticated()
-  async incidentPhoto(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.hse.incidentPhoto(ctx, iid, fid)); }
+  async incidentPhoto(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.cases.photo(ctx, iid, fid)); }
 
   /* ---------- observations ---------- */
   @Get('projects/:projectId/observations') @Authenticated()
@@ -82,7 +96,7 @@ export class HseController {
   actions(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ mine: z.enum(['1']).optional() }))) q: { mine?: string }) { return this.hse.actions(ctx, pid, q.mine === '1'); }
 
   @Post('actions/:id/step') @Authenticated() @HttpCode(204)
-  async step(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(hseActionStepBody)) b: HseActionStepBody) { await this.hse.actionStep(ctx, aid, b); }
+  async actionStep(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(hseActionStepBody)) b: HseActionStepBody) { await this.hse.actionStep(ctx, aid, b); }
 
   /* ---------- man-hours and statistics ---------- */
   @Get('projects/:projectId/exposure') @Authenticated()

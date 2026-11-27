@@ -7,9 +7,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkIncident, hoursByDay, hseStats, incidentCategory, needsInvestigation, type IncidentKind, type InjuryClass, type Potential } from '@pax/domain';
+import { hoursByDay, hseStats, incidentCategory, isHighPotential, worst, worstPerson, type AffectedPerson, type IncidentKind, type InjuryClass, type Potential, type SeveritySet } from '@pax/domain';
 import {
-  hasEntitlement, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentBody, type InvestigationBody, type ObservationBody, type ObservationCloseBody, type RequestContext,
+  hasEntitlement, type ExposureBody, type HseActionBody, type HseActionStepBody, type ObservationBody, type ObservationCloseBody, type RequestContext,
 } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -36,7 +36,6 @@ const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const P = { create: 'hse-quality.report.create', view: 'hse-quality.record.view', manage: 'hse-quality.record.manage' } as const;
 
-interface Investigation { method: string; whys: string[]; rootCauses: string[]; findings: string | null; team: string[]; by: string; at: string }
 interface Step { at: string; by: string; step: string; note: string | null }
 
 @Injectable()
@@ -58,8 +57,8 @@ export class HseService {
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Safety records are written by people'); return ctx.actor.userId; }
   private async can(ctx: RequestContext, permission: string, scope: Scope) { return (await this.authz.check(ctx, permission, scope)).allowed; }
-  private async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
-  private scopeOf(r: Row): Scope { return { projectId: fromBin(r.project_id), legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null }; }
+  async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
+  scopeOf(r: Row): Scope { return { projectId: fromBin(r.project_id), legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null }; }
 
   /* the project, read with the person's project access, and his rights in it */
   async access(ctx: RequestContext, projectId: string) {
@@ -73,7 +72,7 @@ export class HseService {
     return { p, scope, me, db: this.db(ctx), manage, view, create };
   }
   /* the profile of the project and the state of the module's controls (ADR-046) */
-  private async controls(db: Kysely<any>, projectId: string) {
+  async controls(db: Kysely<any>, projectId: string) {
     const e = await this.profiles.effective(db, 'hse-quality', { projectId });
     return { profile: e.profile, on: e.active, map: Object.fromEntries(e.controls.map((c) => [c.id, c.active])) as Record<string, boolean> };
   }
@@ -81,157 +80,23 @@ export class HseService {
   private async withSite(ctx: RequestContext) { const s = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null; return !!s && hasEntitlement(s, 'site'); }
 
   /* the safety officers and the project managers of the project hear of a new incident at once */
-  private async alert(db: Kysely<any>, scope: Scope, except: string, title: string, body: string, link: string) {
+  async alert(db: Kysely<any>, scope: Scope, except: string, title: string, body: string, link: string) {
     const record = { projectId: scope.projectId, legalEntityId: scope.legalEntityId, orgUnitId: scope.orgUnitId } as never;
     const to = new Set([...(await this.company.holdersOf(db, 'hse-officer', record)), ...(await this.company.holdersOf(db, 'project-manager', record))]);
     to.delete(except);
     for (const u of to) await this.notifications.notify(db, { recipientUserId: u, kind: 'hse.incident', title, body, link });
   }
 
-  /* ---------------------------------------------------------------- incidents */
+  /* ---------------------------------------------------------------- incidents (the case itself: incident.service.ts) */
 
-  private incidentView(r: Row, a: { manage: boolean; me: string }) {
-    const own = fromBin(r.reported_by) === a.me;
-    const hidden = Boolean(r.privacy) && !a.manage && !own;
-    return {
-      id: fromBin(r.id), projectId: fromBin(r.project_id), number: r.number, kind: r.kind as IncidentKind, occurredOn: day(r.occurred_on)!, occurredTime: r.occurred_time ?? null,
-      title: r.title, location: r.location ?? null, activityId: r.activity_id ? fromBin(r.activity_id) : null, description: r.description ?? null, immediateAction: r.immediate_action ?? null,
-      potential: r.potential as Potential, injuryClass: (r.injury_class ?? null) as InjuryClass | null, daysAway: Number(r.days_away), daysRestricted: Number(r.days_restricted),
-      person: hidden ? null : r.person ?? null, personHidden: hidden, employer: r.employer ?? null, employerName: r.employer_name ?? null, jobTitle: hidden ? null : r.job_title ?? null,
-      bodyPart: r.body_part ?? null, nature: r.nature ?? null, privacy: Boolean(r.privacy), permanent: Boolean(r.permanent),
-      category: incidentCategory({ kind: r.kind, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }),
-      status: r.status as 'reported' | 'investigating' | 'closed' | 'void', investigation: r.investigation ? json<Investigation>(r.investigation) : null,
-      needsInvestigation: needsInvestigation({ kind: r.kind, potential: r.potential, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }),
-      reportedBy: fromBin(r.reported_by), reportedAt: iso(r.created_at), closedBy: r.closed_by ? fromBin(r.closed_by) : null, closedAt: iso(r.closed_at), voidReason: r.void_reason ?? null, version: Number(r.version),
-    };
-  }
-
-  async incidents(ctx: RequestContext, projectId: string, q: { status?: string; kind?: string }) {
-    const a = await this.access(ctx, projectId);
-    let s = a.db.selectFrom('hse_incidents').selectAll().where('project_id', '=', toBin(projectId));
-    if (!a.view) s = s.where('reported_by', '=', toBin(a.me));
-    if (q.status) s = s.where('status', '=', q.status);
-    if (q.kind) s = s.where('kind', '=', q.kind);
-    const rows = await s.orderBy('occurred_on', 'desc').orderBy('number', 'desc').limit(1000).execute();
-    const items = rows.map((r) => this.incidentView(r, a));
-    const open = await a.db.selectFrom('hse_actions').select(['source_id', 'status', 'due_on']).where('project_id', '=', toBin(projectId)).where('source_type', '=', 'incident').where('status', 'in', ['open', 'done']).execute();
-    const t = today();
-    return {
-      items: items.map((i) => { const mine = open.filter((x) => fromBin(x.source_id) === i.id); return { ...i, openActions: mine.length, overdueActions: mine.filter((x) => x.status === 'open' && day(x.due_on)! < t).length }; }),
-      can: { create: a.create, view: a.view, manage: a.manage }, names: await this.names(items.map((i) => i.reportedBy)),
-    };
-  }
-
-  private async incidentRow(ctx: RequestContext, id: string) {
+  async incidentRow(ctx: RequestContext, id: string) {
     const r = await this.db(ctx).selectFrom('hse_incidents').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!r) throw notFound();
     const a = await this.access(ctx, fromBin(r.project_id)).catch(() => { throw notFound(); });
     if (!a.view && fromBin(r.reported_by) !== a.me) throw notFound();
     return { r, a };
   }
-
-  async incident(ctx: RequestContext, id: string) {
-    const { r, a } = await this.incidentRow(ctx, id);
-    const v = this.incidentView(r, a);
-    const actions = await this.actionsOf(a.db, 'incident', id);
-    const photos = await this.documents.list(a.db, { module: 'hse-quality', type: 'incident', id }, 'photo');
-    const person = v.person && UUID_RE.test(v.person) ? [v.person] : [];
-    return {
-      ...v, actions, photos, can: { edit: a.manage || (fromBin(r.reported_by) === a.me && r.status === 'reported'), manage: a.manage }, controls: await this.controls(a.db, v.projectId).then((c) => ({ profile: c.profile, ...c.map })),
-      names: await this.names([v.reportedBy, v.closedBy ?? '', ...person, ...(v.investigation?.team ?? []), v.investigation?.by ?? '', ...actions.flatMap((x) => [x.owner, x.verifiedBy ?? '', ...x.history.map((h) => h.by)])]),
-    };
-  }
-
-  private values(b: IncidentBody) {
-    const injury = b.kind === 'injury';
-    return {
-      kind: b.kind, occurred_on: b.occurredOn, occurred_time: b.occurredTime ?? null, title: b.title, location: b.location ?? null, activity_id: b.activityId ? toBin(b.activityId) : null,
-      description: b.description ?? null, immediate_action: b.immediateAction ?? null, potential: b.potential,
-      injury_class: injury ? b.injuryClass ?? null : null, days_away: injury ? b.daysAway ?? 0 : 0, days_restricted: injury ? b.daysRestricted ?? 0 : 0,
-      person: injury ? b.person ?? null : null, employer: injury ? b.employer ?? null : null, employer_name: injury ? b.employerName ?? null : null, job_title: injury ? b.jobTitle ?? null : null,
-      body_part: injury ? b.bodyPart ?? null : null, nature: injury ? b.nature ?? null : null, privacy: injury ? !!b.privacy : false, permanent: injury ? !!b.permanent : false,
-    };
-  }
-  private check(b: IncidentBody) {
-    const issues = checkIncident({ ...b, description: b.description ?? null }, today());
-    if (issues.length) throw new ProblemException(400, 'validation', 'The incident is not complete', {}, issues.map((i) => ({ path: i.path, message: i.code })));
-  }
-
-  async createIncident(ctx: RequestContext, projectId: string, b: IncidentBody): Promise<{ id: string; number: string }> {
-    const a = await this.access(ctx, projectId);
-    if (!a.create) throw denied('Reporting an incident needs the right to report safety records');
-    this.check(b);
-    return a.db.transaction().execute(async (trx) => {
-      const id = uuidv7();
-      const number = await this.numbering.next(trx, {
-        documentType: 'hse.incident', scope: { ...a.scope, operationalUnitId: null }, date: b.occurredOn, vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'incident', id },
-        fallback: { scope: { type: 'project', id: a.scope.projectId }, pattern: '{PRJ}-INC-{SEQ:3}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
-      });
-      await trx.insertInto('hse_incidents').values({
-        id: toBin(id), project_id: toBin(projectId), legal_entity_id: a.scope.legalEntityId && toBin(a.scope.legalEntityId), org_unit_id: a.scope.orgUnitId && toBin(a.scope.orgUnitId),
-        number, ...this.values(b), status: 'reported', reported_by: toBin(a.me), created_by: toBin(a.me), updated_by: toBin(a.me),
-      }).execute();
-      await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'incident', id }, 'photo', b.photos);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.reported', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId, changes: { number, kind: b.kind, potential: b.potential, injuryClass: b.injuryClass ?? null } });
-      await this.alert(trx, a.scope, a.me, `${number} — ${b.title}`, [a.p.code, b.occurredOn].join(' · '), `/hse/inc/${id}`);
-      return { id, number };
-    });
-  }
-
-  async updateIncident(ctx: RequestContext, id: string, b: IncidentBody): Promise<{ version: number }> {
-    const { r, a } = await this.incidentRow(ctx, id);
-    if (!(a.manage || (fromBin(r.reported_by) === a.me && r.status === 'reported'))) throw denied('The reporter changes the incident until it is under investigation; then the safety officers');
-    if (r.status === 'closed' || r.status === 'void') throw state('A closed or void incident does not change');
-    if (b.expectedVersion !== undefined && b.expectedVersion !== Number(r.version)) throw new ProblemException(409, 'version-conflict', 'Changed by someone else');
-    this.check(b);
-    await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('hse_incidents').set((eb) => ({ ...this.values(b), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-      await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'incident', id }, 'photo', b.photos);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.changed', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { kind: b.kind, potential: b.potential, injuryClass: b.injuryClass ?? null, permanent: !!b.permanent, daysAway: b.daysAway ?? 0 } });
-    });
-    return { version: Number(r.version) + 1 };
-  }
-
-  async investigate(ctx: RequestContext, id: string, b: InvestigationBody): Promise<{ version: number }> {
-    const { r, a } = await this.incidentRow(ctx, id);
-    if (!a.manage) throw denied('The safety officers investigate');
-    if (r.status === 'closed' || r.status === 'void') throw state('A closed or void incident does not change');
-    if (b.expectedVersion !== Number(r.version)) throw new ProblemException(409, 'version-conflict', 'Changed by someone else');
-    const inv: Investigation = { method: b.method, whys: b.whys.filter(Boolean), rootCauses: b.rootCauses, findings: b.findings ?? null, team: b.team, by: a.me, at: new Date().toISOString() };
-    await a.db.updateTable('hse_incidents').set((eb) => ({ investigation: JSON.stringify(inv), status: 'investigating', updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-    await this.audit.record(a.db, ctx, { action: 'hse.incident.investigated', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { method: b.method, rootCauses: b.rootCauses } });
-    return { version: Number(r.version) + 1 };
-  }
-
-  /* closed only with its investigation (when one is needed) and no action left open or done-but-not-verified (ISO 45001 10.2) */
-  async closeIncident(ctx: RequestContext, id: string): Promise<void> {
-    const { r, a } = await this.incidentRow(ctx, id);
-    if (!a.manage) throw denied('The safety officers close an incident');
-    if (r.status === 'closed' || r.status === 'void') throw state('Already closed or void');
-    const inv = r.investigation ? json<Investigation>(r.investigation) : null;
-    if (needsInvestigation({ kind: r.kind, potential: r.potential, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }) && !(inv && inv.rootCauses.length)) throw new ProblemException(409, 'investigation-needed', 'Record the investigation and its root cause first');
-    const pending = await a.db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
-    if (pending.length) throw new ProblemException(409, 'actions-open', `${pending.length} action(s) are not verified yet`, { count: String(pending.length) });
-    await a.db.updateTable('hse_incidents').set((eb) => ({ status: 'closed', closed_by: toBin(a.me), closed_at: instant(new Date()), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-    await this.audit.record(a.db, ctx, { action: 'hse.incident.closed', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: {} });
-  }
-
-  async voidIncident(ctx: RequestContext, id: string, reason: string): Promise<void> {
-    const { r, a } = await this.incidentRow(ctx, id);
-    if (!a.manage) throw denied('The safety officers void an incident');
-    if (r.status === 'void') throw state('Already void');
-    await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('hse_incidents').set((eb) => ({ status: 'void', void_reason: reason, updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-      await trx.updateTable('hse_actions').set((eb) => ({ status: 'cancelled', updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
-      await this.numbering.void(trx, 'hse-quality', id);
-      await this.audit.record(trx, ctx, { action: 'hse.incident.voided', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { reason } });
-    });
-  }
-
-  async incidentPhoto(ctx: RequestContext, id: string, fileId: string) {
-    await this.incidentRow(ctx, id);
-    return this.documents.read(ctx, fileId, { module: 'hse-quality', type: 'incident', id });
-  }
+  async notify(db: Kysely<any>, to: string, kind: string, title: string, body: string | undefined, link: string) { await this.notifications.notify(db, { recipientUserId: to, kind, title, body, link }); }
 
   /* ---------------------------------------------------------------- actions (CAPA) */
 
@@ -242,7 +107,7 @@ export class HseService {
       doneAt: iso(x.done_at), verifiedBy: x.verified_by ? fromBin(x.verified_by) : null, verifiedAt: iso(x.verified_at), overdue: x.status === 'open' && day(x.due_on)! < today(),
     };
   }
-  private async actionsOf(db: Kysely<any>, type: 'incident' | 'observation', id: string) {
+  async actionsOf(db: Kysely<any>, type: 'incident' | 'observation', id: string) {
     return (await db.selectFrom('hse_actions').selectAll().where('source_type', '=', type).where('source_id', '=', toBin(id)).orderBy('created_at').execute()).map((x) => this.actionView(x));
   }
 
@@ -250,7 +115,7 @@ export class HseService {
     const src = type === 'incident' ? (await this.incidentRow(ctx, sourceId)) : (await this.observationRow(ctx, sourceId));
     const { r, a } = src;
     if (!a.manage) throw denied('The safety officers assign actions');
-    if (r.status === 'closed' || r.status === 'void') throw state('Reopen nothing closed: record a new observation instead');
+    if (['closed', 'archived', 'void'].includes(r.status)) throw state('Nothing is added to a closed record: reopen the incident or record a new observation');
     const member = await a.db.selectFrom('core_memberships').select('id').where('user_id', '=', toBin(b.owner)).where('status', '=', 'active').executeTakeFirst();
     if (!member) throw new ProblemException(400, 'validation', 'The owner must be an active member', {}, [{ path: 'owner', message: 'member' }]);
     const id = uuidv7();
@@ -463,7 +328,23 @@ export class HseService {
       .map((x) => ({ from: day(x.from_on)!, to: day(x.to_on)!, hours: Number(x.hours) }));
     const hours = hoursByDay(reported.map((r) => ({ date: r.date, hours: r.hours })), manual);
     for (const d of [...hours.keys()]) if (d > q.to) hours.delete(d);
-    const incidents = (await a.db.selectFrom('hse_incidents').selectAll().where('project_id', '=', toBin(projectId)).where('occurred_on', '<=', q.to).execute()).map((r) => this.incidentView(r, a));
+    /* every incident with its people (one case each, counted once) and whether it was high-potential; persons are read
+       only for their outcome here: no name or medical detail leaves this function */
+    const rows = await a.db.selectFrom('hse_incidents').selectAll().where('project_id', '=', toBin(projectId)).where('occurred_on', '<=', q.to).execute();
+    const people = new Map<string, AffectedPerson[]>();
+    for (const p of await a.db.selectFrom('hse_incident_persons').select(['incident_id', 'employer', 'injury_class', 'illness', 'permanent', 'days_away', 'days_restricted']).where('project_id', '=', toBin(projectId)).execute()) {
+      const k = fromBin(p.incident_id); const l = people.get(k) ?? [];
+      l.push({ id: String(l.length), person: '-', employer: p.employer, injuryClass: p.injury_class ?? null, illness: Boolean(p.illness), permanent: Boolean(p.permanent), daysAway: Number(p.days_away), daysRestricted: Number(p.days_restricted) });
+      people.set(k, l);
+    }
+    const incidents = rows.map((r) => {
+      const id = fromBin(r.id); const sev = r.severity ? json<{ potential?: Partial<SeveritySet> }>(r.severity) : {}; const ps = r.process_safety ? json<{ confirmedTier?: 0 | 1 | 2 | 3 | null }>(r.process_safety) : null;
+      const persons = people.get(id) ?? []; const w = worstPerson(persons);
+      return { id, number: r.number as string, title: r.title as string, occurredOn: day(r.occurred_on)!, kind: r.kind as IncidentKind, potential: r.potential as Potential, status: r.status as string,
+        injuryClass: (w?.injuryClass ?? r.injury_class ?? null) as InjuryClass | null, permanent: !!(w?.permanent ?? r.permanent), daysAway: Number(r.days_away), daysRestricted: Number(r.days_restricted),
+        persons, hipo: isHighPotential(sev.potential), potentialSeverity: worst(sev.potential), pseTier: ps?.confirmedTier ?? null,
+        category: incidentCategory({ kind: (w?.injuryClass ? 'injury' : r.kind) as IncidentKind, injuryClass: w?.injuryClass ?? r.injury_class, permanent: !!(w?.permanent ?? r.permanent) }) };
+    });
     const observations = (await a.db.selectFrom('hse_observations').select(['observed_on', 'kind', 'status', 'closed_at']).where('project_id', '=', toBin(projectId)).where('observed_on', '>=', q.from).where('observed_on', '<=', q.to).execute())
       .map((o) => ({ createdOn: day(o.observed_on)!, kind: o.kind, status: o.status, closedOn: day(o.closed_at) }));
     const actions = (await a.db.selectFrom('hse_actions').select(['due_on', 'status']).where('project_id', '=', toBin(projectId)).execute()).map((x) => ({ dueOn: day(x.due_on), status: x.status }));
@@ -473,7 +354,7 @@ export class HseService {
     return {
       from: q.from, to: q.to, site, stats, lead,
       days: [...hours.entries()].filter(([d]) => d >= q.from).sort(([x], [y]) => x.localeCompare(y)).map(([date, h]) => ({ date, hours: Math.round(h * 10) / 10 })),
-      incidents: incidents.filter((i) => i.occurredOn >= q.from && i.status !== 'void').map((i) => ({ id: i.id, number: i.number, occurredOn: i.occurredOn, kind: i.kind, potential: i.potential, injuryClass: i.injuryClass, permanent: i.permanent, category: i.category, daysAway: i.daysAway, daysRestricted: i.daysRestricted, status: i.status, title: i.title })),
+      incidents: incidents.filter((i) => i.occurredOn >= q.from && i.status !== 'void').map(({ persons, ...i }) => ({ ...i, persons: persons.map((p) => ({ employer: p.employer, injuryClass: p.injuryClass, permanent: p.permanent, daysAway: p.daysAway, daysRestricted: p.daysRestricted })) })),
       observations: observations.map((o) => ({ ...o })),
     };
   }

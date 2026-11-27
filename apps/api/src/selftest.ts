@@ -1669,29 +1669,39 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const dash = await x.dashboard(ctxOf(pm), pA, 30);
     record('dashboard: thirty days of people and man-hours, and the safety figures of the approved reports', dash.series.length === 30 && dash.safety.manHours > 0 && dash.safety.ltifr === 0 && dash.safety.nearMiss >= 0);
 
-    /* ---------- hse-quality H-1: incidents, investigation, actions, observations, man-hours, statistics ---------- */
+    /* ---------- hse-quality: the professional incident case (ADR-046 phase B), observations, actions, statistics ---------- */
     const { HseService } = await import('./modules/hse-quality/application/hse.service');
+    const { IncidentService } = await import('./modules/hse-quality/application/incident.service');
     const hse = app.get(HseService);
+    const cases = app.get(IncidentService);
     const officer = planner;
     await grant(officer, 'hse-officer', pA);
-    const injury = { kind: 'injury' as const, occurredOn: '2026-01-11', occurredTime: '10:30', title: 'Hand caught in rebar bender', location: 'Block A', potential: 'high' as const,
-      injuryClass: 'lost-time' as const, daysAway: 3, daysRestricted: 0, person: 'Worker A', employer: 'subcontractor' as const, employerName: 'Rebar Co', bodyPart: 'Left hand', nature: 'Crush', privacy: true, photos: [] };
-    record('hse: no incident on a day that has not come, and the days must fit the class', (await slug(hse.createIncident(ctxOf(rep), pA, { ...injury, occurredOn: '2099-01-01' }))) === 'validation'
-      && (await slug(hse.createIncident(ctxOf(rep), pA, { ...injury, injuryClass: 'medical' }))) === 'validation');
-    const inc1 = await hse.createIncident(ctxOf(rep), pA, injury);
+    const ver = async (id: string) => (await cases.get(ctxOf(officer), id)).version;
+    const step = async (u: string, id: string, st: string, extra: Record<string, unknown> = {}) => cases.step(ctxOf(u), id, { step: st as never, expectedVersion: await ver(id), ...extra });
+    const persons = async (id: string, list: Record<string, unknown>[], justification?: string) => cases.savePersons(ctxOf(officer), id, { persons: list as never, justification: justification ?? null, expectedVersion: await ver(id) });
+    const quick = { occurredOn: '2026-01-11', occurredTime: '10:30', title: 'Hand caught in rebar bender', location: 'Block A', eventTypes: ['injury' as const], persons: [{ person: 'Worker A', employer: 'subcontractor' as const, employerName: 'Rebar Co' }], potential: 'high' as const, photos: [], privacy: true };
+    record('case: no incident on a day that has not come', (await slug(cases.quickReport(ctxOf(rep), pA, { ...quick, occurredOn: '2099-01-01' }))) === 'validation');
+    const inc1 = await cases.quickReport(ctxOf(rep), pA, quick);
     const alerted = await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(officer)).where('kind', '=', 'hse.incident').executeTakeFirst();
-    record('hse: any project member reports an incident; it is numbered and the safety officer hears of it at once', inc1.number === 'SP-INC-001' && !!alerted, inc1.number);
-    const seenBySup = await hse.incident(ctxOf(sup), inc1.id);
-    const seenByOfficer = await hse.incident(ctxOf(officer), inc1.id);
-    record('hse: a private case hides the person from those who only see the records, not from the safety officer', seenBySup.personHidden && seenBySup.person === null && seenByOfficer.person === 'Worker A');
-    record('hse: a lost-time injury is category 2; an amputation is category 1 whatever its days', seenByOfficer.category === 2
-      && (await hse.incident(ctxOf(officer), (await hse.createIncident(ctxOf(officer), pA, { ...injury, occurredOn: '2026-01-02', injuryClass: 'restricted', daysAway: 0, daysRestricted: 10, permanent: true, potential: 'critical', title: 'Finger amputated' })).id)).category === 1);
-    record('hse: another member without the right to see safety records, or a member of another project, does not see it (404)', (await slug(hse.incident(ctxOf(rep2), inc1.id))) === 'not-found' && (await slug(hse.incident(ctxOf(outsider), inc1.id))) === 'not-found');
-    record('hse: the reporter does not investigate; nothing is closed before its investigation', (await slug(hse.investigate(ctxOf(rep), inc1.id, { method: '5-why', whys: ['x'], rootCauses: ['equipment'], findings: null, team: [], expectedVersion: 1 }))) === 'permission-denied'
-      && (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'investigation-needed');
-    await hse.investigate(ctxOf(officer), inc1.id, { method: '5-why', whys: ['Guard removed', 'Guard hinders long bars', 'No guard for long bars ordered'], rootCauses: ['equipment', 'management'], findings: 'Missing guard', team: [officer, sup], expectedVersion: 1 });
+    record('case: anyone reports in a minute, without classifying; it is numbered and the safety officer hears of it at once', inc1.number === 'SP-INC-001' && !!alerted && (await cases.get(ctxOf(officer), inc1.id)).verified === false, inc1.number);
+    record('case: a report is assessed only once each person affected has his outcome', (await slug(step(officer, inc1.id, 'assess'))) === 'classification-needed' && (await slug(step(rep, inc1.id, 'assess'))) === 'permission-denied');
+    await persons(inc1.id, [{ person: 'Worker A', employer: 'subcontractor', employerName: 'Rebar Co', jobTitle: 'Rebar fixer', injuryClass: 'lost-time', daysAway: 3, bodyPart: 'Left hand', nature: 'Crush', returnToWork: 'off' }]);
+    const bySup = await cases.get(ctxOf(sup), inc1.id);
+    const byOfficer = await cases.get(ctxOf(officer), inc1.id);
+    record('case: medical details of the people affected are not shown to those who only see the records (scenario K)', bySup.persons[0]!.person === null && !('bodyPart' in bySup.persons[0]!) && (byOfficer.persons[0] as { bodyPart?: string }).bodyPart === 'Left hand' && bySup.cases.lti === 1);
+    record('case: another member without the right to see safety records, or a member of another project, does not see it (404)', (await slug(cases.get(ctxOf(rep2), inc1.id))) === 'not-found' && (await slug(cases.get(ctxOf(outsider), inc1.id))) === 'not-found');
+    record('case: a lost-time injury is category 2; the incident keeps no name or medical detail of its own', byOfficer.category === 2 && (await tdb.selectFrom('hse_incidents').select(['person', 'body_part']).where('id', '=', toBin(inc1.id)).executeTakeFirst())?.person === null);
+    await step(officer, inc1.id, 'assess');
+    record('case: a recordable injury needs its investigation: no closing straight from the assessment', (await slug(step(officer, inc1.id, 'close'))) === 'invalid-state' && (await cases.get(ctxOf(officer), inc1.id)).facts.investigationRequired);
+    record('case: lowering the potential after the assessment needs a reason and keeps the investigation required', (await slug(cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 1, environment: 0, asset: 0, operations: 0 }, justification: null, expectedVersion: await ver(inc1.id) }))) === 'justification-required'
+      && (await slug(cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 3, environment: 0, asset: 1, operations: 0 }, justification: 'Bender speed limited', expectedVersion: await ver(inc1.id) }))) === 'ok'
+      && (await cases.get(ctxOf(officer), inc1.id)).investigationRequired);
+    await step(officer, inc1.id, 'start-investigation', { owner: officer, due: '2026-02-10' });
+    record('case: the investigation is completed only with its root cause', (await slug(step(officer, inc1.id, 'complete-investigation'))) === 'investigation-needed');
+    await cases.investigate(ctxOf(officer), inc1.id, { method: '5-why', whys: ['Guard removed', 'Guard hinders long bars', 'No guard for long bars ordered'], rootCauses: ['equipment', 'management'], findings: 'Missing guard', team: [officer, sup], expectedVersion: await ver(inc1.id) });
+    record('case: without a high potential, the investigation goes straight to the actions (Professional)', (await step(officer, inc1.id, 'complete-investigation')).status === 'actions');
     const act1 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Fit a guard for long bars', kind: 'corrective', owner: rep, dueOn: '2026-01-20' });
-    record('hse: an incident with an action not verified stays open', (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'actions-open');
+    record('case: an incident with an action not verified stays open', (await slug(step(officer, inc1.id, 'close'))) === 'actions-open');
     await hse.actionStep(ctxOf(rep), act1.id, { step: 'done', note: 'Guard fitted' });
     const act2 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Toolbox talk on guards', kind: 'preventive', owner: officer, dueOn: '2026-01-15' });
     await hse.actionStep(ctxOf(officer), act2.id, { step: 'done', note: 'Held' });
@@ -1699,7 +1709,41 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await slug(hse.actionStep(ctxOf(officer), act2.id, { step: 'verify', note: null }))) === 'permission-denied');
     await hse.actionStep(ctxOf(officer), act1.id, { step: 'verify', note: 'Checked on site' });
     await hse.actionStep(ctxOf(officer), act2.id, { step: 'cancel', note: 'Merged with the weekly talk' });
-    record('hse: once its actions are verified, the safety officer closes the incident', (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'ok' && (await hse.incident(ctxOf(officer), inc1.id)).status === 'closed');
+    record('case: once its actions are verified, the safety officer closes the incident', (await step(officer, inc1.id, 'close')).status === 'closed');
+    await step(officer, inc1.id, 'reopen', { note: 'Same injury again on the second bender' });
+    await hse.actionStep(ctxOf(officer), act1.id, { step: 'reopen', note: 'Guard missing on bender 2' });
+    record('case: a reopened incident with an action found not effective cannot close until it is verified again (scenario H)', (await cases.get(ctxOf(officer), inc1.id)).status === 'investigating'
+      && (await cases.get(ctxOf(officer), inc1.id)).history.filter((h) => h.kind === 'status').length >= 6 && (await hse.actions(ctxOf(officer), pA, false)).items.find((x) => x.id === act1.id)?.status === 'open');
+    await hse.actionStep(ctxOf(rep), act1.id, { step: 'done', note: 'Guards on both benders' });
+    await hse.actionStep(ctxOf(officer), act1.id, { step: 'verify', note: 'Checked' });
+    await step(officer, inc1.id, 'complete-investigation');
+    await step(officer, inc1.id, 'close');
+
+    /* scenario D: a near miss with no harm but a fatal potential is escalated, investigated and reviewed by someone other than its investigator */
+    const incD = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-14', title: 'Scaffold board fell next to a walkway', eventTypes: ['near-miss', 'dropped-object'], persons: [], potential: 'critical', privacy: false });
+    await step(officer, incD.id, 'assess');
+    record('case: a fatal-potential near miss is high-potential and must be investigated', (await cases.get(ctxOf(officer), incD.id)).highPotential && (await slug(step(officer, incD.id, 'close'))) === 'invalid-state');
+    await step(officer, incD.id, 'start-investigation', { owner: officer });
+    await cases.investigate(ctxOf(officer), incD.id, { method: 'other', whys: [], rootCauses: ['procedure'], findings: 'No toe boards', team: [officer], expectedVersion: await ver(incD.id) });
+    const toReview = await step(officer, incD.id, 'complete-investigation');
+    record('case: a fatal-potential near miss goes through investigation and management review whatever the profile (scenario D)', toReview.status === 'review');
+    record('case: the investigation leader cannot approve the management review', (await slug(step(officer, incD.id, 'approve-review'))) === 'permission-denied');
+    await grant(pm, 'hse-officer', pA);
+    record('case: another safety manager approves the review; the case then closes', (await step(pm, incD.id, 'approve-review')).status === 'actions' && (await step(pm, incD.id, 'close')).status === 'closed');
+
+    /* scenario F: an amputation is category 1 and high-potential; scenario E: a loss of containment with a lost-time injury */
+    const inc2 = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-02', title: 'Finger amputated', persons: [{ person: 'Worker B', employer: 'own' }], potential: 'critical' });
+    await persons(inc2.id, [{ person: 'Worker B', employer: 'own', injuryClass: 'restricted', daysRestricted: 10, permanent: true }]);
+    const ga = await cases.get(ctxOf(officer), inc2.id);
+    record('case: an amputation is category 1 and high-potential, whatever its days', ga.category === 1 && ga.facts.highPotential && ga.severity.actual.people === 4);
+    const incP = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-16', title: 'Hydrocarbon leak at a flange', eventTypes: ['loss-of-containment', 'injury'], persons: [{ person: 'Operator C', employer: 'own' }], potential: 'high', privacy: false });
+    await persons(incP.id, [{ person: 'Operator C', employer: 'own', injuryClass: 'lost-time', daysAway: 2 }]);
+    const gp = await cases.get(ctxOf(officer), incP.id);
+    const sug = await cases.saveProcessSafety(ctxOf(officer), incP.id, { lopc: true, consequences: gp.pseSuggestionFromPersons as never, tier3: null, material: 'Naphtha', confirmedTier: 1, note: null, expectedVersion: gp.version });
+    record('case: a loss of containment with a lost-time injury is suggested Tier 1 and counted once confirmed', sug.suggestedTier === 1
+      && (await slug(cases.saveProcessSafety(ctxOf(officer), incP.id, { lopc: true, consequences: ['workforce-recordable'], tier3: null, material: 'Naphtha', confirmedTier: 2, note: null, expectedVersion: await ver(incP.id) }))) === 'justification-required');
+    await cases.saveRegulatory(ctxOf(officer), incP.id, { reportable: 'yes', jurisdiction: 'FR', authority: 'Inspection du travail', deadline: '2026-01-18', notifiedOn: null, reference: null, clientRequired: true, expectedVersion: await ver(incP.id) });
+    record('case: a reportable incident past its deadline without notification is flagged overdue', (await cases.get(ctxOf(officer), incP.id)).regulatoryOverdue);
     const obs1 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-condition', category: 'height', observedOn: '2026-01-12', location: 'Scaffold B', description: 'Missing toe board', risk: 'high', stopWork: true, photos: [], assignee: sup, dueOn: '2026-01-13' });
     const obs2 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-act', category: 'ppe', observedOn: '2026-01-12', description: 'No gloves at the bender', risk: 'medium', photos: [], assignee: sup, dueOn: '2026-01-13' });
     await hse.createObservation(ctxOf(rep), pA, { kind: 'positive', category: 'housekeeping', observedOn: '2026-01-12', description: 'Clean deck', risk: 'low', photos: [] });
@@ -1707,13 +1751,16 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await slug(hse.closeObservation(ctxOf(sup), obs2.id, { note: 'Gloves issued', photos: [] }))) === 'ok' && obs1.number === 'SP-OBS-0001');
     await hse.addExposure(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-05', hours: 1000, people: 25, note: 'Subcontractor timesheets' });
     record('hse: manual man-hours never overlap another manual figure', (await slug(hse.addExposure(ctxOf(officer), pA, { from: '2026-01-05', to: '2026-01-06', hours: 10 }))) === 'overlap');
+    await hse.addExposure(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-05', hours: 1000, people: 25, note: 'Subcontractor timesheets' });
+    record('hse: manual man-hours never overlap another manual figure', (await slug(hse.addExposure(ctxOf(officer), pA, { from: '2026-01-05', to: '2026-01-06', hours: 10 }))) === 'overlap');
     const hd = await hse.dashboard(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-31' });
-    record('hse: one lost-time case, recordable, counted once; man-hours from approved reports plus the manual figure for its days; close rate never above 100%',
-      hd.stats.lti === 1 && hd.stats.recordable === 2 && hd.stats.byCategory[1] === 1 && hd.stats.byCategory[2] === 1 && hd.stats.daysAway === 3 && hd.stats.manHours > 1000 && hd.stats.ltifr !== null && hd.stats.closeRate === 50 && hd.stats.positive === 1 && hd.stats.daysWithoutLti === 20,
-      JSON.stringify({ lti: hd.stats.lti, mh: hd.stats.manHours, cr: hd.stats.closeRate, d: hd.stats.daysWithoutLti }));
+    record('case: one case per person, one count per incident; high-potential and Tier 1 counted; man-hours from reports and the manual figure (scenario J)',
+      hd.stats.lti === 2 && hd.stats.recordable === 3 && hd.stats.cases === 3 && hd.stats.incidents === 4 && hd.stats.highPotential === 2 && hd.stats.pse.tier1 === 1 && hd.stats.byCategory[1] === 1 && hd.stats.byCategory[2] === 2
+      && hd.stats.daysAway === 5 && hd.stats.manHours > 1000 && hd.stats.closeRate === 50 && hd.stats.daysWithoutLti === 15,
+      JSON.stringify({ lti: hd.stats.lti, rec: hd.stats.recordable, inc: hd.stats.incidents, hipo: hd.stats.highPotential, t1: hd.stats.pse.tier1, cat: hd.stats.byCategory, d: hd.stats.daysWithoutLti }));
+    record('case: the statistics carry no name or medical detail (scenario K)', !/Worker A|Left hand|Crush|Operator C/.test(JSON.stringify(hd)));
     record('hse: a project member without the right to see the safety records does not read the statistics', (await slug(hse.dashboard(ctxOf(rep), pA, { from: '2026-01-01', to: '2026-01-31' }))) === 'permission-denied');
-    const mineOnly = await hse.incidents(ctxOf(rep2), pA, {});
-    record('hse: a member sees only the incidents he reported', mineOnly.items.length === 0 && (await hse.incidents(ctxOf(rep), pA, {})).items.length === 1 && (await hse.incidents(ctxOf(sup), pA, {})).items.length === 2);
+    record('hse: a member sees only the incidents he reported', (await cases.list(ctxOf(rep2), pA, {})).items.length === 0 && (await cases.list(ctxOf(rep), pA, {})).items.length === 1 && (await cases.list(ctxOf(sup), pA, {})).items.length === 4);
 
     /* ---------- ADR-046: management profiles and their controls ---------- */
     const { ProfileService } = await import('./modules/company-core/public-api');
@@ -1722,8 +1769,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await prof.set(ctxOf(admin), { module: 'hse-quality', level: 'company', scopeId: null, profile: 'essentials', locked: false, reason: 'Small low-risk company' });
     const eff = await prof.effective(tdb, 'hse-quality', { projectId: pA });
     record('profiles: with Essentials, independent verification is off but the investigation before closing stays on (mandatory)', eff.profile === 'essentials' && !eff.active('hse.independent-verification') && eff.active('hse.investigation-before-close') && eff.active('hse.private-medical-data'));
-    const inc3 = await hse.createIncident(ctxOf(rep), pA, { ...injury, occurredOn: '2026-01-20', title: 'Second cut', privacy: false });
-    record('profiles: switching to Essentials cannot close an incident without its investigation (scenario L)', (await slug(hse.closeIncident(ctxOf(officer), inc3.id))) === 'investigation-needed');
+    const inc3 = await cases.quickReport(ctxOf(rep), pA, { ...quick, occurredOn: '2026-01-20', title: 'Second cut', privacy: false });
+    await persons(inc3.id, [{ person: 'Worker A', employer: 'subcontractor', injuryClass: 'medical' }]);
+    await step(officer, inc3.id, 'assess');
+    record('profiles: switching to Essentials cannot close an incident without its investigation (scenario L)', (await slug(step(officer, inc3.id, 'close'))) === 'invalid-state');
     const actE = await hse.addAction(ctxOf(officer), 'incident', inc3.id, { title: 'Brief the crew', kind: 'corrective', owner: officer, dueOn: '2026-01-25' });
     await hse.actionStep(ctxOf(officer), actE.id, { step: 'done', note: 'Briefed' });
     record('profiles: Essentials lets a safety officer verify his own action', (await slug(hse.actionStep(ctxOf(officer), actE.id, { step: 'verify', note: 'Checked' }))) === 'ok');

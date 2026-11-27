@@ -3,6 +3,8 @@
    man-hours of each day (approved daily reports, a manual figure replacing them for its days), and the safety
    statistics of a period with the legacy errors H-D1 to H-D6 corrected. */
 
+import { casesOf, worstPerson, type AffectedPerson, type PersonCases } from './hse-case';
+
 export const INCIDENT_KINDS = ['injury', 'near-miss', 'environment', 'property'] as const;
 export type IncidentKind = (typeof INCIDENT_KINDS)[number];
 export const INJURY_CLASSES = ['first-aid', 'medical', 'restricted', 'lost-time', 'fatality'] as const;
@@ -84,7 +86,11 @@ export function hoursByDay(reported: readonly { date: string; hours: number }[],
 
 /* ---------- statistics of a period ---------- */
 
-export interface StatIncident { id: string; occurredOn: string; kind: IncidentKind; potential: Potential; injuryClass?: InjuryClass | null; daysAway?: number | null; daysRestricted?: number | null; permanent?: boolean | null; status: string }
+/* persons: the people affected (phase B; one case each). Without them, the H-1 single-person fields count. */
+export interface StatIncident {
+  id: string; occurredOn: string; kind: IncidentKind; potential: Potential; injuryClass?: InjuryClass | null; daysAway?: number | null; daysRestricted?: number | null; permanent?: boolean | null; status: string;
+  persons?: readonly AffectedPerson[]; hipo?: boolean; pseTier?: 0 | 1 | 2 | 3 | null;
+}
 export interface StatObservation { createdOn: string; kind: ObservationKind; status: string; closedOn?: string | null }
 export interface StatAction { dueOn: string | null; status: string }
 export interface LeadCounts { toolbox: number; toolboxPeople: number; inspections: number; trainingHours: number }
@@ -93,6 +99,7 @@ export interface HseStats {
   manHours: number; incidents: number; nearMisses: number; seriousNearMisses: number; firstAid: number; recordable: number; lti: number; fatalities: number;
   daysAway: number; daysRestricted: number; trir: number | null; ltifr: number | null; dart: number | null; severity: number | null;
   daysWithoutLti: number | null; lastLti: string | null; byCategory: Record<IncidentCategory, number>;
+  cases: number; thirdParty: number; illnesses: number; highPotential: number; pse: { tier1: number; tier2: number; tier3: number; rate1: number | null; rate2: number | null };
   observations: number; unsafe: number; closedUnsafe: number; closeRate: number | null; positive: number;
   openActions: number; overdueActions: number;
   lead: LeadCounts & { perThousandHours: { inspections: number | null; trainingHours: number | null }; leadingToLagging: number | null };
@@ -108,14 +115,18 @@ export function hseStats(p: {
   const inRange = (d: string) => d >= p.from && d <= p.to;
   const live = p.incidents.filter((i) => i.status !== 'void');
   const inc = live.filter((i) => inRange(i.occurredOn));
-  const inj = inc.filter((i) => i.kind === 'injury');
+  /* every incident as people: its persons, or the single person of an H-1 record */
+  const people = (i: StatIncident): AffectedPerson[] => i.persons ? [...i.persons] : i.kind === 'injury' && i.injuryClass ? [{ id: i.id, person: '-', employer: 'own', injuryClass: i.injuryClass, daysAway: i.daysAway, daysRestricted: i.daysRestricted, permanent: !!i.permanent }] : [];
+  const sum = (xs: readonly StatIncident[]) => xs.reduce((acc, i) => { const c = casesOf(people(i)); (Object.keys(acc) as (keyof PersonCases)[]).forEach((k) => { acc[k] += c[k]; }); return acc; }, casesOf([]));
+  const cases = sum(inc);
+  const catOf = (i: StatIncident) => { if (!i.persons) return incidentCategory(i); const w = worstPerson(i.persons); return incidentCategory(w ? { kind: w.injuryClass ? 'injury' : i.kind, injuryClass: w.injuryClass, permanent: w.permanent } : i); };
   let manHours = 0; let firstWorked: string | null = null;
   for (const [d, h] of p.hours) { if (inRange(d)) manHours += h; if (h > 0 && d <= p.to && (!firstWorked || d < firstWorked)) firstWorked = d; }
-  const lastLti = live.filter((i) => i.kind === 'injury' && isLti(i.injuryClass) && i.occurredOn <= p.to).map((i) => i.occurredOn).sort().pop() ?? null;
+  const lastLti = live.filter((i) => i.occurredOn <= p.to && casesOf(people(i)).lti > 0).map((i) => i.occurredOn).sort().pop() ?? null;
   const since = lastLti ?? firstWorked;
-  const recordable = inj.filter((i) => isRecordable(i.injuryClass)).length;
-  const lti = inj.filter((i) => isLti(i.injuryClass)).length;
-  const daysAway = inj.reduce((x, i) => x + Math.min(DAYS_CAP, i.daysAway ?? 0), 0);
+  const recordable = cases.recordable;
+  const lti = cases.lti;
+  const daysAway = cases.daysAway;
   const obs = p.observations.filter((o) => o.status !== 'void' && inRange(o.createdOn));
   const unsafe = obs.filter((o) => o.kind !== 'positive');
   const closedUnsafe = unsafe.filter((o) => o.status === 'closed').length;
@@ -125,10 +136,14 @@ export function hseStats(p: {
   return {
     manHours: Math.round(manHours), incidents: inc.length, nearMisses: inc.filter((i) => i.kind === 'near-miss').length,
     seriousNearMisses: inc.filter((i) => i.kind === 'near-miss' && (i.potential === 'high' || i.potential === 'critical')).length,
-    firstAid: inj.filter((i) => i.injuryClass === 'first-aid').length, recordable, lti, fatalities: inj.filter((i) => i.injuryClass === 'fatality').length,
-    daysAway, daysRestricted: inj.reduce((x, i) => x + Math.min(DAYS_CAP, i.daysRestricted ?? 0), 0),
-    trir: rate(recordable, manHours, 200_000), ltifr: rate(lti, manHours, 1_000_000), dart: rate(inj.filter((i) => isDart(i.injuryClass)).length, manHours, 200_000), severity: rate(daysAway, manHours, 200_000),
-    byCategory: Object.fromEntries(INCIDENT_CATEGORIES.map((c) => [c, inc.filter((i) => incidentCategory(i) === c).length])) as Record<IncidentCategory, number>,
+    firstAid: cases.firstAid, recordable, lti, fatalities: cases.fatalities,
+    daysAway, daysRestricted: cases.daysRestricted,
+    trir: rate(recordable, manHours, 200_000), ltifr: rate(lti, manHours, 1_000_000), dart: rate(cases.dart, manHours, 200_000), severity: rate(daysAway, manHours, 200_000),
+    byCategory: Object.fromEntries(INCIDENT_CATEGORIES.map((c) => [c, inc.filter((i) => catOf(i) === c).length])) as Record<IncidentCategory, number>,
+    cases: cases.cases, thirdParty: cases.thirdParty, illnesses: cases.illnesses, highPotential: inc.filter((i) => i.hipo).length,
+    /* PSE rate per 200,000 hours worked (API RP 754 reporting), confirmed tiers only */
+    pse: { tier1: inc.filter((i) => i.pseTier === 1).length, tier2: inc.filter((i) => i.pseTier === 2).length, tier3: inc.filter((i) => i.pseTier === 3).length,
+      rate1: rate(inc.filter((i) => i.pseTier === 1).length, manHours, 200_000), rate2: rate(inc.filter((i) => i.pseTier === 2).length, manHours, 200_000) },
     daysWithoutLti: since ? Math.max(0, Math.round((Date.parse(`${p.to}T12:00:00Z`) - Date.parse(`${since}T12:00:00Z`)) / DAY)) : null, lastLti,
     observations: obs.length, unsafe: unsafe.length, closedUnsafe, closeRate: unsafe.length ? Math.round((closedUnsafe / unsafe.length) * 100) : null, positive: obs.length - unsafe.length,
     openActions: live2.length, overdueActions: live2.filter((a) => a.status === 'open' && !!a.dueOn && a.dueOn < p.today).length,
