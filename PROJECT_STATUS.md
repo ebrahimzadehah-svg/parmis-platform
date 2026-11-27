@@ -306,5 +306,6 @@
 - **Phase 3 بسته شد** (ADR-027، برچسب `phase-3-complete`)؛ پشتیبان رمزشده فعال و هر روز ساعت ۰۹:۰۰ به Mac مالک منتقل می‌شود ([BACKUP](docs/ops/BACKUP.md)).
 - **Phase 4-الف شروع شد:** [PHASE4_PLAN](docs/phase4/PHASE4_PLAN.md)؛ زیردامنه‌ی `admin.staging` ساخته شد (OA-4.1)؛ OA-4.2 با ADR-029 لازم نیست.
 - **بسته‌های 4.1 و 4.2 انجام شد** (۱۴۰۵/۰۹/۰۶): هویت کارکنان با ورود دومرحله‌ای اجباری، برنامه‌ی Console جدا روی `admin.staging.pax-parmis.fr/api`، شرکت‌ها و Saga ساخت شرکت؛ Selftest ۱۴۳ از ۱۴۳.
-- **بسته‌ی 4.3 انجام شد** (۱۴۰۵/۰۹/۰۶، ADR-029): معماری محصول ماژولار و اشتراک انعطاف‌پذیر ([PRODUCT_ARCHITECTURE](docs/strategy/PRODUCT_ARCHITECTURE.md))؛ کاتالوگ پویا و اشتراک هر شرکت در API کنسول؛ Selftest ۱۵۶ از ۱۵۶. بعدی: رابط گرافیکی Console (4.4).
+- **بسته‌ی 4.3 انجام شد** (۱۴۰۵/۰۹/۰۶، ADR-029): معماری محصول ماژولار و اشتراک انعطاف‌پذیر ([PRODUCT_ARCHITECTURE](docs/strategy/PRODUCT_ARCHITECTURE.md))؛ کاتالوگ پویا و اشتراک هر شرکت در API کنسول؛ Selftest ۱۵۶ از ۱۵۶. 
+- **بسته‌ی 4.4 انجام شد** (۱۴۰۵/۰۹/۰۶): رابط Console روی `https://admin.staging.pax-parmis.fr/` ([راهنمای ساده](docs/phase4/CONSOLE_GUIDE.md))؛ حساب مالک کنسول ساخته شد. بعدی: 4.5 (آزمون سناریوها و جداسازی نشست، بستن Phase 4-الف).
 - **بدهی به مالک:** راهنمای کاربر به زبان ساده (مالک سواد نرم‌افزاری کمی دارد): ورود و کار با برنامه، حساب‌ها، اعلان و ایمیل، پشتیبان و کلید در Passwords، حذف زمان‌بندی Mac، Push در GitHub Desktop.

@@ -6,6 +6,14 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Phase 4-A (Owner Console), staging only
 
+### 4.4 Owner Console interface — 2026-11-27 [1405/09/06]
+- `apps/console` at admin.staging: staff sign-in with mandatory two-step (set up on first sign-in), setup link page, overview,
+  companies and the setup wizard, company page (subscription with preview, effective access and sources, exceptions,
+  feature switches, history), catalogue editor (items, versions, status, modules and features, families, limits),
+  feature switches, staff administration, activity log; fa/en/fr, RTL, light/dark.
+- API: staff list, invite and new setup link by e-mail, role and status (at least one active owner), activity log, overview;
+  host command for the first console owner. Plain-language guide: docs/phase4/CONSOLE_GUIDE.md.
+
 ### 4.3 Flexible modular catalogue — 2026-11-27 [1405/09/06]
 - Product architecture (ADR-029, docs/strategy/PRODUCT_ARCHITECTURE.md): product families, software modules, features,
   and commercial items (plan, single module, suite, industry or custom bundle, add-on) as data the owner edits.
