@@ -11,6 +11,11 @@ export const CONSTRAINT_TYPES = ['SNET', 'SNLT', 'SO', 'FNET', 'FNLT', 'FO', 'MS
 /* PC-5: who is responsible for an activity or milestone, and the contract section it belongs to (inherited) */
 export const RESPONSIBLES = ['employer', 'contractor', 'consultant', 'other'] as const;
 export const PHASES = ['G', 'E', 'P', 'C'] as const;
+/* PC-9: calendars (D-04), weights and steps */
+const workdays = z.array(z.number().int().min(1).max(7)).min(1).max(7).refine((a) => new Set(a).size === a.length, 'Repeated day');
+export const calendarBody = z.strictObject({ id: uuid, name: z.string().trim().min(1).max(120), workdays, holidays: z.array(date).max(400), extraWorkdays: z.array(date).max(400) });
+export const stepBody = z.strictObject({ name: z.string().trim().min(1).max(200), weight: z.number().gt(0).max(1e6), done: z.boolean() });
+export const WEIGHT_MODES = ['duration', 'manual', 'cost'] as const;
 const evidenceRef = z.string().trim().max(120).nullable();
 const evidenceUrl = z.string().trim().max(500).regex(/^https:\/\/\S+$/, 'https:// link').nullable();
 export const SCHEDULE_LIMITS = { activities: 2000, predecessors: 50, holidays: 400, assignments: 40, resources: 2000, overheads: 300 } as const;
@@ -61,6 +66,10 @@ export const scheduleActivityBody = z.strictObject({
   /* resources (PC-6): the internal estimated duration and the resources of the activity */
   internalDays: z.number().min(0).max(36500).nullable().optional(),
   resources: z.array(assignmentBody).max(SCHEDULE_LIMITS.assignments).optional(),
+  /* PC-9 */
+  calendarId: uuid.nullable().optional(),
+  weight: z.number().min(0).max(1e15).nullable().optional(),
+  steps: z.array(stepBody).max(30).nullable().optional(),
 });
 
 export const saveScheduleBody = z.strictObject({
@@ -72,12 +81,19 @@ export const saveScheduleBody = z.strictObject({
   deadline: date.nullable(),
   dataDate: date.nullable(),
   activities: z.array(scheduleActivityBody).max(SCHEDULE_LIMITS.activities),
+  /* PC-9: the project week (overrides the mode), extra working dates, activity calendars and the weighting */
+  workdays: workdays.nullable().optional(),
+  extraWorkdays: z.array(date).max(400).optional(),
+  calendars: z.array(calendarBody).max(30).optional(),
+  weightMode: z.enum(WEIGHT_MODES).optional(),
 });
 export type SaveScheduleBody = z.infer<typeof saveScheduleBody>;
 
 /* Progress update without changing the plan (permission project-controls.progress.update) */
 /* evidence (minutes, letter or archive number, and a link) is part of recording progress; left out = unchanged */
-export const progressItem = z.strictObject({ id: uuid, progress: z.number().min(0).max(100), actualStart: date.nullable(), actualFinish: date.nullable(), evidenceRef: evidenceRef.optional(), evidenceUrl: evidenceUrl.optional() });
+export const progressItem = z.strictObject({ id: uuid, progress: z.number().min(0).max(100), actualStart: date.nullable(), actualFinish: date.nullable(), evidenceRef: evidenceRef.optional(), evidenceUrl: evidenceUrl.optional(),
+  /* which steps are done (by position); the names and weights stay as planned */
+  stepsDone: z.array(z.boolean()).max(30).optional() });
 export const saveProgressBody = z.strictObject({
   version: z.number().int().min(1),
   dataDate: date,
@@ -153,3 +169,11 @@ export const applyChangeBody = z.strictObject({
   schedule: z.strictObject({ mode: z.enum(['new', 'extend']) }).nullable(),
 });
 export type ApplyChangeBody = z.infer<typeof applyChangeBody>;
+
+/* Weekly work plans (PC-9, Last Planner) */
+export const RNC_REASONS = ['predecessor', 'materials', 'labor', 'equipment', 'design', 'client', 'weather', 'permit', 'subcontractor', 'other'] as const;
+export const weeklyPlanBody = z.strictObject({ items: z.array(z.strictObject({ activityId: uuid, targetPct: z.number().min(0).max(100).nullable().optional(), note: z.string().trim().max(300).nullable().optional() })).max(300) });
+export type WeeklyPlanBody = z.infer<typeof weeklyPlanBody>;
+export const closePlanBody = z.strictObject({ results: z.array(z.strictObject({ activityId: uuid, done: z.boolean(), reason: z.enum(RNC_REASONS).nullable().optional(), note: z.string().trim().max(300).nullable().optional() })).max(300) })
+  .refine((b) => b.results.every((r) => r.done || r.reason), { message: 'A reason for every commitment not done', path: ['results'] });
+export type ClosePlanBody = z.infer<typeof closePlanBody>;

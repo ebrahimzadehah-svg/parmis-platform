@@ -1138,6 +1138,31 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('change: applying adds the approved cost to the account budget, a 4-day activity after the affected one and a variation baseline', ap.statusCode === 201 && accS2?.budgetChanges === 1800 && vo?.durationDays === 4 && vo.predecessors[0]?.id === x3
       && g11.currentBaseline?.number === blBefore + 1 && g11.baselines[0]?.reason === 'variation', `${ap.statusCode} ${ap.body.slice(0, 160)}`);
     record('change: an applied part cannot be applied twice and an implemented change stays in the register (409)', (await call('POST', `${chUrl}/${trId}/apply`, { token: pl, body: { budget: true, schedule: null } })).statusCode === 409 && (await call('DELETE', `${chUrl}/${trId}`, { token: pl })).statusCode === 409);
+    /* calendars, weights and steps (PC-9) */
+    const g12 = (await call('GET', url(pA), { token: pl })).json();
+    const cal247 = uuidv7();
+    const asBody = (a: Record<string, unknown>) => { const { result: _r, ...rest } = a; return rest; };
+    const body12 = (over: (a: Record<string, unknown>) => Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      version: g12.schedule.version, startDate: g12.schedule.startDate, calendar: g12.schedule.calendar, holidays: g12.schedule.holidays, deadline: g12.schedule.deadline, dataDate: g12.schedule.dataDate,
+      activities: g12.activities.map((a: Record<string, unknown>) => over(asBody(a))), ...extra });
+    const sv12 = await call('PUT', url(pA), { token: pl, body: body12((a) => (a.id === x2 ? { ...a, calendarId: cal247, weight: 1 } : a.id === x3 ? { ...a, weight: 3, actualFinish: null, steps: [{ name: 'Erection', weight: 3, done: true }, { name: 'Bolting', weight: 1, done: false }] } : a),
+      { calendars: [{ id: cal247, name: '24/7', workdays: [1, 2, 3, 4, 5, 6, 7], holidays: [], extraWorkdays: [] }], weightMode: 'manual', workdays: [6, 7, 1, 2, 3, 4] }) });
+    const g13 = (await call('GET', url(pA), { token: pl })).json();
+    const a13 = (id: string) => g13.activities.find((x: { id: string }) => x.id === id);
+    record('calendars: a Saturday-to-Thursday week, an activity calendar, manual weights and steps are saved', sv12.statusCode === 200 && g13.schedule.calendars?.length === 1 && JSON.stringify(g13.schedule.workdays) === JSON.stringify([6, 7, 1, 2, 3, 4]) && g13.schedule.weightMode === 'manual'
+      && a13(x2)?.calendarId === cal247 && a13(x3)?.progress === 75, `${sv12.statusCode} ${sv12.body.slice(0, 160)} ${JSON.stringify(a13(x3)?.progress)}`);
+    record('calendars: an activity cannot name a calendar the schedule does not have (422)', typeOf(await call('PUT', url(pA), { token: pl, body: { ...body12((a) => (a.id === x2 ? { ...a, calendarId: uuidv7() } : a)), version: g13.schedule.version } })) === 'unknown-calendar');
+    const st13 = await prog({ version: g13.schedule.version, dataDate: '2026-02-03', items: [{ id: x3, progress: 0, actualStart: a13(x3).actualStart, actualFinish: null, stepsDone: [true, true] }] });
+    record('steps: ticking the steps sets the progress of the activity', st13.statusCode === 200 && (await call('GET', url(pA), { token: pl })).json().activities.find((x: { id: string }) => x.id === x3)?.progress === 100, `${st13.statusCode} ${st13.body.slice(0, 120)}`);
+    /* weekly work plan and PPC (PC-9, Last Planner) */
+    const planUrl = `/v1/project-controls/projects/${pA}/plans`;
+    const cm1 = await call('PUT', `${planUrl}/2026-02-03`, { token: pl, body: { items: [{ activityId: x2 }, { activityId: x3, targetPct: 100 }] } });
+    record('plan: the planner commits activities for a week; a project member cannot (403)', cm1.statusCode === 204 && typeOf(await call('PUT', `${planUrl}/2026-02-03`, { token: mb, body: { items: [] } })) === 'permission-denied');
+    record('plan: a commitment not done needs a reason (400)', (await call('POST', `${planUrl}/2026-02-03/close`, { token: pl, body: { results: [{ activityId: x2, done: true }, { activityId: x3, done: false }] } })).statusCode === 400);
+    const cl1 = await call('POST', `${planUrl}/2026-02-03/close`, { token: pl, body: { results: [{ activityId: x2, done: true }, { activityId: x3, done: false, reason: 'materials' }] } });
+    const pl1 = (await call('GET', planUrl, { token: mb })).json();
+    record('plan: closing the week records done and the reason; everyone on the project reads it', cl1.statusCode === 204 && pl1.items[0]?.status === 'closed' && pl1.items[0].items.find((i: { activityId: string }) => i.activityId === x3)?.reason === 'materials' && pl1.canEdit === false);
+    record('plan: a closed week cannot be changed (409)', (await call('PUT', `${planUrl}/2026-02-03`, { token: pl, body: { items: [] } })).statusCode === 409);
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });

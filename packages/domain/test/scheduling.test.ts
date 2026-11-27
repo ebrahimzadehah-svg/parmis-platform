@@ -150,3 +150,44 @@ describe('baseline and variance (PC-4, C-35)', () => {
     expect(noBase.activities.find((a) => a.id === 'A')!.plannedPct).toBeLessThan(1);
   });
 });
+
+describe('calendars with chosen working days (D-04)', () => {
+  const acts = [{ id: 'A', name: 'A', parentId: null, durationDays: 5, predecessors: [] }, { id: 'B', name: 'B', parentId: null, durationDays: 3, predecessors: [{ id: 'A', type: 'FS' as const, lagDays: 0 }], calendarId: 'c247' }];
+  it('the legacy modes as working days give the same dates', async () => {
+    const { calculateSchedule } = await import('../src/index');
+    const a = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'thufri', holidays: ['2026-01-05'] }, activities: acts.map((x) => ({ ...x, calendarId: undefined })) });
+    const b = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: ['2026-01-05'], workdays: [1, 2, 3, 6, 7] }, activities: acts.map((x) => ({ ...x, calendarId: undefined })) });
+    expect(a.ok && b.ok && JSON.stringify(a.activities) === JSON.stringify(b.activities)).toBe(true);
+  });
+  it('a Monday-to-Friday week, an extra working Saturday and an activity calendar of its own', async () => {
+    const { calculateSchedule } = await import('../src/index');
+    /* 2026-01-05 is a Monday */
+    const r = calculateSchedule({ start: '2026-01-05', calendar: { mode: 'all', holidays: [], workdays: [1, 2, 3, 4, 5], extraWorkdays: ['2026-01-10'] }, calendars: [{ id: 'c247', mode: 'all', holidays: [] }], activities: acts });
+    if (!r.ok) throw new Error('schedule');
+    const A = r.activities.find((x) => x.id === 'A')!; const B = r.activities.find((x) => x.id === 'B')!;
+    expect([A.earlyStart, A.earlyFinish]).toEqual(['2026-01-05', '2026-01-09']);
+    /* B works every day on its own calendar: Saturday 10 to Monday 12 */
+    expect([B.earlyStart, B.earlyFinish]).toEqual(['2026-01-10', '2026-01-12']);
+    const r2 = calculateSchedule({ start: '2026-01-05', calendar: { mode: 'all', holidays: [], workdays: [1, 2, 3, 4, 5], extraWorkdays: ['2026-01-10'] }, activities: acts.map((x) => ({ ...x, calendarId: undefined })) });
+    if (!r2.ok) throw new Error('schedule');
+    /* on the project calendar B uses the extra Saturday, then Monday and Tuesday */
+    expect(r2.activities.find((x) => x.id === 'B')!.earlyFinish).toBe('2026-01-13');
+  });
+});
+
+describe('progress weights (PC-9)', () => {
+  it('manual weights decide the project progress and the summaries; without weights the duration does', async () => {
+    const { calculateSchedule } = await import('../src/index');
+    const acts = [
+      { id: 'W', name: 'W', parentId: null, durationDays: 0, predecessors: [] },
+      { id: 'A', name: 'A', parentId: 'W', durationDays: 10, predecessors: [], progress: 1, actualStart: '2026-01-01', actualFinish: '2026-01-10' },
+      { id: 'B', name: 'B', parentId: 'W', durationDays: 30, predecessors: [] },
+    ];
+    const plain = calculateSchedule({ start: '2026-01-01', calendar: { mode: 'all', holidays: [] }, dataDate: '2026-01-10', activities: acts });
+    const w = calculateSchedule({ start: '2026-01-01', calendar: { mode: 'all', holidays: [] }, dataDate: '2026-01-10', activities: acts, weights: { A: 3, B: 1 } });
+    if (!plain.ok || !w.ok) throw new Error('schedule');
+    expect(plain.totals.actualPct).toBeCloseTo(10 / 40);
+    expect(w.totals.actualPct).toBeCloseTo(3 / 4);
+    expect(w.activities.find((x) => x.id === 'W')!.actualPct).toBeCloseTo(3 / 4);
+  });
+});

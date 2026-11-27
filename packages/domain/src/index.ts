@@ -16,3 +16,4 @@ export * from './resources';
 export * from './evm';
 export * from './dcma';
 export * from './changes';
+export * from './lookahead';

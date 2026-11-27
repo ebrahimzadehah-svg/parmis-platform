@@ -12,7 +12,8 @@
      the demand fits the capacity. The project finish never moves: a move that would move it is not made. Nothing is
      saved here; the caller turns the moves into "start no earlier than" constraints if the user accepts them.
    Pure functions, no I/O; the same code runs in the browser and on the server. */
-import { calculateSchedule, type CalendarMode, type ScheduleInput, type ScheduledActivity } from './scheduling';
+import { makeCal } from './cpm';
+import { calculateSchedule, type CalendarDef, type ScheduleInput, type ScheduledActivity } from './scheduling';
 
 export type ResourceKind = 'labor' | 'equipment' | 'material' | 'subcontract' | 'other';
 export const RESOURCE_KINDS: readonly ResourceKind[] = ['labor', 'equipment', 'material', 'subcontract', 'other'];
@@ -27,7 +28,7 @@ export interface LoadActivity {
   actualStart?: string | null; actualFinish?: string | null; assignments: Assignment[];
 }
 export interface LoadInput {
-  calendar: { mode: CalendarMode; holidays: string[] };
+  calendar: CalendarDef;
   projectStart: string; projectFinish: string;
   activities: LoadActivity[]; overheads: Overhead[];
 }
@@ -41,14 +42,10 @@ export const assignmentQuantity = (a: Assignment, days: number) => (a.unitsPerDa
 const dn = (iso: string) => Math.round(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / DAY);
 const iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
 
-export function workCalendar(c: { mode: CalendarMode; holidays: string[] }) {
-  const hol = new Set(c.holidays);
-  const isWork = (d: number) => {
-    const wd = new Date(d * DAY).getUTCDay();
-    if (c.mode === 'fri' && wd === 5) return false;
-    if (c.mode === 'thufri' && (wd === 4 || wd === 5)) return false;
-    return !hol.has(iso(d));
-  };
+/* the engine's own working calendar (cpm.ts makeCal), so loading, levelling and the schedule always agree */
+export function workCalendar(c: CalendarDef) {
+  const cal = makeCal({ cal: c.mode, holidays: c.holidays, workdays: c.workdays ?? null, extra: c.extraWorkdays ?? null });
+  const isWork = (d: number) => cal.isWork(d);
   /* the last day of k working days starting at d (d itself counts when it is a working day) */
   const addWork = (d: number, k: number) => { let x = d; while (!isWork(x) && x < d + 400) x++; let n = 1; while (n < Math.max(1, k) && x < d + 20000) { x++; if (isWork(x)) n++; } return x; };
   const shift = (d: number, k: number) => { let x = d; let n = 0; while (n < k && x < d + 20000) { x++; if (isWork(x)) n++; } return x; };

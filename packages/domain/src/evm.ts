@@ -11,7 +11,7 @@
    - Cost accounts (CBS): budget, committed, actual, remaining commitment, ETC, EAC and variance per account.
    Pure functions, no I/O. */
 import { activityCosts, costByDay, resourceSummary, type Assignment, type LoadInput, type Overhead, type ResourceDef } from './resources';
-import type { CalendarMode, ScheduledActivity, ScheduleTotals } from './scheduling';
+import type { CalendarDef, ScheduledActivity, ScheduleTotals } from './scheduling';
 
 export type EacMethod = 'cpi' | 'cpispi' | 'bac' | 'mgmt' | 'cbs';
 export const EAC_METHODS: readonly EacMethod[] = ['cpispi', 'cpi', 'bac', 'mgmt', 'cbs'];
@@ -149,7 +149,7 @@ export function cumulativeCurve(daily: Map<number, number>, total: number): { da
 
 
 export interface ProjectEvmInput {
-  calendar: { mode: CalendarMode; holidays: string[] }; start: string; dataDate: string | null;
+  calendar: CalendarDef; start: string; dataDate: string | null;
   activities: { result: ScheduledActivity; internalDays: number | null; assignments: Assignment[] }[];
   totals: ScheduleTotals | null;
   overheads: Overhead[]; resources: ResourceDef[];
@@ -218,7 +218,7 @@ export interface CostPictureInput {
   resources: (ResourceDef & { accountId?: string | null })[];
   commitments: { id: string; accountId: string | null; amount: number; currency: string; status: Commitment['status'] }[];
   costs: { date: string; amount: number; currency: string; accountId: string | null; commitmentId: string | null; advance: boolean }[];
-  schedule: null | { calendar: { mode: CalendarMode; holidays: string[] }; start: string; dataDate: string | null; totals: ScheduleTotals | null; overheads: Overhead[]; activities: { result: ScheduledActivity; internalDays: number | null; assignments: Assignment[] }[] };
+  schedule: null | { calendar: CalendarDef; start: string; dataDate: string | null; totals: ScheduleTotals | null; overheads: Overhead[]; activities: { result: ScheduledActivity; internalDays: number | null; assignments: Assignment[] }[] };
 }
 export interface CostPicture {
   /* budget of each account in the base currency (resources linked to it, or the manual figure, plus approved changes) */

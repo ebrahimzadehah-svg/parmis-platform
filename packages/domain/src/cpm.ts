@@ -21,8 +21,8 @@ export interface Task {
   wf?: number | null; it?: string;
   [k: string]: unknown;
 }
-export interface ProjectInfo { start?: string; cal?: string; holidays?: string[]; mfb?: string; kind?: string; oos?: string; [k: string]: unknown }
-export interface ProjectCalendar { id: string; mode?: string; hol?: string[] }
+export interface ProjectInfo { start?: string; cal?: string; holidays?: string[]; workdays?: number[] | null; extra?: string[] | null; mfb?: string; kind?: string; oos?: string; [k: string]: unknown }
+export interface ProjectCalendar { id: string; mode?: string; hol?: string[]; own?: boolean; workdays?: number[] | null; extra?: string[] | null }
 export interface Project { info: ProjectInfo; tasks: Task[]; cals?: ProjectCalendar[]; [k: string]: unknown }
 
 export interface Cal {
@@ -43,12 +43,16 @@ export interface Fwd { es: number[]; ef: number[]; SI: number[]; FI: number[]; R
 export interface Bwd { ls: (number | null)[]; lf: (number | null)[]; tf: (number | null)[]; ff: (number | null)[]; lp: Uint8Array; PE: number }
 
 /* ---------- working calendar (C-10..C-15) ---------- */
-export function makeCal(info?: { cal?: string; holidays?: string[] } | null): Cal {
+/* D-04: besides the three legacy modes, any working days of the week (ISO 8601: 1 Monday … 7 Sunday) and extra working
+   dates (exceptions that override the week and the holidays). Without them the legacy modes give the same output. */
+export function makeCal(info?: { cal?: string; holidays?: string[]; workdays?: number[] | null; extra?: string[] | null } | null): Cal {
   const mode = (info && info.cal) || 'all';
-  const off = mode === 'fri' ? [6] : mode === 'thufri' ? [5, 6] : [];
+  /* pwd: Saturday 0 … Friday 6; ISO k maps to (k + 1) % 7 */
+  const off = info && info.workdays ? [1, 2, 3, 4, 5, 6, 7].filter((k) => !info.workdays!.includes(k)).map((k) => (k + 1) % 7) : mode === 'fri' ? [6] : mode === 'thufri' ? [5, 6] : [];
   const hol = new Set(((info && info.holidays) || []).map(iso2dn));
+  const extra = new Set(((info && info.extra) || []).map(iso2dn));
   const plain = !off.length && !hol.size;
-  const isWork = (dn: number): boolean => plain || (off.indexOf(pwd(dn)) < 0 && !hol.has(dn));
+  const isWork = (dn: number): boolean => plain || extra.has(dn) || (off.indexOf(pwd(dn)) < 0 && !hol.has(dn));
   const next = (dn: number): number => { if (plain) return dn; let g = 0; while (!isWork(dn) && g++ < 4000) dn++; return dn; };
   const prev = (dn: number): number => { if (plain) return dn; let g = 0; while (!isWork(dn) && g++ < 4000) dn--; return dn; };
   const shift = (dn: number, n: number): number => {
@@ -96,7 +100,8 @@ export function calDiff(cal: Cal, a: number, b: number): number {
 /* ---------- network structure (C-20, C-22, C-29) ---------- */
 export function cpmNet(P: Project): Net {
   const T = P.tasks, n = T.length, cal = makeCal(P.info);
-  const CALS = new Map((P.cals || []).map(c => [c.id, makeCal(Object.assign({}, P.info, { cal: c.mode, holidays: (P.info.holidays || []).concat(c.hol || []) }))]));
+  /* an activity calendar adds its holidays to the project's (legacy); one marked own stands on its own (D-04, like P6) */
+  const CALS = new Map((P.cals || []).map(c => [c.id, c.own ? makeCal({ cal: c.mode, holidays: c.hol || [], workdays: c.workdays ?? null, extra: c.extra ?? null }) : makeCal(Object.assign({}, P.info, { cal: c.mode, holidays: (P.info.holidays || []).concat(c.hol || []) }))]));
   const cals = T.map(t => (t.cal && CALS.get(t.cal)) || cal);
   const start = iso2dn(P.info.start) || todayDn();
   const idx = new Map<string, number>(); T.forEach((t, i) => idx.set(t.id, i));

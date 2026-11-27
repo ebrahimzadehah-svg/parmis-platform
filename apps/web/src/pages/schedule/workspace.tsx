@@ -6,17 +6,18 @@
    Only real data: no progress, baseline or resource figures are shown until those steps exist. */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, Baseline, CalendarClock, Download, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
+  AlertTriangle, ArrowDown, ArrowRightLeft, Eye, Printer, ArrowUp, Baseline, CalendarClock, Download, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
   IndentIncrease, Link2, Minus, PanelBottomClose, PanelBottomOpen, Plus, Redo2, Save, Search, Settings2, ShieldCheck, Trash2, Undo2, Upload, Zap,
 } from 'lucide-react';
 import {
-  Button, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  Badge, Button, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
   Tabs, TabsContent, TabsList, TabsTrigger, Tooltip,
 } from '@pax/ui';
 import { activityCosts, calculateSchedule, dcma, windowOf, workCalendar, type ScheduledActivity, type ScheduleInput } from '@pax/domain';
 import { DcmaTable, dcmaScore } from './dcma';
+import { NetworkView, PrintSheet } from './views';
 import { api, ApiError } from '@/lib/api';
-import { invalidate } from '@/lib/data';
+import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
 import { errorText, SelectField, TextField, useToast } from '@/lib/ui';
@@ -28,6 +29,16 @@ type Rel = 'FS' | 'SS' | 'FF' | 'SF' | 'FSM';
 type Cal = 'all' | 'fri' | 'thufri';
 type Zoom = 'day' | 'week' | 'month';
 type FilterKey = 'all' | 'critical' | 'near' | 'milestones' | 'late';
+interface SavedView { name: string; cols: Record<string, boolean>; filter: FilterKey; zoom: Zoom; show: Record<string, boolean> }
+/* ready-made views (P6 layouts): the columns, filter, zoom and bars each kind of work needs */
+const PRESET_VIEWS: Record<'standard' | 'critical' | 'progress' | 'baseline' | 'resources' | 'milestones', { cols: Record<string, boolean>; filter: FilterKey; zoom: Zoom; show: Record<string, boolean> }> = {
+  standard: { cols: { start: true, finish: true, float: true, pct: true, status: true }, filter: 'all', zoom: 'week', show: { critical: true, links: true, baseline: true } },
+  critical: { cols: { start: true, finish: true, float: true, ffloat: true, preds: true }, filter: 'critical', zoom: 'week', show: { critical: true, links: true } },
+  progress: { cols: { pct: true, planned: true, status: true, astart: true, afinish: true, fc: true }, filter: 'all', zoom: 'week', show: { dataDate: true, baseline: false } },
+  baseline: { cols: { start: true, finish: true, bstart: true, bfinish: true, variance: true }, filter: 'all', zoom: 'week', show: { baseline: true } },
+  resources: { cols: { start: true, finish: true, resp: true, cost: true }, filter: 'all', zoom: 'month', show: { links: false } },
+  milestones: { cols: { finish: true, bfinish: true, variance: true, resp: true, status: true }, filter: 'milestones', zoom: 'month', show: { links: false } },
+};
 interface Row {
   id: string; parentId: string | null; code: string; name: string; dur: number; milestone: boolean; kind: 'start' | 'finish' | null;
   preds: { id: string; type: Rel; lag: number }[]; constraint: { type: string; date: string | null } | null;
@@ -36,7 +47,14 @@ interface Row {
   responsible: Responsible | null; phase: Phase | null; evidenceRef: string | null; evidenceUrl: string | null;
   /* PC-6: internal estimated duration and assigned resources */
   internalDays: number | null; res: Assign[];
+  /* PC-9: activity calendar, manual weight and weighted steps */
+  calendarId: string | null; weight: number | null; steps: Step[] | null;
 }
+export interface Step { name: string; weight: number; done: boolean }
+export interface CalendarRow { id: string; name: string; workdays: number[]; holidays: string[]; extraWorkdays: string[] }
+export type WeightMode = 'duration' | 'manual' | 'cost';
+/* the percentage of an activity measured by its steps (the server does the same) */
+export const stepsPct = (steps: Step[] | null) => { if (!steps?.length) return null; const w = steps.reduce((n, x) => n + x.weight, 0); return w > 0 ? Math.round((steps.filter((x) => x.done).reduce((n, x) => n + x.weight, 0) / w) * 10000) / 100 : null; };
 export interface Assign { resourceId: string; unitsPerDay?: number | null; quantity?: number | null }
 export type ResourceKind = 'labor' | 'equipment' | 'material' | 'subcontract' | 'other';
 export interface ResourceView { id: string; libraryId: string | null; code: string; name: string; kind: ResourceKind; unit: string; unitPrice: number | null; currency: string; capacity: number | null; group: string | null; note: string | null; active: boolean; costAccountId?: string | null }
@@ -45,13 +63,20 @@ export type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
 export type Phase = 'G' | 'E' | 'P' | 'C';
 export const RESPONSIBLES: Responsible[] = ['employer', 'contractor', 'consultant', 'other'];
 export const PHASES: Phase[] = ['G', 'E', 'P', 'C'];
-const NEW_PC5 = { responsible: null, phase: null, evidenceRef: null, evidenceUrl: null, internalDays: null, res: [] as Assign[] };
-interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
+const NEW_PC5 = { responsible: null, phase: null, evidenceRef: null, evidenceUrl: null, internalDays: null, res: [] as Assign[], calendarId: null, weight: null, steps: null };
+export interface Settings {
+  startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null;
+  /* PC-9 (D-04): the week as ISO days (null: the mode), extra working dates, activity calendars, weighting */
+  workdays: number[] | null; extraWorkdays: string[]; calendars: CalendarRow[]; weightMode: WeightMode;
+}
+/* the project calendar for @pax/domain */
+export const calOf = (s: Pick<Settings, 'calendar' | 'holidays' | 'workdays' | 'extraWorkdays'>) => ({ mode: s.calendar, holidays: s.holidays, workdays: s.workdays ?? null, extraWorkdays: s.extraWorkdays ?? [] });
 export interface ScheduleData {
   schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null;
+    workdays?: number[] | null; extraWorkdays?: string[]; calendars?: CalendarRow[]; weightMode?: WeightMode; weights?: Record<string, number> | null;
     totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[]; baselineFinish?: string | null; finishVariance?: number | null } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string; currency?: string | null; bac?: number | null; pv?: number | null; ev?: number | null; ac?: number | null; eac?: number | null }[] };
   activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null;
-    progress?: number; actualStart?: string | null; actualFinish?: string | null; responsible?: Responsible | null; phase?: Phase | null; evidenceRef?: string | null; evidenceUrl?: string | null; internalDays?: number | null; resources?: Assign[] }[];
+    progress?: number; actualStart?: string | null; actualFinish?: string | null; responsible?: Responsible | null; phase?: Phase | null; evidenceRef?: string | null; evidenceUrl?: string | null; internalDays?: number | null; resources?: Assign[]; calendarId?: string | null; weight?: number | null; steps?: Step[] | null }[];
   canManage: boolean;
   canProgress?: boolean;
   canBaseline?: boolean;
@@ -74,9 +99,11 @@ export function scheduleBody(d: ScheduleData, acts: ScheduleData['activities']) 
   const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
   return {
     version: s.version, startDate: s.startDate, calendar: s.calendar, holidays: s.holidays, deadline: s.deadline, dataDate: s.dataDate,
+    workdays: s.workdays ?? null, extraWorkdays: s.extraWorkdays ?? [], calendars: s.calendars ?? [], weightMode: s.weightMode ?? 'duration',
     activities: acts.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone || parents.has(a.id) ? 0 : a.durationDays, milestone: a.milestone && !parents.has(a.id), milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
       constraint: a.constraint, predecessors: parents.has(a.id) ? [] : a.predecessors, responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef ?? null, evidenceUrl: a.evidenceUrl ?? null,
       internalDays: parents.has(a.id) ? null : a.internalDays ?? null, resources: parents.has(a.id) || a.milestone ? [] : a.resources ?? [],
+      calendarId: a.calendarId ?? null, weight: a.weight ?? null, steps: a.steps ?? null,
       ...(parents.has(a.id) ? {} : { progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null }) })),
   };
 }
@@ -91,29 +118,36 @@ const today = () => new Date().toISOString().slice(0, 10);
 function fromApi(d: ScheduleData): Model {
   return {
     rows: d.activities.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, dur: a.durationDays, milestone: a.milestone, kind: a.milestoneKind, preds: a.predecessors.map((p) => ({ id: p.id, type: p.type, lag: p.lagDays })), constraint: a.constraint, progress: a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
-      responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef ?? null, evidenceUrl: a.evidenceUrl ?? null, internalDays: a.internalDays ?? null, res: a.resources ?? [] })),
-    settings: d.schedule ? { startDate: d.schedule.startDate, calendar: d.schedule.calendar, holidays: d.schedule.holidays, deadline: d.schedule.deadline, dataDate: d.schedule.dataDate } : { startDate: today(), calendar: 'fri', holidays: [], deadline: null, dataDate: null },
+      responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef ?? null, evidenceUrl: a.evidenceUrl ?? null, internalDays: a.internalDays ?? null, res: a.resources ?? [],
+      calendarId: a.calendarId ?? null, weight: a.weight ?? null, steps: a.steps ?? null })),
+    settings: d.schedule ? { startDate: d.schedule.startDate, calendar: d.schedule.calendar, holidays: d.schedule.holidays, deadline: d.schedule.deadline, dataDate: d.schedule.dataDate,
+      workdays: d.schedule.workdays ?? null, extraWorkdays: d.schedule.extraWorkdays ?? [], calendars: d.schedule.calendars ?? [], weightMode: d.schedule.weightMode ?? 'duration' }
+      : { startDate: today(), calendar: 'fri', holidays: [], deadline: null, dataDate: null, workdays: null, extraWorkdays: [], calendars: [], weightMode: 'duration' },
   };
 }
 
 interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number; totals: { plannedPct: number; actualPct: number; forecastFinish: string; baselineFinish?: string | null; finishVariance?: number | null } }
 interface Bad { ok: false; issues: { code: string; activityIds: string[] }[]; ms: number }
 /* the engine input of the model being edited */
-function inputOf(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null): ScheduleInput {
+function inputOf(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null, costWeights: Record<string, number> | null = null): ScheduleInput {
+  const manual = m.settings.weightMode === 'manual' ? Object.fromEntries(m.rows.filter((a) => !kids.has(a.id) && (a.weight ?? 0) > 0).map((a) => [a.id, a.weight!])) : null;
   return {
-    start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline, dataDate: m.settings.dataDate, baseline,
+    start: m.settings.startDate, calendar: calOf(m.settings), deadline: m.settings.deadline, dataDate: m.settings.dataDate, baseline,
+    calendars: m.settings.calendars.map((c) => ({ id: c.id, mode: 'all' as const, holidays: c.holidays, workdays: c.workdays, extraWorkdays: c.extraWorkdays })),
+    weights: manual && Object.keys(manual).length ? manual : m.settings.weightMode === 'cost' ? costWeights : null,
     activities: m.rows.map((a) => ({
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.kind ?? undefined,
       predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })), constraint: a.constraint ? { type: a.constraint.type as never, date: a.constraint.date } : null,
       progress: kids.has(a.id) ? 0 : a.actualFinish ? 1 : a.progress / 100, actualStart: kids.has(a.id) ? null : a.actualStart, actualFinish: kids.has(a.id) ? null : a.actualFinish,
+      calendarId: kids.has(a.id) ? null : a.calendarId,
     })),
   };
 }
 
-function calc(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null): Ok | Bad {
+function calc(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null, costWeights: Record<string, number> | null = null): Ok | Bad {
   const t0 = performance.now();
   if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0, totals: { plannedPct: 0, actualPct: 0, forecastFinish: m.settings.startDate } };
-  const r = calculateSchedule(inputOf(m, kids, baseline));
+  const r = calculateSchedule(inputOf(m, kids, baseline, costWeights));
   const ms = performance.now() - t0;
   return r.ok ? { ok: true, finish: r.projectFinish, rows: new Map(r.activities.map((x) => [x.id, x])), ms, totals: r.totals } : { ok: false, issues: r.issues, ms };
 }
@@ -144,7 +178,11 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const level = useMemo(() => { const l = new Map<string, number>(); for (const a of m.rows) l.set(a.id, a.parentId ? (l.get(a.parentId) ?? 0) + 1 : 0); return l; }, [m.rows]);
   const succs = useMemo(() => { const k = new Map<string, { id: string; type: Rel; lag: number }[]>(); for (const a of m.rows) for (const p of a.preds) k.set(p.id, [...(k.get(p.id) ?? []), { id: a.id, type: p.type, lag: p.lag }]); return k; }, [m.rows]);
   const baselineDates = data.currentBaseline?.dates ?? null;
-  const result = useMemo(() => calc(m, kids, baselineDates), [m, kids, baselineDates]);
+  const costWeights = data.schedule?.weights ?? null;
+  const result = useMemo(() => calc(m, kids, baselineDates, costWeights), [m, kids, baselineDates, costWeights]);
+  /* what-if (PC-9): the saved schedule, to show what the unsaved changes would do */
+  const savedKids = useMemo(() => { const k = new Map<string, string[]>(); for (const a of saved.rows) if (a.parentId) k.set(a.parentId, [...(k.get(a.parentId) ?? []), a.id]); return k; }, [saved]);
+  const savedResult = useMemo(() => (saved.rows.length ? calc(saved, savedKids, baselineDates, costWeights) : null), [saved, savedKids, baselineDates, costWeights]);
   const [lastGood, setLastGood] = useState<Ok | null>(null);
   useEffect(() => { if (result.ok) setLastGood(result); }, [result]);
   const cur: Ok | null = result.ok ? result : lastGood;
@@ -154,7 +192,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const costs = useMemo(() => {
     const out = new Map<string, Record<string, number>>();
     if (!data.canCost || !cur || !(data.resources ?? []).length) return out;
-    const map = activityCosts({ calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, projectStart: m.settings.startDate, projectFinish: cur.finish, overheads: [],
+    const map = activityCosts({ calendar: calOf(m.settings), projectStart: m.settings.startDate, projectFinish: cur.finish, overheads: [],
       activities: m.rows.filter((a) => !kids.has(a.id) && cur.rows.has(a.id)).map((a) => { const r = cur.rows.get(a.id)!; return { id: a.id, start: r.forecastStart ?? r.earlyStart, durationDays: a.dur, internalDays: a.internalDays, milestone: a.milestone, actualStart: a.actualStart, actualFinish: a.actualFinish, assignments: a.res }; }) },
       (data.resources ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, kind: x.kind, unit: x.unit, unitPrice: x.unitPrice, currency: x.currency, capacity: x.capacity })));
     for (const [id, c] of map) {
@@ -171,6 +209,9 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const [filter, setFilter] = useState<FilterKey>('all');
   const [q, setQ] = useState('');
   const [show, setShow] = useState({ critical: true, links: true, dataDate: true, baseline: true });
+  /* saved views (PC-9, like P6 layouts): ready-made views and the user's own, kept in the user's settings */
+  const views = useResource((signal) => api<{ value: SavedView[] | null }>('GET', '/company-core/me/settings/pc.schedule.views', { signal, quiet: true }).catch(() => ({ value: null })), [], ['me-settings']);
+  const [viewName, setViewName] = useState<string | null>(null);
   const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false, pct: true, status: true, planned: false, astart: false, afinish: false, fc: false, bstart: false, bfinish: false, variance: Boolean(data.currentBaseline), resp: false, phase: false, cost: false });
   const [panel, setPanel] = useState(() => window.innerWidth >= 768);
   const [leftW, setLeftW] = useState(() => (window.innerWidth < 768 ? 230 : 560));
@@ -181,6 +222,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const [importing, setImporting] = useState(false);
   const [blDialog, setBlDialog] = useState<'set' | 'list' | 'delays' | null>(null);
   const [dcmaOpen, setDcmaOpen] = useState(false);
+  const [pane, setPane] = useState<'gantt' | 'network'>('gantt');
   const exportFile = useExport();
 
   /* import: one undoable edit; new ids, codes kept unique against what stays */
@@ -208,12 +250,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   };
 
   /* calendar of this schedule, for converting drags into working days */
-  const working = useCallback((d: number) => {
-    const wd = new Date(d * DAY).getUTCDay();
-    if (m.settings.calendar === 'fri' && wd === 5) return false;
-    if (m.settings.calendar === 'thufri' && (wd === 4 || wd === 5)) return false;
-    return !m.settings.holidays.includes(iso(d));
-  }, [m.settings]);
+  const projectCal = useMemo(() => workCalendar(calOf(m.settings)), [m.settings]);
+  const working = useCallback((d: number) => projectCal.isWork(d), [projectCal]);
   const workDays = (from: number, to: number) => { let c = 0; for (let d = from; d <= to; d++) if (working(d)) c++; return c; };
 
   /* visible rows */
@@ -307,8 +345,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const saveProgress = async () => {
     if (!data.schedule || !m.settings.dataDate) { toast(t.schedule.pg.setDataDate, 'danger'); return; }
     const before = new Map(saved.rows.map((r) => [r.id, r]));
-    const items = m.rows.filter((r) => !kids.has(r.id)).filter((r) => { const b = before.get(r.id); return !b || b.progress !== r.progress || b.actualStart !== r.actualStart || b.actualFinish !== r.actualFinish || b.evidenceRef !== r.evidenceRef || b.evidenceUrl !== r.evidenceUrl; })
-      .map((r) => ({ id: r.id, progress: r.actualFinish ? 100 : r.progress, actualStart: r.actualStart, actualFinish: r.actualFinish, evidenceRef: r.evidenceRef, evidenceUrl: r.evidenceUrl }));
+    const items = m.rows.filter((r) => !kids.has(r.id)).filter((r) => { const b = before.get(r.id); return !b || b.progress !== r.progress || b.actualStart !== r.actualStart || b.actualFinish !== r.actualFinish || b.evidenceRef !== r.evidenceRef || b.evidenceUrl !== r.evidenceUrl || JSON.stringify(b.steps) !== JSON.stringify(r.steps); })
+      .map((r) => ({ id: r.id, progress: r.actualFinish ? 100 : r.progress, actualStart: r.actualStart, actualFinish: r.actualFinish, evidenceRef: r.evidenceRef, evidenceUrl: r.evidenceUrl, ...(r.steps?.length ? { stepsDone: r.steps.map((x) => x.done) } : {}) }));
     setSaving(true);
     try { await api('PUT', `/project-controls/projects/${projectId}/schedule/progress`, { body: { version: data.schedule.version, dataDate: m.settings.dataDate, items } }); toast(t.schedule.pg.saved); invalidate('schedule'); }
     catch (e) {
@@ -325,9 +363,11 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
     try {
       await api('PUT', `/project-controls/projects/${projectId}/schedule`, { body: {
         version: data.schedule?.version ?? null, startDate: m.settings.startDate, calendar: m.settings.calendar, holidays: m.settings.holidays, deadline: m.settings.deadline, dataDate: m.settings.dataDate,
+        workdays: m.settings.workdays, extraWorkdays: m.settings.extraWorkdays, calendars: m.settings.calendars, weightMode: m.settings.weightMode,
         activities: m.rows.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code.trim(), name: a.name.trim() || a.code, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.milestone ? a.kind ?? 'finish' : null, constraint: a.constraint, predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })),
           responsible: a.responsible, phase: a.phase, evidenceRef: a.evidenceRef, evidenceUrl: a.evidenceUrl,
           internalDays: kids.has(a.id) ? null : a.internalDays, resources: kids.has(a.id) || a.milestone ? [] : a.res.filter((x) => (x.unitsPerDay ?? 0) > 0 || (x.quantity ?? 0) > 0),
+          calendarId: kids.has(a.id) ? null : a.calendarId, weight: kids.has(a.id) ? null : a.weight, steps: kids.has(a.id) || !a.steps?.some((x) => x.name.trim()) ? null : a.steps.filter((x) => x.name.trim()).map((x) => ({ ...x, name: x.name.trim() })),
           ...(kids.has(a.id) ? {} : { progress: a.actualFinish ? 100 : a.progress, actualStart: a.actualStart, actualFinish: a.actualFinish }) })),
       } });
       toast(s.saved); setServerIssues(new Set()); invalidate('schedule');
@@ -393,7 +433,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           <label className="leading-tight"><span className="block text-2xs text-fg-2">{pg.dataDate}</span>
             <input type="date" value={m.settings.dataDate ?? ''} onChange={(e) => commit({ ...m, settings: { ...m.settings, dataDate: e.target.value || null } })} className="num h-6 rounded border border-line-input bg-surface px-1 text-xs" dir="ltr" /></label>
         ) : m.settings.dataDate && <Stat label={pg.dataDate} value={fmt.date(m.settings.dataDate)} />}
-        <Stat label={s.calendar} value={s.calendars[m.settings.calendar]} />
+        <Stat label={s.calendar} value={m.settings.workdays ? t.cal.customWeek : s.calendars[m.settings.calendar]} />
         {m.rows.length > 0 && (
           <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)} · ${w.noSucc} ${fmt.num(health.noSucc)} · ${w.negFloat} ${fmt.num(health.neg)} · ${w.hardC} ${fmt.num(health.hard)} · ${t.schedule.pg.noFinish} ${fmt.num(health.noFinish)}`}>
             <span role="button" tabIndex={0} onClick={() => setDcmaOpen(true)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDcmaOpen(true); } }} aria-label={t.dcma.open} className={cn('inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium hover:ring-1 hover:ring-current', health.n === 0 ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
@@ -431,6 +471,22 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.search} aria-label={w.search} className="h-7 w-44 rounded-md border border-line bg-surface-2 ps-7 pe-2 text-xs outline-none focus:border-accent" />
         </div>
         <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="sm" variant="secondary"><Eye className="size-3.5" />{t.cal.views}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-56">
+            <DropdownMenuLabel>{t.cal.viewsBuiltIn}</DropdownMenuLabel>
+            {(Object.keys(PRESET_VIEWS) as (keyof typeof PRESET_VIEWS)[]).map((k) => <DropdownMenuItem key={k} onSelect={() => { const v = PRESET_VIEWS[k]; setFilter(v.filter); setZoom(v.zoom); setShow((x) => ({ ...x, ...v.show })); setCols((c) => ({ ...(Object.fromEntries(Object.keys(c).map((n) => [n, false])) as typeof c), ...v.cols, cost: Boolean(v.cols.cost && data.canCost) })); }}>{t.cal.presetViews[k]}</DropdownMenuItem>)}
+            {(views.data?.value ?? []).length > 0 && <><DropdownMenuSeparator /><DropdownMenuLabel>{t.cal.viewsMine}</DropdownMenuLabel></>}
+            {(views.data?.value ?? []).map((v) => (
+              <DropdownMenuItem key={v.name} onSelect={() => { setFilter(v.filter); setZoom(v.zoom); setShow((x) => ({ ...x, ...v.show })); setCols((c) => ({ ...c, ...v.cols })); }}>
+                <span className="flex-1">{v.name}</span>
+                <button type="button" aria-label={t.cal.viewDelete} className="rounded p-0.5 text-fg-3 hover:text-danger" onClick={(e) => { e.stopPropagation(); e.preventDefault(); void api('PUT', '/company-core/me/settings/pc.schedule.views', { body: { value: (views.data?.value ?? []).filter((x) => x.name !== v.name) } }).then(() => invalidate('me-settings')); }}><Trash2 className="size-3" /></button>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setViewName('')}>{t.cal.viewSave}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
           <DropdownMenuTrigger asChild><Button size="sm" variant={filter === 'all' ? 'secondary' : 'subtle'}><Filter className="size-3.5" />{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones, late: t.schedule.bl.lateFilter } as Record<FilterKey, string>)[filter]}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start">{(['all', 'critical', 'near', 'milestones', ...(data.currentBaseline ? ['late'] : [])] as FilterKey[]).map((f) => <DropdownMenuItem key={f} onSelect={() => setFilter(f)}>{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones, late: t.schedule.bl.lateFilter } as Record<FilterKey, string>)[f]}</DropdownMenuItem>)}</DropdownMenuContent>
         </DropdownMenu>
@@ -445,6 +501,10 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         </DropdownMenu>
         <IconBtn label={collapsed.size ? w.expandAll : w.collapseAll} onClick={() => setCollapsed((c) => (c.size ? new Set() : new Set(kids.keys())))}><FolderTree /></IconBtn>
         <span className="mx-1 h-5 w-px bg-line" />
+        <div role="radiogroup" aria-label={w.network} className="inline-flex h-7 items-center rounded-md border border-line bg-surface-2 p-0.5">
+          {(['gantt', 'network'] as const).map((z) => <button key={z} type="button" role="radio" aria-checked={pane === z} onClick={() => setPane(z)} className={cn('h-full rounded px-2 text-xs font-medium', pane === z ? 'bg-surface text-fg shadow-sm' : 'text-fg-2 hover:text-fg')}>{w[z]}</button>)}
+        </div>
+        <IconBtn label={w.print} onClick={() => window.print()}><Printer /></IconBtn>
         <div role="radiogroup" aria-label={w.zoom} className="inline-flex h-7 items-center rounded-md border border-line bg-surface-2 p-0.5">
           {(['day', 'week', 'month'] as Zoom[]).map((z) => <button key={z} type="button" role="radio" aria-checked={zoom === z} onClick={() => setZoom(z)} className={cn('h-full rounded px-2 text-xs font-medium', zoom === z ? 'bg-surface text-fg shadow-sm' : 'text-fg-2 hover:text-fg')}>{w[z]}</button>)}
         </div>
@@ -486,6 +546,19 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         </div>
       )}
 
+      {dirty && edit && result.ok && savedResult?.ok && (() => {
+        const fin = (r: Ok) => (m.settings.dataDate ? r.totals.forecastFinish : r.finish);
+        const critOf = (r: Ok) => [...r.rows.values()].filter((x) => x.critical && !x.summary).length;
+        const a = fin(savedResult); const b = fin(result); const d = Math.round((Date.parse(b) - Date.parse(a)) / DAY);
+        return (
+          <div className="flex flex-wrap items-center gap-3 border-b border-warning/40 bg-warning-soft/40 px-4 py-1.5 text-xs" role="status">
+            <span className="font-semibold text-warning">{t.cal.whatIf}</span>
+            <span>{d === 0 ? t.cal.whatIfSame : <>{fill(t.cal.whatIfFinish, { a: fmt.date(a), b: fmt.date(b) })} <b className={d > 0 ? 'text-danger' : 'text-success'}>({d > 0 ? '+' : ''}{fmt.num(d)})</b></>}</span>
+            <span className="text-fg-2">{fill(t.cal.whatIfCrit, { a: fmt.num(critOf(savedResult)), b: fmt.num(critOf(result)) })}</span>
+            <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setHist({ past: [], now: saved, future: [] })}>{t.cal.whatIfDiscard}</Button>
+          </div>
+        );
+      })()}
       {m.rows.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-text"><FolderTree className="size-6" /></span>
@@ -493,6 +566,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           {edit && <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => add('summary')}><FolderTree className="size-4" />{w.addSummary}</Button><Button variant="secondary" onClick={() => add('activity')}><Plus className="size-4" />{w.addActivity}</Button><Button variant="secondary" onClick={() => setImporting(true)}><Upload className="size-4" />{t.schedule.io.import}</Button><Button variant="ghost" onClick={() => setSettingsOpen(true)}><Settings2 className="size-4" />{w.settings}</Button></div>}
           <p className="text-xs text-fg-3">{t.schedule.io.formats}</p>
         </div>
+      ) : pane === 'network' ? (
+        <NetworkView rows={rows.map((r) => ({ id: r.id, parentId: r.parentId, code: r.code, name: r.name, milestone: r.milestone, preds: r.preds }))} results={cur?.rows ?? new Map()} kids={kids} sel={sel} setSel={setSel} rtl={rtl} />
       ) : (
         <div ref={gridRef} tabIndex={0} onKeyDown={onKey} aria-label={s.activities} className="relative min-h-0 flex-1 overflow-auto bg-surface outline-none scroll-thin focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
           <div className="flex min-w-max">
@@ -568,7 +643,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       )}
 
       {panel && a && m.rows.length > 0 && (
-        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit} editProgress={editProgress} dataDate={m.settings.dataDate} scope={scope} resources={data.resources ?? []} canCost={Boolean(data.canCost)} calendar={m.settings}
+        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit} editProgress={editProgress} dataDate={m.settings.dataDate} scope={scope} resources={data.resources ?? []} canCost={Boolean(data.canCost)} calendar={m.settings} costShare={costWeights?.[a.id] ?? null}
           onChange={(patch) => setRow(a.id, patch)} onGo={(id) => setSel(id)} />
       )}
       {m.rows.length > 0 && <p className="hidden border-t border-line bg-surface px-4 py-1 text-2xs text-fg-3 lg:block">{w.keyboard}</p>}
@@ -576,6 +651,28 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       {blDialog === 'set' && <SetBaselineDialog open onOpenChange={(o) => !o && setBlDialog(null)} projectId={projectId} next={(data.baselines ?? []).reduce((n, b) => Math.max(n, b.number + 1), 0)} />}
       {blDialog === 'list' && <BaselinesDialog open onOpenChange={(o) => !o && setBlDialog(null)} projectId={projectId} baselines={data.baselines ?? []} canManage={Boolean(data.canBaseline)}
         plan={saved.rows.map((r) => { const x = cur?.rows.get(r.id); return { id: r.id, code: r.code, name: r.name, start: x?.earlyStart ?? m.settings.startDate, finish: x?.earlyFinish ?? m.settings.startDate, duration: r.dur, milestone: r.milestone, summary: kids.has(r.id) }; })} />}
+      {viewName !== null && (
+        <Dialog open onOpenChange={(o) => { if (!o) setViewName(null); }}>
+          <DialogContent title={t.cal.viewSave} closeLabel={t.common.close}>
+            <form className="flex flex-col gap-3 p-4" onSubmit={async (e) => { e.preventDefault(); const name = viewName.trim(); if (!name) return; const next = [...(views.data?.value ?? []).filter((x) => x.name !== name), { name, cols, filter, zoom, show }].slice(-20); await api('PUT', '/company-core/me/settings/pc.schedule.views', { body: { value: next } }); invalidate('me-settings'); toast(t.cal.viewSaved); setViewName(null); }}>
+              <TextField label={t.cal.viewName} value={viewName} onChange={setViewName} maxLength={60} autoFocus />
+              <div className="flex justify-end gap-2"><Button variant="secondary" type="button" onClick={() => setViewName(null)}>{t.common.cancel}</Button><Button variant="primary" type="submit" disabled={!viewName.trim()}>{t.common.save}</Button></div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+      {cur && <PrintSheet title={`${project.code} — ${project.name} · ${s.title}`} sub={fill(w.printSub, { d: fmt.date(m.settings.dataDate), p: fmt.date(today()) })} rows={rows} kids={kids} level={level} results={cur.rows} dataDate={m.settings.dataDate}
+        legend={{ critical: w.legendCritical, normal: w.legendNormal, summary: w.legendSummary, dataDate: w.legendDataDate }}
+        cols={[
+          { key: 'code', title: s.code, value: (id) => byId.get(id)?.code ?? '' },
+          { key: 'name', title: s.name, value: (id) => byId.get(id)?.name ?? '' },
+          { key: 'dur', title: s.duration, num: true, value: (id) => { const r = cur.rows.get(id); return r && !byId.get(id)?.milestone ? fmt.num(r.durationDays) : ''; } },
+          { key: 'start', title: s.es, value: (id) => fmt.date(cur.rows.get(id)?.earlyStart ?? null) },
+          { key: 'finish', title: s.ef, value: (id) => fmt.date(cur.rows.get(id)?.earlyFinish ?? null) },
+          { key: 'tf', title: s.tf, num: true, value: (id) => { const r = cur.rows.get(id); return r && !r.summary && r.totalFloat !== null ? fmt.num(r.totalFloat) : ''; } },
+          ...(m.settings.dataDate ? [{ key: 'pct', title: t.schedule.pg.actual, num: true, value: (id: string) => fmt.pct(cur.rows.get(id)?.actualPct ?? 0) }] : []),
+          ...(data.currentBaseline ? [{ key: 'var', title: t.schedule.bl.variance, num: true, value: (id: string) => { const v = cur.rows.get(id)?.finishVariance; return v === null || v === undefined ? '' : `${v > 0 ? '+' : ''}${fmt.num(v)}`; } }] : []),
+        ]} />}
       {dcmaOpen && <DcmaDialog m={m} kids={kids} baseline={baselineDates} onClose={() => setDcmaOpen(false)} onGo={(id) => { setSel(id); setDcmaOpen(false); }} />}
       {blDialog === 'delays' && <DelaysDialog open onOpenChange={(o) => !o && setBlDialog(null)} onGo={(id) => setSel(id)} rows={m.rows.flatMap((r) => { const x = cur?.rows.get(r.id); return x ? [{ id: r.id, code: r.code, name: r.name, r: x }] : []; })} />}
       {edit && <ImportDialog open={importing} onOpenChange={setImporting} existing={m.rows.length} start={m.settings.startDate} calendar={m.settings.calendar} onApply={applyImport} />}
@@ -721,9 +818,9 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
 
 /* ---------------------------------------------------------------- details panel */
 
-function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataDate, scope, resources, canCost, calendar, onChange, onGo }: {
+function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataDate, scope, resources, canCost, calendar, costShare, onChange, onGo }: {
   a: Row; r?: ScheduledActivity; sum: boolean; succs: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; rows: Row[]; kids: Map<string, string[]>; edit: boolean; editProgress: boolean; dataDate: string | null; scope: string[];
-  resources: ResourceView[]; canCost: boolean; calendar: Settings;
+  resources: ResourceView[]; canCost: boolean; calendar: Settings; costShare: number | null;
   onChange: (p: Partial<Row>) => void; onGo: (id: string) => void;
 }) {
   const { t, fmt } = useT();
@@ -767,12 +864,18 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
               <div className="min-w-0"><dt className="text-2xs text-fg-2">{ms.phase}</dt><dd className="text-sm">{edit
                 ? <select value={a.phase ?? ''} onChange={(e) => onChange({ phase: (e.target.value || null) as Phase | null })} aria-label={ms.phase} className={sel}><option value="">{parentPhase ? fill(ms.inherited, { p: ms.phases[parentPhase] }) : '—'}</option>{PHASES.map((k) => <option key={k} value={k}>{ms.phases[k]}{scope.includes(k) ? '' : ' ✕'}</option>)}</select>
                 : phase ? (a.phase ? ms.phases[phase] : fill(ms.inherited, { p: ms.phases[phase] })) : '—'}</dd></div>
+              {!sum && (calendar.calendars.length > 0 || a.calendarId) && <div className="min-w-0"><dt className="text-2xs text-fg-2">{t.cal.activityCalendar}</dt><dd className="text-sm">{edit
+                ? <select value={a.calendarId ?? ''} onChange={(e) => onChange({ calendarId: e.target.value || null })} aria-label={t.cal.activityCalendar} className={sel}><option value="">{t.cal.projectCalendar}</option>{calendar.calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                : calendar.calendars.find((c) => c.id === a.calendarId)?.name ?? t.cal.projectCalendar}</dd></div>}
+              {!sum && !a.milestone && calendar.weightMode !== 'duration' && <div className="min-w-0"><dt className="text-2xs text-fg-2">{t.cal.weight}</dt><dd className="text-sm">{calendar.weightMode === 'manual' && edit
+                ? <input type="number" min={0} step="any" value={a.weight ?? ''} onChange={(e) => onChange({ weight: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} aria-label={t.cal.weight} className="num h-7 w-24 rounded-md border border-line-input bg-surface px-2 text-sm" />
+                : <span className="num">{calendar.weightMode === 'manual' ? (a.weight === null ? '—' : fmt.qty(a.weight)) : costShare === null ? '—' : fmt.pct(costShare)}</span>}</dd></div>}
               {!sum && edit && <div><dt className="text-2xs text-fg-2">{s.milestone}</dt><dd><label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={a.milestone} onChange={(e) => onChange({ milestone: e.target.checked, kind: e.target.checked ? 'finish' : null, dur: e.target.checked ? 0 : Math.max(1, a.dur || 1) })} />{s.milestone}</label></dd></div>}
             </dl>
           </TabsContent>
           {!sum && (
             <TabsContent value="progress">
-              <ProgressPanel a={a} r={r} edit={editProgress} dataDate={dataDate} onChange={onChange} />
+              <ProgressPanel a={a} r={r} edit={editProgress} plan={edit} dataDate={dataDate} onChange={onChange} />
             </TabsContent>
           )}
           {!sum && !a.milestone && (
@@ -806,7 +909,7 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
   );
 }
 
-function ProgressPanel({ a, r, edit, dataDate, onChange }: { a: Row; r?: ScheduledActivity; edit: boolean; dataDate: string | null; onChange: (p: Partial<Row>) => void }) {
+function ProgressPanel({ a, r, edit, plan, dataDate, onChange }: { a: Row; r?: ScheduledActivity; edit: boolean; plan: boolean; dataDate: string | null; onChange: (p: Partial<Row>) => void }) {
   const { t, fmt } = useT();
   const pg = t.schedule.pg;
   const pct = a.actualFinish ? 100 : a.progress;
@@ -823,8 +926,8 @@ function ProgressPanel({ a, r, edit, dataDate, onChange }: { a: Row; r?: Schedul
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">
         <div className="sm:col-span-2"><dt className="mb-1 flex justify-between text-2xs text-fg-2"><span>{pg.actual}</span><span className="num font-medium text-fg">{fmt.pct(pct / 100)}</span></dt>
           <dd className="flex items-center gap-2">{edit && !a.milestone
-            ? <><input type="range" min={0} max={100} step={5} value={pct} disabled={Boolean(a.actualFinish)} onChange={(e) => onChange({ progress: Number(e.target.value), actualStart: a.actualStart ?? (Number(e.target.value) > 0 ? dataDate : null) })} className="flex-1 accent-[var(--accent)]" aria-label={pg.actual} />
-                <input type="number" min={0} max={100} value={pct} disabled={Boolean(a.actualFinish)} onChange={(e) => onChange({ progress: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} className="num h-7 w-16 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={pg.actual} /></>
+            ? <><input type="range" min={0} max={100} step={5} value={pct} disabled={Boolean(a.actualFinish) || Boolean(a.steps?.length)} onChange={(e) => onChange({ progress: Number(e.target.value), actualStart: a.actualStart ?? (Number(e.target.value) > 0 ? dataDate : null) })} className="flex-1 accent-[var(--accent)]" aria-label={pg.actual} />
+                <input type="number" min={0} max={100} value={pct} disabled={Boolean(a.actualFinish) || Boolean(a.steps?.length)} onChange={(e) => onChange({ progress: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} className="num h-7 w-16 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={pg.actual} /></>
             : edit && a.milestone ? <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={pct >= 100} onChange={(e) => onChange({ progress: e.target.checked ? 100 : 0, actualFinish: e.target.checked ? a.actualFinish ?? dataDate : null, actualStart: e.target.checked ? a.actualStart ?? dataDate : null })} />{pg.statuses.done}</label>
             : <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-3"><span className="block h-full bg-accent" style={{ width: `${pct}%` }} /></span>}</dd></div>
         {!a.milestone && date(pg.actualStart, a.actualStart, (v) => onChange({ actualStart: v }))}
@@ -834,6 +937,7 @@ function ProgressPanel({ a, r, edit, dataDate, onChange }: { a: Row; r?: Schedul
         <div><dt className="text-2xs text-fg-2">{pg.forecastStart}</dt><dd className="num text-sm">{fmt.date(r?.forecastStart ?? null)}</dd></div>
         <div><dt className="text-2xs text-fg-2">{pg.forecastFinish}</dt><dd className="num text-sm">{fmt.date(r?.forecastFinish ?? null)}</dd></div>
       </dl>
+      {!a.milestone && <Steps a={a} edit={edit} plan={plan} dataDate={dataDate} onChange={onChange} />}
       {a.milestone && (
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-2xs text-fg-2">{t.milestones.evidenceRef}
@@ -848,6 +952,35 @@ function ProgressPanel({ a, r, edit, dataDate, onChange }: { a: Row; r?: Schedul
   );
 }
 
+/* Activity steps (PC-9, like P6): the percentage follows the weighted steps that are done. The plan (names and weights)
+   is edited by whoever may edit the schedule; the steps are ticked by whoever records progress. */
+function Steps({ a, edit, plan, dataDate, onChange }: { a: Row; edit: boolean; plan: boolean; dataDate: string | null; onChange: (p: Partial<Row>) => void }) {
+  const { t, fmt } = useT();
+  const c = t.cal;
+  const steps = a.steps ?? [];
+  const set = (next: Step[]) => { const pct = stepsPct(next); onChange({ steps: next.length ? next : null, ...(pct !== null && !a.actualFinish ? { progress: pct, actualStart: a.actualStart ?? (pct > 0 ? dataDate : null) } : {}) }); };
+  if (!steps.length && !plan) return null;
+  const pct = stepsPct(steps);
+  return (
+    <div className="rounded-md border border-line p-2">
+      <div className="mb-1 flex items-center gap-2"><span className="text-xs font-semibold">{c.steps}</span>{pct !== null && <span className="text-2xs text-fg-2">{fmt.pct(pct / 100)} {c.fromSteps}</span>}
+        {plan && <Button size="sm" variant="ghost" className="ms-auto" onClick={() => set([...steps, { name: '', weight: 1, done: false }])}><Plus className="size-3.5" />{c.addStep}</Button>}</div>
+      {!steps.length ? <p className="text-2xs text-fg-3">{c.noSteps}</p> : (
+        <ul className="flex flex-col gap-1">
+          {steps.map((x, i) => (
+            <li key={i} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={x.done} disabled={!edit || Boolean(a.actualFinish)} aria-label={x.name} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, done: e.target.checked } : q)))} />
+              {plan ? <input value={x.name} maxLength={200} placeholder={c.stepName} aria-label={c.stepName} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, name: e.target.value } : q)))} className="h-7 flex-1 rounded-md border border-line-input bg-surface px-2 text-sm" /> : <span className={cn('flex-1', x.done && 'text-fg-2 line-through')}>{x.name}</span>}
+              {plan ? <input type="number" min={0.01} step="any" value={x.weight} aria-label={c.stepWeight} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, weight: Math.max(0.01, Number(e.target.value) || 0.01) } : q)))} className="num h-7 w-16 rounded-md border border-line-input bg-surface px-2 text-sm" /> : <span className="num text-2xs text-fg-3">{fmt.qty(x.weight)}</span>}
+              {plan && <button type="button" aria-label={t.res.remove} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => set(steps.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /* Resources of one activity (PC-6): labor and equipment per working day, the other kinds by quantity, over the internal
    estimated duration (the planned duration when empty) */
 function AssignPanel({ a, r, edit, resources, canCost, calendar, onChange }: { a: Row; r?: ScheduledActivity; edit: boolean; resources: ResourceView[]; canCost: boolean; calendar: Settings; onChange: (p: Partial<Row>) => void }) {
@@ -855,7 +988,7 @@ function AssignPanel({ a, r, edit, resources, canCost, calendar, onChange }: { a
   const rs = t.res;
   const [pick, setPick] = useState('');
   const byId = new Map(resources.map((x) => [x.id, x]));
-  const cal = workCalendar({ mode: calendar.calendar, holidays: calendar.holidays });
+  const cal = workCalendar(calOf(calendar));
   const win = r ? windowOf({ id: a.id, start: r.forecastStart ?? r.earlyStart, durationDays: a.dur, internalDays: a.internalDays, actualStart: a.actualStart, actualFinish: a.actualFinish, assignments: [] }, cal) : null;
   const days = win?.days ?? Math.max(1, a.internalDays || a.dur);
   const rate = (k: ResourceKind) => k === 'labor' || k === 'equipment';
@@ -958,27 +1091,92 @@ function RelList({ title, items, byId, onGo, onType, onLag, onRemove, add }: {
   );
 }
 
+/* ISO days in the reader's week order (Saturday first in Persian) with short names */
+function useWeekDays() {
+  const { lang } = useT();
+  return useMemo(() => {
+    const f = new Intl.DateTimeFormat(lang === 'fa' ? 'fa-IR' : lang, { weekday: 'short', timeZone: 'UTC' });
+    /* 2024-01-01 is a Monday (ISO 1) */
+    const name = (k: number) => f.format(new Date(Date.UTC(2024, 0, k)));
+    const order = lang === 'fa' ? [6, 7, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6, 7];
+    return order.map((k) => ({ k, name: name(k) }));
+  }, [lang]);
+}
+const PRESETS: Record<'thufri' | 'fri' | 'all' | 'monfri', number[]> = { thufri: [6, 7, 1, 2, 3], fri: [6, 7, 1, 2, 3, 4], all: [1, 2, 3, 4, 5, 6, 7], monfri: [1, 2, 3, 4, 5] };
+const daysOf = (v: Pick<Settings, 'calendar' | 'workdays'>) => v.workdays ?? PRESETS[v.calendar];
+const sameDays = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
+const parseDates = (txt: string) => txt.split(/[,;\s]+/).filter(Boolean);
+const datesOk = (xs: string[]) => xs.every((h) => /^\d{4}-\d{2}-\d{2}$/.test(h));
+
+function WeekPicker({ days, onChange, disabled }: { days: number[]; onChange: (d: number[]) => void; disabled?: boolean }) {
+  const week = useWeekDays();
+  return (
+    <div className="flex flex-wrap gap-1">
+      {week.map(({ k, name }) => (
+        <button key={k} type="button" disabled={disabled} aria-pressed={days.includes(k)} onClick={() => onChange(days.includes(k) ? days.filter((x) => x !== k) : [...days, k])}
+          className={cn('h-7 min-w-10 rounded-md border px-2 text-xs font-medium', days.includes(k) ? 'border-accent bg-accent-soft text-accent-text' : 'border-line text-fg-3 line-through', disabled && 'opacity-60')}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
 function SettingsDialog({ open, onOpenChange, value, edit, onSave }: { open: boolean; onOpenChange: (o: boolean) => void; value: Settings; edit: boolean; onSave: (s: Settings) => void }) {
   const { t } = useT();
-  const s = t.schedule; const w = t.schedule.ws;
+  const s = t.schedule; const w = t.schedule.ws; const c = t.cal;
   const [v, setV] = useState(value);
   const [hol, setHol] = useState(value.holidays.join(', '));
-  useEffect(() => { if (open) { setV(value); setHol(value.holidays.join(', ')); } }, [open, value]);
-  const hs = hol.split(/[,;\s]+/).filter(Boolean);
-  const ok = /^\d{4}-\d{2}-\d{2}$/.test(v.startDate) && hs.every((h) => /^\d{4}-\d{2}-\d{2}$/.test(h));
+  const [ext, setExt] = useState(value.extraWorkdays.join(', '));
+  const [cals, setCals] = useState(value.calendars.map((x) => ({ ...x, hol: x.holidays.join(', ') })));
+  useEffect(() => { if (open) { setV(value); setHol(value.holidays.join(', ')); setExt(value.extraWorkdays.join(', ')); setCals(value.calendars.map((x) => ({ ...x, hol: x.holidays.join(', ') }))); } }, [open, value]);
+  const hs = parseDates(hol); const es = parseDates(ext);
+  const days = daysOf(v);
+  const preset = (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).find((k) => sameDays(PRESETS[k], days)) ?? 'custom';
+  /* the three legacy presets keep their legacy mode; any other week is stored as days */
+  const setDays = (d: number[]) => { if (!d.length) return; const k = (['thufri', 'fri', 'all'] as const).find((x) => sameDays(PRESETS[x], d)); setV({ ...v, calendar: k ?? 'all', workdays: k ? null : [...d].sort() }); };
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(v.startDate) && datesOk(hs) && datesOk(es) && cals.every((x) => x.name.trim() && x.workdays.length && datesOk(parseDates(x.hol)));
+  const sec = 'flex flex-col gap-2 rounded-lg border border-line p-3';
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={w.settings} description={w.settingsSaveHint} closeLabel={t.shell.close}>
-        <div className="grid gap-3 p-4 sm:grid-cols-2">
-          <TextField label={s.start} type="date" value={v.startDate} onChange={(x) => setV({ ...v, startDate: x })} dir="ltr" />
-          <SelectField label={s.calendar} value={v.calendar} onChange={(x) => setV({ ...v, calendar: x as Cal })} options={(['all', 'fri', 'thufri'] as Cal[]).map((c) => ({ value: c, label: s.calendars[c] }))} />
-          <TextField label={s.deadline} type="date" value={v.deadline ?? ''} onChange={(x) => setV({ ...v, deadline: x || null })} optional dir="ltr" />
-          <TextField label={w.dataDate} type="date" value={v.dataDate ?? ''} onChange={(x) => setV({ ...v, dataDate: x || null })} optional dir="ltr" />
-          <div className="sm:col-span-2"><TextField label={s.holidays} value={hol} onChange={setHol} optional dir="ltr" placeholder="2026-03-21, 2026-03-22" hint={s.holidaysHint} error={ok ? undefined : s.badHolidays} /></div>
+      <DialogContent title={w.settings} description={w.settingsSaveHint} closeLabel={t.shell.close} className="w-[min(760px,calc(100vw-32px))]">
+        <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <TextField label={s.start} type="date" value={v.startDate} onChange={(x) => setV({ ...v, startDate: x })} dir="ltr" />
+            <TextField label={s.deadline} type="date" value={v.deadline ?? ''} onChange={(x) => setV({ ...v, deadline: x || null })} optional dir="ltr" />
+            <TextField label={w.dataDate} type="date" value={v.dataDate ?? ''} onChange={(x) => setV({ ...v, dataDate: x || null })} optional dir="ltr" />
+          </div>
+          <section className={sec}>
+            <p className="text-sm font-semibold">{c.week}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {(['thufri', 'fri', 'all', 'monfri'] as const).map((k) => <Button key={k} size="sm" variant={preset === k ? 'primary' : 'secondary'} disabled={!edit} onClick={() => setDays(PRESETS[k])}>{c.presets[k]}</Button>)}
+              {preset === 'custom' && <Badge tone="accent">{c.presets.custom}</Badge>}
+            </div>
+            <WeekPicker days={days} onChange={setDays} disabled={!edit} />
+            <TextField label={c.holidays} value={hol} onChange={setHol} optional dir="ltr" placeholder="2026-03-21, 2026-03-22" hint={s.holidaysHint} error={datesOk(hs) ? undefined : c.badDates} />
+            <TextField label={c.extra} value={ext} onChange={setExt} optional dir="ltr" placeholder="2026-03-27" hint={c.extraHint} error={datesOk(es) ? undefined : c.badDates} />
+          </section>
+          <section className={sec}>
+            <div className="flex items-center gap-2"><p className="flex-1 text-sm font-semibold">{c.calendars}</p>
+              {edit && <Button size="sm" variant="secondary" onClick={() => setCals([...cals, { id: crypto.randomUUID(), name: '', workdays: [1, 2, 3, 4, 5, 6, 7], holidays: [], extraWorkdays: [], hol: '' }])}><Plus className="size-3.5" />{c.addCalendar}</Button>}</div>
+            <p className="text-2xs text-fg-3">{c.calendarsSub}</p>
+            {cals.length === 0 ? <p className="text-xs text-fg-2">{c.noCalendars}</p> : cals.map((x, i) => (
+              <div key={x.id} className="flex flex-col gap-2 rounded-md bg-surface-2 p-2">
+                <div className="flex items-center gap-2">
+                  <input value={x.name} maxLength={120} disabled={!edit} placeholder={c.name} aria-label={c.name} onChange={(e) => setCals(cals.map((q, j) => (j === i ? { ...q, name: e.target.value } : q)))} className="h-8 flex-1 rounded-md border border-line-input bg-surface px-2 text-sm" />
+                  {edit && <button type="button" aria-label={t.res.remove} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => setCals(cals.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></button>}
+                </div>
+                <WeekPicker days={x.workdays} disabled={!edit} onChange={(d) => d.length && setCals(cals.map((q, j) => (j === i ? { ...q, workdays: [...d].sort() } : q)))} />
+                <input value={x.hol} disabled={!edit} dir="ltr" placeholder={c.holidays} aria-label={c.holidays} onChange={(e) => setCals(cals.map((q, j) => (j === i ? { ...q, hol: e.target.value } : q)))} className={cn('h-8 rounded-md border bg-surface px-2 text-xs', datesOk(parseDates(x.hol)) ? 'border-line-input' : 'border-danger')} />
+              </div>
+            ))}
+          </section>
+          <section className={sec}>
+            <SelectField label={c.weighting} value={v.weightMode} onChange={(x) => setV({ ...v, weightMode: x as WeightMode })} options={(['duration', 'manual', 'cost'] as WeightMode[]).map((k) => ({ value: k, label: c.weightModes[k] }))} />
+            <p className="text-2xs text-fg-3">{c.weightHint}</p>
+          </section>
         </div>
         <div className="flex justify-end gap-2 border-t border-line p-3">
           <Button variant="secondary" onClick={() => onOpenChange(false)}>{t.common.cancel}</Button>
-          {edit && <Button variant="primary" disabled={!ok} onClick={() => { onSave({ ...v, holidays: hs }); onOpenChange(false); }}>{t.common.save}</Button>}
+          {edit && <Button variant="primary" disabled={!ok} onClick={() => { onSave({ ...v, holidays: hs, extraWorkdays: es, calendars: cals.map(({ hol: h, ...x }) => ({ ...x, name: x.name.trim(), holidays: parseDates(h) })) }); onOpenChange(false); }}>{t.common.save}</Button>}
         </div>
       </DialogContent>
     </Dialog>

@@ -26,7 +26,16 @@ const day = (v: unknown) => (v === null || v === undefined ? null : String(v).sl
 const invalid = (issues: { code: string; activityIds: string[] }[]) => new ProblemException(422, 'schedule-invalid', 'The schedule is not valid', {}, issues.map((i) => ({ path: i.code, message: i.activityIds.join(',') })));
 
 type Cal = 'all' | 'fri' | 'thufri';
-interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
+interface CalendarRow { id: string; name: string; workdays: number[]; holidays: string[]; extraWorkdays: string[] }
+type WeightMode = 'duration' | 'manual' | 'cost';
+interface Settings {
+  startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null;
+  /* PC-9 */
+  workdays: number[] | null; extraWorkdays: string[]; calendars: CalendarRow[]; weightMode: WeightMode;
+}
+interface Step { name: string; weight: number; done: boolean }
+/* progress of an activity measured by weighted steps (P6 activity steps) */
+const stepsPct = (steps: Step[] | null) => { if (!steps?.length) return null; const w = steps.reduce((n, x) => n + x.weight, 0); return w > 0 ? Math.round((steps.filter((x) => x.done).reduce((n, x) => n + x.weight, 0) / w) * 10000) / 100 : null; };
 interface Act {
   id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null;
   constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: string; lagDays: number }[];
@@ -35,6 +44,8 @@ interface Act {
   responsible: Responsible | null; phase: Phase | null; evidenceRef: string | null; evidenceUrl: string | null;
   /* PC-6 */
   internalDays: number | null; resources: { resourceId: string; unitsPerDay: number | null; quantity: number | null }[];
+  /* PC-9 */
+  calendarId: string | null; weight: number | null; steps: Step[] | null;
 }
 type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
 type Phase = 'G' | 'E' | 'P' | 'C';
@@ -45,7 +56,7 @@ export interface BaselineInfo {
   responseCode: string | null; responseRef: string | null; responseDate: string | null; createdAt: string;
 }
 export interface ScheduleView {
-  schedule: null | (Settings & { version: number; calculatedAt: string | null; finish: string | null; engine: string | null; totals: ScheduleTotals | null; progressPoints: { dataDate: string; planned: number; actual: number; forecastFinish: string; currency: string | null; bac: number | null; pv: number | null; ev: number | null; ac: number | null; eac: number | null }[] });
+  schedule: null | (Settings & { weights?: Record<string, number> | null; version: number; calculatedAt: string | null; finish: string | null; engine: string | null; totals: ScheduleTotals | null; progressPoints: { dataDate: string; planned: number; actual: number; forecastFinish: string; currency: string | null; bac: number | null; pv: number | null; ev: number | null; ac: number | null; eac: number | null }[] });
   activities: (Act & { result: ScheduledActivity | null })[];
   baselines: BaselineInfo[];
   /* dates of the current baseline, so the browser calculates variances exactly like the server */
@@ -61,13 +72,14 @@ export interface ScheduleView {
   period: PeriodView; canClose: boolean;
 }
 
-function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null): ScheduleInput {
+function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null, weights: Record<string, number> | null = null): ScheduleInput {
   return {
-    start: s.startDate, calendar: { mode: s.calendar, holidays: s.holidays }, deadline: s.deadline, dataDate: s.dataDate, baseline,
+    start: s.startDate, calendar: { mode: s.calendar, holidays: s.holidays, workdays: s.workdays, extraWorkdays: s.extraWorkdays }, deadline: s.deadline, dataDate: s.dataDate, baseline,
+    calendars: s.calendars.map((c) => ({ id: c.id, mode: 'all', holidays: c.holidays, workdays: c.workdays, extraWorkdays: c.extraWorkdays })), weights,
     activities: acts.map((a) => ({
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestoneKind ?? undefined,
       predecessors: a.predecessors as ScheduleInput['activities'][number]['predecessors'], constraint: (a.constraint as ScheduleInput['activities'][number]['constraint']) ?? null,
-      progress: a.actualFinish ? 1 : a.progress / 100, actualStart: a.actualStart, actualFinish: a.actualFinish,
+      progress: a.actualFinish ? 1 : a.progress / 100, actualStart: a.actualStart, actualFinish: a.actualFinish, calendarId: a.calendarId,
     })),
   };
 }
@@ -124,6 +136,42 @@ export class ScheduleService {
     return { project: p, record };
   }
 
+  /* the settings of a stored schedule, with its activity calendars */
+  private async settingsOf(db: Kysely<any> | Transaction<any>, s: Record<string, any>, dataDate?: string | null): Promise<Settings> {
+    return {
+      startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: dataDate === undefined ? day(s.data_date) : dataDate,
+      workdays: s.workdays ? json<number[]>(s.workdays) : null, extraWorkdays: s.extra_workdays ? json<string[]>(s.extra_workdays) : [], weightMode: s.weight_mode ?? 'duration',
+      calendars: await this.calendarsOf(db, fromBin(s.project_id)),
+    };
+  }
+
+  private async calendarsOf(db: Kysely<any> | Transaction<any>, projectId: string): Promise<CalendarRow[]> {
+    return (await db.selectFrom('pc_calendars').selectAll().where('project_id', '=', toBin(projectId)).orderBy('sort').execute())
+      .map((c) => ({ id: fromBin(c.id), name: c.name, workdays: json<number[]>(c.workdays), holidays: json<string[]>(c.holidays), extraWorkdays: json<string[]>(c.extra_workdays) }));
+  }
+
+  /* PC-9: the weights of the progress: manual weights, or each activity's budget (resources × price, in the cost base
+     currency; amounts without a rate are left out); null for the legacy duration weighting */
+  private async weightsFor(db: Kysely<any> | Transaction<any>, projectId: string, st: Settings, acts: Act[]): Promise<Record<string, number> | null> {
+    if (st.weightMode === 'manual') { const w = Object.fromEntries(acts.filter((a) => (a.weight ?? 0) > 0).map((a) => [a.id, a.weight!])); return Object.keys(w).length ? w : null; }
+    if (st.weightMode !== 'cost') return null;
+    const res = new Map((await db.selectFrom('pc_resources').select(['id', 'unit_price', 'currency']).where('project_id', '=', toBin(projectId)).execute()).map((r) => [fromBin(r.id), { price: r.unit_price === null ? null : Number(r.unit_price), currency: r.currency }]));
+    const cs = await db.selectFrom('pc_cost_settings').select(['base_currency', 'rates']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const base = cs?.base_currency ?? null; const rates = cs ? json<Record<string, number>>(cs.rates) : {};
+    const out: Record<string, number> = {};
+    for (const a of acts) {
+      const days = Math.max(1, Math.round(a.internalDays && a.internalDays > 0 ? a.internalDays : a.durationDays));
+      let v = 0;
+      for (const x of a.resources) {
+        const r = res.get(x.resourceId); if (!r || r.price === null) continue;
+        const k = base === null || r.currency === base ? 1 : rates[r.currency]; if (!k) continue;
+        v += ((x.unitsPerDay ?? 0) * days + (x.quantity ?? 0)) * r.price * k;
+      }
+      if (v > 0) out[a.id] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   private async load(db: Kysely<any> | Transaction<any>, scheduleId: Buffer): Promise<Act[]> {
     const acts = await db.selectFrom('pc_activities').selectAll().where('schedule_id', '=', scheduleId).orderBy('sort').execute();
     const rels = await db.selectFrom('pc_relationships').selectAll().where('schedule_id', '=', scheduleId).execute();
@@ -138,6 +186,7 @@ export class ScheduleService {
         responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidence_ref ?? null, evidenceUrl: a.evidence_url ?? null,
         internalDays: a.internal_days === null || a.internal_days === undefined ? null : Number(a.internal_days),
         resources: asg.filter((x) => fromBin(x.activity_id) === id).map((x) => ({ resourceId: fromBin(x.resource_id), unitsPerDay: x.units_per_day === null ? null : Number(x.units_per_day), quantity: x.quantity === null ? null : Number(x.quantity) })),
+        calendarId: a.calendar_id ? fromBin(a.calendar_id) : null, weight: a.weight === null || a.weight === undefined ? null : Number(a.weight), steps: a.steps ? json<Step[]>(a.steps) : null,
       };
     });
   }
@@ -156,13 +205,18 @@ export class ScheduleService {
     const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
     if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline, contractScope, ...res };
     const acts = await this.load(db, s.id);
+    const st = await this.settingsOf(db, s);
+    /* cost weights are shared as shares of one (the browser needs them for its live calculation; no amounts) */
+    const cw = st.weightMode === 'cost' ? await this.weightsFor(db, projectId, st, acts) : null;
+    const cwSum = cw ? Object.values(cw).reduce((n, v) => n + v, 0) : 0;
+    const weights = cw && cwSum > 0 ? Object.fromEntries(Object.entries(cw).map(([k, v]) => [k, v / cwSum])) : null;
     const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
     const results = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
     const points = await db.selectFrom('pc_progress_points').select(['data_date', 'planned_pct', 'actual_pct', 'forecast_finish', 'currency', 'bac', 'pv', 'ev', 'ac', 'eac']).where('schedule_id', '=', s.id).orderBy('data_date').execute();
     const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     return {
       schedule: {
-        version: Number(s.version), startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: day(s.data_date),
+        version: Number(s.version), ...st, weights,
         calculatedAt: s.calc_at ? `${String(s.calc_at).replace(' ', 'T')}Z` : null, finish: day(s.calc_finish), engine: s.calc_engine, totals: calc?.totals ?? null,
         /* earned value figures only for those who may see costs */
         progressPoints: points.map((p) => ({ dataDate: day(p.data_date)!, planned: Number(p.planned_pct), actual: Number(p.actual_pct), forecastFinish: day(p.forecast_finish)!,
@@ -189,8 +243,8 @@ export class ScheduleService {
   private async recalc(trx: Transaction<any>, s: Record<string, any>) {
     const acts = await this.load(trx, s.id);
     if (!acts.length) return;
-    const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: day(s.data_date) };
-    const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null));
+    const settings = await this.settingsOf(trx, s);
+    const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null, await this.weightsFor(trx, fromBin(s.project_id), settings, acts)));
     if (!result.ok) return;
     await trx.updateTable('pc_schedules').set({ calc_at: instant(new Date()), calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }) }).where('id', '=', s.id).execute();
   }
@@ -275,13 +329,27 @@ export class ScheduleService {
       if (codes.has(a.code.toLowerCase())) throw invalid([{ code: 'duplicate-code', activityIds: [a.id] }]);
       codes.add(a.code.toLowerCase());
     }
-    const settings: Settings = { startDate: body.startDate, calendar: body.calendar, holidays: body.holidays, deadline: body.deadline, dataDate: body.dataDate };
+    const stored = await trx.selectFrom('pc_schedules').select(['workdays', 'extra_workdays', 'weight_mode']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const settings: Settings = {
+      startDate: body.startDate, calendar: body.calendar, holidays: body.holidays, deadline: body.deadline, dataDate: body.dataDate,
+      /* left out by an older client: what is stored */
+      workdays: body.workdays !== undefined ? body.workdays : stored?.workdays ? json<number[]>(stored.workdays) : null,
+      extraWorkdays: body.extraWorkdays ?? (stored?.extra_workdays ? json<string[]>(stored.extra_workdays) : []),
+      weightMode: body.weightMode ?? stored?.weight_mode ?? 'duration',
+      calendars: body.calendars ?? await this.calendarsOf(trx, projectId),
+    };
     const acts: Act[] = body.activities.map((a) => ({
       id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
       constraint: a.constraint ?? null, predecessors: a.predecessors, progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
       responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef || null, evidenceUrl: a.evidenceUrl || null,
       internalDays: a.internalDays || null, resources: (a.resources ?? []).map((x) => ({ resourceId: x.resourceId, unitsPerDay: x.unitsPerDay || null, quantity: x.quantity || null })),
+      calendarId: a.calendarId ?? null, weight: a.weight ?? null, steps: a.steps?.length ? a.steps : null,
     }));
+    /* steps decide the percentage; a calendar must be one of the schedule's */
+    for (const a of acts) if (a.steps && !a.actualFinish) a.progress = stepsPct(a.steps) ?? a.progress;
+    const calIds = new Set(settings.calendars.map((c) => c.id));
+    const badCal = acts.filter((a) => a.calendarId && !calIds.has(a.calendarId));
+    if (badCal.length) throw new ProblemException(422, 'unknown-calendar', 'An activity names a calendar that is not one of the schedule\'s', {}, badCal.map((a) => ({ path: 'calendarId', message: a.id })));
     /* every assigned resource must be one of this project's resources */
     const used = [...new Set(acts.flatMap((a) => a.resources.map((x) => x.resourceId)))];
     if (used.length) {
@@ -291,7 +359,7 @@ export class ScheduleService {
     }
     const existing = await trx.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
     const baseline = existing ? (await this.currentBaseline(trx, existing.id))?.dates ?? null : null;
-    const result = acts.length ? calculateSchedule(engineInput(settings, acts, baseline)) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [], baselineFinish: null, finishVariance: null } };
+    const result = acts.length ? calculateSchedule(engineInput(settings, acts, baseline, await this.weightsFor(trx, projectId, settings, acts))) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [], baselineFinish: null, finishVariance: null } };
     if (!result.ok) throw invalid(result.issues);
 
     const s = await trx.selectFrom('pc_schedules').select(['id', 'version']).where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
@@ -303,6 +371,7 @@ export class ScheduleService {
     const now = new Date();
     const values = {
       start_date: settings.startDate, calendar_mode: settings.calendar, holidays: JSON.stringify(settings.holidays), deadline: settings.deadline, data_date: settings.dataDate,
+      workdays: settings.workdays ? JSON.stringify(settings.workdays) : null, extra_workdays: JSON.stringify(settings.extraWorkdays), weight_mode: settings.weightMode,
       calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish, calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }),
       updated_at: instant(now), updated_by: toBin(actorUserId),
     };
@@ -317,6 +386,11 @@ export class ScheduleService {
       scheduleId = toBin(uuidv7()); version = 1;
       await trx.insertInto('pc_schedules').values({ id: scheduleId, project_id: toBin(projectId), ...values, created_by: toBin(actorUserId) }).execute();
     }
+    /* PC-9: the activity calendars travel with the schedule */
+    if (body.calendars !== undefined) {
+      await trx.deleteFrom('pc_calendars').where('project_id', '=', toBin(projectId)).execute();
+      if (body.calendars.length) await trx.insertInto('pc_calendars').values(body.calendars.map((c, i) => ({ id: toBin(c.id), project_id: toBin(projectId), name: c.name, workdays: JSON.stringify([...c.workdays].sort()), holidays: JSON.stringify(c.holidays), extra_workdays: JSON.stringify(c.extraWorkdays), sort: i }))).execute();
+    }
     if (acts.length) {
       try {
         await trx.insertInto('pc_activities').values(acts.map((a, i) => ({
@@ -324,7 +398,8 @@ export class ScheduleService {
           code: a.code, name: a.name, duration_days: a.durationDays, milestone: a.milestone, milestone_kind: a.milestoneKind,
           constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
           progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish,
-          responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, internal_days: a.internalDays, created_by: toBin(actorUserId),
+          responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, internal_days: a.internalDays,
+          calendar_id: a.calendarId ? toBin(a.calendarId) : null, weight: a.weight, steps: a.steps ? JSON.stringify(a.steps) : null, created_by: toBin(actorUserId),
         }))).execute();
       } catch (e) {
         /* an activity id that belongs to another schedule of the company */
@@ -376,6 +451,7 @@ export class ScheduleService {
           progress: a?.progress ?? 0, actualStart: a?.actualStart ?? null, actualFinish: a?.actualFinish ?? null,
           responsible: a?.responsible ?? (a ? null : 'contractor'), phase: a?.phase ?? null, evidenceRef: a?.evidenceRef ?? null, evidenceUrl: a?.evidenceUrl ?? null,
           internalDays: a?.internalDays ?? null, resources: a?.resources.map((r) => ({ resourceId: r.resourceId, unitsPerDay: r.unitsPerDay, quantity: r.quantity })) ?? [],
+          calendarId: a?.calendarId ?? null, weight: a?.weight ?? null, steps: a?.steps ?? null,
         };
       }),
     };
@@ -420,15 +496,17 @@ export class ScheduleService {
         if (it.actualFinish && it.actualStart && it.actualFinish < it.actualStart) throw invalid([{ code: 'finish-before-start', activityIds: [a.id] }]);
         if ((it.actualStart && it.actualStart > body.dataDate) || (it.actualFinish && it.actualFinish > body.dataDate)) throw invalid([{ code: 'actual-after-data-date', activityIds: [a.id] }]);
         a.progress = it.actualFinish ? 100 : it.progress; a.actualStart = it.actualStart ?? (it.progress > 0 ? a.actualStart : null); a.actualFinish = it.actualFinish;
+        /* steps decide the percentage of an activity measured by steps */
+        if (it.stepsDone && a.steps?.length) { a.steps = a.steps.map((x, k) => ({ ...x, done: Boolean(it.stepsDone![k]) })); if (!a.actualFinish) a.progress = stepsPct(a.steps) ?? a.progress; }
         if (it.evidenceRef !== undefined) a.evidenceRef = it.evidenceRef || null;
         if (it.evidenceUrl !== undefined) a.evidenceUrl = it.evidenceUrl || null;
       }
-      const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: body.dataDate };
+      const settings = await this.settingsOf(trx, s, body.dataDate);
       /* a progress update is all progress: never at a data date inside the closed period */
       const lock = await this.periods.lockOf(trx, projectId);
       if (lock && body.dataDate <= lock) throw periodClosed(lock);
       ScheduleService.checkLock(lock, body.dataDate, day(s.data_date), before, acts);
-      const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null));
+      const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null, await this.weightsFor(trx, projectId, settings, acts)));
       if (!result.ok) throw invalid(result.issues);
       const now = new Date(); const version = Number(s.version) + 1;
       await trx.updateTable('pc_schedules').set({
@@ -437,7 +515,7 @@ export class ScheduleService {
       }).where('id', '=', s.id).execute();
       for (const it of body.items) {
         const a = byId.get(it.id)!;
-        await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, updated_at: instant(now), updated_by: toBin(actorUserId) })
+        await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, steps: a.steps ? JSON.stringify(a.steps) : null, updated_at: instant(now), updated_by: toBin(actorUserId) })
           .where('id', '=', toBin(it.id)).where('schedule_id', '=', s.id).execute();
       }
       await this.point(trx, s.id, body.dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));

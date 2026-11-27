@@ -5,7 +5,7 @@
    costs appear only for those who may see costs (the API leaves them out otherwise). */
 import { useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, Plus, Scale, Trash2 } from 'lucide-react';
-import { activityCosts, costByDay, dailyDemand, levelResources, overStats, resourceSummary, type LevelResult, type LoadInput, type ResourceDef, type ScheduleInput } from '@pax/domain';
+import { activityCosts, costByDay, dailyDemand, levelResources, overStats, resourceSummary, workCalendar, type LevelResult, type LoadInput, type ResourceDef, type ScheduleInput } from '@pax/domain';
 import { BarChart, Button, cn, Dialog, DialogContent, KpiTile, LineChart, Panel, Segmented } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -13,7 +13,7 @@ import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { Alert, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
-import { scheduleBody, type OverheadView, type ResourceKind, type ResourceView, type ScheduleData } from './workspace';
+import { calOf, scheduleBody, type OverheadView, type ResourceKind, type ResourceView, type ScheduleData } from './workspace';
 
 const KINDS: ResourceKind[] = ['labor', 'equipment', 'material', 'subcontract', 'other'];
 const isRate = (k: ResourceKind) => k === 'labor' || k === 'equipment';
@@ -28,12 +28,14 @@ export function scheduleInputOf(d: ScheduleData): ScheduleInput {
   const s = d.schedule!;
   const parents = new Set(d.activities.map((a) => a.parentId).filter(Boolean) as string[]);
   return {
-    start: s.startDate, calendar: { mode: s.calendar, holidays: s.holidays }, deadline: s.deadline, dataDate: s.dataDate, baseline: d.currentBaseline?.dates ?? null,
+    start: s.startDate, calendar: calOf({ calendar: s.calendar, holidays: s.holidays, workdays: s.workdays ?? null, extraWorkdays: s.extraWorkdays ?? [] }), deadline: s.deadline, dataDate: s.dataDate, baseline: d.currentBaseline?.dates ?? null,
+    calendars: (s.calendars ?? []).map((c) => ({ id: c.id, mode: 'all' as const, holidays: c.holidays, workdays: c.workdays, extraWorkdays: c.extraWorkdays })),
+    weights: s.weightMode === 'manual' ? Object.fromEntries(d.activities.filter((a) => (a.weight ?? 0) > 0 && !parents.has(a.id)).map((a) => [a.id, a.weight!])) : s.weightMode === 'cost' ? s.weights ?? null : null,
     activities: d.activities.map((a) => {
       const p = parents.has(a.id);
       return { id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || p ? 0 : a.durationDays, milestone: a.milestone && !p, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : undefined,
         predecessors: p ? [] : a.predecessors as never, constraint: (a.constraint as never) ?? null,
-        progress: p ? 0 : a.actualFinish ? 1 : (a.progress ?? 0) / 100, actualStart: p ? null : a.actualStart ?? null, actualFinish: p ? null : a.actualFinish ?? null };
+        progress: p ? 0 : a.actualFinish ? 1 : (a.progress ?? 0) / 100, actualStart: p ? null : a.actualStart ?? null, actualFinish: p ? null : a.actualFinish ?? null, calendarId: p ? null : a.calendarId ?? null };
     }),
   };
 }
@@ -42,7 +44,7 @@ export function loadOf(d: ScheduleData, overheads: OverheadView[]): LoadInput | 
   if (!d.schedule) return null;
   const s = d.schedule;
   return {
-    calendar: { mode: s.calendar, holidays: s.holidays }, projectStart: s.startDate, projectFinish: s.totals?.forecastFinish ?? s.finish ?? s.startDate, overheads,
+    calendar: calOf({ calendar: s.calendar, holidays: s.holidays, workdays: s.workdays ?? null, extraWorkdays: s.extraWorkdays ?? [] }), projectStart: s.startDate, projectFinish: s.totals?.forecastFinish ?? s.finish ?? s.startDate, overheads,
     activities: d.activities.filter((a) => a.result && !a.result.summary).map((a) => ({
       id: a.id, start: a.result!.forecastStart ?? a.result!.earlyStart, durationDays: a.result!.durationDays, internalDays: a.internalDays ?? null, milestone: a.milestone,
       actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null, assignments: a.resources ?? [],
@@ -215,7 +217,7 @@ function Overheads({ rows, resources, edit, onChange, L }: { rows: OverheadView[
           <tbody className="divide-y divide-line">
             {rows.map((o, i) => {
               const res = byId.get(o.resourceId);
-              const q = L ? (() => { const from = o.from ?? L.projectStart; const to = o.to ?? L.projectFinish; let n = 0; for (let x = dn(from); x <= dn(to); x++) { const wd = new Date(x * DAY).getUTCDay(); if ((L.calendar.mode === 'fri' && wd === 5) || (L.calendar.mode === 'thufri' && (wd === 4 || wd === 5)) || L.calendar.holidays.includes(isoOf(x))) continue; n++; } return n * o.unitsPerDay; })() : 0;
+              const q = L ? workCalendar(L.calendar).between(dn(o.from ?? L.projectStart), dn(o.to ?? L.projectFinish)) * o.unitsPerDay : 0;
               return (
                 <tr key={i} className="[&>td]:px-3 [&>td]:py-1">
                   <td>{edit ? <select value={o.resourceId} onChange={(e) => set(i, { resourceId: e.target.value })} className={cn(cell, 'max-w-xs')}>{resources.map((r) => <option key={r.id} value={r.id}>{r.code} · {r.name}</option>)}</select> : `${res?.code ?? ''} · ${res?.name ?? ''}`}</td>
@@ -329,7 +331,8 @@ function Histogram({ L, resources }: { L: LoadInput; resources: ResourceView[] }
   const use = useMemo(() => dailyDemand(L, want), [L, pick, resources]); // eslint-disable-line react-hooks/exhaustive-deps
   const cap = one?.capacity ?? null;
   const s0 = dn(L.projectStart); const e0 = dn(L.projectFinish);
-  const cal = (x: number) => { const wd = new Date(x * DAY).getUTCDay(); return !((L.calendar.mode === 'fri' && wd === 5) || (L.calendar.mode === 'thufri' && (wd === 4 || wd === 5)) || L.calendar.holidays.includes(isoOf(x))); };
+  const wc = useMemo(() => workCalendar(L.calendar), [L.calendar]);
+  const cal = (x: number) => wc.isWork(x);
   const bars: { label: string; v: number }[] = [];
   if (mode === 'd') {
     const start = Math.max(s0, Math.min(dn(today()), e0) - 21) + off;

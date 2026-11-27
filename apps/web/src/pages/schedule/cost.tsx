@@ -11,7 +11,7 @@ import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { Alert, ConfirmDialog, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
-import type { ResourceKind, ScheduleData } from './workspace';
+import { calOf, type ResourceKind, type ScheduleData } from './workspace';
 
 export interface CostSettings { baseCurrency: string; rates: Record<string, number>; eacMethod: EacMethod; etcManual: number | null; bacManual: number | null; advancesInAc: boolean; saved: boolean }
 export interface CostAccount { id: string; code: string; name: string; budgetMode: 'resources' | 'manual'; budgetManual: number | null; budgetChanges: number; etcManual: number | null; note: string | null }
@@ -33,7 +33,7 @@ export function pictureOf(d: ScheduleData, c: CostData): CostPicture {
     commitments: c.commitments.map((m) => ({ id: m.id, accountId: m.costAccountId, amount: m.amount, currency: m.currency, status: m.status })),
     costs: c.costs.map((x) => ({ date: x.date, amount: x.amount, currency: x.currency, accountId: x.costAccountId, commitmentId: x.commitmentId, advance: x.advance })),
     schedule: s ? {
-      calendar: { mode: s.calendar, holidays: s.holidays }, start: s.startDate, dataDate: s.dataDate, totals: (s.totals as never) ?? null,
+      calendar: calOf({ calendar: s.calendar, holidays: s.holidays, workdays: s.workdays ?? null, extraWorkdays: s.extraWorkdays ?? [] }), start: s.startDate, dataDate: s.dataDate, totals: (s.totals as never) ?? null,
       overheads: (d.overheads ?? []).map((o) => ({ resourceId: o.resourceId, unitsPerDay: o.unitsPerDay, from: o.from, to: o.to })),
       activities: d.activities.filter((a) => a.result).map((a) => ({ result: a.result!, internalDays: a.internalDays ?? null, assignments: a.resources ?? [] })),
     } : null,

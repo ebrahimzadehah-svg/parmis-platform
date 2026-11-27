@@ -138,6 +138,7 @@ export const en = {
       exported: 'File created: {f}',
     },
     ws: {
+    network: 'Network', gantt: 'Gantt', floatShort: 'float {n}', print: 'Print', legendCritical: 'Critical', legendNormal: 'Activity', legendSummary: 'WBS group', legendDataDate: 'Data date', printSub: 'Data date {d} · printed {p}',
       settings: 'Schedule settings', live: 'Live calculation with the server engine', readOnly: 'Read only: your role can view this schedule but not change it.',
       all: 'All activities', critical: 'Critical', near: 'Near-critical (≤10 d)', milestones: 'Milestones', columns: 'Columns', zoom: 'Zoom', day: 'Day', week: 'Week', month: 'Month',
       criticalPath: 'Critical path', links: 'Relationships', dataDate: 'Data date', undo: 'Undo (⌘Z)', redo: 'Redo (⌘⇧Z)', addActivity: 'Activity', addMilestone: 'Milestone', addSummary: 'Summary',
@@ -292,6 +293,25 @@ export const en = {
     apply: 'Apply the approved change', applyBudget: 'Budget: add {c} to the cost accounts', applyAccount: 'Account', applySchedule: 'Schedule: {n} days', modeNew: 'A new activity "change {no}" after the affected activities', modeExtend: 'Lengthen the affected activities', applyNote: 'A new baseline revision is made with only this change: what comes after the point of the change moves by the approved days; the project\'s other delays do not enter the baseline.',
     applyBtn: 'Apply', applied: 'Applied: {what}', appliedBudget: 'budget of {n} accounts', appliedSchedule: 'baseline Rev.{n}', partLeft: 'Part of the change is still to apply.',
     noPerm: 'Applying the budget needs the cost permission; the schedule part needs schedule and baseline permissions.', revenueLater: 'The contract amount goes to the contracts module when it is in use.', del: 'Delete', delConfirm: 'Delete this change?', saved: 'Saved.', edit: 'Save changes',
+  },
+  cal: {
+    views: 'View', viewsBuiltIn: 'Standard views', viewsMine: 'My views', viewSave: 'Save this view as…', viewName: 'Name of the view', viewSaved: 'View saved.', viewDelete: 'Delete', presetViews: { standard: 'Standard', critical: 'Critical path', progress: 'Progress update', baseline: 'Against the baseline', resources: 'Resources and cost', milestones: 'Milestones' },
+    whatIf: 'What-if (not saved yet)', whatIfFinish: 'finish {a} → {b}', whatIfCrit: 'critical activities {a} → {b}', whatIfSame: 'no effect on the finish', whatIfDiscard: 'Discard the changes', customWeek: 'Custom week',
+    week: 'Working week', presets: { thufri: 'Saturday to Wednesday', fri: 'Saturday to Thursday', all: 'Every day', monfri: 'Monday to Friday', custom: 'Custom' },
+    holidays: 'Holidays', extra: 'Extra working days', extraHint: 'Dates that are worked although they fall on a weekend or a holiday (exceptions).',
+    calendars: 'Activity calendars', calendarsSub: 'For work on its own rhythm: 24/7 concrete curing, a night shift, a supplier\'s week. Each calendar stands on its own.', addCalendar: 'Calendar', name: 'Name', noCalendars: 'No activity calendar: every activity uses the project calendar.',
+    projectCalendar: 'Project calendar', activityCalendar: 'Calendar',
+    weighting: 'Progress weighting', weightModes: { duration: 'By duration (standard)', manual: 'By manual weight', cost: 'By budget (resources × price)' }, weightHint: 'How each activity counts in the percentage of the project and of its WBS groups.',
+    weight: 'Weight', steps: 'Steps', stepsSub: 'The progress of the activity follows the steps you tick, by their weights.', addStep: 'Step', stepName: 'Step', stepWeight: 'Weight', noSteps: 'No steps: the percentage is entered directly.', fromSteps: 'from the steps',
+    general: 'General', dates: 'Dates', badDates: 'Dates as YYYY-MM-DD, separated by commas.',
+  },
+  la: {
+    tab: 'Look-ahead', title: 'Look-ahead and weekly plan', sub: 'The work of the coming weeks from the forecast, what is ready to start, the team\'s weekly commitments and how reliably they are kept (PPC, Last Planner).',
+    window: 'Window', weeks: '{n} weeks', from: 'From {d}', week: 'Week {n}', ready: 'Ready', blocked: 'Waiting for {codes}', critical: 'Critical', float: 'Float',
+    commit: 'Commit {n} to the week of {d}', committed: 'Commitments saved.', none: 'No work in this window.', noDataDate: 'Set a data date in the schedule: the look-ahead starts from it.',
+    plans: 'Weekly plans', planOf: 'Week of {d}', open: 'Open', closed: 'Closed', done: 'Done', notDone: 'Not done', reason: 'Reason', closeWeek: 'Close the week', closedOk: 'Week closed.', needReasons: 'Give a reason for every commitment that was not done.', noPlans: 'No weekly plan yet: select the work of the coming week and commit it.',
+    ppcLast: 'PPC last week', ppcAvg: 'Average PPC', ppcTrend: 'PPC by week', reasons: 'Reasons for non-completion', ppcHint: 'PPC = commitments done ÷ commitments. Above 80 % is a reliable plan.',
+    rnc: { predecessor: 'Previous work not finished', materials: 'Materials', labor: 'Labor', equipment: 'Equipment', design: 'Drawings or information', client: 'Client decision', weather: 'Weather', permit: 'Permit', subcontractor: 'Subcontractor', other: 'Other' },
   },
   modulePage: {
     launcherTitle: 'Modules', launcherSub: 'What your company uses, and what it can add.', active: 'In use', available: 'Not in your subscription', availableHint: 'Ask your company administrator if you need it.', open: 'Open',

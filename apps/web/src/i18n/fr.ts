@@ -140,6 +140,7 @@ export const fr: Dict = {
       exported: 'Fichier créé : {f}',
     },
     ws: {
+    network: 'Réseau', gantt: 'Gantt', floatShort: 'marge {n}', print: 'Imprimer', legendCritical: 'Critique', legendNormal: 'Activité', legendSummary: 'Groupe WBS', legendDataDate: 'Date d’état', printSub: 'Date d’état {d} · imprimé le {p}',
       settings: 'Paramètres du planning', live: 'Calcul en direct, moteur du serveur', readOnly: 'Lecture seule : votre rôle permet de voir ce planning, pas de le modifier.',
       all: 'Toutes les activités', critical: 'Critiques', near: 'Quasi critiques (≤10 j)', milestones: 'Jalons', columns: 'Colonnes', zoom: 'Échelle', day: 'Jour', week: 'Semaine', month: 'Mois',
       criticalPath: 'Chemin critique', links: 'Liens', dataDate: 'Date d’état', undo: 'Annuler (⌘Z)', redo: 'Rétablir (⌘⇧Z)', addActivity: 'Activité', addMilestone: 'Jalon', addSummary: 'Récapitulatif',
@@ -294,6 +295,25 @@ export const fr: Dict = {
     apply: 'Appliquer la modification approuvée', applyBudget: 'Budget : ajouter {c} aux comptes de coût', applyAccount: 'Compte', applySchedule: 'Planning : {n} jours', modeNew: 'Une nouvelle activité « modification {no} » après les activités concernées', modeExtend: 'Allonger les activités concernées', applyNote: 'Une nouvelle révision de la référence est faite avec cette seule modification : ce qui suit le point de la modification se décale des jours approuvés ; les autres retards du projet n’entrent pas dans la référence.',
     applyBtn: 'Appliquer', applied: 'Appliquée : {what}', appliedBudget: 'budget de {n} comptes', appliedSchedule: 'référence Rev.{n}', partLeft: 'Une partie de la modification reste à appliquer.',
     noPerm: 'Appliquer au budget demande le droit sur les coûts ; la partie planning demande les droits sur le planning et la référence.', revenueLater: 'Le montant du marché ira au module marchés quand il sera utilisé.', del: 'Supprimer', delConfirm: 'Supprimer cette modification ?', saved: 'Enregistré.', edit: 'Enregistrer',
+  },
+  cal: {
+    views: 'Vue', viewsBuiltIn: 'Vues standard', viewsMine: 'Mes vues', viewSave: 'Enregistrer cette vue sous…', viewName: 'Nom de la vue', viewSaved: 'Vue enregistrée.', viewDelete: 'Supprimer', presetViews: { standard: 'Standard', critical: 'Chemin critique', progress: 'Mise à jour de l’avancement', baseline: 'Comparaison à la référence', resources: 'Ressources et coûts', milestones: 'Jalons' },
+    whatIf: 'Simulation (pas encore enregistrée)', whatIfFinish: 'fin {a} → {b}', whatIfCrit: 'activités critiques {a} → {b}', whatIfSame: 'sans effet sur la fin', whatIfDiscard: 'Annuler les modifications', customWeek: 'Semaine personnalisée',
+    week: 'Semaine de travail', presets: { thufri: 'Samedi à mercredi', fri: 'Samedi à jeudi', all: 'Tous les jours', monfri: 'Lundi à vendredi', custom: 'Personnalisée' },
+    holidays: 'Jours fériés', extra: 'Jours ouvrés supplémentaires', extraHint: 'Dates travaillées bien qu’elles tombent un week-end ou un jour férié (exceptions).',
+    calendars: 'Calendriers d’activité', calendarsSub: 'Pour un travail à son propre rythme : cure du béton 24/7, poste de nuit, semaine d’un fournisseur. Chaque calendrier est indépendant.', addCalendar: 'Calendrier', name: 'Nom', noCalendars: 'Aucun calendrier d’activité : toutes les activités suivent le calendrier du projet.',
+    projectCalendar: 'Calendrier du projet', activityCalendar: 'Calendrier',
+    weighting: 'Pondération de l’avancement', weightModes: { duration: 'Par durée (standard)', manual: 'Par poids saisi', cost: 'Par budget (ressources × prix)' }, weightHint: 'Comment chaque activité compte dans le pourcentage du projet et de ses groupes WBS.',
+    weight: 'Poids', steps: 'Étapes', stepsSub: 'L’avancement de l’activité suit les étapes cochées, selon leur poids.', addStep: 'Étape', stepName: 'Étape', stepWeight: 'Poids', noSteps: 'Aucune étape : le pourcentage est saisi directement.', fromSteps: 'depuis les étapes',
+    general: 'Général', dates: 'Dates', badDates: 'Dates au format AAAA-MM-JJ, séparées par des virgules.',
+  },
+  la: {
+    tab: 'Prévisions', title: 'Prévisions et plan hebdomadaire', sub: 'Le travail des semaines à venir selon la prévision, ce qui est prêt à démarrer, les engagements hebdomadaires de l’équipe et leur fiabilité (PPC, Last Planner).',
+    window: 'Horizon', weeks: '{n} semaines', from: 'À partir du {d}', week: 'Semaine {n}', ready: 'Prête', blocked: 'Attend {codes}', critical: 'Critique', float: 'Marge',
+    commit: 'Engager {n} pour la semaine du {d}', committed: 'Engagements enregistrés.', none: 'Aucun travail dans cet horizon.', noDataDate: 'Fixez une date d’état dans le planning : les prévisions partent de celle-ci.',
+    plans: 'Plans hebdomadaires', planOf: 'Semaine du {d}', open: 'Ouverte', closed: 'Close', done: 'Fait', notDone: 'Non fait', reason: 'Cause', closeWeek: 'Clore la semaine', closedOk: 'Semaine close.', needReasons: 'Indiquez une cause pour chaque engagement non tenu.', noPlans: 'Aucun plan hebdomadaire : sélectionnez le travail de la semaine à venir et engagez-le.',
+    ppcLast: 'PPC de la semaine passée', ppcAvg: 'PPC moyen', ppcTrend: 'PPC par semaine', reasons: 'Causes de non-réalisation', ppcHint: 'PPC = engagements tenus ÷ engagements. Au-dessus de 80 %, le plan est fiable.',
+    rnc: { predecessor: 'Travail précédent non fini', materials: 'Matériaux', labor: 'Main-d’œuvre', equipment: 'Matériel', design: 'Plans ou informations', client: 'Décision du client', weather: 'Météo', permit: 'Autorisation', subcontractor: 'Sous-traitant', other: 'Autre' },
   },
   modulePage: {
     launcherTitle: 'Modules', launcherSub: 'Ce que votre entreprise utilise et ce qu’elle peut ajouter.', active: 'Utilisés', available: 'Hors abonnement', availableHint: 'Demandez à l’administrateur si vous en avez besoin.', open: 'Ouvrir',

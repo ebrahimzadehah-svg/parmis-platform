@@ -21,9 +21,13 @@ export interface ScheduleActivity {
   actualStart?: string | null;
   actualFinish?: string | null;
 }
+/* D-04: working days of the week (ISO 8601, 1 Monday … 7 Sunday) override the mode; extra working dates override the
+   week and the holidays */
+export interface CalendarDef { mode: CalendarMode; holidays: string[]; workdays?: number[] | null; extraWorkdays?: string[] | null }
 export interface ScheduleInput {
-  start: string; calendar: { mode: CalendarMode; holidays: string[] };
-  calendars?: { id: string; mode: CalendarMode; holidays: string[] }[];
+  start: string; calendar: CalendarDef;
+  /* activity calendars stand on their own (their holidays are not added to the project's) */
+  calendars?: ({ id: string } & CalendarDef)[];
   deadline?: string | null;
   /* data date (status date) of the progress; without it the schedule is a plan only */
   dataDate?: string | null;
@@ -32,6 +36,9 @@ export interface ScheduleInput {
   baseline?: Record<string, { start: string; finish: string }> | null;
   /* parent before children, siblings in display order */
   activities: ScheduleActivity[];
+  /* PC-9 progress weights by activity id (manual weights or budgets); without them the duration weights the progress
+     (legacy). Activities without a weight then count for nothing. */
+  weights?: Record<string, number> | null;
 }
 export type IssueCode = 'cycle' | 'zero-duration' | 'unknown-predecessor' | 'self-predecessor' | 'unknown-parent' | 'duplicate-id' | 'parent-after-child';
 export interface ScheduleIssue { code: IssueCode; activityIds: string[] }
@@ -107,14 +114,16 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
   const level = new Map<string, number>();
   for (const a of input.activities) level.set(a.id, a.parentId === null ? 1 : level.get(a.parentId)! + 1);
   const P = {
-    info: { start: input.start, cal: input.calendar.mode, holidays: input.calendar.holidays, cpmV: 2, ...(input.deadline ? { mfb: input.deadline } : {}) },
-    fin: { margin: 0 }, items: [],
+    info: { start: input.start, cal: input.calendar.mode, holidays: input.calendar.holidays, workdays: input.calendar.workdays ?? null, extra: input.calendar.extraWorkdays ?? null, cpmV: 2, ...(input.deadline ? { mfb: input.deadline } : {}) },
+    fin: { margin: 0 },
+    /* weights through the engine's contract-item weighting: one item per weighted activity, so its weight is its own */
+    items: input.weights ? Object.entries(input.weights).filter(([, w]) => w > 0).map(([id, w]) => ({ code: id, amount: w })) : [],
     baseline: input.baseline ? { t: Object.fromEntries(Object.entries(input.baseline).map(([id, b]) => [id, [iso2dn(b.start), iso2dn(b.finish)]])) } : null,
-    cals: (input.calendars ?? []).map((c) => ({ id: c.id, mode: c.mode, hol: c.holidays })),
+    cals: (input.calendars ?? []).map((c) => ({ id: c.id, mode: c.mode, hol: c.holidays, own: true, workdays: c.workdays ?? null, extra: c.extraWorkdays ?? null })),
     tasks: input.activities.map((a) => ({
       id: a.id, lvl: level.get(a.id)!, name: a.name, ms: Boolean(a.milestone), mk: a.milestoneKind === 'start' ? 's' : a.milestoneKind === 'finish' ? 'f' : undefined,
       d: a.milestone ? 0 : a.durationDays, pr: a.predecessors.map((p) => ({ id: p.id, t: p.type, lag: p.lagDays })),
-      ct: a.constraint?.type, cs: a.constraint?.date ?? null, cal: a.calendarId ?? undefined, it: '',
+      ct: a.constraint?.type, cs: a.constraint?.date ?? null, cal: a.calendarId ?? undefined, it: input.weights && (input.weights[a.id] ?? 0) > 0 ? a.id : '',
       pct: Math.min(1, Math.max(0, a.progress ?? 0)), as: a.actualStart ?? null, af: a.actualFinish ?? null,
     })),
   };
@@ -139,7 +148,7 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
           : { forecastStart: iso(c.es)!, forecastFinish: iso(c.ef)!, forecastFloat: c.tf ?? null, forecastCritical: Boolean(c.crit) }),
       };
     }),
-    totals: totalsOf(R as unknown as Parameters<typeof totalsOf>[0], iso, Boolean(input.dataDate), input.baseline ?? null),
+    totals: totalsOf(R as unknown as Parameters<typeof totalsOf>[0], iso, Boolean(input.dataDate), input.baseline ?? null, input.weights ?? null),
   };
 }
 
@@ -159,10 +168,12 @@ function baselineOf(c: EngineRow, input: ScheduleInput, i: number, iso: (v: numb
   return { baselineStart: bs, baselineFinish: bf, startVariance: bs ? DAYS(start, bs) : null, finishVariance: bf ? DAYS(finish, bf) : null };
 }
 
-function totalsOf(R: { C: EngineRow[]; T: { ms?: boolean }[]; fcEnd?: number | null; projEnd: number }, iso: (v: number | null | undefined) => string | null, withData: boolean, baseline: Record<string, { start: string; finish: string }> | null): ScheduleTotals {
-  const leaves = R.C.map((c, i) => ({ c, ms: Boolean(R.T[i]!.ms) })).filter((x) => !x.c.sum);
-  const wsum = leaves.reduce((n, x) => n + (x.c.wd || 0), 0);
-  const weight = (x: { c: EngineRow }) => (wsum > 0 ? x.c.wd || 0 : 1);
+function totalsOf(R: { C: EngineRow[]; T: { ms?: boolean; id?: string }[]; fcEnd?: number | null; projEnd: number }, iso: (v: number | null | undefined) => string | null, withData: boolean, baseline: Record<string, { start: string; finish: string }> | null, weights: Record<string, number> | null = null): ScheduleTotals {
+  const leaves = R.C.map((c, i) => ({ c, ms: Boolean(R.T[i]!.ms), id: String(R.T[i]!.id) })).filter((x) => !x.c.sum);
+  const given = weights && leaves.some((x) => (weights[x.id] ?? 0) > 0);
+  const base = (x: { c: EngineRow; id: string }) => (given ? Math.max(0, weights![x.id] ?? 0) : x.c.wd || 0);
+  const wsum = leaves.reduce((n, x) => n + base(x), 0);
+  const weight = (x: { c: EngineRow; id: string }) => (wsum > 0 ? base(x) : 1);
   const total = wsum > 0 ? wsum : leaves.length || 1;
   const at = (d: number) => leaves.reduce((n, x) => n + weight(x) * planFrac(x.c, d, x.ms), 0) / total;
   const actual = leaves.reduce((n, x) => n + weight(x) * (x.c.eff || 0), 0) / total;
