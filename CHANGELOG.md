@@ -4,6 +4,18 @@ All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). 
 `YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
 every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
 
+## [Unreleased] — Phase 5 (Company & Project Workspaces), staging only
+
+### 5.1-5.5 — 2026-11-27 [1405/09/06]
+- Effective access of a member and "My access", straight from the permission engine (scopes, source role or
+  exception, individual denies); explain one permission on a project; individual exceptions with scope, period,
+  reason, step-up and audit.
+- Module launcher from a web module registry (company entitlement AND user permission); module landing pages instead
+  of empty screens; project switcher and project workspace (overview, team, project modules); project team API with
+  per-project scope checks.
+- Selftest 174/174 including scenarios 7 and 8, viewer = engine, deny wins, project team; Playwright suite written
+  (staging run waits for the owner, OA-5.2). Plain-language Persian user manual (docs/USER_MANUAL_FA.md).
+
 ## [Unreleased] — Phase 4-A (Owner Console), staging only — closed
 
 ### 4.5 Tests and close of Phase 4-A — 2026-11-27 [1405/09/06]

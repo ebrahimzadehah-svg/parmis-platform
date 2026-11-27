@@ -1,5 +1,7 @@
 # Module Registry — نسخه‌ی فعلی (As-Is)
 
+> **ماژول‌های PAX (هدف):** فهرست شناسه‌ها در [CONVENTIONS](docs/phase1/CONVENTIONS.md) بخش ۱، خانواده‌های محصول و وضعیت هر ماژول در [PRODUCT_ARCHITECTURE](docs/strategy/PRODUCT_ARCHITECTURE.md) (ADR-029)، ناوبری هر ماژول در `apps/web/src/modules/registry.ts`. این سند فقط منوی نسخه‌ی قدیمی را ثبت می‌کند.
+
 > **مسیر: Legacy Baseline Testing.** دامنه‌های «پروژه / دفتر مرکزی / هر دو» در این سند اصطلاحات نسخه‌ی قدیمی‌اند. Scope ماژول‌های جدید در [docs/target/TARGET_STRUCTURE.md](docs/target/TARGET_STRUCTURE.md) است.
 
 منبع: `TL_M` در فایل مبنا، خط ۹۴۹۵ (تولید خودکار از کد، به‌علاوه‌ی یادداشت‌ها). این **ماژول‌های منوی فعلی** هستند، نه ماژول‌های تجاری نهایی. مرز ماژول‌های فروشی در Phase 1 بر پایه‌ی مالکیت داده تعیین می‌شود.

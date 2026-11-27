@@ -14,3 +14,7 @@ dist/
 
 # App entry pages are source code (the legacy export stays blocked by *.html above and by the CI guard)
 !apps/*/index.html
+
+# Playwright output
+test-results/
+playwright-report/
