@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkReport, emptyReport, progressFromReports, pruneReport, reportSummary, type SiteWorkItem } from '../src/site';
+import { checkReport, emptyReport, materialBalance, progressFromReports, pruneReport, reportSummary, safetyRates, stoppageDays, type SiteWorkItem } from '../src/site';
 
 const A1 = '01a21e0e-0000-7000-8000-000000000a01'; const A2 = '01a21e0e-0000-7000-8000-000000000a02';
 const items: SiteWorkItem[] = [
@@ -67,5 +67,32 @@ describe('progress from approved reports (legacy drApply, one combination rule)'
     const r = progressFromReports([{ date: '2026-02-01', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'w1', quantity: 500 }, { id: 'b', kind: 'crew', workItemId: 'w3', done: false }], completed: [] } }], items);
     expect(r.find((x) => x.activityId === A1)!.percent).toBe(75);
     expect(r.find((x) => x.activityId === A2)).toEqual({ activityId: A2, percent: 0, actualStart: '2026-02-01', actualFinish: null });
+  });
+});
+
+describe('S-2: materials, client figures and safety', () => {
+  it('balances materials: received from deliveries, consumed by works × factor, stock and what is left', () => {
+    const mats = [{ id: 'm1', code: 'C30', name: 'Concrete', unit: 'm3', required: 500 }, { id: 'm2', code: 'RB', name: 'Rebar', unit: 't', required: null }, { id: 'm3', code: 'X', name: 'Unused', unit: 'u', required: 10 }];
+    const works = [{ workItemId: 'w1', materials: [{ materialId: 'm1', factor: 1.02 }, { materialId: 'm2', factor: 0.08 }] }];
+    const rows = materialBalance(mats, works, [
+      { date: '2026-02-01', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'w1', quantity: 100 }], completed: [], deliveries: [{ id: 'd', materialId: 'm1', quantity: 90 }] } },
+    ]);
+    expect(rows).toEqual([
+      { materialId: 'm1', required: 500, received: 90, consumed: 102, stock: -12, left: 410, linked: true },
+      { materialId: 'm2', required: null, received: 0, consumed: 8, stock: -8, left: null, linked: true },
+      { materialId: 'm3', required: 10, received: 0, consumed: 0, stock: 0, left: 10, linked: false },
+    ]);
+  });
+
+  it('takes the client figure once accepted or agreed, for progress and consumption alike', () => {
+    const r = progressFromReports([{ date: '2026-02-02', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'w1', quantity: 50 }], completed: [] }, overrides: { a: 40 } }], items);
+    expect(r.find((x) => x.activityId === A1)!.percent).toBe(30);
+  });
+
+  it('computes LTIFR and TRIR and the days of a stoppage', () => {
+    expect(safetyRates(500_000, 1, 3)).toEqual({ ltifr: 2, trir: 1.2 });
+    expect(safetyRates(0, 1, 1)).toEqual({ ltifr: null, trir: null });
+    expect(stoppageDays('2026-02-01', '2026-02-03', '2026-03-01')).toBe(3);
+    expect(stoppageDays('2026-02-01', null, '2026-02-10')).toBe(10);
   });
 });

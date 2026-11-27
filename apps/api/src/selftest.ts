@@ -1624,6 +1624,50 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const dayPm = await site.day(ctxOf(pm), pA, '2026-01-10');
     record('site: the day of the project shows each unit and its reports; a draft stays with its writer', day.units.length === 1 && day.totals.units === 1 && day.units[0]!.reports.some((x) => x.id === r2) && !dayPm.units[0]!.reports.some((x) => x.id === r2));
     record('site: a work already reported cannot be removed from the list', (await slug(site.saveItems(ctxOf(pm), pA, { items: [] }))) === 'in-use');
+
+    /* ---------- S-2: materials, addenda, the client's certificate, the stoppage log, the dashboard ---------- */
+    const { SiteExtrasService } = await import('./modules/site/application/extras.service');
+    const x = app.get(SiteExtrasService);
+    const m1 = uuidv7();
+    await x.saveMaterials(ctxOf(pm), pA, { materials: [{ id: m1, code: 'C30', name: 'Ready-mix C30', unit: 'm3', required: 500, group: null }] });
+    await site.saveItems(ctxOf(pm), pA, { items: [
+      { id: w1, number: 'CW-01', title: 'Concrete C30', unit: 'm3', quantity: 100, activityId: a1, weight: 1, unitId: unit, active: true, materials: [{ materialId: m1, factor: 1.02 }] },
+      { id: w2, number: 'CW-02', title: 'Mobilisation', unit: 'LS', quantity: null, activityId: a2, weight: 1, unitId: unit, active: true },
+    ] });
+    const r4 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-12' })).id;
+    const g4 = await site.get(ctxOf(rep), r4);
+    const u4 = await site.update(ctxOf(rep), r4, { ...content, work: [{ id: 'q1', kind: 'crew', workItemId: w1, quantity: 30, foreman: rep }, { id: 'q2', kind: 'crew', workItemId: w2, done: true, foreman: rep }], deliveries: [{ id: 'd1', materialId: m1, quantity: 20, supplier: 'Plant A', waybill: 'BL-7' }], stoppages: [] } as never, g4.version);
+    await site.submit(ctxOf(rep), r4, u4.version);
+    await act(sup, r4);
+    await site.get(ctxOf(rep), r4);
+    const bal = await x.balance(ctxOf(pm), pA);
+    const b1 = bal.rows.find((r) => r.materialId === m1);
+    record('materials: delivered from the approved reports, consumed by the works × their factor', b1?.received === 20 && b1.consumed === 30.6 && b1.stock === -10.6 && b1.left === 480, JSON.stringify(b1 ?? null));
+    record('addenda: none on a draft; the writer adds one to the approved report without changing it', (await slug(x.addAddendum(ctxOf(rep), (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-13' })).id, { note: 'x', photos: [] }))) === 'invalid-state'
+      && (await slug(x.addAddendum(ctxOf(rep), r4, { note: 'The pour finished at 21:00', photos: [] }))) === 'ok' && (await x.addenda(ctxOf(sup), r4)).addenda.length === 1 && (await site.get(ctxOf(rep), r4)).status === 'approved');
+    record('addenda: a member of another project cannot read them (404)', (await slug(x.addenda(ctxOf(outsider), r4))) === 'not-found');
+    record('certificate: the writer does not record the client\'s answer', (await slug(x.certify(ctxOf(rep), r4, { status: 'okm', scans: [], changes: [] }))) === 'permission-denied');
+    await x.certify(ctxOf(sup), r4, { status: 'okm', sentOn: '2026-01-13', answeredOn: '2026-01-15', ref: 'CL-12', scans: [], changes: [
+      { id: 'c1', lineId: 'q1', subject: 'Concrete C30', ours: 30, theirs: 25, decision: 'accepted' },
+      { id: 'c2', lineId: null, subject: 'Crane hours', ours: 8, theirs: 6, decision: 'rejected', note: 'our log shows 8' },
+    ] });
+    const ev3 = await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'site.progress.reported').orderBy('occurred_at', 'desc').executeTakeFirst();
+    const p3 = ev3 ? (typeof ev3.payload === 'string' ? JSON.parse(ev3.payload) : ev3.payload) : null;
+    record('certificate: an accepted client figure replaces ours in the schedule\'s progress and in the material balance', p3?.items?.find((i: { activityId: string }) => i.activityId === a1)?.percent === 25
+      && (await x.balance(ctxOf(pm), pA)).rows.find((r) => r.materialId === m1)?.consumed === 25.5, JSON.stringify(p3?.items ?? null).slice(0, 160));
+    const dis = await x.discrepancies(ctxOf(pm), pA);
+    record('discrepancies: the changes we did not accept are listed for follow-up', dis.items.length === 1 && dis.items[0]!.subject === 'Crane hours' && dis.items[0]!.follow === 'pending');
+    await x.follow(ctxOf(pm), r4, 'c2', { follow: 'disputed', owner: 'PM', nextAction: '2026-01-20', logNote: 'Letter sent with the crane log' });
+    const dis2 = await x.discrepancies(ctxOf(pm), pA);
+    record('discrepancies: the site manager follows one up, with its history', dis2.items[0]!.follow === 'disputed' && dis2.items[0]!.log.length === 1 && (await slug(x.follow(ctxOf(rep), r4, 'c2', { follow: 'closed' }))) === 'permission-denied');
+    const st = await x.createStoppage(ctxOf(rep), pA, { cause: 'client', title: 'Waiting for revised drawings', startedOn: '2026-01-10', activityIds: [a1] });
+    await x.resolveStoppage(ctxOf(rep), pA, st.id, '2026-01-14', 'drawings received');
+    record('stoppages: numbered, resolved, and never confirmed by the person who recorded it', st.number === 'SP-STP-001' && (await slug(x.confirmStoppage(ctxOf(rep), pA, st.id))) === 'permission-denied');
+    await x.confirmStoppage(ctxOf(sup), pA, st.id);
+    const sl = await x.stoppages(ctxOf(pm), pA);
+    record('stoppages: a confirmed stoppage not caused by the contractor is evidence of delay', sl.items[0]?.status === 'confirmed' && sl.items[0]?.days === 5 && sl.evidence.count === 1 && sl.evidence.days === 5);
+    const dash = await x.dashboard(ctxOf(pm), pA, 30);
+    record('dashboard: thirty days of people and man-hours, and the safety figures of the approved reports', dash.series.length === 30 && dash.safety.manHours > 0 && dash.safety.ltifr === 0 && dash.safety.nearMiss >= 0);
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

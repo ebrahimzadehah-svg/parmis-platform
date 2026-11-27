@@ -5,7 +5,7 @@
    approvals inbox. The print is the formal sheet with the company's logo and the signatures of the route; the day print
    gathers every report of the project's day. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase } from 'lucide-react';
+import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase, PackageCheck } from 'lucide-react';
 import { ApprovalTimeline, Badge, Button, Checkbox, Panel, Segmented, cn, type TimelineStep } from '@pax/ui';
 import {
   OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, pruneReport, reportSummary,
@@ -23,6 +23,7 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import type { FileMeta } from '@/lib/files';
+import { DeliveriesEditor, ReportExtras, useExtras } from './extras';
 import { REPORT_TONE, todayIso, useActivities, useSite, type Activity, type ReportStatus, type ReportSummary, type SiteOverview } from './site';
 
 interface Detail extends ReportSummary {
@@ -56,7 +57,8 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
   const o = site.data;
   const acts = useActivities(d.projectId, !!o?.schedule);
   const unit = o?.units.find((u) => u.id === d.unitId);
-  const sections = new Set(unit?.sections ?? ['work', 'completed', 'attendance', 'office', 'equipment', 'conditions', 'stoppages', 'notes', 'photos']);
+  const sections = new Set(unit?.sections ?? ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos']);
+  const extras = useExtras(d.id, d.status === 'submitted' || d.status === 'approved');
   const [c, setC] = useState<DailyReportContent>(d.content);
   const [version, setVersion] = useState(d.version);
   const [saved, setSaved] = useState(JSON.stringify(d.content));
@@ -162,6 +164,9 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
                 <Num key="i" value={r.idle} onChange={(idle) => set({ ...r, idle })} edit={edit} max={24} />,
               ]} />
           </Section>}
+          {(sections.has('deliveries') || (c.deliveries ?? []).length > 0) && <Section icon={<PackageCheck className="size-4" />} title={t.site.sec.deliveries} count={(c.deliveries ?? []).length}>
+            <DeliveriesEditor rows={c.deliveries ?? []} onChange={(deliveries) => setC({ ...c, deliveries })} edit={edit} materials={o?.materials ?? []} issueAt={(i) => issueAt(`deliveries.${i}`)} />
+          </Section>}
           {sections.has('conditions') && <Section icon={<CloudSun className="size-4" />} title={t.site.sec.conditions}>
             <Conditions c={c} setC={setC} edit={edit} issueAt={issueAt} />
           </Section>}
@@ -205,6 +210,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
               <dt className="text-fg-2">{t.site.kpi.stoppage}</dt><dd className="num">{fmt.num(summary.stoppageHours)}</dd>
             </dl>
           </Panel>
+          {extras.data && <ReportExtras reportId={d.id} content={c} extras={extras.data} lineLabel={(lid) => { const w = c.work.find((x) => x.id === lid); const it = w?.workItemId ? items.get(w.workItemId) : null; return it ? `${it.number} — ${it.title}` : w?.free?.title ?? lid; }} />}
           {(d.can.withdraw || d.can.remove || d.can.cancel || d.can.unapprove || d.can.redate || (edit && dirty)) && (
             <Panel>
               <div className="flex flex-wrap gap-2">
@@ -477,6 +483,7 @@ function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportCo
       {c.completed.length > 0 && <p className="mt-2"><b>{t.site.sec.completed}:</b> {c.completed.map((id) => acts.find((a) => a.id === id)?.code ?? id.slice(0, 8)).join('، ')}</p>}
       {(c.attendance.length > 0 || c.office.length > 0) && <p className="mt-2"><b>{t.site.sec.attendance}:</b> {[...c.attendance.map((a) => nm(a.person)), ...c.office.map((x) => `${nm(x.person)} (${t.site.office[x.status]})`)].join('، ')}</p>}
       {c.equipment.length > 0 && <p className="mt-1"><b>{t.site.sec.equipment}:</b> {c.equipment.map((e) => `${e.name} × ${e.count}${e.hours ? ` (${e.hours} h)` : ''}`).join('، ')}</p>}
+      {(c.deliveries ?? []).length > 0 && <p className="mt-1"><b>{t.site.sec.deliveries}:</b> {(c.deliveries ?? []).map((x) => { const m = o?.materials.find((y) => y.id === x.materialId); return `${m ? m.name : x.name ?? ''} ${x.quantity} ${m?.unit ?? x.unit ?? ''}${x.waybill ? ` (${x.waybill})` : ''}`; }).join('، ')}</p>}
       {c.stoppages.length > 0 && <p className="mt-1"><b>{t.site.sec.stoppages}:</b> {c.stoppages.map((x) => `${t.site.causes[x.cause]} ${x.hours} h${x.note ? ` — ${x.note}` : ''}`).join('؛ ')}</p>}
       <p className="mt-1"><b>{t.site.sec.conditions}:</b> {t.site.incidents} {c.conditions.incidents ?? 0} · {t.site.nearMissL} {c.conditions.nearMiss ?? 0} · {t.site.lti} {c.conditions.lti ?? 0}{c.conditions.toolbox ? ` · ${t.site.toolbox} (${c.conditions.toolboxPeople ?? 0})` : ''}</p>
       {c.notes.summary && <p className="mt-1 whitespace-pre-wrap"><b>{t.site.notes.summary}:</b> {c.notes.summary}</p>}

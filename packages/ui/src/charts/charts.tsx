@@ -88,6 +88,7 @@ export function BarChart({
   const band = data.length ? iw / data.length : 0;
   const gap = 2;
   const barW = Math.min(18, (band * 0.62 - gap * (series.length - 1)) / series.length);
+  const labelEvery = band > 0 ? Math.max(1, Math.ceil(64 / band)) : 1;
   const y = (v: number) => pad.t + ih - (v / max) * ih;
   return (
     <div ref={ref} dir="ltr" className="relative w-full select-none" style={{ height }}>
@@ -118,7 +119,8 @@ export function BarChart({
                     />
                   );
                 })}
-                <text x={cx} y={height - 6} textAnchor="middle" fontSize="11" fill="var(--fg-2)">{xLabel(d.x)}</text>
+                {/* many narrow bars: label every few so the labels do not run into each other */}
+                {(data.length - 1 - i) % labelEvery === 0 && <text x={cx} y={height - 6} textAnchor="middle" fontSize="11" fill="var(--fg-2)">{xLabel(d.x)}</text>}
               </g>
             );
           })}

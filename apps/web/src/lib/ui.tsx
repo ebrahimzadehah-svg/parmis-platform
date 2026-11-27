@@ -201,7 +201,7 @@ export function FormDialog({ open, onOpenChange, title, description, submitLabel
           e.preventDefault(); setBusy(true); setError(null);
           try { await onSubmit(); onOpenChange(false); } catch (err) { setError(errorText(t, err)); } finally { setBusy(false); }
         }}>
-          <fieldset disabled={busy} className="flex flex-col gap-4">{children}</fieldset>
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">{children}</fieldset>
           {error && <Alert>{error}</Alert>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={busy}>{t.common.cancel}</Button>

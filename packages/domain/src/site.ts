@@ -9,13 +9,13 @@ export const WEATHER = ['clear', 'cloudy', 'rain', 'heavy-rain', 'snow', 'wind',
 export const STOPPAGE_CAUSES = ['client', 'consultant', 'supplier', 'permits', 'force-majeure', 'contractor', 'other'] as const;
 export const OFFICE_STATUS = ['P', 'A', 'L', 'M'] as const;
 /* the parts of the form; a unit shows the ones of its phase (legacy DR_FS, DR_NAT) */
-export const SITE_SECTIONS = ['work', 'completed', 'attendance', 'office', 'equipment', 'conditions', 'stoppages', 'notes', 'photos'] as const;
+export const SITE_SECTIONS = ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos'] as const;
 export type SiteSection = (typeof SITE_SECTIONS)[number];
 export const DEFAULT_SECTIONS: Record<SitePhase, SiteSection[]> = {
-  C: ['work', 'completed', 'attendance', 'equipment', 'conditions', 'stoppages', 'notes', 'photos'],
+  C: ['work', 'completed', 'attendance', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos'],
   O: ['office', 'stoppages', 'notes', 'photos'],
   E: ['work', 'completed', 'office', 'stoppages', 'notes', 'photos'],
-  P: ['completed', 'stoppages', 'notes', 'photos'],
+  P: ['completed', 'deliveries', 'stoppages', 'notes', 'photos'],
   G: ['completed', 'stoppages', 'notes', 'photos'],
 };
 
@@ -41,11 +41,13 @@ export interface DailyReportContent {
     incidents?: number | null; nearMiss?: number | null; lti?: number | null; toolbox?: boolean; toolboxPeople?: number | null;
     inspections?: number | null; unsafeSeen?: number | null; unsafeFixed?: number | null; trainingHours?: number | null; note?: string | null;
   };
-  stoppages: { cause: (typeof STOPPAGE_CAUSES)[number]; hours: number; activityId?: string | null; note?: string | null }[];
+  stoppages: { cause: (typeof STOPPAGE_CAUSES)[number]; hours: number; activityId?: string | null; note?: string | null; logId?: string | null }[];
+  /* S-2: materials received on site (legacy r.dv: supplied by the client or bought) */
+  deliveries?: { id: string; materialId?: string | null; name?: string | null; unit?: string | null; quantity: number; supplier?: string | null; waybill?: string | null; note?: string | null }[];
   notes: { summary?: string | null; problems?: string | null; problemsOwner?: string | null; tomorrow?: string | null };
   photos: string[];
 }
-export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
+export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
 
 export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number }
 export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' }
@@ -64,6 +66,7 @@ export function pruneReport(c: DailyReportContent): DailyReportContent {
     office: c.office.filter((o) => txt(o.person)),
     equipment: c.equipment.filter((e) => txt(e.name)),
     stoppages: c.stoppages.filter((s) => num(s.hours) || txt(s.note) || s.activityId),
+    deliveries: (c.deliveries ?? []).filter((d) => d.materialId || txt(d.name) || num(d.quantity)),
     completed: [...new Set(c.completed)],
     photos: [...new Set(c.photos)],
   };
@@ -92,6 +95,10 @@ export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, Si
   c.stoppages.forEach((s, i) => {
     if (!s.cause) out.push({ path: `stoppages.${i}.cause`, code: 'cause' });
     if (!(num(s.hours) && s.hours > 0 && s.hours <= 24)) out.push({ path: `stoppages.${i}.hours`, code: 'hours' });
+  });
+  (c.deliveries ?? []).forEach((d, i) => {
+    if (!d.materialId && !txt(d.name)) out.push({ path: `deliveries.${i}.material`, code: 'required' });
+    if (!(num(d.quantity) && d.quantity > 0)) out.push({ path: `deliveries.${i}.quantity`, code: 'positive' });
   });
   c.attendance.forEach((a, i) => { if (num(a.hours) && (a.hours < 0 || a.hours > 24)) out.push({ path: `attendance.${i}.hours`, code: 'hours' }); });
   c.office.forEach((o, i) => { if (num(o.hours) && (o.hours < 0 || o.hours > 24)) out.push({ path: `office.${i}.hours`, code: 'hours' }); });
@@ -127,7 +134,8 @@ export function reportSummary(c: DailyReportContent, standardHours = 8): { peopl
    weaknesses 6 and 19). An activity's percent is the weighted mean of its works' done fractions (approved quantity ÷
    total, capped at 1; a lump work counts only when done); "completed" in a report makes it 100. The actual start is the
    first approved report that reports it; the finish, the report that brings it to 100. */
-export interface ApprovedReport { date: string; content: Pick<DailyReportContent, 'work' | 'completed'> }
+/* overrides: the client's figure for a work line (line id → quantity) once we accepted it or agreed on another (legacy rule 15) */
+export interface ApprovedReport { date: string; content: Pick<DailyReportContent, 'work' | 'completed'> & Partial<Pick<DailyReportContent, 'deliveries'>>; overrides?: Record<string, number> }
 export interface ActivityProgress { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }
 export function progressFromReports(reports: readonly ApprovedReport[], items: readonly SiteWorkItem[]): ActivityProgress[] {
   const byActivity = new Map<string, SiteWorkItem[]>();
@@ -149,7 +157,8 @@ export function progressFromReports(reports: readonly ApprovedReport[], items: r
     for (const w of r.content.work) {
       const it = w.workItemId ? items.find((x) => x.id === w.workItemId) : null;
       if (it) {
-        if (it.quantity === null) { if (w.done) lumpDone.add(it.id); } else qty.set(it.id, (qty.get(it.id) ?? 0) + (num(w.quantity) ? w.quantity : 0));
+        const q = r.overrides && num(r.overrides[w.id]) ? r.overrides[w.id]! : num(w.quantity) ? w.quantity : 0;
+        if (it.quantity === null) { if (w.done) lumpDone.add(it.id); } else qty.set(it.id, (qty.get(it.id) ?? 0) + q);
         if (it.activityId) touched.add(it.activityId);
       } else if (w.free?.activityId && UUID.test(w.free.activityId)) freeStart(w.free.activityId, r.date);
     }
@@ -158,4 +167,42 @@ export function progressFromReports(reports: readonly ApprovedReport[], items: r
   }
   const ids = new Set([...byActivity.keys(), ...forced.keys(), ...start.keys()]);
   return [...ids].filter((aid) => start.has(aid)).map((aid) => ({ activityId: aid, percent: pct(aid), actualStart: start.get(aid) ?? null, actualFinish: finish.get(aid) ?? null }));
+}
+
+/* ---------- S-2: materials (legacy drBal) ---------- */
+
+export interface SiteMaterial { id: string; code: string; name: string; unit: string; required: number | null; group?: string | null }
+/* a work consumes materials: factor = material per unit of work (e.g. 1.02 m3 of concrete per m3 poured) */
+export interface WorkMaterials { workItemId: string; materials: { materialId: string; factor: number }[] }
+export interface BalanceRow { materialId: string; required: number | null; received: number; consumed: number; stock: number; left: number | null; linked: boolean }
+
+/* received: deliveries of approved reports; consumed: approved quantities of works × their factor; stock = received −
+   consumed (negative: a use recorded whose delivery was not, or a wrong factor); left to deliver = required − received */
+export function materialBalance(materials: readonly SiteMaterial[], works: readonly WorkMaterials[], reports: readonly ApprovedReport[]): BalanceRow[] {
+  const received = new Map<string, number>(); const done = new Map<string, number>();
+  for (const r of reports) {
+    for (const d of r.content.deliveries ?? []) if (d.materialId && num(d.quantity)) received.set(d.materialId, (received.get(d.materialId) ?? 0) + d.quantity);
+    for (const w of r.content.work) if (w.workItemId) done.set(w.workItemId, (done.get(w.workItemId) ?? 0) + (r.overrides && num(r.overrides[w.id]) ? r.overrides[w.id]! : num(w.quantity) ? w.quantity : 0));
+  }
+  const consumed = new Map<string, number>(); const linked = new Set<string>();
+  for (const w of works) for (const m of w.materials) { linked.add(m.materialId); consumed.set(m.materialId, (consumed.get(m.materialId) ?? 0) + (done.get(w.workItemId) ?? 0) * (num(m.factor) ? m.factor : 0)); }
+  const r2 = (n: number) => Math.round(n * 1000) / 1000;
+  return materials.map((m) => {
+    const rec = r2(received.get(m.id) ?? 0); const use = r2(consumed.get(m.id) ?? 0);
+    return { materialId: m.id, required: m.required, received: rec, consumed: use, stock: r2(rec - use), left: m.required === null ? null : r2(Math.max(0, m.required - rec)), linked: linked.has(m.id) };
+  });
+}
+
+/* ---------- S-2: safety figures of the site (legacy drHseData) ---------- */
+
+/* LTIFR per million hours worked; TRIR per 200 000 hours (OSHA); days since the last lost-time injury */
+export function safetyRates(manHours: number, lti: number, recordable: number): { ltifr: number | null; trir: number | null } {
+  if (!(manHours > 0)) return { ltifr: null, trir: null };
+  return { ltifr: Math.round((lti * 1_000_000 / manHours) * 100) / 100, trir: Math.round((recordable * 200_000 / manHours) * 100) / 100 };
+}
+
+/* days of a stoppage, both days included (an open one counts to today) */
+export function stoppageDays(start: string, end: string | null, today: string): number {
+  const to = end ?? today;
+  return to >= start ? Math.round((Date.parse(to) - Date.parse(start)) / 86_400_000) + 1 : 0;
 }

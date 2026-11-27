@@ -5,7 +5,7 @@ import { defineManifest } from '@pax/shared';
    reports drive the progress of the schedule (event site.progress.reported). */
 export const manifest = defineManifest({
   id: 'site',
-  version: '0.1.0',
+  version: '0.2.0',
   kind: 'business',
   tablePrefix: 'site_',
   entitlement: 'site',

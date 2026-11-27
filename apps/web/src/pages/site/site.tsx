@@ -2,8 +2,9 @@
    reports of the day, the totals of the project's day, new report, copy from the previous one; legacy drMy, drDay),
    the reports (archive with filters; drList) and the settings for the site manager (report units with their reporters
    and approvers, the list of works with its schedule activity; drAclBody, drCwView). */
-import { useMemo, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Copy, HardHat, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { AlertTriangle, BarChart3, CalendarDays, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
+import { DEFAULT_SECTIONS, SITE_SECTIONS, type SiteSection } from '@pax/domain';
 import { Badge, Button, Checkbox, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -12,13 +13,14 @@ import { navigate, useRoute } from '@/lib/router';
 import { Alert, errorText, Field, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
+import { Balance, Dashboard, Discrepancies, MaterialsPanel, Stoppages, WorkMaterialsDialog, type Material } from './extras';
 
 export type ReportStatus = 'draft' | 'submitted' | 'approved' | 'returned' | 'cancelled';
 export const REPORT_TONE: Record<ReportStatus, Tone> = { draft: 'neutral', submitted: 'info', approved: 'success', returned: 'warning', cancelled: 'neutral' };
 export interface SiteUnit { id: string; key: string; name: string; phase: 'O' | 'G' | 'E' | 'P' | 'C'; discipline: string | null; active: boolean; sections: string[]; reporters: string[]; approvers: string[] }
-export interface WorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number; unitId: string | null; active: boolean }
+export interface WorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number; unitId: string | null; active: boolean; materials?: { materialId: string; factor: number }[] }
 export interface SiteOverview {
-  project: { id: string; code: string; name: string }; units: SiteUnit[]; items: WorkItem[]; remaining: Record<string, number>;
+  project: { id: string; code: string; name: string }; units: SiteUnit[]; items: WorkItem[]; materials: Material[]; remaining: Record<string, number>;
   mine: { report: string[]; approve: string[] }; can: { manage: boolean; view: boolean; create: boolean }; schedule: boolean; lock: string | null; names: Record<string, string | null>;
 }
 export interface ReportSummary {
@@ -41,23 +43,34 @@ export function SitePage({ projectId }: { projectId: string }) {
   const o = useSite(projectId);
   const view = route.query.get('view') ?? 'day';
   const go = (v: string) => navigate(`/p/${projectId}`, { tab: 'daily', view: v }, { replace: true });
+  const opt = (value: string, icon: ReactNode, label: string) => ({ value, label: <span className="inline-flex items-center gap-1.5">{icon}{label}</span> });
   return (
-    <Loaded r={o}>{(d) => (
+    <Loaded r={o}>{(d) => {
+      /* who reads what: reports, balance, discrepancies and dashboard with the right to see the project's reports or as an approver;
+         the stoppage log also for the writers, who record stoppages */
+      const reads = d.can.view || d.can.manage || d.mine.approve.length > 0;
+      const views = [
+        opt('day', <CalendarDays className="size-3.5" />, t.site.views.day), opt('list', <Search className="size-3.5" />, t.site.views.list),
+        ...(reads || d.can.create ? [opt('stoppages', <OctagonPause className="size-3.5" />, t.site.views.stoppages)] : []),
+        ...(reads ? [opt('materials', <Package className="size-3.5" />, t.site.views.materials), opt('discrepancies', <AlertTriangle className="size-3.5" />, t.site.views.discrepancies), opt('dashboard', <BarChart3 className="size-3.5" />, t.site.views.dashboard)] : []),
+        ...(d.can.manage ? [opt('settings', <Settings2 className="size-3.5" />, t.site.views.settings)] : []),
+      ];
+      const v = views.some((x) => x.value === view) ? view : 'day';
+      return (
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented ariaLabel={t.site.tab} value={view} onChange={go} options={[
-            { value: 'day', label: <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-3.5" />{t.site.views.day}</span> },
-            { value: 'list', label: <span className="inline-flex items-center gap-1.5"><Search className="size-3.5" />{t.site.views.list}</span> },
-            ...(d.can.manage ? [{ value: 'settings', label: <span className="inline-flex items-center gap-1.5"><Settings2 className="size-3.5" />{t.site.views.settings}</span> }] : []),
-          ]} />
+          <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={t.site.tab} value={v} onChange={go} options={views} /></div>
           {d.lock && <span className="text-xs text-fg-2">{fill(t.site.lockedUntil, { d: fmt.date(d.lock) })}</span>}
         </div>
-        {d.units.length === 0 && view !== 'settings' ? (
+        {d.units.length === 0 && v !== 'settings' ? (
           <Panel><div className="flex flex-col items-center gap-2 py-10 text-center"><HardHat className="size-9 text-fg-3" /><p className="max-w-md text-sm text-fg-2">{d.can.manage ? t.site.noUnitsManager : t.site.noUnits}</p>
             {d.can.manage && <Button variant="primary" onClick={() => go('settings')}><Settings2 className="size-4" />{t.site.views.settings}</Button>}</div></Panel>
-        ) : view === 'list' ? <ReportList projectId={projectId} o={d} /> : view === 'settings' && d.can.manage ? <Settings projectId={projectId} o={d} /> : <Day projectId={projectId} o={d} />}
+        ) : v === 'list' ? <ReportList projectId={projectId} o={d} /> : v === 'settings' ? <Settings projectId={projectId} o={d} />
+          : v === 'materials' ? <Balance projectId={projectId} o={d} /> : v === 'stoppages' ? <Stoppages projectId={projectId} o={d} />
+          : v === 'discrepancies' ? <Discrepancies projectId={projectId} o={d} /> : v === 'dashboard' ? <Dashboard projectId={projectId} /> : <Day projectId={projectId} o={d} />}
       </div>
-    )}</Loaded>
+      );
+    }}</Loaded>
   );
 }
 
@@ -213,7 +226,8 @@ function Settings({ projectId, o }: { projectId: string; o: SiteOverview }) {
           </ul>
         )}
       </Panel>
-      <WorkItems projectId={projectId} o={o} />
+      <MaterialsPanel key={JSON.stringify(o.materials)} projectId={projectId} o={o} />
+      <WorkItems key={JSON.stringify(o.items)} projectId={projectId} o={o} />
       {unit && <UnitDialog projectId={projectId} unit={unit === 'new' ? null : unit} onClose={() => setUnit(null)} />}
       {members && <MembersDialog projectId={projectId} unit={members} onClose={() => setMembers(null)} />}
     </div>
@@ -226,13 +240,24 @@ function UnitDialog({ projectId, unit, onClose }: { projectId: string; unit: Sit
   const [disc, setDisc] = useState(unit ? unit.key.split('.')[1] ?? '' : '');
   const [name, setName] = useState(unit?.name ?? '');
   const [active, setActive] = useState(unit?.active ?? true);
+  const [sections, setSections] = useState<SiteSection[]>((unit?.sections as SiteSection[] | undefined) ?? DEFAULT_SECTIONS.C);
+  const [touched, setTouched] = useState(!!unit);
+  const pickPhase = (p: SiteUnit['phase']) => { setPhase(p); if (!touched) setSections(DEFAULT_SECTIONS[p]); };
   const key = `${phase}.${disc.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)}`;
   return (
-    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={unit ? t.site.editUnit : t.site.addUnit} description={t.site.unitHelp} submitLabel={t.common.save} canSubmit={!!name.trim() && /^[OGEPC]\.[A-Z0-9]{1,8}$/.test(key)}
-      onSubmit={async () => { await api('PUT', `/site/projects/${projectId}/units`, { body: { key, name: name.trim(), phase, discipline: disc || null, active } }); invalidate('site'); }}>
-      <SelectField label={t.site.phase} value={phase} onChange={(v) => setPhase(v as SiteUnit['phase'])} options={PHASES.map((p) => ({ value: p, label: t.site.phases[p] }))} />
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={unit ? t.site.editUnit : t.site.addUnit} description={t.site.unitHelp} submitLabel={t.common.save} canSubmit={!!name.trim() && /^[OGEPC]\.[A-Z0-9]{1,8}$/.test(key) && sections.length > 0}
+      onSubmit={async () => { await api('PUT', `/site/projects/${projectId}/units`, { body: { key, name: name.trim(), phase, discipline: disc || null, active, sections: SITE_SECTIONS.filter((x) => sections.includes(x)) } }); invalidate('site'); }}>
+      <SelectField label={t.site.phase} value={phase} onChange={(v) => pickPhase(v as SiteUnit['phase'])} options={PHASES.map((p) => ({ value: p, label: t.site.phases[p] }))} />
       <TextField label={t.site.discipline} value={disc} onChange={setDisc} dir="ltr" maxLength={8} hint={fill(t.site.keyHint, { k: key })} />
       <TextField label={t.site.unitName} value={name} onChange={setName} maxLength={120} />
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 flex w-full items-center gap-2 text-sm font-medium">{t.site.x.sections}
+          <Button size="sm" variant="ghost" className="ms-auto" onClick={() => { setSections(DEFAULT_SECTIONS[phase]); setTouched(true); }}>{t.site.x.defaults}</Button></legend>
+        <p className="text-xs text-fg-2">{t.site.x.sectionsHelp}</p>
+        <div className="grid grid-cols-2 gap-1">
+          {SITE_SECTIONS.map((x) => <label key={x} className="flex items-center gap-2 text-sm"><Checkbox checked={sections.includes(x)} onCheckedChange={(on) => { setTouched(true); setSections((s) => (on === true ? [...s, x] : s.filter((y) => y !== x))); }} />{t.site.sec[x]}</label>)}
+        </div>
+      </fieldset>
       {unit && <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onCheckedChange={(v) => setActive(v === true)} />{t.site.active}</label>}
     </FormDialog>
   );
@@ -274,6 +299,7 @@ function WorkItems({ projectId, o }: { projectId: string; o: SiteOverview }) {
   const acts = useActivities(projectId, o.schedule);
   const [rows, setRows] = useState<WorkItem[]>(o.items);
   const [busy, setBusy] = useState(false);
+  const [mats, setMats] = useState<number | null>(null);
   const dirty = JSON.stringify(rows) !== JSON.stringify(o.items);
   const set = (i: number, p: Partial<WorkItem>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const add = () => setRows((r) => [...r, { id: crypto.randomUUID(), number: `CW-${String(r.length + 1).padStart(2, '0')}`, title: '', unit: '', quantity: null, activityId: null, weight: 1, unitId: o.units[0]?.id ?? null, active: true }]);
@@ -295,7 +321,7 @@ function WorkItems({ projectId, o }: { projectId: string; o: SiteOverview }) {
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium">
               <th className="w-24">{t.site.number}</th><th>{t.site.workTitle}</th><th className="w-20">{t.site.measure}</th><th className="w-28">{t.site.total}</th>
-              <th className="w-56">{t.site.activity}</th><th className="w-16">{t.site.weight}</th><th className="w-40">{t.site.unit}</th><th className="w-24">{t.site.left}</th><th className="w-14">{t.site.active}</th>
+              <th className="w-56">{t.site.activity}</th><th className="w-16">{t.site.weight}</th><th className="w-40">{t.site.unit}</th><th className="w-24">{t.site.left}</th><th className="w-24">{t.site.x.materialsCol}</th><th className="w-14">{t.site.active}</th>
             </tr></thead>
             <tbody className="divide-y divide-line">
               {rows.map((r, i) => (
@@ -311,6 +337,7 @@ function WorkItems({ projectId, o }: { projectId: string; o: SiteOverview }) {
                   <td><input className={cn(inp, 'num')} type="number" min={0} step="any" dir="ltr" value={r.weight} onChange={(e) => set(i, { weight: Math.max(0, Number(e.target.value) || 0) })} /></td>
                   <td><select className={inp} value={r.unitId ?? ''} onChange={(e) => set(i, { unitId: e.target.value || null })}><option value="">—</option>{o.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></td>
                   <td className="num text-xs">{r.quantity === null ? '—' : fmt.num(o.remaining[r.id] ?? r.quantity)}</td>
+                  <td><Button size="sm" variant="ghost" disabled={!o.materials.length} onClick={() => setMats(i)}>{r.materials?.length ? fmt.num(r.materials.length) : '—'}</Button></td>
                   <td><Checkbox checked={r.active} onCheckedChange={(v) => set(i, { active: v === true })} aria-label={t.site.active} /></td>
                 </tr>
               ))}
@@ -318,6 +345,7 @@ function WorkItems({ projectId, o }: { projectId: string; o: SiteOverview }) {
           </table>
         </div>
       )}
+      {mats !== null && rows[mats] && <WorkMaterialsDialog materials={o.materials} value={rows[mats]!.materials ?? []} title={`${rows[mats]!.number} — ${rows[mats]!.title}`} onClose={() => setMats(null)} onChange={(materials) => set(mats, { materials })} />}
     </Panel>
   );
 }

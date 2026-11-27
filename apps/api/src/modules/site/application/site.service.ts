@@ -78,10 +78,27 @@ export class SiteService {
       approvers: members.filter((m) => m.role === 'approver' && fromBin(m.unit_id) === fromBin(u.id)).map((m) => fromBin(m.user_id)),
     };
   }
-  private async items(db: Kysely<any>, projectId: string): Promise<(SiteWorkItem & { unitId: string | null; active: boolean })[]> {
+  async items(db: Kysely<any>, projectId: string): Promise<(SiteWorkItem & { unitId: string | null; active: boolean; materials: { materialId: string; factor: number }[] })[]> {
     const rows = await db.selectFrom('site_work_items').selectAll().where('project_id', '=', toBin(projectId)).orderBy('number').execute();
-    return rows.map((r) => ({ id: fromBin(r.id), number: r.number, title: r.title, unit: r.measure_unit, quantity: r.quantity === null ? null : Number(r.quantity), activityId: r.activity_id ? fromBin(r.activity_id) : null, weight: Number(r.weight), unitId: r.unit_id ? fromBin(r.unit_id) : null, active: Boolean(r.active) }));
+    return rows.map((r) => ({ id: fromBin(r.id), number: r.number, title: r.title, unit: r.measure_unit, quantity: r.quantity === null ? null : Number(r.quantity), activityId: r.activity_id ? fromBin(r.activity_id) : null, weight: Number(r.weight), unitId: r.unit_id ? fromBin(r.unit_id) : null, active: Boolean(r.active), materials: r.materials ? json<{ materialId: string; factor: number }[]>(r.materials) : [] }));
   }
+
+  /* for the S-2 services: a report the person may read, with his rights on it */
+  async access(ctx: RequestContext, id: string) {
+    const me = this.me(ctx); const db = this.db(ctx);
+    const r = await this.load(db, id);
+    if (!(await this.mayRead(ctx, db, r, me))) throw notFound();
+    const scope = this.scopeOf(r);
+    return { r, me, db, scope, own: fromBin(r.author_user_id) === me, approver: await this.isMember(db, r.unit_id, me, 'approver'), manage: await this.can(ctx, 'site.settings.manage', scope) };
+  }
+  async projectAccess(ctx: RequestContext, projectId: string) {
+    const me = this.me(ctx);
+    const { p, scope } = await this.project(ctx, projectId);
+    const manage = await this.can(ctx, 'site.settings.manage', scope);
+    return { p, scope, me, db: this.db(ctx), manage, view: manage || (await this.can(ctx, 'site.report.view', scope)), create: await this.can(ctx, 'site.report.create', scope), approve: await this.can(ctx, 'site.report.approve', scope) };
+  }
+  async lockOf(ctx: RequestContext, projectId: string) { return this.lock(ctx, projectId); }
+  async republish(ctx: RequestContext, db: Kysely<any>, r: Row, actorId: string) { if (r.status === 'approved') await this.publishProgress(ctx, db, r, actorId); }
 
   /* everything the site pages need about a project: units, my roles, works, what is left of each, the schedule link */
   async overview(ctx: RequestContext, projectId: string) {
@@ -99,6 +116,7 @@ export class SiteService {
       project: { id: p.id, code: p.code, name: p.name },
       units: units.map((u) => this.unitView(u, members)),
       items: await this.items(db, projectId), remaining: Object.fromEntries(await this.remaining(db, projectId)),
+      materials: (await db.selectFrom('site_materials').selectAll().where('project_id', '=', toBin(projectId)).orderBy('code').execute()).map((m) => ({ id: fromBin(m.id), code: m.code, name: m.name, unit: m.measure_unit, required: m.required === null ? null : Number(m.required), group: m.group_name ?? null })),
       mine: { report: units.filter((u) => manage || (create && members.some((m) => m.role === 'reporter' && fromBin(m.unit_id) === fromBin(u.id) && fromBin(m.user_id) === me))).map((u) => fromBin(u.id)),
         approve: units.filter((u) => members.some((m) => m.role === 'approver' && fromBin(m.unit_id) === fromBin(u.id) && fromBin(m.user_id) === me)).map((u) => fromBin(u.id)) },
       can: { manage, view, create }, schedule: withSchedule, lock: withSchedule ? await this.schedule.lockFor(ctx, projectId) : null,
@@ -159,7 +177,7 @@ export class SiteService {
         await trx.deleteFrom('site_work_items').where('id', 'in', dropped.map(toBin)).execute();
       }
       for (const it of b.items) {
-        const v = { project_id: toBin(projectId), unit_id: it.unitId && toBin(it.unitId), number: it.number, title: it.title, measure_unit: it.unit, quantity: it.quantity, activity_id: it.activityId && toBin(it.activityId), weight: it.weight, active: it.active, updated_by: toBin(me), updated_at: instant(new Date()) };
+        const v = { project_id: toBin(projectId), unit_id: it.unitId && toBin(it.unitId), number: it.number, title: it.title, measure_unit: it.unit, quantity: it.quantity, activity_id: it.activityId && toBin(it.activityId), weight: it.weight, active: it.active, materials: it.materials?.length ? JSON.stringify(it.materials) : null, updated_by: toBin(me), updated_at: instant(new Date()) };
         const r = await trx.updateTable('site_work_items').set(v).where('id', '=', toBin(it.id)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
         if (Number(r.numUpdatedRows) === 0) await trx.insertInto('site_work_items').values({ id: toBin(it.id), ...v, created_by: toBin(me) }).execute();
       }
@@ -238,10 +256,27 @@ export class SiteService {
     const items = await this.items(db, projectId);
     const touched = new Set<string>([...content.completed, ...content.work.map((w) => (w.workItemId ? items.find((i) => i.id === w.workItemId)?.activityId : w.free?.activityId) ?? '').filter(Boolean)]);
     if (!touched.size) return;
-    const approved = await db.selectFrom('site_daily_reports').select(['report_date', 'content']).where('project_id', '=', toBin(projectId)).where('status', '=', 'approved').execute();
-    const progress = progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content) })), items);
+    const approved = await db.selectFrom('site_daily_reports').select(['id', 'report_date', 'content']).where('project_id', '=', toBin(projectId)).where('status', '=', 'approved').execute();
+    const overrides = await this.overrides(db, projectId);
+    const progress = progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content), overrides: overrides.get(fromBin(a.id)) })), items);
     const out = [...touched].map((aid) => progress.find((p) => p.activityId === aid) ?? { activityId: aid, percent: 0, actualStart: null, actualFinish: null });
     await this.outbox.publish(db, ctx, { type: 'site.progress.reported', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId, reportDate: day(r.report_date), items: out, actorId } });
+  }
+
+  /* the client's figures we accepted or agreed on (legacy rule 15): report id → work line id → quantity */
+  async overrides(db: Kysely<any>, projectId: string): Promise<Map<string, Record<string, number>>> {
+    const certs = await db.selectFrom('site_certificates').select(['report_id', 'changes']).where('project_id', '=', toBin(projectId)).execute();
+    const out = new Map<string, Record<string, number>>();
+    for (const c of certs) {
+      const o: Record<string, number> = {};
+      for (const ch of json<{ lineId?: string | null; decision: string; theirs?: number | null; agreed?: number | null }[]>(c.changes)) {
+        if (!ch.lineId) continue;
+        if (ch.decision === 'accepted' && typeof ch.theirs === 'number') o[ch.lineId] = ch.theirs;
+        if (ch.decision === 'agreed' && typeof ch.agreed === 'number') o[ch.lineId] = ch.agreed;
+      }
+      if (Object.keys(o).length) out.set(fromBin(c.report_id), o);
+    }
+    return out;
   }
 
   async onRequestClosed(ctx: RequestContext, subject: { module: string; type: string; id: string }): Promise<void> {

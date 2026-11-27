@@ -8,18 +8,20 @@ const text = (n: number) => z.string().trim().max(n).nullable().optional();
 const num = (min: number, max: number) => z.number().min(min).max(max).nullable().optional();
 const person = z.string().trim().min(1).max(200);
 
-export const SITE_SECTION_KEYS = ['work', 'completed', 'attendance', 'office', 'equipment', 'conditions', 'stoppages', 'notes', 'photos'] as const;
+export const SITE_SECTION_KEYS = ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos'] as const;
 export const REPORT_STATUSES = ['draft', 'submitted', 'approved', 'returned', 'cancelled'] as const;
 
 export const unitBody = z.strictObject({
   key: z.string().regex(/^[OGEPC]\.[A-Z0-9]{1,8}$/), name: z.string().trim().min(1).max(120), phase: z.enum(['O', 'G', 'E', 'P', 'C']),
-  discipline: z.string().trim().max(60).nullable().optional(), sections: z.array(z.enum(SITE_SECTION_KEYS)).max(9).optional(), active: z.boolean().optional(),
+  discipline: z.string().trim().max(60).nullable().optional(), sections: z.array(z.enum(SITE_SECTION_KEYS)).max(10).optional(), active: z.boolean().optional(),
 });
 export const unitMembersBody = z.strictObject({ members: z.array(z.strictObject({ userId: uuid, role: z.enum(['reporter', 'approver']) })).max(200) });
 export const workItemsBody = z.strictObject({
   items: z.array(z.strictObject({
     id: uuid, number: z.string().trim().min(1).max(40), title: z.string().trim().min(1).max(300), unit: z.string().trim().min(1).max(20),
     quantity: z.number().positive().max(1e12).nullable(), activityId: uuid.nullable(), weight: z.number().min(0).max(1e6), unitId: uuid.nullable(), active: z.boolean(),
+    /* S-2: the materials this work consumes, per unit of work */
+    materials: z.array(z.strictObject({ materialId: uuid, factor: z.number().min(0).max(1e6) })).max(20).optional(),
   })).max(5000),
 });
 
@@ -39,7 +41,8 @@ export const reportContent = z.strictObject({
     incidents: num(0, 1000), nearMiss: num(0, 1000), lti: num(0, 1000), toolbox: z.boolean().optional(), toolboxPeople: num(0, 5000),
     inspections: num(0, 1000), unsafeSeen: num(0, 1000), unsafeFixed: num(0, 1000), trainingHours: num(0, 10000), note: text(2000),
   }),
-  stoppages: z.array(z.strictObject({ cause: z.enum(['client', 'consultant', 'supplier', 'permits', 'force-majeure', 'contractor', 'other']), hours: z.number().min(0).max(24), activityId: uuid.nullable().optional(), note: text(1000) })).max(50),
+  stoppages: z.array(z.strictObject({ cause: z.enum(['client', 'consultant', 'supplier', 'permits', 'force-majeure', 'contractor', 'other']), hours: z.number().min(0).max(24), activityId: uuid.nullable().optional(), note: text(1000), logId: uuid.nullable().optional() })).max(50),
+  deliveries: z.array(z.strictObject({ id: z.string().min(1).max(40), materialId: uuid.nullable().optional(), name: text(200), unit: text(20), quantity: z.number().min(0).max(1e12), supplier: text(200), waybill: text(80), note: text(1000) })).max(200).optional(),
   notes: z.strictObject({ summary: text(5000), problems: text(5000), problemsOwner: text(200), tomorrow: text(5000) }),
   photos: z.array(uuid).max(12),
 });
@@ -56,3 +59,28 @@ export type ReportContentBody = z.infer<typeof reportContent>;
 export type CreateReportBody = z.infer<typeof createReportBody>;
 export type ReportQuery = z.infer<typeof reportQuery>;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+/* ---------- S-2 ---------- */
+const causes = ['client', 'consultant', 'supplier', 'permits', 'force-majeure', 'contractor', 'other'] as const;
+export const materialsBody = z.strictObject({
+  materials: z.array(z.strictObject({ id: uuid, code: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(300), unit: z.string().trim().min(1).max(20), required: z.number().min(0).max(1e12).nullable(), group: text(120) })).max(3000),
+});
+export const addendumBody = z.strictObject({ note: z.string().trim().min(1).max(4000), photos: z.array(uuid).max(4) });
+export const createStoppageBody = z.strictObject({ cause: z.enum(causes), title: z.string().trim().min(3).max(300), description: text(4000), startedOn: date, activityIds: z.array(uuid).max(50).optional(), responsible: text(200) });
+export const resolveStoppageBody = z.strictObject({ endedOn: date, note: text(1000) });
+export const CERT_STATUSES = ['sent', 'ok', 'okm', 'rej'] as const;
+export const CHANGE_DECISIONS = ['pending', 'accepted', 'rejected', 'agreed'] as const;
+export const FOLLOW_STATUSES = ['pending', 'disputed', 'following', 'resolved', 'claim', 'closed'] as const;
+export const certificateBody = z.strictObject({
+  status: z.enum(CERT_STATUSES), sentOn: date.nullable().optional(), answeredOn: date.nullable().optional(), ref: text(120), note: text(2000), scans: z.array(uuid).max(4),
+  changes: z.array(z.strictObject({
+    id: z.string().min(1).max(40), lineId: z.string().max(40).nullable().optional(), subject: z.string().trim().min(1).max(300),
+    ours: z.number().min(0).max(1e12).nullable().optional(), theirs: z.number().min(0).max(1e12).nullable().optional(),
+    decision: z.enum(CHANGE_DECISIONS), agreed: z.number().min(0).max(1e12).nullable().optional(), note: text(1000),
+  })).max(100),
+});
+export const followBody = z.strictObject({ follow: z.enum(FOLLOW_STATUSES), owner: text(200), nextAction: date.nullable().optional(), logNote: text(1000) });
+export type MaterialsBody = z.infer<typeof materialsBody>;
+export type CreateStoppageBody = z.infer<typeof createStoppageBody>;
+export type CertificateBody = z.infer<typeof certificateBody>;
+export type FollowBody = z.infer<typeof followBody>;

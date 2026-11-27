@@ -1,8 +1,10 @@
 import type { EventHandler, PaxModule } from '../../kernel/module';
 import { SiteService } from './application/site.service';
+import { SiteExtrasService } from './application/extras.service';
 import { SiteController } from './http/site.controller';
 import { manifest } from './manifest';
 import { siteCore } from './migrations/0039_site_core';
+import { siteS2 } from './migrations/0040_site_s2';
 
 /* the report follows its approval request */
 const follow: EventHandler = async (e, c) => {
@@ -13,8 +15,8 @@ const follow: EventHandler = async (e, c) => {
 export const siteModule: PaxModule = {
   manifest,
   controllers: [SiteController],
-  providers: [SiteService],
-  migrations: { '0039_site_core': siteCore },
+  providers: [SiteService, SiteExtrasService],
+  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2 },
   /* the approvers of the report's unit decide (one of them is enough); the company may change the route */
   requestTypes: [{
     key: 'site.daily-report', money: false, approvePermission: 'site.report.approve',

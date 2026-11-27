@@ -2,6 +2,8 @@
    membership and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
+  addendumBody, certificateBody, createStoppageBody, followBody, materialsBody, resolveStoppageBody,
+  type CertificateBody, type CreateStoppageBody, type FollowBody, type MaterialsBody,
   cancelReportBody, createReportBody, idParam, redateReportBody, reportQuery, reportVersionBody, unitBody, unitMembersBody, updateReportBody, workItemsBody,
   type CreateReportBody, type ReportQuery, type RequestContext, type UnitBody, type WorkItemsBody,
 } from '@pax/shared';
@@ -11,6 +13,7 @@ import { Authenticated, RequirePermission } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { SiteService } from '../application/site.service';
+import { SiteExtrasService } from '../application/extras.service';
 
 const id = new ZodPipe(idParam);
 const date = new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
@@ -18,7 +21,7 @@ type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => 
 
 @Controller('v1/site')
 export class SiteController {
-  constructor(@Inject(SiteService) private readonly site: SiteService) {}
+  constructor(@Inject(SiteService) private readonly site: SiteService, @Inject(SiteExtrasService) private readonly x: SiteExtrasService) {}
 
   @Get('projects/:projectId') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.site.overview(ctx, pid); }
@@ -77,4 +80,58 @@ export class SiteController {
     reply.header('content-security-policy', "default-src 'none'; sandbox");
     return reply.send(Buffer.from(f.bytes));
   }
+
+  /* ---------- S-2 ---------- */
+  private file(reply: Reply, f: { name: string; mime: string; bytes: Uint8Array }) {
+    reply.header('content-type', f.mime);
+    reply.header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header('cache-control', 'private, max-age=300');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    return reply.send(Buffer.from(f.bytes));
+  }
+
+  @Put('projects/:projectId/materials') @RequirePermission('site.settings.manage') @HttpCode(204)
+  async materials(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(materialsBody)) b: MaterialsBody) { await this.x.saveMaterials(ctx, pid, b); }
+
+  @Get('projects/:projectId/balance') @Authenticated()
+  balance(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.x.balance(ctx, pid); }
+
+  @Get('projects/:projectId/dashboard') @Authenticated()
+  dashboard(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ days: z.coerce.number().int().min(7).max(120).optional() }))) q: { days?: number }) { return this.x.dashboard(ctx, pid, q.days ?? 30); }
+
+  @Get('projects/:projectId/discrepancies') @Authenticated()
+  discrepancies(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.x.discrepancies(ctx, pid); }
+
+  @Get('projects/:projectId/stoppages') @Authenticated()
+  stoppages(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.x.stoppages(ctx, pid); }
+
+  @Post('projects/:projectId/stoppages') @Authenticated() @HttpCode(201)
+  createStoppage(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(createStoppageBody)) b: CreateStoppageBody) { return this.x.createStoppage(ctx, pid, b); }
+
+  @Post('projects/:projectId/stoppages/:sid/resolve') @Authenticated() @HttpCode(204)
+  async resolve(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('sid', id) sid: string, @Body(new ZodPipe(resolveStoppageBody)) b: { endedOn: string; note?: string | null }) { await this.x.resolveStoppage(ctx, pid, sid, b.endedOn, b.note ?? null); }
+
+  @Post('projects/:projectId/stoppages/:sid/confirm') @Authenticated() @HttpCode(204)
+  async confirm(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('sid', id) sid: string) { await this.x.confirmStoppage(ctx, pid, sid); }
+
+  @Post('projects/:projectId/stoppages/:sid/void') @Authenticated() @HttpCode(204)
+  async voidStoppage(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('sid', id) sid: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(3).max(1000) }))) b: { reason: string }) { await this.x.voidStoppage(ctx, pid, sid, b.reason); }
+
+  @Get('reports/:id/extras') @Authenticated()
+  extras(@Ctx() ctx: RequestContext, @Param('id', id) rid: string) { return this.x.addenda(ctx, rid); }
+
+  @Post('reports/:id/addenda') @Authenticated() @HttpCode(201)
+  addAddendum(@Ctx() ctx: RequestContext, @Param('id', id) rid: string, @Body(new ZodPipe(addendumBody)) b: { note: string; photos: string[] }) { return this.x.addAddendum(ctx, rid, b); }
+
+  @Get('reports/:id/addenda/:aid/photos/:fileId') @Authenticated()
+  async addendumPhoto(@Ctx() ctx: RequestContext, @Param('id', id) rid: string, @Param('aid', id) aid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.x.addendumPhoto(ctx, rid, aid, fid)); }
+
+  @Put('reports/:id/certificate') @Authenticated() @HttpCode(204)
+  async certify(@Ctx() ctx: RequestContext, @Param('id', id) rid: string, @Body(new ZodPipe(certificateBody)) b: CertificateBody) { await this.x.certify(ctx, rid, b); }
+
+  @Get('reports/:id/certificate/scans/:fileId') @Authenticated()
+  async scan(@Ctx() ctx: RequestContext, @Param('id', id) rid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.x.certificateScan(ctx, rid, fid)); }
+
+  @Put('reports/:id/discrepancies/:cid') @Authenticated() @HttpCode(204)
+  async follow(@Ctx() ctx: RequestContext, @Param('id', id) rid: string, @Param('cid', new ZodPipe(z.string().min(1).max(40))) cid: string, @Body(new ZodPipe(followBody)) b: FollowBody) { await this.x.follow(ctx, rid, cid, b); }
 }
