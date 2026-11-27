@@ -491,7 +491,7 @@ function Actions({ projectId }: { projectId: string }) {
   const { t } = useT();
   const h = t.hse;
   const [mine, setMine] = useState(false);
-  const r = useResource((signal) => api<{ items: HseAction[]; can: { manage: boolean }; me: string; names: Record<string, string | null> }>('GET', `/hse/projects/${projectId}/actions${mine ? '?mine=1' : ''}`, { signal }), [projectId, mine], ['hse']);
+  const r = useResource((signal) => api<{ items: HseAction[]; can: { manage: boolean }; controls: Record<string, boolean | string>; me: string; names: Record<string, string | null> }>('GET', `/hse/projects/${projectId}/actions${mine ? '?mine=1' : ''}`, { signal }), [projectId, mine], ['hse']);
   const [open, setOpen] = useState(true);
   return (
     <Panel flush>
@@ -502,13 +502,14 @@ function Actions({ projectId }: { projectId: string }) {
       </div>
       <Loaded r={r}>{(d) => {
         const rows = d.items.filter((a) => !open || a.status === 'open' || a.status === 'done');
-        return rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={rows} manage={d.can.manage} me={d.me} names={d.names} withSource />;
+        return rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={rows} manage={d.can.manage} me={d.me} names={d.names} withSource selfVerify={d.controls['hse.independent-verification'] === false} />;
       }}</Loaded>
     </Panel>
   );
 }
 
-export function ActionTable({ rows, manage, me, names, withSource }: { rows: HseAction[]; manage: boolean; me: string; names: Record<string, string | null>; withSource?: boolean }) {
+/* selfVerify: the profile lets a safety officer verify his own action (Essentials, not at a high-risk place) */
+export function ActionTable({ rows, manage, me, names, withSource, selfVerify }: { rows: HseAction[]; manage: boolean; me: string; names: Record<string, string | null>; withSource?: boolean; selfVerify?: boolean }) {
   const { t, fmt } = useT();
   const h = t.hse;
   const toast = useToast();
@@ -530,7 +531,7 @@ export function ActionTable({ rows, manage, me, names, withSource }: { rows: Hse
                   <td><Badge tone={ACT_TONE[a.status]}>{h.actionStatuses[a.status]}</Badge></td>
                   <td className="whitespace-nowrap">
                     {a.status === 'open' && (a.owner === me || manage) && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'done' })}>{h.markDone}</Button>}
-                    {a.status === 'done' && manage && a.owner !== me && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'verify' })}>{h.verify}</Button>}
+                    {a.status === 'done' && manage && (a.owner !== me || selfVerify) && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'verify' })}>{h.verify}</Button>}
                     {(a.status === 'done' || a.status === 'verified') && manage && <Button size="sm" variant="ghost" onClick={() => setDlg({ a, step: 'reopen' })}>{h.reopen}</Button>}
                     {(a.status === 'open' || a.status === 'done') && manage && <Button size="sm" variant="ghost" onClick={() => setDlg({ a, step: 'cancel' })}>{h.cancelAction}</Button>}
                   </td>

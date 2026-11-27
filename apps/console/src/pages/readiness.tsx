@@ -14,7 +14,7 @@ import type { Catalogue } from '@/lib/types';
 import { Shell } from '@/shell';
 import { Loaded, PageHeader, useCatalogue } from './common';
 
-const DEV_TONE: Record<DevStatus, Tone> = { planned: 'neutral', foundation: 'neutral', 'in-development': 'info', 'functional-preview': 'accent', beta: 'warning', validated: 'success', commercial: 'success', retired: 'neutral' };
+const DEV_TONE: Record<DevStatus, Tone> = { planned: 'neutral', foundation: 'neutral', 'in-development': 'info', 'functional-preview': 'accent', 'architecture-defined': 'neutral', 'professional-validation': 'warning', 'specialist-validation': 'warning', 'release-candidate': 'success', commercial: 'success', retired: 'neutral' };
 const loc = (x: Partial<Record<'en' | 'fr' | 'fa', string>> | undefined, lang: string) => (x ? (x as Record<string, string>)[lang] ?? x.en ?? '' : '');
 /* Build order (PHASE6_PLAN section 1; ADR-025, ADR-029, ADR-043). Core services were built in Phases 3 to 5. */
 const ROADMAP: Record<string, string> = {

@@ -5,8 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
-} from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -71,6 +70,7 @@ function useNav() {
     ...(can('company-core.role.view') ? [{ key: 'roles', label: t.nav.roles, icon: KeyRound, path: '/roles', active: first === 'roles' }] : []),
     ...((can('company-core.legal-entity.view') || can('company-core.org-unit.view')) ? [{ key: 'structure', label: t.nav.structure, icon: Network, path: '/structure', active: first === 'structure' }] : []),
     ...(can('company-core.profile.view') ? [{ key: 'company', label: t.nav.profile, icon: Building2, path: '/company', active: first === 'company' }] : []),
+    ...(can('company-core.management-profile.view') ? [{ key: 'profiles', label: t.mp.title, icon: SlidersHorizontal, path: '/profiles', active: first === 'profiles' }] : []),
     ...(can('forms.definition.manage') ? [{ key: 'builder', label: t.builder.nav, icon: Hammer, path: '/forms/builder', active: first === 'forms' && route.segments[1] === 'builder' }] : []),
     ...(can('workflow.definition.view') ? [{ key: 'routes', label: t.routes.nav, icon: GitBranch, path: '/routes', active: first === 'routes' }] : []),
   ];

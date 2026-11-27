@@ -22,7 +22,8 @@ describe('capability map (ADR-043)', () => {
     }
   });
   it('never marks anything as commercially available while nothing is released (catalogue honesty)', () => {
-    expect(CAPABILITIES.filter((c) => c.status === 'commercial' || c.status === 'validated')).toEqual([]);
+    /* nothing is past functional preview until a professional or specialist validation really happened (ADR-046 maturity stages) */
+    expect(CAPABILITIES.filter((c) => ['professional-validation', 'specialist-validation', 'release-candidate', 'commercial'].includes(c.status))).toEqual([]);
     expect(CAPABILITIES.find((c) => c.id === 'tender')!.module).toBeUndefined(); // built last with the owner (ADR-036)
   });
 });

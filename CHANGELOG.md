@@ -20,6 +20,22 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Enterprise foundation, phase A (ADR-046) — 2026-11-27 [1405/09/06]
+- Management profiles (Essentials, Professional, Enterprise & High-Risk) per module and per level (company, legal
+  entity, operational unit, project): most specific setting wins, never below a minimum locked above or the risk floor
+  of the place (refinery and process plant: Enterprise for safety). Shared engine (@pax/shared profiles.ts), company-core
+  storage and API (migration 0043, sensitive permission company-core.management-profile.manage with step-up, audited
+  with reasons), company settings page with per-module controls and an effective-profile preview.
+- Controls registry: mandatory legal, safety, security and governance controls stay on in every profile. The safety
+  module now follows its profile: independent verification of actions and the fix photo for high-risk observations
+  from Professional (always at power plants, refineries and process plants); investigation before closing stays
+  mandatory (scenario L in the selftest).
+- Standards and compliance register (editions checked on 2026-11-27 for ISO 45001 + Amd 1:2024, ISO 14001:2026,
+  OSHA 1904, API RP 754 3rd ed., IOGP 456 3rd ed.; others marked to verify) and requirement traceability matrix tied
+  to controls, code and tests; owner console page; documents generated from code.
+- Nine maturity stages (planned to commercially available); core services relabelled functional preview, site
+  functional preview, HSE in development. Foundation documents in docs/architecture.
+
 ### Health and safety, step H-1 (PHASE6_PLAN 6.3a) — 2026-11-27 [1405/09/06]
 - New module hse-quality. Numbered incidents (injury or illness, near miss, environmental, property damage) with
   potential, outcome per OSHA 1904.7 (first aid, medical treatment, restricted work, lost time, fatality), days away

@@ -10,7 +10,7 @@ import { Shell } from '@/shell';
 import { PageHeader } from './common';
 
 const loc = (x: Partial<Record<'en' | 'fr' | 'fa', string>> | undefined, lang: string) => (x ? (x as Record<string, string>)[lang] ?? x.en ?? '' : '');
-const DEV_TONE: Record<DevStatus, Tone> = { planned: 'neutral', foundation: 'neutral', 'in-development': 'info', 'functional-preview': 'accent', beta: 'warning', validated: 'success', commercial: 'success', retired: 'neutral' };
+const DEV_TONE: Record<DevStatus, Tone> = { planned: 'neutral', foundation: 'neutral', 'in-development': 'info', 'functional-preview': 'accent', 'architecture-defined': 'neutral', 'professional-validation': 'warning', 'specialist-validation': 'warning', 'release-candidate': 'success', commercial: 'success', retired: 'neutral' };
 
 export function IndustriesPage() {
   const { t, lang } = useT();

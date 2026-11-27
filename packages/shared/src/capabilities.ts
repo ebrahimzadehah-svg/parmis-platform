@@ -14,8 +14,8 @@ import type { ContextType, L3 } from './organization';
 export const CAPABILITY_TYPES = ['core-service', 'business-module', 'submodule', 'feature', 'add-on', 'industry-extension', 'industry-suite', 'business-suite', 'industry-template', 'country-pack', 'integration'] as const;
 export type CapabilityType = (typeof CAPABILITY_TYPES)[number];
 
-/* Development lifecycle (amendment 25) */
-export const DEV_STATUSES = ['planned', 'foundation', 'in-development', 'functional-preview', 'beta', 'validated', 'commercial', 'retired'] as const;
+/* Development lifecycle (amendment 25; maturity stages of ADR-046: nothing unfinished is presented as operational) */
+export const DEV_STATUSES = ['planned', 'architecture-defined', 'foundation', 'in-development', 'functional-preview', 'professional-validation', 'specialist-validation', 'release-candidate', 'commercial', 'retired'] as const;
 export type DevStatus = (typeof DEV_STATUSES)[number];
 
 export const CAPABILITY_GROUPS = {
@@ -73,16 +73,16 @@ const parts = (module: ModuleId, group: CapabilityGroup, type: 'submodule' | 'fe
 
 /* ================================================================ core and shared services */
 const core: [ModuleId, L3, DevStatus, string[]?][] = [
-  ['platform', n('Tenants, subscriptions and entitlements', 'Clients, abonnements et droits', 'مشتریان، اشتراک و دسترسی ماژول‌ها'), 'beta', ['tenant', 'subscription', 'entitlement']],
-  ['identity', n('Identity and sign-in', 'Identité et connexion', 'هویت و ورود'), 'beta', ['user', 'session']],
-  ['company-core', n('Company core: organization, operational units, projects, portfolios, members, roles', 'Socle société : organisation, unités opérationnelles, projets, portefeuilles, membres, rôles', 'هسته‌ی شرکت: سازمان، واحدهای عملیاتی، پروژه، پورتفولیو، اعضا و نقش‌ها'), 'beta', ['legal-entity', 'org-unit', 'operational-unit', 'project', 'portfolio', 'membership', 'role']],
-  ['console', n('Owner console', 'Console propriétaire', 'کنسول مالک'), 'beta'],
-  ['workflow', n('Workflow and approvals', 'Workflows et approbations', 'گردش کار و تأیید'), 'beta', ['approval-request', 'delegation', 'authority-rule']],
+  ['platform', n('Tenants, subscriptions and entitlements', 'Clients, abonnements et droits', 'مشتریان، اشتراک و دسترسی ماژول‌ها'), 'functional-preview', ['tenant', 'subscription', 'entitlement']],
+  ['identity', n('Identity and sign-in', 'Identité et connexion', 'هویت و ورود'), 'functional-preview', ['user', 'session']],
+  ['company-core', n('Company core: organization, operational units, projects, portfolios, members, roles', 'Socle société : organisation, unités opérationnelles, projets, portefeuilles, membres, rôles', 'هسته‌ی شرکت: سازمان، واحدهای عملیاتی، پروژه، پورتفولیو، اعضا و نقش‌ها'), 'functional-preview', ['legal-entity', 'org-unit', 'operational-unit', 'project', 'portfolio', 'membership', 'role']],
+  ['console', n('Owner console', 'Console propriétaire', 'کنسول مالک'), 'functional-preview'],
+  ['workflow', n('Workflow and approvals', 'Workflows et approbations', 'گردش کار و تأیید'), 'functional-preview', ['approval-request', 'delegation', 'authority-rule']],
   ['forms', n('Forms engine', 'Moteur de formulaires', 'موتور فرم'), 'in-development', ['form-definition', 'form-submission']],
-  ['numbering', n('Numbering', 'Numérotation', 'شماره‌گذاری'), 'beta', ['number-series', 'issued-number']],
-  ['notification', n('Notifications and e-mail', 'Notifications et e-mail', 'اعلان و ایمیل'), 'beta', ['notification']],
-  ['audit', n('Audit trail', "Piste d'audit", 'ردپای عملیات'), 'beta', ['audit-event']],
-  ['jobs', n('Background jobs and events', 'Tâches et événements', 'کارهای پس‌زمینه و رویدادها'), 'beta'],
+  ['numbering', n('Numbering', 'Numérotation', 'شماره‌گذاری'), 'functional-preview', ['number-series', 'issued-number']],
+  ['notification', n('Notifications and e-mail', 'Notifications et e-mail', 'اعلان و ایمیل'), 'functional-preview', ['notification']],
+  ['audit', n('Audit trail', "Piste d'audit", 'ردپای عملیات'), 'functional-preview', ['audit-event']],
+  ['jobs', n('Background jobs and events', 'Tâches et événements', 'کارهای پس‌زمینه و رویدادها'), 'functional-preview'],
   ['documents', n('File storage and versions', 'Fichiers et versions', 'ذخیره و نسخه‌ی فایل'), 'foundation', ['file', 'file-version']],
   ['calendar', n('Calendars and time zones', 'Calendriers et fuseaux', 'تقویم و منطقه‌ی زمانی'), 'foundation'],
   ['fx', n('Currencies and exchange rates', 'Devises et taux de change', 'ارز و نرخ تبدیل'), 'foundation', ['exchange-rate']],
@@ -175,7 +175,7 @@ add('document-control', 'business-module', 'projects', n('Document control', 'Ge
   summary: n('Controlled documents and revisions, transmittals, review cycles and client codes (ISO 19650 practice), for projects and operations.', 'Documents contrôlés et révisions, transmissions, cycles de revue (pratique ISO 19650).', 'مدارک کنترل‌شده و ویرایش‌ها، ترانسمیتال، چرخه‌ی بازبینی و کد کارفرما (روش ISO 19650)، برای پروژه و بهره‌برداری.'),
 });
 add('site', 'business-module', 'projects', n('Construction and daily site reporting', 'Chantier et rapports journaliers', 'اجرا و گزارش روزانه‌ی کارگاه'), {
-  module: 'site', contexts: ['project', ...PLANTS], owns: ['daily-report', 'quantity-record', 'site-diary', 'commissioning-record'], integrates: ['project-controls', 'contracts', 'hse-quality', 'hr', 'equipment'],
+  module: 'site', contexts: ['project', ...PLANTS], owns: ['daily-report', 'quantity-record', 'site-diary', 'commissioning-record'], integrates: ['project-controls', 'contracts', 'hse-quality', 'hr', 'equipment'], status: 'functional-preview',
 });
 parts('site', 'projects', 'feature', [
   ['daily', 'Daily site reports', 'Rapports journaliers', 'گزارش روزانه'], ['quantities', 'Quantity tracking', 'Suivi des quantités', 'ردیابی مقادیر'],
@@ -271,7 +271,7 @@ parts('hr', 'people', 'feature', [
 /* ================================================================ 9.7 QHSE and risk */
 add('hse-quality', 'business-module', 'qhse', n('Quality, health, safety and environment', 'Qualité, santé, sécurité et environnement', 'کیفیت، بهداشت، ایمنی و محیط زیست'), {
   module: 'hse-quality', contexts: OPS, owns: ['incident', 'inspection', 'permit-to-work', 'ncr', 'capa', 'audit-finding', 'itp', 'environmental-record'],
-  integrates: ['risk', 'hr', 'site', 'equipment', 'forms', 'document-control'],
+  integrates: ['risk', 'hr', 'site', 'equipment', 'forms', 'document-control'], status: 'in-development',
 });
 parts('hse-quality', 'qhse', 'submodule', [
   ['incidents', 'Incidents, near misses and investigations', 'Incidents, presqu’accidents et enquêtes', 'حادثه، شبه‌حادثه و بررسی'], ['risk-assessment', 'Occupational risk assessment and JSA', 'Évaluation des risques et JSA', 'ارزیابی ریسک شغلی و JSA'],

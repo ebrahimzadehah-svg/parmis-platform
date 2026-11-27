@@ -1714,6 +1714,30 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('hse: a project member without the right to see the safety records does not read the statistics', (await slug(hse.dashboard(ctxOf(rep), pA, { from: '2026-01-01', to: '2026-01-31' }))) === 'permission-denied');
     const mineOnly = await hse.incidents(ctxOf(rep2), pA, {});
     record('hse: a member sees only the incidents he reported', mineOnly.items.length === 0 && (await hse.incidents(ctxOf(rep), pA, {})).items.length === 1 && (await hse.incidents(ctxOf(sup), pA, {})).items.length === 2);
+
+    /* ---------- ADR-046: management profiles and their controls ---------- */
+    const { ProfileService } = await import('./modules/company-core/public-api');
+    const prof = app.get(ProfileService);
+    record('profiles: only someone with company-core.management-profile.manage changes a profile', (await slug(prof.set(ctxOf(rep), { module: 'hse-quality', level: 'company', scopeId: null, profile: 'essentials', locked: false, reason: 'try' }))) === 'permission-denied');
+    await prof.set(ctxOf(admin), { module: 'hse-quality', level: 'company', scopeId: null, profile: 'essentials', locked: false, reason: 'Small low-risk company' });
+    const eff = await prof.effective(tdb, 'hse-quality', { projectId: pA });
+    record('profiles: with Essentials, independent verification is off but the investigation before closing stays on (mandatory)', eff.profile === 'essentials' && !eff.active('hse.independent-verification') && eff.active('hse.investigation-before-close') && eff.active('hse.private-medical-data'));
+    const inc3 = await hse.createIncident(ctxOf(rep), pA, { ...injury, occurredOn: '2026-01-20', title: 'Second cut', privacy: false });
+    record('profiles: switching to Essentials cannot close an incident without its investigation (scenario L)', (await slug(hse.closeIncident(ctxOf(officer), inc3.id))) === 'investigation-needed');
+    const actE = await hse.addAction(ctxOf(officer), 'incident', inc3.id, { title: 'Brief the crew', kind: 'corrective', owner: officer, dueOn: '2026-01-25' });
+    await hse.actionStep(ctxOf(officer), actE.id, { step: 'done', note: 'Briefed' });
+    record('profiles: Essentials lets a safety officer verify his own action', (await slug(hse.actionStep(ctxOf(officer), actE.id, { step: 'verify', note: 'Checked' }))) === 'ok');
+    await prof.set(ctxOf(admin), { module: 'hse-quality', level: 'legal-entity', scopeId: le, profile: 'professional', locked: true, reason: 'Group minimum' });
+    record('profiles: a project cannot go below the minimum its legal entity locked', (await slug(prof.set(ctxOf(admin), { module: 'hse-quality', level: 'project', scopeId: pA, profile: 'essentials', locked: false, reason: 'try' }))) === 'below-minimum'
+      && (await prof.effective(tdb, 'hse-quality', { projectId: pA })).profile === 'professional');
+    const { StructureService } = await import('./modules/company-core/public-api');
+    const refinery = await app.get(StructureService).createUnit(ctxOf(admin), { code: 'RF1', name: 'Refinery 1', type: 'refinery', legalEntityId: le } as never);
+    const rid = (refinery as { id: string }).id;
+    record('profiles: a refinery needs the Enterprise profile for safety whatever the company chose', (await prof.effective(tdb, 'hse-quality', { unitId: rid })).profile === 'enterprise'
+      && (await slug(prof.set(ctxOf(admin), { module: 'hse-quality', level: 'operational-unit', scopeId: rid, profile: 'professional', locked: false, reason: 'try' }))) === 'below-minimum'
+      && (await prof.effective(tdb, 'site', { unitId: rid })).profile === 'professional');
+    const audit = await database.tenant(sys).withSchema(AUDIT).selectFrom('aud_events').select('action').where('action', '=', 'company-core.management-profile.set').execute();
+    record('profiles: every change is in the audit trail with its reason', audit.length >= 2, String(audit.length));
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

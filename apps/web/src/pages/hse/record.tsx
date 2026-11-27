@@ -22,7 +22,7 @@ interface Investigation { method: '5-why' | 'fishbone' | 'other'; whys: string[]
 interface IncidentDetail extends Incident {
   projectId: string; description: string | null; immediateAction: string | null; person: string | null; personHidden: boolean; employer: 'own' | 'subcontractor' | null; employerName: string | null;
   jobTitle: string | null; bodyPart: string | null; nature: string | null; privacy: boolean; investigation: Investigation | null; needsInvestigation: boolean; reportedAt: string | null;
-  closedBy: string | null; closedAt: string | null; voidReason: string | null; version: number; actions: HseAction[]; photos: FileMeta[]; can: { edit: boolean; manage: boolean }; names: Record<string, string | null>;
+  closedBy: string | null; closedAt: string | null; voidReason: string | null; version: number; actions: HseAction[]; photos: FileMeta[]; can: { edit: boolean; manage: boolean }; controls: Record<string, boolean | string>; names: Record<string, string | null>;
 }
 
 export function IncidentPage({ id }: { id: string }) {
@@ -91,7 +91,7 @@ function IncidentView({ d }: { d: IncidentDetail }) {
             )}
           </Panel>
           <Panel title={h.actions} icon={<ClipboardCheck className="size-4" />} flush actions={d.can.manage && open && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
-            {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} />}
+            {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
           </Panel>
         </div>
         <div className="flex flex-col gap-4">
@@ -173,7 +173,7 @@ function ReasonDialog({ title, onClose, onSubmit }: { title: string; onClose: ()
 interface ObservationDetail {
   id: string; projectId: string; number: string; kind: string; category: string; observedOn: string; location: string | null; description: string; risk: string; stopWork: boolean;
   assignee: string | null; dueOn: string | null; status: 'open' | 'closed' | 'void'; closeNote: string | null; closedBy: string | null; closedAt: string | null; voidReason: string | null; reportedBy: string; overdue: boolean;
-  actions: HseAction[]; photos: FileMeta[]; closePhotos: FileMeta[]; can: { close: boolean; manage: boolean }; names: Record<string, string | null>;
+  actions: HseAction[]; photos: FileMeta[]; closePhotos: FileMeta[]; can: { close: boolean; manage: boolean }; controls: Record<string, boolean | string>; names: Record<string, string | null>;
 }
 
 export function ObservationPage({ id }: { id: string }) {
@@ -206,7 +206,7 @@ export function ObservationPage({ id }: { id: string }) {
                 {d.closePhotos.length > 0 && <div className="mt-2"><FileChips ids={d.closePhotos.map((p) => p.id)} meta={Object.fromEntries(d.closePhotos.map((p) => [p.id, p]))} href={(f) => `/api/v1/hse/observations/${d.id}/files/${f}`} /></div>}
               </Panel>}
               {d.kind !== 'positive' && <Panel title={h.actions} flush actions={d.can.manage && d.status === 'open' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
-                {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActionsObs}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} />}
+                {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActionsObs}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
               </Panel>}
             </div>
             <div className="flex flex-col gap-4">
@@ -228,7 +228,7 @@ function CloseObservation({ d, onClose }: { d: ObservationDetail; onClose: () =>
   const [note, setNote] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [meta, setMeta] = useState<Record<string, FileMeta>>({});
-  const high = d.risk === 'high';
+  const high = d.risk === 'high' && d.controls['hse.photo-for-high-risk-close'] !== false;
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.closeObs} description={high ? h.closeHighHelp : h.closeHelp} submitLabel={h.closeObs} canSubmit={note.trim().length >= 3 && (!high || photos.length > 0)}
       onSubmit={async () => { await api('POST', `/hse/observations/${d.id}/close`, { body: { note: note.trim(), photos } }); invalidate('hse'); }}>

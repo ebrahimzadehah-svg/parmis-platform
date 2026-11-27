@@ -1,6 +1,7 @@
 /* Request bodies of the company-core API (one Zod contract for API, web app and later AI tools) */
 import { z } from 'zod';
 import { LIFECYCLE_STAGE_KEYS, OPERATIONAL_UNIT_TYPE_KEYS, PORTFOLIO_MEMBER_KINDS, PORTFOLIO_TYPE_KEYS } from '../organization';
+import { MANAGEMENT_PROFILES, PROFILED_MODULES, PROFILE_LEVELS } from '../profiles';
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9._-]+$/);
@@ -83,3 +84,13 @@ export type UpdateOperationalUnitBody = z.infer<typeof updateOperationalUnitBody
 export type CreatePortfolioBody = z.infer<typeof createPortfolioBody>;
 export type UpdatePortfolioBody = z.infer<typeof updatePortfolioBody>;
 export type PortfolioMembersBody = z.infer<typeof portfolioMembersBody>;
+
+/* ---------- management profiles (ADR-046) ---------- */
+export const profileSettingBody = z.strictObject({
+  module: z.enum(PROFILED_MODULES), level: z.enum(PROFILE_LEVELS), scopeId: uuid.nullable().optional(),
+  profile: z.enum(MANAGEMENT_PROFILES), locked: z.boolean(), reason: z.string().trim().min(3).max(500),
+});
+export type ProfileSettingBody = z.infer<typeof profileSettingBody>;
+export const profilePlaceQuery = z.strictObject({
+  module: z.enum(PROFILED_MODULES), projectId: uuid.optional(), unitId: uuid.optional(), legalEntityId: uuid.optional(),
+});

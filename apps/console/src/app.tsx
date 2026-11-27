@@ -19,6 +19,7 @@ import { StaffPage } from '@/pages/staff';
 import { SystemPage } from '@/pages/system';
 import { ReadinessPage } from '@/pages/readiness';
 import { VizLabPage } from '@/pages/viz-lab';
+import { StandardsPage } from '@/pages/standards';
 import { Shell } from '@/shell';
 
 function NotFound() {
@@ -46,6 +47,7 @@ function Router() {
     case 'system': return <SystemPage />;
     case 'readiness': return <ReadinessPage />;
     case 'viz-lab': return <VizLabPage />;
+    case 'standards': return <StandardsPage />;
     case 'activity': return <ActivityPage />;
     case 'staff': return state.staff.role === 'owner' ? <StaffPage /> : <NotFound />;
     default: return <NotFound />;

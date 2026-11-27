@@ -14,7 +14,7 @@ import {
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
-import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { AuthzService, CompanyService, ProfileService } from '../../company-core/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { NotificationService } from '../../notification/public-api';
@@ -52,6 +52,7 @@ export class HseService {
     @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(SiteService) private readonly site: SiteService,
+    @Inject(ProfileService) private readonly profiles: ProfileService,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -71,6 +72,12 @@ export class HseService {
     if (!create && !view) throw denied('Not on this project\'s safety records');
     return { p, scope, me, db: this.db(ctx), manage, view, create };
   }
+  /* the profile of the project and the state of the module's controls (ADR-046) */
+  private async controls(db: Kysely<any>, projectId: string) {
+    const e = await this.profiles.effective(db, 'hse-quality', { projectId });
+    return { profile: e.profile, on: e.active, map: Object.fromEntries(e.controls.map((c) => [c.id, c.active])) as Record<string, boolean> };
+  }
+
   private async withSite(ctx: RequestContext) { const s = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null; return !!s && hasEntitlement(s, 'site'); }
 
   /* the safety officers and the project managers of the project hear of a new incident at once */
@@ -130,7 +137,7 @@ export class HseService {
     const photos = await this.documents.list(a.db, { module: 'hse-quality', type: 'incident', id }, 'photo');
     const person = v.person && UUID_RE.test(v.person) ? [v.person] : [];
     return {
-      ...v, actions, photos, can: { edit: a.manage || (fromBin(r.reported_by) === a.me && r.status === 'reported'), manage: a.manage },
+      ...v, actions, photos, can: { edit: a.manage || (fromBin(r.reported_by) === a.me && r.status === 'reported'), manage: a.manage }, controls: await this.controls(a.db, v.projectId).then((c) => ({ profile: c.profile, ...c.map })),
       names: await this.names([v.reportedBy, v.closedBy ?? '', ...person, ...(v.investigation?.team ?? []), v.investigation?.by ?? '', ...actions.flatMap((x) => [x.owner, x.verifiedBy ?? '', ...x.history.map((h) => h.by)])]),
     };
   }
@@ -272,7 +279,8 @@ export class HseService {
       set = { status: 'done', done_at: now };
     } else if (b.step === 'verify') {
       if (!a.manage) throw denied('A safety officer verifies an action');
-      if (owner) throw denied('Nobody verifies his own action');
+      /* Professional and above (and at high-risk places): someone other than the owner verifies; in Essentials a safety officer may verify his own */
+      if (owner && (await this.controls(a.db, fromBin(x.project_id))).on('hse.independent-verification')) throw denied('Nobody verifies his own action');
       if (x.status !== 'done') throw state('Only a done action is verified');
       set = { status: 'verified', verified_by: toBin(a.me), verified_at: now };
     } else if (b.step === 'reopen') {
@@ -305,7 +313,8 @@ export class HseService {
     const src = new Map<string, string>();
     if (incs.length) for (const r of await a.db.selectFrom('hse_incidents').select(['id', 'number']).where('id', 'in', incs).execute()) src.set(fromBin(r.id), r.number);
     if (obs.length) for (const r of await a.db.selectFrom('hse_observations').select(['id', 'number']).where('id', 'in', obs).execute()) src.set(fromBin(r.id), r.number);
-    return { items: items.map((i) => ({ ...i, sourceNumber: src.get(i.sourceId) ?? null })), can: { manage: a.manage }, me: a.me, names: await this.names(items.flatMap((i) => [i.owner, i.verifiedBy ?? ''])) };
+    const c = await this.controls(a.db, projectId);
+    return { items: items.map((i) => ({ ...i, sourceNumber: src.get(i.sourceId) ?? null })), can: { manage: a.manage }, controls: { profile: c.profile, ...c.map }, me: a.me, names: await this.names(items.flatMap((i) => [i.owner, i.verifiedBy ?? ''])) };
   }
 
   /* ---------------------------------------------------------------- observations */
@@ -344,7 +353,7 @@ export class HseService {
     return {
       ...v, actions, photos: await this.documents.list(a.db, { module: 'hse-quality', type: 'observation', id }, 'photo'),
       closePhotos: await this.documents.list(a.db, { module: 'hse-quality', type: 'observation', id }, 'attachment'),
-      can: { close: v.status === 'open' && (a.manage || v.assignee === a.me), manage: a.manage },
+      can: { close: v.status === 'open' && (a.manage || v.assignee === a.me), manage: a.manage }, controls: await this.controls(a.db, v.projectId).then((c) => ({ profile: c.profile, ...c.map })),
       names: await this.names([v.reportedBy, v.assignee ?? '', v.closedBy ?? '', ...actions.flatMap((x) => [x.owner, x.verifiedBy ?? ''])]),
     };
   }
@@ -386,7 +395,7 @@ export class HseService {
     const { r, a } = await this.observationRow(ctx, id);
     if (!(a.manage || (r.assignee_user_id && fromBin(r.assignee_user_id) === a.me))) throw denied('The person it is assigned to or a safety officer closes it');
     if (r.status !== 'open') throw state('Only an open observation is closed');
-    if (r.risk === 'high' && !b.photos.length) throw new ProblemException(400, 'validation', 'A high risk is closed with a photo of the fix', {}, [{ path: 'photos', message: 'required' }]);
+    if (r.risk === 'high' && !b.photos.length && (await this.controls(a.db, fromBin(r.project_id))).on('hse.photo-for-high-risk-close')) throw new ProblemException(400, 'validation', 'A high risk is closed with a photo of the fix', {}, [{ path: 'photos', message: 'required' }]);
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('hse_observations').set((eb) => ({ status: 'closed', close_note: b.note, closed_by: toBin(a.me), closed_at: instant(new Date()), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'observation', id }, 'attachment', b.photos);

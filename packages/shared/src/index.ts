@@ -14,3 +14,5 @@ export * from './contracts/forms';
 export * from './contracts/site';
 export * from './contracts/hse';
 export * from './industries';
+export * from './profiles';
+export * from './standards';

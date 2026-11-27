@@ -23,9 +23,11 @@ export const manifest = defineManifest({
     ...crud('member', ['view', 'invite', 'manage']),
     ...crud('role', ['view', 'manage', 'assign']),
     ...crud('security-policy', ['view', 'manage']),
+    /* ADR-046: the management profile of each module and level; lowering one switches controls off (sensitive) */
+    ...crud('management-profile', ['view', 'manage']),
   ],
   /* Changing who can do what (F-3 of AI_ACTION_POLICY; step-up, PERMISSION_MODEL 7) */
-  sensitivePermissions: ['company-core.role.manage', 'company-core.role.assign', 'company-core.member.manage', 'company-core.security-policy.manage'],
+  sensitivePermissions: ['company-core.role.manage', 'company-core.role.assign', 'company-core.member.manage', 'company-core.security-policy.manage', 'company-core.management-profile.manage'],
   events: { emits: ['company-core.access.changed', 'company-core.member.activated', 'company-core.project.created', 'company-core.project.archived',
     'company-core.operational-unit.created', 'company-core.operational-unit.archived', 'company-core.portfolio.created', 'company-core.portfolio.archived'] },
 });

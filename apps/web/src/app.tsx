@@ -18,6 +18,7 @@ import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/password-res
 import { SignInPage } from '@/pages/auth/sign-in';
 import { Loading } from '@/pages/common';
 import { CompanyProfilePage } from '@/pages/company/profile';
+import { ProfilesPage } from '@/pages/company/profiles';
 import { MembersPage } from '@/pages/company/members';
 import { MemberAccessPage, MyAccessPage } from '@/pages/company/access';
 import { ProjectsPage } from '@/pages/company/projects';
@@ -111,6 +112,7 @@ function Router() {
           case 'members': return second ? <MemberAccessPage key={second} membershipId={second} /> : <MembersPage />;
           case 'roles': return <RolesPage />;
           case 'company': return <CompanyProfilePage />;
+          case 'profiles': return <ProfilesPage />;
           case 'account': return second === 'access' ? <MyAccessPage /> : <AccountPage />;
           default: return <NotFound />;
         }

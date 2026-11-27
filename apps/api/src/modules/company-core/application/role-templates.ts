@@ -21,9 +21,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* All company-core administration, including the sensitive access-management permissions.
        Not: sensitive data classes, AI permissions (PERMISSION_MODEL 15 item 2: granted explicitly, with audit). */
-    key: 'company-admin', version: 6, maxScope: 'company', locked: true, assignableToExternal: false,
+    key: 'company-admin', version: 7, maxScope: 'company', locked: true, assignableToExternal: false,
     name: { fa: 'مدیر شرکت', en: 'Company administrator', fr: "Administrateur de l'entreprise" },
-    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed; v5: operational units and portfolios (ADR-043); v6: follows up action items (F-2) */
+    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed; v5: operational units and portfolios (ADR-043); v6: follows up action items (F-2); v7: management profiles (ADR-046) */
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), ...ofModule(all, 'forms'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
