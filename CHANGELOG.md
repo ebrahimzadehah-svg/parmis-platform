@@ -6,6 +6,24 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Forms on the workflow engine (6.2, step F-1) — 2026-11-27 [1405/09/06]
+- Domain forms.ts (ADR-042): field types (text, long text, number, money, currency, date, time, choice, multiple choice,
+  yes/no, person, schedule activity, link, table, section), required fields, limits, conditional fields, calculated
+  days and hours, table sums, the amount that routes the approval, definition checks; form-templates.ts: the 20 legacy
+  forms in fa/en/fr with their signature chains mapped to company roles and the kinds of client answer; 10 tests.
+- Workflow: a participant named by a form field (`field:<key>`); the owning module reads a request's route and history.
+  Numbering: a default series is created when a form is first numbered.
+- Module `forms` (migration 0029): company copies of the templates with immutable versions; draft, send, withdraw,
+  void, delete a never-sent draft; number on the first sending (D-74); personnel forms only for the person, the
+  approvers, HR and management; client sending, due date, answer (codes 1–4, inspection, answer, NCR, receipt) and a
+  new revision with the same number; preview of who will approve. Permissions forms.entry.create,
+  forms.submission.view, forms.personnel.view, forms.client.respond, forms.approval.decide, forms.definition.manage.
+  Eight new role templates (project manager, site supervisor, HR, finance, storekeeper, QC, document control,
+  engineering lead); company-admin v4, executive v5, project-member v5.
+- Web: Forms in the sidebar and as a project tab; register with clickable counters; picker; form editor with live
+  checks and the approvers by name; form page with route and history, client box, mission report balance and the
+  formal A4 print with signature boxes; the form inside the approval page. Selftest 297/297.
+
 ### Calendars, weights, look-ahead and schedule tools (PC-9) — 2026-11-27 [1405/09/06]
 - Engine (D-04, ADR-040): chosen working days (ISO) and extra working dates in makeCal; activity calendars that stand
   on their own; legacy output unchanged (golden master green). Progress weights through the facade (manual or budget);
