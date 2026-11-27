@@ -122,8 +122,15 @@ async function ownerRoles(database: Database, tid: string) {
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
   try {
     const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { ENTITLEMENT_SOURCE } = await import('./kernel/tokens');
     const company = app.get(CompanyService);
     const sys: RequestContext = systemContext('demo-owner', 'demo', tid);
+    /* the module roles exist once the company is entitled to the module (the template sync runs every ten minutes) */
+    const snap = await app.get<{ snapshot: (t: string) => Promise<{ modules: Record<string, { state: string }> } | null> }>(ENTITLEMENT_SOURCE).snapshot(tid);
+    for (const k of ['site', 'hse-quality']) console.log(`demo: entitlement ${k}: ${snap?.modules[k]?.state ?? 'none'}`);
+    const synced = await app.get(RoleTemplateService).sync(tid);
+    console.log(`demo: role templates synced ${JSON.stringify(synced)}`);
     const admins = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
       .innerJoin('core_memberships as m', 'm.id', 'a.membership_id').select(['m.id as mid', 'm.user_id as uid'])
       .where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).execute();
