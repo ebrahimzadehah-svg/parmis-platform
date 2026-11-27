@@ -256,6 +256,28 @@ export const fr: Dict = {
     settings: 'Réglages des coûts', settingsSub: 'Devise de base des montants, taux de conversion des autres devises et méthode d’estimation à l’achèvement.',
     base: 'Devise de base', rates: 'Taux de conversion', rateOf: '1 {c} =', addRate: 'Taux', eacMethod: 'Méthode EAC', etcManual: 'Estimation du reste à faire par la direction (ETC)', bacManual: 'BAC saisi (vide : les comptes de coût)', advancesIn: 'Les avances comptent comme coût réel',
   },
+  dcma: {
+    title: 'Qualité du planning (DCMA 14 points)', sub: 'Les 14 contrôles du guide DCMA sur le planning tel qu’il est, avant de l’envoyer au client.', result: '{ok} contrôles réussis sur {n}', open: 'Ouvrir le contrôle DCMA',
+    cols: { check: 'Contrôle', value: 'Valeur', threshold: 'Limite', result: 'Résultat', activities: 'Activités' }, pass: 'Réussi', fail: 'Échoué', info: 'information', more: 'et {n} autres', holds: 'vérifié', fails: 'non vérifié',
+    needDataDate: 'date d’état requise', needBaseline: 'référence requise',
+    checks: { logic: '1. Logique manquante (sans prédécesseur ou successeur)', leads: '2. Avances (décalage négatif)', lags: '3. Décalages', relTypes: '4. Liens autres que FD', hardConstraints: '5. Contraintes fortes', highFloat: '6. Marge élevée (plus de 44 jours)', negativeFloat: '7. Marge négative', highDuration: '8. Durée élevée (plus de 44 jours)', invalidDates: '9. Dates invalides (réel après la date d’état)', resources: '10. Activités sans ressources', missed: '11. Activités manquées', criticalPath: '12. Test du chemin critique', cpli: '13. Indice de longueur du chemin critique (CPLI)', bei: '14. Indice d’exécution de la référence (BEI)' },
+    hint: 'CPLI = temps restant jusqu’à la fin de référence ÷ temps restant jusqu’à la fin prévue. BEI = activités terminées ÷ activités dues selon la référence. Le contrôle 12 allonge une activité critique de 100 jours sur une copie : la fin doit bouger d’autant.',
+  },
+  report: {
+    tab: 'Rapport mensuel', title: 'Rapport mensuel d’avancement', sub: 'Les sections habituelles d’un rapport mensuel, depuis le planning, les jalons, les ressources et les coûts, prêtes à imprimer pour le client.',
+    month: 'Mois', print: 'Imprimer', dataDate: 'Date d’état {d}', period: 'Du {a} au {b}', noDataDate: 'Fixez une date d’état dans le planning pour rédiger le rapport.',
+    s: { summary: '1. Synthèse', progress: '2. Avancement', evm: '3. Valeur acquise', milestones: '4. Jalons', done: '5. Travaux du mois', delays: '6. Retards par rapport à la référence', cost: '7. Coûts du mois', resources: '8. Ressources', next: '9. Prévisions du mois suivant', quality: '10. Qualité du planning (DCMA)', sign: 'Signatures' },
+    group: 'Groupe WBS', planned: 'Prévu', actual: 'Réel', variance: 'Écart', total: 'Projet entier', started: 'Commencées ce mois', finished: 'Terminées ce mois', activity: 'Activité', start: 'Début', finish: 'Fin',
+    baselineFinish: 'Fin de référence', actualDate: 'Réel', forecast: 'Prévision', days: 'Jours', status: 'Statut', none: 'Rien ce mois-ci.', account: 'Compte', amount: 'Montant',
+    peakLabor: 'Pic de main-d’œuvre en un jour', laborDays: 'Main-d’œuvre du mois (jours-personne)', equipmentDays: 'Matériel du mois (jours-engin)', signers: 'Contrôle de projet|Chef de projet|Client / maître d’œuvre', name: 'Nom, date et signature',
+    l: { progress: 'Avancement physique {a} contre {p} prévu ({v}).', ahead: 'avance de {d}', behind: 'retard de {d}', evm: 'SPI {spi} et CPI {cpi} ; fin prévue {f} contre une fin planifiée {b} ; estimation à l’achèvement {eac}.', finish: 'Fin prévue {f}.', milestones: '{d} jalons atteints sur {n} ; {l} en retard.', delays: '{n} activités en retard sur la référence, la plus forte de {d} jours.', quality: 'Qualité du planning : {ok} contrôles DCMA réussis sur {n}.' },
+    msStatus: { done: 'Atteint', late: 'En retard', due: 'À venir' },
+  },
+  period: {
+    title: 'Période de rapport', closedThrough: 'Clôturée au {d}', open: 'Aucune période clôturée', close: 'Clôturer la période', closeSub: 'Après l’envoi du rapport, clôturez la période : l’avancement, les dates réelles et les coûts jusqu’à cette date ne peuvent plus changer, les chiffres rapportés restent fixes. Elle peut être rouverte avec un motif.',
+    through: 'Clôturer au', reason: 'Note', closed: 'Période clôturée au {d}.', reopen: 'Rouvrir', reopenSub: 'Les corrections dans la période redeviennent possibles. Le motif est conservé dans l’historique.', reopenReason: 'Motif', reopened: 'Période rouverte.',
+    history: 'Historique', closedOn: 'clôturée le {d}', reopenedOn: 'rouverte le {d} : {r}', locked: 'La période est clôturée au {d} : ce changement n’est pas permis. Rouvrez-la d’abord.', afterDataDate: 'Une période ne peut être clôturée que jusqu’à la date d’état du planning.',
+  },
   modulePage: {
     launcherTitle: 'Modules', launcherSub: 'Ce que votre entreprise utilise et ce qu’elle peut ajouter.', active: 'Utilisés', available: 'Hors abonnement', availableHint: 'Demandez à l’administrateur si vous en avez besoin.', open: 'Ouvrir',
     chooseProject: 'Ce module fonctionne dans un projet. Ouvrez-en un :', noProject: 'Vous ne voyez encore aucun projet.',

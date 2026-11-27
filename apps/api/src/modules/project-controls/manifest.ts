@@ -14,8 +14,10 @@ export const manifest = defineManifest({
     /* PC-6: the resource library and project resources (prices included); seeing unit prices and costs */
     'project-controls.resources.manage', 'project-controls.cost.view',
     /* PC-7: cost accounts, commitments, recorded costs and EVM settings */
-    'project-controls.cost.manage'],
+    'project-controls.cost.manage',
+    /* PC-8: closing the reporting period fixes reported figures (sensitive, docs/modules/project-controls.md 3) */
+    'project-controls.period.close'],
   /* setting the baseline changes what every delay is measured against (docs/modules/project-controls.md 3) */
-  sensitivePermissions: ['project-controls.baseline.manage'],
-  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set', 'project-controls.cost.recorded'] },
+  sensitivePermissions: ['project-controls.baseline.manage', 'project-controls.period.close'],
+  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set', 'project-controls.cost.recorded', 'project-controls.period.closed'] },
 });

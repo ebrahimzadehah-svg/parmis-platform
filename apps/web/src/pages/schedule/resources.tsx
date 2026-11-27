@@ -38,7 +38,7 @@ export function scheduleInputOf(d: ScheduleData): ScheduleInput {
   };
 }
 
-function loadOf(d: ScheduleData, overheads: OverheadView[]): LoadInput | null {
+export function loadOf(d: ScheduleData, overheads: OverheadView[]): LoadInput | null {
   if (!d.schedule) return null;
   const s = d.schedule;
   return {

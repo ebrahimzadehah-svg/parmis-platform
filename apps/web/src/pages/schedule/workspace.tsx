@@ -13,7 +13,8 @@ import {
   Button, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
   Tabs, TabsContent, TabsList, TabsTrigger, Tooltip,
 } from '@pax/ui';
-import { activityCosts, calculateSchedule, windowOf, workCalendar, type ScheduledActivity } from '@pax/domain';
+import { activityCosts, calculateSchedule, dcma, windowOf, workCalendar, type ScheduledActivity, type ScheduleInput } from '@pax/domain';
+import { DcmaTable, dcmaScore } from './dcma';
 import { api, ApiError } from '@/lib/api';
 import { invalidate } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -97,17 +98,22 @@ function fromApi(d: ScheduleData): Model {
 
 interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number; totals: { plannedPct: number; actualPct: number; forecastFinish: string; baselineFinish?: string | null; finishVariance?: number | null } }
 interface Bad { ok: false; issues: { code: string; activityIds: string[] }[]; ms: number }
-function calc(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null): Ok | Bad {
-  const t0 = performance.now();
-  if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0, totals: { plannedPct: 0, actualPct: 0, forecastFinish: m.settings.startDate } };
-  const r = calculateSchedule({
+/* the engine input of the model being edited */
+function inputOf(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null): ScheduleInput {
+  return {
     start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline, dataDate: m.settings.dataDate, baseline,
     activities: m.rows.map((a) => ({
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.kind ?? undefined,
       predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })), constraint: a.constraint ? { type: a.constraint.type as never, date: a.constraint.date } : null,
       progress: kids.has(a.id) ? 0 : a.actualFinish ? 1 : a.progress / 100, actualStart: kids.has(a.id) ? null : a.actualStart, actualFinish: kids.has(a.id) ? null : a.actualFinish,
     })),
-  });
+  };
+}
+
+function calc(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null): Ok | Bad {
+  const t0 = performance.now();
+  if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0, totals: { plannedPct: 0, actualPct: 0, forecastFinish: m.settings.startDate } };
+  const r = calculateSchedule(inputOf(m, kids, baseline));
   const ms = performance.now() - t0;
   return r.ok ? { ok: true, finish: r.projectFinish, rows: new Map(r.activities.map((x) => [x.id, x])), ms, totals: r.totals } : { ok: false, issues: r.issues, ms };
 }
@@ -174,6 +180,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const [serverIssues, setServerIssues] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
   const [blDialog, setBlDialog] = useState<'set' | 'list' | 'delays' | null>(null);
+  const [dcmaOpen, setDcmaOpen] = useState(false);
   const exportFile = useExport();
 
   /* import: one undoable edit; new ids, codes kept unique against what stays */
@@ -307,6 +314,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
     catch (e) {
       if (e instanceof ApiError && e.code === 'schedule-invalid') { setServerIssues(new Set(e.errors.flatMap((x) => x.message.split(',')))); toast(e.errors.some((x) => x.path === 'actual-after-data-date') ? t.schedule.pg.afterDataDate : s.invalid, 'danger'); }
       else if (e instanceof ApiError && e.code === 'conflict') toast(s.conflict, 'danger');
+      else if (e instanceof ApiError && e.code === 'period-closed') toast(fill(t.period.locked, { d: fmt.date(e.errors[0]?.message ?? null) }), 'danger');
       else toast(errorText(t, e), 'danger');
     } finally { setSaving(false); }
   };
@@ -325,6 +333,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       toast(s.saved); setServerIssues(new Set()); invalidate('schedule');
     } catch (e) {
       if (e instanceof ApiError && e.code === 'schedule-invalid') { setServerIssues(new Set(e.errors.flatMap((x) => x.message.split(',')))); toast(s.invalid, 'danger'); }
+      else if (e instanceof ApiError && e.code === 'period-closed') toast(fill(t.period.locked, { d: fmt.date(e.errors[0]?.message ?? null) }), 'danger');
       else if (e instanceof ApiError && e.code === 'conflict') toast(s.conflict, 'danger');
       else toast(errorText(t, e), 'danger');
     } finally { setSaving(false); }
@@ -387,7 +396,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         <Stat label={s.calendar} value={s.calendars[m.settings.calendar]} />
         {m.rows.length > 0 && (
           <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)} · ${w.noSucc} ${fmt.num(health.noSucc)} · ${w.negFloat} ${fmt.num(health.neg)} · ${w.hardC} ${fmt.num(health.hard)} · ${t.schedule.pg.noFinish} ${fmt.num(health.noFinish)}`}>
-            <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium', health.n === 0 ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
+            <span role="button" tabIndex={0} onClick={() => setDcmaOpen(true)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDcmaOpen(true); } }} aria-label={t.dcma.open} className={cn('inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium hover:ring-1 hover:ring-current', health.n === 0 ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
               {health.n === 0 ? <ShieldCheck className="size-3.5" /> : <AlertTriangle className="size-3.5" />}{w.health}: {health.n === 0 ? w.healthGood : fill(w.issuesN, { n: fmt.num(health.n) })}
             </span>
           </Tooltip>
@@ -567,6 +576,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       {blDialog === 'set' && <SetBaselineDialog open onOpenChange={(o) => !o && setBlDialog(null)} projectId={projectId} next={(data.baselines ?? []).reduce((n, b) => Math.max(n, b.number + 1), 0)} />}
       {blDialog === 'list' && <BaselinesDialog open onOpenChange={(o) => !o && setBlDialog(null)} projectId={projectId} baselines={data.baselines ?? []} canManage={Boolean(data.canBaseline)}
         plan={saved.rows.map((r) => { const x = cur?.rows.get(r.id); return { id: r.id, code: r.code, name: r.name, start: x?.earlyStart ?? m.settings.startDate, finish: x?.earlyFinish ?? m.settings.startDate, duration: r.dur, milestone: r.milestone, summary: kids.has(r.id) }; })} />}
+      {dcmaOpen && <DcmaDialog m={m} kids={kids} baseline={baselineDates} onClose={() => setDcmaOpen(false)} onGo={(id) => { setSel(id); setDcmaOpen(false); }} />}
       {blDialog === 'delays' && <DelaysDialog open onOpenChange={(o) => !o && setBlDialog(null)} onGo={(id) => setSel(id)} rows={m.rows.flatMap((r) => { const x = cur?.rows.get(r.id); return x ? [{ id: r.id, code: r.code, name: r.name, r: x }] : []; })} />}
       {edit && <ImportDialog open={importing} onOpenChange={setImporting} existing={m.rows.length} start={m.settings.startDate} calendar={m.settings.calendar} onApply={applyImport} />}
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={m.settings} edit={edit} onSave={(st) => commit({ ...m, settings: st })} />
@@ -899,6 +909,25 @@ function AssignPanel({ a, r, edit, resources, canCost, calendar, onChange }: { a
         </div>
       )}
     </div>
+  );
+}
+
+/* the full DCMA 14-point check on the schedule being edited (PC-8) */
+function DcmaDialog({ m, kids, baseline, onClose, onGo }: { m: Model; kids: Map<string, string[]>; baseline: Record<string, { start: string; finish: string }> | null; onClose: () => void; onGo: (id: string) => void }) {
+  const { t, fmt } = useT();
+  const checks = useMemo(() => { const input = inputOf(m, kids, baseline); return dcma(input, calculateSchedule(input), { assignments: Object.fromEntries(m.rows.map((r) => [r.id, r.res])) }); }, [m, kids, baseline]);
+  const score = dcmaScore(checks);
+  const names = new Map(m.rows.map((r) => [r.id, { code: r.code, name: r.name }]));
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent title={t.dcma.title} description={t.dcma.sub} closeLabel={t.common.close} className="w-[min(920px,calc(100vw-32px))]">
+        <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4">
+          <p className={cn('text-sm font-semibold', score.ok === score.n ? 'text-success' : score.ok >= score.n - 3 ? 'text-warning' : 'text-danger')}>{fill(t.dcma.result, { ok: fmt.num(score.ok), n: fmt.num(score.n) })}</p>
+          <div className="overflow-x-auto scroll-thin rounded-lg border border-line"><DcmaTable checks={checks} names={names} onPick={onGo} /></div>
+          <p className="text-2xs text-fg-3">{t.dcma.hint}</p>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

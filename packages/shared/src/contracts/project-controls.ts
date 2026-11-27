@@ -122,3 +122,9 @@ export const costEntryBody = z.strictObject({
   description: z.string().trim().min(1).max(500), vendor: z.string().trim().max(200).nullable().optional(), reference: z.string().trim().max(120).nullable().optional(), advance: z.boolean().optional(),
 });
 export type CostEntryBody = z.infer<typeof costEntryBody>;
+
+/* Period closing (PC-8) */
+export const closePeriodBody = z.strictObject({ through: date, reason: z.string().trim().max(500).optional() });
+export type ClosePeriodBody = z.infer<typeof closePeriodBody>;
+export const reopenPeriodBody = z.strictObject({ reason: z.string().trim().min(3).max(500) });
+export type ReopenPeriodBody = z.infer<typeof reopenPeriodBody>;

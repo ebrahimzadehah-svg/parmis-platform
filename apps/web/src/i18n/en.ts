@@ -254,6 +254,28 @@ export const en = {
     settings: 'Cost settings', settingsSub: 'The base currency of the figures, conversion rates of other currencies, and how EAC is estimated.',
     base: 'Base currency', rates: 'Conversion rates', rateOf: '1 {c} =', addRate: 'Rate', eacMethod: 'EAC method', etcManual: 'Management estimate to complete (ETC)', bacManual: 'Manual BAC (empty: the cost accounts)', advancesIn: 'Advance payments count as actual cost',
   },
+  dcma: {
+    title: 'Schedule quality (DCMA 14 points)', sub: 'The 14 checks of the DCMA guide on the schedule as it is now, before you send it to the client.', result: '{ok} of {n} checks pass', open: 'Open the DCMA check',
+    cols: { check: 'Check', value: 'Value', threshold: 'Limit', result: 'Result', activities: 'Activities' }, pass: 'Pass', fail: 'Fail', info: 'information', more: 'and {n} more', holds: 'holds', fails: 'fails',
+    needDataDate: 'needs a data date', needBaseline: 'needs a baseline',
+    checks: { logic: '1. Missing logic (no predecessor or successor)', leads: '2. Leads (negative lag)', lags: '3. Lags', relTypes: '4. Relationships other than FS', hardConstraints: '5. Hard constraints', highFloat: '6. High float (over 44 days)', negativeFloat: '7. Negative float', highDuration: '8. High duration (over 44 days)', invalidDates: '9. Invalid dates (actual after the data date)', resources: '10. Activities without resources', missed: '11. Missed activities', criticalPath: '12. Critical path test', cpli: '13. Critical path length index (CPLI)', bei: '14. Baseline execution index (BEI)' },
+    hint: 'CPLI = time left to the baseline finish ÷ time left to the forecast finish. BEI = activities finished ÷ activities due by the baseline. Check 12 lengthens one critical activity by 100 days on a copy: the finish must move as much.',
+  },
+  report: {
+    tab: 'Monthly report', title: 'Monthly progress report', sub: 'The standard sections of a monthly progress report, from the schedule, milestones, resources and costs, ready to print for the client.',
+    month: 'Month', print: 'Print', dataDate: 'Data date {d}', period: 'From {a} to {b}', noDataDate: 'Set a data date in the schedule to write the report.',
+    s: { summary: '1. Executive summary', progress: '2. Progress', evm: '3. Earned value', milestones: '4. Milestones', done: '5. Work this month', delays: '6. Delays against the baseline', cost: '7. Cost this month', resources: '8. Resources', next: '9. Look-ahead: next month', quality: '10. Schedule quality (DCMA)', sign: 'Signatures' },
+    group: 'WBS group', planned: 'Planned', actual: 'Actual', variance: 'Variance', total: 'Whole project', started: 'Started this month', finished: 'Finished this month', activity: 'Activity', start: 'Start', finish: 'Finish',
+    baselineFinish: 'Baseline finish', actualDate: 'Actual', forecast: 'Forecast', days: 'Days', status: 'Status', none: 'Nothing in this month.', account: 'Account', amount: 'Amount',
+    peakLabor: 'Peak labor in a day', laborDays: 'Labor this month (person-days)', equipmentDays: 'Equipment this month (machine-days)', signers: 'Project controls|Project manager|Client / consultant', name: 'Name, date and signature',
+    l: { progress: 'Physical progress {a} against {p} planned ({v}).', ahead: 'ahead by {d}', behind: 'behind by {d}', evm: 'SPI {spi} and CPI {cpi}; forecast finish {f} against the planned finish {b}; estimate at completion {eac}.', finish: 'Forecast finish {f}.', milestones: '{d} of {n} milestones achieved; {l} overdue.', delays: '{n} activities are behind the baseline, the largest by {d} days.', quality: 'Schedule quality: {ok} of {n} DCMA checks pass.' },
+    msStatus: { done: 'Achieved', late: 'Overdue', due: 'Upcoming' },
+  },
+  period: {
+    title: 'Reporting period', closedThrough: 'Closed through {d}', open: 'No period closed', close: 'Close the period', closeSub: 'After the report is sent, close the period: progress, actual dates and costs on or before this date can no longer change, so the reported figures stay fixed. It can be reopened with a reason.',
+    through: 'Close through', reason: 'Note', closed: 'Period closed through {d}.', reopen: 'Reopen', reopenSub: 'Corrections inside the period become possible again. The reason is kept in the history.', reopenReason: 'Reason', reopened: 'Period reopened.',
+    history: 'History', closedOn: 'closed on {d}', reopenedOn: 'reopened on {d}: {r}', locked: 'The period is closed through {d}: this change is not allowed. Reopen it first.', afterDataDate: 'A period can only be closed up to the data date of the schedule.',
+  },
   modulePage: {
     launcherTitle: 'Modules', launcherSub: 'What your company uses, and what it can add.', active: 'In use', available: 'Not in your subscription', availableHint: 'Ask your company administrator if you need it.', open: 'Open',
     chooseProject: 'This module works inside a project. Open one:', noProject: 'You do not see any project yet.',

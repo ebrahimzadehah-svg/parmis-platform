@@ -13,6 +13,7 @@ import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { PeriodService, periodClosed } from './period.service';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
@@ -33,7 +34,14 @@ export class CostService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(PeriodService) private readonly periods: PeriodService,
   ) {}
+
+  /* PC-8: a cost dated on or before the closed date can be neither recorded, changed nor removed */
+  private async checkLock(trx: Transaction<any>, projectId: string, ...dates: (string | null | undefined)[]) {
+    const lock = await this.periods.lockOf(trx, projectId);
+    if (lock && dates.some((d) => d && d <= lock)) throw periodClosed(lock);
+  }
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
 
@@ -159,6 +167,8 @@ export class CostService {
     await this.project(ctx, projectId, 'project-controls.cost.manage');
     return this.db(ctx).transaction().execute(async (trx) => {
       await this.checkRefs(trx, projectId, b.costAccountId, b.commitmentId);
+      const old = id ? await trx.selectFrom('pc_costs').select('date').where('id', '=', toBin(id)).where('project_id', '=', toBin(projectId)).executeTakeFirst() : null;
+      await this.checkLock(trx, projectId, b.date, day(old?.date));
       const v = { date: b.date, amount: b.amount, currency: b.currency, cost_account_id: b.costAccountId ? toBin(b.costAccountId) : null, commitment_id: b.commitmentId ? toBin(b.commitmentId) : null, description: b.description, vendor: b.vendor ?? null, reference: b.reference ?? null, advance: b.advance ?? false };
       let cid = id;
       if (id) {
@@ -176,6 +186,7 @@ export class CostService {
     await this.db(ctx).transaction().execute(async (trx) => {
       const c = await trx.selectFrom('pc_costs').selectAll().where('id', '=', toBin(id)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
       if (!c) throw notFound();
+      await this.checkLock(trx, projectId, day(c.date));
       await trx.deleteFrom('pc_costs').where('id', '=', c.id).execute();
       await this.audit.record(trx, ctx, { action: 'project-controls.cost.deleted', objectModule: 'project-controls', objectType: 'cost', objectId: id, projectId, changes: { date: day(c.date), amount: Number(c.amount), currency: c.currency, description: c.description } });
     });

@@ -1098,6 +1098,21 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('evm: a progress save keeps the earned value of its data date (AC without the advance, BAC from the accounts)', p9.statusCode === 200 && pt?.currency === 'EUR' && pt.ac === 4900 && (pt.bac ?? 0) > 12000 && (pt.ev ?? 0) > 0 && pt.eac !== null, JSON.stringify(pt));
     const mpts = (await call('GET', url(pA), { token: mb })).json().schedule.progressPoints as { ev: number | null }[];
     record('evm: earned value figures are hidden from those who may not see costs', mpts.every((x) => x.ev === null));
+    /* closing the reporting period (PC-8) */
+    const perUrl = `${url(pA)}/period`;
+    record('period: a project member cannot close the period (403)', typeOf(await call('POST', `${perUrl}/close`, { token: mb, body: { through: '2026-01-20' } })) === 'permission-denied');
+    record('period: a period cannot be closed after the data date', (await call('POST', `${perUrl}/close`, { token: pl, body: { through: '2026-01-25' } })).statusCode === 422);
+    const cl = await call('POST', `${perUrl}/close`, { token: pl, body: { through: '2026-01-20', reason: 'January report sent' } });
+    const g10 = (await call('GET', url(pA), { token: pl })).json();
+    record('period: the planner closes the period through the data date; the schedule reports it', cl.statusCode === 204 && g10.period?.closedThrough === '2026-01-20' && g10.canClose === true && g10.period.history.length === 1, `${cl.statusCode} ${cl.body.slice(0, 120)}`);
+    record('period: no progress at a data date inside the closed period (409)', typeOf(await prog({ version: g10.schedule.version, dataDate: '2026-01-20', items: [{ id: x2, progress: 60, actualStart: '2026-01-05', actualFinish: null }] })) === 'period-closed');
+    record('period: an actual date inside the closed period cannot change (409)', typeOf(await prog({ version: g10.schedule.version, dataDate: '2026-01-27', items: [{ id: x2, progress: 60, actualStart: '2026-01-06', actualFinish: null }] })) === 'period-closed');
+    record('period: no cost dated inside the closed period (409)', typeOf(await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-15', amount: 10, currency: 'EUR', costAccountId: accL, description: 'late invoice' } })) === 'period-closed');
+    const next = await prog({ version: g10.schedule.version, dataDate: '2026-01-27', items: [{ id: x2, progress: 70, actualStart: '2026-01-05', actualFinish: null }] });
+    record('period: the next data date records progress as usual', next.statusCode === 200, `${next.statusCode} ${next.body.slice(0, 120)}`);
+    const ro = await call('POST', `${perUrl}/reopen`, { token: pl, body: { reason: 'Invoice of January arrived late' } });
+    const late = await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-15', amount: 10, currency: 'EUR', costAccountId: accL, description: 'late invoice' } });
+    record('period: reopening with a reason allows the correction again', ro.statusCode === 204 && late.statusCode === 201 && (await call('GET', url(pA), { token: pl })).json().period.closedThrough === null);
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });

@@ -15,6 +15,7 @@ import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { CostService } from './cost.service';
+import { PeriodService, periodClosed, type PeriodView } from './period.service';
 import { ResourceService, type OverheadView, type ResourceView } from './resource.service';
 
 /* Recorded with every result so a later engine change can be told apart */
@@ -56,6 +57,8 @@ export interface ScheduleView {
   contractScope: string[];
   /* PC-6: the project's resources (prices only with cost.view) and overhead rows */
   resources: ResourceView[]; overheads: OverheadView[]; canResources: boolean; canCost: boolean;
+  /* PC-8: the closed period and who may close it */
+  period: PeriodView; canClose: boolean;
 }
 
 function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null): ScheduleInput {
@@ -79,7 +82,30 @@ export class ScheduleService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(ResourceService) private readonly resourceService: ResourceService,
     @Inject(CostService) private readonly costService: CostService,
+    @Inject(PeriodService) private readonly periods: PeriodService,
   ) {}
+
+  /* PC-8: nothing on or before the closed date may change: no data date in it, no actual date into or out of it */
+  private static checkLock(lock: string | null, dataDate: string | null, storedDataDate: string | null, before: Act[], after: Act[]) {
+    if (!lock) return;
+    /* the data date cannot be moved into the closed period; while it stays in it (just after closing), the plan may be
+       edited but no progress may change until the next data date */
+    if (dataDate && dataDate <= lock && dataDate !== storedDataDate) throw periodClosed(lock);
+    if (dataDate && dataDate <= lock) {
+      const was = new Map(before.map((b) => [b.id, b]));
+      for (const a of after) { const b = was.get(a.id); if (b ? b.progress !== a.progress : a.progress > 0) throw periodClosed(lock); }
+    }
+    const now = new Map(after.map((a) => [a.id, a]));
+    const inside = (d: string | null | undefined) => Boolean(d && d <= lock);
+    for (const b of before) {
+      const a = now.get(b.id);
+      const sDiff = (a?.actualStart ?? null) !== b.actualStart; const fDiff = (a?.actualFinish ?? null) !== b.actualFinish;
+      if ((sDiff && (inside(b.actualStart) || inside(a?.actualStart))) || (fDiff && (inside(b.actualFinish) || inside(a?.actualFinish)))) throw periodClosed(lock);
+      /* a finished activity of the closed period keeps its progress */
+      if (inside(b.actualFinish) && a && a.progress !== b.progress && !a.actualFinish) throw periodClosed(lock);
+    }
+    for (const a of after) if (!before.some((b) => b.id === a.id) && (inside(a.actualStart) || inside(a.actualFinish))) throw periodClosed(lock);
+  }
 
   /* the earned value at the data date for its progress point (PC-7); never blocks a save */
   private async evmOf(trx: Transaction<any>, projectId: string, st: Settings, result: { activities: ScheduledActivity[]; totals: ScheduleTotals }, acts: Act[]) {
@@ -125,7 +151,8 @@ export class ScheduleService {
     const canResources = (await this.authz.check(ctx, 'project-controls.resources.manage', record)).allowed;
     const canCost = (await this.authz.check(ctx, 'project-controls.cost.view', record)).allowed;
     const db = this.db(ctx);
-    const res = { ...(await this.resourceService.ofProject(db, projectId, canCost)), canResources, canCost };
+    const canClose = (await this.authz.check(ctx, 'project-controls.period.close', record)).allowed;
+    const res = { ...(await this.resourceService.ofProject(db, projectId, canCost)), canResources, canCost, period: await this.periods.view(db, projectId), canClose };
     const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
     if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline, contractScope, ...res };
     const acts = await this.load(db, s.id);
@@ -265,6 +292,10 @@ export class ScheduleService {
     return this.db(ctx).transaction().execute(async (trx) => {
       const s = await trx.selectFrom('pc_schedules').select(['id', 'version']).where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
       if ((s ? Number(s.version) : null) !== body.version) throw new ProblemException(409, 'conflict', 'The schedule was changed by someone else; reload it');
+      if (s) {
+        const stored = await trx.selectFrom('pc_schedules').select('data_date').where('id', '=', s.id).executeTakeFirst();
+        ScheduleService.checkLock(await this.periods.lockOf(trx, projectId), settings.dataDate, day(stored?.data_date), await this.load(trx, s.id), acts);
+      }
       const now = new Date();
       const values = {
         start_date: settings.startDate, calendar_mode: settings.calendar, holidays: JSON.stringify(settings.holidays), deadline: settings.deadline, data_date: settings.dataDate,
@@ -327,6 +358,7 @@ export class ScheduleService {
       if (!s) throw new ProblemException(404, 'not-found', 'Not found');
       if (Number(s.version) !== body.version) throw new ProblemException(409, 'conflict', 'The schedule was changed by someone else; reload it');
       const acts = await this.load(trx, s.id);
+      const before = acts.map((a) => ({ ...a }));
       const byId = new Map(acts.map((a) => [a.id, a]));
       for (const it of body.items) {
         const a = byId.get(it.id);
@@ -338,6 +370,10 @@ export class ScheduleService {
         if (it.evidenceUrl !== undefined) a.evidenceUrl = it.evidenceUrl || null;
       }
       const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: body.dataDate };
+      /* a progress update is all progress: never at a data date inside the closed period */
+      const lock = await this.periods.lockOf(trx, projectId);
+      if (lock && body.dataDate <= lock) throw periodClosed(lock);
+      ScheduleService.checkLock(lock, body.dataDate, day(s.data_date), before, acts);
       const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null));
       if (!result.ok) throw invalid(result.issues);
       const now = new Date(); const version = Number(s.version) + 1;

@@ -19,6 +19,9 @@ export function errorText(t: Dict, e: unknown): string {
     return [t.errors['password-policy'], ...issues].join(' ');
   }
   if (e.code === 'not-found' || e.status === 404) return t.errors['not-found'];
+  /* PC-8: a change inside a closed reporting period */
+  if (e.code === 'period-closed') return fill(t.period.locked, { d: e.errors[0]?.message ?? '' });
+  if (e.code === 'after-data-date') return t.period.afterDataDate;
   return (t.errors as Record<string, string>)[e.code] ?? t.errors.generic;
 }
 

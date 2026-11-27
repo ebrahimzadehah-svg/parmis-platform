@@ -2,11 +2,12 @@
    is decided in the service. The module entitlement is checked by the kernel guard for every route (manifest). */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
 import {
-  baselineResponseBody, createBaselineBody, idParam, saveProgressBody, saveScheduleBody, type BaselineResponseBody, type CreateBaselineBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody,
+  baselineResponseBody, closePeriodBody, createBaselineBody, idParam, reopenPeriodBody, type ClosePeriodBody, type ReopenPeriodBody, saveProgressBody, saveScheduleBody, type BaselineResponseBody, type CreateBaselineBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody,
 } from '@pax/shared';
 import { RequirePermission } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
+import { PeriodService } from '../application/period.service';
 import { ScheduleService } from '../application/schedule.service';
 
 const id = new ZodPipe(idParam);
@@ -14,7 +15,18 @@ const userOf = (ctx: RequestContext) => (ctx.actor.kind === 'user' ? ctx.actor.u
 
 @Controller('v1/project-controls')
 export class ScheduleController {
-  constructor(@Inject(ScheduleService) private readonly schedules: ScheduleService) {}
+  constructor(@Inject(ScheduleService) private readonly schedules: ScheduleService, @Inject(PeriodService) private readonly periods: PeriodService) {}
+
+  /* period closing (PC-8): the reported figures through a date become fixed */
+  @Post('projects/:projectId/schedule/period/close') @RequirePermission('project-controls.period.close') @HttpCode(204)
+  async closePeriod(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(closePeriodBody)) b: ClosePeriodBody) {
+    await this.periods.close(ctx, projectId, b.through, b.reason ?? null, userOf(ctx));
+  }
+
+  @Post('projects/:projectId/schedule/period/reopen') @RequirePermission('project-controls.period.close') @HttpCode(204)
+  async reopenPeriod(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(reopenPeriodBody)) b: ReopenPeriodBody) {
+    await this.periods.reopen(ctx, projectId, b.reason, userOf(ctx));
+  }
 
   @Get('projects/:projectId/schedule') @RequirePermission('project-controls.schedule.view')
   async get(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string) { return this.schedules.get(ctx, projectId); }

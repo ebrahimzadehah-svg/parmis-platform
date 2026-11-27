@@ -4,7 +4,7 @@
    with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, Bell, BookOpen, Building2, Boxes, CalendarRange, Coins, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
+  ArrowLeft, Bell, BookOpen, Building2, Boxes, CalendarRange, Coins, FileText, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
   KeyRound, Languages, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
 } from 'lucide-react';
 import {
@@ -52,7 +52,7 @@ function useNav() {
   ];
   const project: Item[] = projectId ? [
     { key: 'overview', label: t.shell.projectDashboard, icon: Gauge, path: `/p/${projectId}`, active: tab === 'overview' },
-    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : pg.path === 'cost' ? Coins : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
+    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : pg.path === 'cost' ? Coins : pg.path === 'report' ? FileText : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
     { key: 'team', label: t.shell.team, icon: Users, path: `/p/${projectId}`, query: { tab: 'team' }, active: tab === 'team' },
     { key: 'modules', label: t.nav.modules, icon: LayoutGrid, path: `/p/${projectId}`, query: { tab: 'modules' }, active: tab === 'modules' },
   ] : [];
