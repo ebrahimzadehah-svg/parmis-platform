@@ -321,7 +321,7 @@ export const fr: Dict = {
     mr: { total: 'Total des frais', advance: 'Avance reçue', pay: 'À payer au missionnaire', refund: 'À rembourser par le missionnaire' },
     tab: 'Formulaires', title: 'Formulaires', sub: 'Congés, missions, achats, RFI, réceptions, procès-verbaux… remplis, approuvés et numérotés au même endroit.',
     newForm: 'Nouveau formulaire', pick: 'Choisir un formulaire', pickSub: "Formulaires prêts à l'emploi. Chacun part chez les bonnes personnes pour approbation et reçoit son numéro à l'envoi.", search: 'Rechercher…',
-    groups: { internal: 'Internes', client: 'Avec le client' }, all: 'Tous les formulaires', allStatuses: 'Tous les états', onlyMine: 'Seulement les miens', companyWide: 'Société (sans projet)', project: 'Projet', chooseProject: 'Choisissez le projet',
+    groups: { internal: 'Internes', client: 'Avec le client' }, all: 'Tous les formulaires', allStatuses: 'Tous les états', onlyMine: 'Seulement les miens', companyWide: 'Société (sans projet)', project: 'Projet ou unité', chooseProject: 'Choisissez le projet ou l’unité',
     personnelShort: 'Formulaire du personnel', personnel: 'Formulaire du personnel : seuls vous, ses approbateurs, les RH et la direction le voient.', incoming: 'Reçu du client',
     cols: { number: 'Numéro', title: 'Titre', form: 'Formulaire', status: 'État', client: 'Client', due: 'Réponse attendue', by: 'Rempli par', date: 'Date', stage: 'En attente de', project: 'Projet' },
     statuses: { draft: 'Brouillon', in_approval: 'En approbation', returned: 'Renvoyé', approved: 'Approuvé', rejected: 'Refusé', final: 'Définitif', voided: 'Annulé' },
@@ -353,7 +353,7 @@ export const fr: Dict = {
     sheet: { sign: 'Signature', name: 'Nom', date: 'Date', footer: 'Imprimé depuis PAX le {d} · {n}', client: 'Pour le client', page: 'Formulaire' },
   },
   ops: {
-    title: 'Exploitation', sub: 'Sites, usines, centrales, entrepôts et agences : chacun avec son identité et son cycle de vie. Les projets s’y rattachent ; ils leur survivent.',
+    projectUnitHint: 'La centrale, l’usine ou le site que ce projet construit ou modifie. L’unité garde son identité après la clôture du projet.', title: 'Exploitation', sub: 'Sites, usines, centrales, entrepôts et agences : chacun avec son identité et son cycle de vie. Les projets s’y rattachent ; ils leur survivent.',
     newUnit: 'Nouvelle unité', newSubUnit: 'Ajouter une sous-unité', all: 'Toutes', search: 'Rechercher une unité…', emptyTitle: 'Aucune unité opérationnelle',
     empty: 'Ajoutez vos usines, centrales, entrepôts ou agences quand vous en avez besoin. Une société peut utiliser PAX sans unité ni projet.',
     type: 'Type', stage: 'Étape du cycle de vie', legalEntity: 'Entité juridique (propriétaire)', parent: 'Fait partie de', noParent: '— aucune (premier niveau) —', orgUnit: 'Service responsable',

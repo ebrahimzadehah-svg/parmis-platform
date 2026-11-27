@@ -71,6 +71,15 @@ export class StructureService {
     };
   }
 
+  /* identity and scope of a unit for other modules (forms…), after checking the person may see it */
+  async unitRecord(ctx: RequestContext, unitId: string): Promise<{ id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null }> {
+    const r = await this.db(ctx).selectFrom('core_operational_units').select(['id', 'code', 'name', 'legal_entity_id', 'org_unit_id']).where('id', '=', toBin(unitId)).executeTakeFirst();
+    if (!r) throw notFound();
+    const u = { id: unitId, code: r.code as string, name: r.name as string, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: id(r.org_unit_id) };
+    await this.authz.assert(ctx, 'company-core.operational-unit.view', StructureService.unitScope(u));
+    return u;
+  }
+
   async getUnit(ctx: RequestContext, unitId: string) {
     const r = await this.db(ctx).selectFrom('core_operational_units').selectAll().where('id', '=', toBin(unitId)).executeTakeFirst();
     if (!r) throw notFound();

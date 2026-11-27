@@ -3,12 +3,13 @@ import { WorkflowService } from './application/workflow.service';
 import { WorkflowController } from './http/workflow.controller';
 import { manifest } from './manifest';
 import { workflowCore } from './migrations/0010_workflow_core';
+import { workflowUnitScope } from './migrations/0032_workflow_unit_scope';
 
 export const workflowModule: PaxModule = {
   manifest,
   controllers: [WorkflowController],
   providers: [WorkflowService],
-  migrations: { '0010_workflow_core': workflowCore },
+  migrations: { '0010_workflow_core': workflowCore, '0032_workflow_unit_scope': workflowUnitScope },
   /* General approval: one step by the company's executives; when nobody holds the role, the company administrators
      (fallback). Companies change the route with the definition API (an editor arrives with forms in 6.2). */
   requestTypes: [{

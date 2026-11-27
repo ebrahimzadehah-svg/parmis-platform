@@ -14,12 +14,12 @@ const ZERO = '00000000-0000-0000-0000-000000000000';
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 
 export interface SeriesInput {
-  documentType: string; scope: { type: 'company' | 'legal-entity' | 'org-unit' | 'project'; id: string | null };
+  documentType: string; scope: { type: 'company' | 'legal-entity' | 'org-unit' | 'operational-unit' | 'project'; id: string | null };
   pattern: string; reset: 'never' | 'year' | 'month'; calendar: 'gregorian' | 'persian'; assignOn?: 'create' | 'submit' | 'approve';
 }
 
 export interface NumberRequest {
-  documentType: string; scope: { projectId?: string | null; orgUnitId?: string | null; legalEntityId?: string | null };
+  documentType: string; scope: { projectId?: string | null; operationalUnitId?: string | null; orgUnitId?: string | null; legalEntityId?: string | null };
   date: string; /* YYYY-MM-DD, the document date */
   vars?: Record<string, string>;
   owner: { module: string; type: string; id: string };
@@ -68,7 +68,7 @@ export class NumberingService {
   /* db: the document's tenant-scoped transaction */
   async next(db: Kysely<any>, r: NumberRequest): Promise<string> {
     const candidates = [
-      ['project', r.scope.projectId], ['org-unit', r.scope.orgUnitId], ['legal-entity', r.scope.legalEntityId], ['company', ZERO],
+      ['project', r.scope.projectId], ['operational-unit', r.scope.operationalUnitId], ['org-unit', r.scope.orgUnitId], ['legal-entity', r.scope.legalEntityId], ['company', ZERO],
     ].filter(([, id]) => !!id) as [string, string][];
     let series: { id: Buffer; pattern: string; reset: SeriesInput['reset']; calendar: SeriesInput['calendar'] } | undefined;
     for (const [type, id] of candidates) {

@@ -32,7 +32,7 @@ const FALLBACK_ROLE = 'company-admin';
 export interface StartInput {
   requestType: string;
   subject: { module: string; type: string; id: string; title: string };
-  context: { amount?: number | null; currency?: string | null; legalEntityId?: string | null; orgUnitId?: string | null; projectId?: string | null; fields?: Record<string, string | number | boolean | null> };
+  context: { amount?: number | null; currency?: string | null; legalEntityId?: string | null; orgUnitId?: string | null; projectId?: string | null; operationalUnitId?: string | null; fields?: Record<string, string | number | boolean | null> };
 }
 
 export interface ActInput { requestId: string; expectedRound: number; stage: string; action: Extract<ActionKind, 'approve' | 'review' | 'return' | 'reject' | 'override' | 'comment'>; comment?: string; reason?: string }
@@ -113,7 +113,7 @@ export class WorkflowService {
   /* ---------- resolution ---------- */
 
   private async resolve(db: Kysely<any>, compiled: DefinitionVersion, input: StartInput, requester: string): Promise<ResolvedRoute> {
-    const scope = { legalEntityId: input.context.legalEntityId ?? null, orgUnitId: input.context.orgUnitId ?? null, projectId: input.context.projectId ?? null };
+    const scope = { legalEntityId: input.context.legalEntityId ?? null, orgUnitId: input.context.orgUnitId ?? null, projectId: input.context.projectId ?? null, operationalUnitId: input.context.operationalUnitId ?? null };
     const resolvers = new Set(compiled.stages.flatMap((s) => s.groups.map((g) => g.resolver)));
     const members = new Map<string, string[]>();
     for (const r of resolvers) {
@@ -130,7 +130,7 @@ export class WorkflowService {
     }
     const fallback = await this.company.holdersOf(db, FALLBACK_ROLE, scope);
     const ctx: RouteContext = {
-      amount: input.context.amount ?? null, currency: input.context.currency ?? null, project_id: scope.projectId, org_unit_id: scope.orgUnitId, legal_entity_id: scope.legalEntityId,
+      amount: input.context.amount ?? null, currency: input.context.currency ?? null, project_id: scope.projectId, operational_unit_id: scope.operationalUnitId, org_unit_id: scope.orgUnitId, legal_entity_id: scope.legalEntityId,
       ...Object.fromEntries(Object.entries(input.context.fields ?? {}).map(([k, v]) => [`field.${k}`, v])),
     };
     return resolveRoute(compiled, ctx, requester, (r) => members.get(r) ?? [], fallback);
@@ -165,7 +165,7 @@ export class WorkflowService {
         subject_title: input.subject.title.slice(0, 300), requester_id: toBin(requester), definition_version_id: v.id, round, previous_request_id: last?.id ?? null,
         status: 'in_progress', route: JSON.stringify(route), context: JSON.stringify(input.context), amount: input.context.amount ?? null, currency: input.context.currency ?? null,
         legal_entity_id: input.context.legalEntityId ? toBin(input.context.legalEntityId) : null, org_unit_id: input.context.orgUnitId ? toBin(input.context.orgUnitId) : null,
-        project_id: input.context.projectId ? toBin(input.context.projectId) : null, open_guard: guard, origin_channel: ctx.actor.channel, submitted_at: instant(now),
+        project_id: input.context.projectId ? toBin(input.context.projectId) : null, operational_unit_id: input.context.operationalUnitId ? toBin(input.context.operationalUnitId) : null, open_guard: guard, origin_channel: ctx.actor.channel, submitted_at: instant(now),
       }).execute();
     } catch (e) {
       if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw problem(409, 'request-open', 'This document is already in approval');
@@ -228,7 +228,7 @@ export class WorkflowService {
       if (input.action !== 'comment' && r.current_stage !== input.stage) throw problem(409, 'stale-stage', 'This stage is not the current one; reload');
       const stage = route.stages.find((s) => s.key === input.stage);
       if (!stage) throw problem(404, 'not-found', 'Not found');
-      const record = { legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null };
+      const record = { legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null };
       const delegations = await this.delegationsFor(trx);
       const now = Date.now();
 
@@ -385,14 +385,14 @@ export class WorkflowService {
 
   /* The person's effective authority = the highest live rule for this category whose scope covers the request.
      Rules are matched for the person (user) and for the roles they hold over that scope. */
-  private async authorityFor(db: Kysely<any>, userId: string, category: string, amount: number, currency: string, record: { legalEntityId: string | null; orgUnitId: string | null; projectId: string | null }) {
+  private async authorityFor(db: Kysely<any>, userId: string, category: string, amount: number, currency: string, record: { legalEntityId: string | null; orgUnitId: string | null; projectId: string | null; operationalUnitId?: string | null }) {
     const now = instant(new Date());
     const rules = await db.selectFrom('wf_authority_rules').select(['id', 'subject_kind', 'subject_ref', 'scope_type', 'scope_id', 'currency', 'max_amount', 'rule_version'])
       .where('category', '=', category).where('effective_from', '<=', now).where((eb) => eb.or([eb('effective_to', 'is', null), eb('effective_to', '>', now)])).execute();
     let best: { id: string; version: number; max: number } | null = null;
     for (const rule of rules) {
       if (rule.currency !== currency) continue; // conversion with the stored rate arrives with fx
-      const scopeOk = rule.scope_type === 'company' || (rule.scope_id && [record.legalEntityId, record.orgUnitId, record.projectId].includes(fromBin(rule.scope_id)));
+      const scopeOk = rule.scope_type === 'company' || (rule.scope_id && [record.legalEntityId, record.orgUnitId, record.projectId, record.operationalUnitId].includes(fromBin(rule.scope_id)));
       if (!scopeOk) continue;
       const holder = rule.subject_kind === 'user' ? rule.subject_ref === userId : (await this.company.holdersOf(db, rule.subject_ref, record)).includes(userId);
       if (!holder) continue;
@@ -477,7 +477,7 @@ export class WorkflowService {
     const route = json<ResolvedRoute>(r.route);
     const involved = fromBin(r.requester_id) === userId || route.stages.some((s) => s.groups.some((g) => g.members.includes(userId)));
     if (!involved) {
-      const d = await this.authz.check(ctx, 'workflow.request.view', { legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null });
+      const d = await this.authz.check(ctx, 'workflow.request.view', { legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null });
       if (!d.allowed) throw problem(404, 'not-found', 'Not found');
     }
     return this.describe(db, r);

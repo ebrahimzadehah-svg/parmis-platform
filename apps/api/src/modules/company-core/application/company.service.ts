@@ -12,7 +12,7 @@ import { covers, type OrgModel, type RecordScope, type ScopeType } from './authz
 import { AuditService } from '../../audit/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { activeTenantsOf, companiesSetUp } from '../infra/membership-directory';
-import { applyScope, AuthzService } from './authz.service';
+import { applyScope, AuthzService, loadOrgModel } from './authz.service';
 import { createRoleFromTemplate, ROLE_TEMPLATES } from './role-templates';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
@@ -174,16 +174,10 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
       .select(['m.id as membership_id', 'm.user_id', 'm.valid_to', 'a.scope_type', 'a.scope_id', 'a.include_descendants', 'a.binding', 'a.valid_from', 'a.valid_to as a_valid_to'])
       .where('r.key', '=', roleKey).where('r.status', '=', 'active').where('a.revoked_at', 'is', null).where('m.status', '=', 'active').execute();
     if (!rows.length) return [];
-    const [units, projects, teams] = await Promise.all([
-      db.selectFrom('core_org_units').select(['id', 'parent_id', 'legal_entity_id']).execute(),
-      db.selectFrom('core_projects').select(['id', 'responsible_org_unit_id', 'legal_entity_id']).execute(),
+    const [org, teams] = await Promise.all([
+      loadOrgModel(db),
       db.selectFrom('core_project_members').select(['membership_id', 'project_id', 'valid_to']).execute(),
     ]);
-    const org: OrgModel = {
-      unitParent: new Map(units.map((u) => [fromBin(u.id), u.parent_id ? fromBin(u.parent_id) : null])),
-      unitLegalEntity: new Map(units.map((u) => [fromBin(u.id), fromBin(u.legal_entity_id)])),
-      projects: new Map(projects.map((x) => [fromBin(x.id), { orgUnitId: x.responsible_org_unit_id ? fromBin(x.responsible_org_unit_id) : null, legalEntityId: fromBin(x.legal_entity_id) }])),
-    };
     const at = (v: unknown) => (v ? new Date(`${String(v).replace(' ', 'T')}Z`) : null);
     const out = new Set<string>();
     for (const r of rows) {

@@ -2,3 +2,4 @@
 export { AuthzService, applyScope } from './application/authz.service';
 export type { RecordScope, ScopeFilter, Decision } from './application/authz-engine';
 export { CompanyService, type CompanySetup } from './application/company.service';
+export { StructureService } from './application/structure.service';

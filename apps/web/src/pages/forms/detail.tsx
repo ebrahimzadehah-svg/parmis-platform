@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { useProjects } from '@/lib/project';
+import { useUnits } from '@/lib/context';
 import { navigate } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { Alert, ConfirmDialog, errorText, FormDialog, TextField, useToast } from '@/lib/ui';
@@ -66,6 +67,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
   const [dlg, setDlg] = useState<null | 'withdraw' | 'void' | 'remove' | 'send' | 'answer'>(null);
   const me = ready.user.id;
   const project = projects.data?.items.find((p) => p.id === d.projectId);
+  const unit = useUnits().data?.items.find((u) => u.id === d.operationalUnitId);
   const run = async (fn: () => Promise<unknown>, ok: string, after?: () => void) => {
     try { await fn(); toast(ok); invalidate('forms', 'inbox'); counts.refresh(); (after ?? reload)(); }
     catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
@@ -83,7 +85,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
       <PageHeader title={d.title} sub={<span className="inline-flex flex-wrap items-center gap-2">
         <span>{loc(c.name, lang)}</span>
         {numberOf(d) && <span className="num font-medium text-fg" dir="ltr">{numberOf(d)}</span>}
-        <span>· {project ? `${project.code} — ${project.name}` : t.forms.companyWide}</span>
+        <span>· {project ? `${project.code} — ${project.name}` : unit ? `${unit.code} — ${unit.name}` : t.forms.companyWide}</span>
         {c.personnel && <span className="inline-flex items-center gap-1 text-xs"><Lock className="size-3" />{t.forms.personnel}</span>}
       </span>}>
         <Badge tone={STATUS_TONE[d.status]}>{t.forms.statuses[d.status]}</Badge>
@@ -174,7 +176,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
       {dlg === 'void' && <VoidDialog id={d.id} onClose={() => setDlg(null)} onDone={() => { toast(t.forms.voidedOk); invalidate('forms', 'inbox'); reload(); }} />}
       {dlg === 'send' && c.client && <SendDialog id={d.id} dueDays={c.client.dueDays} onClose={() => setDlg(null)} onDone={reload} />}
       {dlg === 'answer' && c.client && <AnswerDialog id={d.id} results={results} label={resultLabel} kind={c.client.kind} onClose={() => setDlg(null)} onDone={reload} />}
-      <PrintForm c={c} d={d} steps={steps} project={project ? `${project.code} — ${project.name}` : t.forms.companyWide} activities={activities.data ?? []} />
+      <PrintForm c={c} d={d} steps={steps} project={project ? `${project.code} — ${project.name}` : unit ? `${unit.code} — ${unit.name}` : t.forms.companyWide} activities={activities.data ?? []} />
     </>
   );
 }

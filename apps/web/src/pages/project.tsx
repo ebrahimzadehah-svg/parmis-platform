@@ -1,7 +1,7 @@
 /* Project workspace (PHASE5_PLAN 5.3; ARCHITECTURE_BLUEPRINT 6): the same modules in the context of one project.
    A project outside the user's scope answers 404 from the API, so a typed address shows "not found" (scenario 7). */
 import { useState } from 'react';
-import { CalendarDays, FileSignature, FolderKanban, Plus, UserMinus } from 'lucide-react';
+import { CalendarDays, Factory, FileSignature, FolderKanban, Plus, UserMinus } from 'lucide-react';
 import { Badge, Button, cn, LineChart, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -9,7 +9,7 @@ import { fill, useT } from '@/lib/i18n';
 import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import type { Member, Project } from '@/lib/types';
-import { Alert, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
+import { Alert, FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { inContractScope, projectPages, visibleModules } from '@/modules/registry';
 import { MilestonesPage, milestonesOf } from './schedule/milestones';
 import { ResourcesPage } from './schedule/resources';
@@ -22,7 +22,7 @@ import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from '
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
 import { Avatar } from '@pax/ui';
-import { unitIcon, useUnits } from '@/lib/context';
+import { unitIcon, unitTypeName, useUnits } from '@/lib/context';
 
 interface TeamMember { membershipId: string; userId: string; displayName: string | null; title: string | null; validFrom: string; validTo: string | null; active: boolean; memberStatus: string }
 
@@ -135,12 +135,43 @@ function Overview({ p }: { p: Project }) {
         <p className="text-xs text-fg-2">{t.project.scheduleOff}</p>
       )}
       <ContractScope p={p} />
+      <ProjectUnit p={p} />
     </div>
   );
 }
 
 /* Contract scope (PC-5; legacy sc.js): which sections the company is committed to. Changing it hides or shows the
    sections' modules; nothing is deleted. */
+/* ADR-043: the operational unit this project builds or changes (a plant, a factory…); the unit outlives the project */
+function ProjectUnit({ p }: { p: Project }) {
+  const { t, lang } = useT();
+  const { can } = useReady();
+  const toast = useToast();
+  const units = useUnits();
+  const [value, setValue] = useState(p.operationalUnitId ?? '');
+  const list = units.data?.items ?? [];
+  if (!list.length) return null;
+  const cur = list.find((u) => u.id === p.operationalUnitId);
+  const save = async () => {
+    try { await api('PUT', `/company-core/projects/${p.id}/operational-unit`, { body: { operationalUnitId: value || null } }); invalidate('projects', 'units'); toast(t.common.saved); }
+    catch (e) { toast(errorText(t, e) || t.errors.generic, 'danger'); }
+  };
+  return (
+    <Panel title={t.ops.unit} icon={<Factory className="size-4" />}>
+      {can('company-core.project.manage') ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 min-w-[260px] rounded-md border border-line-input bg-surface px-2 text-sm">
+            <option value="">{t.ops.noUnit}</option>
+            {list.map((u) => <option key={u.id} value={u.id}>{u.code} — {u.name} ({unitTypeName(u.type, lang)})</option>)}
+          </select>
+          <Button size="sm" variant="secondary" disabled={value === (p.operationalUnitId ?? '')} onClick={() => void save()}>{t.common.save}</Button>
+        </div>
+      ) : <p className="text-sm">{cur ? `${cur.code} — ${cur.name}` : t.ops.noUnit}</p>}
+      <p className="mt-2 text-xs text-fg-2">{t.ops.projectUnitHint}</p>
+    </Panel>
+  );
+}
+
 function ContractScope({ p }: { p: Project }) {
   const { t, lang } = useT();
   const { can } = useReady();

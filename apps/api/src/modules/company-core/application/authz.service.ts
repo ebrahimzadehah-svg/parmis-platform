@@ -23,6 +23,26 @@ const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) a
 
 export interface Member { membershipId: string; userId: string; status: string; memberType: string }
 
+/* The company structure the engine needs (org units, projects, operational units): one loader for every caller */
+export async function loadOrgModel(db: Kysely<any>): Promise<OrgModel> {
+  const [units, projects, opUnits] = await Promise.all([
+    db.selectFrom('core_org_units').select(['id', 'parent_id', 'legal_entity_id']).execute(),
+    db.selectFrom('core_projects').select(['id', 'responsible_org_unit_id', 'legal_entity_id', 'operational_unit_id']).execute(),
+    db.selectFrom('core_operational_units').select(['id', 'parent_id', 'legal_entity_id', 'org_unit_id']).execute(),
+  ]);
+  return {
+    unitParent: new Map(units.map((u) => [fromBin(u.id), u.parent_id ? fromBin(u.parent_id) : null])),
+    unitLegalEntity: new Map(units.map((u) => [fromBin(u.id), fromBin(u.legal_entity_id)])),
+    projects: new Map(projects.map((p) => [fromBin(p.id), {
+      orgUnitId: p.responsible_org_unit_id ? fromBin(p.responsible_org_unit_id) : null, legalEntityId: fromBin(p.legal_entity_id),
+      operationalUnitId: p.operational_unit_id ? fromBin(p.operational_unit_id) : null,
+    }])),
+    operationalUnits: new Map(opUnits.map((u) => [fromBin(u.id), {
+      parentId: u.parent_id ? fromBin(u.parent_id) : null, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null,
+    }])),
+  };
+}
+
 @Injectable()
 export class AuthzService implements PermissionEngine {
   private readonly cache = new Map<string, Loaded>();
@@ -61,16 +81,14 @@ export class AuthzService implements PermissionEngine {
 
   private async compile(db: Kysely<any>, tenantId: string, membershipId: string, userId: string, gen: number, ver: number): Promise<Loaded> {
     const mid = toBin(membershipId); const now = new Date();
-    const [member, assignments, overrides, teams, units, projects, opUnits] = await Promise.all([
+    const [member, assignments, overrides, teams, org] = await Promise.all([
       db.selectFrom('core_memberships').select(['person_id', 'business_partner_id']).where('id', '=', mid).executeTakeFirstOrThrow(),
       db.selectFrom('core_role_assignments').select(['role_id', 'scope_type', 'scope_id', 'include_descendants', 'binding', 'valid_from', 'valid_to', 'revoked_at'])
         .where('membership_id', '=', mid).where('revoked_at', 'is', null).execute(),
       db.selectFrom('core_access_overrides').select(['permission_key', 'effect', 'scope_type', 'scope_id', 'include_descendants', 'valid_from', 'valid_to', 'revoked_at'])
         .where('membership_id', '=', mid).where('revoked_at', 'is', null).execute(),
       db.selectFrom('core_project_members').select(['project_id', 'valid_from', 'valid_to']).where('membership_id', '=', mid).execute(),
-      db.selectFrom('core_org_units').select(['id', 'parent_id', 'legal_entity_id']).execute(),
-      db.selectFrom('core_projects').select(['id', 'responsible_org_unit_id', 'legal_entity_id', 'operational_unit_id']).execute(),
-      db.selectFrom('core_operational_units').select(['id', 'parent_id', 'legal_entity_id', 'org_unit_id']).execute(),
+      loadOrgModel(db),
     ]);
     const roleIds = [...new Set(assignments.map((a) => fromBin(a.role_id)))];
     const perms = roleIds.length
@@ -105,17 +123,6 @@ export class AuthzService implements PermissionEngine {
         validFrom: parseInstant(o.valid_from)!, validTo: parseInstant(o.valid_to), revoked: o.revoked_at !== null,
       })),
     });
-    const org: OrgModel = {
-      unitParent: new Map(units.map((u) => [fromBin(u.id), u.parent_id ? fromBin(u.parent_id) : null])),
-      unitLegalEntity: new Map(units.map((u) => [fromBin(u.id), fromBin(u.legal_entity_id)])),
-      projects: new Map(projects.map((p) => [fromBin(p.id), {
-        orgUnitId: p.responsible_org_unit_id ? fromBin(p.responsible_org_unit_id) : null, legalEntityId: fromBin(p.legal_entity_id),
-        operationalUnitId: p.operational_unit_id ? fromBin(p.operational_unit_id) : null,
-      }])),
-      operationalUnits: new Map(opUnits.map((u) => [fromBin(u.id), {
-        parentId: u.parent_id ? fromBin(u.parent_id) : null, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null,
-      }])),
-    };
     return { access, principal, org, gen, ver };
   }
 

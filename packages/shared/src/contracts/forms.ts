@@ -14,6 +14,8 @@ const data = z.record(z.string().max(40), z.unknown()).refine((v) => JSON.string
 export const createSubmissionBody = z.strictObject({
   form: z.string().regex(/^[a-z][a-z0-9-]{0,59}$/),
   projectId: uuid.nullable(),
+  /* ADR-043: or an operational unit (plant, factory, warehouse…) */
+  operationalUnitId: uuid.nullable().optional(),
   data,
   /* send for approval at once (otherwise a draft) */
   submit: z.boolean().optional(),
@@ -24,7 +26,7 @@ export const voidSubmissionBody = z.strictObject({ reason: z.string().trim().min
 export const clientSentBody = z.strictObject({ on: date, ref, dueOn: date.nullable().optional() });
 export const clientAnswerBody = z.strictObject({ result: z.string().regex(/^[a-z0-9-]{1,20}$/), answer: z.string().trim().max(4000).nullable().optional(), on: date, ref });
 export const submissionQuery = z.strictObject({
-  projectId: uuid.optional(), form: z.string().max(60).optional(), status: z.enum(FORM_STATUSES).optional(),
+  projectId: uuid.optional(), operationalUnitId: uuid.optional(), form: z.string().max(60).optional(), status: z.enum(FORM_STATUSES).optional(),
   /* company: forms that belong to no project */
   company: z.enum(['1']).optional(),
 });

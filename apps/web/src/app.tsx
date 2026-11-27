@@ -79,7 +79,7 @@ function Router() {
           case 'inbox': return <InboxPage />;
           case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
           case 'forms':
-            if (second === 'new') return <FormNewPage key={route.query.get('form') ?? ''} form={route.query.get('form') ?? ''} projectId={route.query.get('project')} />;
+            if (second === 'new') return <FormNewPage key={route.query.get('form') ?? ''} form={route.query.get('form') ?? ''} projectId={route.query.get('project')} unitId={route.query.get('unit')} />;
             if (second && route.segments[2] === 'edit') return <FormEditPage key={second} id={second} />;
             return second ? <FormPage key={second} id={second} /> : <FormsPage />;
           case 'notifications': return <NotificationsPage />;

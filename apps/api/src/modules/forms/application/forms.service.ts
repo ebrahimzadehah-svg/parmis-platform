@@ -18,7 +18,7 @@ import type { ClientAnswerBody, ClientSentBody, CreateSubmissionBody, FormStatus
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
-import { AuthzService, CompanyService, applyScope } from '../../company-core/public-api';
+import { AuthzService, CompanyService, StructureService, applyScope } from '../../company-core/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { NumberingService } from '../../numbering/public-api';
@@ -37,12 +37,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const PERSONNEL = new Set(FORM_TEMPLATES.filter((t) => t.owner === 'hr').map((t) => t.key));
 const hashOf = (t: FormTemplate) => createHash('sha256').update(JSON.stringify(t.definition)).digest('hex');
 
-type Scope = { projectId: string | null; legalEntityId: string | null; orgUnitId: string | null };
+type Scope = { projectId: string | null; operationalUnitId: string | null; legalEntityId: string | null; orgUnitId: string | null };
 type Row = Record<string, any>;
 
 export interface SubmissionSummary {
   id: string; form: string; code: string; number: string | null; revision: number; title: string; status: FormStatus;
-  projectId: string | null; createdBy: string; createdAt: string; submittedAt: string | null; decidedAt: string | null;
+  projectId: string | null; operationalUnitId: string | null; createdBy: string; createdAt: string; submittedAt: string | null; decidedAt: string | null;
   stage: string | null; stageDue: string | null;
   client: { status: 'sent' | 'closed' | 'revise' | null; sentOn: string | null; dueOn: string | null; overdue: boolean; result: string | null };
   amount: number | null; currency: string | null; version: number;
@@ -54,6 +54,7 @@ export class FormsService {
     @Inject(Database) private readonly database: Database,
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(StructureService) private readonly structure: StructureService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
@@ -66,7 +67,7 @@ export class FormsService {
   private async can(ctx: RequestContext, permission: string, scope: Scope) { return (await this.authz.check(ctx, permission, scope)).allowed; }
   private template(key: string): FormTemplate { const t = formTemplate(key); if (!t) throw notFound(); return t; }
   private scopeOf(r: Row): Scope {
-    return { projectId: r.project_id ? fromBin(r.project_id) : null, legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null };
+    return { projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null };
   }
 
   /* ---------- the catalogue ---------- */
@@ -156,7 +157,7 @@ export class FormsService {
     const due = day(r.client_due_on);
     return {
       id: fromBin(r.id), form: r.form_key, code: t?.code ?? '', number: r.number ?? null, revision: Number(r.revision), title: r.title, status: r.status,
-      projectId: r.project_id ? fromBin(r.project_id) : null, createdBy: r.created_by ? fromBin(r.created_by) : '', createdAt: iso(r.created_at)!, submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at),
+      projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, createdBy: r.created_by ? fromBin(r.created_by) : '', createdAt: iso(r.created_at)!, submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at),
       stage: r._stage ?? null, stageDue: iso(r._due),
       client: { status: r.client_status ?? null, sentOn: day(r.client_sent_on), dueOn: due, overdue: r.client_status === 'sent' && !!due && today() > due, result: r.client_result ?? null },
       amount: r.amount === null || r.amount === undefined ? null : Number(r.amount), currency: r.currency ?? null, version: Number(r.version),
@@ -167,18 +168,20 @@ export class FormsService {
     const me = this.me(ctx);
     const db = this.db(ctx);
     let scope: Scope | null = null;
-    if (q.projectId) { const p = await this.company.getProject(ctx, q.projectId); scope = { projectId: p.id, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId }; }
+    if (q.projectId) { const p = await this.company.getProject(ctx, q.projectId); scope = { projectId: p.id, operationalUnitId: null, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId }; }
+    else if (q.operationalUnitId) { const u = await this.structure.unitRecord(ctx, q.operationalUnitId); scope = { projectId: null, operationalUnitId: u.id, legalEntityId: u.legalEntityId, orgUnitId: u.orgUnitId }; }
     const narrow = <Q extends { where: (...a: any[]) => Q }>(qb: Q): Q => {
       let x = qb;
       if (q.projectId) x = x.where('project_id', '=', toBin(q.projectId));
-      if (q.company) x = x.where('project_id', 'is', null);
+      if (q.operationalUnitId) x = x.where('operational_unit_id', '=', toBin(q.operationalUnitId));
+      if (q.company) x = x.where('project_id', 'is', null).where('operational_unit_id', 'is', null);
       if (q.form) x = x.where('form_key', '=', q.form);
       if (q.status) x = x.where('status', '=', q.status);
       return x;
     };
     const base = () => db.selectFrom('frm_submissions').selectAll();
     const personnel = [...PERSONNEL];
-    const cols = { legalEntity: 'legal_entity_id', orgUnit: 'org_unit_id', project: 'project_id' };
+    const cols = { legalEntity: 'legal_entity_id', orgUnit: 'org_unit_id', operationalUnit: 'operational_unit_id', project: 'project_id' };
     const [viewF, persF] = await Promise.all([this.authz.scopeFilter(ctx, 'forms.submission.view'), this.authz.scopeFilter(ctx, 'forms.personnel.view')]);
     const [a, b, c] = await Promise.all([
       applyScope(narrow(base().where('form_key', 'not in', personnel)), viewF, cols).where('status', '!=', 'draft').orderBy('created_at', 'desc').limit(1000).execute(),
@@ -231,15 +234,21 @@ export class FormsService {
 
   /* ---------- writing ---------- */
 
-  private async scopeFor(ctx: RequestContext, t: FormTemplate, projectId: string | null): Promise<Scope> {
-    if (t.scope === 'project' && !projectId) throw new ProblemException(400, 'project-required', 'Choose the project this form is about');
-    if (!projectId) {
-      const d = await this.authz.check(ctx, 'forms.entry.create', { projectId: null, legalEntityId: null, orgUnitId: null });
-      if (!d.allowed && d.reason !== 'no-grant') throw new ProblemException(400, 'project-required', 'Choose the project this form is about');
-      return { projectId: null, legalEntityId: null, orgUnitId: null };
+  /* where the form is filed: a project, an operational unit (plant, factory, warehouse…) or the company.
+     Forms of kind 'project' need a project or a unit (a context of work); 'either' may also be company-wide. */
+  private async scopeFor(ctx: RequestContext, t: FormTemplate, projectId: string | null, unitId: string | null = null): Promise<Scope> {
+    if (projectId) {
+      const p = await this.company.getProject(ctx, projectId);
+      return { projectId: p.id, operationalUnitId: null, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId };
     }
-    const p = await this.company.getProject(ctx, projectId);
-    return { projectId: p.id, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId };
+    if (unitId) {
+      const u = await this.structure.unitRecord(ctx, unitId);
+      return { projectId: null, operationalUnitId: u.id, legalEntityId: u.legalEntityId, orgUnitId: u.orgUnitId };
+    }
+    if (t.scope === 'project') throw new ProblemException(400, 'project-required', 'Choose the project or unit this form is about');
+    const d = await this.authz.check(ctx, 'forms.entry.create', { projectId: null, legalEntityId: null, orgUnitId: null });
+    if (!d.allowed && d.reason !== 'no-grant') throw new ProblemException(400, 'project-required', 'Choose the project or unit this form is about');
+    return { projectId: null, operationalUnitId: null, legalEntityId: null, orgUnitId: null };
   }
 
   /* drafts keep incomplete data; only a wrong type or an unknown field is refused */
@@ -265,19 +274,19 @@ export class FormsService {
   async create(ctx: RequestContext, b: CreateSubmissionBody): Promise<{ id: string; status: FormStatus; number: string | null }> {
     const me = this.me(ctx);
     const t = this.template(b.form);
-    const scope = await this.scopeFor(ctx, t, b.projectId);
+    const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
     await this.authz.assert(ctx, 'forms.entry.create', scope);
     return this.db(ctx).transaction().execute(async (trx) => {
       const d = await this.ensureDefinition(trx, t, me);
       const values = this.check(d.schema, b.data, !!b.submit);
       const id = uuidv7();
       await trx.insertInto('frm_submissions').values({
-        id: toBin(id), definition_id: d.definitionId, version_id: d.versionId, form_key: t.key, project_id: scope.projectId && toBin(scope.projectId),
+        id: toBin(id), definition_id: d.definitionId, version_id: d.versionId, form_key: t.key, project_id: scope.projectId && toBin(scope.projectId), operational_unit_id: scope.operationalUnitId && toBin(scope.operationalUnitId),
         legal_entity_id: scope.legalEntityId && toBin(scope.legalEntityId), org_unit_id: scope.orgUnitId && toBin(scope.orgUnitId),
         title: await this.titleOf(t, d.schema, values), data: JSON.stringify(values), amount: formAmount(d.schema, values), currency: typeof values.cur === 'string' ? values.cur : null,
         status: 'draft', created_by: toBin(me), updated_by: toBin(me),
       }).execute();
-      await this.audit.record(trx, ctx, { action: 'forms.entry.created', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, projectId: scope.projectId } });
+      await this.audit.record(trx, ctx, { action: 'forms.submission.created', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, projectId: scope.projectId } });
       if (!b.submit) return { id, status: 'draft' as FormStatus, number: null };
       const r = await this.load(trx, id, true);
       return this.submitIn(trx, ctx, r, t, me);
@@ -323,11 +332,14 @@ export class FormsService {
     let number: string | null = r.number ?? null;
     if (!number) {
       const project = scope.projectId ? await this.company.getProject(ctx, scope.projectId) : null;
+      const unit = !project && scope.operationalUnitId ? await this.structure.unitRecord(ctx, scope.operationalUnitId) : null;
       number = await this.numbering.next(trx, {
-        documentType: `forms.${t.key}`, scope, date: today(), vars: { CODE: t.code, PRJ: project?.code ?? '' }, owner: { module: 'forms', type: 'submission', id },
+        documentType: `forms.${t.key}`, scope, date: today(), vars: { CODE: t.code, PRJ: project?.code ?? unit?.code ?? '' }, owner: { module: 'forms', type: 'submission', id },
         fallback: project
           ? { scope: { type: 'project', id: project.id }, pattern: '{PRJ}-{CODE}-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' }
-          : { scope: { type: 'company', id: null }, pattern: '{CODE}-{YYYY}-{SEQ:4}', reset: 'year', calendar: 'persian', assignOn: 'submit' },
+          : unit
+            ? { scope: { type: 'operational-unit', id: unit.id }, pattern: '{PRJ}-{CODE}-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' }
+            : { scope: { type: 'company', id: null }, pattern: '{CODE}-{YYYY}-{SEQ:4}', reset: 'year', calendar: 'persian', assignOn: 'submit' },
       });
     }
     const now = instant(new Date());
@@ -358,7 +370,7 @@ export class FormsService {
     this.me(ctx);
     const t = this.template(b.form);
     if (!t.approval) return { error: null, stages: [], names: {} };
-    const scope = await this.scopeFor(ctx, t, b.projectId);
+    const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
     await this.authz.assert(ctx, 'forms.entry.create', scope);
     const route = await this.workflow.previewRoute(ctx, {
       requestType: `forms.${t.key}`, subject: { module: 'forms', type: 'submission', id: uuidv7(), title: t.name.en },
@@ -466,7 +478,7 @@ export class FormsService {
       const d = await this.ensureDefinition(trx, t, me);
       const nid = uuidv7();
       await trx.insertInto('frm_submissions').values({
-        id: toBin(nid), definition_id: d.definitionId, version_id: d.versionId, form_key: r.form_key, project_id: r.project_id, legal_entity_id: r.legal_entity_id, org_unit_id: r.org_unit_id,
+        id: toBin(nid), definition_id: d.definitionId, version_id: d.versionId, form_key: r.form_key, project_id: r.project_id, operational_unit_id: r.operational_unit_id, legal_entity_id: r.legal_entity_id, org_unit_id: r.org_unit_id,
         title: r.title, data: typeof r.data === 'string' ? r.data : JSON.stringify(r.data), amount: r.amount, currency: r.currency, number: r.number, revision: Number(r.revision) + 1, previous_id: r.id,
         status: 'draft', created_by: toBin(me), updated_by: toBin(me),
       }).execute();

@@ -4,7 +4,7 @@
    project: the same pages and data, opened from the unit. */
 import { useMemo, useState } from 'react';
 import { ChevronRight, FolderKanban, Layers, MapPin, Pencil, Plus } from 'lucide-react';
-import { Badge, Button, cn, Code, Panel } from '@pax/ui';
+import { Badge, Button, cn, Code, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { CAPABILITIES, LIFECYCLE_STAGE_KEYS, LIFECYCLE_STAGES, OPERATIONAL_UNIT_TYPE_KEYS } from '@pax/shared';
 import { api } from '@/lib/api';
 import { l3, unitIcon, unitTypeName, useUnits, type OperationalUnit } from '@/lib/context';
@@ -15,6 +15,8 @@ import { useReady } from '@/lib/session';
 import type { LegalEntity, OrgUnit } from '@/lib/types';
 import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { moduleOf } from '@/modules/registry';
+import { navigate as go, useRoute } from '@/lib/router';
+import { FormsRegister } from '../forms/register';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge } from '../common';
 
@@ -165,6 +167,9 @@ export function UnitPage({ id }: { id: string }) {
   const units = useUnits();
   const [edit, setEdit] = useState(false);
   const o = t.ops;
+  const route = useRoute();
+  const { can } = useReady();
+  const tab = route.query.get('tab') ?? 'overview';
   return (
     <Shell crumbs={[{ label: o.title, path: '/operations' }, { label: r.data ? `${r.data.code} — ${r.data.name}` : '…' }]}>
       <Loaded r={r}>{(u) => {
@@ -180,6 +185,10 @@ export function UnitPage({ id }: { id: string }) {
               <Badge tone={stageTone(u.lifecycleStage)}>{stageName(u.lifecycleStage, lang)}</Badge><StatusBadge status={u.status} /></span>}>
               {u.canManage && <Button variant="secondary" onClick={() => setEdit(true)}><Pencil className="size-4" />{t.common.edit}</Button>}
             </PageHeader>
+            <Tabs value={tab} onValueChange={(v) => go(`/u/${id}`, { tab: v }, { replace: true })}>
+            <TabsList><TabsTrigger value="overview">{t.project.overview}</TabsTrigger>{can('forms.entry.create') && <TabsTrigger value="forms">{t.forms.tab}</TabsTrigger>}</TabsList>
+            {can('forms.entry.create') && <TabsContent value="forms" className="pt-4"><FormsRegister projectId={null} unitId={id} /></TabsContent>}
+            <TabsContent value="overview" className="pt-4">
             <div className="flex flex-col gap-4">
               <Panel title={o.lifecycle}>
                 <ol className="flex flex-wrap items-center gap-1 text-2xs">
@@ -227,6 +236,8 @@ export function UnitPage({ id }: { id: string }) {
                 </Panel>
               )}
             </div>
+            </TabsContent>
+            </Tabs>
             {edit && structure.data && <UnitDialog init={{ ...u, projects: u.projects.length }} entities={structure.data.entities} orgUnits={structure.data.orgUnits} units={units.data?.items ?? []} onClose={() => setEdit(false)} />}
           </>
         );

@@ -319,7 +319,7 @@ export const en = {
     mr: { total: 'Total expenses', advance: 'Advance received', pay: 'To pay the traveller', refund: 'To be refunded by the traveller' },
     tab: 'Forms', title: 'Forms', sub: 'Leave, trips, purchases, RFIs, inspections, minutes… filled in, approved and numbered in one place.',
     newForm: 'New form', pick: 'Choose a form', pickSub: 'Ready-made forms. Each one goes to the right people for approval and gets its number when sent.', search: 'Search forms…',
-    groups: { internal: 'Internal', client: 'With the client' }, all: 'All forms', allStatuses: 'All statuses', onlyMine: 'Only mine', companyWide: 'Company (no project)', project: 'Project', chooseProject: 'Choose the project',
+    groups: { internal: 'Internal', client: 'With the client' }, all: 'All forms', allStatuses: 'All statuses', onlyMine: 'Only mine', companyWide: 'Company (no project)', project: 'Project or unit', chooseProject: 'Choose the project or unit',
     personnelShort: 'Personnel form', personnel: 'Personnel form: only you, its approvers, HR and management see it.', incoming: 'Received from the client',
     cols: { number: 'Number', title: 'Title', form: 'Form', status: 'Status', client: 'Client', due: 'Answer due', by: 'Filled in by', date: 'Date', stage: 'Waiting for', project: 'Project' },
     statuses: { draft: 'Draft', in_approval: 'In approval', returned: 'Returned', approved: 'Approved', rejected: 'Rejected', final: 'Final', voided: 'Voided' },
@@ -351,7 +351,7 @@ export const en = {
     sheet: { sign: 'Signature', name: 'Name', date: 'Date', footer: 'Printed from PAX on {d} · {n}', client: 'For the client', page: 'Form' },
   },
   ops: {
-    title: 'Operations', sub: 'Sites, factories, power plants, warehouses and branches: each with its own identity and lifecycle. Projects attach to them; they outlive projects.',
+    projectUnitHint: 'The plant, factory or site this project builds or changes. The unit keeps its identity after the project closes.', title: 'Operations', sub: 'Sites, factories, power plants, warehouses and branches: each with its own identity and lifecycle. Projects attach to them; they outlive projects.',
     newUnit: 'New unit', newSubUnit: 'Add a sub-unit', all: 'All', search: 'Search units…', emptyTitle: 'No operational unit yet',
     empty: 'Add your factories, power plants, warehouses or branches when you need them. A company can use PAX without any unit or project.',
     type: 'Kind', stage: 'Lifecycle stage', legalEntity: 'Legal entity (owner)', parent: 'Part of', noParent: '— none (top level) —', orgUnit: 'Responsible department',

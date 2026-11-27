@@ -1075,6 +1075,20 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     record('forms: overtime hours are counted from the times', (await forms.get(ctxOf(emp), dr.id)).data.hrs === 3.5);
     record('forms: a draft never sent is deleted', (await slug(forms.remove(ctxOf(emp), dr.id))) === 'ok' && (await slug(forms.get(ctxOf(emp), dr.id))) === 'not-found');
 
+    /* ADR-043: a form filed for an operational unit: the unit's own number, the unit's supervisor */
+    {
+      const { StructureService } = await import('./modules/company-core/public-api');
+      const structure = app.get(StructureService);
+      const leId = (await company.listLegalEntities(sys))[0]!.id;
+      const plant = (await structure.createUnit(ctxOf(admin), { code: 'PV9', name: 'Plant 9', type: 'power-plant', legalEntityId: leId })).id;
+      await company.assignRole(sys, { membershipId: mid(mate), roleKey: 'site-supervisor', scope: { type: 'operational-unit', id: plant, includeDescendants: true }, reason: 'selftest' }, admin);
+      const uf = await forms.create(ctxOf(hr), { form: 'leave', projectId: null, operationalUnitId: plant, data: { p: hr, type: 'annual', from: '2026-12-20' }, submit: true });
+      record('forms: a form filed for a plant gets the plant\'s own number', uf.number === 'PV9-LV-0001', uf.number ?? '');
+      record('forms: the supervisor given a role on that plant only receives it', (await wf.inbox(ctxOf(mate), mate)).some((x) => x.title.startsWith('PV9-LV-0001')));
+      record('forms: the plant\'s register lists it', (await forms.list(ctxOf(hr), { operationalUnitId: plant })).items.some((x) => x.id === uf.id && x.operationalUnitId === plant));
+      record('forms: a form of the field needs a project or a unit', (await slug(forms.create(ctxOf(hr), { form: 'inspection-request', projectId: null, data: {} }))) === 'project-required');
+    }
+
     /* isolation */
     record('forms: another company cannot see the form (404)', (await slug(forms.get({ ...ctxOf(emp), tenantId: uuidv7() }, d1.id))) === 'not-found');
     const tdb = database.tenant(sys);

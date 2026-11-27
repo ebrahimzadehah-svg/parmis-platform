@@ -8,6 +8,7 @@ import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { useProjects } from '@/lib/project';
+import { unitTypeName, useUnits } from '@/lib/context';
 import { navigate } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { Alert, errorText, useToast } from '@/lib/ui';
@@ -18,14 +19,14 @@ import { loc, numberOf, STATUS_TONE, useFormCatalogue, type CatalogueForm, type 
 
 type Values = Record<string, unknown>;
 
-export function FormNewPage({ form, projectId }: { form: string; projectId: string | null }) {
+export function FormNewPage({ form, projectId, unitId = null }: { form: string; projectId: string | null; unitId?: string | null }) {
   const { t } = useT();
   const cat = useFormCatalogue();
   return (
     <Shell crumbs={[{ label: t.forms.title, path: '/forms' }, { label: t.forms.newForm }]}>
       <Loaded r={cat}>{(items) => {
         const c = items.find((x) => x.key === form);
-        return c ? <Editor c={c} initialProject={projectId} detail={null} /> : <div className="py-8"><Alert>{t.errors['not-found']}</Alert></div>;
+        return c ? <Editor c={c} initialProject={projectId} initialUnit={unitId} detail={null} /> : <div className="py-8"><Alert>{t.errors['not-found']}</Alert></div>;
       }}</Loaded>
     </Shell>
   );
@@ -46,7 +47,7 @@ export function FormEditPage({ id }: { id: string }) {
   );
 }
 
-function Editor({ c, initialProject, detail }: { c: CatalogueForm; initialProject: string | null; detail: SubmissionDetail | null }) {
+function Editor({ c, initialProject, initialUnit = null, detail }: { c: CatalogueForm; initialProject: string | null; initialUnit?: string | null; detail: SubmissionDetail | null }) {
   const { t, lang, fmt } = useT();
   const { ready } = useReady();
   const toast = useToast();
@@ -55,6 +56,8 @@ function Editor({ c, initialProject, detail }: { c: CatalogueForm; initialProjec
   const people = usePeopleList();
   const def = detail?.schema ?? c.definition;
   const [projectId, setProjectId] = useState<string | null>(initialProject);
+  const [unitId, setUnitId] = useState<string | null>(detail ? detail.operationalUnitId ?? null : initialUnit);
+  const opUnits = useUnits();
   const [values, setValues] = useState<Values>(() => {
     if (detail) return detail.data;
     const v: Values = initialValues(def, lang);
@@ -71,17 +74,17 @@ function Editor({ c, initialProject, detail }: { c: CatalogueForm; initialProjec
   const needsActivities = def.fields.some((f) => f.type === 'activity');
   const activities = useActivities(projectId, needsActivities);
   const ctx: RenderCtx = { people: people.data?.items ?? [], activities: activities.data ?? [], currency: '' };
-  const projectOk = c.scope === 'either' || !!projectId;
+  const projectOk = c.scope === 'either' || !!projectId || !!unitId;
 
   /* who would approve it now (debounced: the route may depend on the amount and the named people) */
   const [route, setRoute] = useState<{ error: string | null; stages: { key: string; skipped: string | null; groups: { members: string[]; fallback: boolean }[] }[]; names: Record<string, string | null> } | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const routeKey = JSON.stringify([projectId, values.p2, values.amt, values.adv, c.key]);
+  const routeKey = JSON.stringify([projectId, unitId, values.p2, values.amt, values.adv, c.key]);
   useEffect(() => {
     if (!c.approval || !projectOk) { setRoute(null); return; }
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      api<typeof route>('POST', '/forms/route-preview', { quiet: true, body: { form: c.key, projectId, data: prepareForm(def, values).values } }).then(setRoute, () => setRoute(null));
+      api<typeof route>('POST', '/forms/route-preview', { quiet: true, body: { form: c.key, projectId, operationalUnitId: unitId, data: prepareForm(def, values).values } }).then(setRoute, () => setRoute(null));
     }, 400);
     return () => window.clearTimeout(timer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,7 +101,7 @@ function Editor({ c, initialProject, detail }: { c: CatalogueForm; initialProjec
     try {
       let sid = id; let ver = version;
       if (!sid) {
-        const r = await api<{ id: string; status: string; number: string | null }>('POST', '/forms/submissions', { body: { form: c.key, projectId, data: values, submit: send } });
+        const r = await api<{ id: string; status: string; number: string | null }>('POST', '/forms/submissions', { body: { form: c.key, projectId, operationalUnitId: unitId, data: values, submit: send } });
         sid = r.id; setId(r.id);
         if (send) { done(r.id, r.number, c.approval); return; }
         ver = 1;
@@ -154,9 +157,10 @@ function Editor({ c, initialProject, detail }: { c: CatalogueForm; initialProjec
               {!detail && (
                 <label className="flex max-w-md flex-col gap-1 text-xs font-medium text-fg-2">
                   {t.forms.project}{c.scope === 'project' && <span className="text-danger"> *</span>}
-                  <select value={projectId ?? ''} onChange={(e) => { setProjectId(e.target.value || null); setErrors({}); }} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm text-fg">
+                  <select value={projectId ? `p:${projectId}` : unitId ? `u:${unitId}` : ''} onChange={(e) => { const v = e.target.value; setProjectId(v.startsWith('p:') ? v.slice(2) : null); setUnitId(v.startsWith('u:') ? v.slice(2) : null); setErrors({}); }} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm text-fg">
                     {c.scope === 'either' ? <option value="">{t.forms.companyWide}</option> : <option value="">{t.forms.chooseProject}</option>}
-                    {projectList.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
+                    {projectList.length > 0 && <optgroup label={t.nav.projects}>{projectList.map((p) => <option key={p.id} value={`p:${p.id}`}>{p.code} — {p.name}</option>)}</optgroup>}
+                    {(opUnits.data?.items.length ?? 0) > 0 && <optgroup label={t.nav.operations}>{opUnits.data!.items.map((u) => <option key={u.id} value={`u:${u.id}`}>{u.code} — {u.name} ({unitTypeName(u.type, lang)})</option>)}</optgroup>}
                   </select>
                   {errors.project && <span className="text-2xs text-danger">{errors.project}</span>}
                 </label>

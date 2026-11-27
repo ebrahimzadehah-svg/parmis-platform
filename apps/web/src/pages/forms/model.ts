@@ -14,7 +14,7 @@ export interface CatalogueForm {
 export type FormStatus = 'draft' | 'in_approval' | 'returned' | 'approved' | 'rejected' | 'final' | 'voided';
 export interface SubmissionSummary {
   id: string; form: string; code: string; number: string | null; revision: number; title: string; status: FormStatus;
-  projectId: string | null; createdBy: string; createdAt: string; submittedAt: string | null; decidedAt: string | null; stage: string | null; stageDue: string | null;
+  projectId: string | null; operationalUnitId?: string | null; createdBy: string; createdAt: string; submittedAt: string | null; decidedAt: string | null; stage: string | null; stageDue: string | null;
   client: { status: 'sent' | 'closed' | 'revise' | null; sentOn: string | null; dueOn: string | null; overdue: boolean; result: string | null };
   amount: number | null; currency: string | null; version: number;
 }

@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { useProjects } from '@/lib/project';
+import { useUnits } from '@/lib/context';
 import { navigate } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { Alert } from '@/lib/ui';
@@ -28,13 +29,14 @@ export function FormsPage() {
   );
 }
 
-export function FormsRegister({ projectId }: { projectId: string | null }) {
+export function FormsRegister({ projectId, unitId = null }: { projectId: string | null; unitId?: string | null }) {
   const { t, lang, fmt } = useT();
   const { ready } = useReady();
   const me = ready.user.id;
   const cat = useFormCatalogue();
-  const r = useResource((signal) => api<Register>('GET', `/forms/submissions${projectId ? `?projectId=${projectId}` : ''}`, { signal }), [projectId], ['forms']);
+  const r = useResource((signal) => api<Register>('GET', `/forms/submissions${projectId ? `?projectId=${projectId}` : unitId ? `?operationalUnitId=${unitId}` : ''}`, { signal }), [projectId, unitId], ['forms']);
   const projects = useProjects();
+  const units = useUnits();
   const people = usePeople();
   const [form, setForm] = useState('');
   const [status, setStatus] = useState<'' | FormStatus | 'waiting' | 'overdue'>('');
@@ -42,7 +44,7 @@ export function FormsRegister({ projectId }: { projectId: string | null }) {
   const [q, setQ] = useState('');
   const [pick, setPick] = useState(false);
   const byKey = useMemo(() => new Map((cat.data ?? []).map((c) => [c.key, c])), [cat.data]);
-  const projectName = (id: string | null) => { const p = projects.data?.items.find((x) => x.id === id); return p ? p.code : t.forms.companyWide; };
+  const projectName = (id: string | null, unit?: string | null) => { const p = projects.data?.items.find((x) => x.id === id); if (p) return p.code; const u = units.data?.items.find((x) => x.id === unit); return u ? u.code : t.forms.companyWide; };
 
   return (
     <Loaded r={r}>{(d) => {
@@ -91,7 +93,7 @@ export function FormsRegister({ projectId }: { projectId: string | null }) {
               <div className="overflow-x-auto scroll-thin">
                 <table className="w-full min-w-[920px] text-sm">
                   <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
-                    <th>{t.forms.cols.number}</th><th>{t.forms.cols.title}</th><th>{t.forms.cols.form}</th>{!projectId && <th>{t.forms.cols.project}</th>}
+                    <th>{t.forms.cols.number}</th><th>{t.forms.cols.title}</th><th>{t.forms.cols.form}</th>{!projectId && !unitId && <th>{t.forms.cols.project}</th>}
                     <th>{t.forms.cols.by}</th><th>{t.forms.cols.date}</th><th>{t.forms.cols.status}</th><th>{t.forms.cols.client}</th>
                   </tr></thead>
                   <tbody className="divide-y divide-line">
@@ -102,7 +104,7 @@ export function FormsRegister({ projectId }: { projectId: string | null }) {
                           <td className="whitespace-nowrap text-xs" dir="ltr">{numberOf(x) ?? <span className="text-fg-3">—</span>}</td>
                           <td className="max-w-[320px]"><a href={`#/forms/${x.id}`} className="block truncate hover:underline" onClick={(e) => e.stopPropagation()}><bdi>{x.title}</bdi></a></td>
                           <td className="text-xs"><span className="inline-flex items-center gap-1">{c?.personnel && <Lock className="size-3 text-fg-3" aria-label={t.forms.personnel} />}{loc(c?.name, lang)}</span></td>
-                          {!projectId && <td className="text-xs" dir="ltr">{projectName(x.projectId)}</td>}
+                          {!projectId && !unitId && <td className="text-xs" dir="ltr">{projectName(x.projectId, x.operationalUnitId)}</td>}
                           <td className="text-xs">{people(x.createdBy) ?? '—'}</td>
                           <td className="num whitespace-nowrap text-xs">{fmt.date(x.submittedAt ?? x.createdAt)}</td>
                           <td><Badge tone={STATUS_TONE[x.status]}>{t.forms.statuses[x.status]}</Badge></td>
@@ -118,19 +120,19 @@ export function FormsRegister({ projectId }: { projectId: string | null }) {
               </div>
             )}
           </Panel>
-          {pick && cat.data && <PickDialog forms={cat.data} projectId={projectId} onClose={() => setPick(false)} />}
+          {pick && cat.data && <PickDialog forms={cat.data} projectId={projectId} unitId={unitId} onClose={() => setPick(false)} />}
         </div>
       );
     }}</Loaded>
   );
 }
 
-function PickDialog({ forms, projectId, onClose }: { forms: CatalogueForm[]; projectId: string | null; onClose: () => void }) {
+function PickDialog({ forms, projectId, unitId, onClose }: { forms: CatalogueForm[]; projectId: string | null; unitId: string | null; onClose: () => void }) {
   const { t, lang , fmt } = useT();
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
   const shown = forms.filter((f) => (!needle || `${loc(f.name, lang)} ${f.code} ${f.name.en}`.toLowerCase().includes(needle)));
-  const go = (f: CatalogueForm) => { onClose(); navigate('/forms/new', { form: f.key, project: projectId ?? undefined }); };
+  const go = (f: CatalogueForm) => { onClose(); navigate('/forms/new', { form: f.key, project: projectId ?? undefined, unit: unitId ?? undefined }); };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent title={t.forms.pick} description={t.forms.pickSub} closeLabel={t.common.close} className="w-[min(760px,calc(100vw-32px))]">
