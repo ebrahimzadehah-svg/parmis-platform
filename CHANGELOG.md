@@ -6,6 +6,17 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Site and daily reports, step S-1 (PHASE6_PLAN 6.3) — 2026-11-27 [1405/09/06]
+- Report units (phase × discipline) with reporters and approvers, the list of works linked to schedule activities.
+- Daily reports: works by our crews, subcontractors or staff (listed or not), completed activities, people, office staff,
+  machines, weather and safety, stoppages, notes, photos; autosave; copy from the previous report; numbers given on the
+  first sending and kept; approval by the unit's approvers on the workflow engine (never on one's own report); what is
+  left of a work counts reports waiting for approval; closed period respected; cancel with a reason, delete only a draft
+  never sent; taking an approval back.
+- Approved reports drive the schedule (percent and actual dates, one combination rule; event site.progress.reported).
+- The day of the project and its print; report print with the company logo. Migration 0039; legacy inventory and design
+  in docs/modules (LEGACY_SITE_INVENTORY.md, site.md).
+
 ### Forms F-3: files, signed copy, sent and received register, company logo — 2026-11-27 [1405/09/06]
 - Documents shared service: upload with a type allowlist read from the content (PDF, images, Office, DWG/DXF, ZIP,
   CSV/text; never HTML, SVG, XML or programs), cleaned names, plan file size (25 MB by default), storage usage, links to

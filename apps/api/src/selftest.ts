@@ -1620,8 +1620,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('site: a draft never sent is deleted', (await slug(site.remove(ctxOf(rep), r3))) === 'ok' && (await slug(site.get(ctxOf(rep), r3))) === 'not-found');
     record('site: a numbered report is cancelled with a reason, never deleted', (await slug(site.remove(ctxOf(rep), r1))) === 'invalid-state'
       && (await slug(site.cancel(ctxOf(rep), r1, 'wrong unit', d1c.version))) === 'ok' && (await site.get(ctxOf(rep), r1)).status === 'cancelled');
-    const day = await site.day(ctxOf(pm), pA, '2026-01-10');
-    record('site: the day of the project shows each unit and its reports', day.units.length === 1 && day.totals.units === 1 && day.units[0]!.reports.some((x) => x.id === r2));
+    const day = await site.day(ctxOf(rep), pA, '2026-01-10');
+    const dayPm = await site.day(ctxOf(pm), pA, '2026-01-10');
+    record('site: the day of the project shows each unit and its reports; a draft stays with its writer', day.units.length === 1 && day.totals.units === 1 && day.units[0]!.reports.some((x) => x.id === r2) && !dayPm.units[0]!.reports.some((x) => x.id === r2));
     record('site: a work already reported cannot be removed from the list', (await slug(site.saveItems(ctxOf(pm), pA, { items: [] }))) === 'in-use');
   } finally {
     await app.close();

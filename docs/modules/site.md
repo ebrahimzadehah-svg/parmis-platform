@@ -1,6 +1,6 @@
 # ماژول `site` — کارگاه و گزارش روزانه
 
-وضعیت: **طراحی S-1** (PHASE6_PLAN 6.3، ۱۴۰۵/۰۹/۰۶). فهرست امکانات قدیمی: [LEGACY_SITE_INVENTORY](LEGACY_SITE_INVENTORY.md). مدل داده: [DATA_MODEL](../phase1/DATA_MODEL.md) بخش ۶-۲.
+وضعیت: **S-1 ساخته شد** (PHASE6_PLAN 6.3، ۱۴۰۵/۰۹/۰۶). فهرست امکانات قدیمی: [LEGACY_SITE_INVENTORY](LEGACY_SITE_INVENTORY.md). مدل داده: [DATA_MODEL](../phase1/DATA_MODEL.md) بخش ۶-۲.
 
 ## ۱. جایگاه
 
