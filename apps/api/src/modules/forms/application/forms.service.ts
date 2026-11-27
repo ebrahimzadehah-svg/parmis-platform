@@ -11,7 +11,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  CLIENT_RESULTS, FORM_TEMPLATES, formAmount, formTemplate, prepareForm,
+  CLIENT_RESULTS, FORM_TEMPLATES, formAmount, formRequestType, isCustomForm, prepareForm,
   type FieldError, type FormDefinition, type FormTemplate, type FormValues,
 } from '@pax/domain';
 import type { ClientAnswerBody, ClientSentBody, CreateSubmissionBody, FormStatus, RequestContext, SubmissionQuery } from '@pax/shared';
@@ -23,6 +23,8 @@ import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { WorkflowService } from '../../workflow/public-api';
+import { ActionsService } from './actions.service';
+import { PERSONNEL, codeOf, companyForms, currentForm, versionForm, type Form } from './custom';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
@@ -33,8 +35,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/* personnel forms: seen only by HR and management besides the person and the approvers */
-export const PERSONNEL = new Set(FORM_TEMPLATES.filter((t) => t.owner === 'hr').map((t) => t.key));
+export { PERSONNEL };
 const hashOf = (t: FormTemplate) => createHash('sha256').update(JSON.stringify(t.definition)).digest('hex');
 
 type Scope = { projectId: string | null; operationalUnitId: string | null; legalEntityId: string | null; orgUnitId: string | null };
@@ -60,28 +61,39 @@ export class FormsService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
+    @Inject(ActionsService) private readonly actions: ActionsService,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw new ProblemException(403, 'permission-denied', 'Forms are filled in by a person'); return ctx.actor.userId; }
   private async can(ctx: RequestContext, permission: string, scope: Scope) { return (await this.authz.check(ctx, permission, scope)).allowed; }
-  private template(key: string): FormTemplate { const t = formTemplate(key); if (!t) throw notFound(); return t; }
   private scopeOf(r: Row): Scope {
     return { projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null };
   }
 
   /* ---------- the catalogue ---------- */
 
-  catalogue() {
-    return FORM_TEMPLATES.map((t) => ({
+  /* the ready-made forms and the company's own published, active forms (F-2) */
+  async catalogue(ctx: RequestContext) {
+    const shape = (t: FormTemplate, personnel: boolean, custom: boolean) => ({
       key: t.key, code: t.code, group: t.group, owner: t.owner, scope: t.scope, name: t.name, approval: t.approval, client: t.client, incoming: t.incoming ?? false,
-      personnel: PERSONNEL.has(t.key), requester: t.requester, stages: t.stages.map((s) => ({ key: s.key, label: s.label })), extraSignatures: t.extraSignatures ?? [],
+      personnel, custom, requester: t.requester, stages: t.stages.map((s) => ({ key: s.key, label: s.label })), extraSignatures: t.extraSignatures ?? [],
       titleFields: t.titleFields, definition: t.definition,
-    }));
+    });
+    const db = this.db(ctx);
+    const own = await db.selectFrom('frm_definitions').select(['key', 'current_version_id']).where('origin', '=', 'custom').where('status', '=', 'active').where('current_version_id', 'is not', null).orderBy('key').execute();
+    const built: Form[] = [];
+    for (const d of own) built.push(await versionForm(db, d.key, d.current_version_id));
+    return [...FORM_TEMPLATES.map((t) => shape(t, PERSONNEL.has(t.key), false)), ...built.map((f) => shape(f, f.personnel, true))];
   }
 
   /* the company's definition of a form, created from the template on first use; a changed template adds a version */
   private async ensureDefinition(trx: Kysely<any>, t: FormTemplate, actor: string): Promise<{ definitionId: Buffer; versionId: Buffer; schema: FormDefinition }> {
+    if (isCustomForm(t.key)) {
+      const c = await trx.selectFrom('frm_definitions').select(['id', 'current_version_id', 'status']).where('key', '=', t.key).executeTakeFirst();
+      if (!c?.current_version_id || c.status !== 'active') throw notFound();
+      return { definitionId: c.id, versionId: c.current_version_id, schema: await this.schemaOf(trx, c.current_version_id) };
+    }
     const hash = hashOf(t);
     let d = await trx.selectFrom('frm_definitions').select(['id', 'current_version_id', 'template_hash']).where('key', '=', t.key).forUpdate().executeTakeFirst();
     if (!d) {
@@ -120,7 +132,8 @@ export class FormsService {
   /* own, approver, or view permission on the scope (personnel forms: personnel.view) */
   private async mayRead(ctx: RequestContext, r: Row, me: string): Promise<boolean> {
     if (r.created_by && fromBin(r.created_by) === me) return true;
-    if (await this.can(ctx, PERSONNEL.has(r.form_key) ? 'forms.personnel.view' : 'forms.submission.view', this.scopeOf(r))) return true;
+    const personnel = isCustomForm(r.form_key) ? (await versionForm(this.db(ctx), r.form_key, r.version_id)).personnel : PERSONNEL.has(r.form_key);
+    if (await this.can(ctx, personnel ? 'forms.personnel.view' : 'forms.submission.view', this.scopeOf(r))) return true;
     return !!r.request_id && this.workflow.isParticipant(this.db(ctx), [fromBin(r.request_id)], me);
   }
 
@@ -137,7 +150,7 @@ export class FormsService {
       const ret = next === 'returned' ? await this.workflow.lastReturn(db, fromBin(r.request_id)) : null;
       const set = { status: next, decided_at: next === 'approved' || next === 'rejected' ? (s.closedAt ?? instant(new Date())) : null, return_reason: ret?.reason ?? null };
       const u = await db.updateTable('frm_submissions').set(set).where('id', '=', r.id).where('status', '=', 'in_approval').executeTakeFirst();
-      if (Number(u.numUpdatedRows) === 1) Object.assign(r, set);
+      if (Number(u.numUpdatedRows) === 1) { Object.assign(r, set); if (next === 'approved') await this.actions.sync(db, r); }
     }
   }
 
@@ -152,11 +165,10 @@ export class FormsService {
     }
   }
 
-  private summary(r: Row): SubmissionSummary {
-    const t = formTemplate(r.form_key);
+  private summary(r: Row, codes: Map<string, string>): SubmissionSummary {
     const due = day(r.client_due_on);
     return {
-      id: fromBin(r.id), form: r.form_key, code: t?.code ?? '', number: r.number ?? null, revision: Number(r.revision), title: r.title, status: r.status,
+      id: fromBin(r.id), form: r.form_key, code: codeOf(r.form_key, codes), number: r.number ?? null, revision: Number(r.revision), title: r.title, status: r.status,
       projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, createdBy: r.created_by ? fromBin(r.created_by) : '', createdAt: iso(r.created_at)!, submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at),
       stage: r._stage ?? null, stageDue: iso(r._due),
       client: { status: r.client_status ?? null, sentOn: day(r.client_sent_on), dueOn: due, overdue: r.client_status === 'sent' && !!due && today() > due, result: r.client_result ?? null },
@@ -180,7 +192,8 @@ export class FormsService {
       return x;
     };
     const base = () => db.selectFrom('frm_submissions').selectAll();
-    const personnel = [...PERSONNEL];
+    const own = await companyForms(db);
+    const personnel = [...own.personnel];
     const cols = { legalEntity: 'legal_entity_id', orgUnit: 'org_unit_id', operationalUnit: 'operational_unit_id', project: 'project_id' };
     const [viewF, persF] = await Promise.all([this.authz.scopeFilter(ctx, 'forms.submission.view'), this.authz.scopeFilter(ctx, 'forms.personnel.view')]);
     const [a, b, c] = await Promise.all([
@@ -193,7 +206,7 @@ export class FormsService {
     const rows = [...seen.values()].sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
     await this.follow(db, rows);
     return {
-      items: rows.map((r) => this.summary(r)),
+      items: rows.map((r) => this.summary(r, own.codes)),
       canCreate: scope ? await this.can(ctx, 'forms.entry.create', scope) : (await this.authz.check(ctx, 'forms.entry.create')).allowed,
       canRespond: scope ? await this.can(ctx, 'forms.client.respond', scope) : false,
     };
@@ -205,19 +218,21 @@ export class FormsService {
     const r = await this.load(db, id);
     if (!(await this.mayRead(ctx, r, me))) throw notFound();
     await this.follow(db, [r]);
-    const t = this.template(r.form_key);
+    const t = await versionForm(db, r.form_key, r.version_id);
     const scope = this.scopeOf(r);
     const own = !!r.created_by && fromBin(r.created_by) === me;
     const trail = r.request_id ? await this.workflow.trail(db, fromBin(r.request_id)) : null;
     const respond = await this.can(ctx, 'forms.client.respond', scope);
-    const s = this.summary(r);
-    const people = new Set<string>([s.createdBy, ...(trail ? [...trail.history.map((h) => h.actor), ...trail.route.flatMap((x) => x.groups.flatMap((g) => g.members))] : [])]);
+    const s = this.summary(r, new Map([[r.form_key, t.code]]));
+    const actions = await this.actions.ofSubmission(ctx, db, r, me);
+    const people = new Set<string>([s.createdBy, ...actions.flatMap((a) => (a.owner.userId ? [a.owner.userId] : [])), ...(trail ? [...trail.history.map((h) => h.actor), ...trail.route.flatMap((x) => x.groups.flatMap((g) => g.members))] : [])]);
     const names = await this.identity.namesOf([...people].filter(Boolean));
     const editable = own && (r.status === 'draft' || r.status === 'returned');
     return {
       ...s, data: json<FormValues>(r.data), schema: await this.schemaOf(db, r.version_id), returnReason: r.return_reason ?? null, voidReason: r.void_reason ?? null,
       client: { ...s.client, sentRef: r.client_sent_ref ?? null, answer: r.client_answer ?? null, answeredOn: day(r.client_answered_on), answerRef: r.client_answer_ref ?? null },
-      previousId: r.previous_id ? fromBin(r.previous_id) : null, supersededBy: r.superseded_by ? fromBin(r.superseded_by) : null,
+      previousId: r.previous_id ? fromBin(r.previous_id) : null, supersededBy: r.superseded_by ? fromBin(r.superseded_by) : null, actions,
+      form: { custom: t.custom, name: t.name, approval: t.approval, requester: t.requester },
       request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
       can: {
@@ -273,7 +288,7 @@ export class FormsService {
 
   async create(ctx: RequestContext, b: CreateSubmissionBody): Promise<{ id: string; status: FormStatus; number: string | null }> {
     const me = this.me(ctx);
-    const t = this.template(b.form);
+    const t = await currentForm(this.db(ctx), b.form, true);
     const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
     await this.authz.assert(ctx, 'forms.entry.create', scope);
     return this.db(ctx).transaction().execute(async (trx) => {
@@ -300,7 +315,7 @@ export class FormsService {
       if (!r.created_by || fromBin(r.created_by) !== me) { if (!(await this.mayRead(ctx, r, me))) throw notFound(); throw new ProblemException(403, 'permission-denied', 'Only the person who filled in the form edits it'); }
       if (r.status !== 'draft' && r.status !== 'returned') throw new ProblemException(409, 'invalid-state', 'The form is locked once sent');
       if (Number(r.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The form was changed meanwhile; reload');
-      const t = this.template(r.form_key);
+      const t = await versionForm(trx, r.form_key, r.version_id);
       const schema = await this.schemaOf(trx, r.version_id);
       const values = this.check(schema, data, false);
       const title = await this.titleOf(t, schema, values);
@@ -318,7 +333,7 @@ export class FormsService {
       if (!r.created_by || fromBin(r.created_by) !== me) { if (!(await this.mayRead(ctx, r, me))) throw notFound(); throw new ProblemException(403, 'permission-denied', 'Only the person who filled in the form sends it'); }
       if (r.status !== 'draft' && r.status !== 'returned') throw new ProblemException(409, 'invalid-state', 'The form was already sent');
       if (Number(r.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The form was changed meanwhile; reload');
-      return this.submitIn(trx, ctx, r, this.template(r.form_key), me);
+      return this.submitIn(trx, ctx, r, await versionForm(trx, r.form_key, r.version_id), me);
     });
   }
 
@@ -347,7 +362,7 @@ export class FormsService {
     if (t.approval) {
       const fields = FormsService.fieldsOf(values);
       const started = await this.workflow.startRequest(trx, ctx, {
-        requestType: `forms.${t.key}`, subject: { module: 'forms', type: 'submission', id, title: `${number} — ${r.title}` },
+        requestType: formRequestType(t.key), subject: { module: 'forms', type: 'submission', id, title: `${number} — ${r.title}` },
         context: { ...scope, amount: r.amount === null ? null : Number(r.amount), currency: r.currency ?? null, fields },
       });
       requestId = started.requestId; status = started.state.status === 'approved' ? 'approved' : 'in_approval';
@@ -356,6 +371,7 @@ export class FormsService {
       status, number, request_id: requestId ? toBin(requestId) : r.request_id, submitted_at: now, return_reason: null, decided_at: status === 'in_approval' ? null : now,
       data: JSON.stringify(values), updated_by: toBin(me), updated_at: now, version: eb('version', '+', 1),
     })).where('id', '=', r.id).execute();
+    if (status === 'final' || status === 'approved') await this.actions.sync(trx, { ...r, status, number, data: JSON.stringify(values) });
     await this.audit.record(trx, ctx, { action: 'forms.submission.submitted', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, number, status } });
     await this.outbox.publish(trx, ctx, { type: 'forms.submission.submitted', aggregateType: 'submission', aggregateId: id, payload: { form: t.key, number, projectId: scope.projectId, status } });
     return { id, status, number };
@@ -368,12 +384,12 @@ export class FormsService {
   /* who would decide, before sending (the route resolved now; the real one is fixed when the form is sent) */
   async previewRoute(ctx: RequestContext, b: CreateSubmissionBody) {
     this.me(ctx);
-    const t = this.template(b.form);
+    const t = await currentForm(this.db(ctx), b.form, true);
     if (!t.approval) return { error: null, stages: [], names: {} };
     const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
     await this.authz.assert(ctx, 'forms.entry.create', scope);
     const route = await this.workflow.previewRoute(ctx, {
-      requestType: `forms.${t.key}`, subject: { module: 'forms', type: 'submission', id: uuidv7(), title: t.name.en },
+      requestType: formRequestType(t.key), subject: { module: 'forms', type: 'submission', id: uuidv7(), title: t.name.en },
       context: { ...scope, amount: formAmount(t.definition, b.data), fields: FormsService.fieldsOf(b.data) },
     });
     const ids = [...new Set(route.stages.flatMap((x) => x.groups.flatMap((g) => g.members)))];
@@ -418,6 +434,7 @@ export class FormsService {
       if (r.status === 'in_approval' && r.request_id) await this.workflow.cancelRequest(trx, ctx, fromBin(r.request_id), reason);
       await trx.updateTable('frm_submissions').set((eb) => ({ status: 'voided', void_reason: reason, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await this.numbering.void(trx, 'forms', id);
+      await this.actions.cancelOf(trx, r.id, me);
       await this.audit.record(trx, ctx, { action: 'forms.submission.voided', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { reason, number: r.number } });
       await this.outbox.publish(trx, ctx, { type: 'forms.submission.voided', aggregateType: 'submission', aggregateId: id, payload: { form: r.form_key } });
     });
@@ -430,7 +447,7 @@ export class FormsService {
     const r = await this.load(trx, id, true);
     if (!(await this.mayRead(ctx, r, me))) throw notFound();
     await this.authz.assert(ctx, 'forms.client.respond', this.scopeOf(r));
-    const t = this.template(r.form_key);
+    const t = await versionForm(trx, r.form_key, r.version_id);
     if (!t.client) throw new ProblemException(409, 'invalid-state', 'This form does not go to the client');
     return { r, t, me };
   }
@@ -474,7 +491,7 @@ export class FormsService {
       const own = !!r.created_by && fromBin(r.created_by) === me;
       if (!own) await this.authz.assert(ctx, 'forms.client.respond', this.scopeOf(r));
       if (r.client_status !== 'revise' || r.superseded_by) throw new ProblemException(409, 'invalid-state', 'A revision is opened when the client asks for changes');
-      const t = this.template(r.form_key);
+      const t = await currentForm(trx, r.form_key);
       const d = await this.ensureDefinition(trx, t, me);
       const nid = uuidv7();
       await trx.insertInto('frm_submissions').values({

@@ -276,7 +276,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       f('act', 'table', L('مصوبات و برنامه‌ی اقدام', 'Decisions and actions', 'Décisions et actions'), { columns: [
         f('what', 'text', L('شرح مصوبه / اقدام', 'Decision / action', 'Décision / action'), req), f('who', 'person', L('مسئول اقدام', 'Owner', 'Responsable')),
         f('due', 'date', L('مهلت', 'Due', 'Échéance')), f('st', 'select', L('وضعیت', 'Status', 'État'), { options: STATUS_OPEN }),
-      ] }),
+      ], actionPlan: { what: 'what', who: 'who', due: 'due', status: 'st' } }),
     ] },
   },
   {
@@ -358,4 +358,41 @@ export function initialValues(def: FormDefinition, lang: keyof Localized = 'fa')
   const out: Record<string, unknown> = {};
   for (const x of def.fields) if (x.type === 'table' && x.seedRows?.length && x.seedColumn) out[x.key] = x.seedRows.map((r) => ({ [x.seedColumn!]: r[lang] }));
   return out;
+}
+
+/* ---------- forms a company builds itself (F-2; docs/modules/forms.md 4) ---------- */
+
+/* what the builder sets besides the fields: published with each version, so a form is read as it was published */
+export interface CustomFormSettings {
+  name: Localized; code: string; group: FormGroup; scope: 'project' | 'either'; approval: boolean;
+  /* seen only by HR and management besides the person and the approvers */
+  personnel: boolean;
+  titleFields: string[]; requester: Localized; description?: Localized | null;
+}
+export const CUSTOM_PREFIX = 'c-';
+export const isCustomForm = (key: string) => key.startsWith(CUSTOM_PREFIX);
+/* each company form has its own approval route, edited in the route editor like any other request type */
+export const customRequestType = (key: string) => `forms.custom.${key}`;
+export const formRequestType = (key: string) => (isCustomForm(key) ? customRequestType(key) : `forms.${key}`);
+
+/* the route a new company form starts with: the project manager, two days; the company changes it in the route editor */
+export const DEFAULT_CUSTOM_ROUTE: DefinitionVersion = {
+  thresholds: {}, options: { merge: true, same: true, allowSelfWhenNoOther: false },
+  stages: [{ key: 'approver', name: 'Project manager', kind: 'approve', completion: 'one', groups: [{ label: 'Project manager', resolver: 'role:project-manager' }], slaDays: 2, skipIfRequesterInRole: true }],
+};
+
+export function customForm(key: string, s: CustomFormSettings, definition: FormDefinition): FormTemplate {
+  return { key, code: s.code, group: s.group, name: s.name, owner: 'custom', scope: s.scope, titleFields: s.titleFields, approval: s.approval, stages: [], client: null, requester: s.requester, definition };
+}
+
+/* the settings checks of the builder (the code must also be free in the company: checked by the server) */
+export function checkFormSettings(s: CustomFormSettings, def: FormDefinition): string[] {
+  const issues: string[] = [];
+  if (!/^[A-Z][A-Z0-9]{1,5}$/.test(s.code ?? '')) issues.push('settings.code: format');
+  if (FORM_TEMPLATES.some((t) => t.code === s.code)) issues.push('settings.code: taken');
+  if (!s.name || !(s.name.fa?.trim() || s.name.en?.trim())) issues.push('settings.name: required');
+  const top = new Set(def.fields.filter((f) => f.type !== 'section' && f.type !== 'table').map((f) => f.key));
+  if (!Array.isArray(s.titleFields) || s.titleFields.length > 3 || s.titleFields.some((k) => !top.has(k))) issues.push('settings.titleFields: field');
+  if (!['internal', 'client'].includes(s.group) || !['project', 'either'].includes(s.scope)) issues.push('settings: kind');
+  return issues;
 }

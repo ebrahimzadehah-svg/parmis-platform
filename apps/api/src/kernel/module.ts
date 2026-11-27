@@ -24,6 +24,8 @@ export interface RequestTypeSpec {
   /* the permission an approver must hold on the subject (PERMISSION_MODEL 5: permission, route, authority) */
   approvePermission: string;
   template: { name: string; version: import('@pax/domain').DefinitionVersion };
+  /* a family: every <key>.<name> is a request type of its own with this spec (a company's own forms, F-2) */
+  family?: boolean;
 }
 
 /* Runs from Cron every everyMinutes minutes (no persistent worker on this host, ADR-007) */

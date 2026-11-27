@@ -40,3 +40,38 @@ export type ClientAnswerBody = z.infer<typeof clientAnswerBody>;
 export type SubmissionQuery = z.infer<typeof submissionQuery>;
 export type FormStatus = (typeof FORM_STATUSES)[number];
 export type ClientStatus = (typeof CLIENT_STATUSES)[number];
+
+/* ---------- F-2: the form builder and the action items ---------- */
+
+const l3 = z.strictObject({ fa: z.string().trim().max(200), en: z.string().trim().max(200), fr: z.string().trim().max(200) });
+const code = z.string().regex(/^[A-Z][A-Z0-9]{1,5}$/);
+/* the fields themselves are checked by the shared engine (checkFormDefinition): here only shape and size */
+const schema = z.strictObject({ schemaVersion: z.literal(1), fields: z.array(z.record(z.string(), z.unknown())).max(120) })
+  .refine((v) => JSON.stringify(v).length <= 150_000, 'The form is too large');
+const settings = z.strictObject({
+  name: l3, code, group: z.enum(['internal', 'client']), scope: z.enum(['project', 'either']), approval: z.boolean(), personnel: z.boolean(),
+  titleFields: z.array(z.string().max(40)).max(3), requester: l3, description: l3.nullable().optional(),
+});
+export const createDefinitionBody = z.strictObject({
+  name: l3.refine((n) => !!(n.fa || n.en), 'A name is needed'), code, description: l3.nullable().optional(),
+  from: z.strictObject({ template: z.string().max(60).optional(), form: z.string().max(60).optional() }).nullable().optional(),
+});
+export const saveDraftBody = z.strictObject({ schema, settings, expectedVersion: z.number().int().min(1) });
+export const definitionVersionBody = z.strictObject({ expectedVersion: z.number().int().min(1) });
+export const definitionStatusBody = z.strictObject({ status: z.enum(['active', 'archived']), expectedVersion: z.number().int().min(1) });
+
+export const ACTION_STATUSES = ['open', 'done', 'cancelled'] as const;
+export const actionQuery = z.strictObject({
+  projectId: uuid.optional(), operationalUnitId: uuid.optional(), submissionId: uuid.optional(), status: z.enum(ACTION_STATUSES).optional(),
+  /* only the items one owns */
+  mine: z.enum(['1']).optional(),
+});
+export const updateActionBody = z.strictObject({
+  status: z.enum(ACTION_STATUSES).optional(), note: z.string().trim().max(1000).nullable().optional(),
+  due: date.nullable().optional(), owner: z.string().trim().min(1).max(200).nullable().optional(), expectedVersion: z.number().int().min(1),
+});
+
+export type CreateDefinitionBody = z.infer<typeof createDefinitionBody>;
+export type SaveDraftBody = z.infer<typeof saveDraftBody>;
+export type ActionQuery = z.infer<typeof actionQuery>;
+export type UpdateActionBody = z.infer<typeof updateActionBody>;

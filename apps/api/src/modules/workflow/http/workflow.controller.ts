@@ -83,6 +83,9 @@ export class WorkflowController {
   @Get('definitions') @RequirePermission('workflow.definition.view')
   async definitions(@Ctx() ctx: RequestContext) { return { items: await this.wf.listDefinitions(ctx) }; }
 
+  @Get('definitions/:type') @RequirePermission('workflow.definition.view')
+  async definition(@Ctx() ctx: RequestContext, @Param('type', new ZodPipe(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/).max(120))) type: string) { return this.wf.getDefinition(ctx, type); }
+
   @Put('definitions') @RequirePermission('workflow.definition.manage') @StepUp()
   async publish(@Ctx() ctx: RequestContext, @Body(new ZodPipe(definitionBody)) b: z.infer<typeof definitionBody>) {
     return { versionId: await this.wf.publish(ctx, b.requestType, b.name, b.version as never, userOf(ctx)) };

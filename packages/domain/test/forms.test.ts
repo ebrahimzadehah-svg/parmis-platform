@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CLIENT_RESULTS, FORM_TEMPLATES, checkFormDefinition, daysBetween, formAmount, formRoute, formTemplate, hoursBetween, initialValues, prepareForm, tableSums, validateForm,
+  CLIENT_RESULTS, FORM_TEMPLATES, actionRows, checkFormDefinition, daysBetween, formAmount, formRoute, formTemplate, hoursBetween, initialValues, prepareForm, tableSums, validateForm,
   type FormDefinition,
 } from '../src/index';
 
@@ -89,13 +89,42 @@ describe('validation and computed values', () => {
   });
 
   it('checks definitions made in the form builder', () => {
+    const L = { fa: 'x', en: 'x', fr: 'x' };
     const def: FormDefinition = { schemaVersion: 1, fields: [
-      { key: 'Bad key', type: 'text', label: { fa: '', en: '', fr: '' } },
-      { key: 's', type: 'select', label: { fa: '', en: '', fr: '' } },
-      { key: 't', type: 'table', label: { fa: '', en: '', fr: '' } },
-      { key: 'c', type: 'text', label: { fa: '', en: '', fr: '' }, visibleIf: { field: 'nowhere', equals: 'x' } },
+      { key: 'Bad key', type: 'text', label: L },
+      { key: 's', type: 'select', label: L },
+      { key: 't', type: 'table', label: L },
+      { key: 'c', type: 'text', label: L, visibleIf: { field: 'nowhere', equals: 'x' } },
       { key: 'c', type: 'text', label: { fa: '', en: '', fr: '' } },
     ] };
-    expect(checkFormDefinition(def)).toEqual(['Bad key: key', 's: options', 't: columns', 'c: condition', 'c: duplicate']);
+    expect(checkFormDefinition(def)).toEqual(['Bad key: key', 's: options', 't: columns', 'c: condition', 'c: duplicate', 'c: label']);
+  });
+
+  it('refuses builder definitions whose references point at the wrong kind of field', () => {
+    const L = { fa: 'x', en: 'x', fr: 'x' };
+    const def: FormDefinition = { schemaVersion: 1, fields: [
+      { key: 'kind', type: 'text', label: L },
+      { key: 'other', type: 'text', label: L, visibleIf: { field: 'kind', equals: 'x' } },
+      { key: 'days', type: 'number', label: L, computeDays: { from: 'kind', to: 'kind' } },
+      { key: 'rows', type: 'table', label: L, sumOf: ['what'], actionPlan: { what: 'what', due: 'who' }, columns: [
+        { key: 'what', type: 'text', label: L }, { key: 'who', type: 'person', label: L }, { key: 'inner', type: 'table', label: L, columns: [{ key: 'x', type: 'text', label: L }] },
+      ] },
+      { key: 'opt', type: 'select', label: L, options: [{ value: 'A b', label: L }] },
+    ] };
+    expect(checkFormDefinition(def)).toEqual(['other: condition', 'days: compute', 'rows.inner: nested', 'rows: sum', 'rows: action-plan', 'opt: option-values']);
+    expect(checkFormDefinition({ schemaVersion: 1, fields: [{ key: 'h', type: 'section', label: L }] })).toEqual(['definition: empty']);
+  });
+
+  it('turns the decisions of the minutes into action items, with the status of each row', () => {
+    const t = formTemplate('minutes')!;
+    const rows = actionRows(t.definition, { subj: 'Weekly', date: '2026-02-01', act: [
+      { what: 'Send the drawings', who: 'Ali', due: '2026-02-10' }, { what: '  ', who: 'x' }, { what: 'Order steel', st: 'done' }, { what: 'Drop it', st: 'cancelled', due: 'soon' },
+    ] });
+    expect(rows).toEqual([
+      { field: 'act', row: 0, what: 'Send the drawings', who: 'Ali', due: '2026-02-10', status: 'open' },
+      { field: 'act', row: 2, what: 'Order steel', who: null, due: null, status: 'done' },
+      { field: 'act', row: 3, what: 'Drop it', who: null, due: null, status: 'cancelled' },
+    ]);
+    expect(actionRows(formTemplate('leave')!.definition, { p: 'x' })).toEqual([]);
   });
 });

@@ -1008,7 +1008,7 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       return wf.act(ctxOf(u), { requestId: s.request!.id, expectedRound: s.request!.round, stage: s.request!.currentStage!, action, reason });
     };
 
-    record('forms: the catalogue has the 20 ready-made forms', forms.catalogue().length === 20);
+    record('forms: the catalogue has the 20 ready-made forms', (await forms.catalogue(ctxOf(emp))).length === 20);
 
     /* who would approve, before sending */
     const pv = await forms.previewRoute(ctxOf(emp), { form: 'leave', projectId: pA, data: { p: emp } });
@@ -1114,6 +1114,60 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     record('forms: another company cannot see the form (404)', (await slug(forms.get({ ...ctxOf(emp), tenantId: uuidv7() }, d1.id))) === 'not-found');
     const tdb = database.tenant(sys);
     record('forms: the template is copied into the company once, as version 1', (await tdb.selectFrom('frm_versions').select('id').execute()).length === (await tdb.selectFrom('frm_definitions').select('id').execute()).length);
+
+    /* ---------- F-2: action items from the minutes ---------- */
+    const { BuilderService, ActionsService } = await import('./modules/forms/public-api');
+    const actions = app.get(ActionsService); const builder = app.get(BuilderService);
+    const notes = async (u: string, kind: string) => (await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(u)).where('kind', '=', kind).execute()).length;
+    const a1 = (await actions.list(ctxOf(dcc), { mine: '1' })).items.find((i) => i.submission.id === mn.id);
+    record('actions: a decision of the minutes becomes an action item of its owner, who is told', !!a1 && a1.what === 'Send the schedule' && a1.due === '2026-12-09' && a1.status === 'open' && (await notes(dcc, 'forms.action')) === 1, JSON.stringify(a1 ?? null).slice(0, 160));
+    record('actions: the project register lists it; a member of another project does not see it', (await actions.list(ctxOf(pm), { projectId: pA })).items.some((i) => i.id === a1?.id) && !(await actions.list(ctxOf(outsider), {})).items.some((i) => i.id === a1?.id));
+    record('actions: the owner cannot move the due date', (await slug(actions.update(ctxOf(dcc), a1!.id, { due: '2027-01-01', expectedVersion: a1!.version }))) === 'permission-denied');
+    const up = await actions.update(ctxOf(dcc), a1!.id, { status: 'done', note: 'sent by mail', expectedVersion: a1!.version });
+    const ga = (await forms.get(ctxOf(pm), mn.id)).actions[0];
+    record('actions: the owner closes it; the minutes show it and the writer is told', up.version === a1!.version + 1 && ga?.status === 'done' && ga.note === 'sent by mail' && (await notes(pm, 'forms.action.closed')) === 1);
+    record('actions: someone outside the project cannot update it (404)', (await slug(actions.update(ctxOf(outsider), a1!.id, { status: 'open', expectedVersion: up.version }))) === 'not-found');
+    const mn2 = await forms.create(ctxOf(pm), { form: 'minutes', projectId: pA, data: { subj: 'Weekly', date: '2026-12-09', act: [{ what: 'Call the client', who: 'Mr. Outside' }] }, submit: true });
+    await forms.void(ctxOf(pm), mn2.id, 'wrong meeting');
+    const a2 = (await actions.list(ctxOf(pm), { submissionId: mn2.id })).items[0];
+    record('actions: someone outside the company is kept by name; voiding the minutes cancels its open items', a2?.owner.name === 'Mr. Outside' && a2.owner.userId === null && a2.status === 'cancelled', JSON.stringify(a2 ?? null).slice(0, 160));
+
+    /* ---------- F-2: the form builder and the route of a company form ---------- */
+    record('builder: only a forms administrator builds forms', (await slug(builder.list(ctxOf(pm)))) === 'permission-denied');
+    const nf = await builder.create(ctxOf(admin), { name: { fa: 'گزارش بازدید', en: 'Site visit', fr: 'Visite' }, code: 'SV', from: { template: 'minutes' } });
+    const g0 = await builder.get(ctxOf(admin), 'c-sv');
+    record('builder: a company form starts from a ready-made one, action plan included', nf.key === 'c-sv' && !!g0.draft?.schema.fields.some((f) => f.key === 'act' && !!f.actionPlan) && !g0.published);
+    record('builder: the code of a ready-made form is refused', (await slug(builder.create(ctxOf(admin), { name: { fa: 'x', en: 'x', fr: 'x' }, code: 'LV' }))) === 'conflict');
+    const L = (en: string) => ({ fa: en, en, fr: en });
+    const settings = { ...g0.draft!.settings, approval: true, scope: 'project' as const };
+    const bad = { ...g0.draft!.schema, fields: [...g0.draft!.schema.fields, { key: 'kind', type: 'select', label: L('Kind') }] };
+    const sv1 = await builder.saveDraft(ctxOf(admin), 'c-sv', { schema: bad as never, settings: settings as never, expectedVersion: g0.version });
+    record('builder: a draft with problems is kept, and the problems are named', sv1.issues.includes('kind: options'), sv1.issues.join());
+    record('builder: it cannot be published until they are fixed (422)', (await slug(builder.publish(ctxOf(admin), 'c-sv', sv1.version))) === 'definition-invalid');
+    const good = { ...g0.draft!.schema, fields: [...g0.draft!.schema.fields, { key: 'kind', type: 'select', label: L('Kind'), required: true, options: [{ value: 'routine', label: L('Routine') }, { value: 'urgent', label: L('Urgent') }] }] };
+    const sv2 = await builder.saveDraft(ctxOf(admin), 'c-sv', { schema: good as never, settings: settings as never, expectedVersion: sv1.version });
+    record('builder: saving over someone else\'s change is refused (409)', (await slug(builder.saveDraft(ctxOf(admin), 'c-sv', { schema: good as never, settings: settings as never, expectedVersion: sv1.version }))) === 'version-conflict');
+    const pb = await builder.publish(ctxOf(admin), 'c-sv', sv2.version);
+    record('builder: publishing makes version 1 and puts the form in the catalogue', pb.formVersion === 1 && (await forms.catalogue(ctxOf(emp))).some((c) => c.key === 'c-sv' && c.custom));
+    const cf = await forms.create(ctxOf(emp), { form: 'c-sv', projectId: pA, data: { subj: 'Weekly visit', date: '2026-12-03', kind: 'urgent', act: [{ what: 'Fix the fence', who: mate, due: '2026-12-05' }] }, submit: true });
+    record('builder: a company form is numbered with its code and goes to its own route', cf.status === 'in_approval' && cf.number === 'FP-SV-0001' && (await wf.inbox(ctxOf(pm), pm)).some((x) => x.title.startsWith('FP-SV-0001')), JSON.stringify(cf));
+    const rd = await wf.getDefinition(ctxOf(admin), 'forms.custom.c-sv');
+    record('routes: a company form has a route of its own, the shipped one until changed', rd.origin === 'shipped' && rd.definition.stages[0]!.groups[0]!.resolver === 'role:project-manager');
+    await wf.publish(ctxOf(admin), 'forms.custom.c-sv', 'Site visit', { ...rd.definition, stages: [{ key: 'sup', name: 'Supervisor', kind: 'approve', completion: 'one', groups: [{ label: 'Supervisor', resolver: 'role:site-supervisor' }], slaDays: 1 }] }, admin);
+    const cf2 = await forms.create(ctxOf(emp), { form: 'c-sv', projectId: pA, data: { subj: 'Second visit', date: '2026-12-04', kind: 'routine' }, submit: true });
+    record('routes: after a change new forms take the new route; the form already sent keeps its own', (await wf.inbox(ctxOf(sup), sup)).some((x) => x.title.startsWith(cf2.number ?? '?')) && (await wf.inbox(ctxOf(pm), pm)).some((x) => x.title.startsWith('FP-SV-0001'))
+      && (await wf.listDefinitions(ctxOf(admin))).some((d) => d.requestType === 'forms.custom.c-sv' && d.origin === 'custom'));
+    await act(pm, cf.id);
+    await forms.get(ctxOf(emp), cf.id);
+    record('builder: once approved, the action plan of the company form becomes items', (await actions.list(ctxOf(mate), { mine: '1' })).items.some((i) => i.what === 'Fix the fence' && i.submission.id === cf.id && i.submission.code === 'SV'));
+    const gb = await builder.get(ctxOf(admin), 'c-sv');
+    const sv3 = await builder.saveDraft(ctxOf(admin), 'c-sv', { schema: { ...gb.published!.schema, fields: gb.published!.schema.fields.filter((f) => f.key !== 'kind') } as never, settings: gb.published!.settings as never, expectedVersion: gb.version });
+    await builder.publish(ctxOf(admin), 'c-sv', sv3.version);
+    const old = await forms.get(ctxOf(emp), cf.id);
+    record('builder: a new version never changes a form already written', old.schema.fields.some((f) => f.key === 'kind') && old.data.kind === 'urgent' && (await builder.get(ctxOf(admin), 'c-sv')).versions.length === 2);
+    await builder.setStatus(ctxOf(admin), 'c-sv', 'archived', (await builder.get(ctxOf(admin), 'c-sv')).version);
+    record('builder: an archived form takes no new submissions and leaves the catalogue; written ones stay', (await slug(forms.create(ctxOf(emp), { form: 'c-sv', projectId: pA, data: { subj: 'x', date: '2026-12-05' } }))) === 'not-found'
+      && !(await forms.catalogue(ctxOf(emp))).some((c) => c.key === 'c-sv') && (await forms.get(ctxOf(emp), cf.id)).id === cf.id);
   } finally {
     await app.close();
   }

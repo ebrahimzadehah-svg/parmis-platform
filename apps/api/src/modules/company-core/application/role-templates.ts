@@ -21,16 +21,16 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* All company-core administration, including the sensitive access-management permissions.
        Not: sensitive data classes, AI permissions (PERMISSION_MODEL 15 item 2: granted explicitly, with audit). */
-    key: 'company-admin', version: 5, maxScope: 'company', locked: true, assignableToExternal: false,
+    key: 'company-admin', version: 6, maxScope: 'company', locked: true, assignableToExternal: false,
     name: { fa: 'مدیر شرکت', en: 'Company administrator', fr: "Administrateur de l'entreprise" },
-    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed; v5: operational units and portfolios (ADR-043) */
+    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed; v5: operational units and portfolios (ADR-043); v6: follows up action items (F-2) */
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), ...ofModule(all, 'forms'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
-    key: 'executive', version: 6, maxScope: 'company', locked: false, assignableToExternal: false,
+    key: 'executive', version: 7, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
-    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed; v6: sees operational units and portfolios (ADR-043) */
-    permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.entry.create', 'forms.personnel.view', 'forms.approval.decide'].filter((p) => all.includes(p)),
+    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed; v6: sees operational units and portfolios (ADR-043); v7: follows up action items (F-2) */
+    permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.entry.create', 'forms.personnel.view', 'forms.approval.decide', 'forms.action.manage'].filter((p) => all.includes(p)),
   },
   {
     key: 'read-only', version: 2, maxScope: 'company', locked: false, assignableToExternal: true,
@@ -48,7 +48,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   /* ---------- the people of the forms' routes (6.2; docs/modules/forms.md 3): the legacy signature chains ---------- */
   ...([
     ['project-manager', { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' },
-      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond']],
+      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond', 'forms.action.manage']],
     ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view']],
     ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view']],
     ['finance-officer', { fa: 'مالی و حسابداری', en: 'Finance officer', fr: 'Comptable' }, ['forms.submission.view', 'project-controls.cost.view']],
@@ -57,8 +57,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     ['document-controller', { fa: 'کنترل مدارک', en: 'Document controller', fr: 'Gestionnaire documentaire' }, ['forms.submission.view', 'forms.client.respond']],
     ['engineering-lead', { fa: 'سرپرست مهندسی', en: 'Engineering lead', fr: "Responsable d'ingénierie" }, ['project-controls.schedule.view', 'forms.submission.view']],
   ] as const).map(([key, name, extra]): RoleTemplate => ({
-    /* v2: the forms permissions renamed (no implied view of others' forms); v3: see the operational units they work in (ADR-043) */
-    key, version: 3, maxScope: 'company', locked: false, assignableToExternal: false, name,
+    /* v2: the forms permissions renamed (no implied view of others' forms); v3: see the operational units they work in (ADR-043);
+       project manager v4: follows up the action items of the project (F-2) */
+    key, version: key === 'project-manager' ? 4 : 3, maxScope: 'company', locked: false, assignableToExternal: false, name,
     permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', ...extra].filter((p) => all.includes(p)),
   })),
   {

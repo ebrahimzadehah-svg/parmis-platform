@@ -22,7 +22,13 @@ export interface FieldDef {
   columns?: FieldDef[]; minRows?: number; maxRows?: number; sumOf?: string[]; seedRows?: Localized[]; seedColumn?: string;
   /* the field whose amount routes the approval (legacy money forms) */
   amount?: boolean;
+  /* a table whose rows are actions to follow up (minutes of meeting, F-2): which columns say what, who and by when.
+     Once the form is final or approved, each row becomes an action item with its own status. */
+  actionPlan?: ActionPlan | null;
+  /* builder only: help text under the field */
+  help?: Localized | null;
 }
+export interface ActionPlan { what: string; who?: string | null; due?: string | null; status?: string | null }
 export interface FormDefinition {
   schemaVersion: 1;
   fields: FieldDef[];
@@ -154,19 +160,68 @@ export function formAmount(def: FormDefinition, data: FormValues): number | null
   return null;
 }
 
-/* structural checks of a definition built in the form builder */
+/* structural checks of a definition built in the form builder: keys, options, tables, conditions, computed fields and
+   action plans must point at fields that exist and have the right type. The codes name the field and the problem. */
+export const BUILDER_TYPES: readonly FieldType[] = ['section', 'text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'table'];
 export function checkFormDefinition(def: FormDefinition): string[] {
   const issues: string[] = [];
-  const keys = new Set<string>();
-  const walk = (fields: FieldDef[], where: string) => {
+  if (!def || def.schemaVersion !== 1 || !Array.isArray(def.fields)) return ['definition: shape'];
+  if (!def.fields.some((f) => f.type !== 'section')) issues.push('definition: empty');
+  if (def.fields.length > 120) issues.push('definition: too-many');
+  const walk = (fields: FieldDef[], where: string, inTable: boolean) => {
+    const keys = new Set<string>();
     for (const f of fields) {
-      if (!/^[a-z][a-zA-Z0-9_]{0,39}$/.test(f.key)) issues.push(`${where}${f.key}: key`);
-      if (keys.has(where + f.key)) issues.push(`${where}${f.key}: duplicate`); keys.add(where + f.key);
-      if ((f.type === 'select' || f.type === 'multiselect') && !(f.options ?? []).length) issues.push(`${where}${f.key}: options`);
-      if (f.type === 'table') { if (!(f.columns ?? []).length) issues.push(`${where}${f.key}: columns`); walk(f.columns ?? [], `${f.key}.`); }
-      if (f.visibleIf && !fields.some((x) => x.key === f.visibleIf!.field)) issues.push(`${where}${f.key}: condition`);
+      const at = `${where}${f.key}`;
+      if (!/^[a-z][a-zA-Z0-9_]{0,39}$/.test(f.key ?? '')) issues.push(`${at}: key`);
+      if (keys.has(f.key)) issues.push(`${at}: duplicate`); keys.add(f.key);
+      if (!BUILDER_TYPES.includes(f.type)) issues.push(`${at}: type`);
+      if (!f.label || !(f.label.fa || f.label.en || f.label.fr)) issues.push(`${at}: label`);
+      if (inTable && (f.type === 'table' || f.type === 'section')) issues.push(`${at}: nested`);
+      if ((f.type === 'select' || f.type === 'multiselect')) {
+        const vals = (f.options ?? []).map((o) => o.value);
+        if (!vals.length) issues.push(`${at}: options`);
+        if (vals.some((v) => !/^[a-z0-9][a-z0-9-]{0,39}$/.test(v)) || new Set(vals).size !== vals.length) issues.push(`${at}: option-values`);
+      }
+      if (f.min !== undefined && f.max !== undefined && f.min > f.max) issues.push(`${at}: range`);
+      if (f.type === 'table') {
+        if (!(f.columns ?? []).length) issues.push(`${at}: columns`);
+        if ((f.columns ?? []).length > 15) issues.push(`${at}: too-many`);
+        walk(f.columns ?? [], `${f.key}.`, true);
+        const col = (k: string | null | undefined, types?: FieldType[]) => !k || (f.columns ?? []).some((c) => c.key === k && (!types || types.includes(c.type)));
+        for (const c of f.sumOf ?? []) if (!col(c, ['number', 'money'])) issues.push(`${at}: sum`);
+        const a = f.actionPlan;
+        if (a && (!a.what || !col(a.what, ['text', 'textarea']) || !col(a.who, ['person', 'text']) || !col(a.due, ['date']) || !col(a.status, ['select']))) issues.push(`${at}: action-plan`);
+      }
+      if (f.visibleIf) {
+        const target = fields.find((x) => x.key === f.visibleIf!.field);
+        if (!target || target.key === f.key || !['select', 'boolean'].includes(target.type)) issues.push(`${at}: condition`);
+      }
+      const typed = (k: string | undefined, t: FieldType) => !k || fields.some((x) => x.key === k && x.type === t);
+      if (f.computeDays && !(typed(f.computeDays.from, 'date') && typed(f.computeDays.to, 'date'))) issues.push(`${at}: compute`);
+      if (f.computeHours && !(typed(f.computeHours.from, 'time') && typed(f.computeHours.to, 'time'))) issues.push(`${at}: compute`);
+      if (f.notBefore && !typed(f.notBefore, 'date')) issues.push(`${at}: order`);
     }
   };
-  walk(def.fields, '');
+  walk(def.fields, '', false);
+  if (def.fields.filter((f) => f.amount).length > 1) issues.push('definition: amount');
   return issues;
+}
+
+/* the action items of a final or approved form: one per row of each action-plan table that says what to do */
+export interface ActionRow { field: string; row: number; what: string; who: string | null; due: string | null; status: 'open' | 'done' | 'cancelled' }
+export function actionRows(def: FormDefinition, data: FormValues): ActionRow[] {
+  const out: ActionRow[] = [];
+  for (const f of def.fields) {
+    const a = f.actionPlan;
+    if (f.type !== 'table' || !a || !Array.isArray(data[f.key])) continue;
+    (data[f.key] as FormValues[]).forEach((r, i) => {
+      const what = typeof r[a.what] === 'string' ? (r[a.what] as string).trim() : '';
+      if (!what) return;
+      const who = a.who && typeof r[a.who] === 'string' ? (r[a.who] as string).trim() || null : null;
+      const due = a.due && typeof r[a.due] === 'string' && DATE.test(r[a.due] as string) ? (r[a.due] as string) : null;
+      const st = a.status ? r[a.status] : null;
+      out.push({ field: f.key, row: i, what: what.slice(0, 500), who: who?.slice(0, 200) ?? null, due, status: st === 'done' ? 'done' : st === 'cancelled' ? 'cancelled' : 'open' });
+    });
+  }
+  return out;
 }

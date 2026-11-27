@@ -2,28 +2,37 @@
    personnel rule are decided in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
-  clientAnswerBody, clientSentBody, createSubmissionBody, idParam, submissionQuery, submitSubmissionBody, updateSubmissionBody, voidSubmissionBody,
-  type ClientAnswerBody, type ClientSentBody, type CreateSubmissionBody, type RequestContext, type SubmissionQuery, type SubmitSubmissionBody, type UpdateSubmissionBody, type VoidSubmissionBody,
+  actionQuery, clientAnswerBody, clientSentBody, createDefinitionBody, createSubmissionBody, definitionStatusBody, definitionVersionBody, idParam, saveDraftBody, submissionQuery, submitSubmissionBody,
+  updateActionBody, updateSubmissionBody, voidSubmissionBody,
+  type ActionQuery, type ClientAnswerBody, type ClientSentBody, type CreateDefinitionBody, type CreateSubmissionBody, type RequestContext, type SaveDraftBody, type SubmissionQuery,
+  type SubmitSubmissionBody, type UpdateActionBody, type UpdateSubmissionBody, type VoidSubmissionBody,
 } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated, RequirePermission } from '../../../kernel/access';
 import { ProblemException } from '../../../kernel/problem';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
+import { ActionsService } from '../application/actions.service';
+import { BuilderService } from '../application/builder.service';
 import { FormsService } from '../application/forms.service';
 
 const id = new ZodPipe(idParam);
 const withdrawBody = z.strictObject({ reason: z.string().trim().max(1000).optional() });
+const formKey = new ZodPipe(z.string().regex(/^c-[a-z0-9]{2,6}$/));
 
 @Controller('v1/forms')
 export class FormsController {
-  constructor(@Inject(FormsService) private readonly forms: FormsService) {}
+  constructor(
+    @Inject(FormsService) private readonly forms: FormsService,
+    @Inject(BuilderService) private readonly builder: BuilderService,
+    @Inject(ActionsService) private readonly actions: ActionsService,
+  ) {}
 
   /* The ready-made forms and their fields: not company data, every signed-in member of a company may read them */
   @Get('catalogue') @Authenticated()
-  catalogue(@Ctx() ctx: RequestContext) {
+  async catalogue(@Ctx() ctx: RequestContext) {
     if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
-    return { items: this.forms.catalogue() };
+    return { items: await this.forms.catalogue(ctx) };
   }
 
   /* one's own forms need no view permission: the creating permission opens the register */
@@ -67,4 +76,41 @@ export class FormsController {
 
   @Post('submissions/:id/revise') @RequirePermission('forms.entry.create') @HttpCode(201)
   revise(@Ctx() ctx: RequestContext, @Param('id', id) sid: string) { return this.forms.revise(ctx, sid); }
+
+  /* ---------- F-2: the form builder (forms.definition.manage for the whole company, checked in the service) ---------- */
+
+  @Get('definitions') @RequirePermission('forms.definition.manage')
+  definitions(@Ctx() ctx: RequestContext) { return this.builder.list(ctx); }
+
+  @Post('definitions') @RequirePermission('forms.definition.manage') @HttpCode(201)
+  createDefinition(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createDefinitionBody)) b: CreateDefinitionBody) { return this.builder.create(ctx, b); }
+
+  @Get('definitions/:key') @RequirePermission('forms.definition.manage')
+  definition(@Ctx() ctx: RequestContext, @Param('key', formKey) key: string) { return this.builder.get(ctx, key); }
+
+  @Put('definitions/:key/draft') @RequirePermission('forms.definition.manage')
+  saveDraft(@Ctx() ctx: RequestContext, @Param('key', formKey) key: string, @Body(new ZodPipe(saveDraftBody)) b: SaveDraftBody) { return this.builder.saveDraft(ctx, key, b); }
+
+  @Delete('definitions/:key/draft') @RequirePermission('forms.definition.manage')
+  discardDraft(@Ctx() ctx: RequestContext, @Param('key', formKey) key: string, @Query(new ZodPipe(z.strictObject({ expectedVersion: z.coerce.number().int().min(1) }))) q: { expectedVersion: number }) { return this.builder.discardDraft(ctx, key, q.expectedVersion); }
+
+  @Post('definitions/:key/publish') @RequirePermission('forms.definition.manage') @HttpCode(200)
+  publish(@Ctx() ctx: RequestContext, @Param('key', formKey) key: string, @Body(new ZodPipe(definitionVersionBody)) b: { expectedVersion: number }) { return this.builder.publish(ctx, key, b.expectedVersion); }
+
+  @Put('definitions/:key/status') @RequirePermission('forms.definition.manage')
+  status(@Ctx() ctx: RequestContext, @Param('key', formKey) key: string, @Body(new ZodPipe(definitionStatusBody)) b: { status: 'active' | 'archived'; expectedVersion: number }) { return this.builder.setStatus(ctx, key, b.status, b.expectedVersion); }
+
+  /* ---------- F-2: action items (owners need no forms permission: the service checks ownership and scope) ---------- */
+
+  @Get('actions') @Authenticated()
+  listActions(@Ctx() ctx: RequestContext, @Query(new ZodPipe(actionQuery)) q: ActionQuery) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    return this.actions.list(ctx, q);
+  }
+
+  @Put('actions/:id') @Authenticated()
+  updateAction(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(updateActionBody)) b: UpdateActionBody) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    return this.actions.update(ctx, aid, b);
+  }
 }

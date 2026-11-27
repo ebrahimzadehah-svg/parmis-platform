@@ -52,8 +52,11 @@ export class WorkflowService {
 
   private spec(key: string): RequestTypeSpec {
     const s = this.registry.requestTypes.get(key);
-    if (!s) throw problem(400, 'validation', `Unknown request type ${key}`);
-    return s;
+    if (s) return s;
+    /* a family (forms.custom): forms.custom.<name> is a request type of its own, with the family's spec */
+    const fam = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(key) ? [...this.registry.requestTypes.values()].find((x) => x.family && key.startsWith(`${x.key}.`) && key.length > x.key.length + 1 && key.length <= 120) : undefined;
+    if (!fam) throw problem(400, 'validation', `Unknown request type ${key}`);
+    return { ...fam, key, family: false };
   }
 
   /* ---------- definitions (2-1) ---------- */
@@ -104,10 +107,28 @@ export class WorkflowService {
     const rows = await db.selectFrom('wf_definitions as d').leftJoin('wf_definition_versions as v', 'v.id', 'd.current_version_id')
       .select(['d.request_type', 'd.name', 'd.origin', 'v.version_no', 'v.compiled']).execute();
     const stored = new Map(rows.map((r) => [r.request_type, r]));
-    return [...this.registry.requestTypes.values()].map((t) => {
+    const types = [...this.registry.requestTypes.values()].filter((t) => !t.family);
+    /* members of a family that a company has given a route of their own */
+    for (const r of rows) if (!this.registry.requestTypes.has(r.request_type)) { try { types.push(this.spec(r.request_type)); } catch { /* a type no longer shipped */ } }
+    return types.map((t) => {
       const r = stored.get(t.key);
       return { requestType: t.key, name: r?.name ?? t.template.name, origin: r?.origin ?? 'shipped', version: r ? Number(r.version_no) : 0, definition: r ? json(r.compiled) : t.template.version };
     });
+  }
+
+  /* one request type's route: the company's published version, else the shipped one (also for a family member) */
+  async getDefinition(ctx: RequestContext, requestType: string) {
+    const t = this.spec(requestType);
+    const db = this.database.tenant(ctx);
+    const r = await db.selectFrom('wf_definitions as d').leftJoin('wf_definition_versions as v', 'v.id', 'd.current_version_id')
+      .select(['d.name', 'd.origin', 'v.version_no', 'v.compiled']).where('d.request_type', '=', requestType).executeTakeFirst();
+    const history = r ? await db.selectFrom('wf_definition_versions as v').innerJoin('wf_definitions as d', 'd.id', 'v.definition_id')
+      .select(['v.version_no', 'v.published_at', 'v.published_by', 'v.status']).where('d.request_type', '=', requestType).orderBy('v.version_no', 'desc').limit(20).execute() : [];
+    return {
+      requestType, name: r?.name ?? t.template.name, origin: r?.origin ?? 'shipped', version: r?.version_no ? Number(r.version_no) : 0, money: t.money,
+      definition: r?.compiled ? json<DefinitionVersion>(r.compiled) : t.template.version, shipped: t.template.version,
+      history: history.map((h) => ({ version: Number(h.version_no), at: h.published_at ? `${String(h.published_at).replace(' ', 'T')}Z` : null, by: h.published_by ? fromBin(h.published_by) : null, status: h.status as string })),
+    };
   }
 
   /* ---------- resolution ---------- */
