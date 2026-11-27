@@ -976,7 +976,8 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     await act(admin, tr.id); await act(pm, tr.id);
     record('forms: with no discipline lead the administrators decide; then the project manager', (await forms.get(ctxOf(dcc), tr.id)).status === 'approved');
     const out1 = await slug(forms.sendToClient(ctxOf(emp), tr.id, { on: '2026-12-01', ref: 'L-1' }));
-    record('forms: a member outside the form cannot record its sending (404)', out1 === 'not-found', out1);
+    const why1 = [await slug(forms.get(ctxOf(emp), tr.id)), (await app.get((await import('./modules/company-core/public-api')).AuthzService).check(ctxOf(emp), 'forms.submission.view', { projectId: pA, legalEntityId: le, orgUnitId: null })).reason].join(' ');
+    record('forms: a member outside the form cannot record its sending (404)', out1 === 'not-found', `${out1} ${why1}`);
     await forms.sendToClient(ctxOf(dcc), tr.id, { on: '2026-12-01', ref: 'L-1' });
     const gt = await forms.get(ctxOf(dcc), tr.id);
     record('forms: the answer is due 7 days after sending, and late after that', gt.client.status === 'sent' && gt.client.dueOn === '2026-12-08' && gt.client.overdue === (new Date().toISOString().slice(0, 10) > '2026-12-08'));
