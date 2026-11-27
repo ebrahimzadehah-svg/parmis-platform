@@ -23,3 +23,4 @@ export * from './files';
 export * from './site';
 export * from './hse';
 export * from './hse-case';
+export * from './hse-investigation';

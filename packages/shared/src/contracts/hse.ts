@@ -28,7 +28,13 @@ export const investigationBody = z.strictObject({
   method: z.enum(['5-why', 'fishbone', 'other']), whys: z.array(z.string().trim().max(500)).max(5), rootCauses: z.array(z.enum(HSE_ROOT_CAUSES)).max(6),
   findings: text(5000), team: z.array(uuid).max(20), expectedVersion: z.number().int(),
 });
-export const hseActionBody = z.strictObject({ title: z.string().trim().min(3).max(300), kind: z.enum(['corrective', 'preventive']), owner: uuid, dueOn: date });
+export const hseActionBody = z.strictObject({
+  title: z.string().trim().min(3).max(300), kind: z.enum(['corrective', 'preventive']), owner: uuid, dueOn: date,
+  /* phase C: optional on creation, defaults medium priority and the type from kind */
+  actionType: z.enum(['immediate', 'corrective', 'preventive', 'systemic']).optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+  controlLevel: z.enum(['elimination', 'substitution', 'engineering', 'administrative', 'ppe']).nullable().optional(), causeId: z.string().max(40).nullable().optional(),
+  effectivenessCriteria: text(1000), recommendationId: z.string().max(40).nullable().optional(),
+});
 export const hseActionStepBody = z.strictObject({ step: z.enum(['done', 'verify', 'reopen', 'cancel']), note: text(1000) });
 export const observationBody = z.strictObject({
   kind: z.enum(HSE_OBS_KINDS), category: z.enum(HSE_OBS_CATEGORIES), observedOn: date, location: text(200), description: z.string().trim().min(3).max(3000),
@@ -95,3 +101,39 @@ export type ClassificationBody = z.infer<typeof classificationBody>;
 export type ProcessSafetyBody = z.infer<typeof processSafetyBody>;
 export type RegulatoryBody = z.infer<typeof regulatoryBody>;
 export type IncidentStepBody = z.infer<typeof incidentStepBody>;
+
+/* ---------- investigation workspace and corrective actions (ADR-046 phase C) ---------- */
+const sid = z.string().min(1).max(40);
+const txt = (n: number) => z.string().trim().max(n);
+export const workspaceBody = z.strictObject({
+  scope: text(3000), objectives: text(3000), termsOfReference: text(5000), plan: text(3000),
+  team: z.array(uuid).max(20), methods: z.array(z.enum(['5-why', 'fishbone', 'cause-tree', 'fault-tree', 'barrier', 'bow-tie', 'ecfa', 'human-factors', 'other'])).max(9),
+  timeline: z.array(z.strictObject({ id: sid, at: z.string().min(10).max(16), text: txt(1000).min(1), kind: z.enum(['fact', 'hypothesis']), source: text(200) })).max(200),
+  evidence: z.array(z.strictObject({
+    id: sid, kind: z.enum(['photo', 'document', 'physical', 'record', 'data', 'statement']), description: txt(1000).min(1), location: text(200), collectedBy: text(200), collectedAt: z.string().max(16).nullable().optional(),
+    fileIds: z.array(uuid).max(10), custody: z.array(z.strictObject({ at: z.string().max(24), by: txt(200), action: txt(300) })).max(30),
+  })).max(150),
+  interviews: z.array(z.strictObject({ id: sid, person: txt(200).min(1), role: text(120), date: date, interviewer: text(200), summary: txt(5000).min(1), fileIds: z.array(uuid).max(5), confidential: z.boolean() })).max(60),
+  causes: z.array(z.strictObject({
+    id: sid, level: z.enum(['direct', 'contributing', 'organizational', 'systemic', 'root']), category: z.enum(['people', 'procedure', 'equipment', 'environment', 'management', 'design']),
+    text: txt(1000).min(1), status: z.enum(['hypothesis', 'validated', 'rejected']), parentId: sid.nullable().optional(), evidenceIds: z.array(sid).max(30),
+  })).max(120),
+  barriers: z.array(z.strictObject({ id: sid, name: txt(300).min(1), side: z.enum(['prevention', 'mitigation']), state: z.enum(['effective', 'failed', 'missing', 'not-tested']), causeId: sid.nullable().optional(), note: text(1000) })).max(60),
+  findings: z.array(z.strictObject({ id: sid, text: txt(2000).min(1), status: z.enum(['fact', 'hypothesis', 'approved']), evidenceIds: z.array(sid).max(30) })).max(100),
+  recommendations: z.array(z.strictObject({ id: sid, text: txt(1000).min(1), causeId: sid.nullable().optional(), actionId: z.string().max(40).nullable().optional() })).max(100),
+  topEvent: text(300), threats: z.array(txt(300)).max(20), consequences: z.array(txt(300)).max(20),
+  summary: text(5000), conclusions: text(5000), expectedVersion: z.number().int(),
+});
+export const reportStepBody = z.strictObject({ step: z.enum(['submit', 'withdraw']), expectedVersion: z.number().int() });
+export const actionDetailsBody = z.strictObject({
+  title: z.string().trim().min(3).max(300), actionType: z.enum(['immediate', 'corrective', 'preventive', 'systemic']), priority: z.enum(['low', 'medium', 'high', 'critical']),
+  controlLevel: z.enum(['elimination', 'substitution', 'engineering', 'administrative', 'ppe']).nullable().optional(), causeId: z.string().max(40).nullable().optional(),
+  riskObjective: text(1000), responsibleOrg: text(200), estimatedCost: z.number().min(0).max(1e12).nullable().optional(), actualCost: z.number().min(0).max(1e12).nullable().optional(), currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+  effectivenessCriteria: text(1000), effectivenessDue: date.nullable().optional(),
+});
+export const extensionBody = z.strictObject({ to: date, reason: z.string().trim().min(5).max(1000) });
+export const extensionDecisionBody = z.strictObject({ approve: z.boolean(), note: text(1000) });
+export const actionEvidenceBody = z.strictObject({ fileIds: z.array(uuid).max(10), note: text(1000) });
+export type WorkspaceBody = z.infer<typeof workspaceBody>;
+export type ActionDetailsBody = z.infer<typeof actionDetailsBody>;
+export type ExtensionBody = z.infer<typeof extensionBody>;

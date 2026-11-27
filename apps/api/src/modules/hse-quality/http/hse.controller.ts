@@ -2,8 +2,8 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  classificationBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, investigationBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
-  type ClassificationBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type InvestigationBody, type ObservationBody, type ObservationCloseBody,
+  actionDetailsBody, actionEvidenceBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
+  type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
   type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { HseService } from '../application/hse.service';
 import { IncidentService } from '../application/incident.service';
+import { InvestigationService } from '../application/investigation.service';
 
 const id = new ZodPipe(idParam);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -19,7 +20,7 @@ type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => 
 
 @Controller('v1/hse')
 export class HseController {
-  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService) {}
+  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService, @Inject(InvestigationService) private readonly inv: InvestigationService) {}
 
   private file(reply: Reply, f: { name: string; mime: string; bytes: Uint8Array }) {
     reply.header('content-type', f.mime);
@@ -54,8 +55,18 @@ export class HseController {
   @Put('incidents/:id/regulatory') @Authenticated()
   regulatory(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(regulatoryBody)) b: RegulatoryBody) { return this.cases.saveRegulatory(ctx, iid, b); }
 
+  /* ---------- the investigation workspace (phase C) ---------- */
+  @Get('incidents/:id/investigation') @Authenticated()
+  workspace(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.inv.get(ctx, iid); }
+
   @Put('incidents/:id/investigation') @Authenticated()
-  investigate(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(investigationBody)) b: InvestigationBody) { return this.cases.investigate(ctx, iid, b); }
+  saveWorkspace(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(workspaceBody)) b: WorkspaceBody) { return this.inv.save(ctx, iid, b); }
+
+  @Post('incidents/:id/investigation/report') @Authenticated() @HttpCode(204)
+  async report2(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(reportStepBody)) b: { step: 'submit' | 'withdraw'; expectedVersion: number }) { await this.inv.reportStep(ctx, iid, b.step, b.expectedVersion); }
+
+  @Get('incidents/:id/investigation/files/:fileId') @Authenticated()
+  async evidence(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.inv.file(ctx, iid, fid)); }
 
   @Post('incidents/:id/step') @Authenticated()
   step(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(incidentStepBody)) b: IncidentStepBody) { return this.cases.step(ctx, iid, b); }
@@ -94,6 +105,24 @@ export class HseController {
   /* ---------- actions ---------- */
   @Get('projects/:projectId/actions') @Authenticated()
   actions(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ mine: z.enum(['1']).optional() }))) q: { mine?: string }) { return this.hse.actions(ctx, pid, q.mine === '1'); }
+
+  @Get('actions/:id') @Authenticated()
+  action(@Ctx() ctx: RequestContext, @Param('id', id) aid: string) { return this.hse.action(ctx, aid); }
+
+  @Put('actions/:id') @Authenticated() @HttpCode(204)
+  async updateAction(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(actionDetailsBody)) b: ActionDetailsBody) { await this.hse.updateAction(ctx, aid, b); }
+
+  @Post('actions/:id/extension') @Authenticated()
+  extension(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(extensionBody)) b: ExtensionBody) { return this.hse.requestExtension(ctx, aid, b); }
+
+  @Post('actions/:id/extension/decide') @Authenticated() @HttpCode(204)
+  async decide(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(extensionDecisionBody)) b: { approve: boolean; note?: string | null }) { await this.hse.decideExtension(ctx, aid, b.approve, b.note ?? null); }
+
+  @Put('actions/:id/evidence') @Authenticated() @HttpCode(204)
+  async actionEvidence(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(actionEvidenceBody)) b: { fileIds: string[]; note?: string | null }) { await this.hse.setActionEvidence(ctx, aid, b.fileIds, b.note ?? null); }
+
+  @Get('actions/:id/files/:fileId') @Authenticated()
+  async actionFileGet(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.hse.actionFile(ctx, aid, fid)); }
 
   @Post('actions/:id/step') @Authenticated() @HttpCode(204)
   async actionStep(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(hseActionStepBody)) b: HseActionStepBody) { await this.hse.actionStep(ctx, aid, b); }

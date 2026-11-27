@@ -10,15 +10,16 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   DIMENSIONS, casesOf, checkPersons, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
-  requiresInvestigation, severityOfWord, stepTarget, suggestTier, worst, worstPerson,
+  investigationBlocks, needsFormalInvestigation, requiresInvestigation, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
   type AffectedPerson, type CaseFacts, type IncidentStatus, type IncidentStep, type InjuryClass, type ProcessSafety, type Regulatory, type Severity, type SeveritySet,
 } from '@pax/domain';
-import type { ClassificationBody, IncidentDetailsBody, IncidentStepBody, InvestigationBody, PersonsBody, ProcessSafetyBody, QuickReportBody, RegulatoryBody, RequestContext } from '@pax/shared';
+import type { ClassificationBody, IncidentDetailsBody, IncidentStepBody, PersonsBody, ProcessSafetyBody, QuickReportBody, RegulatoryBody, RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { HseService } from './hse.service';
+import { InvestigationService } from './investigation.service';
 
 type Row = Record<string, any>;
 type Access = Awaited<ReturnType<HseService['access']>>;
@@ -41,6 +42,7 @@ const OPEN: IncidentStatus[] = ['draft', 'reported', 'assessed', 'investigating'
 export class IncidentService {
   constructor(
     @Inject(HseService) private readonly hse: HseService,
+    @Inject(InvestigationService) private readonly investigations: InvestigationService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
@@ -103,17 +105,19 @@ export class IncidentService {
 
   private async row(ctx: RequestContext, id: string) { return this.hse.incidentRow(ctx, id); }
 
-  private async facts(db: Kysely<any>, r: Row, persons: AffectedPerson[]): Promise<CaseFacts & { hipo: boolean; reviewWhy: string | null }> {
+  private async facts(db: Kysely<any>, r: Row, persons: AffectedPerson[]): Promise<CaseFacts & { hipo: boolean; reviewWhy: string | null; formal: boolean }> {
     const s = this.severities(r);
     const c = await this.hse.controls(db, fromBin(r.project_id));
-    const inv = r.investigation ? json<Investigation>(r.investigation) : null;
+    /* a root cause counts once a person validated it in the workspace (phase C) */
+    const ws = (await this.investigations.load(db, r)).w;
     const open = await db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
     const hipo = isHighPotential(s.potential) || peopleSeverity(persons) >= 4;
     const reviewWhy = hipo && c.on('hse.hipo-escalation') ? 'high-potential' : c.on('hse.management-review') ? 'profile' : null;
     return {
       status: r.status, investigationRequired: requiresInvestigation(persons, s.potential, Boolean(r.investigation_required)) || (hipo && c.on('hse.hipo-escalation')),
-      hasRootCause: !!inv && inv.rootCauses.length > 0, openActions: open.length, reviewRequired: reviewWhy !== null,
+      hasRootCause: validatedRootCauses(ws).length > 0, openActions: open.length, reviewRequired: reviewWhy !== null,
       classified: persons.length === 0 || checkPersons(persons, true).length === 0, hipo, reviewWhy,
+      formal: needsFormalInvestigation(c.on('hse.formal-investigation-team'), hipo, incidentCategory({ kind: r.kind, injuryClass: r.injury_class, permanent: Boolean(r.permanent) })),
     };
   }
 
@@ -305,17 +309,6 @@ export class IncidentService {
     return { version: Number(r.version) + 1 };
   }
 
-  async investigate(ctx: RequestContext, id: string, b: InvestigationBody): Promise<{ version: number }> {
-    const { r, a } = await this.row(ctx, id);
-    if (!a.manage) throw denied('The safety officers investigate');
-    if (!['assessed', 'investigating', 'review'].includes(r.status)) throw state('The investigation is recorded once the incident is assessed');
-    this.version(r, b.expectedVersion);
-    const inv: Investigation = { method: b.method, whys: b.whys.filter(Boolean), rootCauses: b.rootCauses, findings: b.findings ?? null, team: b.team, by: a.me, at: new Date().toISOString() };
-    await this.bump(a.db, r, a.me, { investigation: JSON.stringify(inv) });
-    await this.audit.record(a.db, ctx, { action: 'hse.incident.investigated', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { method: b.method, rootCauses: b.rootCauses } });
-    return { version: Number(r.version) + 1 };
-  }
-
   /* ---------------------------------------------------------------- lifecycle */
 
   async step(ctx: RequestContext, id: string, b: IncidentStepBody): Promise<{ status: IncidentStatus; version: number }> {
@@ -330,6 +323,11 @@ export class IncidentService {
     if (allowed.blockedBy === 'classification') throw new ProblemException(409, 'classification-needed', 'Give each person affected his outcome first');
     if (allowed.blockedBy === 'root-cause') throw new ProblemException(409, 'investigation-needed', 'Record the investigation and its root cause first');
     if (allowed.blockedBy === 'actions') throw new ProblemException(409, 'actions-open', `${f.openActions} action(s) are not verified yet`, { count: String(f.openActions) });
+    if (b.step === 'complete-investigation') {
+      /* a formal investigation (Enterprise, refineries, process plants; categories 1, 2 and high potential) also needs terms of reference, a team and a submitted report */
+      const blocks = investigationBlocks((await this.investigations.load(a.db, r)).w, f.formal);
+      if (blocks.length) throw new ProblemException(409, 'investigation-incomplete', `Still missing: ${blocks.join(', ')}`, { missing: blocks.join(',') });
+    }
     if (b.step === 'close' && f.investigationRequired && !f.hasRootCause) throw new ProblemException(409, 'investigation-needed', 'Record the investigation and its root cause first');
     if (b.step === 'close' && f.reviewRequired && f.investigationRequired && !r.reviewed_at) throw new ProblemException(409, 'review-needed', 'The management review comes first');
     const note = b.note?.trim() || null;
@@ -352,6 +350,8 @@ export class IncidentService {
       await this.bump(trx, r, a.me, set);
       await this.history(trx, r.id, 'status', r.status, to, note, a.me);
       await this.audit.record(trx, ctx, { action: `hse.incident.${b.step}`, objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { from: r.status, to, note } });
+      if ((b.step === 'complete-investigation' && to === 'actions') || b.step === 'approve-review') await this.investigations.approveReport(trx, r, a.me);
+      if (b.step === 'return-review' || b.step === 'reopen') await this.investigations.reopenReport(trx, r, a.me);
       if (b.step === 'submit') await this.hse.alert(trx, this.hse.scopeOf(r), a.me, `${r.number} — ${r.title}`, day(r.occurred_on)!, `/hse/inc/${id}`);
       if (b.step === 'start-investigation' && b.owner && b.owner !== a.me) await this.hse.notify(trx, b.owner, 'hse.investigation', `${r.number} — ${r.title}`, b.due ?? undefined, `/hse/inc/${id}`);
       if (b.step === 'complete-investigation' && to === 'review') await this.hse.alert(trx, this.hse.scopeOf(r), a.me, `${r.number} — ${r.title}`, 'management review', `/hse/inc/${id}`);

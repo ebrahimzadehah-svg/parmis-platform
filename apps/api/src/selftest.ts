@@ -1674,6 +1674,16 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const { IncidentService } = await import('./modules/hse-quality/application/incident.service');
     const hse = app.get(HseService);
     const cases = app.get(IncidentService);
+    const { InvestigationService } = await import('./modules/hse-quality/application/investigation.service');
+    const inv = app.get(InvestigationService);
+    /* save the investigation workspace as the screen does: what was read, with changes */
+    const ws = async (u: string, id: string, change: (w: Record<string, any>) => void) => {
+      const w = await inv.get(ctxOf(u), id) as Record<string, any>;
+      change(w);
+      return inv.save(ctxOf(u), id, { scope: w.scope ?? null, objectives: w.objectives ?? null, termsOfReference: w.termsOfReference ?? null, plan: w.plan ?? null, team: w.team, methods: w.methods, timeline: w.timeline, evidence: w.evidence,
+        interviews: w.interviews.filter((i: { hidden?: boolean }) => !i.hidden), causes: w.causes.map(({ validatedBy, validatedAt, ...c }: Record<string, unknown>) => { void validatedBy; void validatedAt; return c; }),
+        barriers: w.barriers, findings: w.findings, recommendations: w.recommendations, topEvent: w.topEvent ?? null, threats: w.threats ?? [], consequences: w.consequences ?? [], summary: w.report.summary ?? null, conclusions: w.report.conclusions ?? null, expectedVersion: w.version } as never);
+    };
     const officer = planner;
     await grant(officer, 'hse-officer', pA);
     const ver = async (id: string) => (await cases.get(ctxOf(officer), id)).version;
@@ -1700,9 +1710,32 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await cases.get(ctxOf(officer), inc1.id)).investigationRequired);
     await step(officer, inc1.id, 'start-investigation', { owner: officer, due: '2026-02-10' });
     record('case: the investigation is completed only with its root cause', (await slug(step(officer, inc1.id, 'complete-investigation'))) === 'investigation-needed');
-    await cases.investigate(ctxOf(officer), inc1.id, { method: '5-why', whys: ['Guard removed', 'Guard hinders long bars', 'No guard for long bars ordered'], rootCauses: ['equipment', 'management'], findings: 'Missing guard', team: [officer, sup], expectedVersion: await ver(inc1.id) });
+    /* phase C: the investigation workspace — causes are hypotheses until a safety officer validates them */
+    await ws(officer, inc1.id, (w) => {
+      w.team = [officer, sup]; w.methods = ['5-why'];
+      w.evidence = [{ id: 'e1', kind: 'physical', description: 'Guard found in the store', location: 'Store', collectedBy: 'Officer', collectedAt: '2026-01-11', fileIds: [], custody: [{ at: '2026-01-11T12:00', by: 'Officer', action: 'Tagged and kept' }] }];
+      w.interviews = [{ id: 'i1', person: 'Worker A', role: 'Rebar fixer', date: '2026-01-12', interviewer: 'Officer', summary: 'The guard was taken off to bend long bars', fileIds: [], confidential: true }];
+      w.causes = [
+        { id: 'c1', level: 'direct', category: 'equipment', text: 'Guard removed', status: 'hypothesis', parentId: null, evidenceIds: ['e1'] },
+        { id: 'c2', level: 'contributing', category: 'design', text: 'The guard hinders long bars', status: 'hypothesis', parentId: 'c1', evidenceIds: [] },
+        { id: 'c3', level: 'root', category: 'management', text: 'No guard for long bars was ever ordered', status: 'hypothesis', parentId: 'c2', evidenceIds: [] },
+      ];
+    });
+    record('investigation: a root cause still a hypothesis does not complete the investigation', (await slug(step(officer, inc1.id, 'complete-investigation'))) === 'investigation-needed');
+    record('investigation: a team member works on it but cannot validate a cause (403)', (await slug(ws(sup, inc1.id, (w) => { w.causes[2].status = 'validated'; }))) === 'permission-denied'
+      && (await slug(ws(sup, inc1.id, (w) => { w.timeline = [{ id: 't1', at: '2026-01-11T10:30', text: 'Hand caught', kind: 'fact', source: 'Witness' }]; }))) === 'ok');
+    const seenBySup = await inv.get(ctxOf(sup), inc1.id);
+    record('investigation: a confidential interview is hidden from the record viewers and kept when they save', seenBySup.interviews[0]?.hidden === true && seenBySup.interviews[0]?.person === ''
+      && (await inv.get(ctxOf(officer), inc1.id)).interviews[0]?.person === 'Worker A' && (await inv.get(ctxOf(officer), inc1.id)).timeline.length === 1);
+    record('investigation: a link to evidence that does not exist is refused', (await slug(ws(officer, inc1.id, (w) => { w.causes[0].evidenceIds = ['nope']; }))) === 'validation');
+    await ws(officer, inc1.id, (w) => { for (const c of w.causes) c.status = 'validated'; w.recommendations = [{ id: 'r1', text: 'Order guards for long bars', causeId: 'c3', actionId: null }]; });
+    record('investigation: the safety officer who validated a cause is kept', (await inv.get(ctxOf(officer), inc1.id)).causes.every((c: { validatedBy?: string | null }) => c.validatedBy === officer));
     record('case: without a high potential, the investigation goes straight to the actions (Professional)', (await step(officer, inc1.id, 'complete-investigation')).status === 'actions');
-    const act1 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Fit a guard for long bars', kind: 'corrective', owner: rep, dueOn: '2026-01-20' });
+    record('investigation: the report is approved when the investigation is completed', (await inv.get(ctxOf(officer), inc1.id)).report.status === 'approved' && (await slug(ws(officer, inc1.id, (w) => { w.plan = 'x'; }))) === 'invalid-state');
+    const act1 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Fit a guard for long bars', kind: 'corrective', owner: rep, dueOn: '2026-01-20', causeId: 'c3', controlLevel: 'engineering', recommendationId: 'r1' });
+    const act1v = await hse.action(ctxOf(officer), act1.id);
+    record('capa: actions are numbered, keep their cause and level of control, and the recommendation points to its action', /^SP-CAPA-0001$/.test(act1v.reference ?? '') && act1v.causeId === 'c3' && act1v.controlLevel === 'engineering'
+      && (await inv.get(ctxOf(officer), inc1.id)).recommendations[0]?.actionId === act1.id, act1v.reference ?? '');
     record('case: an incident with an action not verified stays open', (await slug(step(officer, inc1.id, 'close'))) === 'actions-open');
     await hse.actionStep(ctxOf(rep), act1.id, { step: 'done', note: 'Guard fitted' });
     const act2 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Toolbox talk on guards', kind: 'preventive', owner: officer, dueOn: '2026-01-15' });
@@ -1726,12 +1759,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await step(officer, incD.id, 'assess');
     record('case: a fatal-potential near miss is high-potential and must be investigated', (await cases.get(ctxOf(officer), incD.id)).highPotential && (await slug(step(officer, incD.id, 'close'))) === 'invalid-state');
     await step(officer, incD.id, 'start-investigation', { owner: officer });
-    await cases.investigate(ctxOf(officer), incD.id, { method: 'other', whys: [], rootCauses: ['procedure'], findings: 'No toe boards', team: [officer], expectedVersion: await ver(incD.id) });
+    await ws(officer, incD.id, (w) => { w.team = [officer]; w.causes = [{ id: 'c1', level: 'root', category: 'procedure', text: 'No toe boards on the scaffold', status: 'validated', parentId: null, evidenceIds: [] }]; });
     const toReview = await step(officer, incD.id, 'complete-investigation');
     record('case: a fatal-potential near miss goes through investigation and management review whatever the profile (scenario D)', toReview.status === 'review');
     record('case: the investigation leader cannot approve the management review', (await slug(step(officer, incD.id, 'approve-review'))) === 'permission-denied');
     await grant(pm, 'hse-officer', pA);
-    record('case: another safety manager approves the review; the case then closes', (await step(pm, incD.id, 'approve-review')).status === 'actions' && (await step(pm, incD.id, 'close')).status === 'closed');
+    record('case: another safety manager approves the review; the case then closes', (await step(pm, incD.id, 'approve-review')).status === 'actions' && (await inv.get(ctxOf(officer), incD.id)).report.status === 'approved' && (await step(pm, incD.id, 'close')).status === 'closed');
 
     /* scenario F: an amputation is category 1 and high-potential; scenario E: a loss of containment with a lost-time injury */
     const inc2 = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-02', title: 'Finger amputated', persons: [{ person: 'Worker B', employer: 'own' }], potential: 'critical' });
@@ -1746,6 +1779,20 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await slug(cases.saveProcessSafety(ctxOf(officer), incP.id, { lopc: true, consequences: ['workforce-recordable'], tier3: null, material: 'Naphtha', confirmedTier: 2, note: null, expectedVersion: await ver(incP.id) }))) === 'justification-required');
     await cases.saveRegulatory(ctxOf(officer), incP.id, { reportable: 'yes', jurisdiction: 'FR', authority: 'Inspection du travail', deadline: '2026-01-18', notifiedOn: null, reference: null, clientRequired: true, expectedVersion: await ver(incP.id) });
     record('case: a reportable incident past its deadline without notification is flagged overdue', (await cases.get(ctxOf(officer), incP.id)).regulatoryOverdue);
+
+    /* phase C: corrective actions with priority, extensions and evidence (Professional) */
+    const actC = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Replace the flange gaskets on line 4', kind: 'corrective', owner: rep, dueOn: '2026-02-01', priority: 'critical', controlLevel: 'engineering' });
+    const extC = await hse.requestExtension(ctxOf(officer), actC.id, { to: '2026-02-20', reason: 'Gaskets on order from the vendor' });
+    record('capa: more time on a critical action waits for another safety officer; the one who asked cannot approve it', extC.status === 'pending' && (await slug(hse.decideExtension(ctxOf(officer), actC.id, true, null))) === 'permission-denied'
+      && (await slug(hse.requestExtension(ctxOf(rep), actC.id, { to: '2026-03-01', reason: 'Another request' }))) === 'extension-pending');
+    await hse.decideExtension(ctxOf(pm), actC.id, true, 'Vendor confirmed');
+    const actCv = await hse.action(ctxOf(officer), actC.id);
+    record('capa: once approved the due date moves and the original one is kept', actCv.dueOn === '2026-02-20' && actCv.originalDue === '2026-02-01' && actCv.extensions.length === 1, `${actCv.dueOn} ${actCv.originalDue}`);
+    record('capa: a high-priority action is marked done with its evidence (Professional)', (await slug(hse.actionStep(ctxOf(rep), actC.id, { step: 'done', note: 'Gaskets replaced' }))) === 'evidence-required');
+    await hse.setActionEvidence(ctxOf(rep), actC.id, [], 'Work order WO-4471, signed');
+    record('capa: with the evidence recorded it is marked done', (await slug(hse.actionStep(ctxOf(rep), actC.id, { step: 'done', note: 'Gaskets replaced' }))) === 'ok');
+    const actL = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Update the flange inspection sheet', kind: 'preventive', owner: rep, dueOn: '2026-02-01', priority: 'low' });
+    record('capa: a safety officer gives more time on a low-priority action at once', (await hse.requestExtension(ctxOf(officer), actL.id, { to: '2026-02-10', reason: 'Shutdown moved' })).status === 'approved' && (await hse.action(ctxOf(officer), actL.id)).dueOn === '2026-02-10');
     const obs1 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-condition', category: 'height', observedOn: '2026-01-12', location: 'Scaffold B', description: 'Missing toe board', risk: 'high', stopWork: true, photos: [], assignee: sup, dueOn: '2026-01-13' });
     const obs2 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-act', category: 'ppe', observedOn: '2026-01-12', description: 'No gloves at the bender', risk: 'medium', photos: [], assignee: sup, dueOn: '2026-01-13' });
     await hse.createObservation(ctxOf(rep), pA, { kind: 'positive', category: 'housekeeping', observedOn: '2026-01-12', description: 'Clean deck', risk: 'low', photos: [] });
