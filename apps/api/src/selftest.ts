@@ -1795,7 +1795,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const tlP = (await cases.procedure(ctxOf(officer), incP.id)).timeline!;
     const legal = tlP.deadlines.find((d) => d.kind === 'statutory');
     record('procedure: a notification the law requires becomes a statutory deadline of its own, already missed here; the reporting stage is done',
-      !!legal && !!legal.breachedAt && legal.originalDue!.startsWith('2026-01-18') && tlP.nodes.find((n) => n.id === 'regulatory')!.status === 'done', legal?.due ?? 'none');
+      !!legal && !!legal.breachedAt && Date.parse(legal.originalDue!) > Date.parse('2026-01-18T12:00:00Z') && Date.parse(legal.originalDue!) < Date.parse('2026-01-19T12:00:00Z') && tlP.nodes.find((n) => n.id === 'regulatory')!.status === 'done', legal?.due ?? 'none');
     record('procedure: the safety officer cannot extend a statutory deadline', (await slug(cases.requestExtension(ctxOf(officer), incP.id, legal!.id, '2026-02-01T00:00:00.000Z', 'Too much work this month'))) === 'fixed-deadline');
 
     /* phase C: corrective actions with priority, extensions and evidence (Professional) */
