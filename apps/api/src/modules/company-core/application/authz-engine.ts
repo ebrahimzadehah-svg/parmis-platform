@@ -7,12 +7,14 @@
      8-4  validity windows are applied at evaluation time (no cron)
    Implied view: any non-sensitive action on a resource also grants <module>.<resource>.view in the same scope. */
 
-export type ScopeType = 'company' | 'legal-entity' | 'org-unit' | 'project' | 'own';
+/* operational-unit (ADR-043): a site, factory, power plant, warehouse… with its sub-units and the projects attached to it */
+export type ScopeType = 'company' | 'legal-entity' | 'org-unit' | 'operational-unit' | 'project' | 'own';
 export interface Scope { type: ScopeType; id: string | null; includeDescendants?: boolean }
 
 export interface RecordScope {
   legalEntityId?: string | null;
   orgUnitId?: string | null;
+  operationalUnitId?: string | null;
   projectId?: string | null;
   /* member ids, user ids or person ids found in the record's declared ownership columns */
   ownerIds?: readonly string[];
@@ -26,7 +28,9 @@ export interface OrgModel {
   /* org unit -> legal entity */
   unitLegalEntity: ReadonlyMap<string, string>;
   /* project -> responsible org unit and legal entity (ADR-006 project register) */
-  projects: ReadonlyMap<string, { orgUnitId: string | null; legalEntityId: string | null }>;
+  projects: ReadonlyMap<string, { orgUnitId: string | null; legalEntityId: string | null; operationalUnitId?: string | null }>;
+  /* operational unit -> parent unit, owning legal entity and responsible org unit (ADR-043); absent = none defined */
+  operationalUnits?: ReadonlyMap<string, { parentId: string | null; legalEntityId: string; orgUnitId: string | null }>;
 }
 
 export interface Principal {
@@ -111,20 +115,44 @@ function unitInSubtree(unit: string | null | undefined, root: string, org: OrgMo
   return false;
 }
 
+function opInSubtree(unit: string | null | undefined, root: string, org: OrgModel): boolean {
+  for (let u = unit ?? null, guard = 0; u && guard < 64; u = org.operationalUnits?.get(u)?.parentId ?? null, guard++) if (u === root) return true;
+  return false;
+}
+
+/* a unit without a responsible org unit takes its parent's (a production line belongs to its factory's department) */
+function opOrgUnit(unit: string, org: OrgModel): string | null {
+  for (let u: string | null = unit, guard = 0; u && guard < 64; guard++) {
+    const o: { parentId: string | null; orgUnitId: string | null } | undefined = org.operationalUnits?.get(u);
+    if (!o) return null;
+    if (o.orgUnitId) return o.orgUnitId;
+    u = o.parentId;
+  }
+  return null;
+}
+
 export function covers(scope: Scope, r: RecordScope, org: OrgModel, p: Principal): boolean {
   const project = r.projectId ? org.projects.get(r.projectId) : undefined;
+  /* the operational units the record belongs to: its own, and the one its project is attached to */
+  const ops = [r.operationalUnitId, project?.operationalUnitId].filter((u): u is string => !!u);
+  const opInfo = ops.filter((u) => org.operationalUnits?.has(u)).map((u) => ({ ...org.operationalUnits!.get(u)!, orgUnitId: opOrgUnit(u, org) }));
   switch (scope.type) {
     case 'company': return true;
     case 'legal-entity': {
       const le = scope.id;
       if (r.legalEntityId === le) return true;
       if (project?.legalEntityId === le) return true;
-      return [r.orgUnitId, project?.orgUnitId].some((u) => !!u && org.unitLegalEntity.get(u) === le);
+      if (opInfo.some((o) => o!.legalEntityId === le)) return true;
+      return [r.orgUnitId, project?.orgUnitId, ...opInfo.map((o) => o!.orgUnitId)].some((u) => !!u && org.unitLegalEntity.get(u) === le);
     }
     case 'org-unit': {
       const root = scope.id!;
       const match = (u: string | null | undefined) => (scope.includeDescendants ? unitInSubtree(u, root, org) : u === root);
-      return match(r.orgUnitId) || match(project?.orgUnitId);
+      return match(r.orgUnitId) || match(project?.orgUnitId) || opInfo.some((o) => match(o!.orgUnitId));
+    }
+    case 'operational-unit': {
+      const root = scope.id!;
+      return ops.some((u) => (scope.includeDescendants ? opInSubtree(u, root, org) : u === root));
     }
     case 'project': return !!r.projectId && r.projectId === scope.id;
     case 'own': return (r.ownerIds ?? []).some((id) => id === p.membershipId || id === p.userId || (p.personId != null && id === p.personId));
@@ -167,10 +195,11 @@ export interface ScopeFilter {
   all: boolean;
   legalEntityIds: string[];
   orgUnitIds: string[];   // descendants already expanded
+  operationalUnitIds: string[];
   projectIds: string[];
   own: boolean;
   /* records matching any of these are excluded (deny overrides) */
-  exclude: { legalEntityIds: string[]; orgUnitIds: string[]; projectIds: string[]; all: boolean; own: boolean };
+  exclude: { legalEntityIds: string[]; orgUnitIds: string[]; operationalUnitIds: string[]; projectIds: string[]; all: boolean; own: boolean };
   none: boolean;
 }
 
@@ -180,13 +209,14 @@ function expandUnits(root: string, deep: boolean | undefined, org: OrgModel): st
 }
 
 export function scopeFilter(access: CompiledAccess, key: string, org: OrgModel): ScopeFilter {
-  const f: ScopeFilter = { all: false, legalEntityIds: [], orgUnitIds: [], projectIds: [], own: false, none: false, exclude: { legalEntityIds: [], orgUnitIds: [], projectIds: [], all: false, own: false } };
+  const f: ScopeFilter = { all: false, legalEntityIds: [], orgUnitIds: [], operationalUnitIds: [], projectIds: [], own: false, none: false, exclude: { legalEntityIds: [], orgUnitIds: [], operationalUnitIds: [], projectIds: [], all: false, own: false } };
   const gs = access.grants.get(key) ?? [];
   if (!gs.length) return { ...f, none: true };
-  const collect = (s: Scope, into: { legalEntityIds: string[]; orgUnitIds: string[]; projectIds: string[] }, setAll: () => void, setOwn: () => void) => {
+  const collect = (s: Scope, into: { legalEntityIds: string[]; orgUnitIds: string[]; operationalUnitIds: string[]; projectIds: string[] }, setAll: () => void, setOwn: () => void) => {
     if (s.type === 'company') setAll();
     else if (s.type === 'legal-entity') into.legalEntityIds.push(s.id!);
     else if (s.type === 'org-unit') into.orgUnitIds.push(...expandUnits(s.id!, s.includeDescendants, org));
+    else if (s.type === 'operational-unit') into.operationalUnitIds.push(...(s.includeDescendants ? [...(org.operationalUnits?.keys() ?? [])].filter((u) => opInSubtree(u, s.id!, org)) : [s.id!]));
     else if (s.type === 'project') into.projectIds.push(s.id!);
     else setOwn();
   };
@@ -202,18 +232,29 @@ export function scopeFilter(access: CompiledAccess, key: string, org: OrgModel):
     if (f.legalEntityIds.includes(le)) f.orgUnitIds.push(u);
     if (f.exclude.legalEntityIds.includes(le)) f.exclude.orgUnitIds.push(u);
   }
+  /* operational units owned by a granted legal entity or under a granted org unit, and the projects attached to granted units */
+  for (const [u, o] of org.operationalUnits ?? []) {
+    const ou = opOrgUnit(u, org);
+    if (f.legalEntityIds.includes(o.legalEntityId) || (ou && f.orgUnitIds.includes(ou))) f.operationalUnitIds.push(u);
+    if (f.exclude.legalEntityIds.includes(o.legalEntityId) || (ou && f.exclude.orgUnitIds.includes(ou))) f.exclude.operationalUnitIds.push(u);
+  }
+  for (const [pid, pr] of org.projects) {
+    if (pr.operationalUnitId && f.operationalUnitIds.includes(pr.operationalUnitId)) f.projectIds.push(pid);
+    if (pr.operationalUnitId && f.exclude.operationalUnitIds.includes(pr.operationalUnitId)) f.exclude.projectIds.push(pid);
+  }
   const uniq = (a: string[]) => [...new Set(a)];
   return {
-    ...f, legalEntityIds: uniq(f.legalEntityIds), orgUnitIds: uniq(f.orgUnitIds), projectIds: uniq(f.projectIds),
-    exclude: { all: false, own: f.exclude.own, legalEntityIds: uniq(f.exclude.legalEntityIds), orgUnitIds: uniq(f.exclude.orgUnitIds), projectIds: uniq(f.exclude.projectIds) },
+    ...f, legalEntityIds: uniq(f.legalEntityIds), orgUnitIds: uniq(f.orgUnitIds), operationalUnitIds: uniq(f.operationalUnitIds), projectIds: uniq(f.projectIds),
+    exclude: { all: false, own: f.exclude.own, legalEntityIds: uniq(f.exclude.legalEntityIds), orgUnitIds: uniq(f.exclude.orgUnitIds), operationalUnitIds: uniq(f.exclude.operationalUnitIds), projectIds: uniq(f.exclude.projectIds) },
   };
 }
 
 /* The same filter applied to one record, to prove the SQL translation and evaluate() agree (T-06) */
 export function filterMatches(f: ScopeFilter, r: RecordScope, p: Principal): boolean {
   if (f.none) return false;
-  const hit = (s: { legalEntityIds: string[]; orgUnitIds: string[]; projectIds: string[] }) =>
-    (!!r.legalEntityId && s.legalEntityIds.includes(r.legalEntityId)) || (!!r.orgUnitId && s.orgUnitIds.includes(r.orgUnitId)) || (!!r.projectId && s.projectIds.includes(r.projectId));
+  const hit = (s: { legalEntityIds: string[]; orgUnitIds: string[]; operationalUnitIds: string[]; projectIds: string[] }) =>
+    (!!r.legalEntityId && s.legalEntityIds.includes(r.legalEntityId)) || (!!r.orgUnitId && s.orgUnitIds.includes(r.orgUnitId))
+    || (!!r.operationalUnitId && s.operationalUnitIds.includes(r.operationalUnitId)) || (!!r.projectId && s.projectIds.includes(r.projectId));
   const owned = (r.ownerIds ?? []).some((id) => id === p.membershipId || id === p.userId || id === p.personId);
   if (hit(f.exclude) || (f.exclude.own && owned)) return false;
   const own = f.own && owned;

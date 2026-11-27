@@ -15,6 +15,9 @@ export const manifest = defineManifest({
     ...crud('legal-entity', ['view', 'manage']),
     ...crud('org-unit', ['view', 'manage']),
     ...crud('project', ['view', 'create', 'manage']),
+    /* ADR-043: operational units (site, factory, plant, warehouse, branch…) and basic portfolios */
+    ...crud('operational-unit', ['view', 'manage']),
+    ...crud('portfolio', ['view', 'manage']),
     ...crud('person', ['view', 'manage']),
     ...crud('business-partner', ['view', 'manage']),
     ...crud('member', ['view', 'invite', 'manage']),
@@ -23,5 +26,6 @@ export const manifest = defineManifest({
   ],
   /* Changing who can do what (F-3 of AI_ACTION_POLICY; step-up, PERMISSION_MODEL 7) */
   sensitivePermissions: ['company-core.role.manage', 'company-core.role.assign', 'company-core.member.manage', 'company-core.security-policy.manage'],
-  events: { emits: ['company-core.access.changed', 'company-core.member.activated', 'company-core.project.created', 'company-core.project.archived'] },
+  events: { emits: ['company-core.access.changed', 'company-core.member.activated', 'company-core.project.created', 'company-core.project.archived',
+    'company-core.operational-unit.created', 'company-core.operational-unit.archived', 'company-core.portfolio.created', 'company-core.portfolio.archived'] },
 });

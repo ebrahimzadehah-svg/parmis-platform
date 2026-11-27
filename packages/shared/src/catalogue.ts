@@ -49,6 +49,14 @@ export const MODULE_CATALOGUE = {
   sales: { kind: 'business', prefix: 'sal_' },
   energy: { kind: 'business', prefix: 'enr_' },
   analytics: { kind: 'business', prefix: 'anl_' },
+  /* ADR-043: modules with a data domain of their own (no code yet; 'planned' in plat_modules). Advanced portfolio
+     management (basic portfolios are in company-core), document control (separate from engineering and from the file
+     service), and the industry extensions power generation, international trade and retail/POS. */
+  portfolio: { kind: 'business', prefix: 'pf_' },
+  'document-control': { kind: 'business', prefix: 'dc_' },
+  'power-generation': { kind: 'business', prefix: 'pg_' },
+  trade: { kind: 'business', prefix: 'trd_' },
+  retail: { kind: 'business', prefix: 'rtl_' },
 } as const satisfies Record<string, CatalogueEntry>;
 
 export type ModuleId = keyof typeof MODULE_CATALOGUE;

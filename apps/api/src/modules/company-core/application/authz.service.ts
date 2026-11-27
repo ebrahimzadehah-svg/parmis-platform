@@ -61,7 +61,7 @@ export class AuthzService implements PermissionEngine {
 
   private async compile(db: Kysely<any>, tenantId: string, membershipId: string, userId: string, gen: number, ver: number): Promise<Loaded> {
     const mid = toBin(membershipId); const now = new Date();
-    const [member, assignments, overrides, teams, units, projects] = await Promise.all([
+    const [member, assignments, overrides, teams, units, projects, opUnits] = await Promise.all([
       db.selectFrom('core_memberships').select(['person_id', 'business_partner_id']).where('id', '=', mid).executeTakeFirstOrThrow(),
       db.selectFrom('core_role_assignments').select(['role_id', 'scope_type', 'scope_id', 'include_descendants', 'binding', 'valid_from', 'valid_to', 'revoked_at'])
         .where('membership_id', '=', mid).where('revoked_at', 'is', null).execute(),
@@ -69,7 +69,8 @@ export class AuthzService implements PermissionEngine {
         .where('membership_id', '=', mid).where('revoked_at', 'is', null).execute(),
       db.selectFrom('core_project_members').select(['project_id', 'valid_from', 'valid_to']).where('membership_id', '=', mid).execute(),
       db.selectFrom('core_org_units').select(['id', 'parent_id', 'legal_entity_id']).execute(),
-      db.selectFrom('core_projects').select(['id', 'responsible_org_unit_id', 'legal_entity_id']).execute(),
+      db.selectFrom('core_projects').select(['id', 'responsible_org_unit_id', 'legal_entity_id', 'operational_unit_id']).execute(),
+      db.selectFrom('core_operational_units').select(['id', 'parent_id', 'legal_entity_id', 'org_unit_id']).execute(),
     ]);
     const roleIds = [...new Set(assignments.map((a) => fromBin(a.role_id)))];
     const perms = roleIds.length
@@ -109,6 +110,10 @@ export class AuthzService implements PermissionEngine {
       unitLegalEntity: new Map(units.map((u) => [fromBin(u.id), fromBin(u.legal_entity_id)])),
       projects: new Map(projects.map((p) => [fromBin(p.id), {
         orgUnitId: p.responsible_org_unit_id ? fromBin(p.responsible_org_unit_id) : null, legalEntityId: fromBin(p.legal_entity_id),
+        operationalUnitId: p.operational_unit_id ? fromBin(p.operational_unit_id) : null,
+      }])),
+      operationalUnits: new Map(opUnits.map((u) => [fromBin(u.id), {
+        parentId: u.parent_id ? fromBin(u.parent_id) : null, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null,
       }])),
     };
     return { access, principal, org, gen, ver };
@@ -149,7 +154,7 @@ export class AuthzService implements PermissionEngine {
 
   async scopeFilter(ctx: RequestContext, permission: string): Promise<ScopeFilter & { principal: Principal | null }> {
     const l = await this.load(ctx);
-    if (!l) return { all: false, legalEntityIds: [], orgUnitIds: [], projectIds: [], own: false, none: true, exclude: { all: true, own: false, legalEntityIds: [], orgUnitIds: [], projectIds: [] }, principal: null };
+    if (!l) return { all: false, legalEntityIds: [], orgUnitIds: [], operationalUnitIds: [], projectIds: [], own: false, none: true, exclude: { all: true, own: false, legalEntityIds: [], orgUnitIds: [], operationalUnitIds: [], projectIds: [] }, principal: null };
     return { ...scopeFilter(l.access, permission, l.org), principal: l.principal };
   }
 
@@ -205,7 +210,7 @@ export class AuthzService implements PermissionEngine {
 /* Applies a scope filter to a list query. cols names the record's scope columns in this query (DATA_MODEL "S"). */
 export function applyScope<QB extends SelectQueryBuilder<any, any, any>>(
   qb: QB, f: ScopeFilter & { principal: Principal | null },
-  cols: { legalEntity?: string; orgUnit?: string; project?: string; owners?: string[] },
+  cols: { legalEntity?: string; orgUnit?: string; operationalUnit?: string; project?: string; owners?: string[] },
 ): QB {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return qb.where((eb: any) => {
@@ -215,12 +220,12 @@ export function applyScope<QB extends SelectQueryBuilder<any, any, any>>(
     const inList = (col: string | undefined, ids: string[]) => (col && ids.length ? [eb(eb.ref(col), 'in', ids.map(toBin))] : []);
     const owned = (cols.owners ?? []).map((c) => eb(eb.ref(c), 'in', ownerValues));
     const include = f.all ? [eb.lit(true)] : [
-      ...inList(cols.legalEntity, f.legalEntityIds), ...inList(cols.orgUnit, f.orgUnitIds), ...inList(cols.project, f.projectIds),
+      ...inList(cols.legalEntity, f.legalEntityIds), ...inList(cols.orgUnit, f.orgUnitIds), ...inList(cols.operationalUnit, f.operationalUnitIds), ...inList(cols.project, f.projectIds),
       ...(f.own ? owned : []),
     ];
     if (!include.length) return eb.lit(false);
     const exclude = [
-      ...inList(cols.legalEntity, f.exclude.legalEntityIds), ...inList(cols.orgUnit, f.exclude.orgUnitIds), ...inList(cols.project, f.exclude.projectIds),
+      ...inList(cols.legalEntity, f.exclude.legalEntityIds), ...inList(cols.orgUnit, f.exclude.orgUnitIds), ...inList(cols.operationalUnit, f.exclude.operationalUnitIds), ...inList(cols.project, f.exclude.projectIds),
       ...(f.exclude.own ? owned : []),
     ];
     const inc = eb.or(include);

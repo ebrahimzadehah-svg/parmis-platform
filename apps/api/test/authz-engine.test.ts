@@ -152,3 +152,42 @@ describe('T-06 property test against a naive reference', () => {
     }
   });
 });
+
+/* ADR-043: operational units (factory F1 under unit N with line F1a; plant P2 of LE2) and projects attached to them */
+describe('operational units (ADR-043)', () => {
+  const org2: OrgModel = {
+    ...org,
+    projects: new Map([...org.projects, ['D', { orgUnitId: null, legalEntityId: 'LE1', operationalUnitId: 'F1a' }], ['E', { orgUnitId: null, legalEntityId: 'LE2', operationalUnitId: 'P2' }]]),
+    operationalUnits: new Map([['F1', { parentId: null, legalEntityId: 'LE1', orgUnitId: 'N' }], ['F1a', { parentId: 'F1', legalEntityId: 'LE1', orgUnitId: null }], ['P2', { parentId: null, legalEntityId: 'LE2', orgUnitId: null }]]),
+  };
+  const key = 'finance.voucher.create';
+  const one = new Map([['r', [{ key, conditions: [] as string[] }]]]);
+  const access = (scope: Scope) => compileAccess({ principal: me, assignments: [assign('r', scope)], roles: one, overrides: [], activePermissions: new Set([key]), sensitive: new Set(), now });
+  it('a role on a factory covers its lines and the projects attached to them, nothing else', () => {
+    const a = access({ type: 'operational-unit', id: 'F1', includeDescendants: true });
+    expect(evaluate(a, key, me, org2, { operationalUnitId: 'F1a' }).allowed).toBe(true);
+    expect(evaluate(a, key, me, org2, { projectId: 'D' }).allowed).toBe(true);
+    expect(evaluate(a, key, me, org2, { operationalUnitId: 'P2' }).allowed).toBe(false);
+    expect(evaluate(a, key, me, org2, { projectId: 'A' }).allowed).toBe(false);
+    expect(evaluate(access({ type: 'operational-unit', id: 'F1', includeDescendants: false }), key, me, org2, { operationalUnitId: 'F1a' }).allowed).toBe(false);
+  });
+  it('the owning legal entity and the responsible org unit (inherited by sub-units) cover the units', () => {
+    expect(evaluate(access({ type: 'legal-entity', id: 'LE2' }), key, me, org2, { operationalUnitId: 'P2' }).allowed).toBe(true);
+    expect(evaluate(access({ type: 'org-unit', id: 'N', includeDescendants: true }), key, me, org2, { operationalUnitId: 'F1a' }).allowed).toBe(true);
+    expect(evaluate(access({ type: 'org-unit', id: 'S' }), key, me, org2, { projectId: 'E' }).allowed).toBe(false);
+  });
+  it('the list filter agrees with the decision for every scope and record', () => {
+    const scopes: Scope[] = [
+      { type: 'company', id: null }, { type: 'legal-entity', id: 'LE1' }, { type: 'legal-entity', id: 'LE2' }, { type: 'org-unit', id: 'N', includeDescendants: true },
+      { type: 'org-unit', id: 'N', includeDescendants: false }, { type: 'operational-unit', id: 'F1', includeDescendants: true }, { type: 'operational-unit', id: 'F1', includeDescendants: false },
+      { type: 'operational-unit', id: 'F1a' }, { type: 'operational-unit', id: 'P2' }, { type: 'project', id: 'D' },
+    ];
+    const records: RecordScope[] = [{ operationalUnitId: 'F1' }, { operationalUnitId: 'F1a' }, { operationalUnitId: 'P2' }, { projectId: 'D' }, { projectId: 'E' }, { projectId: 'A' }, { legalEntityId: 'LE1' }, {}];
+    for (const g of scopes) for (const d of [null, ...scopes]) {
+      const a = compileAccess({ principal: me, assignments: [assign('r', g)], roles: one, activePermissions: new Set([key]), sensitive: new Set(), now,
+        overrides: d ? [{ key, effect: 'deny', scope: d, validFrom: ago(1), validTo: null, revoked: false }] : [] });
+      const f = scopeFilter(a, key, org2);
+      for (const r of records) expect(filterMatches(f, r, me), `${JSON.stringify(g)} deny ${JSON.stringify(d)} ${JSON.stringify(r)}`).toBe(evaluate(a, key, me, org2, r).allowed);
+    }
+  });
+});

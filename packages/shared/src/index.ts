@@ -1,4 +1,6 @@
 export * from './catalogue';
+export * from './organization';
+export * from './capabilities';
 export * from './context';
 export * from './ai';
 export * from './manifest';

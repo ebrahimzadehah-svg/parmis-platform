@@ -16,7 +16,7 @@ import { applyScope, AuthzService } from './authz.service';
 import { createRoleFromTemplate, ROLE_TEMPLATES } from './role-templates';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
-const SCOPE_RANK: Record<ScopeType, number> = { own: 0, project: 1, 'org-unit': 2, 'legal-entity': 3, company: 4 };
+const SCOPE_RANK: Record<ScopeType, number> = { own: 0, project: 1, 'operational-unit': 2, 'org-unit': 2, 'legal-entity': 3, company: 4 };
 /* stored as letters in a fixed order ('GEPC'); anything unknown is ignored */
 const scopeOf = (v: unknown) => CONTRACT_SCOPE.filter((k) => String(v ?? 'GEPC').includes(k));
 const notFound = () => new ProblemException(404, 'not-found', 'Not found');
@@ -354,7 +354,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
   }
 
   private async assertScopeTarget(trx: Kysely<any>, type: ScopeType, id: string) {
-    const table = type === 'legal-entity' ? 'core_legal_entities' : type === 'org-unit' ? 'core_org_units' : type === 'project' ? 'core_projects' : null;
+    const table = type === 'legal-entity' ? 'core_legal_entities' : type === 'org-unit' ? 'core_org_units' : type === 'operational-unit' ? 'core_operational_units' : type === 'project' ? 'core_projects' : null;
     if (!table) throw invalid('Scope id is not expected for this scope type');
     if (!(await trx.selectFrom(table).select('id').where('id', '=', toBin(id)).executeTakeFirst())) throw notFound();
   }
@@ -422,21 +422,23 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
   /* Project register (ADR-006). The list is filtered by the caller's scope (404 outside it, PERMISSION_MODEL 3 step 7). */
   async listProjects(ctx: RequestContext) {
     const f = await this.authz.scopeFilter(ctx, 'company-core.project.view');
-    const q = applyScope(this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'status', 'start_date', 'end_date', 'contract_scope']),
-      f, { legalEntity: 'legal_entity_id', orgUnit: 'responsible_org_unit_id', project: 'id' });
+    const q = applyScope(this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'operational_unit_id', 'status', 'start_date', 'end_date', 'contract_scope']),
+      f, { legalEntity: 'legal_entity_id', orgUnit: 'responsible_org_unit_id', operationalUnit: 'operational_unit_id', project: 'id' });
     const rows = await q.orderBy('code').execute();
     return rows.map((r) => ({
       id: fromBin(r.id), code: r.code, name: r.name, legalEntityId: fromBin(r.legal_entity_id),
-      orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, status: r.status, startDate: r.start_date, endDate: r.end_date, contractScope: scopeOf(r.contract_scope),
+      orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null,
+      status: r.status, startDate: r.start_date, endDate: r.end_date, contractScope: scopeOf(r.contract_scope),
     }));
   }
 
   async getProject(ctx: RequestContext, id: string) {
-    const r = await this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'status', 'start_date', 'end_date', 'contract_scope']).where('id', '=', toBin(id)).executeTakeFirst();
+    const r = await this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'operational_unit_id', 'status', 'start_date', 'end_date', 'contract_scope']).where('id', '=', toBin(id)).executeTakeFirst();
     if (!r) throw notFound();
     await this.authz.assert(ctx, 'company-core.project.view', { projectId: id, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null });
     return {
-      id, code: r.code, name: r.name, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, status: r.status,
+      id, code: r.code, name: r.name, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null,
+      operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, status: r.status,
       startDate: r.start_date ? String(r.start_date).slice(0, 10) : null, endDate: r.end_date ? String(r.end_date).slice(0, 10) : null, contractScope: scopeOf(r.contract_scope),
     };
   }
@@ -454,7 +456,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     });
   }
 
-  async createProject(ctx: RequestContext, input: { code: string; name: string; legalEntityId: string; orgUnitId?: string | null; startDate?: string; endDate?: string }, actorUserId: string) {
+  async createProject(ctx: RequestContext, input: { code: string; name: string; legalEntityId: string; orgUnitId?: string | null; operationalUnitId?: string | null; startDate?: string; endDate?: string }, actorUserId: string) {
     const db = this.db(ctx); const id = uuidv7();
     /* The new project must lie inside the creator's own scope for the create permission */
     await this.authz.assert(ctx, 'company-core.project.create', { legalEntityId: input.legalEntityId, orgUnitId: input.orgUnitId ?? null });
@@ -464,9 +466,15 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
         if (!u) throw notFound();
         if (fromBin(u.legal_entity_id) !== input.legalEntityId) throw invalid('The responsible unit must belong to the legal entity');
       } else if (!(await trx.selectFrom('core_legal_entities').select('id').where('id', '=', toBin(input.legalEntityId)).executeTakeFirst())) throw notFound();
+      /* the unit the project builds or changes (ADR-043); it may belong to another legal entity (an SPV owning a plant) */
+      if (input.operationalUnitId) {
+        const u = await trx.selectFrom('core_operational_units').select(['legal_entity_id', 'org_unit_id']).where('id', '=', toBin(input.operationalUnitId)).executeTakeFirst();
+        if (!u) throw notFound();
+        await this.authz.assert(ctx, 'company-core.operational-unit.view', { operationalUnitId: input.operationalUnitId, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null });
+      }
       try {
         await trx.insertInto('core_projects').values({
-          id: toBin(id), code: input.code, name: input.name, legal_entity_id: toBin(input.legalEntityId),
+          id: toBin(id), code: input.code, name: input.name, legal_entity_id: toBin(input.legalEntityId), operational_unit_id: input.operationalUnitId ? toBin(input.operationalUnitId) : null,
           responsible_org_unit_id: input.orgUnitId ? toBin(input.orgUnitId) : null, start_date: input.startDate ?? null, end_date: input.endDate ?? null,
           created_by: toBin(actorUserId),
         }).execute();

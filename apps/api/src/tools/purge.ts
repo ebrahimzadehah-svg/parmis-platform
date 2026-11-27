@@ -18,8 +18,9 @@ export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string
     await sql`DELETE FROM ${sql.id(auditDb, 'aud_chain_seals')} WHERE chain = ${`tenant:${tid}`}`.execute(mig);
   }
   for (const table of ['core_user_settings', 'core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
-    'core_projects', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
+    'core_portfolio_members', 'core_portfolios', 'core_projects', 'core_operational_units', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
     if (table === 'core_org_units') await sql`UPDATE core_org_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
+    if (table === 'core_operational_units') await sql`UPDATE core_operational_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
   await sql`DELETE FROM idn_invitations WHERE tenant_id = ${t}`.execute(mig);

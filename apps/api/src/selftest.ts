@@ -160,6 +160,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 12. Forms (PHASE6_PLAN 6.2) */
     await formsSelftest(app, selftestEmails, selftestTenants);
+
+    /* 13. Operational structure and portfolios (ADR-043) */
+    await structureSelftest(app, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -889,6 +892,68 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
    snapshots are not recomputed, and the previous availability is put back at the end. */
 /* Forms (PHASE6_PLAN 6.2 step F-1): ready-made forms, approval on the workflow engine, numbers, the personnel rule,
    the client cycle and revisions, voiding. Through the services, as people of one company. */
+/* Operational structure and portfolios (ADR-043): validation scenarios C (multi-plant energy company), E (holding with
+   nested portfolios) and I (isolation), through the services, as people of one company. */
+async function structureSelftest(database: Database, emails: string[], tenants: string[]) {
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { StructureService } = await import('./modules/company-core/application/structure.service');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService); const structure = app.get(StructureService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-org-${stamp}`, displayName: 'Selftest organization', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+org${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `ORG ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, plantMgr, member] = [await user('admin'), await user('plant'), await user('member')];
+    await company.setupCompany(tid, { name: 'Selftest ORG', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
+    const sys = { ...anonymousContext('selftest-org'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [plantMgr, member]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-org'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message).slice(0, 80); } };
+    const le1 = (await company.listLegalEntities(sys))[0]!.id;
+    const le2 = await company.createLegalEntity(ctxOf(admin), { name: 'Solar SPV', country: 'FR', currency: 'EUR' }, admin);
+
+    record('structure: a company starts with no project, unit or portfolio and still works', (await structure.listUnits(ctxOf(admin))).items.length === 0 && (await company.listProjects(ctxOf(admin))).length === 0 && (await structure.listPortfolios(ctxOf(admin))).items.length === 0);
+    const p1 = (await structure.createUnit(ctxOf(admin), { code: 'PV-1', name: 'Solar plant 1', type: 'power-plant', legalEntityId: le2, lifecycleStage: 'operation' })).id;
+    const p2 = (await structure.createUnit(ctxOf(admin), { code: 'PV-2', name: 'Solar plant 2', type: 'power-plant', legalEntityId: le2, lifecycleStage: 'construction' })).id;
+    const f1 = (await structure.createUnit(ctxOf(admin), { code: 'F-1', name: 'Factory 1', type: 'factory', legalEntityId: le1 })).id;
+    const f1a = (await structure.createUnit(ctxOf(admin), { code: 'F-1-L1', name: 'Line 1', type: 'production-line', legalEntityId: le1, parentId: f1 })).id;
+    record('structure: plants, a factory and its production line are registered without any project', (await structure.listUnits(ctxOf(admin))).items.length === 4);
+    record('structure: a sub-unit stays in the legal entity of its parent', (await slug(structure.createUnit(ctxOf(admin), { code: 'X', name: 'X', type: 'warehouse', legalEntityId: le2, parentId: f1 }))) === 'validation');
+    const gf1 = await structure.getUnit(ctxOf(admin), f1);
+    record('structure: a unit cannot be placed under its own sub-unit', (await slug(structure.updateUnit(ctxOf(admin), f1, { name: gf1.name, type: 'factory', parentId: f1a, expectedVersion: gf1.version }))) === 'validation');
+    const pr = await company.createProject(ctxOf(admin), { code: 'PV-2-EPC', name: 'Build solar plant 2', legalEntityId: le1, operationalUnitId: p2 }, admin);
+    record('structure: a construction project is attached to the plant it builds (the plant outlives it)', (await company.getProject(ctxOf(admin), pr)).operationalUnitId === p2 && (await structure.getUnit(ctxOf(admin), p2)).projects.length === 1);
+
+    /* a plant manager with a role on plant 2 only */
+    await company.assignRole(sys, { membershipId: mid(plantMgr), roleKey: 'executive', scope: { type: 'operational-unit', id: p2, includeDescendants: true }, reason: 'selftest' }, admin);
+    record('structure: a role given on one plant shows that plant and its project, nothing else', (await structure.listUnits(ctxOf(plantMgr))).items.map((u) => u.id).join() === p2
+      && (await company.listProjects(ctxOf(plantMgr))).map((p) => p.id).join() === pr && (await slug(structure.getUnit(ctxOf(plantMgr), p1))) === 'not-found');
+    record('structure: a project-level role cannot be given for a whole plant', (await slug(company.assignRole(sys, { membershipId: mid(member), roleKey: 'project-member', scope: { type: 'operational-unit', id: p2 }, reason: 'selftest' }, admin))) === 'validation');
+
+    /* portfolios: energy portfolio and a holding portfolio that nests it */
+    const energy = (await structure.createPortfolio(ctxOf(admin), { code: 'ENERGY', name: 'Solar portfolio', type: 'energy', legalEntityId: null, managerUserId: plantMgr })).id;
+    await structure.changeMembers(ctxOf(admin), energy, { add: [{ kind: 'operational-unit', id: p1 }, { kind: 'operational-unit', id: p2 }, { kind: 'project', id: pr }], remove: [] });
+    const holding = (await structure.createPortfolio(ctxOf(admin), { code: 'GROUP', name: 'Group portfolio', type: 'mixed' })).id;
+    await structure.changeMembers(ctxOf(admin), holding, { add: [{ kind: 'portfolio', id: energy }, { kind: 'operational-unit', id: f1 }, { kind: 'operational-unit', id: p1 }], remove: [] });
+    const gh = await structure.getPortfolio(ctxOf(admin), holding);
+    record('portfolio: totals count each member once, even through a nested portfolio', gh.totals.units === 3 && gh.totals.projects === 1 && gh.totals.byUnitType['power-plant'] === 2, JSON.stringify(gh.totals));
+    record('portfolio: a portfolio cannot end up inside itself', (await slug(structure.changeMembers(ctxOf(admin), energy, { add: [{ kind: 'portfolio', id: holding }], remove: [] }))) === 'validation');
+    const ge = await structure.getPortfolio(ctxOf(plantMgr), energy);
+    record('portfolio: its manager sees it, but only the members he may see; the others are only counted', ge.members.length === 2 && ge.hiddenMembers === 1 && ge.totals.hidden === 1, `${ge.members.length} ${ge.hiddenMembers}`);
+    record('portfolio: membership grants nothing: the hidden plant stays hidden', (await slug(structure.getUnit(ctxOf(plantMgr), p1))) === 'not-found');
+    record('portfolio: someone else\'s portfolio is invisible (404)', (await slug(structure.getPortfolio(ctxOf(plantMgr), holding))) === 'not-found' && (await slug(structure.getPortfolio(ctxOf(member), energy))) === 'not-found');
+    record('portfolio: a member the person cannot see cannot be added', (await slug(structure.changeMembers(ctxOf(plantMgr), energy, { add: [{ kind: 'operational-unit', id: f1 }], remove: [] }))) !== 'ok');
+    record('structure: another company cannot see the units or portfolios (404)', (await slug(structure.getUnit({ ...ctxOf(admin), tenantId: uuidv7() }, p1))) === 'not-found' || (await slug(structure.getUnit({ ...ctxOf(admin), tenantId: uuidv7() }, p1))) === 'membership-inactive');
+  } finally {
+    await app.close();
+  }
+}
+
 async function formsSelftest(database: Database, emails: string[], tenants: string[]) {
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
   try {

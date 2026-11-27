@@ -21,22 +21,22 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* All company-core administration, including the sensitive access-management permissions.
        Not: sensitive data classes, AI permissions (PERMISSION_MODEL 15 item 2: granted explicitly, with audit). */
-    key: 'company-admin', version: 4, maxScope: 'company', locked: true, assignableToExternal: false,
+    key: 'company-admin', version: 5, maxScope: 'company', locked: true, assignableToExternal: false,
     name: { fa: 'مدیر شرکت', en: 'Company administrator', fr: "Administrateur de l'entreprise" },
-    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed */
+    /* v3: the forms (6.2), personnel forms and the form builder included; v4: the forms permissions renamed; v5: operational units and portfolios (ADR-043) */
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), ...ofModule(all, 'forms'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
-    key: 'executive', version: 5, maxScope: 'company', locked: false, assignableToExternal: false,
+    key: 'executive', version: 6, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
-    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed */
+    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed; v6: sees operational units and portfolios (ADR-043) */
     permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.entry.create', 'forms.personnel.view', 'forms.approval.decide'].filter((p) => all.includes(p)),
   },
   {
-    key: 'read-only', version: 1, maxScope: 'company', locked: false, assignableToExternal: true,
+    key: 'read-only', version: 2, maxScope: 'company', locked: false, assignableToExternal: true,
     name: { fa: 'فقط مشاهده', en: 'Read only', fr: 'Lecture seule' },
     /* never the company's prices and costs (project-controls.cost.view): this role may be given to outsiders */
-    /* nor the forms of others (personal and internal matters: leave, advances, purchases) */
+    /* v2: also sees operational units and portfolios (ADR-043). Nor the forms of others (personal and internal matters: leave, advances, purchases) */
     permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && p !== 'project-controls.cost.view' && !p.startsWith('forms.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
