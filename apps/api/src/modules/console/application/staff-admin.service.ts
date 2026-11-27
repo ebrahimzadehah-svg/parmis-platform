@@ -10,7 +10,7 @@ export const setupLink = (token: string, origin = consoleOrigin()) => `${origin}
 
 export function setupMail(to: string, name: string, link: string) {
   return {
-    to, kind: 'staff-setup', subject: 'PAX Console: choose your password / انتخاب گذرواژه',
+    to, kind: 'staff-setup', subject: 'PAX Console: choose your password',
     text: [
       `${name},`,
       '',

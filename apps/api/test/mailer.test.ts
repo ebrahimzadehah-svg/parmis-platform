@@ -21,7 +21,8 @@ describe('SMTP mailer (ADR-024)', () => {
     await m.send({ to: 'ok@x.fr', subject: 's', text: 'link #token=secret', kind: 'password-reset' });
     await m.send({ to: 'other@x.fr', subject: 's', text: 'link #token=secret2', kind: 'password-reset' });
     expect(sent).toHaveLength(1);
-    expect(log.sent[0]!.text).toBe('[sent by SMTP; body not logged]');
+    expect(log.sent[0]!.text).toMatch(/^\[sent by SMTP; body not logged\] id=/);
+    expect(log.sent[0]!.text).not.toContain('secret');
     expect(log.sent[1]!.text).toContain('secret2');
   });
 });

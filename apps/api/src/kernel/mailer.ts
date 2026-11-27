@@ -41,7 +41,7 @@ export const allowedRecipient = (to: string, s: Pick<SmtpSettings, 'allowlist' |
   return s.allowlist.some((a) => (a.startsWith('@') ? addr.endsWith(a) : addr === a));
 };
 
-type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }>; verify?(): Promise<unknown> };
+type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string; response?: string; accepted?: unknown[]; rejected?: unknown[] }>; verify?(): Promise<unknown> };
 
 export class SmtpMailer implements Mailer {
   private transport?: Transport;
@@ -60,8 +60,10 @@ export class SmtpMailer implements Mailer {
 
   async send(m: MailMessage): Promise<void> {
     if (!allowedRecipient(m.to, this.s)) return this.fallback.send(m);
-    await (await this.connect()).sendMail({ from: this.s.from, to: m.to, subject: m.subject, text: m.text });
-    await this.fallback.send({ ...m, text: '[sent by SMTP; body not logged]' });
+    const r = await (await this.connect()).sendMail({ from: this.s.from, to: m.to, subject: m.subject, text: m.text });
+    /* the server's answer (queue id, accepted or rejected) makes a lost message traceable; never the body */
+    const answer = `${String(r.response ?? '').slice(0, 160)}${r.rejected?.length ? ' (rejected)' : ''}`;
+    await this.fallback.send({ ...m, text: `[sent by SMTP; body not logged] id=${r.messageId ?? '-'} answer=${answer}` });
   }
 }
 
