@@ -1016,6 +1016,21 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('progress: each data date leaves a point for the actual S-curve (D-07)', pv.schedule.progressPoints.length === 1 && pv.schedule.progressPoints[0].dataDate === '2026-02-20' && pv.schedule.totals.curve.length > 1);
     record('progress: an actual date after the data date is refused', (await prog({ version: 3, dataDate: '2026-02-20', items: [{ id: x3, progress: 50, actualStart: '2026-03-01', actualFinish: null }] })).statusCode === 422);
     record('progress: a project member without the progress permission cannot record progress (403)', typeOf(await prog({ version: 3, dataDate: '2026-02-21', items: [] }, mb)) === 'permission-denied');
+    /* baselines and revisions (PC-4) */
+    const bl = (path: string, b?: unknown, token = pl) => call('POST', `${url(pA)}/baselines${path}`, { token, body: b });
+    const b0 = await bl('', { reason: 'other', note: 'Rev.0 selftest' });
+    const g0 = (await call('GET', url(pA), { token: pl })).json();
+    record('baseline: the first baseline is Rev.0 "initial" and becomes current; variances appear', b0.statusCode === 201 && b0.json().number === 0 && g0.currentBaseline?.number === 0 && g0.baselines[0]?.reason === 'initial' && g0.schedule.totals.baselineFinish !== null, `${b0.statusCode} ${b0.body.slice(0, 120)}`);
+    const b1 = await bl('', { reason: 'variation', note: 'VO selftest', makeCurrent: false, submitted: true });
+    const g1 = (await call('GET', url(pA), { token: pl })).json();
+    record('baseline: a revision can be kept without becoming current', b1.statusCode === 201 && b1.json().number === 1 && g1.currentBaseline.number === 0 && g1.baselines.find((x: { number: number }) => x.number === 1)?.status === 'submitted');
+    const cur1 = await bl(`/${b1.json().id}/current`);
+    const resp = await bl(`/${b1.json().id}/response`, { code: '1', reference: 'LTR-1', date: '2026-02-21' });
+    const g2 = (await call('GET', url(pA), { token: pl })).json();
+    record('baseline: Rev.1 made current and approved by the client response', cur1.statusCode === 204 && resp.statusCode === 204 && g2.currentBaseline.number === 1 && g2.baselines.find((x: { number: number }) => x.number === 1)?.status === 'approved');
+    const snap = await call('GET', `${url(pA)}/baselines/${b0.json().id}`, { token: mb });
+    record('baseline: a snapshot can be read for comparison by whoever sees the schedule', snap.statusCode === 200 && snap.json().activities.length === 4);
+    record('baseline: a project member cannot set a baseline (403)', typeOf(await bl('', { reason: 'other' }, mb)) === 'permission-denied');
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });

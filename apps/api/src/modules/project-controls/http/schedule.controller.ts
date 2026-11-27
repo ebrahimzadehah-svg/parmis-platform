@@ -1,7 +1,9 @@
 /* Project controls API (API_STRATEGY: /api/v1/project-controls/...). Thin: validation and mapping; access on the project
    is decided in the service. The module entitlement is checked by the kernel guard for every route (manifest). */
-import { Body, Controller, Get, Inject, Param, Put } from '@nestjs/common';
-import { idParam, saveProgressBody, saveScheduleBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody } from '@pax/shared';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import {
+  baselineResponseBody, createBaselineBody, idParam, saveProgressBody, saveScheduleBody, type BaselineResponseBody, type CreateBaselineBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody,
+} from '@pax/shared';
 import { RequirePermission } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
@@ -26,5 +28,26 @@ export class ScheduleController {
   @Put('projects/:projectId/schedule/progress') @RequirePermission('project-controls.progress.update')
   async progress(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(saveProgressBody)) b: SaveProgressBody) {
     return this.schedules.saveProgress(ctx, projectId, b, userOf(ctx));
+  }
+
+  /* baselines and revisions (PC-4) */
+  @Post('projects/:projectId/schedule/baselines') @RequirePermission('project-controls.baseline.manage') @HttpCode(201)
+  async createBaseline(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(createBaselineBody)) b: CreateBaselineBody) {
+    return this.schedules.createBaseline(ctx, projectId, b, userOf(ctx));
+  }
+
+  @Get('projects/:projectId/schedule/baselines/:baselineId') @RequirePermission('project-controls.schedule.view')
+  async baseline(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Param('baselineId', id) baselineId: string) {
+    return this.schedules.getBaseline(ctx, projectId, baselineId);
+  }
+
+  @Post('projects/:projectId/schedule/baselines/:baselineId/current') @RequirePermission('project-controls.baseline.manage') @HttpCode(204)
+  async makeCurrent(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Param('baselineId', id) baselineId: string) {
+    await this.schedules.setCurrentBaseline(ctx, projectId, baselineId);
+  }
+
+  @Post('projects/:projectId/schedule/baselines/:baselineId/response') @RequirePermission('project-controls.baseline.manage') @HttpCode(204)
+  async respond(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Param('baselineId', id) baselineId: string, @Body(new ZodPipe(baselineResponseBody)) b: BaselineResponseBody) {
+    await this.schedules.respondBaseline(ctx, projectId, baselineId, b, userOf(ctx));
   }
 }

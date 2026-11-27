@@ -111,3 +111,42 @@ describe('progress at the data date (PC-3: C-32..C-37, D-03)', () => {
     expect(v.every((x, i) => i === 0 || x >= v[i - 1]!)).toBe(true);
   });
 });
+
+describe('baseline and variance (PC-4, C-35)', () => {
+  const acts = (durA: number) => [
+    { id: 'W', name: 'W', parentId: null, durationDays: 0, predecessors: [] },
+    { id: 'A', name: 'A', parentId: 'W', durationDays: durA, predecessors: [] },
+    { id: 'B', name: 'B', parentId: 'W', durationDays: 5, predecessors: [{ id: 'A', type: 'FS' as const, lagDays: 0 }] },
+  ];
+  const plan = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, activities: acts(5) });
+  if (!plan.ok) throw new Error('invalid');
+  const baseline = Object.fromEntries(plan.activities.filter((a) => !a.summary).map((a) => [a.id, { start: a.earlyStart, finish: a.earlyFinish }]));
+  it('without changes the variance is zero and the baseline finish is the plan finish', () => {
+    const r = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, activities: acts(5), baseline });
+    if (!r.ok) throw new Error('invalid');
+    expect(r.activities.every((a) => a.finishVariance === 0)).toBe(true);
+    expect(r.totals.baselineFinish).toBe(plan.projectFinish);
+    expect(r.totals.finishVariance).toBe(0);
+  });
+  it('a longer activity shows its delay against the baseline, and its successor and summary inherit it', () => {
+    const r = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, activities: acts(8), baseline });
+    if (!r.ok) throw new Error('invalid');
+    const by = new Map(r.activities.map((a) => [a.id, a]));
+    expect(by.get('A')!.finishVariance).toBe(3);
+    expect(by.get('B')!.startVariance).toBe(3);
+    expect(by.get('W')!.baselineFinish).toBe(baseline.B!.finish);
+    expect(r.totals.finishVariance).toBe(3);
+  });
+  it('an activity added after the baseline has no baseline dates', () => {
+    const r = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, activities: [...acts(5), { id: 'C', name: 'C', parentId: null, durationDays: 2, predecessors: [] }], baseline });
+    if (!r.ok) throw new Error('invalid');
+    expect(r.activities.find((a) => a.id === 'C')!.finishVariance).toBeNull();
+  });
+  it('the planned percentage follows the baseline dates, not the current plan', () => {
+    const late = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, activities: acts(8), baseline, dataDate: '2026-01-07' });
+    const noBase = calculateSchedule({ start: '2026-01-03', calendar: { mode: 'all', holidays: [] }, activities: acts(8), dataDate: '2026-01-07' });
+    if (!late.ok || !noBase.ok) throw new Error('invalid');
+    expect(late.activities.find((a) => a.id === 'A')!.plannedPct).toBe(1);
+    expect(noBase.activities.find((a) => a.id === 'A')!.plannedPct).toBeLessThan(1);
+  });
+});

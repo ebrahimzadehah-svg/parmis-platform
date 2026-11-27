@@ -27,6 +27,9 @@ export interface ScheduleInput {
   deadline?: string | null;
   /* data date (status date) of the progress; without it the schedule is a plan only */
   dataDate?: string | null;
+  /* current baseline (PC-4, C-35): planned percentages are measured against these dates; activities not in it use
+     their current dates (added after the baseline) */
+  baseline?: Record<string, { start: string; finish: string }> | null;
   /* parent before children, siblings in display order */
   activities: ScheduleActivity[];
 }
@@ -39,10 +42,12 @@ export interface ScheduledActivity {
   /* progress at the data date (C-32..C-37); forecast dates from the remaining work (cpmNow) */
   plannedPct: number; actualPct: number; status: ActivityStatus;
   forecastStart: string; forecastFinish: string; forecastFloat: number | null; forecastCritical: boolean;
+  /* against the current baseline (null without one): calendar days, positive = later than the baseline */
+  baselineStart: string | null; baselineFinish: string | null; startVariance: number | null; finishVariance: number | null;
 }
 /* D-03: "done" only with an actual finish; 100 % without it is "complete, finish date missing" */
 export type ActivityStatus = 'done' | 'complete-no-finish' | 'in-progress' | 'late' | 'late-start' | 'not-started';
-export interface ScheduleTotals { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[] }
+export interface ScheduleTotals { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[]; baselineFinish: string | null; finishVariance: number | null }
 export type ScheduleResult = { ok: true; projectFinish: string; activities: ScheduledActivity[]; totals: ScheduleTotals } | { ok: false; issues: ScheduleIssue[] };
 
 /* Structural checks, including cycles through summaries (an activity depending on its own summary is a cycle) */
@@ -103,7 +108,8 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
   for (const a of input.activities) level.set(a.id, a.parentId === null ? 1 : level.get(a.parentId)! + 1);
   const P = {
     info: { start: input.start, cal: input.calendar.mode, holidays: input.calendar.holidays, cpmV: 2, ...(input.deadline ? { mfb: input.deadline } : {}) },
-    fin: { margin: 0 }, items: [], baseline: null,
+    fin: { margin: 0 }, items: [],
+    baseline: input.baseline ? { t: Object.fromEntries(Object.entries(input.baseline).map(([id, b]) => [id, [iso2dn(b.start), iso2dn(b.finish)]])) } : null,
     cals: (input.calendars ?? []).map((c) => ({ id: c.id, mode: c.mode, hol: c.holidays })),
     tasks: input.activities.map((a) => ({
       id: a.id, lvl: level.get(a.id)!, name: a.name, ms: Boolean(a.milestone), mk: a.milestoneKind === 'start' ? 's' : a.milestoneKind === 'finish' ? 'f' : undefined,
@@ -126,19 +132,34 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
         totalFloat: c.tf ?? null, freeFloat: c.ff ?? null, critical: Boolean(c.crit), nearCritical: Boolean(c.near), longestPath: Boolean(c.lp),
         plannedPct: c.plan ?? 0, actualPct: c.eff ?? 0,
         status: c.st === 'done' && !c.sum && !input.activities[i]!.actualFinish ? 'complete-no-finish' : ST[c.st] ?? 'not-started',
+        ...baselineOf(c, input, i, iso),
         /* without a data date the schedule is a plan only: the forecast is the plan */
         ...(input.dataDate
           ? { forecastStart: iso(c.xs ?? c.es)!, forecastFinish: iso(c.xf ?? c.ef)!, forecastFloat: c.xtf ?? null, forecastCritical: Boolean(c.xcrit) }
           : { forecastStart: iso(c.es)!, forecastFinish: iso(c.ef)!, forecastFloat: c.tf ?? null, forecastCritical: Boolean(c.crit) }),
       };
     }),
-    totals: totalsOf(R as unknown as Parameters<typeof totalsOf>[0], iso, Boolean(input.dataDate)),
+    totals: totalsOf(R as unknown as Parameters<typeof totalsOf>[0], iso, Boolean(input.dataDate), input.baseline ?? null),
   };
 }
 
 /* Whole-project figures over the leaves (C-33: weighted by duration while no money weights exist) and the planned
    S-curve sampled between the earliest baseline start and the latest finish (C-34). */
-function totalsOf(R: { C: EngineRow[]; T: { ms?: boolean }[]; fcEnd?: number | null; projEnd: number }, iso: (v: number | null | undefined) => string | null, withData: boolean): ScheduleTotals {
+const DAYS = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000);
+
+/* Baseline dates of a row (summaries span their children, C-35) and the variance of the forecast against them; a done
+   activity is measured by its actual finish */
+function baselineOf(c: EngineRow, input: ScheduleInput, i: number, iso: (v: number | null | undefined) => string | null) {
+  if (!input.baseline) return { baselineStart: null, baselineFinish: null, startVariance: null, finishVariance: null };
+  const a = input.activities[i]!;
+  const known = c.sum || input.baseline[a.id];
+  const bs = known ? iso(c.bs)! : null; const bf = known ? iso(c.bf)! : null;
+  const start = a.actualStart ?? iso(input.dataDate ? c.xs ?? c.es : c.es)!;
+  const finish = a.actualFinish ?? iso(input.dataDate ? c.xf ?? c.ef : c.ef)!;
+  return { baselineStart: bs, baselineFinish: bf, startVariance: bs ? DAYS(start, bs) : null, finishVariance: bf ? DAYS(finish, bf) : null };
+}
+
+function totalsOf(R: { C: EngineRow[]; T: { ms?: boolean }[]; fcEnd?: number | null; projEnd: number }, iso: (v: number | null | undefined) => string | null, withData: boolean, baseline: Record<string, { start: string; finish: string }> | null): ScheduleTotals {
   const leaves = R.C.map((c, i) => ({ c, ms: Boolean(R.T[i]!.ms) })).filter((x) => !x.c.sum);
   const wsum = leaves.reduce((n, x) => n + (x.c.wd || 0), 0);
   const weight = (x: { c: EngineRow }) => (wsum > 0 ? x.c.wd || 0 : 1);
@@ -152,5 +173,7 @@ function totalsOf(R: { C: EngineRow[]; T: { ms?: boolean }[]; fcEnd?: number | n
     const step = Math.max(1, Math.ceil((hi - lo + 2) / 60));
     for (let d = lo - 1; ; d += step) { const dd = Math.min(d, hi); curve.push({ date: iso(dd)!, planned: at(dd) }); if (dd >= hi) break; }
   }
-  return { plannedPct: withData ? planned : 0, actualPct: actual, forecastFinish: iso(withData ? R.fcEnd ?? R.projEnd : R.projEnd)!, curve };
+  const forecastFinish = iso(withData ? R.fcEnd ?? R.projEnd : R.projEnd)!;
+  const baselineFinish = baseline ? iso(Math.max(...leaves.map((x) => x.c.bf)))! : null;
+  return { plannedPct: withData ? planned : 0, actualPct: actual, forecastFinish, curve, baselineFinish, finishVariance: baselineFinish ? DAYS(forecastFinish, baselineFinish) : null };
 }

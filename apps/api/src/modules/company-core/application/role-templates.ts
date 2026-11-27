@@ -44,10 +44,10 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   },
   {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
-    key: 'project-controller', version: 2, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
+    key: 'project-controller', version: 3, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
     name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },
-    /* v2: records progress (PC-3) */
-    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'project-controls').filter((p) => p.startsWith('project-controls.schedule.') || p.startsWith('project-controls.progress.'))],
+    /* v2: records progress (PC-3); v3: sets baselines (PC-4) */
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'project-controls').filter((p) => /^project-controls\.(schedule|progress|baseline)\./.test(p))],
   },
 ];
 

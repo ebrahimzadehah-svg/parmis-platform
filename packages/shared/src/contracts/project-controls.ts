@@ -46,3 +46,11 @@ export const saveProgressBody = z.strictObject({
   items: z.array(progressItem).max(SCHEDULE_LIMITS.activities),
 });
 export type SaveProgressBody = z.infer<typeof saveProgressBody>;
+
+/* Baselines (PC-4) */
+export const BASELINE_REASONS = ['initial', 'variation', 'extension-of-time', 'excusable-delay', 'resequencing', 'other'] as const;
+export const createBaselineBody = z.strictObject({ reason: z.enum(BASELINE_REASONS), note: z.string().trim().max(1000).optional(), makeCurrent: z.boolean().optional(), submitted: z.boolean().optional() });
+export type CreateBaselineBody = z.infer<typeof createBaselineBody>;
+/* client response: 1 and 2 approve, 3 asks for a revision; "deemed" is acceptance by the contract's deadline */
+export const baselineResponseBody = z.strictObject({ code: z.enum(['1', '2', '3', 'deemed']), reference: z.string().trim().max(120).optional(), date: date, note: z.string().trim().max(1000).optional() });
+export type BaselineResponseBody = z.infer<typeof baselineResponseBody>;

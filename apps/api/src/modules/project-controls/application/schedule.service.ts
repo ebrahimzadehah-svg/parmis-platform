@@ -8,7 +8,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { calculateSchedule, type ScheduleInput, type ScheduledActivity, type ScheduleTotals } from '@pax/domain';
-import type { RequestContext, SaveProgressBody, SaveScheduleBody } from '@pax/shared';
+import type { BaselineResponseBody, CreateBaselineBody, RequestContext, SaveProgressBody, SaveScheduleBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -30,16 +30,25 @@ interface Act {
   progress: number; actualStart: string | null; actualFinish: string | null;
 }
 
+type Dates = Record<string, { start: string; finish: string }>;
+export interface BaselineInfo {
+  id: string; number: number; reason: string; note: string | null; status: string; isCurrent: boolean; scheduleVersion: number; finish: string; activities: number;
+  responseCode: string | null; responseRef: string | null; responseDate: string | null; createdAt: string;
+}
 export interface ScheduleView {
   schedule: null | (Settings & { version: number; calculatedAt: string | null; finish: string | null; engine: string | null; totals: ScheduleTotals | null; progressPoints: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] });
   activities: (Act & { result: ScheduledActivity | null })[];
+  baselines: BaselineInfo[];
+  /* dates of the current baseline, so the browser calculates variances exactly like the server */
+  currentBaseline: null | { id: string; number: number; dates: Dates };
   canManage: boolean;
   canProgress: boolean;
+  canBaseline: boolean;
 }
 
-function engineInput(s: Settings, acts: Act[]): ScheduleInput {
+function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null): ScheduleInput {
   return {
-    start: s.startDate, calendar: { mode: s.calendar, holidays: s.holidays }, deadline: s.deadline, dataDate: s.dataDate,
+    start: s.startDate, calendar: { mode: s.calendar, holidays: s.holidays }, deadline: s.deadline, dataDate: s.dataDate, baseline,
     activities: acts.map((a) => ({
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestoneKind ?? undefined,
       predecessors: a.predecessors as ScheduleInput['activities'][number]['predecessors'], constraint: (a.constraint as ScheduleInput['activities'][number]['constraint']) ?? null,
@@ -86,9 +95,10 @@ export class ScheduleService {
     const { record } = await this.project(ctx, projectId, 'project-controls.schedule.view');
     const canManage = (await this.authz.check(ctx, 'project-controls.schedule.manage', record)).allowed;
     const canProgress = canManage || (await this.authz.check(ctx, 'project-controls.progress.update', record)).allowed;
+    const canBaseline = (await this.authz.check(ctx, 'project-controls.baseline.manage', record)).allowed;
     const db = this.db(ctx);
     const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    if (!s) return { schedule: null, activities: [], canManage, canProgress };
+    if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline };
     const acts = await this.load(db, s.id);
     const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
     const results = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
@@ -100,8 +110,97 @@ export class ScheduleService {
         progressPoints: points.map((p) => ({ dataDate: day(p.data_date)!, planned: Number(p.planned_pct), actual: Number(p.actual_pct), forecastFinish: day(p.forecast_finish)! })),
       },
       activities: acts.map((a) => ({ ...a, result: results.get(a.id) ?? null })),
-      canManage, canProgress,
+      baselines: (await db.selectFrom('pc_baselines').select(['id', 'number', 'reason', 'note', 'status', 'is_current', 'schedule_version', 'finish', 'snapshot', 'response_code', 'response_ref', 'response_date', 'created_at']).where('schedule_id', '=', s.id).orderBy('number', 'desc').execute())
+        .map((b) => ({ id: fromBin(b.id), number: Number(b.number), reason: b.reason, note: b.note, status: b.status, isCurrent: Boolean(b.is_current), scheduleVersion: Number(b.schedule_version), finish: day(b.finish)!,
+          activities: json<unknown[]>(b.snapshot).length, responseCode: b.response_code, responseRef: b.response_ref, responseDate: day(b.response_date), createdAt: `${String(b.created_at).replace(' ', 'T')}Z` })),
+      currentBaseline: await this.currentBaseline(db, s.id),
+      canManage, canProgress, canBaseline,
     };
+  }
+
+  private async currentBaseline(db: Kysely<any> | Transaction<any>, scheduleId: Buffer): Promise<{ id: string; number: number; dates: Dates } | null> {
+    const b = await db.selectFrom('pc_baselines').select(['id', 'number', 'snapshot']).where('schedule_id', '=', scheduleId).where('is_current', '=', true).executeTakeFirst();
+    if (!b) return null;
+    const dates: Dates = {};
+    for (const a of json<{ id: string; start: string; finish: string; summary: boolean }[]>(b.snapshot)) if (!a.summary) dates[a.id] = { start: a.start, finish: a.finish };
+    return { id: fromBin(b.id), number: Number(b.number), dates };
+  }
+
+  /* After the current baseline changes: the same schedule calculated again against it (no new schedule version) */
+  private async recalc(trx: Transaction<any>, s: Record<string, any>) {
+    const acts = await this.load(trx, s.id);
+    if (!acts.length) return;
+    const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: day(s.data_date) };
+    const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null));
+    if (!result.ok) return;
+    await trx.updateTable('pc_schedules').set({ calc_at: instant(new Date()), calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }) }).where('id', '=', s.id).execute();
+  }
+
+  /* Rev.0, Rev.1 …: the current calculated dates of the saved schedule, frozen */
+  async createBaseline(ctx: RequestContext, projectId: string, body: CreateBaselineBody, actorUserId: string): Promise<{ id: string; number: number }> {
+    await this.project(ctx, projectId, 'project-controls.baseline.manage');
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+      if (!s) throw new ProblemException(404, 'not-found', 'Not found');
+      const calc = json<{ activities: ScheduledActivity[] } | null>(s.calc_result);
+      const acts = await this.load(trx, s.id);
+      if (!calc || !acts.length) throw new ProblemException(409, 'invalid-state', 'Save a schedule with activities first');
+      const res = new Map(calc.activities.map((a) => [a.id, a]));
+      const snapshot = acts.map((a) => { const r = res.get(a.id); return { id: a.id, code: a.code, name: a.name, start: r?.earlyStart ?? day(s.start_date), finish: r?.earlyFinish ?? day(s.start_date), duration: r?.durationDays ?? a.durationDays, milestone: a.milestone, summary: Boolean(r?.summary), parentId: a.parentId }; });
+      const last = await trx.selectFrom('pc_baselines').select((eb) => eb.fn.max('number').as('n')).where('schedule_id', '=', s.id).executeTakeFirst();
+      const number = last?.n === null || last?.n === undefined ? 0 : Number(last.n) + 1;
+      const first = number === 0;
+      const makeCurrent = body.makeCurrent ?? true;
+      if (makeCurrent) await trx.updateTable('pc_baselines').set({ is_current: false }).where('schedule_id', '=', s.id).execute();
+      const id = uuidv7();
+      await trx.insertInto('pc_baselines').values({
+        id: toBin(id), schedule_id: s.id, number, reason: first ? 'initial' : body.reason, note: body.note ?? null, status: body.submitted ? 'submitted' : 'internal', is_current: makeCurrent,
+        schedule_version: Number(s.version), finish: day(s.calc_finish) ?? day(s.start_date), snapshot: JSON.stringify(snapshot), created_by: toBin(actorUserId),
+      }).execute();
+      if (makeCurrent) await this.recalc(trx, s);
+      await this.audit.record(trx, ctx, { action: 'project-controls.baseline.set', objectModule: 'project-controls', objectType: 'baseline', objectId: id, projectId, changes: { number, reason: first ? 'initial' : body.reason, note: body.note ?? null, current: makeCurrent, scheduleVersion: Number(s.version), finish: day(s.calc_finish) } });
+      await this.outbox.publish(trx, ctx, { type: 'project-controls.baseline.set', aggregateType: 'schedule', aggregateId: fromBin(s.id), payload: { projectId, number, current: makeCurrent } });
+      return { id, number };
+    });
+  }
+
+  private async baselineRow(trx: Transaction<any>, projectId: string, baselineId: string) {
+    const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+    const b = s && await trx.selectFrom('pc_baselines').selectAll().where('id', '=', toBin(baselineId)).where('schedule_id', '=', s.id).executeTakeFirst();
+    if (!s || !b) throw new ProblemException(404, 'not-found', 'Not found');
+    return { s, b };
+  }
+
+  async setCurrentBaseline(ctx: RequestContext, projectId: string, baselineId: string): Promise<void> {
+    await this.project(ctx, projectId, 'project-controls.baseline.manage');
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const { s, b } = await this.baselineRow(trx, projectId, baselineId);
+      await trx.updateTable('pc_baselines').set({ is_current: false }).where('schedule_id', '=', s.id).execute();
+      await trx.updateTable('pc_baselines').set({ is_current: true }).where('id', '=', b.id).execute();
+      await this.recalc(trx, s);
+      await this.audit.record(trx, ctx, { action: 'project-controls.baseline.made-current', objectModule: 'project-controls', objectType: 'baseline', objectId: baselineId, projectId, changes: { number: Number(b.number) } });
+    });
+  }
+
+  /* the client's response to a submitted baseline: 1 and 2 approve, 3 asks for a revision, deemed acceptance */
+  async respondBaseline(ctx: RequestContext, projectId: string, baselineId: string, body: BaselineResponseBody, actorUserId: string): Promise<void> {
+    await this.project(ctx, projectId, 'project-controls.baseline.manage');
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const { b } = await this.baselineRow(trx, projectId, baselineId);
+      const status = body.code === '3' ? 'revise' : body.code === 'deemed' ? 'deemed' : 'approved';
+      await trx.updateTable('pc_baselines').set({ status, response_code: body.code, response_ref: body.reference ?? null, response_date: body.date, note: body.note ?? b.note, updated_at: instant(new Date()), updated_by: toBin(actorUserId) }).where('id', '=', b.id).execute();
+      await this.audit.record(trx, ctx, { action: 'project-controls.baseline.response', objectModule: 'project-controls', objectType: 'baseline', objectId: baselineId, projectId, changes: { number: Number(b.number), code: body.code, reference: body.reference ?? null, date: body.date, status } });
+    });
+  }
+
+  /* one baseline's snapshot, for comparing two versions in the browser */
+  async getBaseline(ctx: RequestContext, projectId: string, baselineId: string) {
+    await this.project(ctx, projectId, 'project-controls.schedule.view');
+    const db = this.db(ctx);
+    const s = await db.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const b = s && await db.selectFrom('pc_baselines').select(['number', 'finish', 'snapshot']).where('id', '=', toBin(baselineId)).where('schedule_id', '=', s.id).executeTakeFirst();
+    if (!b) throw new ProblemException(404, 'not-found', 'Not found');
+    return { id: baselineId, number: Number(b.number), finish: day(b.finish), activities: json<unknown[]>(b.snapshot) };
   }
 
   /* Whole schedule (plan and progress). Validates and calculates first: an invalid schedule is answered 422. */
@@ -117,7 +216,9 @@ export class ScheduleService {
       id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
       constraint: a.constraint ?? null, predecessors: a.predecessors, progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
     }));
-    const result = acts.length ? calculateSchedule(engineInput(settings, acts)) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [] } };
+    const existing = await this.db(ctx).selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const baseline = existing ? (await this.currentBaseline(this.db(ctx), existing.id))?.dates ?? null : null;
+    const result = acts.length ? calculateSchedule(engineInput(settings, acts, baseline)) : { ok: true as const, projectFinish: body.startDate, activities: [], totals: { plannedPct: 0, actualPct: 0, forecastFinish: body.startDate, curve: [], baselineFinish: null, finishVariance: null } };
     if (!result.ok) throw invalid(result.issues);
 
     return this.db(ctx).transaction().execute(async (trx) => {
@@ -190,7 +291,7 @@ export class ScheduleService {
         a.progress = it.actualFinish ? 100 : it.progress; a.actualStart = it.actualStart ?? (it.progress > 0 ? a.actualStart : null); a.actualFinish = it.actualFinish;
       }
       const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: body.dataDate };
-      const result = calculateSchedule(engineInput(settings, acts));
+      const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null));
       if (!result.ok) throw invalid(result.issues);
       const now = new Date(); const version = Number(s.version) + 1;
       await trx.updateTable('pc_schedules').set({

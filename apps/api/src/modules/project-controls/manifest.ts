@@ -10,6 +10,8 @@ export const manifest = defineManifest({
   tablePrefix: 'pc_',
   entitlement: 'project-controls',
   dependsOn: { required: ['company-core', 'audit', 'jobs'] },
-  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage', 'project-controls.progress.update'],
-  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded'] },
+  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage', 'project-controls.progress.update', 'project-controls.baseline.manage'],
+  /* setting the baseline changes what every delay is measured against (docs/modules/project-controls.md 3) */
+  sensitivePermissions: ['project-controls.baseline.manage'],
+  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set'] },
 });
