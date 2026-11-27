@@ -156,6 +156,7 @@ cmd_demo() {
     staff) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo staff EMAIL [NAME]" >&2; exit 2; }
       local name="${3:-}"; [[ "$name" =~ ^[[:alpha:][:space:].\'-]*$ ]] || { echo "name: letters, spaces, dots, dashes only" >&2; exit 2; }
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js staff '$2' '$name'" ;;
+    entitlements) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js entitlements" ;;
     owner-roles) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner-roles" ;;
     release-beta) shift; for k in "$@"; do [[ "$k" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo release-beta MODULE..." >&2; exit 2; }; done
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js release-beta $*" ;;

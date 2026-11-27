@@ -69,6 +69,21 @@ const PEOPLE = [
       await owner(database, fromBin(existing.id), process.argv[3] ?? '');
       return;
     }
+    if (cmd === 'entitlements') {
+      /* read only: the demo company's grants and what its current snapshot says of the business modules */
+      if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
+      const ov = await mig.selectFrom('plat_entitlement_overrides').select(['kind', 'target_key', 'expires_at', 'revoked_at']).where('tenant_id', '=', existing.id).execute();
+      for (const o of ov) console.log(`override: ${o.kind} ${o.target_key}${o.revoked_at ? ' (revoked)' : ''}${o.expires_at ? ` until ${String(o.expires_at)}` : ''}`);
+      const snap = await mig.selectFrom('plat_entitlement_snapshots').select(['version', 'content', 'computed_at']).where('tenant_id', '=', existing.id).where('is_current', '=', 1).executeTakeFirst();
+      const c = snap ? (typeof snap.content === 'string' ? JSON.parse(snap.content) : snap.content) : null;
+      console.log(`snapshot v${snap?.version} at ${String(snap?.computed_at)}`);
+      for (const k of ['project-controls', 'site', 'hse-quality']) console.log(`module ${k}: ${JSON.stringify(c?.modules?.[k] ?? null)}`);
+      const mods = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', ['project-controls', 'site', 'hse-quality']).execute();
+      for (const m of mods) console.log(`catalogue ${m.key}: ${m.availability}`);
+      const others = await mig.selectFrom('plat_entitlement_overrides as o').innerJoin('plat_tenants as t', 't.id', 'o.tenant_id').select(['t.slug', 'o.target_key']).where('o.target_key', '=', 'hse-quality').where('o.revoked_at', 'is', null).execute();
+      for (const o of others) console.log(`grant of hse-quality to: ${o.slug}`);
+      return;
+    }
     if (cmd === 'release-beta') { await releaseBeta(database, process.argv.slice(3)); return; }
     if (cmd === 'owner-roles') {
       if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
