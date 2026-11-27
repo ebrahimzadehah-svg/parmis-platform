@@ -84,6 +84,18 @@ const PEOPLE = [
       for (const o of others) console.log(`grant of hse-quality to: ${o.slug}`);
       return;
     }
+    if (cmd === 'grant-module') {
+      /* the demo company gets a module, as the console's grant does (owner's request 1405/09/06) */
+      if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
+      const key = process.argv[3] ?? '';
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try {
+        const { PlatformService } = await import('./modules/platform/public-api');
+        const snap = await app.get(PlatformService).addOverride(fromBin(existing.id), { kind: 'grant', key, expiresAt: null, reason: 'Owner tries the module in the demo company on staging' });
+        console.log(`demo: ${key} granted; snapshot v${snap.version}: ${JSON.stringify((snap as { modules?: Record<string, unknown> }).modules?.[key] ?? null)}`);
+      } finally { await app.close(); }
+      return;
+    }
     if (cmd === 'release-beta') { await releaseBeta(database, process.argv.slice(3)); return; }
     if (cmd === 'owner-roles') {
       if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
