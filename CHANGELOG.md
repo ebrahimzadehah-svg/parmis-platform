@@ -4,6 +4,21 @@ All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). 
 `YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
 every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
 
+## [Unreleased] — Phase 6 (Business modules), staging only
+
+### 6.1 Project controls, first step — 2026-11-27 [1405/09/06]
+- Role templates follow the catalogue (ADR-031): roles a company has not edited pick up new module permissions by
+  themselves (audited, Cron every 10 minutes); edited roles only get a proposal on the roles page ("add the new
+  permissions" or "back to the template", with step-up and reason); module templates appear only while the module is
+  entitled. `project-member` v3 sees the project schedule; new template `project-controller`.
+- New module `project-controls` (migration 0018: schedules, activities, relationships): the whole schedule is saved at
+  once and calculated on the server with the verified engine; cycles (D-01) and zero durations outside milestones
+  (D-02) are refused with the activities involved; concurrent saves are a conflict. Not released for sale yet (OA-6.3).
+- Schedule tab in the project workspace: WBS grid by indent, predecessors by code (A10, A20SS+2), early dates, float,
+  critical activities, deadline check, bar chart; the module page opens a project chooser.
+- Selftest 197/197 (23 new checks: template sync and proposals, schedule parity with the engine, D-01/D-02, scope,
+  conflicts, entitlement).
+
 ## [Unreleased] — Phase 5 (Company & Project Workspaces), staging only
 
 ### 5.1-5.5 — 2026-11-27 [1405/09/06]

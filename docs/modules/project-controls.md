@@ -1,6 +1,6 @@
 # طراحی ماژول `project-controls` (کنترل پروژه)
 
-- **وضعیت:** پیش‌نویس طراحی، بسته‌ی 6.1 ([PHASE6_PLAN](../phase6/PHASE6_PLAN.md))؛ خانواده‌ی PAX Projects (ADR-029)؛ پیشوند جدول `pc_`؛ نوع Scope: پروژه (ADR-006).
+- **وضعیت:** گام اول پیاده شد و روی Staging است (برنامه‌ی زمانی: جدول‌ها، API، رابط؛ ADR-031 برای نقش‌ها)؛ بقیه طبق بخش‌های زیر، بسته‌ی 6.1 ([PHASE6_PLAN](../phase6/PHASE6_PLAN.md))؛ خانواده‌ی PAX Projects (ADR-029)؛ پیشوند جدول `pc_`؛ نوع Scope: پروژه (ADR-006).
 - **منابع خوانده‌شده:** CALCULATION_REGISTER (C-10 تا C-53)، LOGIC_OWNERSHIP (D-01 تا D-08)، FEATURE_PARITY_MATRIX (F-001 تا F-016)، کد منتقل‌شده‌ی `packages/domain` و Golden Masterهای `02` تا `04`. مقایسه‌ی بین‌المللی تفصیلی (Primavera P6، MS Project، Asta، AACE، PMBOK، DCMA-14) پیش از هر زیربخش با منبع خوانده‌شده در همین سند ثبت می‌شود؛ تا آن زمان فقط الگوهای شناخته‌شده‌ی عمومی (WBS، CPM، Baseline، EVM) مبنا هستند و ادعای انطباقی نیست.
 
 ## ۱. مرز و مالکیت داده
@@ -14,7 +14,7 @@
 
 بدون ماژول‌های اختیاری، کنترل پروژه کامل کار می‌کند (پیشرفت دستی، وزن مدت‌محور).
 
-## ۲. مدل داده (پیشنهاد اول، Migration در گام بعد)
+## ۲. مدل داده (`pc_schedules`، `pc_activities` و `pc_relationships` با Migration `0018` ساخته شد؛ نتیجه‌ی آخرین محاسبه روی خود `pc_schedules` نگه داشته می‌شود؛ بقیه در گام‌های بعد)
 
 | جدول | ستون‌های اصلی |
 |---|---|
@@ -26,7 +26,7 @@
 | `pc_periods` و `pc_period_snapshots` | دوره‌های گزارش و تصویر پیشرفت هر بستن دوره (D-07) |
 | `pc_calc_results` | آخرین نتیجه‌ی محاسبه با نسخه‌ی موتور و زمان (برای فهرست سریع و گزارش)؛ محاسبه همیشه در سرور |
 
-## ۳. مجوزها (`<module>.<resource>.<action>`)
+## ۳. مجوزها (`<module>.<resource>.<action>`؛ پیاده‌شده: `schedule.view` و `schedule.manage`، قالب `project-controller`؛ بقیه با بخش خودشان)
 
 `project-controls.schedule.view`، `project-controls.schedule.manage` (فعالیت، رابطه، قید)، `project-controls.progress.update`، `project-controls.baseline.manage` (حساس: تعیین مبنا)، `project-controls.period.close` (حساس)، `project-controls.evm.view`. همه با Scope پروژه یا واحد مسئول یا کل شرکت (PERMISSION_MODEL ۴). نقش‌های پیشنهادی: «مدیر پروژه» (همه در پروژه‌ی خود)، «کنترل پروژه» (برنامه و پیشرفت)، «عضو پروژه» (دیدن).
 
