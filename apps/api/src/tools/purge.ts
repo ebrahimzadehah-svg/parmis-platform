@@ -10,7 +10,7 @@ import { envHome } from '../kernel/env';
 
 export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string | undefined): Promise<void> {
   const t = toBin(tid);
-  for (const table of ['hse_actions', 'hse_incidents', 'hse_observations', 'hse_exposure', 'site_certificates', 'site_report_addenda', 'site_stoppages', 'site_materials', 'site_report_quantities', 'site_daily_reports', 'site_unit_members', 'site_work_items', 'site_report_units', 'doc_links', 'doc_files', 'frm_actions', 'frm_submissions', 'frm_versions', 'frm_definitions', 'pc_plan_items', 'pc_weekly_plans', 'pc_calendars', 'pc_changes', 'pc_period_closes', 'pc_costs', 'pc_commitments', 'pc_cost_accounts', 'pc_cost_settings', 'pc_assignments', 'pc_resource_overheads', 'pc_baselines', 'pc_progress_points', 'pc_relationships', 'pc_activities', 'pc_resources', 'pc_schedules', 'wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
+  for (const table of ['hse_actions', 'hse_incident_history', 'hse_incident_persons', 'hse_incidents', 'hse_observations', 'hse_exposure', 'site_certificates', 'site_report_addenda', 'site_stoppages', 'site_materials', 'site_report_quantities', 'site_daily_reports', 'site_unit_members', 'site_work_items', 'site_report_units', 'doc_links', 'doc_files', 'frm_actions', 'frm_submissions', 'frm_versions', 'frm_definitions', 'pc_plan_items', 'pc_weekly_plans', 'pc_calendars', 'pc_changes', 'pc_period_closes', 'pc_costs', 'pc_commitments', 'pc_cost_accounts', 'pc_cost_settings', 'pc_assignments', 'pc_resource_overheads', 'pc_baselines', 'pc_progress_points', 'pc_relationships', 'pc_activities', 'pc_resources', 'pc_schedules', 'wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
   for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications', 'ntf_preferences']) {
@@ -20,7 +20,7 @@ export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string
     await sql`DELETE FROM ${sql.id(auditDb, 'aud_events')} WHERE tenant_id = ${t}`.execute(mig);
     await sql`DELETE FROM ${sql.id(auditDb, 'aud_chain_seals')} WHERE chain = ${`tenant:${tid}`}`.execute(mig);
   }
-  for (const table of ['core_user_settings', 'core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
+  for (const table of ['core_management_profiles', 'core_user_settings', 'core_project_members', 'core_role_assignments', 'core_access_overrides', 'core_role_permissions', 'core_memberships', 'core_roles',
     'core_portfolio_members', 'core_portfolios', 'core_projects', 'core_operational_units', 'core_org_units', 'core_legal_entities', 'core_persons', 'core_business_partners', 'core_module_activations', 'core_security_policies', 'core_company_profiles']) {
     if (table === 'core_org_units') await sql`UPDATE core_org_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);
     if (table === 'core_operational_units') await sql`UPDATE core_operational_units SET parent_id = NULL WHERE tenant_id = ${t}`.execute(mig);

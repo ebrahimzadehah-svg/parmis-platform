@@ -27,7 +27,8 @@ interface Investigation { method: string; whys: string[]; rootCauses: string[]; 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
 const iso = (v: unknown) => (v ? `${String(v).replace(' ', 'T')}Z` : null);
-const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) as T;
+/* JSON columns come back as text or already parsed, depending on the driver; a plain string value stays as it is */
+const json = <T>(v: unknown): T => { if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return v as T; } };
 const notFound = () => new ProblemException(404, 'not-found', 'Not found');
 const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
 const state = (m: string) => new ProblemException(409, 'invalid-state', m);
