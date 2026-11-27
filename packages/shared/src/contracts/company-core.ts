@@ -33,5 +33,7 @@ export const accessOverrideBody = z.strictObject({
   validFrom: z.iso.datetime().nullable().optional(), validTo: z.iso.datetime().nullable().optional(), reason,
 });
 export const revokeOverrideBody = z.strictObject({ reason });
+/* Taking a role-template proposal (PERMISSION_MODEL 6-1): add the new permissions, or make the role the template again */
+export const applyRoleTemplateBody = z.strictObject({ mode: z.enum(['add', 'reset']), reason });
 export const switchCompanyBody = z.strictObject({ tenantId: uuid });
 export const idParam = uuid;

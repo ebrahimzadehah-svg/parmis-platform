@@ -1,0 +1,15 @@
+import { defineManifest } from '@pax/shared';
+
+/* Project controls (PHASE6_PLAN 6.1; docs/modules/project-controls.md). Sold as a module (ADR-029, family PAX Projects).
+   This first step: the schedule (WBS, relationships, calculation on the server). Progress, baselines, periods and EVM
+   declare their permissions when they are built (baseline and period closing will be sensitive). */
+export const manifest = defineManifest({
+  id: 'project-controls',
+  version: '0.1.0',
+  kind: 'business',
+  tablePrefix: 'pc_',
+  entitlement: 'project-controls',
+  dependsOn: { required: ['company-core', 'audit', 'jobs'] },
+  permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage'],
+  events: { emits: ['project-controls.schedule.calculated'] },
+});

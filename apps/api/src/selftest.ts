@@ -14,11 +14,14 @@
         de-duplication; numbering under concurrency and rollback; notifications within the tenant
      9. workflow: routes by role and amount, self-approval refused, delegation, approval authority, return and new
         round, withdraw rules, concurrent decisions, hash chain, version pinning, deadline reminder, isolation
+    10. Platform Owner Console: staff sign-in, catalogue, companies, staff administration
+    11. project controls: role templates follow the catalogue (edited roles only get a proposal), the schedule is
+        calculated on the server, invalid schedules (cycle, zero duration) are refused, project scope, concurrent saves
    Exit code 0 only if every check passes. */
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
 import { createTenantTable, fromBin as fromBinId, tenantForeignKey, toBin, uuidv7, withStd } from '@pax/db';
-import { anonymousContext } from '@pax/shared';
+import { anonymousContext, systemContext } from '@pax/shared';
 import { aiEnabled } from '@pax/shared';
 import { createDb, Database, type DbCredentials } from './kernel/db';
 import { PlatformService, QuotaExceededError } from './modules/platform/public-api';
@@ -151,6 +154,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 10. Platform Owner Console: staff sign-in (PHASE4_PLAN 4.1) */
     await consoleSelftest(app, mig, selftestStaff, selftestTenants, selftestEmails, selftestCatalogue);
+
+    /* 11. Project controls: schedule and role templates (PHASE6_PLAN 6.1) */
+    await projectControlsSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -871,5 +877,144 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     record('console routes do not exist in the customer application', (await http.inject({ method: 'GET', url: '/v1/console/me', headers: { host: 'staging.pax-parmis.fr' } })).statusCode === 404);
   } finally {
     await customer.app.close();
+  }
+}
+
+/* ---------- 11. project controls ---------- */
+/* The routes need the module to be live. While the owner has not released project-controls on staging (OA-6.3), this run
+   makes it beta for its own duration and gives it only to its synthetic company by an override; other companies'
+   snapshots are not recomputed, and the previous availability is put back at the end. */
+async function projectControlsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const prev = (await mig.selectFrom('plat_modules').select('availability').where('key', '=', 'project-controls').executeTakeFirst())?.availability as string | undefined;
+  const flip = prev !== 'beta' && prev !== 'ga';
+  if (flip) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', 'project-controls').execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const http = app.getHttpAdapter().getInstance();
+    await http.ready();
+    const HOST = 'staging.pax-parmis.fr';
+    type Res = Awaited<ReturnType<typeof http.inject>>;
+    const call = (method: string, url: string, o: { token?: string; body?: unknown } = {}): Promise<Res> => http.inject({
+      method: method as never, url, payload: o.body as never,
+      headers: { host: HOST, origin: `https://${HOST}`, ...(o.token ? { cookie: `__Host-pax_sid=${o.token}`, 'x-csrf-token': csrfTokenFor(o.token) } : {}) },
+    });
+    const tokenOf = (r: Res) => /__Host-pax_sid=([A-Za-z0-9_-]{43})/.exec(String(r.headers['set-cookie'] ?? ''))?.[1];
+    const typeOf = (r: Res) => { try { return String(r.json().type ?? '').split('/').pop(); } catch { return ''; } };
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { calculateSchedule } = await import('@pax/domain');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService); const templates = app.get(RoleTemplateService);
+    const stamp = Date.now();
+    const newUser = async (label: string) => {
+      const email = `selftest+${label}${stamp}@example.invalid`; emails.push(email);
+      const password = `${randomToken(18)} long enough`;
+      return { email, password, id: await identity.createUser(email, `Selftest ${label}`, password) };
+    };
+    const newTenant = async (label: string) => {
+      const id = await platform.createTenant({ slug: `selftest-${label}-${stamp}`, displayName: `Selftest ${label}`, kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+      tenants.push(id);
+      await platform.subscribe(id, [{ code: 'internal-all' }], 'active', 'selftest');
+      await platform.activateTenant(id, 'selftest');
+      return id;
+    };
+    const signInTo = async (u: { email: string; password: string }, tenantId: string, enrol: boolean) => {
+      let token = tokenOf(await call('POST', '/v1/identity/sessions', { body: { email: u.email, password: u.password } }))!;
+      if (enrol) {
+        const secret = Buffer.from(decodeBase32((await call('POST', '/v1/identity/mfa/totp', { token })).json().secret));
+        token = tokenOf(await call('POST', '/v1/identity/mfa/totp/confirm', { token, body: { code: hotp(secret, stepAt(Date.now())) } }))!;
+      }
+      const sw = await call('POST', '/v1/identity/sessions/current/company', { token, body: { tenantId } });
+      return tokenOf(sw) ?? token;
+    };
+
+    const t1 = await newTenant('pc'); const t2 = await newTenant('pc-other');
+    const [admin, planner, member, admin2] = [await newUser('pcadmin'), await newUser('planner'), await newUser('pcmember'), await newUser('pcadmin2')];
+    await company.setupCompany(t1, { name: 'Selftest PC', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin.id);
+    await company.setupCompany(t2, { name: 'Selftest PC two', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin2.id);
+    const tdb = database.tenant(systemContext('selftest', 'company-core', t1));
+    const roleKeys = async () => (await tdb.selectFrom('core_roles').select('key').execute()).map((r) => r.key as string);
+    record('templates: a company without the module gets no project-controls role', !(await roleKeys()).includes('project-controller'));
+
+    /* the module becomes entitled: the next sync creates its role */
+    await platform.addOverride(t1, { kind: 'grant', key: 'project-controls', expiresAt: null, reason: 'selftest project controls' });
+    const first = await templates.sync(t1);
+    record('templates: after the module is entitled, its role appears in the company', first.created.includes('project-controller') && (await roleKeys()).includes('project-controller'), JSON.stringify(first));
+    record('templates: a second sync changes nothing', JSON.stringify(await templates.sync(t1)) === JSON.stringify({ created: [], upgraded: [], proposals: [] }));
+
+    /* an unedited role that is behind its template catches up; an edited one only gets a proposal */
+    const roleId = async (key: string) => (await tdb.selectFrom('core_roles').select('id').where('key', '=', key).executeTakeFirstOrThrow()).id;
+    const pm = await roleId('project-member'); const ex = await roleId('executive');
+    await tdb.deleteFrom('core_role_permissions').where('role_id', '=', pm).where('permission_key', '=', 'project-controls.schedule.view').execute();
+    await tdb.updateTable('core_roles').set({ template_version: 2 }).where('id', '=', pm).execute();
+    await tdb.deleteFrom('core_role_permissions').where('role_id', '=', ex).where('permission_key', '=', 'project-controls.schedule.view').execute();
+    await tdb.updateTable('core_roles').set({ is_customized: true }).where('id', '=', ex).execute();
+    const second = await templates.sync(t1);
+    const pmPerms = (await tdb.selectFrom('core_role_permissions').select('permission_key').where('role_id', '=', pm).execute()).map((r) => r.permission_key);
+    const exPerms = (await tdb.selectFrom('core_role_permissions').select('permission_key').where('role_id', '=', ex).execute()).map((r) => r.permission_key);
+    record('templates: an unedited role behind its template is upgraded with the new permission (audited)', second.upgraded.some((u) => u.role === 'project-member' && u.added.includes('project-controls.schedule.view')) && pmPerms.includes('project-controls.schedule.view'), JSON.stringify(second.upgraded));
+    record('templates: an edited role is never changed silently, it gets a proposal', second.proposals.includes('executive') && !exPerms.includes('project-controls.schedule.view'));
+
+    const a = await signInTo(admin, t1, true);
+    const states = (await call('GET', '/v1/company-core/role-templates', { token: a })).json().items as { roleKey: string; state: string; add: string[]; customized: boolean }[];
+    const exState = states.find((x) => x.roleKey === 'executive');
+    record('templates: the administrator sees the proposal with what it would add', exState?.state === 'proposal' && exState.customized && exState.add.includes('project-controls.schedule.view'));
+    const took = await call('POST', '/v1/company-core/role-templates/executive/apply', { token: a, body: { mode: 'add', reason: 'selftest takes the proposal' } });
+    const exAfter = (await tdb.selectFrom('core_role_permissions').select('permission_key').where('role_id', '=', ex).execute()).map((r) => r.permission_key);
+    record('templates: taking the proposal adds the permission and keeps the role edited', took.statusCode === 204 && exAfter.includes('project-controls.schedule.view')
+      && Boolean((await tdb.selectFrom('core_roles').select('is_customized').where('id', '=', ex).executeTakeFirstOrThrow()).is_customized));
+    record('templates: taking it again is refused (nothing to change)', (await call('POST', '/v1/company-core/role-templates/executive/apply', { token: a, body: { mode: 'add', reason: 'again' } })).statusCode === 409);
+
+    /* projects and people */
+    const le = (await call('GET', '/v1/company-core/legal-entities', { token: a })).json().items[0].id as string;
+    const pA = (await call('POST', '/v1/company-core/projects', { token: a, body: { code: 'PA', name: 'Plant A', legalEntityId: le } })).json().id as string;
+    const pB = (await call('POST', '/v1/company-core/projects', { token: a, body: { code: 'PB', name: 'Plant B', legalEntityId: le } })).json().id as string;
+    await company.activate(t1, planner.id, []); await company.activate(t1, member.id, []);
+    const members = (await call('GET', '/v1/company-core/members', { token: a })).json().items as { id: string; userId: string }[];
+    const mid = (u: { id: string }) => members.find((m) => m.userId === u.id)!.id;
+    const asg1 = await call('POST', '/v1/company-core/role-assignments', { token: a, body: { membershipId: mid(planner), roleKey: 'project-controller', scope: { type: 'project', id: pA }, reason: 'selftest planner on A' } });
+    const asg2 = await call('POST', '/v1/company-core/role-assignments', { token: a, body: { membershipId: mid(member), roleKey: 'project-member', scope: { type: 'project', id: pA }, reason: 'selftest member on A' } });
+    record('schedule: the project-controls role can be given on one project', asg1.statusCode === 201 && asg2.statusCode === 201);
+    const pl = await signInTo(planner, t1, false); const mb = await signInTo(member, t1, false);
+
+    const url = (p: string) => `/v1/project-controls/projects/${p}/schedule`;
+    const empty = await call('GET', url(pA), { token: pl });
+    record('schedule: a project without a schedule answers an empty schedule the planner may create', empty.statusCode === 200 && empty.json().schedule === null && empty.json().canManage === true);
+    const [x1, x2, x3, x4] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+    const acts = [
+      { id: x1, parentId: null, code: 'W1', name: 'Works', durationDays: 0, milestone: false, predecessors: [] },
+      { id: x2, parentId: x1, code: 'A10', name: 'Foundations', durationDays: 5, milestone: false, predecessors: [] },
+      { id: x3, parentId: x1, code: 'A20', name: 'Steel', durationDays: 3, milestone: false, predecessors: [{ id: x2, type: 'FS', lagDays: 0 }] },
+      { id: x4, parentId: null, code: 'M1', name: 'Handover', durationDays: 0, milestone: true, predecessors: [{ id: x3, type: 'FS', lagDays: 0 }] },
+    ];
+    const body = { version: null, startDate: '2026-01-05', calendar: 'fri', holidays: [], deadline: null, dataDate: null, activities: acts };
+    const saved = await call('PUT', url(pA), { token: pl, body });
+    const direct = calculateSchedule({ start: body.startDate, calendar: { mode: 'fri', holidays: [] }, deadline: null, activities: acts.map((x) => ({ ...x, predecessors: x.predecessors as { id: string; type: 'FS'; lagDays: number }[] })) });
+    record('schedule: the planner saves the schedule; the server calculates it (version 1)', saved.statusCode === 200 && saved.json().version === 1 && direct.ok && saved.json().finish === direct.projectFinish, `${saved.statusCode} ${saved.body.slice(0, 160)}`);
+    const read = (await call('GET', url(pA), { token: pl })).json();
+    const resultOf = (id: string) => read.activities.find((x: { id: string }) => x.id === id)?.result;
+    record('schedule: the stored result equals the engine (dates, floats, critical path)', direct.ok && JSON.stringify(direct.activities) === JSON.stringify(acts.map((x) => resultOf(x.id))));
+    record('schedule: relationships and the summary read back', read.activities.length === 4 && read.activities[2].predecessors[0]?.id === x2 && read.activities[1].parentId === x1);
+
+    const cyc = await call('PUT', url(pA), { token: pl, body: { ...body, version: 1, activities: acts.map((x) => (x.id === x2 ? { ...x, predecessors: [{ id: x3, type: 'FS', lagDays: 0 }] } : x)) } });
+    const cycErr = cyc.json().errors as { path: string; message: string }[] | undefined;
+    record('schedule: a dependency cycle is refused with the activities in it (D-01)', cyc.statusCode === 422 && typeOf(cyc) === 'schedule-invalid' && Boolean(cycErr?.some((e) => e.path === 'cycle' && e.message.includes(x2) && e.message.includes(x3))));
+    const zero = await call('PUT', url(pA), { token: pl, body: { ...body, version: 1, activities: acts.map((x) => (x.id === x3 ? { ...x, durationDays: 0 } : x)) } });
+    record('schedule: zero duration outside a milestone is refused (D-02)', zero.statusCode === 422 && Boolean((zero.json().errors as { path: string }[]).some((e) => e.path === 'zero-duration')));
+    record('schedule: a refused save stores nothing', (await call('GET', url(pA), { token: pl })).json().schedule.version === 1);
+    const v2 = await call('PUT', url(pA), { token: pl, body: { ...body, version: 1, activities: acts.map((x) => (x.id === x2 ? { ...x, durationDays: 8 } : x)) } });
+    record('schedule: a longer activity moves the finish (version 2)', v2.statusCode === 200 && v2.json().version === 2 && v2.json().finish > saved.json().finish);
+    record('schedule: saving over a newer version is a conflict', (await call('PUT', url(pA), { token: pl, body: { ...body, version: 1 } })).statusCode === 409);
+
+    record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
+    const mread = await call('GET', url(pA), { token: mb });
+    record('schedule: a project member reads the schedule of their project, without editing', mread.statusCode === 200 && mread.json().canManage === false && mread.json().activities.length === 4);
+    record('schedule: a project member cannot save it (403)', typeOf(await call('PUT', url(pA), { token: mb, body: { ...body, version: 2 } })) === 'permission-denied');
+    record('schedule: a project member does not see another project\'s schedule (404)', (await call('GET', url(pB), { token: mb })).statusCode === 404);
+    const a2 = await signInTo(admin2, t2, true);
+    record('schedule: a company without the module gets module-not-entitled', typeOf(await call('GET', url(pA), { token: a2 })) === 'module-not-entitled');
+  } finally {
+    await app.close();
+    if (flip && prev) await mig.updateTable('plat_modules').set({ availability: prev }).where('key', '=', 'project-controls').execute();
   }
 }

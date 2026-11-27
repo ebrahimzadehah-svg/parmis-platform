@@ -11,9 +11,9 @@ import { PERMISSION_CATALOGUE, type MembershipDirectory, type MembershipSink, ty
 import { covers, type OrgModel, type RecordScope, type ScopeType } from './authz-engine';
 import { AuditService } from '../../audit/public-api';
 import { OutboxService } from '../../jobs/public-api';
-import { activeTenantsOf } from '../infra/membership-directory';
+import { activeTenantsOf, companiesSetUp } from '../infra/membership-directory';
 import { applyScope, AuthzService } from './authz.service';
-import { ROLE_TEMPLATES } from './role-templates';
+import { createRoleFromTemplate, ROLE_TEMPLATES } from './role-templates';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const SCOPE_RANK: Record<ScopeType, number> = { own: 0, project: 1, 'org-unit': 2, 'legal-entity': 3, company: 4 };
@@ -72,21 +72,19 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     });
   }
 
+  /* Company roles only; templates of business modules come with the entitlement (RoleTemplateService.sync) */
   private async copyTemplates(trx: Transaction<any>): Promise<Map<string, string>> {
     const ids = new Map<string, string>();
     for (const t of ROLE_TEMPLATES) {
-      const id = uuidv7(); ids.set(t.key, id);
-      await trx.insertInto('core_roles').values({
-        id: toBin(id), key: t.key, name_i18n: JSON.stringify(t.name), template_key: t.key, template_version: t.version,
-        is_locked: t.locked, max_scope: t.maxScope, assignable_to_external: t.assignableToExternal,
-      }).execute();
-      const perms = t.permissions(this.catalogue.all, this.catalogue.sensitive);
-      if (perms.length) {
-        await trx.insertInto('core_role_permissions').values(perms.map((k) => ({ id: toBin(uuidv7()), role_id: toBin(id), permission_key: k, conditions: '[]' }))).execute();
-      }
+      if (t.module) continue;
+      const perms = t.permissions(this.catalogue.all, this.catalogue.sensitive).filter((p) => this.catalogue.all.includes(p));
+      ids.set(t.key, await createRoleFromTemplate(trx, t, [...new Set(perms)].sort()));
     }
     return ids;
   }
+
+  /* Ids of the companies that are set up, for the role-template Cron (no other data) */
+  async companiesSetUp(): Promise<string[]> { return companiesSetUp(this.database.unscoped()); }
 
   /* ---------- memberships ---------- */
 

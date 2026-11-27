@@ -1,0 +1,35 @@
+/* Project controls API bodies (docs/modules/project-controls.md). The whole schedule is saved at once (the grid in the
+   project workspace) and calculated on the server; version guards against two people saving over each other. */
+import { z } from 'zod';
+
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const CALENDAR_MODES = ['all', 'fri', 'thufri'] as const;
+export const REL_TYPES = ['FS', 'SS', 'FF', 'SF', 'FSM'] as const;
+export const CONSTRAINT_TYPES = ['SNET', 'SNLT', 'SO', 'FNET', 'FNLT', 'FO', 'MS', 'MF', 'ALAP'] as const;
+export const SCHEDULE_LIMITS = { activities: 2000, predecessors: 50, holidays: 400 } as const;
+
+export const scheduleActivityBody = z.strictObject({
+  id: uuid,
+  parentId: uuid.nullable(),
+  code: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(300),
+  durationDays: z.number().min(0).max(36500),
+  milestone: z.boolean(),
+  milestoneKind: z.enum(['start', 'finish']).nullable().optional(),
+  constraint: z.strictObject({ type: z.enum(CONSTRAINT_TYPES), date: date.nullable() }).nullable().optional(),
+  predecessors: z.array(z.strictObject({ id: uuid, type: z.enum(REL_TYPES), lagDays: z.number().min(-3650).max(3650) })).max(SCHEDULE_LIMITS.predecessors),
+});
+
+export const saveScheduleBody = z.strictObject({
+  /* null when the project has no schedule yet; otherwise the version that was read */
+  version: z.number().int().min(1).nullable(),
+  startDate: date,
+  calendar: z.enum(CALENDAR_MODES),
+  holidays: z.array(date).max(SCHEDULE_LIMITS.holidays),
+  deadline: date.nullable(),
+  dataDate: date.nullable(),
+  activities: z.array(scheduleActivityBody).max(SCHEDULE_LIMITS.activities),
+});
+export type SaveScheduleBody = z.infer<typeof saveScheduleBody>;

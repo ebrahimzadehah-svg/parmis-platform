@@ -2,7 +2,7 @@
    permission; record scope is enforced in the service (404 outside the caller's scope). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
-  accessOverrideBody, addProjectMemberBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
+  accessOverrideBody, addProjectMemberBody, applyRoleTemplateBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
   updateProfileBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -14,9 +14,11 @@ import { appLink, ClientIp, IdentityService } from '../../identity/public-api';
 import { PlatformService, QuotaExceededError } from '../../platform/public-api';
 import { AuthzService } from '../application/authz.service';
 import { CompanyService } from '../application/company.service';
+import { RoleTemplateService } from '../application/role-template.service';
 
 const userOf = (ctx: RequestContext) => (ctx.actor.kind === 'user' ? ctx.actor.userId : '');
 const id = new ZodPipe(idParam);
+const roleKey = new ZodPipe(z.string().regex(/^[a-z][a-z0-9-]{0,59}$/));
 const settingKey = new ZodPipe(z.string().regex(/^[a-z0-9][a-z0-9.:-]{0,119}$/));
 const settingBody = z.strictObject({ value: z.unknown() });
 const explainQuery = z.strictObject({
@@ -30,6 +32,7 @@ export class CompanyController {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(RoleTemplateService) private readonly templates: RoleTemplateService,
   ) {}
 
   /* For the web app to show or hide controls; not a security control (PERMISSION_MODEL 3) */
@@ -147,6 +150,15 @@ export class CompanyController {
 
   @Get('roles') @RequirePermission('company-core.role.view')
   async roles(@Ctx() ctx: RequestContext) { return { items: await this.company.listRoles(ctx) }; }
+
+  /* Template roles and what their template would change (PERMISSION_MODEL 6-1) */
+  @Get('role-templates') @RequirePermission('company-core.role.view')
+  async roleTemplates(@Ctx() ctx: RequestContext) { return { items: await this.templates.states(ctx) }; }
+
+  @Post('role-templates/:roleKey/apply') @RequirePermission('company-core.role.manage') @StepUp() @HttpCode(204)
+  async applyRoleTemplate(@Ctx() ctx: RequestContext, @Param('roleKey', roleKey) key: string, @Body(new ZodPipe(applyRoleTemplateBody)) b: z.infer<typeof applyRoleTemplateBody>) {
+    await this.templates.apply(ctx, key, b.mode, b.reason);
+  }
 
   /* Effective access of a member (PERMISSION_MODEL 4-2), straight from the engine: every permission with its scopes, the
      role or exception it comes from, and the individual denies. Names of the scopes for display. */

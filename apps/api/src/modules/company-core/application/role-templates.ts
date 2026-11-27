@@ -1,10 +1,15 @@
-/* Role templates (PERMISSION_MODEL 6). Code, versioned; copied into core_roles when a company is set up.
-   Only company-admin is locked. Templates for business modules arrive with each module (Phase 6). */
+/* Role templates (PERMISSION_MODEL 6). Code, versioned; copied into core_roles when a company is set up, then kept in step
+   by RoleTemplateService (6-1): a role the company has not edited follows its template; an edited one gets a proposal.
+   Only company-admin is locked. A template with module is created in a company only while that module is entitled. */
+import type { Transaction } from 'kysely';
+import { toBin, uuidv7 } from '@pax/db';
 import type { ScopeType } from './authz-engine';
 
 export interface RoleTemplate {
   key: string; version: number; name: { fa: string; en: string; fr: string };
   maxScope: ScopeType; locked: boolean; assignableToExternal: boolean;
+  /* business module the template belongs to (created only while the company is entitled to it); none: company role */
+  module?: string;
   /* explicit list, or a selector over the registry's permissions */
   permissions: (all: readonly string[], sensitive: ReadonlySet<string>) => string[];
 }
@@ -32,9 +37,26 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
-    key: 'project-member', version: 2, maxScope: 'project', locked: false, assignableToExternal: true,
+    key: 'project-member', version: 3, maxScope: 'project', locked: false, assignableToExternal: true,
     name: { fa: 'عضو پروژه', en: 'Project member', fr: 'Membre du projet' },
-    /* v2: may submit a general approval request about a project in scope */
-    permissions: (all) => ['company-core.project.view', 'workflow.general.submit'].filter((p) => all.includes(p)),
+    /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule */
+    permissions: (all) => ['company-core.project.view', 'workflow.general.submit', 'project-controls.schedule.view'].filter((p) => all.includes(p)),
+  },
+  {
+    /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
+    key: 'project-controller', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
+    name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'project-controls').filter((p) => p.startsWith('project-controls.schedule.'))],
   },
 ];
+
+/* One role from a template, with the permissions given (computed by the caller from the catalogue) */
+export async function createRoleFromTemplate(trx: Transaction<any>, t: RoleTemplate, perms: readonly string[]): Promise<string> {
+  const id = uuidv7();
+  await trx.insertInto('core_roles').values({
+    id: toBin(id), key: t.key, name_i18n: JSON.stringify(t.name), template_key: t.key, template_version: t.version,
+    is_locked: t.locked, max_scope: t.maxScope, assignable_to_external: t.assignableToExternal,
+  }).execute();
+  if (perms.length) await trx.insertInto('core_role_permissions').values(perms.map((k) => ({ id: toBin(uuidv7()), role_id: toBin(id), permission_key: k, conditions: '[]' }))).execute();
+  return id;
+}
