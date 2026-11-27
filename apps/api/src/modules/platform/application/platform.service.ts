@@ -441,4 +441,12 @@ export class PlatformService {
     const snaps = await this.pdb.selectFrom('plat_entitlement_snapshots').select('content').where('is_current', '=', true).execute();
     return snaps.filter((s) => (parseJson<EntitlementSnapshot>(s.content).flags ?? []).includes(flag)).length;
   }
+
+  /* Usage that a soft limit only measures (storage): added without a check; the caller warns when over the plan */
+  async addUsage(tenantId: string, limitKey: string, amount: number): Promise<number> {
+    const tid = toBin(tenantId);
+    await this.pdb.insertInto('plat_usage_counters').values({ tenant_id: tid, limit_key: limitKey, used: amount }).onDuplicateKeyUpdate((eb) => ({ used: eb('used', '+', amount), updated_at: instant(new Date()) })).execute();
+    const r = await this.pdb.selectFrom('plat_usage_counters').select('used').where('tenant_id', '=', tid).where('limit_key', '=', limitKey).executeTakeFirst();
+    return Number(r?.used ?? amount);
+  }
 }

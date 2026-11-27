@@ -1115,6 +1115,47 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     const tdb = database.tenant(sys);
     record('forms: the template is copied into the company once, as version 1', (await tdb.selectFrom('frm_versions').select('id').execute()).length === (await tdb.selectFrom('frm_definitions').select('id').execute()).length);
 
+    /* ---------- F-3: files, the signed copy and the outgoing letter number ---------- */
+    {
+      const { DocumentsService } = await import('./modules/documents/public-api');
+      const docs = app.get(DocumentsService);
+      const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF');
+      const up = await docs.upload(ctxOf(emp), '../scan\u202e.pdf', pdf);
+      record('files: a PDF is accepted, its name cleaned, and it waits to be attached', up.mime === 'application/pdf' && up.name === 'scan.pdf' && up.size === pdf.length, JSON.stringify(up));
+      record('files: an HTML page named .pdf is refused (415)', (await slug(docs.upload(ctxOf(emp), 'invoice.pdf', new TextEncoder().encode('<html><script>alert(1)</script></html>')))) === 'file-type-not-allowed');
+      record('files: someone else cannot attach that file', (await slug(forms.create(ctxOf(mate), { form: 'transmittal', projectId: pA, data: { to: 'Client', pur: 'ifa', docs: [{ doc: 'D-1' }], files: [up.id] } }))) === 'validation');
+      const tr = await forms.create(ctxOf(emp), { form: 'transmittal', projectId: pA, data: { to: 'Client', pur: 'ifa', docs: [{ doc: 'D-1' }], files: [up.id] } });
+      const gtr = await forms.get(ctxOf(emp), tr.id);
+      record('files: the uploader attaches it to the form; the form lists it', gtr.files.length === 1 && gtr.files[0]!.id === up.id && gtr.files[0]!.name === 'scan.pdf');
+      const dl = await forms.file(ctxOf(emp), tr.id, up.id);
+      record('files: whoever reads the form downloads the same bytes', Buffer.from(dl.bytes).equals(Buffer.from(pdf)) && dl.mime === 'application/pdf');
+      record('files: a member of another project cannot download it (404)', (await slug(forms.file(ctxOf(outsider), tr.id, up.id))) === 'not-found');
+      record('files: a file is only read through the record it is attached to (404)', (await slug(forms.file(ctxOf(pm), mn.id, up.id))) === 'not-found');
+      await forms.update(ctxOf(emp), tr.id, { ...gtr.data, files: [] }, gtr.version);
+      const row = await tdb.selectFrom('doc_files').select('status').where('id', '=', toBin(up.id)).executeTakeFirst();
+      record('files: a file taken off the form is no longer linked and goes to removal', row?.status === 'deleted' && (await forms.get(ctxOf(emp), tr.id)).files.length === 0);
+      const scan = await docs.upload(ctxOf(pm), 'signed.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]));
+      record('files: no signed copy on a form still in approval or a draft (409)', (await slug(forms.archive(ctxOf(emp), tr.id, { no: 'A-1', files: [] }))) === 'invalid-state');
+      await forms.archive(ctxOf(pm), mn.id, { no: '1405/B/237', date: '2026-12-03', files: [scan.id] });
+      const gmn = await forms.get(ctxOf(pm), mn.id);
+      record('files: the signed copy and the archive number are filed on the final minutes', gmn.archive.no === '1405/B/237' && gmn.signed.length === 1 && gmn.signed[0]!.kind === 'image');
+      const pl = await forms.create(ctxOf(pm), { form: 'punch-list', projectId: pA, data: { area: 'Block A', it: [{ item: 'Touch up the paint', who: dcc, due: '2026-12-15' }] }, submit: true }).catch((e) => ({ id: '', status: String((e as Error).message), number: null }));
+      if (pl.id) {
+        await forms.sendToClient(ctxOf(pm), pl.id, { on: '2026-12-04' });
+        const gpl = await forms.get(ctxOf(pm), pl.id);
+        record('register: sending without a reference gives the next outgoing letter number', gpl.client.sentRef === 'FP-OUT-0001' && gpl.client.status === 'sent', gpl.client.sentRef ?? '');
+        record('actions: the items of a punch list are followed like decisions', gpl.actions.some((a) => a.what === 'Touch up the paint' && a.owner.userId === dcc));
+      } else record('register: sending without a reference gives the next outgoing letter number', false, pl.status);
+      const png = await docs.upload(ctxOf(admin), 'logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]));
+      record('logo: only who manages the company profile sets the logo', (await slug(docs.setLogo(ctxOf(pm), png.id))) === 'permission-denied');
+      const notPic = await docs.upload(ctxOf(admin), 'letterhead.pdf', pdf);
+      record('logo: a file that is not a PNG, JPEG or WEBP picture is refused as a logo', (await slug(docs.setLogo(ctxOf(admin), notPic.id))) === 'validation');
+      await docs.setLogo(ctxOf(admin), png.id);
+      const lg = await docs.logo(ctxOf(emp));
+      record('logo: every member of the company gets the logo for printed forms', !!lg && lg.mime === 'image/png' && lg.bytes.length === 12);
+      record('logo: another company has its own (none here)', (await docs.logo({ ...ctxOf(admin), tenantId: uuidv7() }).catch(() => null)) === null);
+    }
+
     /* ---------- F-2: action items from the minutes ---------- */
     const { BuilderService, ActionsService } = await import('./modules/forms/public-api');
     const actions = app.get(ActionsService); const builder = app.get(BuilderService);

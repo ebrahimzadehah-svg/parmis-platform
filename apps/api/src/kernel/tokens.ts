@@ -50,3 +50,6 @@ export const MEMBERSHIP_DIRECTORY = Symbol('MEMBERSHIP_DIRECTORY');
 /* The validated module registry (job handlers, event consumers, cron tasks) for the jobs module's runners */
 export type RegistryRef = import('./module-registry').Registry;
 export const REGISTRY = Symbol('REGISTRY');
+
+/* File storage (kernel/storage.ts): local disk outside the web root today, an object store later (ADR-007) */
+export const FILE_STORAGE = Symbol('FILE_STORAGE');

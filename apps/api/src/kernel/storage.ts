@@ -6,6 +6,7 @@ import { createHmac } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { safeEqual } from './crypto';
+import { envHome } from './env';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
@@ -48,4 +49,17 @@ export class UrlSigner {
     return Number.isInteger(exp) && exp >= Math.floor(nowMs / 1000) && safeEqual(this.mac(storageKeyValue, exp), sig);
   }
   private mac(k: string, exp: number) { return createHmac('sha256', this.key).update(`${k}\n${exp}`).digest('base64url'); }
+}
+
+/* ~/sites/<env>/storage (SECURITY_ARCHITECTURE 7-5), or PAX_STORAGE_DIR */
+export function storageFromEnv(env: NodeJS.ProcessEnv = process.env): FileStorage {
+  return new LocalFileStorage(env.PAX_STORAGE_DIR || resolve(envHome(), 'storage'));
+}
+
+/* In memory, for tests */
+export class MemoryFileStorage implements FileStorage {
+  readonly files = new Map<string, Uint8Array>();
+  async put(key: string, data: Uint8Array) { if (!tenantOfKey(key)) throw new Error('storage key outside tenants/'); this.files.set(key, data); }
+  async get(key: string) { const f = this.files.get(key); if (!f) throw Object.assign(new Error('not found'), { code: 'ENOENT' }); return f; }
+  async delete(key: string) { this.files.delete(key); }
 }

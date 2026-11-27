@@ -117,6 +117,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       ] }),
       f('res', 'textarea', L('شرح اقدامات و نتایج مأموریت', 'What was done and the results', 'Actions menées et résultats')),
       f('fol', 'textarea', L('موارد نیازمند پیگیری', 'Follow-up needed', 'Suites à donner')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -161,6 +162,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
         f('cat', 'text', L('دسته‌ی هزینه', 'Category', 'Catégorie'), { maxLength: 80 }), money('amt', L('مبلغ', 'Amount', 'Montant'), req),
       ] }),
       f('note', 'textarea', L('توضیح', 'Notes', 'Remarques')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -175,6 +177,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
         f('qty', 'number', L('مقدار', 'Quantity', 'Quantité'), { ...req, min: 0 }), f('unit', 'text', L('واحد', 'Unit', 'Unité'), { maxLength: 20 }), f('note', 'text', L('توضیح', 'Notes', 'Remarques')),
       ] }),
       why(L('علت درخواست', 'Reason', 'Motif')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -216,6 +219,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
         f('pur', 'select', L('هدف', 'Purpose', 'Objet'), { options: PURPOSE }),
       ] }),
       f('note', 'textarea', L('توضیح', 'Notes', 'Remarques')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -227,6 +231,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       f('date', 'date', L('تاریخ بازدید درخواستی', 'Inspection date requested', 'Date de visite souhaitée'), req), f('time', 'time', L('ساعت', 'Time', 'Heure')),
       f('ref', 'text', L('نقشه / مشخصات مرجع', 'Drawing / specification', 'Plan / spécification')), f('itp', 'text', L('شماره‌ی ITP / چک‌لیست', 'ITP / checklist number', 'Numéro de PPI / liste de contrôle'), { maxLength: 60 }),
       f('note', 'textarea', L('توضیح', 'Notes', 'Remarques')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -237,6 +242,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       f('need', 'date', L('پاسخ تا تاریخ', 'Answer needed by', 'Réponse souhaitée le')),
       f('impact', 'multiselect', L('اثر احتمالی', 'Possible impact', 'Impact possible'), { options: [o('time', 'زمان', 'Time', 'Délai'), o('cost', 'هزینه', 'Cost', 'Coût'), o('design', 'طراحی', 'Design', 'Conception')] }),
       f('q', 'textarea', L('شرح پرسش', 'Question', 'Question'), req), f('prop', 'textarea', L('پیشنهاد پیمانکار', "Contractor's proposal", "Proposition de l'entreprise")),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -250,6 +256,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
         f('mdl', 'text', L('مدل / برند', 'Model / brand', 'Modèle / marque')), f('note', 'text', L('توضیح', 'Notes', 'Remarques')),
       ] }),
       f('att', 'textarea', L('پیوست‌ها (کاتالوگ، گواهی، نمونه)', 'Enclosures (catalogue, certificate, sample)', 'Pièces jointes (catalogue, certificat, échantillon)')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -260,6 +267,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       f('scope', 'textarea', L('محدوده و شرح کار', 'Scope of work', 'Périmètre des travaux')), f('res', 'textarea', L('نیرو، ماشین‌آلات و ابزار', 'Labour, plant and tools', "Main-d'œuvre, engins et outillage")),
       f('steps', 'textarea', L('مراحل اجرا', 'Sequence of work', 'Déroulement des travaux')), f('hse', 'textarea', L('ملاحظات ایمنی و محیط‌زیست', 'Safety and environment', 'Sécurité et environnement')),
       f('qc', 'textarea', L('کنترل کیفیت و معیار پذیرش', 'Quality control and acceptance criteria', "Contrôle qualité et critères d'acceptation")),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -277,6 +285,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
         f('what', 'text', L('شرح مصوبه / اقدام', 'Decision / action', 'Décision / action'), req), f('who', 'person', L('مسئول اقدام', 'Owner', 'Responsable')),
         f('due', 'date', L('مهلت', 'Due', 'Échéance')), f('st', 'select', L('وضعیت', 'Status', 'État'), { options: STATUS_OPEN }),
       ], actionPlan: { what: 'what', who: 'who', due: 'due', status: 'st' } }),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -287,6 +296,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       f('rdate', 'date', L('تاریخ دریافت', 'Received on', 'Reçu le'), req), activity('task', L('فعالیت متأثر', 'Affected activity', 'Activité concernée')),
       f('ins', 'textarea', L('متن دستور', 'Instruction', 'Instruction'), req), f('eff', 'textarea', L('اثر بر زمان و هزینه', 'Effect on time and cost', 'Effet sur délai et coût')),
       f('act', 'textarea', L('اقدام پیمانکار', "Contractor's action", "Action de l'entreprise")),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -300,6 +310,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
       f('desc', 'textarea', L('شرح عدم انطباق', 'Non-conformance', 'Non-conformité'), req), f('cause', 'textarea', L('علت ریشه‌ای', 'Root cause', 'Cause racine')),
       f('corr', 'textarea', L('اقدام اصلاحی', 'Corrective action', 'Action corrective')), f('prev', 'textarea', L('اقدام پیشگیرانه', 'Preventive action', 'Action préventive')),
       f('close', 'date', L('تاریخ برنامه‌ی رفع', 'Planned close-out date', 'Date de levée prévue')),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {
@@ -313,7 +324,8 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
         f('cat', 'select', L('دسته', 'Category', 'Catégorie'), { options: [o('a', 'A — مانع بهره‌برداری', 'A — prevents operation', "A — empêche l'exploitation"), o('b', 'B — غیرمانع', 'B — does not prevent operation', "B — n'empêche pas l'exploitation")] }),
         f('who', 'person', L('مسئول رفع', 'Responsible', 'Responsable')), f('due', 'date', L('مهلت', 'Due', 'Échéance')),
         f('st', 'select', L('وضعیت', 'Status', 'État'), { options: [o('open', 'باز', 'Open', 'Ouverte'), o('done', 'رفع شد', 'Cleared', 'Levée')] }),
-      ] }),
+      ], actionPlan: { what: 'item', who: 'who', due: 'due', status: 'st' } }),
+      f('files', 'files', L('فایل‌های پیوست', 'Attached files', 'Fichiers joints'), { max: 20 }),
     ] },
   },
   {

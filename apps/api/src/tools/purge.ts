@@ -4,10 +4,13 @@
 import { sql, type Kysely } from 'kysely';
 import { toBin } from '@pax/db';
 import { normalizeEmail } from '../modules/identity/public-api';
+import { rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { envHome } from '../kernel/env';
 
 export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string | undefined): Promise<void> {
   const t = toBin(tid);
-  for (const table of ['frm_actions', 'frm_submissions', 'frm_versions', 'frm_definitions', 'pc_plan_items', 'pc_weekly_plans', 'pc_calendars', 'pc_changes', 'pc_period_closes', 'pc_costs', 'pc_commitments', 'pc_cost_accounts', 'pc_cost_settings', 'pc_assignments', 'pc_resource_overheads', 'pc_baselines', 'pc_progress_points', 'pc_relationships', 'pc_activities', 'pc_resources', 'pc_schedules', 'wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
+  for (const table of ['doc_links', 'doc_files', 'frm_actions', 'frm_submissions', 'frm_versions', 'frm_definitions', 'pc_plan_items', 'pc_weekly_plans', 'pc_calendars', 'pc_changes', 'pc_period_closes', 'pc_costs', 'pc_commitments', 'pc_cost_accounts', 'pc_cost_settings', 'pc_assignments', 'pc_resource_overheads', 'pc_baselines', 'pc_progress_points', 'pc_relationships', 'pc_activities', 'pc_resources', 'pc_schedules', 'wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
   for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications', 'ntf_preferences']) {
@@ -26,6 +29,8 @@ export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string
   await sql`DELETE FROM idn_invitations WHERE tenant_id = ${t}`.execute(mig);
   await sql`UPDATE idn_sessions SET active_tenant_id = NULL WHERE active_tenant_id = ${t}`.execute(mig);
   await purgePlatformTenant(mig, tid);
+  /* the company's files (documents): only synthetic tenants reach this function */
+  if (/^[0-9a-f-]{36}$/i.test(tid)) await rm(resolve(process.env.PAX_STORAGE_DIR || resolve(envHome(), 'storage'), 'tenants', tid.toLowerCase()), { recursive: true, force: true });
 }
 
 export async function purgePlatformTenant(mig: Kysely<any>, tid: string): Promise<void> {

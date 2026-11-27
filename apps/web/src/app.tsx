@@ -33,6 +33,7 @@ import { FormsPage } from '@/pages/forms/register';
 import { FormEditPage, FormNewPage } from '@/pages/forms/editor';
 import { FormPage } from '@/pages/forms/detail';
 import { ActionsPage } from '@/pages/forms/actions';
+import { CorrespondencePage } from '@/pages/forms/correspondence';
 import { BuilderListPage, BuilderPage } from '@/pages/forms/builder';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { OperationsPage, UnitPage } from '@/pages/operations/units';
@@ -83,6 +84,7 @@ function Router() {
           case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
           case 'forms':
             if (second === 'actions') return <ActionsPage />;
+            if (second === 'register') return <CorrespondencePage />;
             if (second === 'builder') return route.segments[2] ? <BuilderPage key={route.segments[2]} formKey={route.segments[2]} /> : <BuilderListPage />;
             if (second === 'new') return <FormNewPage key={route.query.get('form') ?? ''} form={route.query.get('form') ?? ''} projectId={route.query.get('project')} unitId={route.query.get('unit')} />;
             if (second && route.segments[2] === 'edit') return <FormEditPage key={second} id={second} />;

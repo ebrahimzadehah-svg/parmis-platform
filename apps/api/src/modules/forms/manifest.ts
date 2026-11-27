@@ -4,11 +4,11 @@ import { defineManifest } from '@pax/shared';
    the workflow engine (one request type per ready-made form) and numbers come from numbering. */
 export const manifest = defineManifest({
   id: 'forms',
-  version: '0.2.0',
+  version: '0.3.0',
   kind: 'shared-service',
   tablePrefix: 'frm_',
   entitlement: null,
-  dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs', 'notification'] },
+  dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs', 'notification', 'documents'] },
   permissions: [
     /* fill in and send forms in the projects (or the company) of the scope; one's own forms are always visible */
     'forms.entry.create',
@@ -27,7 +27,7 @@ export const manifest = defineManifest({
   ],
   sensitivePermissions: ['forms.personnel.view', 'forms.definition.manage'],
   events: {
-    emits: ['forms.submission.submitted', 'forms.submission.decided', 'forms.submission.voided', 'forms.client.answered', 'forms.definition.published', 'forms.action.closed'],
+    emits: ['forms.submission.submitted', 'forms.submission.decided', 'forms.submission.voided', 'forms.client.answered', 'forms.definition.published', 'forms.action.closed', 'forms.client.sent'],
     consumes: ['workflow.request.decided', 'workflow.request.returned', 'workflow.request.withdrawn', 'workflow.request.cancelled'],
   },
 });

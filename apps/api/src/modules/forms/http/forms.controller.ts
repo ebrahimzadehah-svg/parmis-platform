@@ -1,10 +1,10 @@
 /* Forms API (docs/modules/forms.md). Permission in some scope at the door; the record's own scope, ownership and the
    personnel rule are decided in the service (404 outside it). */
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  actionQuery, clientAnswerBody, clientSentBody, createDefinitionBody, createSubmissionBody, definitionStatusBody, definitionVersionBody, idParam, saveDraftBody, submissionQuery, submitSubmissionBody,
+  actionQuery, archiveBody, clientAnswerBody, clientSentBody, createDefinitionBody, createSubmissionBody, definitionStatusBody, definitionVersionBody, idParam, saveDraftBody, submissionQuery, submitSubmissionBody,
   updateActionBody, updateSubmissionBody, voidSubmissionBody,
-  type ActionQuery, type ClientAnswerBody, type ClientSentBody, type CreateDefinitionBody, type CreateSubmissionBody, type RequestContext, type SaveDraftBody, type SubmissionQuery,
+  type ActionQuery, type ArchiveBody, type ClientAnswerBody, type ClientSentBody, type CreateDefinitionBody, type CreateSubmissionBody, type RequestContext, type SaveDraftBody, type SubmissionQuery,
   type SubmitSubmissionBody, type UpdateActionBody, type UpdateSubmissionBody, type VoidSubmissionBody,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -112,5 +112,28 @@ export class FormsController {
   updateAction(@Ctx() ctx: RequestContext, @Param('id', id) aid: string, @Body(new ZodPipe(updateActionBody)) b: UpdateActionBody) {
     if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
     return this.actions.update(ctx, aid, b);
+  }
+
+  /* ---------- F-3: files and the signed copy ---------- */
+
+  @Put('submissions/:id/archive') @Authenticated()
+  async archive(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(archiveBody)) b: ArchiveBody) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    await this.forms.archive(ctx, sid, b);
+    return { ok: true };
+  }
+
+  /* always a download, never shown in place (SECURITY_ARCHITECTURE 7-5): images still display in an <img> */
+  @Get('submissions/:id/files/:fileId') @Authenticated()
+  async file(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Param('fileId', id) fileId: string, @Res() reply: { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown }) {
+    if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
+    const f = await this.forms.file(ctx, sid, fileId);
+    const ascii = f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+    reply.header('content-type', f.mime);
+    reply.header('content-disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header('content-length', String(f.bytes.length));
+    reply.header('cache-control', 'private, no-store');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    return reply.send(Buffer.from(f.bytes));
   }
 }

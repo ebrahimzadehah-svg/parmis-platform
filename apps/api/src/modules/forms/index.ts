@@ -8,6 +8,7 @@ import { manifest } from './manifest';
 import { formsCore } from './migrations/0029_forms_core';
 import { formsUnits } from './migrations/0034_forms_units';
 import { formsBuilder } from './migrations/0036_forms_builder';
+import { formsArchive } from './migrations/0038_forms_archive';
 
 /* the form follows its approval request (the service also reads the request's state at once on every read) */
 const follow: EventHandler = async (e, c) => {
@@ -19,7 +20,7 @@ export const formsModule: PaxModule = {
   manifest,
   controllers: [FormsController],
   providers: [FormsService, BuilderService, ActionsService],
-  migrations: { '0029_forms_core': formsCore, '0034_forms_units': formsUnits, '0036_forms_builder': formsBuilder },
+  migrations: { '0029_forms_core': formsCore, '0034_forms_units': formsUnits, '0036_forms_builder': formsBuilder, '0038_forms_archive': formsArchive },
   /* one request type per ready-made form that is approved; the company changes the route in the workflow definitions */
   requestTypes: [...FORM_TEMPLATES.filter((t) => t.approval).map((t) => ({
     key: `forms.${t.key}`, money: t.definition.fields.some((f) => f.amount), approvePermission: 'forms.approval.decide',

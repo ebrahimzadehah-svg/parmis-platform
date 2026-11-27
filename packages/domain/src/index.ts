@@ -19,3 +19,4 @@ export * from './changes';
 export * from './lookahead';
 export * from './forms';
 export * from './form-templates';
+export * from './files';

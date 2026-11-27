@@ -25,13 +25,16 @@ export type FormStatus = 'draft' | 'in_approval' | 'returned' | 'approved' | 're
 export interface SubmissionSummary {
   id: string; form: string; code: string; number: string | null; revision: number; title: string; status: FormStatus;
   projectId: string | null; operationalUnitId?: string | null; createdBy: string; createdAt: string; submittedAt: string | null; decidedAt: string | null; stage: string | null; stageDue: string | null;
-  client: { status: 'sent' | 'closed' | 'revise' | null; sentOn: string | null; dueOn: string | null; overdue: boolean; result: string | null };
+  client: { status: 'sent' | 'closed' | 'revise' | null; sentOn: string | null; dueOn: string | null; overdue: boolean; result: string | null; sentRef?: string | null; answeredOn?: string | null; answerRef?: string | null };
+  archive?: { no: string | null; date: string | null };
   amount: number | null; currency: string | null; version: number;
 }
+export interface FileRef { id: string; name: string; mime: string; kind: string; size: number; uploadedAt: string | null; uploadedBy: string | null; role?: string }
 export interface SubmissionDetail extends SubmissionSummary {
   data: Record<string, unknown>; schema: FormDefinition; returnReason: string | null; voidReason: string | null;
   client: SubmissionSummary['client'] & { sentRef: string | null; answer: string | null; answeredOn: string | null; answerRef: string | null };
   previousId: string | null; supersededBy: string | null;
+  files: FileRef[]; signed: FileRef[]; archive: { no: string | null; date: string | null };
   actions: ActionItem[]; formInfo: { custom: boolean; name: Localized; approval: boolean; requester: Localized };
   request: null | {
     id: string; status: string; round: number; currentStage: string | null; due: string | null;
@@ -39,7 +42,7 @@ export interface SubmissionDetail extends SubmissionSummary {
     history: { seq: number; round: number; stage: string | null; action: string; actor: string; onBehalfOf: string | null; comment: string | null; reason: string | null; at: string }[];
   };
   names: Record<string, string | null>;
-  can: { edit: boolean; submit: boolean; withdraw: boolean; void: boolean; remove: boolean; send: boolean; answer: boolean; revise: boolean };
+  can: { edit: boolean; submit: boolean; withdraw: boolean; void: boolean; remove: boolean; send: boolean; answer: boolean; revise: boolean; archive?: boolean };
 }
 
 let cache: { tenant: string; items: CatalogueForm[] } | null = null;

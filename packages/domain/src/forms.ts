@@ -4,7 +4,7 @@
    server, so a form the browser accepts is never refused by the server, and the other way round. */
 
 export type Localized = { fa: string; en: string; fr: string };
-export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'currency' | 'date' | 'time' | 'select' | 'multiselect' | 'boolean' | 'person' | 'activity' | 'link' | 'table' | 'section';
+export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'currency' | 'date' | 'time' | 'select' | 'multiselect' | 'boolean' | 'person' | 'activity' | 'link' | 'files' | 'table' | 'section';
 export interface FieldOption { value: string; label: Localized }
 export interface FieldCondition { field: string; equals: string | boolean }
 export interface FieldDef {
@@ -66,6 +66,11 @@ function checkValue(f: FieldDef, v: unknown, path: string, errors: FieldError[])
     case 'person': if (typeof v !== 'string' || v.length > 200) errors.push({ path, code: 'type' }); return;
     case 'activity': if (typeof v !== 'string' || !UUID.test(v)) errors.push({ path, code: 'type' }); return;
     case 'link': if (typeof v !== 'string' || !HTTPS.test(v) || v.length > 500) errors.push({ path, code: 'type' }); return;
+    /* uploaded files (F-3): the ids the documents service gave; at most max files (10 by default) */
+    case 'files':
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !UUID.test(x)) || new Set(v).size !== v.length) return void errors.push({ path, code: 'type' });
+      if (v.length > (f.max ?? 10)) errors.push({ path, code: 'max' });
+      return;
     case 'table': {
       if (!Array.isArray(v)) return void errors.push({ path, code: 'type' });
       if ((f.minRows ?? 0) > v.length || v.length > (f.maxRows ?? 200)) errors.push({ path, code: 'rows' });
@@ -162,7 +167,7 @@ export function formAmount(def: FormDefinition, data: FormValues): number | null
 
 /* structural checks of a definition built in the form builder: keys, options, tables, conditions, computed fields and
    action plans must point at fields that exist and have the right type. The codes name the field and the problem. */
-export const BUILDER_TYPES: readonly FieldType[] = ['section', 'text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'table'];
+export const BUILDER_TYPES: readonly FieldType[] = ['section', 'text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'files', 'table'];
 export function checkFormDefinition(def: FormDefinition): string[] {
   const issues: string[] = [];
   if (!def || def.schemaVersion !== 1 || !Array.isArray(def.fields)) return ['definition: shape'];
@@ -224,4 +229,15 @@ export function actionRows(def: FormDefinition, data: FormValues): ActionRow[] {
     });
   }
   return out;
+}
+
+/* every file id a form's data names, in its own fields and in table rows (the files to link to the form) */
+export function fileIdsOf(def: FormDefinition, data: FormValues): string[] {
+  const out = new Set<string>();
+  const take = (f: FieldDef, v: unknown) => { if (f.type === 'files' && Array.isArray(v)) for (const x of v) if (typeof x === 'string' && UUID.test(x)) out.add(x.toLowerCase()); };
+  for (const f of def.fields) {
+    if (f.type === 'table' && Array.isArray(data[f.key])) for (const r of data[f.key] as FormValues[]) for (const c of f.columns ?? []) take(c, r?.[c.key]);
+    else take(f, data[f.key]);
+  }
+  return [...out];
 }

@@ -10,10 +10,11 @@ import type { PaxModule } from './kernel/module';
 import { buildRegistry, type Registry } from './kernel/module-registry';
 import { IdempotencyInterceptor } from './kernel/idempotency';
 import { mailerFromEnv } from './kernel/mailer';
+import { storageFromEnv, type FileStorage } from './kernel/storage';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
 import type { Logger } from './kernel/logger';
 import { attachContext, contextOf } from './kernel/request-context';
-import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, REGISTRY, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
+import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, FILE_STORAGE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, REGISTRY, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
 export interface AppOptions {
   modules: readonly PaxModule[];
@@ -21,6 +22,8 @@ export interface AppOptions {
   logError: ErrorLogger;
   release?: string;
   mailer?: Mailer;
+  /* Tests: files in memory instead of ~/sites/<env>/storage */
+  storage?: FileStorage;
   /* Structured log (kernel/logger); without it only errors go to logError */
   logger?: Logger;
   /* Tests only: replaces the identity module's session lookup */
@@ -45,6 +48,7 @@ export function buildAppModule(opts: AppOptions): { AppModule: Type<unknown>; re
     { provide: BOOT_INFO, useValue: boot },
     { provide: REGISTRY, useValue: registry },
     { provide: MAILER, useValue: opts.mailer ?? mailerFromEnv() },
+    { provide: FILE_STORAGE, useValue: opts.storage ?? storageFromEnv() },
     { provide: APP_GUARD, useClass: DenyByDefaultGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
     { provide: MODULE_REQUIREMENTS, useValue: new Map(registry.modules.map((m) => [m.manifest.id, m.manifest.dependsOn.required])) },
@@ -78,6 +82,8 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, { logger: ['error', 'warn'] });
   const fastify = app.getHttpAdapter().getInstance();
+  /* File uploads (documents): the raw bytes, never parsed; the service checks size, type and quota (SECURITY_ARCHITECTURE 7-5) */
+  fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 52_428_800 }, (_req, body, done) => done(null, body));
   const sessions = app.get<SessionResolver>(SESSION_RESOLVER);
   /* Errors here happen before Nest's filters run, so the hook answers with the problem itself */
   fastify.addHook('onRequest', async (req, reply) => {
@@ -93,7 +99,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   /* API responses are data, never pages: not cached, not framed, no content of their own to run (API_STRATEGY; ST-11) */
   fastify.addHook('onSend', async (_req, reply, payload) => {
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
-    reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    if (!reply.hasHeader('content-security-policy')) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     reply.header('x-content-type-options', 'nosniff');
     reply.header('cross-origin-resource-policy', 'same-origin');
     return payload;

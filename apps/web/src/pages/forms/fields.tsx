@@ -11,6 +11,8 @@ import { fill, useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
 import { usePeople } from '../common';
 import { isUuid, loc } from './model';
+import { FileChips, FilesInput } from './files';
+import type { FileMeta } from '@/lib/files';
 
 type Values = Record<string, unknown>;
 type Errors = Record<string, string>;
@@ -99,6 +101,8 @@ function Input({ f, value, onChange, bad, id, ctx, dense }: { f: FieldDef; value
           <option value="">{t.forms.activity.pick}</option>{ctx.activities.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
         </select>
       );
+    case 'files':
+      return <FilesInput id={id} value={Array.isArray(value) ? (value as string[]) : []} onChange={(ids) => onChange(ids.length ? ids : undefined)} meta={ctx.files ?? {}} onMeta={(m) => ctx.addFile?.(m)} max={f.max ?? 10} compact={dense} />;
     case 'link':
       return <input id={id} type="url" dir="ltr" value={typeof value === 'string' ? value : ''} placeholder="https://" onChange={(e) => onChange(e.target.value || undefined)} className={cls} />;
     default:
@@ -106,7 +110,7 @@ function Input({ f, value, onChange, bad, id, ctx, dense }: { f: FieldDef; value
   }
 }
 
-export interface RenderCtx { people: { userId: string; displayName: string | null }[]; activities: ActivityRef[]; currency: string }
+export interface RenderCtx { people: { userId: string; displayName: string | null }[]; activities: ActivityRef[]; currency: string; files?: Record<string, FileMeta>; addFile?: (m: FileMeta) => void }
 
 function TableInput({ f, value, onChange, errors, ctx }: { f: FieldDef; value: unknown; onChange: (v: unknown) => void; errors: Errors; ctx: RenderCtx }) {
   const { t, lang, fmt } = useT();
@@ -149,7 +153,7 @@ function TableInput({ f, value, onChange, errors, ctx }: { f: FieldDef; value: u
 }
 
 /* wide fields take the whole row: long text, tables, choices with many options */
-const wide = (f: FieldDef) => f.type === 'textarea' || f.type === 'table' || f.type === 'multiselect' || f.type === 'section';
+const wide = (f: FieldDef) => f.type === 'textarea' || f.type === 'table' || f.type === 'multiselect' || f.type === 'section' || f.type === 'files';
 
 export function FormFields({ def, values, onChange, errors, ctx }: { def: FormDefinition; values: Values; onChange: (v: Values) => void; errors: Errors; ctx: RenderCtx }) {
   const { t, lang, fmt } = useT();
@@ -180,7 +184,7 @@ export function FormFields({ def, values, onChange, errors, ctx }: { def: FormDe
 
 /* ---------------------------------------------------------------- reading */
 
-export function useValueText(ctx: { names: Record<string, string | null>; activities: ActivityRef[] }) {
+export function useValueText(ctx: { names: Record<string, string | null>; activities: ActivityRef[]; files?: Record<string, FileMeta> }) {
   const { lang, fmt } = useT();
   const people = usePeople();
   return (f: FieldDef, v: unknown): string => {
@@ -193,14 +197,17 @@ export function useValueText(ctx: { names: Record<string, string | null>; activi
       case 'boolean': return v === true ? '✓' : '—';
       case 'number': case 'money': return fmt.num(v as number);
       case 'activity': { const a = ctx.activities.find((x) => x.id === v); return a ? `${a.code} — ${a.name}` : '—'; }
+      case 'files': return (v as string[]).map((x) => ctx.files?.[x]?.name ?? '—').join(lang === 'fa' ? '، ' : ', ');
       default: return String(v);
     }
   };
 }
 
-export function FormValuesView({ def, values, names, activities, print }: { def: FormDefinition; values: Values; names: Record<string, string | null>; activities: ActivityRef[]; print?: boolean }) {
+export function FormValuesView({ def, values, names, activities, print, files, fileHref }: {
+  def: FormDefinition; values: Values; names: Record<string, string | null>; activities: ActivityRef[]; print?: boolean; files?: Record<string, FileMeta>; fileHref?: (id: string) => string | null;
+}) {
   const { t, lang, fmt } = useT();
-  const text = useValueText({ names, activities });
+  const text = useValueText({ names, activities, files });
   const sums = useMemo(() => tableSums(def, values), [def, values]);
   const shown = def.fields.filter((f) => fieldVisible(f, values));
   return (
@@ -223,6 +230,12 @@ export function FormValuesView({ def, values, names, activities, print }: { def:
             </div>
           );
         }
+        if (f.type === 'files') return (
+          <div key={f.key} className="col-span-full flex flex-col gap-1">
+            <div className="text-xs font-medium text-fg-2">{loc(f.label, lang)}</div>
+            <FileChips ids={Array.isArray(values[f.key]) ? (values[f.key] as string[]) : []} meta={files ?? {}} href={fileHref} print={print} />
+          </div>
+        );
         return (
           <Fragment key={f.key}>
             <div className={cn('flex min-w-0 flex-col gap-0.5', wide(f) && 'col-span-full')}>

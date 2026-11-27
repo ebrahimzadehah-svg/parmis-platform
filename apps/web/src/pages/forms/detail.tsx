@@ -2,7 +2,7 @@
    the person may do now (edit, send, withdraw, void, delete; for client forms: record sending and the answer, open the
    revision). Print gives the formal A4 sheet with the signature boxes of the legacy forms, filled in by the approvals. */
 import { useState } from 'react';
-import { ArrowRight, FileClock, History, Lock, Pencil, Printer, Send, Trash2, Undo2, XCircle } from 'lucide-react';
+import { Archive, ArrowRight, BadgeCheck, FileClock, History, Lock, Pencil, Printer, Send, Trash2, Undo2, XCircle } from 'lucide-react';
 import { ApprovalTimeline, Badge, Button, KpiTile, Panel, type TimelineStep } from '@pax/ui';
 import { CLIENT_RESULTS, tableSums } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -18,6 +18,9 @@ import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { FormValuesView, useActivities } from './fields';
 import { ActionsPanel } from './actions';
+import { FileChips, FilesInput } from './files';
+import type { FileMeta } from '@/lib/files';
+import { CompanyLogo } from '@/lib/logo';
 import { CLIENT_TONE, loc, numberOf, STATUS_TONE, useFormCatalogue, type CatalogueForm, type SubmissionDetail } from './model';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -73,7 +76,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
   const projects = useProjects();
   const activities = useActivities(d.projectId, c.definition.fields.some((f) => f.type === 'activity' || f.columns?.some((x) => x.type === 'activity')));
   const steps = useSteps(c, d);
-  const [dlg, setDlg] = useState<null | 'withdraw' | 'void' | 'remove' | 'send' | 'answer'>(null);
+  const [dlg, setDlg] = useState<null | 'withdraw' | 'void' | 'remove' | 'send' | 'answer' | 'archive'>(null);
   const me = ready.user.id;
   const project = projects.data?.items.find((p) => p.id === d.projectId);
   const unit = useUnits().data?.items.find((u) => u.id === d.operationalUnitId);
@@ -81,6 +84,9 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
     try { await fn(); toast(ok); invalidate('forms', 'inbox'); counts.refresh(); (after ?? reload)(); }
     catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
   };
+  const fileMeta: Record<string, FileMeta> = Object.fromEntries([...(d.files ?? []), ...(d.signed ?? [])].map((f) => [f.id, f]));
+  const fileHref = (fid: string) => `/api/v1/forms/submissions/${d.id}/files/${fid}`;
+  const signed = !!(d.archive?.no || (d.signed ?? []).length);
   const actionLabel = (a: string) => (t.request.actions as Record<string, string>)[a] ?? a;
   const timeline: TimelineStep[] = steps.map((s) => ({
     title: s.label, state: s.state, actor: s.who, when: s.when,
@@ -98,6 +104,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
         {c.personnel && <span className="inline-flex items-center gap-1 text-xs"><Lock className="size-3" />{t.forms.personnel}</span>}
       </span>}>
         <Badge tone={STATUS_TONE[d.status]}>{t.forms.statuses[d.status]}</Badge>
+        {signed && <Badge tone="success"><BadgeCheck className="size-3" />{t.files.signedBadge}</Badge>}
         {d.client.status && <Badge tone={d.client.overdue ? 'danger' : CLIENT_TONE[d.client.status]}>{d.client.overdue ? t.forms.overdue : t.forms.clientStatuses[d.client.status]}</Badge>}
         {d.can.edit && <Button variant="primary" onClick={() => navigate(`/forms/${d.id}/edit`)}><Pencil className="size-4" />{t.forms.edit}</Button>}
         {d.status !== 'draft' && <Button variant="secondary" onClick={() => window.print()}><Printer className="size-4" />{t.forms.print}</Button>}
@@ -115,7 +122,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="flex min-w-0 flex-col gap-4">
           {d.form === 'mission-report' && <MissionBalance d={d} />}
-          <Panel><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities.data ?? []} /></Panel>
+          <Panel><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities.data ?? []} files={fileMeta} fileHref={fileHref} /></Panel>
           <ActionsPanel items={d.actions ?? []} names={d.names} reload={reload} />
           {d.request && d.request.history.length > 0 && (
             <Panel title={t.forms.history} icon={<History className="size-4" />} flush>
@@ -166,6 +173,19 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
               </div>
             </Panel>
           )}
+          {(d.can.archive || signed) && (
+            <Panel title={t.files.archiveTitle} icon={<Archive className="size-4" />} actions={d.can.archive ? <Button size="sm" variant={signed ? 'ghost' : 'secondary'} onClick={() => setDlg('archive')}>{signed ? t.common.edit : t.files.archiveAdd}</Button> : undefined}>
+              {signed ? (
+                <div className="flex flex-col gap-2 text-sm">
+                  {(d.archive?.no || d.archive?.date) && <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                    {d.archive?.no && <><dt className="text-fg-2">{t.files.archiveNo}</dt><dd className="num" dir="auto">{d.archive.no}</dd></>}
+                    {d.archive?.date && <><dt className="text-fg-2">{t.files.archiveDate}</dt><dd className="num">{fmt.date(d.archive.date)}</dd></>}
+                  </dl>}
+                  <FileChips ids={(d.signed ?? []).map((f) => f.id)} meta={fileMeta} href={fileHref} />
+                </div>
+              ) : <p className="text-sm text-fg-2">{t.files.archiveHelp}</p>}
+            </Panel>
+          )}
           {(d.can.withdraw || d.can.void || d.can.remove || d.can.submit) && (
             <Panel>
               <div className="flex flex-wrap gap-2">
@@ -183,6 +203,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
         onConfirm={() => run(() => api('POST', `/forms/submissions/${d.id}/withdraw`, { body: {} }), t.forms.saved)} />
       <ConfirmDialog open={dlg === 'remove'} onOpenChange={(o) => setDlg(o ? 'remove' : null)} title={t.forms.removeConfirm} confirmLabel={t.forms.remove} danger
         onConfirm={() => run(() => api('DELETE', `/forms/submissions/${d.id}`), t.forms.removed, () => navigate('/forms'))} />
+      {dlg === 'archive' && <ArchiveDialog d={d} meta={fileMeta} onClose={() => setDlg(null)} onDone={() => { toast(t.files.archived); invalidate('forms'); reload(); }} />}
       {dlg === 'void' && <VoidDialog id={d.id} onClose={() => setDlg(null)} onDone={() => { toast(t.forms.voidedOk); invalidate('forms', 'inbox'); reload(); }} />}
       {dlg === 'send' && c.client && <SendDialog id={d.id} dueDays={c.client.dueDays} onClose={() => setDlg(null)} onDone={reload} />}
       {dlg === 'answer' && c.client && <AnswerDialog id={d.id} results={results} label={resultLabel} kind={c.client.kind} onClose={() => setDlg(null)} onDone={reload} />}
@@ -228,7 +249,7 @@ function SendDialog({ id, dueDays, onClose, onDone }: { id: string; dueDays: num
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={t.forms.client.sendTitle} submitLabel={t.forms.client.send} canSubmit={!!on && !!due && due >= on}
       onSubmit={async () => { await api('POST', `/forms/submissions/${id}/client-sent`, { body: { on, ref: ref.trim() || null, dueOn: due } }); toast(t.forms.saved); invalidate('forms'); onDone(); }}>
       <TextField label={t.forms.client.on} type="date" dir="ltr" value={on} onChange={(v) => { setOn(v); if (v) setDue(addDays(v, dueDays)); }} />
-      <TextField label={t.forms.client.ref} value={ref} onChange={setRef} maxLength={120} optional dir="auto" />
+      <TextField label={t.forms.client.ref} value={ref} onChange={setRef} maxLength={120} optional dir="auto" hint={t.files.autoNumber} />
       <TextField label={t.forms.client.dueOn} type="date" dir="ltr" value={due} onChange={setDue} hint={fill(t.forms.client.dueHint, { n: fmt.num(dueDays) })} />
     </FormDialog>
   );
@@ -276,7 +297,7 @@ function PrintForm({ c, d, steps, project, activities }: { c: CatalogueForm; d: 
     <div id="pax-print" className="hidden print:block" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
       <style>{'@media print { @page { size: A4 portrait; margin: 12mm; } body * { visibility: hidden !important; } #pax-print, #pax-print * { visibility: visible !important; } #pax-print { position: absolute; inset: 0; color: #000; background: #fff; } #pax-print tr, #pax-print .sig { break-inside: avoid; } }'}</style>
       <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-2">
-        <div><div className="text-[15px] font-bold">{ready.company.name}</div><div className="text-[11px]">{project}</div></div>
+        <div className="flex items-center gap-3"><CompanyLogo className="max-h-14 max-w-32 object-contain" /><div><div className="text-[15px] font-bold">{ready.company.name}</div><div className="text-[11px]">{project}</div></div></div>
         <div className="text-center"><div className="text-[17px] font-bold">{loc(c.name, lang)}</div>{d.status === 'voided' && <div className="text-[12px] font-bold">{t.forms.statuses.voided}</div>}</div>
         <div className="text-[11px] leading-5">
           <div>{t.forms.number}: <b dir="ltr">{numberOf(d) ?? '—'}</b></div>
@@ -284,7 +305,7 @@ function PrintForm({ c, d, steps, project, activities }: { c: CatalogueForm; d: 
           <div>{t.forms.cols.status}: {t.forms.statuses[d.status]}</div>
         </div>
       </div>
-      <div className="py-3 text-[12px]"><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities} print /></div>
+      <div className="py-3 text-[12px]"><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities} print files={Object.fromEntries((d.files ?? []).map((f) => [f.id, f]))} /></div>
       <div className="sig grid grid-cols-3 gap-2 pt-2">
         {box(loc(c.requester, lang), d.names[d.createdBy] ?? '', fmt.date(d.submittedAt ?? d.createdAt))}
         {steps.map((s) => <div key={s.key}>{box(s.label, s.last ? s.who : '', s.last ? fmt.date(s.last.at) : '')}</div>)}
@@ -301,5 +322,26 @@ function PrintForm({ c, d, steps, project, activities }: { c: CatalogueForm; d: 
       )}
       <div className="mt-4 text-center text-[9px] text-neutral-600">{fill(t.forms.sheet.footer, { d: fmt.dateTime(new Date().toISOString()), n: numberOf(d) ?? '' })}</div>
     </div>
+  );
+}
+
+/* the signed copy and the archive number (legacy fmArcSec): print, sign, scan, file */
+function ArchiveDialog({ d, meta, onClose, onDone }: { d: SubmissionDetail; meta: Record<string, FileMeta>; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const [no, setNo] = useState(d.archive?.no ?? '');
+  const [date, setDate] = useState(d.archive?.date ?? today());
+  const [files, setFiles] = useState<string[]>((d.signed ?? []).map((f) => f.id));
+  const [m, setM] = useState(meta);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={t.files.archiveTitle} description={t.files.archiveHelp} submitLabel={t.common.save} wide
+      onSubmit={async () => { await api('PUT', `/forms/submissions/${d.id}/archive`, { body: { no: no.trim() || null, date: date || null, files } }); onDone(); }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={t.files.archiveNo} value={no} onChange={setNo} maxLength={60} optional placeholder={t.files.archiveNoPh} />
+        <TextField label={t.files.archiveDate} type="date" value={date} onChange={setDate} optional />
+      </div>
+      <div className="flex flex-col gap-1"><span className="text-sm font-medium">{t.files.signedFiles}</span>
+        <FilesInput value={files} onChange={setFiles} meta={m} onMeta={(x) => setM((y) => ({ ...y, [x.id]: x }))} max={20} />
+      </div>
+    </FormDialog>
   );
 }

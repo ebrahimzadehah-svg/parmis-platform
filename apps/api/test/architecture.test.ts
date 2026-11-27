@@ -25,6 +25,8 @@ const ENV_EXCEPTIONS = new Set(['platform/legacy-spike.ts']);
 const UNSCOPED_ALLOWED = new Set([
   'company-core/application/company.service.ts', 'jobs/application/queue.service.ts', 'jobs/application/outbox.service.ts',
   'audit/application/audit.service.ts',
+  /* Cron removal of unlinked files: reads files by status and time only */
+  'documents/application/documents.service.ts',
 ]);
 
 describe('architecture rules', () => {

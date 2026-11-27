@@ -16,6 +16,7 @@ import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { FormFields, useActivities, usePeopleList, type RenderCtx } from './fields';
 import { loc, numberOf, STATUS_TONE, useFormCatalogue, type CatalogueForm, type SubmissionDetail } from './model';
+import type { FileMeta } from '@/lib/files';
 
 type Values = Record<string, unknown>;
 
@@ -73,7 +74,9 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
   const [id, setId] = useState(detail?.id ?? null);
   const needsActivities = def.fields.some((f) => f.type === 'activity');
   const activities = useActivities(projectId, needsActivities);
-  const ctx: RenderCtx = { people: people.data?.items ?? [], activities: activities.data ?? [], currency: '' };
+  /* files already on the form, and the ones uploaded while editing (F-3) */
+  const [fileMeta, setFileMeta] = useState<Record<string, FileMeta>>(() => Object.fromEntries((detail?.files ?? []).map((f) => [f.id, f])));
+  const ctx: RenderCtx = { people: people.data?.items ?? [], activities: activities.data ?? [], currency: '', files: fileMeta, addFile: (m) => setFileMeta((x) => ({ ...x, [m.id]: m })) };
   const projectOk = c.scope === 'either' || !!projectId || !!unitId;
 
   /* who would approve it now (debounced: the route may depend on the amount and the named people) */

@@ -75,3 +75,7 @@ export type CreateDefinitionBody = z.infer<typeof createDefinitionBody>;
 export type SaveDraftBody = z.infer<typeof saveDraftBody>;
 export type ActionQuery = z.infer<typeof actionQuery>;
 export type UpdateActionBody = z.infer<typeof updateActionBody>;
+
+/* F-3: the signed copy and the archive number (the scans are files uploaded to the documents service) */
+export const archiveBody = z.strictObject({ no: z.string().trim().max(60).nullable().optional(), date: date.nullable().optional(), files: z.array(uuid).max(20) });
+export type ArchiveBody = z.infer<typeof archiveBody>;

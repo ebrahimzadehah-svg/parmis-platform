@@ -12,6 +12,7 @@ export class ApiError extends Error {
 
 let csrf: string | null = null;
 export const setCsrf = (t: string | null | undefined) => { if (t !== undefined) csrf = t; };
+export const csrfToken = () => csrf;
 
 /* Base path of the API, relative to the origin; the app lives under /app/ */
 export const API_BASE = '/api/v1';

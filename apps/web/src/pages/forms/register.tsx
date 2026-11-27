@@ -2,7 +2,7 @@
    counters of what needs attention (in approval, returned to me, waiting for the client, overdue answers), filters and
    search; "New form" opens the picker of ready-made forms grouped as internal and with the client. */
 import { useMemo, useState } from 'react';
-import { ClipboardList, Hammer, ListTodo, Lock, Plus, Search, Sparkles } from 'lucide-react';
+import { BookMarked, ClipboardList, Hammer, ListTodo, Lock, Plus, Search, Sparkles } from 'lucide-react';
 import { Badge, Button, cn, Dialog, DialogContent, KpiTile, Panel, Segmented } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
@@ -26,6 +26,7 @@ export function FormsPage() {
     <Shell crumbs={[{ label: t.forms.title }]}>
       <PageHeader title={t.forms.title} sub={t.forms.sub}>
         <Button variant="secondary" onClick={() => navigate('/forms/actions', { mine: '1' })}><ListTodo className="size-4" />{t.actions.nav}</Button>
+        <Button variant="secondary" onClick={() => navigate('/forms/register')}><BookMarked className="size-4" />{t.corr.nav}</Button>
         {ready.access.permissions.includes('forms.definition.manage') && <Button variant="secondary" onClick={() => navigate('/forms/builder')}><Hammer className="size-4" />{t.builder.nav}</Button>}
       </PageHeader>
       <FormsRegister projectId={null} />

@@ -11,13 +11,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  CLIENT_RESULTS, FORM_TEMPLATES, formAmount, formRequestType, isCustomForm, prepareForm,
+  CLIENT_RESULTS, FORM_TEMPLATES, fileIdsOf, formAmount, formRequestType, isCustomForm, prepareForm,
   type FieldError, type FormDefinition, type FormTemplate, type FormValues,
 } from '@pax/domain';
 import type { ClientAnswerBody, ClientSentBody, CreateSubmissionBody, FormStatus, RequestContext, SubmissionQuery } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
+import { DocumentsService } from '../../documents/public-api';
 import { AuthzService, CompanyService, StructureService, applyScope } from '../../company-core/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
@@ -45,7 +46,8 @@ export interface SubmissionSummary {
   id: string; form: string; code: string; number: string | null; revision: number; title: string; status: FormStatus;
   projectId: string | null; operationalUnitId: string | null; createdBy: string; createdAt: string; submittedAt: string | null; decidedAt: string | null;
   stage: string | null; stageDue: string | null;
-  client: { status: 'sent' | 'closed' | 'revise' | null; sentOn: string | null; dueOn: string | null; overdue: boolean; result: string | null };
+  client: { status: 'sent' | 'closed' | 'revise' | null; sentOn: string | null; dueOn: string | null; overdue: boolean; result: string | null; sentRef: string | null; answeredOn: string | null; answerRef: string | null };
+  archive: { no: string | null; date: string | null };
   amount: number | null; currency: string | null; version: number;
 }
 
@@ -62,7 +64,10 @@ export class FormsService {
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
     @Inject(ActionsService) private readonly actions: ActionsService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
   ) {}
+
+  private owner(id: string) { return { module: 'forms', type: 'submission', id }; }
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw new ProblemException(403, 'permission-denied', 'Forms are filled in by a person'); return ctx.actor.userId; }
@@ -171,7 +176,8 @@ export class FormsService {
       id: fromBin(r.id), form: r.form_key, code: codeOf(r.form_key, codes), number: r.number ?? null, revision: Number(r.revision), title: r.title, status: r.status,
       projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, createdBy: r.created_by ? fromBin(r.created_by) : '', createdAt: iso(r.created_at)!, submittedAt: iso(r.submitted_at), decidedAt: iso(r.decided_at),
       stage: r._stage ?? null, stageDue: iso(r._due),
-      client: { status: r.client_status ?? null, sentOn: day(r.client_sent_on), dueOn: due, overdue: r.client_status === 'sent' && !!due && today() > due, result: r.client_result ?? null },
+      client: { status: r.client_status ?? null, sentOn: day(r.client_sent_on), dueOn: due, overdue: r.client_status === 'sent' && !!due && today() > due, result: r.client_result ?? null, sentRef: r.client_sent_ref ?? null, answeredOn: day(r.client_answered_on), answerRef: r.client_answer_ref ?? null },
+      archive: { no: r.archive_no ?? null, date: day(r.archive_date) },
       amount: r.amount === null || r.amount === undefined ? null : Number(r.amount), currency: r.currency ?? null, version: Number(r.version),
     };
   }
@@ -225,6 +231,7 @@ export class FormsService {
     const respond = await this.can(ctx, 'forms.client.respond', scope);
     const s = this.summary(r, new Map([[r.form_key, t.code]]));
     const actions = await this.actions.ofSubmission(ctx, db, r, me);
+    const files = await this.documents.list(db, this.owner(id));
     const people = new Set<string>([s.createdBy, ...actions.flatMap((a) => (a.owner.userId ? [a.owner.userId] : [])), ...(trail ? [...trail.history.map((h) => h.actor), ...trail.route.flatMap((x) => x.groups.flatMap((g) => g.members))] : [])]);
     const names = await this.identity.namesOf([...people].filter(Boolean));
     const editable = own && (r.status === 'draft' || r.status === 'returned');
@@ -232,6 +239,7 @@ export class FormsService {
       ...s, data: json<FormValues>(r.data), schema: await this.schemaOf(db, r.version_id), returnReason: r.return_reason ?? null, voidReason: r.void_reason ?? null,
       client: { ...s.client, sentRef: r.client_sent_ref ?? null, answer: r.client_answer ?? null, answeredOn: day(r.client_answered_on), answerRef: r.client_answer_ref ?? null },
       previousId: r.previous_id ? fromBin(r.previous_id) : null, supersededBy: r.superseded_by ? fromBin(r.superseded_by) : null, actions,
+      files: files.filter((f) => f.role !== 'signed_copy'), signed: files.filter((f) => f.role === 'signed_copy'),
       formInfo: { custom: t.custom, name: t.name, approval: t.approval, requester: t.requester },
       request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
@@ -243,6 +251,7 @@ export class FormsService {
         send: respond && !!t.client && (r.status === 'approved' || r.status === 'final') && !r.client_status,
         answer: respond && !!t.client && r.client_status === 'sent',
         revise: (own || respond) && r.client_status === 'revise' && !r.superseded_by,
+        archive: r.status !== 'draft' && r.status !== 'voided' && r.status !== 'in_approval' && r.status !== 'returned' && (own || respond || await this.can(ctx, 'forms.definition.manage', scope)),
       },
     };
   }
@@ -301,6 +310,7 @@ export class FormsService {
         title: await this.titleOf(t, d.schema, values), data: JSON.stringify(values), amount: formAmount(d.schema, values), currency: typeof values.cur === 'string' ? values.cur : null,
         status: 'draft', created_by: toBin(me), updated_by: toBin(me),
       }).execute();
+      await this.documents.sync(trx, ctx, this.owner(id), 'attachment', fileIdsOf(d.schema, values));
       await this.audit.record(trx, ctx, { action: 'forms.submission.created', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { form: t.key, projectId: scope.projectId } });
       if (!b.submit) return { id, status: 'draft' as FormStatus, number: null };
       const r = await this.load(trx, id, true);
@@ -322,6 +332,7 @@ export class FormsService {
       await trx.updateTable('frm_submissions').set((eb) => ({
         data: JSON.stringify(values), title, amount: formAmount(schema, values), currency: typeof values.cur === 'string' ? values.cur : null, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1),
       })).where('id', '=', r.id).execute();
+      await this.documents.sync(trx, ctx, this.owner(id), 'attachment', fileIdsOf(schema, values), r.previous_id ? this.owner(fromBin(r.previous_id)) : undefined);
       return { version: expectedVersion + 1 };
     });
   }
@@ -460,8 +471,23 @@ export class FormsService {
       if (r.client_status) throw new ProblemException(409, 'invalid-state', 'Already sent');
       const due = b.dueOn ?? addDays(b.on, t.client!.dueDays);
       if (due < b.on) throw new ProblemException(400, 'validation', 'The answer is due after the sending');
-      await trx.updateTable('frm_submissions').set((eb) => ({ client_status: 'sent', client_sent_on: b.on, client_sent_ref: b.ref ?? null, client_due_on: due, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-      await this.audit.record(trx, ctx, { action: 'forms.client.sent', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { on: b.on, ref: b.ref ?? null, due } });
+      /* F-3 (legacy fmrRegister): no reference given = the company's next outgoing letter number */
+      let ref = b.ref?.trim() || null;
+      if (!ref) {
+        const scope = this.scopeOf(r);
+        const project = scope.projectId ? await this.company.getProject(ctx, scope.projectId) : null;
+        const unit = !project && scope.operationalUnitId ? await this.structure.unitRecord(ctx, scope.operationalUnitId, 'forms.client.respond') : null;
+        ref = await this.numbering.next(trx, {
+          documentType: 'forms.letter-out', scope, date: b.on, vars: { PRJ: project?.code ?? unit?.code ?? '' }, owner: { module: 'forms', type: 'letter-out', id },
+          fallback: project ? { scope: { type: 'project', id: project.id }, pattern: '{PRJ}-OUT-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' }
+            : unit ? { scope: { type: 'operational-unit', id: unit.id }, pattern: '{PRJ}-OUT-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' }
+            : { scope: { type: 'company', id: null }, pattern: 'OUT-{YYYY}-{SEQ:4}', reset: 'year', calendar: 'persian', assignOn: 'submit' },
+        });
+      }
+      await trx.updateTable('frm_submissions').set((eb) => ({ client_status: 'sent', client_sent_on: b.on, client_sent_ref: ref, client_due_on: due, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'forms.client.sent', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { on: b.on, ref, due, numbered: !b.ref?.trim() } });
+      /* the correspondence module (6.10) will register it as an outgoing letter */
+      await this.outbox.publish(trx, ctx, { type: 'forms.client.sent', aggregateType: 'submission', aggregateId: id, payload: { form: t.key, number: r.number, ref, on: b.on, due, projectId: this.scopeOf(r).projectId } });
     });
   }
 
@@ -500,8 +526,36 @@ export class FormsService {
         status: 'draft', created_by: toBin(me), updated_by: toBin(me),
       }).execute();
       await trx.updateTable('frm_submissions').set((eb) => ({ superseded_by: toBin(nid), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      const prevSchema = await this.schemaOf(trx, r.version_id);
+      await this.documents.sync(trx, ctx, this.owner(nid), 'attachment', fileIdsOf(prevSchema, json<FormValues>(r.data)), this.owner(id));
       await this.audit.record(trx, ctx, { action: 'forms.submission.revised', objectModule: 'forms', objectType: 'submission', objectId: nid, changes: { previous: id, revision: Number(r.revision) + 1, number: r.number } });
       return { id: nid };
     });
+  }
+
+  /* ---------- F-3: the signed copy and the archive (legacy fmArcSec) ---------- */
+
+  async archive(ctx: RequestContext, id: string, b: { no?: string | null; date?: string | null; files: string[] }): Promise<void> {
+    const me = this.me(ctx);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.load(trx, id, true);
+      if (!(await this.mayRead(ctx, r, me))) throw notFound();
+      const own = !!r.created_by && fromBin(r.created_by) === me;
+      const scope = this.scopeOf(r);
+      if (!own && !(await this.can(ctx, 'forms.client.respond', scope)) && !(await this.can(ctx, 'forms.definition.manage', scope))) throw new ProblemException(403, 'permission-denied', 'The writer of the form or document control files its signed copy');
+      await this.follow(trx, [r]);
+      if (['draft', 'voided', 'in_approval', 'returned'].includes(r.status)) throw new ProblemException(409, 'invalid-state', 'A signed copy is filed once the form is approved or final');
+      await trx.updateTable('frm_submissions').set((eb) => ({ archive_no: b.no?.trim() || null, archive_date: b.date ?? null, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.documents.sync(trx, ctx, this.owner(id), 'signed_copy', b.files);
+      await this.audit.record(trx, ctx, { action: 'forms.submission.archived', objectModule: 'forms', objectType: 'submission', objectId: id, changes: { no: b.no ?? null, date: b.date ?? null, files: b.files.length } });
+    });
+  }
+
+  /* a file of a form, for someone who may read the form */
+  async file(ctx: RequestContext, id: string, fileId: string) {
+    const me = this.me(ctx);
+    const r = await this.load(this.db(ctx), id);
+    if (!(await this.mayRead(ctx, r, me))) throw notFound();
+    return this.documents.read(ctx, fileId, this.owner(id));
   }
 }

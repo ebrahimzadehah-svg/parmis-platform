@@ -4,7 +4,7 @@
    the action plan (which columns say what, who and by when). Every change is checked live by the shared engine. */
 import { useMemo, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, Calendar, Lock, CalendarClock, CheckSquare, Clock, Coins, Copy, Hash, Heading, Link2, List, ListChecks, ListTodo, Rows3, Trash2, Type, UserRound, WalletCards, AlignLeft, ChevronDown, Plus,
+  ArrowDown, ArrowUp, Calendar, Lock, Paperclip, CalendarClock, CheckSquare, Clock, Coins, Copy, Hash, Heading, Link2, List, ListChecks, ListTodo, Rows3, Trash2, Type, UserRound, WalletCards, AlignLeft, ChevronDown, Plus,
 } from 'lucide-react';
 import { Badge, Button, Checkbox, cn } from '@pax/ui';
 import type { ActionPlan, FieldDef, FieldOption, FieldType, FormDefinition, Localized } from '@pax/domain';
@@ -13,10 +13,10 @@ import { loc } from './model';
 
 export const TYPE_ICON: Record<FieldType, typeof Type> = {
   section: Heading, text: Type, textarea: AlignLeft, number: Hash, money: Coins, currency: WalletCards, date: Calendar, time: Clock,
-  select: List, multiselect: ListChecks, boolean: CheckSquare, person: UserRound, activity: CalendarClock, link: Link2, table: Rows3,
+  select: List, multiselect: ListChecks, boolean: CheckSquare, person: UserRound, activity: CalendarClock, link: Link2, files: Paperclip, table: Rows3,
 };
-const PALETTE: FieldType[] = ['section', 'text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'table'];
-const COLUMN_TYPES: FieldType[] = ['text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link'];
+const PALETTE: FieldType[] = ['section', 'text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'files', 'table'];
+const COLUMN_TYPES: FieldType[] = ['text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'files'];
 const INPUT = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
 const L = (s: string): Localized => ({ fa: s, en: s, fr: s });
 
@@ -209,6 +209,7 @@ export function FieldProps({ field, siblings, onChange, inTable, keyLocked }: {
           <Num label={t.builder.max} value={field.max} onChange={(max) => set({ max })} />
         </div>
       )}
+      {field.type === 'files' && <Num label={t.builder.maxFiles} min={1} value={field.max} onChange={(max) => set({ max })} />}
       {(field.type === 'select' || field.type === 'multiselect') && <Options value={field.options ?? []} onChange={(options) => set({ options })} />}
 
       {!inTable && field.type === 'number' && (dates.length >= 1 || times.length >= 1) && (
