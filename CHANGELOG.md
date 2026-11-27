@@ -6,6 +6,17 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Resources and cost (PC-6) — 2026-11-27 [1405/09/06]
+- Five resource kinds (labor, equipment, material, subcontract, other) with unit, unit price and currency (ADR-035);
+  company resource library and project resources in one table, migration 0023 (pc_resources, pc_resource_overheads,
+  pc_assignments, internal estimated duration on activities); permissions resources.manage and cost.view (prices left
+  out of the API without it); project-controller template v4, executive v3, read-only never sees costs.
+- Domain engine (resources.ts): loading over the internal duration, overhead, capacity and over-allocation, costs by
+  activity and by day, levelling within total float (forecast float with a data date) without moving the finish; 8 tests.
+- Web: Resources tab (resource table, pick from the library, overhead, capacity and levelling applied as "start no
+  earlier than", histogram with the capacity line, monthly and cumulative cost in the reader's calendar, cost by
+  activity), Resources tab in the activity details, Cost column, company resource library page. Selftest 224/224.
+
 ### Milestones and contract scope (PC-5) — 2026-11-27 [1405/09/06]
 - Contract scope of a project (permits, engineering, procurement, construction; ADR-034): migration 0021 on core_projects
   (all sections by default), PUT company-core projects/:id/contract-scope (project.manage, audited, event); the project
