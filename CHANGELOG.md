@@ -6,6 +6,17 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Forms F-2: form builder, approval routes, action items — 2026-11-27 [1405/09/06]
+- Form builder for company forms: draft with named problems, immutable published versions carrying their own settings,
+  start from blank, a ready-made form or a copy; fields, tables, column sums, conditions, calculated values, help text,
+  action plans; live preview with the engine's checks; archive. Each company form is a request type of the family
+  forms.custom.<key> with its own route.
+- Approval route editor for every request type (stages, roles, named people, a person named in the form, quorum,
+  deadline, amount or field conditions, route rules); publishing asks for the password again; back to the original.
+- Action items from action-plan tables (the decisions of minutes): owner told, owner closes, writer told, voiding cancels;
+  register with overdue and due-this-week; forms.action.manage for admin, executive and project manager.
+- Migration 0036_forms_builder; selftest 341/341.
+
 ### Owner console, system and readiness (ADR-043) — 2026-11-27 [1405/09/06]
 - System and security page: background work and event delivery (counts by kind, oldest waiting, retries, stuck,
   dead letters), sign-in security (users, two-step adoption, open sessions, locked accounts, 14-day chart, failure
