@@ -4,7 +4,12 @@ All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). 
 `YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
 every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
 
-## [Unreleased] — Phase 4-A (Owner Console), staging only
+## [Unreleased] — Phase 4-A (Owner Console), staging only — closed
+
+### 4.5 Tests and close of Phase 4-A — 2026-11-27 [1405/09/06]
+- Session separation both ways in the selftest; architecture rule: the console reads no customer operational data;
+  section 28 scenarios 1-6 at entitlement level. Selftest 160/160. Phase 4-A closed (ADR-030, tag `phase-4a-complete`).
+- The mail log records the SMTP server's answer for every message (never the body).
 
 ### 4.4 Owner Console interface — 2026-11-27 [1405/09/06]
 - `apps/console` at admin.staging: staff sign-in with mandatory two-step (set up on first sign-in), setup link page, overview,

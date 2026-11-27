@@ -1,6 +1,6 @@
 # برنامه‌ی Phase 4-الف — Platform Owner Console
 
-وضعیت: **شروع شد (۱۴۰۵/۰۹/۰۵)**، پس از بستن Phase 3 (نقطه‌ی بازیابی: برچسب `phase-3-complete`).
+وضعیت: **بسته شد (۱۴۰۵/۰۹/۰۶، ADR-030؛ برچسب `phase-4a-complete`)**. شروع ۱۴۰۵/۰۹/۰۵ پس از بستن Phase 3 (برچسب `phase-3-complete`).
 مبنا: ROADMAP (Phase 4)، SUBSCRIPTION_MODEL (بخش‌های ۲، ۳، ۶، ۸، ۹)، TENANCY_MODEL (بخش ۵)، DATA_MODEL (A-11)، DOMAIN_ARCHITECTURE، ADR-025.
 Phase 4-ب (صورتحساب، Monitoring، Support Access، Export و Restore هر Tenant) همراه Phase 8 می‌آید.
 
@@ -49,4 +49,17 @@ Phase 4-ب (صورتحساب، Monitoring، Support Access، Export و Restore �
 | 4.2 | **انجام شد (۱۴۰۵/۰۹/۰۶):** فهرست و جزئیات شرکت‌ها (وضعیت، اشتراک، ماژول‌ها، شمار کاربران)، قفل و فعال‌سازی دوباره با دلیل و ردپا، کاتالوگ برای Wizard؛ **Saga ساخت شرکت** (Migration `0015`/`0016`): شرکت ← اشتراک ← حساب مدیر ← پروفایل شرکت ← فعال‌سازی ← ایمیل خوش‌آمد، هر گام تکرارپذیر و قابل ادامه پس از خطا؛ شرکت نیمه‌ساخته فعال نمی‌شود. نقش‌های کارکنان: مشاهده‌گر فقط می‌بیند، اپراتور می‌سازد، مالک همه‌چیز. **Selftest: ۱۴۳ از ۱۴۳** |
 | 4.3 | **انجام شد (۱۴۰۵/۰۹/۰۶، ADR-029):** معماری محصول و اشتراک انعطاف‌پذیر ([PRODUCT_ARCHITECTURE](../strategy/PRODUCT_ARCHITECTURE.md))؛ Migration `0017`؛ API کاتالوگ (خانواده، ماژول، Feature، اقلام، نسخه، وضعیت)، اشتراک هر شرکت (افزودن، Trial، پایان، پیش‌نمایش، هم‌پوشانی، Override) و Flag سه‌سطحی؛ نقش‌ها: مالک کاتالوگ، اپراتور اشتراک. **Selftest: ۱۵۶ از ۱۵۶**؛ آزمون واحد Resolver: سناریوهای ۱ تا ۶ و قواعد تازه |
 | 4.4 | **انجام شد (۱۴۰۵/۰۹/۰۶):** رابط Console (`apps/console`) روی `https://admin.staging.pax-parmis.fr/`: ورود با گذرواژه و دومرحله‌ای اجباری (راه‌اندازی در اولین ورود، پیوند تعیین گذرواژه)، نمای کلی، شرکت‌ها و Wizard، صفحه‌ی هر شرکت (اشتراک با پیش‌نمایش، دسترسی مؤثر و منبع، استثنا، کلید امکانات، تاریخچه)، ویرایشگر کاتالوگ (اقلام، نسخه، وضعیت، ماژول و Feature، خانواده، سقف‌ها)، کلیدهای امکانات، کارکنان (دعوت، پیوند تازه، نقش، غیرفعال‌سازی؛ همیشه یک مالک فعال)، گزارش فعالیت‌ها؛ فارسی، انگلیسی، فرانسوی. حساب مالک کنسول ساخته شد و پیوند به ایمیل مالک رفت. راهنمای ساده: [CONSOLE_GUIDE](CONSOLE_GUIDE.md) |
-| 4.5 | بعدی |
+| 4.5 | **انجام شد (۱۴۰۵/۰۹/۰۶):** سناریوهای ۱ تا ۶ در سطح Entitlement (جدول زیر)؛ جدایی نشست در هر دو جهت و نبودن مسیرهای Console در برنامه‌ی مشتری و برعکس (Selftest و آزمون ساخت)؛ قاعده‌ی معماری «Console داده‌ی عملیاتی مشتری نمی‌خواند» (بدون دسترسی به پایگاه داده؛ از company-core و identity فقط ساخت شرکت و مدیرش). مالک با حساب کنسول خود وارد شد (رمز و دومرحله‌ای روی Staging). **Selftest: ۱۶۰ از ۱۶۰؛ آزمون‌های واحد API ۹۷ و Resolver ۳۶** |
+
+### پوشش سناریوهای ۱ تا ۶ بند ۲۸ (سطح Entitlement)
+
+| # | سناریو | آزمون |
+|---|---|---|
+| ۱ | فقط یک ماژول | `packages/shared/test/entitlements.test.ts`: «scenario 1: a single module»؛ همچنین «one specialist study sold alone: HAZOP» |
+| ۲ | چند ماژول | «scenario 2: several modules bought one by one» |
+| ۳ | Full Suite | «scenario 3: Full Suite includes every GA business module…» (با Featureهای منتشرشده) |
+| ۴ | افزودن ماژول | «scenario 4: adding a module later changes only that module»؛ Selftest: افزودن قلم با پیش‌نمایش |
+| ۵ | غیرفعال شدن یک ماژول | «scenario 5: ending one module keeps its data readable…»؛ Selftest: پایان قلم با دلیل |
+| ۶ | پایان اشتراک | «scenario 6: the end of the subscription leaves export only» |
+
+سطح End-to-End این سناریوها (صفحه‌ها و رفتار جایگزین ماژول‌ها) با خود ماژول‌های تجاری در Phase 6 آزموده می‌شود.
