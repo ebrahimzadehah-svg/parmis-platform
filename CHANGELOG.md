@@ -6,6 +6,25 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Health and safety, step H-1 (PHASE6_PLAN 6.3a) — 2026-11-27 [1405/09/06]
+- New module hse-quality. Numbered incidents (injury or illness, near miss, environmental, property damage) with
+  potential, outcome per OSHA 1904.7 (first aid, medical treatment, restricted work, lost time, fatality), days away
+  and restricted (cap 180), injured person with private cases, photos; notification to safety officers and project
+  managers. Investigation (five whys or fishbone, root-cause categories, findings, team). An incident is closed only
+  with its investigation, when one is needed, and every action verified or cancelled (ISO 45001 10.2).
+- Safety observations (unsafe act or condition, environmental, good practice) with category, risk, stop work, photos,
+  assignee, due date and close-out; a high risk closes with a photo of the fix.
+- Corrective and preventive actions: the owner marks done, a safety officer who is not the owner verifies, reopens as
+  not effective, or cancels; overdue flagged.
+- Safety statistics of a period: days without lost-time injury (to the end of the period), man-hours from approved
+  daily reports (construction units by default) or manual figures that replace them for their days, TRIR, LTIFR,
+  DART, severity, near misses, observation close rate, actions, leading counts; month by month; CSV exports.
+- Legacy errors corrected: LTI counted per report instead of per case, TRIR on every incident, days without LTI from
+  today, man-hours counted twice or from office units, "LTI" label showing lost days (H-D1 to H-D6).
+- New role HSE officer; role updates for members, project managers, site roles and executives; the read-only role
+  does not see safety data. Migration 0041. Docs: LEGACY_HSE_QUALITY_INVENTORY.md, hse-quality.md. ADR-044: the
+  site parity gate signed provisionally.
+
 ### Site and daily reports, step S-2 (PHASE6_PLAN 6.3) — 2026-11-27 [1405/09/06]
 - Materials of the project (code, unit, quantity required) and, per work, how much of each material a unit of work uses;
   deliveries of materials in the daily report (supplier, waybill); balance of materials from approved reports only
