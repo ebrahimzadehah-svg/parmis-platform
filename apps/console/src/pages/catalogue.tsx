@@ -269,7 +269,7 @@ function Modules({ c }: { c: Catalogue }) {
   const row = (m: Catalogue['modules'][number]) => (
     <li key={m.key} className="px-4 py-2.5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 font-medium">{n.module(m.key)}<span className="ms-2 text-xs font-normal text-fg-2" dir="ltr">{m.key}</span></span>
+        <span className="min-w-0 flex-1 font-medium">{n.module(m.key)}<span className="mx-2 text-xs font-normal text-fg-2" dir="ltr">{m.key}</span></span>
         {m.hasCode ? <Badge tone="success">{t.catalogue.hasCode}</Badge> : <Badge>{t.catalogue.noCode}</Badge>}
         <StatusBadge status={m.availability} />
         {can('owner') && <Button size="xs" variant="ghost" onClick={() => setEdit({ kind: 'module', key: m.key, availability: m.availability, family: m.family ?? '' })}>{t.common.edit}</Button>}
@@ -316,7 +316,7 @@ function Families({ c }: { c: Catalogue }) {
         <ul className="divide-y divide-line">
           {c.families.map((f) => (
             <li key={f.key} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-              <span className="min-w-0 flex-1 font-medium">{nameIn(f.name, lang, f.key)}<span className="ms-2 text-xs font-normal text-fg-2" dir="ltr">{f.key}</span></span>
+              <span className="min-w-0 flex-1 font-medium">{nameIn(f.name, lang, f.key)}<span className="mx-2 text-xs font-normal text-fg-2" dir="ltr">{f.key}</span></span>
               <span className="text-xs text-fg-2">{c.modules.filter((m) => m.family === f.key).length} {t.catalogue.modulesCount}</span>
               <StatusBadge status={f.status} />
               {can('owner') && <Button size="xs" variant="ghost" onClick={() => setEdit({ key: f.key, isNew: false, name: f.name, status: f.status })}>{t.common.edit}</Button>}

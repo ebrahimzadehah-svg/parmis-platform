@@ -96,7 +96,7 @@ export const fr: Dict = {
     noItems: 'Aucun élément d’abonnement.', item: 'Élément', kind: 'Type', version: 'Version', from: 'Du', to: 'Au', state: 'État', open: 'Sans fin', trial: 'Essai',
     end: 'Terminer', endTitle: 'Terminer cet élément', endSub: 'Dès maintenant. Ses modules passent en lecture seule, puis sont masqués ; les données de la société ne sont jamais supprimées.',
     asTrial: 'En essai gratuit', trialDays: 'Jours d’essai', trialHint: '1 à 90 jours ; l’élément se termine tout seul.',
-    modules: 'Modules métier', noModules: 'Aucun module métier.', base: 'Toujours inclus', limits: 'Plafonds', features: 'Fonctions spécialisées', noFeatures: 'Aucune.',
+    modules: 'Modules métier', noModules: 'Aucun module métier.', baseText: 'le socle PAX (connexion, société et structure, utilisateurs et rôles, validations, notifications, traçabilité)', base: 'Toujours inclus', limits: 'Plafonds', features: 'Fonctions spécialisées', noFeatures: 'Aucune.',
     overridesSub: 'Les exceptions priment sur l’abonnement, avec un motif et une date de fin facultative.', addOverride: 'Ajouter une exception', noOverrides: 'Aucune exception.',
     overrideHelp: 'Par exemple un pilote avec plus d’utilisateurs, ou l’accès temporaire à un module. Un module prévu ne peut pas être ouvert ainsi.',
     overrideKind: 'Type', target: 'Porte sur', value: 'Valeur', expires: 'Se termine le', expiresHint: 'Vide = sans fin.', revoke: 'Retirer', revokeTitle: 'Retirer cette exception',

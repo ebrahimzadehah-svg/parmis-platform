@@ -6,7 +6,7 @@ import { api, type ApiError } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
 import type { Catalogue, Diff, EventRow } from '@/lib/types';
-import { Alert, FormDialog, TextArea, errorText, nameIn } from '@/lib/ui';
+import { Alert, FormDialog, TextArea, errorText, nameIn, setDetailNames } from '@/lib/ui';
 
 export function Loading() {
   const { t } = useT();
@@ -65,7 +65,14 @@ export function Table({ head, children }: { head: ReactNode[]; children: ReactNo
 /* ---------------------------------------------------------------- shared data and dialogs */
 
 export function useCatalogue() {
-  return useResource((signal) => api<Catalogue>('GET', '/console/catalogue', { signal }), [], ['catalogue']);
+  const { lang } = useT();
+  const r = useResource((signal) => api<Catalogue>('GET', '/console/catalogue', { signal }), [], ['catalogue']);
+  /* error details from the server name modules and features by key: show their names instead */
+  if (r.data) {
+    const c = r.data;
+    setDetailNames((k) => nameIn(c.modules.find((m) => m.key === k)?.name ?? c.features.find((f) => f.key === k)?.name, lang, k));
+  }
+  return r;
 }
 
 /* Names in the reader's language for modules, features, limits and items */
@@ -105,21 +112,22 @@ export function ReasonDialog({ open, onOpenChange, title, description, submitLab
 
 /* What a change does to a company: modules gained or lost, features, limits; overlaps and unsellable items */
 export function DiffView({ diff, overlaps, notSellable, cat }: { diff: Diff; overlaps?: Record<string, string[]>; notSellable?: string[]; cat: Catalogue | undefined }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const n = useNames(cat);
+  const to = lang === 'fa' ? ' ← ' : ' → ';
   const empty = !diff.accessMode && !diff.modules.length && !diff.featuresAdded.length && !diff.featuresRemoved.length && !diff.limits.length;
   const st = (s: string | null) => (s ? (t.status as Record<string, string>)[s] ?? s : t.preview.none);
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line bg-surface-2 p-3 text-sm">
       <p className="text-xs font-semibold uppercase tracking-wide text-fg-2">{t.preview.title}</p>
       {empty && <p className="text-fg-2">{t.preview.noChange}</p>}
-      {diff.accessMode && <p>{t.preview.access}: {st(diff.accessMode.from)} → <b>{st(diff.accessMode.to)}</b></p>}
-      {diff.modules.map((m) => <p key={m.key}>{n.module(m.key)}: {st(m.from)} → <b>{st(m.to)}</b></p>)}
+      {diff.accessMode && <p>{t.preview.access}: {st(diff.accessMode.from)}{to}<b>{st(diff.accessMode.to)}</b></p>}
+      {diff.modules.map((m) => <p key={m.key}>{n.module(m.key)}: {st(m.from)}{to}<b>{st(m.to)}</b></p>)}
       {diff.featuresAdded.map((f) => <p key={`+${f}`} className="text-success">+ {n.feature(f)}</p>)}
       {diff.featuresRemoved.map((f) => <p key={`-${f}`} className="text-danger">− {n.feature(f)}</p>)}
       {diff.limits.map((l) => {
         const unit = cat?.limits.find((d) => d.key === l.key)?.unit;
-        return <p key={l.key}>{n.limit(l.key)}: {limitText(t, fmt, unit, l.from)} → <b>{limitText(t, fmt, unit, l.to)}</b></p>;
+        return <p key={l.key}>{n.limit(l.key)}: {limitText(t, fmt, unit, l.from)}{to}<b>{limitText(t, fmt, unit, l.to)}</b></p>;
       })}
       {overlaps && Object.keys(overlaps).length > 0 && <Alert tone="info">{t.preview.overlaps} {Object.entries(overlaps).map(([m, codes]) => `${n.module(m)} (${codes.map(n.item).join('، ')})`).join(' · ')}</Alert>}
       {notSellable && notSellable.length > 0 && <Alert>{t.preview.notSellable} {notSellable.map(n.item).join('، ')}</Alert>}

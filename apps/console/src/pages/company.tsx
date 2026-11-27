@@ -185,14 +185,13 @@ function Access({ e, cat }: { e: Entitlements; cat: Catalogue | undefined }) {
     return `${(t.sources as Record<string, string>)[kind ?? ''] ?? kind}: ${n.item(code ?? '')}`;
   };
   const business = Object.entries(s.modules).filter(([k]) => cat?.modules.find((m) => m.key === k)?.kind === 'business' || k === 'ai');
-  const base = Object.entries(s.modules).filter(([k]) => !business.some(([b]) => b === k));
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Panel title={t.company.modules} meta={<StatusBadge status={s.accessMode} />} flush>
         {business.length === 0 ? <EmptyRow>{t.company.noModules}</EmptyRow> : (
           <ul className="divide-y divide-line">{business.map(([k, m]) => <li key={k} className="flex items-center gap-3 px-4 py-2.5 text-sm"><span className="min-w-0 flex-1">{n.module(k)}<span className="block text-xs text-fg-2">{source(m.source)}</span></span><StatusBadge status={m.state} /></li>)}</ul>
         )}
-        <p className="border-t border-line px-4 py-2.5 text-xs text-fg-2">{t.company.base}: {base.map(([k]) => n.module(k)).join('، ')}</p>
+        <p className="border-t border-line px-4 py-2.5 text-xs text-fg-2">{t.company.base}: {t.company.baseText}</p>
       </Panel>
       <div className="flex flex-col gap-4">
         <Panel title={t.company.limits} flush>

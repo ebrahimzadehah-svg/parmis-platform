@@ -94,7 +94,7 @@ export const en = {
     noItems: 'No subscription item.', item: 'Item', kind: 'Type', version: 'Version', from: 'From', to: 'Until', state: 'State', open: 'Open-ended', trial: 'Trial',
     end: 'End', endTitle: 'End this item', endSub: 'From now on. Its modules become read-only, then hidden; the company\'s data is never deleted.',
     asTrial: 'As a free trial', trialDays: 'Trial days', trialHint: '1 to 90 days; the item ends by itself.',
-    modules: 'Business modules', noModules: 'No business module.', base: 'Always included', limits: 'Limits', features: 'Specialist features', noFeatures: 'None.',
+    modules: 'Business modules', noModules: 'No business module.', baseText: 'the PAX core (sign-in, company and structure, users and roles, approvals, notifications, audit)', base: 'Always included', limits: 'Limits', features: 'Specialist features', noFeatures: 'None.',
     overridesSub: 'Exceptions win over the subscription, with a reason and an optional end date.', addOverride: 'Add exception', noOverrides: 'No exception.',
     overrideHelp: 'For example a pilot with more users, or access to one module for a while. A planned module cannot be opened this way.',
     overrideKind: 'Kind', target: 'Applies to', value: 'Value', expires: 'Ends on', expiresHint: 'Empty = no end date.', revoke: 'Remove', revokeTitle: 'Remove this exception',

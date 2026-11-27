@@ -8,6 +8,10 @@ import type { Dict } from '@/i18n/en';
 import { fill, useT } from './i18n';
 import type { I18nText } from './types';
 
+/* Keys in server error details (module and feature keys) shown by name once the catalogue is known */
+let detailName: (key: string) => string = (k) => k;
+export function setDetailNames(fn: (key: string) => string): void { detailName = fn; }
+
 export function errorText(t: Dict, e: unknown): string {
   if (!(e instanceof ApiError)) return t.errors.generic;
   /* the user closed the password confirmation: nothing to report */
@@ -20,7 +24,7 @@ export function errorText(t: Dict, e: unknown): string {
   }
   /* catalogue rules: the server says exactly what is wrong (unknown module, not released, ...) */
   if (['invalid-content', 'not-released', 'no-code', 'invalid-state', 'invalid'].includes(e.code)) {
-    const detail = e.errors.map((i) => i.message).filter(Boolean).join('; ') || e.message;
+    const detail = e.errors.map((i) => i.message).filter(Boolean).map((m) => m.replace(/[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)?/g, (k) => detailName(k))).join('، ') || e.message;
     return `${(t.errors as Record<string, string>)[e.code] ?? t.errors.generic} (${detail})`;
   }
   if (e.code === 'not-found' || e.status === 404) return t.errors['not-found'];
