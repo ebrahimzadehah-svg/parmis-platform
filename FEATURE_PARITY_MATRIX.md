@@ -8,22 +8,22 @@
 
 | ID | ماژول فعلی | قابلیت | محل در کد | وضعیت | تصمیم انتقال |
 |---|---|---|---|---|---|
-| F-001 | کنترل پروژه | WBS و ویرایش فعالیت | `views2.js` خط ۲۴۳۲ | Identified | — |
-| F-002 | کنترل پروژه | گانت | `views2.js` | Identified | — |
+| F-001 | کنترل پروژه | WBS و ویرایش فعالیت | `views2.js` خط ۲۴۳۲ | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-002 | کنترل پروژه | گانت | `views2.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
 | F-003 | کنترل پروژه | موتور زمان‌بندی CPM و تقویم‌ها | خط ۹۳۶، `hrcal.js` | **Analyzed** (هسته: کد خوانده شد، تست مشخصه `02` و `03`؛ ویرایشگر تقویم `hrcal.js` هنوز نه) | — |
-| F-004 | کنترل پروژه | نقاط عطف (هم‌گام با WBS) | `views3.js`، `msed.js`، خط ۴۷۸۴۴ | Identified | — |
-| F-005 | کنترل پروژه | برنامه‌ی مبنا و بازنگری‌ها | خط ۴۸۳۹۲ | Identified | — |
+| F-004 | کنترل پروژه | نقاط عطف (هم‌گام با WBS) | `views3.js`، `msed.js`، خط ۴۷۸۴۴ | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-005 | کنترل پروژه | برنامه‌ی مبنا و بازنگری‌ها | خط ۴۸۳۹۲ | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
 | F-006 | کنترل پروژه | پیشرفت فیزیکی طبق روش‌نامه، مراحل و درصدهای نسخه‌دار | `phys.js`، خط ۴۸۹۶۴ | **Analyzed** (مدل وزن‌ها خوانده شد، C-60 تا C-66؛ تست مشخصه هنوز نه) | — |
-| F-007 | کنترل پروژه | EVM | `evm.js` | Identified | — |
-| F-008 | کنترل پروژه | CBS، تعهدات، پیش‌بینی تمام‌شده | `cbs.js` | Identified | — |
-| F-009 | کنترل پروژه | پیش‌بینی نقدینگی | `cbs.js`، `cplan.js`، `pcf.js` | Identified | — |
-| F-010 | کنترل پروژه | برآورد منابع، هزینه و سود؛ بارگذاری منابع؛ هیستوگرام | `views7.js`، `rl2.js`، `rx.js`، `p6.js` | Identified | — |
-| F-011 | کنترل پروژه | مدیریت تغییرات | `chg.js` | Identified | — |
-| F-012 | کنترل پروژه | مدیریت ریسک | `risk.js` | Identified | — |
-| F-013 | کنترل پروژه | MPR، DCMA-14، بستن دوره | `final.js` | Identified | — |
-| F-014 | کنترل پروژه | ورود و خروج P6 (XER)، MS Project XML، Excel | `p6.js`، خط ۴۷۹۵۷، `xlsimp.js` | Identified | — |
-| F-015 | کنترل پروژه | سنجش تأخیر نسبت به مبنا | `dl2.js` | Identified | — |
-| F-016 | کنترل پروژه | دامنه‌ی پیمان (G/E/P/C) | `sc.js` | Identified | — |
+| F-007 | کنترل پروژه | EVM | `evm.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-008 | کنترل پروژه | CBS، تعهدات، پیش‌بینی تمام‌شده | `cbs.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-009 | کنترل پروژه | پیش‌بینی نقدینگی | `cbs.js`، `cplan.js`، `pcf.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-010 | کنترل پروژه | برآورد منابع، هزینه و سود؛ بارگذاری منابع؛ هیستوگرام | `views7.js`، `rl2.js`، `rx.js`، `p6.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-011 | کنترل پروژه | مدیریت تغییرات | `chg.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-012 | کنترل پروژه | مدیریت ریسک | `risk.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-013 | کنترل پروژه | MPR، DCMA-14، بستن دوره | `final.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-014 | کنترل پروژه | ورود و خروج P6 (XER)، MS Project XML، Excel | `p6.js`، خط ۴۷۹۵۷، `xlsimp.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-015 | کنترل پروژه | سنجش تأخیر نسبت به مبنا | `dl2.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
+| F-016 | کنترل پروژه | دامنه‌ی پیمان (G/E/P/C) | `sc.js` | **Analyzed** ([فهرست کامل](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md)) | — |
 | F-020 | کارگاه | گزارش روزانه با گردش تأیید، متناسب با ماهیت هر واحد | `dr.js`، `drnat.js`، `dr3.js` | Identified | — |
 | F-021 | کارگاه | الحاقیه و گواهی کارفرما روی گزارش روزانه | خط‌های ۴۵۲۳۲ تا ۴۶۰۳۷ | Identified | — |
 | F-022 | کارگاه | دفتر مغایرت‌های گزارش روزانه | خط ۴۶۰۳۸ | Identified | — |
