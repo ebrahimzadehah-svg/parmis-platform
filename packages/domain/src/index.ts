@@ -24,3 +24,6 @@ export * from './site';
 export * from './hse';
 export * from './hse-case';
 export * from './hse-investigation';
+export * from './calendar';
+export * from './procedure';
+export * from './hse-procedures';

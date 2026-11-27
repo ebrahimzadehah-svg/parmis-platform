@@ -28,6 +28,16 @@ export interface RequestTypeSpec {
   family?: boolean;
 }
 
+/* A procedure a module ships (ADR-047): the starter graph a company may change; key <module>.<name> */
+export interface ProcedureSpec {
+  key: string;
+  subject: { module: string; type: string };
+  name: import('@pax/domain').Text;
+  graph: import('@pax/domain').ProcedureGraph;
+  /* profile controls the procedure must keep */
+  mandatoryControls?: readonly string[];
+}
+
 /* Runs from Cron every everyMinutes minutes (no persistent worker on this host, ADR-007) */
 export interface CronTask { name: string; everyMinutes: number; run(get: Get): Promise<void> }
 
@@ -45,4 +55,5 @@ export interface PaxModule {
   readonly eventHandlers?: Readonly<Record<string, Readonly<Record<string, EventHandler>>>>;
   readonly cronTasks?: readonly CronTask[];
   readonly requestTypes?: readonly RequestTypeSpec[];
+  readonly procedures?: readonly ProcedureSpec[];
 }

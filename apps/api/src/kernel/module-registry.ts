@@ -3,7 +3,8 @@
    with every issue listed, so a broken module never runs half-configured (AC-04). */
 import { moduleManifestSchema, type ModuleId, type ModuleManifest } from '@pax/shared';
 import type { Migration } from 'kysely';
-import type { CronTask, EventHandler, JobHandler, PaxModule, RequestTypeSpec } from './module';
+import { checkProcedure } from '@pax/domain';
+import type { CronTask, EventHandler, JobHandler, PaxModule, ProcedureSpec, RequestTypeSpec } from './module';
 
 export interface RegisteredModule extends Omit<PaxModule, 'manifest'> { readonly manifest: ModuleManifest }
 
@@ -20,6 +21,7 @@ export interface Registry {
   readonly eventConsumers: ReadonlyMap<string, readonly (readonly [string, EventHandler])[]>;
   readonly cronTasks: readonly CronTask[];
   readonly requestTypes: ReadonlyMap<string, RequestTypeSpec>;
+  readonly procedures: ReadonlyMap<string, ProcedureSpec>;
 }
 
 export class RegistryError extends Error {
@@ -129,6 +131,14 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
     if (!allPermissions.has(rt.approvePermission)) issues.push(`${m.manifest.id}: request type ${rt.key} uses undeclared permission ${rt.approvePermission}`);
     requestTypes.set(rt.key, rt);
   }
+  const procedures = new Map<string, ProcedureSpec>();
+  for (const m of parsed) for (const pr of m.procedures ?? []) {
+    if (!pr.key.startsWith(`${m.manifest.id}.`)) issues.push(`${m.manifest.id}: procedure ${pr.key} must start with ${m.manifest.id}.`);
+    if (procedures.has(pr.key)) issues.push(`${m.manifest.id}: procedure ${pr.key} declared twice`);
+    const graphIssues = checkProcedure(pr.graph, pr.mandatoryControls ?? []);
+    if (graphIssues.length) issues.push(`${m.manifest.id}: procedure ${pr.key} is not valid: ${graphIssues.map((g) => `${g.path} ${g.code}`).join(', ')}`);
+    procedures.set(pr.key, pr);
+  }
   const emitted = new Set(parsed.flatMap((m) => m.manifest.events.emits));
   for (const event of eventConsumers.keys()) if (!emitted.has(event)) issues.push(`event ${event} is consumed but no module emits it`);
 
@@ -138,7 +148,7 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
   const auditModule = byId.get('audit');
   const auditMigrations = (schema: string) => ({ ...(auditModule?.auditMigrations?.(schema) ?? {}) });
   const sensitivePermissions = new Set(parsed.flatMap((m) => m.manifest.sensitivePermissions));
-  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions, jobHandlers, eventConsumers, cronTasks, requestTypes };
+  return { modules: ordered, byId, migrations, auditMigrations, permissions: [...permissionOwner.keys()].sort(), sensitivePermissions, jobHandlers, eventConsumers, cronTasks, requestTypes, procedures };
 }
 
 /* Required dependencies must form a DAG; optional ones may point either way and do not order */

@@ -8,6 +8,7 @@ import { Idempotent } from '../../../kernel/idempotency';
 import { ProblemException } from '../../../kernel/problem';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
+import { ProcedureService } from '../application/procedure.service';
 import { WorkflowService } from '../application/workflow.service';
 
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
@@ -49,7 +50,11 @@ const id = new ZodPipe(idParam);
 
 @Controller('v1/workflow')
 export class WorkflowController {
-  constructor(@Inject(WorkflowService) private readonly wf: WorkflowService) {}
+  constructor(@Inject(WorkflowService) private readonly wf: WorkflowService, @Inject(ProcedureService) private readonly procedures: ProcedureService) {}
+
+  /* ADR-047: the procedure stages waiting for me, with their deadlines */
+  @Get('my-tasks') @Authenticated()
+  myTasks(@Ctx() ctx: RequestContext) { return this.procedures.myTasks(ctx); }
 
   @Get('inbox') @Authenticated()
   async inbox(@Ctx() ctx: RequestContext) { return { items: await this.wf.inbox(ctx, userOf(ctx)) }; }

@@ -7,7 +7,7 @@ export const manifest = defineManifest({
   kind: 'shared-service',
   tablePrefix: 'wf_',
   entitlement: null,
-  dependsOn: { required: ['company-core', 'jobs', 'notification', 'audit'] },
+  dependsOn: { required: ['company-core', 'jobs', 'notification', 'audit', 'identity'] },
   permissions: [
     'workflow.definition.view', 'workflow.definition.manage',
     'workflow.request.view', 'workflow.request.override', 'workflow.request.reassign',
@@ -22,6 +22,8 @@ export const manifest = defineManifest({
     emits: [
       'workflow.request.submitted', 'workflow.stage.activated', 'workflow.request.decided', 'workflow.request.returned',
       'workflow.request.withdrawn', 'workflow.request.cancelled', 'workflow.stage.escalated', 'workflow.definition.published', 'workflow.authority-rule.changed',
+      /* ADR-047: procedure runs and their deadlines */
+      'workflow.procedure.started', 'workflow.procedure.completed', 'workflow.deadline.breached', 'workflow.deadline.escalated',
     ],
   },
 });

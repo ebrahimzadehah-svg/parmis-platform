@@ -1834,6 +1834,87 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await prof.effective(tdb, 'site', { unitId: rid })).profile === 'professional');
     const audit = await database.tenant(sys).withSchema(AUDIT).selectFrom('aud_events').select('action').where('action', '=', 'company-core.management-profile.set').execute();
     record('profiles: every change is in the audit trail with its reason', audit.length >= 2, String(audit.length));
+
+    /* ---------- ADR-047 phase 2: work calendars and procedure runs (deadlines, ladder, extensions, my tasks) ---------- */
+    const { ProcedureService } = await import('./modules/workflow/application/procedure.service');
+    const { CalendarService } = await import('./modules/company-core/application/calendar.service');
+    const proc = app.get(ProcedureService); const cals = app.get(CalendarService);
+    const paris = { timeZone: 'Europe/Paris', workDays: [1, 2, 3, 4, 5], hours: [{ start: '08:00', end: '17:00' }], holidays: [], extraWorkdays: [] };
+    record('calendar: only who manages the company profile sets the company calendar (403), and a made-up time zone is refused',
+      (await slug(cals.set(ctxOf(rep), null, paris))) === 'permission-denied' && (await slug(cals.set(ctxOf(admin), null, { ...paris, timeZone: 'Mars/Olympus' }))) === 'validation');
+    await cals.set(ctxOf(admin), null, paris);
+    const calView = await cals.forPlace(tdb, { projectId: pA });
+    record('calendar: a project without a calendar of its own follows the company calendar', calView.source === 'company' && calView.timeZone === 'Europe/Paris');
+
+    const H = 3_600_000;
+    const subj = { module: 'hse-quality', type: 'incident', id: uuidv7() };
+    const occurred = Date.now() - 30 * H;
+    const hipoCtx = { investigationRequired: true, formal: true, reviewRequired: true, highPotential: true, category: 6, processSafety: false };
+    await tdb.transaction().execute((trx) => proc.start(trx, ctxOf(officer), { procedureKey: 'hse-quality.incident.enterprise', subject: { ...subj, title: 'Selftest dropped object', link: '/hse/inc/x' }, place: { projectId: pA }, context: hipoCtx, people: { reporter: [rep], leader: [officer] }, triggers: { occurrence: occurred, submission: Date.now() } }));
+    const tl0 = (await proc.timeline(tdb, subj))!;
+    const flash = tl0.nodes.find((n) => n.id === 'flash')!;
+    record('procedure: a run starts at the flash report, its deadline counted from the occurrence; reported 30 h late, it is breached at once',
+      flash.status === 'active' && flash.deadlines[0]!.originalDue === new Date(occurred + H).toISOString() && !!flash.deadlines[0]!.breachedAt && flash.deadlines[0]!.clock?.state === 'overdue' && tl0.procedure.version === 1);
+    record('procedure: my tasks list the stage for the people it names', (await proc.myTasks(ctxOf(rep))).items.some((i) => i.subject.id === subj.id && i.node === 'flash'));
+    record('procedure: one open run per record', (await slug(tdb.transaction().execute((trx) => proc.start(trx, ctxOf(officer), { procedureKey: 'hse-quality.incident.enterprise', subject: { ...subj, title: 'again' }, place: { projectId: pA }, context: hipoCtx })))) === 'run-open');
+    await tdb.transaction().execute(async (trx) => { await proc.finish(trx, ctxOf(rep), subj, 'flash'); await proc.finish(trx, ctxOf(officer), subj, 'assess'); });
+    const tl1 = (await proc.timeline(tdb, subj))!;
+    const active1 = tl1.nodes.filter((n) => n.status === 'active').map((n) => n.id).sort().join(',');
+    record('procedure: after the assessment, containment, the preliminary investigation and the reporting assessment run in parallel', active1 === 'contain,prelim,regulatory', active1);
+
+    /* the ladder of the preliminary investigation (24 h after the occurrence, so 6 h late now) */
+    const prelimD = tl1.nodes.find((n) => n.id === 'prelim')!.deadlines[0]!;
+    const ladder = (await tdb.selectFrom('wf_deadlines').select('ladder').where('id', '=', toBin(prelimD.id)).executeTakeFirstOrThrow()).ladder;
+    const steps = (typeof ladder === 'string' ? JSON.parse(ladder) : ladder) as { kind: string }[];
+    const dueMs = Date.parse(prelimD.due!);
+    const queued = await tdb.selectFrom('job_tasks').select('dedup_key').where('dedup_key', 'like', `prc:${prelimD.id}:%`).execute();
+    record('procedure: the ladder is queued as background jobs (no browser needed); reminders already past are not sent late', queued.length >= 2 && queued.length < steps.length, String(queued.length));
+    await proc.onLadderStep(sys, { deadlineId: prelimD.id, due: dueMs, index: steps.findIndex((x) => x.kind === 'breach') });
+    await proc.onLadderStep(sys, { deadlineId: prelimD.id, due: dueMs, index: steps.findIndex((x) => x.kind === 'escalation') });
+    await proc.onLadderStep(sys, { deadlineId: prelimD.id, due: dueMs + 1, index: 0 });
+    const tl2 = (await proc.timeline(tdb, subj))!;
+    const breachNotes = await tdb.selectFrom('ntf_notifications').select('kind').where('recipient_user_id', '=', toBin(officer)).where('kind', '=', 'procedure.breach').execute();
+    record('procedure: at the deadline the breach is recorded and the people are told; then it escalates to management; a moved deadline ignores its old steps',
+      !!tl2.nodes.find((n) => n.id === 'prelim')!.deadlines[0]!.breachedAt && breachNotes.length >= 1 && tl2.events.filter((e) => e.kind === 'breach').length === 1 && tl2.events.filter((e) => e.kind === 'escalation').length === 1);
+
+    /* more time: asked by the stage's people, decided by another manager; the original date and the breach stay */
+    record('procedure: someone outside the stage cannot ask for more time (403)', (await slug(tdb.transaction().execute((trx) => proc.requestExtension(trx, ctxOf(rep), prelimD.id, Date.now() + 48 * H, 'Waiting for the crane logs')))) === 'permission-denied');
+    const extId = await tdb.transaction().execute((trx) => proc.requestExtension(trx, ctxOf(officer), prelimD.id, Date.now() + 48 * H, 'Waiting for the crane logs'));
+    record('procedure: nobody decides on their own request for more time (403)', (await slug(tdb.transaction().execute((trx) => proc.decideExtension(trx, ctxOf(officer), extId, true, null)))) === 'permission-denied');
+    await tdb.transaction().execute((trx) => proc.decideExtension(trx, ctxOf(admin), extId, true, 'Logs requested from the rental company'));
+    const prelimD2 = (await proc.timeline(tdb, subj))!.nodes.find((n) => n.id === 'prelim')!.deadlines[0]!;
+    record('procedure: once approved, the date in force moves; the original due date and its breach stay visible',
+      prelimD2.extended && prelimD2.originalDue === prelimD.originalDue && !!prelimD2.breachedAt && prelimD2.clock?.state === 'running' && prelimD2.extensions[0]?.status === 'approved');
+
+    /* a deadline set by law keeps its own clock and is never extended here */
+    const legalId = await tdb.transaction().execute((trx) => proc.addDeadline(trx, ctxOf(officer), subj, { kind: 'statutory', label: 'Notify the labour inspectorate', source: 'FR — selftest rule (not verified)', trigger: 'employer-awareness', triggerAt: Date.now() - H, due: Date.now() + 47 * H, owners: [officer] }));
+    record('procedure: a statutory deadline is its own, and is not extended', !!legalId && (await slug(tdb.transaction().execute((trx) => proc.requestExtension(trx, ctxOf(officer), legalId!, Date.now() + 96 * H, 'Too busy this week')))) === 'fixed-deadline');
+
+    /* to the end: the review returns once to the analysis, then the case closes */
+    await tdb.transaction().execute(async (trx) => {
+      for (const n of ['contain', 'prelim', 'regulatory', 'formal', 'rca', 'capa']) await proc.finish(trx, ctxOf(officer), subj, n);
+      await proc.finish(trx, ctxOf(admin), subj, 'review', 'returned', 'Barrier analysis missing');
+    });
+    const tl3 = (await proc.timeline(tdb, subj))!;
+    record('procedure: the management review returns the case to the root cause analysis (round 2)', tl3.nodes.find((n) => n.id === 'rca')!.status === 'active' && tl3.nodes.find((n) => n.id === 'rca')!.round === 2 && tl3.nodes.find((n) => n.id === 'review')!.status === 'waiting');
+    await tdb.transaction().execute(async (trx) => {
+      for (const n of ['rca', 'capa']) await proc.finish(trx, ctxOf(officer), subj, n);
+      await proc.finish(trx, ctxOf(admin), subj, 'review');
+      for (const n of ['effect', 'closure']) await proc.finish(trx, ctxOf(officer), subj, n);
+    });
+    const tl4 = (await proc.timeline(tdb, subj))!;
+    record('procedure: the run completes; its internal deadlines close, the statutory one stays open until met',
+      tl4.status === 'completed' && tl4.deadlines.filter((d) => d.kind === 'internal').every((d) => d.status !== 'open') && tl4.deadlines.find((d) => d.kind === 'statutory')?.status === 'open'
+      && !(await proc.myTasks(ctxOf(officer))).items.some((i) => i.subject.id === subj.id));
+
+    /* a reclassification names the stages that now apply instead of rewriting the run */
+    const subj2 = { module: 'hse-quality', type: 'incident', id: uuidv7() };
+    await tdb.transaction().execute(async (trx) => {
+      await proc.start(trx, ctxOf(officer), { procedureKey: 'hse-quality.incident.essentials', subject: { ...subj2, title: 'Selftest cut' }, place: { projectId: pA }, context: { ...hipoCtx, investigationRequired: false, formal: false, reviewRequired: false, highPotential: false, category: 4 }, people: { reporter: [rep] }, triggers: { occurrence: Date.now() } });
+      await proc.finish(trx, ctxOf(rep), subj2, 'flash'); await proc.finish(trx, ctxOf(officer), subj2, 'assess');
+    });
+    const missed = await tdb.transaction().execute((trx) => proc.updateContext(trx, ctxOf(officer), subj2, { investigationRequired: true, highPotential: true }));
+    record('procedure: a reclassification to high potential names the skipped investigation that now applies, and is in the history', missed.includes('prelim') && (await proc.timeline(tdb, subj2))!.events.some((e) => e.kind === 'context-changed'), missed.join(','));
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

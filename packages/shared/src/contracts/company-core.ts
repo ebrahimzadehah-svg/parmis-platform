@@ -94,3 +94,14 @@ export type ProfileSettingBody = z.infer<typeof profileSettingBody>;
 export const profilePlaceQuery = z.strictObject({
   module: z.enum(PROFILED_MODULES), projectId: uuid.optional(), unitId: uuid.optional(), legalEntityId: uuid.optional(),
 });
+
+/* ---------- work calendars (ADR-047): the company's, and a site's or facility's when it differs ---------- */
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/);
+export const workCalendarBody = z.strictObject({
+  timeZone: z.string().min(1).max(64),
+  workDays: z.array(z.number().int().min(0).max(6)).max(7),
+  hours: z.array(z.strictObject({ start: hhmm, end: hhmm })).min(1).max(6),
+  holidays: z.array(date).max(400),
+  extraWorkdays: z.array(date).max(100),
+});
+export type WorkCalendarBody = z.infer<typeof workCalendarBody>;
