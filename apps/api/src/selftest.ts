@@ -1691,6 +1691,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('case: medical details of the people affected are not shown to those who only see the records (scenario K)', bySup.persons[0]!.person === null && !('bodyPart' in bySup.persons[0]!) && (byOfficer.persons[0] as { bodyPart?: string }).bodyPart === 'Left hand' && bySup.cases.lti === 1);
     record('case: another member without the right to see safety records, or a member of another project, does not see it (404)', (await slug(cases.get(ctxOf(rep2), inc1.id))) === 'not-found' && (await slug(cases.get(ctxOf(outsider), inc1.id))) === 'not-found');
     record('case: a lost-time injury is category 2; the incident keeps no name or medical detail of its own', byOfficer.category === 2 && (await tdb.selectFrom('hse_incidents').select(['person', 'body_part']).where('id', '=', toBin(inc1.id)).executeTakeFirst())?.person === null);
+    /* the safety officer's view: it could have cost the hand (major) */
+    await cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 4, environment: 0, asset: 0, operations: 0 }, justification: null, expectedVersion: await ver(inc1.id) });
     await step(officer, inc1.id, 'assess');
     record('case: a recordable injury needs its investigation: no closing straight from the assessment', (await slug(step(officer, inc1.id, 'close'))) === 'invalid-state' && (await cases.get(ctxOf(officer), inc1.id)).facts.investigationRequired);
     record('case: lowering the potential after the assessment needs a reason and keeps the investigation required', (await slug(cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 1, environment: 0, asset: 0, operations: 0 }, justification: null, expectedVersion: await ver(inc1.id) }))) === 'justification-required'
@@ -1749,8 +1751,6 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await hse.createObservation(ctxOf(rep), pA, { kind: 'positive', category: 'housekeeping', observedOn: '2026-01-12', description: 'Clean deck', risk: 'low', photos: [] });
     record('hse: a high risk is closed with a photo of the fix; the assignee closes the others with a note', (await slug(hse.closeObservation(ctxOf(sup), obs1.id, { note: 'Toe board fitted', photos: [] }))) === 'validation'
       && (await slug(hse.closeObservation(ctxOf(sup), obs2.id, { note: 'Gloves issued', photos: [] }))) === 'ok' && obs1.number === 'SP-OBS-0001');
-    await hse.addExposure(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-05', hours: 1000, people: 25, note: 'Subcontractor timesheets' });
-    record('hse: manual man-hours never overlap another manual figure', (await slug(hse.addExposure(ctxOf(officer), pA, { from: '2026-01-05', to: '2026-01-06', hours: 10 }))) === 'overlap');
     await hse.addExposure(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-05', hours: 1000, people: 25, note: 'Subcontractor timesheets' });
     record('hse: manual man-hours never overlap another manual figure', (await slug(hse.addExposure(ctxOf(officer), pA, { from: '2026-01-05', to: '2026-01-06', hours: 10 }))) === 'overlap');
     const hd = await hse.dashboard(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-31' });
