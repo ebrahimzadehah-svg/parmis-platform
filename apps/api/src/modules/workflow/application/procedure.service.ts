@@ -226,6 +226,8 @@ export class ProcedureService {
       id: toBin(id), run_id: run.id, stage_id: null, node_id: null, kind: d.kind, label: d.label.slice(0, 300), source: d.source.slice(0, 500), trigger_kind: d.trigger, trigger_at: instant(d.triggerAt), rule: null,
       original_due: instant(d.due), due: instant(d.due), status: 'open', ladder: JSON.stringify(d.ladder ?? OBLIGATION_LADDER), owners: JSON.stringify(d.owners), created_by: this.actorBin(ctx), updated_by: this.actorBin(ctx),
     }).execute();
+    /* a deadline already past when it is recorded is missed at once, and stays so */
+    if (d.due <= Date.now()) await db.updateTable('wf_deadlines').set({ breached_at: instant(Date.now()) }).where('id', '=', toBin(id)).execute();
     await this.schedule(db, id, d.triggerAt, d.due, d.ladder ?? OBLIGATION_LADDER);
     await this.event(db, run, 'deadline-added', null, this.actor(ctx), { kind: d.kind, label: d.label, due: new Date(d.due).toISOString(), source: d.source });
     return id;

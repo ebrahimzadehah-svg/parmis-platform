@@ -496,7 +496,12 @@ export class IncidentService {
       /* the steps of the case move its procedure */
       const S = SUBJECT(id);
       if (b.step === 'submit') await this.startProcedure(trx, ctx, id);
-      if (b.step === 'assess') { await this.syncProcedure(trx, ctx, id); await this.procedures.finish(trx, ctx, S, 'assess'); }
+      if (b.step === 'assess') {
+        await this.syncProcedure(trx, ctx, id); await this.procedures.finish(trx, ctx, S, 'assess');
+        /* reporting already assessed before the stage came: it counts */
+        const reg = r.regulatory ? json<Regulatory>(r.regulatory) : null;
+        if (reg && reg.reportable !== 'to-assess') await this.procedures.finish(trx, ctx, S, 'regulatory', 'done', 'Assessed before');
+      }
       if (b.step === 'start-investigation') await this.procedures.setPeople(trx, S, 'leader', [b.owner ?? a.me]);
       if (b.step === 'complete-investigation') await this.procedures.finish(trx, ctx, S, 'rca', 'done', note);
       if (b.step === 'approve-review') await this.procedures.finish(trx, ctx, S, 'review', 'done', note);
