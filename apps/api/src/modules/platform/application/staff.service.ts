@@ -218,6 +218,51 @@ export class StaffService implements SessionResolver {
   /* Console actions in the staff event log (who, what, on which company; never customer data) */
   async record(staffId: string, kind: string, detail: unknown): Promise<void> { await this.event(kind, true, { staffId, detail }); }
 
+  /* ---------- staff administration (owner) ---------- */
+
+  async list() {
+    const rows = await this.db.selectFrom('plat_staff_users').select(['id', 'email', 'display_name', 'role', 'status', 'created_at']).orderBy('created_at').execute();
+    const mfa = await this.db.selectFrom('plat_staff_mfa').select('staff_id').where('confirmed_at', 'is not', null).where('disabled_at', 'is', null).execute();
+    const last = await this.db.selectFrom('plat_staff_events').select(['staff_id', (eb) => eb.fn.max('at').as('at')]).where('kind', 'in', ['totp', 'totp-enrol']).where('succeeded', '=', true).groupBy('staff_id').execute();
+    const enrolled = new Set(mfa.map((m) => fromBin(m.staff_id)));
+    const lastOf = new Map(last.filter((l) => l.staff_id).map((l) => [fromBin(l.staff_id as Buffer), l.at]));
+    return rows.map((r) => ({
+      id: fromBin(r.id), email: r.email, displayName: r.display_name, role: r.role as StaffRole, status: r.status as 'active' | 'disabled',
+      mfaEnrolled: enrolled.has(fromBin(r.id)), createdAt: r.created_at, lastSignInAt: lastOf.get(fromBin(r.id)) ?? null,
+    }));
+  }
+
+  /* The last active owner can neither lose the role nor be disabled: the console must never lock itself out */
+  async update(staffId: string, patch: { role?: StaffRole; status?: 'active' | 'disabled' }, byStaffId: string): Promise<void> {
+    const u = await this.db.selectFrom('plat_staff_users').select(['role', 'status']).where('id', '=', toBin(staffId)).executeTakeFirst();
+    if (!u) throw new StaffError('not-allowed');
+    const losesOwner = u.role === 'owner' && u.status === 'active' && ((patch.role && patch.role !== 'owner') || patch.status === 'disabled');
+    if (losesOwner) {
+      const owners = await this.db.selectFrom('plat_staff_users').select((eb) => eb.fn.countAll().as('n')).where('role', '=', 'owner').where('status', '=', 'active').executeTakeFirst();
+      if (Number(owners?.n ?? 0) <= 1) throw new StaffError('not-allowed');
+    }
+    if (patch.status === 'disabled' && staffId === byStaffId) throw new StaffError('not-allowed');
+    const now = instant(new Date());
+    await this.db.updateTable('plat_staff_users').set({ ...(patch.role ? { role: patch.role } : {}), ...(patch.status ? { status: patch.status } : {}), updated_at: now }).where('id', '=', toBin(staffId)).execute();
+    if (patch.status === 'disabled') await this.db.updateTable('plat_staff_sessions').set({ revoked_at: now }).where('staff_id', '=', toBin(staffId)).where('revoked_at', 'is', null).execute();
+    await this.event('staff-updated', true, { staffId: byStaffId, detail: { target: staffId, ...patch } });
+  }
+
+  /* The console activity log: sign-ins and every console action, newest first */
+  async events(f: { limit?: number; before?: string; staffId?: string; actionsOnly?: boolean } = {}) {
+    let q = this.db.selectFrom('plat_staff_events as e').leftJoin('plat_staff_users as u', 'u.id', 'e.staff_id')
+      .select(['e.id', 'e.staff_id', 'u.display_name', 'e.email_normalized', 'e.kind', 'e.succeeded', 'e.detail', 'e.at'])
+      .orderBy('e.at', 'desc').orderBy('e.id', 'desc').limit(Math.min(f.limit ?? 100, 200));
+    if (f.before) q = q.where('e.at', '<', f.before);
+    if (f.staffId) q = q.where('e.staff_id', '=', toBin(f.staffId));
+    if (f.actionsOnly) q = q.where('e.kind', 'not like', 'totp%').where('e.kind', 'not in', ['password', 'sign-out', 'setup-redeemed']);
+    const rows = await q.execute();
+    return rows.map((r) => ({
+      id: fromBin(r.id), staffId: r.staff_id ? fromBin(r.staff_id) : null, staffName: r.display_name ?? null, email: r.email_normalized,
+      kind: r.kind.startsWith('totp:') ? 'totp' : r.kind, succeeded: Boolean(r.succeeded), detail: typeof r.detail === 'string' ? JSON.parse(r.detail) : r.detail, at: r.at,
+    }));
+  }
+
   /* ---------- profile ---------- */
 
   async profile(staffId: string) {

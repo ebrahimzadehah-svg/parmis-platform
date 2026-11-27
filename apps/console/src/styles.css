@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@pax/ui/styles.css";
+
+/* Classes used inside the design-system package must be generated too. */
+@source "../../../packages/ui/src";
+
+html, body, #root { height: 100%; }
+body { background: var(--bg); color: var(--fg); }

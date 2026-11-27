@@ -46,6 +46,12 @@ export function publicOrigin(env: NodeJS.ProcessEnv = process.env): string {
   return env.PAX_ENV === 'production' ? 'https://pax-parmis.fr' : 'https://staging.pax-parmis.fr';
 }
 
+/* Origin of the Owner Console (setup links for staff): admin.<public host> unless set */
+export function consoleOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.PAX_CONSOLE_ORIGIN) return env.PAX_CONSOLE_ORIGIN.replace(/\/+$/, '');
+  return env.PAX_ENV === 'production' ? 'https://admin.pax-parmis.fr' : 'https://admin.staging.pax-parmis.fr';
+}
+
 /* Origin of the customer web app (links in e-mails sent from the console build, whose own origin is the console's) */
 export function appOrigin(env: NodeJS.ProcessEnv = process.env): string {
   if (env.PAX_APP_ORIGIN) return env.PAX_APP_ORIGIN.replace(/\/+$/, '');

@@ -10,6 +10,9 @@
 #   tools/deploy/api-staging.sh demo owner EMAIL  administrator account for the owner in the demo company; a set-password link is e-mailed
 #   tools/deploy/api-staging.sh console    point the Owner Console (admin.staging, ADR-028) to the current API release
 #                                          (also done by deploy); same bundle, PAX_APP=console in ~/sites/admin-staging/.env
+#   tools/deploy/api-staging.sh console-web   build apps/console and publish it at the root of admin.staging (the folder's .htaccess,
+#                                          api/, .well-known/ and robots.txt stay; owner-IP rule kept)
+#   tools/deploy/api-staging.sh demo staff EMAIL [NAME]   console owner account; a setup link is e-mailed (address must be allowlisted)
 #   tools/deploy/api-staging.sh backup install|key FILE|run|list   nightly encrypted backup (tools/ops/backup; OA-2)
 #   tools/deploy/api-staging.sh web        build apps/web and publish it to /app/ (same origin as /api; the folder keeps the
 #                                          owner-IP restriction copied from /preview on the host, nothing of it is in the repository)
@@ -147,6 +150,9 @@ cmd_demo() {
     seed|reset|smtp-check|experiment-fulltext) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1" ;;
     owner) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo owner EMAIL" >&2; exit 2; }
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner '$2'" ;;
+    staff) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo staff EMAIL [NAME]" >&2; exit 2; }
+      local name="${3:-}"; [[ "$name" =~ ^[[:alpha:][:space:].\'-]*$ ]] || { echo "name: letters, spaces, dots, dashes only" >&2; exit 2; }
+      remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js staff '$2' '$name'" ;;
     *) echo "usage: $0 demo seed|reset|smtp-check|owner EMAIL" >&2; exit 2 ;;
   esac
 }
@@ -172,6 +178,29 @@ rm -rf "$b.prev"; [[ -d "$b" ]] && mv "$b" "$b.prev"; mv "$b.next" "$b"
 echo "web published to /app/ (previous copy in $b.prev)"
 REMOTE
   curl -fsS -o /dev/null -w 'web: /app/ answers %{http_code}\n' --max-time 10 "https://staging.pax-parmis.fr/app/" || true
+}
+
+CONSOLE_PUB="sites/admin-staging/public"
+cmd_console_web() {
+  cd "$ROOT"
+  npm run build -w @pax/console >/dev/null
+  # the folder's own CSP header (from the placeholder page) would block the app's scripts: keep only frame-ancestors there;
+  # the app's policy is the <meta> tag of its build (tools/csp). A dated copy of the rules file stays on the host.
+  remote bash -s -- "$CONSOLE_PUB" <<'REMOTE'
+set -euo pipefail
+P=~/"$1"
+grep -q 'Require ip' "$P/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+if grep -q "default-src 'none'; style-src 'unsafe-inline'" "$P/.htaccess"; then
+  cp "$P/.htaccess" "$P/../htaccess.bak-$(date +%Y%m%d-%H%M%S)"
+  sed -i "s|Header always set Content-Security-Policy \"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\"|Header always set Content-Security-Policy \"frame-ancestors 'none'\"|" "$P/.htaccess"
+  echo "console-web: folder CSP reduced to frame-ancestors (app CSP in its meta tag)"
+fi
+mkdir -p "$P/assets"
+REMOTE
+  rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
+  rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/index.html "$HOST:$CONSOLE_PUB/index.html"
+  rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
+  curl -fsS -o /dev/null -w 'console-web: / answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/" || true
 }
 
 cmd_backup() {
@@ -208,7 +237,8 @@ case "${1:-}" in
   switch) [[ -n "${2:-}" ]] || { echo "usage: $0 switch <release-id>" >&2; exit 2; }; cmd_switch "$2" ;;
   status) cmd_status ;;
   selftest) cmd_selftest ;;
-  demo) cmd_demo "${2:-}" "${3:-}" ;;
+  demo) cmd_demo "${2:-}" "${3:-}" "${4:-}" ;;
+  console-web) cmd_console_web ;;
   web) cmd_web ;;
   console) cmd_console ;;
   backup) cmd_backup "${2:-}" "${3:-}" ;;

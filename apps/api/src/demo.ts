@@ -66,13 +66,30 @@ const PEOPLE = [
       await owner(database, fromBin(existing.id), process.argv[3] ?? '');
       return;
     }
-    if (cmd !== 'seed') { console.error('usage: demo.js seed | reset | owner <e-mail>'); process.exitCode = 2; return; }
+    if (cmd === 'staff') { await consoleOwner(database, process.argv[3] ?? '', process.argv.slice(4).join(' ')); return; }
+    if (cmd !== 'seed') { console.error('usage: demo.js seed | reset | owner <e-mail> | staff <e-mail> [name]'); process.exitCode = 2; return; }
     if (existing) { console.error('demo: the demo company exists; run "reset" first'); process.exitCode = 1; return; }
     await seed(database);
   } finally {
     await database.close(); await mig.destroy();
   }
 })().catch((e) => { console.error('demo failed:', (e as Error).message, (e as Error).stack?.split('\n').slice(1, 6).join(' | ')); process.exit(1); });
+
+/* The first console owner (PHASE4_PLAN 4.1/4.4): creates the staff account, or sends a new link if it exists, by e-mail */
+async function consoleOwner(database: Database, emailArg: string, nameArg: string) {
+  const email = emailArg.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { console.error('usage: demo.js staff <e-mail> [name]'); process.exitCode = 2; return; }
+  const smtp = smtpFromEnv();
+  if (!smtp || !allowedRecipient(email, smtp)) { console.error('staff: the address is not on PAX_MAIL_ALLOWLIST (or SMTP is not configured): no link would arrive'); process.exitCode = 1; return; }
+  const { StaffService } = await import('./modules/platform/public-api');
+  const { setupLink, setupMail } = await import('./modules/console/application/staff-admin.service');
+  const staff = new StaffService(database);
+  const name = nameArg.trim() || 'PAX Owner';
+  const existing = await staff.staffIdByEmail(email);
+  const token = existing ? await staff.issueSetup(existing) : (await staff.createStaff(email, name, 'owner', null)).setupToken;
+  await mailerFromEnv().send(setupMail(email, name, setupLink(token)));
+  console.log(`staff: console owner ${existing ? 'exists; a new setup link was sent' : 'created; a setup link was sent'} (valid 24 hours)`);
+}
 
 /* The owner's own administrator account in the demo company (ADR-026 follow-up, owner's request 1405/09/05) */
 async function owner(database: Database, tid: string, emailArg: string) {
