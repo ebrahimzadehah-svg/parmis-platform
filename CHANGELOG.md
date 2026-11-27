@@ -6,6 +6,16 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Schedule quality, monthly report and period closing (PC-8) — 2026-11-27 [1405/09/06]
+- Domain dcma.ts (ADR-038, C-140 to C-143): DCMA 14 points with the legacy thresholds, a real critical path test on a
+  copy, CPLI and BEI against the baseline; 3 tests.
+- Migration 0025 period closes; sensitive permission period.close, project-controller template v6; close up to the
+  data date, reopen with a reason, both audited; progress, actual dates and costs inside a closed period refused with
+  409 period-closed while plan edits stay possible.
+- Web: live DCMA dialog from the schedule health chip; monthly report tab (summary, progress by WBS group with S-curve,
+  EVM, milestones, work of the month, delays, costs, resources, look-ahead, DCMA, signatures) that prints on its own;
+  period panel with history. Selftest 241/241.
+
 ### Cost control and earned value (PC-7) — 2026-11-27 [1405/09/06]
 - Domain engine (evm.ts, ADR-037): base currency and rates, CBS (budget, committed, actual, remaining commitment, ETC,
   EAC, variance), PV from the cost-loaded plan on baseline dates, EV from activity budgets × progress, AC without
