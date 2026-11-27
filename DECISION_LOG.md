@@ -348,6 +348,13 @@
 - **تصمیم:** [EXPERIENCE_PLAN](docs/strategy/EXPERIENCE_PLAN.md) بر ماژول‌های Phase 6 مقدم است: (۱) پوسته‌ی تازه (خانه‌ی «امروز من»، پروژه‌ها با سلامت، منوی داخل پروژه، تنظیمات جدا، ⌘K)؛ (۲) قطعه‌های مشترک قدرتمند (جدول کار، گانت، پنل جزئیات، داشبورد، ورود از فایل)؛ (۳) هر ماژول با فهرست کامل امکانات نسخه‌ی قدیمی (برای کنترل پروژه: [LEGACY_PROJECT_CONTROLS_INVENTORY](docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md))؛ (۴) «دروازه‌ی تجربه» کنار دروازه‌ی برابری: تحویل فقط پس از مرور واقعی مالک.
 - **پیامد:** گام اول کنترل پروژه (زبانه‌ی ساده‌ی برنامه‌ی زمانی) نمونه‌ی اولیه است، نه تحویل؛ API و موتور آن می‌ماند و رابط آن جایگزین می‌شود. هیچ هزینه یا خرید کتابخانه‌ای لازم نیست.
 
+## ADR-033 — بازطراحی سراسری رابط کاربری: دو گزینه‌ی اجراپذیر برای انتخاب مالک
+
+- **وضعیت:** در انتظار انتخاب مالک (۱۴۰۵/۰۹/۰۶). مبنا: اصلاحیه‌ی مالک «Global Enterprise UI/UX Redesign & Professional Application Design System».
+- **تصمیم:** پیش از گسترش هر رابط تازه، دو گزینه‌ی کامل و قابل کار با داده‌ی ساختگی یکسان روی ۱۲ صفحه ساخته و در مسیر محافظت‌شده‌ی Staging منتشر شد: **A — Premium Light** و **B — Premium Hybrid** ([DESIGN_REVIEW](docs/design/DESIGN_REVIEW.md)، کد `apps/design-review`، نشانی `/preview/app-design/` فقط از IP مالک). محک بین‌المللی با منبع: [UX_BENCHMARK_REPORT](docs/design/UX_BENCHMARK_REPORT.md). اسناد: [PAX_DESIGN_SYSTEM](docs/design/PAX_DESIGN_SYSTEM.md)، [APPLICATION_SHELL_ARCHITECTURE](docs/design/APPLICATION_SHELL_ARCHITECTURE.md)، [PLATFORM_OWNER_UX](docs/design/PLATFORM_OWNER_UX.md)، [COMPANY_WORKSPACE_UX](docs/design/COMPANY_WORKSPACE_UX.md)، [DASHBOARD_ARCHITECTURE](docs/design/DASHBOARD_ARCHITECTURE.md)، [SPECIALIST_WORKSPACE_PATTERNS](docs/design/SPECIALIST_WORKSPACE_PATTERNS.md)، [UI_UX_ACCEPTANCE_CRITERIA](docs/design/UI_UX_ACCEPTANCE_CRITERIA.md).
+- **حفظ‌شده:** همه‌ی سرویس‌ها، پایگاه داده، جداسازی Tenant، احراز هویت، مجوزها، گردش کار، Entitlement، Audit، معماری استقرار و وب‌سایت عمومی تأییدشده؛ هیچ API برای ظاهر عوض نشد. فناوری همان ADR-017 است (Tailwind + Radix + React)؛ هیچ کتابخانه‌ی پولی اضافه نشد.
+- **پس از انتخاب:** قطعه‌های مشترک به `packages/ui` می‌روند، برنامه‌ی مشتری و کنسول پوسته و الگوهای تازه را می‌گیرند، و ماژول‌ها روی همین طراحی ادامه می‌یابند. تا آن زمان الگوی ساده‌ی فعلی به ماژول تازه‌ای گسترش نمی‌یابد.
+
 ## تصمیم‌های Phase 1
 
 - ~~مدل Multi-Tenant~~ ← ADR-011 (پایگاه داده‌ی مشترک با جداسازی سه‌لایه، آماده برای ترکیبی)

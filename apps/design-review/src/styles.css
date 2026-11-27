@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "@pax/ui/styles.css";
+
+@source "../../../packages/ui/src";
+
+/* ------------------------------------------------------------------------------------------------
+   Design review 2: two alternatives on the same tokens (docs/design/PAX_DESIGN_SYSTEM.md).
+   data-alt = a (Premium Light) | b (Premium Hybrid); data-theme = light | dark; data-density.
+   Only the navigation surfaces, density and a few emphasis rules differ, so the comparison is fair.
+   ------------------------------------------------------------------------------------------------ */
+
+:root {
+  --font-latin: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-fa: "Vazirmatn Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  /* navigation surfaces (alternative A, light) */
+  --sb-bg: #fbfbfc;
+  --sb-fg: #27272a;
+  --sb-fg-2: #6b6b73;
+  --sb-hover: #f1f1f3;
+  --sb-active: #e9f4f2;
+  --sb-active-fg: #0f6f62;
+  --sb-line: #e8e8eb;
+  --sb-tile: #168575;
+  --top-bg: #ffffff;
+  --radius-card: 12px;
+  --page-pad: 28px;
+  --h1: 22px;
+}
+
+[data-alt="b"] {
+  --sb-bg: #15171c;
+  --sb-fg: #e7e8ea;
+  --sb-fg-2: #9a9ca3;
+  --sb-hover: #1f2228;
+  --sb-active: #262a31;
+  --sb-active-fg: #ffffff;
+  --sb-line: #262931;
+  --sb-tile: #22a690;
+  --top-bg: var(--surface);
+  --radius-card: 8px;
+  --page-pad: 20px;
+  --h1: 19px;
+  --fs-body: 13px;
+}
+
+[data-theme="dark"] {
+  --sb-bg: #0d0d10;
+  --sb-fg: #e7e8ea;
+  --sb-fg-2: #9a9ca3;
+  --sb-hover: #18181b;
+  --sb-active: #10302a;
+  --sb-active-fg: #5fd3bd;
+  --sb-line: #1f1f23;
+  --top-bg: var(--surface);
+}
+[data-alt="b"][data-theme="dark"] {
+  --sb-bg: #0a0b0d;
+  --sb-active: #1d2026;
+  --sb-active-fg: #ffffff;
+}
+
+html { font-family: var(--font-latin); font-size: var(--fs-body); background: var(--bg); color: var(--fg); }
+html[lang="fa"] { font-family: var(--font-fa); }
+body { margin: 0; -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; }
+.ltr { direction: ltr; unicode-bidi: isolate; }
+
+/* sidebar scrollbar on dark navigation */
+.sb-scroll { scrollbar-width: thin; scrollbar-color: var(--sb-line) transparent; }
+.thin-scroll { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* concept stripe for screens or blocks that are not operational features */
+.concept-stripe { background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgb(201 103 28 / 0.08) 8px 16px); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

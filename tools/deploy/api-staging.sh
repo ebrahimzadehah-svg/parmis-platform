@@ -14,6 +14,7 @@
 #                                          api/, .well-known/ and robots.txt stay; owner-IP rule kept)
 #   tools/deploy/api-staging.sh demo staff EMAIL [NAME]   console owner account; a setup link is e-mailed (address must be allowlisted)
 #   tools/deploy/api-staging.sh backup install|key FILE|run|list   nightly encrypted backup (tools/ops/backup; OA-2)
+#   tools/deploy/api-staging.sh design-review   build apps/design-review and publish it at /preview/app-design/ (owner IP only)
 #   tools/deploy/api-staging.sh web        build apps/web and publish it to /app/ (same origin as /api; the folder keeps the
 #                                          owner-IP restriction copied from /preview on the host, nothing of it is in the repository)
 # Release ids are UTC timestamps, so name order is release order. The spike's plain dist/ was kept as
@@ -180,6 +181,24 @@ REMOTE
   curl -fsS -o /dev/null -w 'web: /app/ answers %{http_code}\n' --max-time 10 "https://staging.pax-parmis.fr/app/" || true
 }
 
+# Design review 2 (docs/design/DESIGN_REVIEW.md): apps/design-review at /preview/app-design/ (owner IP only, inherited from
+# /preview/.htaccess). Two entry folders a/ and b/ open the same build on alternative A or B.
+DESIGN_DIR="sites/staging/public/preview/app-design"
+cmd_design_review() {
+  cd "$ROOT"
+  npm run build -w @pax/design-review >/dev/null
+  mkdir -p apps/design-review/dist/a apps/design-review/dist/b
+  for x in a b; do printf '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>PAX design %s</title><script>location.replace("../#/%s/home")</script>' "$x" "$x" > "apps/design-review/dist/$x/index.html"; done
+  remote bash -s -- "$DESIGN_DIR" <<'REMOTE'
+set -euo pipefail
+D=~/"$1"
+grep -q 'Require ip' "$(dirname "$D")/.htaccess" || { echo "access rule missing on /preview: not publishing" >&2; exit 1; }
+mkdir -p "$D"
+REMOTE
+  rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/design-review/dist/ "$HOST:$DESIGN_DIR/"
+  curl -sS -o /dev/null -w 'design-review: /preview/app-design/ answers %{http_code} (403 from outside the owner IP is expected)\n' --max-time 10 "https://staging.pax-parmis.fr/preview/app-design/" || true
+}
+
 CONSOLE_PUB="sites/admin-staging/public"
 cmd_console_web() {
   cd "$ROOT"
@@ -240,6 +259,7 @@ case "${1:-}" in
   demo) cmd_demo "${2:-}" "${3:-}" "${4:-}" ;;
   console-web) cmd_console_web ;;
   web) cmd_web ;;
+  design-review) cmd_design_review ;;
   console) cmd_console ;;
   backup) cmd_backup "${2:-}" "${3:-}" ;;
   *) sed -n '2,23p' "$0"; exit 2 ;;

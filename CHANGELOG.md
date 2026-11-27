@@ -4,6 +4,16 @@ All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). 
 `YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
 every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
 
+## [Unreleased] — Global UI/UX redesign (ADR-033), staging preview only
+
+### Design review 2 — 2026-11-27 [1405/09/06]
+- International benchmark with sources (SaaS administration, modern enterprise UX, specialist industrial software) and
+  eight design documents in docs/design (design system v2, shell, owner console, company workspace, dashboards,
+  specialist workspaces, acceptance criteria, review guide).
+- `apps/design-review`: two executable alternatives (A Premium Light, B Premium Hybrid) on twelve screens with the same
+  synthetic data, in Persian, English and French, light and dark, desktop and mobile; schedule workspace calculates live
+  with the server's engine; published owner-only at /preview/app-design/.
+
 ## [Unreleased] — Phase 6 (Business modules), staging only
 
 ### 6.1 Project controls, first step — 2026-11-27 [1405/09/06]

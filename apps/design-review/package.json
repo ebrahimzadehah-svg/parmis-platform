@@ -1,0 +1,31 @@
+{
+  "name": "@pax/design-review",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Design review 2 (Global UI/UX redesign): two executable alternatives (A Premium Light, B Premium Hybrid) on twelve screens with the same synthetic data. Preview only, not the product. See docs/design/DESIGN_REVIEW.md.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5186 --strictPort",
+    "build": "tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/vazirmatn": "^5.3.0",
+    "@pax/domain": "*",
+    "@pax/ui": "*",
+    "@radix-ui/react-direction": "^1.2.0",
+    "lucide-react": "^1.80.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.7.2",
+    "vite": "^8.3.8"
+  }
+}
