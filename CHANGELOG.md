@@ -6,6 +6,16 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Calendars, weights, look-ahead and schedule tools (PC-9) — 2026-11-27 [1405/09/06]
+- Engine (D-04, ADR-040): chosen working days (ISO) and extra working dates in makeCal; activity calendars that stand
+  on their own; legacy output unchanged (golden master green). Progress weights through the facade (manual or budget);
+  lookahead.ts (readiness, PPC, reasons). 8 new domain tests.
+- Migrations 0027 (activity calendars, project week, weighting, steps) and 0028 (weekly plans and commitments); API for
+  weekly plans; steps set the percentage on the server; budget weights shared as shares only.
+- Web: calendar editor with presets and day toggles, activity calendar and weight in the details, weighted steps,
+  what-if strip, ready-made and saved views, network diagram, printed Gantt (A4 landscape, repeated headers), look-ahead
+  tab with weekly commitments, closing a week, PPC trend and Pareto of reasons. Selftest 255/255.
+
 ### Change management (PC-8b) — 2026-11-27 [1405/09/06]
 - Domain changes.ts (ADR-039): the legacy flow, trend risk and approved totals, the schedule part of a change (a new
   activity after the affected ones or lengthening them) and a baseline revision with only this change; 5 tests.
