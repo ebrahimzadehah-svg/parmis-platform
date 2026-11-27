@@ -6,6 +6,21 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Site and daily reports, step S-2 (PHASE6_PLAN 6.3) — 2026-11-27 [1405/09/06]
+- Materials of the project (code, unit, quantity required) and, per work, how much of each material a unit of work uses;
+  deliveries of materials in the daily report (supplier, waybill); balance of materials from approved reports only
+  (received, used, on site, still to deliver; filters for negative stock and unlinked materials; CSV export).
+- Addenda to a sent or approved report (text and up to 4 photos) that never change the report or its approval.
+- The client's certificate of each report (sent, approved, approved with changes, rejected; dates, reference, signed
+  scan) with our decision on each figure he changed: an accepted or agreed figure replaces ours in the schedule's
+  progress and in the consumption of materials, ours stays in the report. Changes not accepted go to a discrepancy
+  register with follow-up status, owner, next action date (overdue flagged) and history.
+- Stoppage log: numbered stoppages with cause, affected activities and responsible party; resolved, then confirmed by a
+  supervisor or the site manager who did not record it, or voided with a reason; confirmed stoppages not caused by the
+  contractor are counted as evidence of delay (count and days).
+- Site dashboard (14 to 90 days): people, man-hours, machines and stoppage hours per day; days without lost-time
+  injury, LTIFR and TRIR from approved reports. Sections of the form chosen per report unit. Migration 0040.
+
 ### Site and daily reports, step S-1 (PHASE6_PLAN 6.3) — 2026-11-27 [1405/09/06]
 - Report units (phase × discipline) with reporters and approvers, the list of works linked to schedule activities.
 - Daily reports: works by our crews, subcontractors or staff (listed or not), completed activities, people, office staff,
