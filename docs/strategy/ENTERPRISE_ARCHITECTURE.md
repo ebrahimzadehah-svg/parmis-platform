@@ -244,13 +244,13 @@
 | 3. Operational Structure | ✅ واحد عملیاتی با چرخه‌ی عمر، پروژه‌ی وصل به واحد، دامنه‌ی مجوز (Migration `0031`) |
 | 4. Portfolio Foundation | ✅ پورتفولیوی پایه با قواعد تجمیع |
 | 5. Module Boundary Refactoring | ✅ در طراحی: `document-control` جدا شد. تا اینجا کدی جابه‌جا نشد، چون ماژول‌های درگیر هنوز ساخته نشده‌اند |
-| 6. Shared Services Alignment | ⏳ فرم‌ها در Context واحد عملیاتی؛ شماره‌گذاری با دامنه‌ی واحد |
+| 6. Shared Services Alignment | ✅ فرم در Context واحد عملیاتی، سری شماره‌ی هر واحد، درخواست تأیید با واحد (تأییدکننده‌ی هر واحد پیدا می‌شود) (Migrationهای `0032` تا `0034`) |
 | 7. Product Catalog | ✅ نقشه‌ی محصول (۲۳۸ قابلیت)؛ پنج ماژول تازه در کاتالوگ (Migration `0030`) |
 | 8. Owner Console | ✅ زبانه‌ی «نقشه‌ی محصول» با سه وضعیت. ⏳ مدیریت Suite و الگو، نسخه‌ی انتشار، آمار مصرف، سلامت، پشتیبانی، هزینه‌ی AI |
 | 9. Customer Workspace & Navigation | ✅ محیط واحد و پورتفولیو، Context Switcher، منوی تطبیقی (بدون منوی خالی) |
-| 10. Industry Previews | ⏳ پیش‌نمایش ساختاری نیروگاه، تولید، EPC، نفت و گاز، ایمنی فرایند، بازرگانی (فقط در Staging و کنسول) |
+| 10. Industry Previews | ✅ صفحه‌ی «راهکارهای صنعتی» در کنسول (فقط مالک): انرژی تجدیدپذیر، تولید، EPC، نفت و گاز، مشاور ایمنی فرایند، بازرگانی؛ ساختار، ماژول‌ها، شاخص‌ها با فرمول و استاندارد، جریان‌ها (`packages/shared/src/industries.ts`) |
 | 11. Subscription & Entitlements | ✅ پایه (ADR-029). ⏳ Suiteهای صنعتی تازه به‌صورت پیش‌نویس |
-| 12. Public Website | ⏳ هم‌راستایی محتوا با «Unified Enterprise Management Platform» |
+| 12. Public Website | ✅ روی Staging: ۲۰ ماژول (۸ تازه با وضعیت «برنامه‌ریزی‌شده»)، گروه «تولید، دارایی و انرژی»، ۹ صنعت، متن خانه (سایت، نیروگاه، انبار، پورتفولیو)؛ طراحی تأییدشده دست نخورد |
 | 13. Validation | ✅ سناریوهای C، E، I در Selftest. بقیه با ماژول خودشان (بخش ۱۳) |
 | 14. Progressive Module Development | ادامه‌ی 6.2 فرم‌ها و بعد ماژول‌ها به ترتیب PHASE6_PLAN |
 

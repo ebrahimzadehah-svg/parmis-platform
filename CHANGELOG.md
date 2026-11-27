@@ -6,6 +6,16 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Enterprise amendment, second step (ADR-043) — 2026-11-27 [1405/09/06]
+- Forms for operational units: approval requests remember the unit (migration 0032), numbering series per unit
+  (0033), forms filed for a unit with its own numbers (0034); unit-level approvers found and checked; one shared
+  loader of the company structure; form roles v3 see the units they work in. Web: project-or-unit context in the form
+  editor, forms tab on each unit, attaching an existing project to its unit. Selftest 315/315.
+- Industry solutions (packages/shared industries.ts): six industries with structure, suite, KPIs (formula, unit,
+  standard, owning module) and flows; console page Industry solutions (owner-only concept preview).
+- Website (staging): eight new module pages with planned status, Industrial operations and energy group, nine
+  industries, home wording for sites, plants, warehouses and portfolios; 119 pages.
+
 ### Unified enterprise architecture (ADR-043) — 2026-11-27 [1405/09/06]
 - Capability map in code (packages/shared capabilities.ts, organization.ts): 238 capabilities (core services, modules,
   submodules, add-ons, industry extensions, suites, templates, country packs) with contexts, data ownership,
