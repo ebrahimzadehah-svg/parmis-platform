@@ -6,6 +6,15 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Owner console, system and readiness (ADR-043) — 2026-11-27 [1405/09/06]
+- System and security page: background work and event delivery (counts by kind, oldest waiting, retries, stuck,
+  dead letters), sign-in security (users, two-step adoption, open sessions, locked accounts, 14-day chart, failure
+  reasons, noisy sources as a count), audit chain check for every company (intact or broken only), usage against
+  limits, release history (migration 0035_platform_releases, recorded at boot) and the honest PAX Intelligence state
+  (no provider, no tool). Figures only through public APIs; the architecture rule allows exactly these calls.
+- Module readiness board: built, released, on sale, in use, the next gate and the build order for every module.
+- Website: the ecosystem ring holds the twenty modules without overlap (ordered by group, cards on two radii).
+
 ### Enterprise amendment, second step (ADR-043) — 2026-11-27 [1405/09/06]
 - Forms for operational units: approval requests remember the unit (migration 0032), numbering series per unit
   (0033), forms filed for a unit with its own numbers (0034); unit-level approvers found and checked; one shared
