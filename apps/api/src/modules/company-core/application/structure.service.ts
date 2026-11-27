@@ -181,11 +181,17 @@ export class StructureService {
     return { legalEntityId: id(r.legal_entity_id), ownerIds: r.manager_user_id ? [fromBin(r.manager_user_id)] : [] };
   }
 
+  /* the manager of a portfolio always sees it (its members stay filtered by his own access); others need the permission */
+  private async mayViewPortfolio(ctx: RequestContext, r: Record<string, any>): Promise<boolean> {
+    if (r.manager_user_id && this.me(ctx) && fromBin(r.manager_user_id) === this.me(ctx)) return true;
+    return (await this.authz.check(ctx, 'company-core.portfolio.view', StructureService.portfolioScope(r))).allowed;
+  }
+
   private async portfoliosOf(ctx: RequestContext, kind: PortfolioMemberKind, memberId: string) {
     const rows = await this.db(ctx).selectFrom('core_portfolio_members as m').innerJoin('core_portfolios as p', 'p.id', 'm.portfolio_id')
       .select(['p.id', 'p.code', 'p.name', 'p.portfolio_type', 'p.legal_entity_id', 'p.manager_user_id']).where('m.member_kind', '=', kind).where('m.member_id', '=', toBin(memberId)).execute();
     const out = [];
-    for (const r of rows) if ((await this.authz.check(ctx, 'company-core.portfolio.view', StructureService.portfolioScope(r))).allowed) out.push({ id: fromBin(r.id), code: r.code, name: r.name, type: r.portfolio_type });
+    for (const r of rows) if (await this.mayViewPortfolio(ctx, r)) out.push({ id: fromBin(r.id), code: r.code, name: r.name, type: r.portfolio_type });
     return out;
   }
 
@@ -211,7 +217,7 @@ export class StructureService {
     }
     const r = await db.selectFrom('core_portfolios').select(['code', 'name', 'portfolio_type', 'legal_entity_id', 'manager_user_id']).where('id', '=', b).executeTakeFirst();
     if (!r) return { visible: false };
-    return { visible: (await this.authz.check(ctx, 'company-core.portfolio.view', StructureService.portfolioScope(r))).allowed, code: r.code, name: r.name, extra: { type: r.portfolio_type } };
+    return { visible: await this.mayViewPortfolio(ctx, r), code: r.code, name: r.name, extra: { type: r.portfolio_type } };
   }
 
   /* distinct leaf members through nested portfolios (each counted once), cycle-safe */
@@ -237,7 +243,7 @@ export class StructureService {
     const n = new Map(counts.map((c) => [fromBin(c.portfolio_id), Number(c.n)]));
     const items = [];
     for (const r of rows) {
-      if (!(await this.authz.check(ctx, 'company-core.portfolio.view', StructureService.portfolioScope(r))).allowed) continue;
+      if (!(await this.mayViewPortfolio(ctx, r))) continue;
       items.push({ id: fromBin(r.id), code: r.code, name: r.name, type: r.portfolio_type, legalEntityId: id(r.legal_entity_id), managerUserId: id(r.manager_user_id), description: r.description ?? null, status: r.status, members: n.get(fromBin(r.id)) ?? 0, version: Number(r.version) });
     }
     return { items, canCreate: (await this.authz.check(ctx, 'company-core.portfolio.manage')).allowed };
@@ -246,8 +252,7 @@ export class StructureService {
   async getPortfolio(ctx: RequestContext, portfolioId: string) {
     const db = this.db(ctx);
     const r = await db.selectFrom('core_portfolios').selectAll().where('id', '=', toBin(portfolioId)).executeTakeFirst();
-    if (!r) throw notFound();
-    await this.authz.assert(ctx, 'company-core.portfolio.view', StructureService.portfolioScope(r));
+    if (!r || !(await this.mayViewPortfolio(ctx, r))) throw notFound();
     const direct = await db.selectFrom('core_portfolio_members').select(['member_kind', 'member_id', 'added_at']).where('portfolio_id', '=', toBin(portfolioId)).execute();
     const members = []; let hidden = 0;
     for (const m of direct) {
