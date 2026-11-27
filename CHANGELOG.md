@@ -4,7 +4,16 @@ All notable changes to PAX. Dates are Gregorian (Persian calendar in brackets). 
 `YYYYMMDD-HHMMSS-<commit>`; nothing is in production yet. Details of each package: [docs/phase3/PHASE3_PLAN.md](docs/phase3/PHASE3_PLAN.md);
 every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGELOG.md); decisions: [DECISION_LOG.md](DECISION_LOG.md).
 
-## [Unreleased] — Global UI/UX redesign (ADR-033), staging preview only
+## [Unreleased] — Global UI/UX redesign (ADR-033), staging
+
+### Design B in the product — 2026-11-27 [1405/09/06]
+- Alternative B (Premium Hybrid) chosen on the owner's delegation. Navigation tokens (graphite) with contrast tests and a
+  `.nav-dark` scope in @pax/ui; compact density by default (user can choose comfortable).
+- Customer app: new shell (company and project contexts, rail, drawer and bottom bar on mobile, ⌘K palette, quick create),
+  My day on real data, module launcher, project dashboard from the calculated schedule, full-width schedule workspace on
+  the real API (live calculation with the domain engine, grid and Gantt, editing, drag to move or resize, relationships,
+  settings, undo/redo, health checks, save with version check). Console sidebar graphite.
+
 
 ### Design review 2 — 2026-11-27 [1405/09/06]
 - International benchmark with sources (SaaS administration, modern enterprise UX, specialist industrial software) and
