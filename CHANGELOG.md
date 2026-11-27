@@ -6,6 +6,19 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Cost control and earned value (PC-7) — 2026-11-27 [1405/09/06]
+- Domain engine (evm.ts, ADR-037): base currency and rates, CBS (budget, committed, actual, remaining commitment, ETC,
+  EAC, variance), PV from the cost-loaded plan on baseline dates, EV from activity budgets × progress, AC without
+  advances, SPI, CPI, earned schedule and forecast finish, EAC by five methods, ETC, VAC, TCPI; costPicture shared by
+  server and browser; 7 tests.
+- Migration 0024: cost settings, cost accounts, commitments, costs, the cost account of a resource, EVM figures kept on
+  progress points; permission cost.manage, project-controller template v5; API for settings, accounts, commitments and
+  costs (409 for an account or commitment in use).
+- Web: Cost and EVM tab (indicators, analysis, PV/EV/AC curve, SPI/CPI trend, planned and actual cost per month, CBS
+  editor with accounts from resource kinds, commitments and costs, settings with rates); account column on resources.
+  Selftest 233/233.
+- Tender and price estimation recorded as a separate module, built last with the owner (ADR-036).
+
 ### Resources and cost (PC-6) — 2026-11-27 [1405/09/06]
 - Five resource kinds (labor, equipment, material, subcontract, other) with unit, unit price and currency (ADR-035);
   company resource library and project resources in one table, migration 0023 (pc_resources, pc_resource_overheads,
