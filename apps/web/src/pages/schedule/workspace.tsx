@@ -6,11 +6,11 @@
    Only real data: no progress, baseline or resource figures are shown until those steps exist. */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, CalendarClock, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
+  AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, CalendarClock, Download, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
   IndentIncrease, Link2, Minus, PanelBottomClose, PanelBottomOpen, Plus, Redo2, Save, Search, Settings2, ShieldCheck, Trash2, Undo2, Upload, Zap,
 } from 'lucide-react';
 import {
-  Button, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
+  Button, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
   Tabs, TabsContent, TabsList, TabsTrigger, Tooltip,
 } from '@pax/ui';
 import { calculateSchedule, type ScheduledActivity } from '@pax/domain';
@@ -19,6 +19,8 @@ import { invalidate } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
 import { errorText, SelectField, TextField, useToast } from '@/lib/ui';
+import type { IoSchedule } from '@pax/domain';
+import { ImportDialog, useExport } from './io';
 
 type Rel = 'FS' | 'SS' | 'FF' | 'SF' | 'FSM';
 type Cal = 'all' | 'fri' | 'thufri';
@@ -65,7 +67,7 @@ function calc(m: Model, kids: Map<string, string[]>): Ok | Bad {
   return r.ok ? { ok: true, finish: r.projectFinish, rows: new Map(r.activities.map((x) => [x.id, x])), ms } : { ok: false, issues: r.issues, ms };
 }
 
-export function ScheduleWorkspace({ projectId, data }: { projectId: string; data: ScheduleData }) {
+export function ScheduleWorkspace({ projectId, data, project }: { projectId: string; data: ScheduleData; project: { code: string; name: string } }) {
   const { t, fmt } = useT();
   const s = t.schedule; const w = t.schedule.ws;
   const toast = useToast();
@@ -107,6 +109,32 @@ export function ScheduleWorkspace({ projectId, data }: { projectId: string; data
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [serverIssues, setServerIssues] = useState<Set<string>>(new Set());
+  const [importing, setImporting] = useState(false);
+  const exportFile = useExport();
+
+  /* import: one undoable edit; new ids, codes kept unique against what stays */
+  const applyImport = (io: IoSchedule, mode: 'replace' | 'append') => {
+    const ids = new Map(io.activities.map((x) => [x.key, crypto.randomUUID()]));
+    const keep = mode === 'append' ? m.rows : [];
+    const used = new Set(keep.map((r) => r.code.toLowerCase()));
+    const rows: Row[] = io.activities.map((x) => {
+      let code = x.code; let n = 2; while (used.has(code.toLowerCase())) code = `${x.code}-${n++}`; used.add(code.toLowerCase());
+      return { id: ids.get(x.key)!, parentId: x.parentKey ? ids.get(x.parentKey) ?? null : null, code, name: x.name || code, dur: x.milestone ? 0 : Math.max(1, Math.round(x.durationDays)), milestone: x.milestone, kind: x.milestone ? x.milestoneKind ?? 'finish' : null,
+        preds: x.predecessors.filter((p) => ids.has(p.key)).map((p) => ({ id: ids.get(p.key)!, type: p.type, lag: p.lagDays })), constraint: x.constraint ?? null };
+    });
+    commit({ rows: [...keep, ...rows], settings: mode === 'replace' && io.start ? { ...m.settings, startDate: io.start } : m.settings });
+    setSel(rows[0]?.id ?? null);
+    toast(fill(t.schedule.io.applied, { n: fmt.num(rows.length) }));
+  };
+  const doExport = (kind: 'xer' | 'msp' | 'xlsx' | 'csv') => {
+    const name = exportFile(kind, {
+      projectCode: project.code, projectName: project.name,
+      schedule: { start: m.settings.startDate, calendar: m.settings.calendar, holidays: m.settings.holidays, warnings: [],
+        activities: m.rows.map((r) => ({ key: r.id, parentKey: r.parentId, code: r.code, name: r.name, durationDays: r.milestone || kids.has(r.id) ? 0 : r.dur, milestone: r.milestone && !kids.has(r.id), milestoneKind: r.kind ?? undefined, constraint: r.constraint as never, predecessors: kids.has(r.id) ? [] : r.preds.map((p) => ({ key: p.id, type: p.type, lagDays: p.lag })) })) },
+      dates: new Map([...(cur?.rows.values() ?? [])].map((x) => [x.id, { start: x.earlyStart, finish: x.earlyFinish, float: x.totalFloat }])),
+    });
+    toast(fill(t.schedule.io.exported, { f: name }));
+  };
 
   /* calendar of this schedule, for converting drags into working days */
   const working = useCallback((d: number) => {
@@ -322,7 +350,14 @@ export function ScheduleWorkspace({ projectId, data }: { projectId: string; data
         <Toggle on={show.links} onClick={() => setShow((x) => ({ ...x, links: !x.links }))} icon={<Link2 />} label={w.links} />
         {m.settings.dataDate && <Toggle on={show.dataDate} onClick={() => setShow((x) => ({ ...x, dataDate: !x.dataDate }))} icon={<CalendarClock />} label={w.dataDate} />}
         <div className="ms-auto flex items-center gap-1">
-          <Tooltip content={w.importSoon}><span><Button size="sm" variant="ghost" disabled><Upload className="size-3.5" />XER / Excel</Button></span></Tooltip>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="sm" variant="ghost"><Upload className="size-3.5" />{t.schedule.io.menu}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {edit && <><DropdownMenuItem onSelect={() => setImporting(true)}><Upload className="size-4" />{t.schedule.io.import}</DropdownMenuItem><DropdownMenuSeparator /></>}
+              <DropdownMenuLabel>{t.schedule.io.export}</DropdownMenuLabel>
+              {(['xer', 'msp', 'xlsx', 'csv'] as const).map((k) => <DropdownMenuItem key={k} disabled={!m.rows.length || !result.ok} onSelect={() => doExport(k)}><Download className="size-4" />{t.schedule.io[k]}</DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <IconBtn label={w.settings} onClick={() => setSettingsOpen(true)}><Settings2 /></IconBtn>
           <IconBtn label={panel ? w.hideDetails : w.showDetails} onClick={() => setPanel((v) => !v)}>{panel ? <PanelBottomClose /> : <PanelBottomOpen />}</IconBtn>
           {edit && <Button size="sm" variant={dirty ? 'primary' : 'secondary'} onClick={() => void save()} disabled={!dirty || saving}><Save className="size-3.5" />{saving ? w.saving : w.saveNow}{dirty && <span className="ms-1 size-1.5 rounded-full bg-on-accent" aria-label={w.unsavedN} />}</Button>}
@@ -342,8 +377,8 @@ export function ScheduleWorkspace({ projectId, data }: { projectId: string; data
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-text"><FolderTree className="size-6" /></span>
           <p className="text-base font-semibold">{w.emptyTitle}</p><p className="max-w-md text-sm text-fg-2">{edit ? w.emptyBody : s.empty}</p>
-          {edit && <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => add('summary')}><FolderTree className="size-4" />{w.addSummary}</Button><Button variant="secondary" onClick={() => add('activity')}><Plus className="size-4" />{w.addActivity}</Button><Button variant="ghost" onClick={() => setSettingsOpen(true)}><Settings2 className="size-4" />{w.settings}</Button></div>}
-          <p className="text-xs text-fg-3">{w.importSoon}</p>
+          {edit && <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => add('summary')}><FolderTree className="size-4" />{w.addSummary}</Button><Button variant="secondary" onClick={() => add('activity')}><Plus className="size-4" />{w.addActivity}</Button><Button variant="secondary" onClick={() => setImporting(true)}><Upload className="size-4" />{t.schedule.io.import}</Button><Button variant="ghost" onClick={() => setSettingsOpen(true)}><Settings2 className="size-4" />{w.settings}</Button></div>}
+          <p className="text-xs text-fg-3">{t.schedule.io.formats}</p>
         </div>
       ) : (
         <div ref={gridRef} tabIndex={0} onKeyDown={onKey} aria-label={s.activities} className="relative min-h-0 flex-1 overflow-auto bg-surface outline-none scroll-thin focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
@@ -409,6 +444,7 @@ export function ScheduleWorkspace({ projectId, data }: { projectId: string; data
       )}
       {m.rows.length > 0 && <p className="hidden border-t border-line bg-surface px-4 py-1 text-2xs text-fg-3 lg:block">{w.keyboard}</p>}
 
+      {edit && <ImportDialog open={importing} onOpenChange={setImporting} existing={m.rows.length} start={m.settings.startDate} calendar={m.settings.calendar} onApply={applyImport} />}
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={m.settings} edit={edit} onSave={(st) => commit({ ...m, settings: st })} />
     </div>
   );

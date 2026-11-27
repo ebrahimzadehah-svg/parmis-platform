@@ -104,6 +104,18 @@ export const en = {
     find: 'Find a project', none: 'Whole company', empty: 'No project found', hint: 'Projects you can see', choose: 'Choose a project',
   },
   schedule: {
+    io: {
+      menu: 'Import / export', import: 'Import schedule…', export: 'Export', xer: 'Primavera P6 (XER)', msp: 'MS Project (XML)', xlsx: 'Excel (.xlsx)', csv: 'CSV',
+      title: 'Import a schedule', chooseTitle: 'Choose a file', choose: 'Drop a file here or choose one', formats: 'P6 (.xer), MS Project (.xml), Excel (.xlsx) or CSV. You can also paste rows copied from Excel.',
+      browse: 'Choose file', paste: 'Paste from Excel', pasteHint: 'Copy the rows in Excel (with the header row) and paste them here.', read: 'Read',
+      mapTitle: 'Match the columns', mapHint: 'Check which column holds what. Columns set to “Not used” are ignored.', headerRow: 'The first row is the header', sheet: 'Sheet', sample: 'Sample',
+      fields: { code: 'Activity code', name: 'Activity name', duration: 'Duration', level: 'Outline level', wbs: 'WBS code', predecessors: 'Predecessors', milestone: 'Milestone', start: 'Start (not imported)', finish: 'Finish (not imported)', percent: 'Progress (not imported yet)', ignore: 'Not used' },
+      previewTitle: 'Check before importing', counts: '{a} activities · {s} summaries · {m} milestones · {r} relationships', finish: 'Calculated finish with these activities: {d}', invalid: 'This schedule cannot be calculated: ',
+      replace: 'Replace the current schedule ({n} activities)', append: 'Add after the current activities', applyBtn: 'Import into the workspace', applied: '{n} activities imported. Review them and press Save.',
+      back: 'Back', next: 'Next', unreadable: 'This file could not be read. Check that it is a P6 XER, MS Project XML, Excel or CSV file.', noRows: 'No activity was found in this file.', more: '…and {n} more',
+      warnings: { 'calendar-not-imported': 'The calendar of the file is not imported; check the working week in the schedule settings.', 'progress-ignored': '{n} activities have progress in the file; progress is imported in a later step.', 'resources-ignored': '{n} resource assignments are not imported yet.', 'unknown-predecessor': '{a}: predecessor “{r}” was not found and is left out.', 'duplicate-code': 'Code {v} appears more than once; copies were renamed.', 'zero-duration-made-milestone': '{a} has zero duration and became a milestone.', 'lag-rounded': '{a}: a lag was rounded to whole days.', 'relationship-on-summary': '{a}: relationships on summaries are not kept.', 'empty-row': 'Row {n} is empty and was skipped.' },
+      exported: 'File created: {f}',
+    },
     ws: {
       settings: 'Schedule settings', live: 'Live calculation with the server engine', readOnly: 'Read only: your role can view this schedule but not change it.',
       all: 'All activities', critical: 'Critical', near: 'Near-critical (≤10 d)', milestones: 'Milestones', columns: 'Columns', zoom: 'Zoom', day: 'Day', week: 'Week', month: 'Month',

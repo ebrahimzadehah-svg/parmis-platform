@@ -6,6 +6,13 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Schedule import and export (PC-2) — 2026-11-27 [1405/09/06]
+- packages/domain/src/io: one exchange model; Primavera P6 XER read/write, MS Project XML read/write, Excel .xlsx
+  read/write and CSV, without new libraries (own ZIP reader with the platform's inflate, ZIP writer with CRC-32, a small
+  XML reader that never resolves external entities). 11 tests including round trips and engine validation.
+- Schedule workspace: import wizard (drop a file or paste from Excel, column matching in fa/en/fr with Persian digits,
+  preview with counts, calculated finish and warnings, replace or append, one undoable edit) and export menu.
+
 ### Design B in the product — 2026-11-27 [1405/09/06]
 - Alternative B (Premium Hybrid) chosen on the owner's delegation. Navigation tokens (graphite) with contrast tests and a
   `.nav-dark` scope in @pax/ui; compact density by default (user can choose comfortable).

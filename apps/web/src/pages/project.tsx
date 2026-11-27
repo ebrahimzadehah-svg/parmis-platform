@@ -183,7 +183,7 @@ function ScheduleRoute({ id }: { id: string }) {
   }
   return (
     <Shell full crumbs={crumbs}>
-      <Loaded r={r}>{(d) => <ScheduleWorkspace key={`${id}:${d.schedule?.version ?? 0}`} projectId={id} data={d} />}</Loaded>
+      <Loaded r={r}>{(d) => <ScheduleWorkspace key={`${id}:${d.schedule?.version ?? 0}`} projectId={id} data={d} project={{ code: p.data?.code ?? 'PROJECT', name: p.data?.name ?? '' }} />}</Loaded>
     </Shell>
   );
 }

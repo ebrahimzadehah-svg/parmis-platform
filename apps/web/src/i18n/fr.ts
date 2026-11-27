@@ -106,6 +106,18 @@ export const fr: Dict = {
     find: 'Chercher un projet', none: 'Toute la société', empty: 'Aucun projet trouvé', hint: 'Projets visibles', choose: 'Choisir un projet',
   },
   schedule: {
+    io: {
+      menu: 'Import / export', import: 'Importer un planning…', export: 'Exporter', xer: 'Primavera P6 (XER)', msp: 'MS Project (XML)', xlsx: 'Excel (.xlsx)', csv: 'CSV',
+      title: 'Importer un planning', chooseTitle: 'Choisir un fichier', choose: 'Déposez un fichier ici ou choisissez-en un', formats: 'P6 (.xer), MS Project (.xml), Excel (.xlsx) ou CSV. Vous pouvez aussi coller des lignes copiées d’Excel.',
+      browse: 'Choisir un fichier', paste: 'Coller depuis Excel', pasteHint: 'Copiez les lignes dans Excel (avec la ligne d’en-tête) et collez-les ici.', read: 'Lire',
+      mapTitle: 'Associer les colonnes', mapHint: 'Vérifiez le contenu de chaque colonne. Les colonnes « Non utilisée » sont ignorées.', headerRow: 'La première ligne est l’en-tête', sheet: 'Feuille', sample: 'Exemple',
+      fields: { code: 'Code activité', name: 'Nom de l’activité', duration: 'Durée', level: 'Niveau hiérarchique', wbs: 'Code OTP', predecessors: 'Prédécesseurs', milestone: 'Jalon', start: 'Début (non importé)', finish: 'Fin (non importée)', percent: 'Avancement (pas encore importé)', ignore: 'Non utilisée' },
+      previewTitle: 'Vérifier avant l’import', counts: '{a} activités · {s} récapitulatifs · {m} jalons · {r} liens', finish: 'Fin calculée avec ces activités : {d}', invalid: 'Ce planning ne peut pas être calculé : ',
+      replace: 'Remplacer le planning actuel ({n} activités)', append: 'Ajouter après les activités actuelles', applyBtn: 'Importer dans l’espace', applied: '{n} activités importées. Vérifiez-les puis enregistrez.',
+      back: 'Retour', next: 'Suivant', unreadable: 'Ce fichier n’a pas pu être lu. Vérifiez qu’il s’agit d’un XER P6, d’un XML MS Project, d’un Excel ou d’un CSV.', noRows: 'Aucune activité trouvée dans ce fichier.', more: '…et {n} de plus',
+      warnings: { 'calendar-not-imported': 'Le calendrier du fichier n’est pas importé ; vérifiez la semaine de travail dans les paramètres.', 'progress-ignored': '{n} activités ont un avancement ; il sera importé à une étape ultérieure.', 'resources-ignored': '{n} affectations de ressources ne sont pas encore importées.', 'unknown-predecessor': '{a} : prédécesseur « {r} » introuvable, ignoré.', 'duplicate-code': 'Le code {v} apparaît plusieurs fois ; les copies ont été renommées.', 'zero-duration-made-milestone': '{a} avait une durée nulle et devient un jalon.', 'lag-rounded': '{a} : un décalage a été arrondi au jour.', 'relationship-on-summary': '{a} : les liens sur récapitulatifs ne sont pas conservés.', 'empty-row': 'La ligne {n} est vide et a été ignorée.' },
+      exported: 'Fichier créé : {f}',
+    },
     ws: {
       settings: 'Paramètres du planning', live: 'Calcul en direct, moteur du serveur', readOnly: 'Lecture seule : votre rôle permet de voir ce planning, pas de le modifier.',
       all: 'Toutes les activités', critical: 'Critiques', near: 'Quasi critiques (≤10 j)', milestones: 'Jalons', columns: 'Colonnes', zoom: 'Échelle', day: 'Jour', week: 'Semaine', month: 'Mois',
