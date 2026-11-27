@@ -119,6 +119,13 @@ export class WorkflowService {
     for (const r of resolvers) {
       if (r.startsWith('role:')) members.set(r, await this.company.holdersOf(db, r.slice(5), scope));
       else if (r.startsWith('user:')) members.set(r, [r.slice(5)]);
+      /* field:<key>: the active member a form field names (the replacement in a shift swap, forms 6.2) */
+      else if (r.startsWith('field:')) {
+        const v = input.context.fields?.[r.slice(6)];
+        const ok = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v)
+          && await db.selectFrom('core_memberships').select('id').where('user_id', '=', toBin(v)).where('status', '=', 'active').executeTakeFirst();
+        members.set(r, ok ? [v as string] : []);
+      }
       else members.set(r, []);
     }
     const fallback = await this.company.holdersOf(db, FALLBACK_ROLE, scope);
@@ -473,10 +480,42 @@ export class WorkflowService {
       const d = await this.authz.check(ctx, 'workflow.request.view', { legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null });
       if (!d.allowed) throw problem(404, 'not-found', 'Not found');
     }
-    const history = await db.selectFrom('wf_actions').select(['seq', 'round', 'stage_key', 'action', 'actor_id', 'on_behalf_of', 'comment', 'reason', 'acted_at']).where('request_id', '=', toBin(requestId)).orderBy('seq').execute();
+    return this.describe(db, r);
+  }
+
+  /* For the module that owns the subject, after its own access check: the same view without the participant rule */
+  async trail(db: Kysely<any>, requestId: string) {
+    const r = await db.selectFrom('wf_requests').selectAll().where('id', '=', toBin(requestId)).executeTakeFirst();
+    return r ? this.describe(db, r) : null;
+  }
+
+  /* Status of several requests at once (the owning module keeps its document in step without waiting for the event) */
+  async statuses(db: Kysely<any>, requestIds: string[]): Promise<Map<string, { status: string; currentStage: string | null; due: string | null; closedAt: string | null }>> {
+    if (!requestIds.length) return new Map();
+    const rows = await db.selectFrom('wf_requests').select(['id', 'status', 'current_stage', 'current_due', 'closed_at']).where('id', 'in', requestIds.map(toBin)).execute();
+    return new Map(rows.map((r) => [fromBin(r.id), { status: r.status as string, currentStage: r.current_stage as string | null, due: r.current_due as string | null, closedAt: r.closed_at as string | null }]));
+  }
+
+  /* The reason of the last return of a request (shown on the returned document) */
+  async lastReturn(db: Kysely<any>, requestId: string): Promise<{ reason: string | null; actor: string } | null> {
+    const a = await db.selectFrom('wf_actions').select(['reason', 'actor_id']).where('request_id', '=', toBin(requestId)).where('action', '=', 'return').orderBy('seq', 'desc').executeTakeFirst();
+    return a ? { reason: a.reason as string | null, actor: fromBin(a.actor_id) } : null;
+  }
+
+  /* Whether the person is or was asked to act on the request (an approver may read the document it is about) */
+  async isParticipant(db: Kysely<any>, requestIds: string[], userId: string): Promise<boolean> {
+    if (!requestIds.length) return false;
+    const rows = await db.selectFrom('wf_requests').select(['route']).where('id', 'in', requestIds.map(toBin)).execute();
+    return rows.some((r) => json<ResolvedRoute>(r.route).stages.some((s) => s.groups.some((g) => g.members.includes(userId))));
+  }
+
+  private async describe(db: Kysely<any>, r: Record<string, any>) {
+    const route = json<ResolvedRoute>(r.route);
+    const history = await db.selectFrom('wf_actions').select(['seq', 'round', 'stage_key', 'action', 'actor_id', 'on_behalf_of', 'comment', 'reason', 'acted_at']).where('request_id', '=', r.id).orderBy('seq').execute();
     return {
-      id: requestId, requestType: r.request_type, title: r.subject_title, status: r.status, round: Number(r.round), currentStage: r.current_stage, due: r.current_due,
-      requester: fromBin(r.requester_id), submittedAt: r.submitted_at,
+      id: fromBin(r.id), requestType: r.request_type as string, title: r.subject_title as string, status: r.status as string, round: Number(r.round), currentStage: r.current_stage as string | null, due: r.current_due as string | null,
+      requester: fromBin(r.requester_id), submittedAt: r.submitted_at as string,
+      subject: { module: r.subject_module as string, type: r.subject_type as string, id: fromBin(r.subject_id) },
       description: r.request_type === 'workflow.general' ? (json<StartInput['context']>(r.context).fields?.description ?? null) : null,
       route: route.stages.map((s) => ({ key: s.key, name: s.name, kind: s.kind, skipped: s.skipped, groups: s.groups.map((g) => ({ label: g.label, members: g.members, fallback: g.fallback })) })),
       history: history.map((h) => ({ seq: Number(h.seq), round: Number(h.round), stage: h.stage_key, action: h.action, actor: fromBin(h.actor_id), onBehalfOf: h.on_behalf_of ? fromBin(h.on_behalf_of) : null, comment: h.comment, reason: h.reason, at: h.acted_at })),
@@ -519,7 +558,7 @@ export function validateDefinition(v: DefinitionVersion): void {
     if (!/^[a-z0-9-]{1,60}$/.test(s.key) || keys.has(s.key)) throw problem(400, 'validation', `Invalid or repeated stage key ${s.key}`);
     keys.add(s.key);
     if (!s.groups.length) throw problem(400, 'validation', `Stage ${s.key} needs at least one group`);
-    for (const g of s.groups) if (!/^(role|user):[A-Za-z0-9._-]+$/.test(g.resolver)) throw problem(400, 'validation', `Unknown participant resolver ${g.resolver}`);
+    for (const g of s.groups) if (!/^(role|user|field):[A-Za-z0-9._-]+$/.test(g.resolver)) throw problem(400, 'validation', `Unknown participant resolver ${g.resolver}`);
     if (typeof s.completion === 'object' && !(s.completion.min >= 1)) throw problem(400, 'validation', `Stage ${s.key}: quorum must be at least 1`);
   }
   const ths = Object.values(v.thresholds ?? {});

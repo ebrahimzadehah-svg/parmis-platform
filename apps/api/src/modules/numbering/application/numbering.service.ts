@@ -23,6 +23,8 @@ export interface NumberRequest {
   date: string; /* YYYY-MM-DD, the document date */
   vars?: Record<string, string>;
   owner: { module: string; type: string; id: string };
+  /* the series to create when none applies yet (forms number themselves out of the box; the company edits it later) */
+  fallback?: Omit<SeriesInput, 'documentType'>;
 }
 
 /* Year and month of a date in the series calendar (Persian via the verified legacy converter, C-04) */
@@ -73,6 +75,16 @@ export class NumberingService {
       series = await db.selectFrom('num_series').select(['id', 'pattern', 'reset', 'calendar'])
         .where('document_type', '=', r.documentType).where('scope_type', '=', type).where('scope_id', '=', toBin(id)).where('status', '=', 'active').executeTakeFirst();
       if (series) break;
+    }
+    if (!series && r.fallback) {
+      const f = r.fallback;
+      try {
+        await db.insertInto('num_series').values({
+          id: toBin(uuidv7()), document_type: r.documentType, scope_type: f.scope.type, scope_id: toBin(f.scope.id ?? ZERO), pattern: f.pattern, reset: f.reset, calendar: f.calendar, assign_on: f.assignOn ?? 'submit',
+        }).execute();
+      } catch (e) { if ((e as { code?: string }).code !== 'ER_DUP_ENTRY') throw e; } // created at the same moment by another document
+      series = await db.selectFrom('num_series').select(['id', 'pattern', 'reset', 'calendar']).where('document_type', '=', r.documentType)
+        .where('scope_type', '=', f.scope.type).where('scope_id', '=', toBin(f.scope.id ?? ZERO)).where('status', '=', 'active').executeTakeFirst();
     }
     if (!series) throw new ProblemException(409, 'numbering-not-configured', `No numbering series for ${r.documentType}`);
     const p = periodOf(r.date, series.calendar);

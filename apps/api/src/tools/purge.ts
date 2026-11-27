@@ -7,7 +7,7 @@ import { normalizeEmail } from '../modules/identity/public-api';
 
 export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string | undefined): Promise<void> {
   const t = toBin(tid);
-  for (const table of ['pc_plan_items', 'pc_weekly_plans', 'pc_calendars', 'pc_changes', 'pc_period_closes', 'pc_costs', 'pc_commitments', 'pc_cost_accounts', 'pc_cost_settings', 'pc_assignments', 'pc_resource_overheads', 'pc_baselines', 'pc_progress_points', 'pc_relationships', 'pc_activities', 'pc_resources', 'pc_schedules', 'wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
+  for (const table of ['frm_submissions', 'frm_versions', 'frm_definitions', 'pc_plan_items', 'pc_weekly_plans', 'pc_calendars', 'pc_changes', 'pc_period_closes', 'pc_costs', 'pc_commitments', 'pc_cost_accounts', 'pc_cost_settings', 'pc_assignments', 'pc_resource_overheads', 'pc_baselines', 'pc_progress_points', 'pc_relationships', 'pc_activities', 'pc_resources', 'pc_schedules', 'wf_actions', 'wf_tasks', 'wf_requests', 'wf_definition_versions', 'wf_definitions', 'wf_delegations', 'wf_authority_rules']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
   for (const table of ['job_tasks', 'job_operations', 'sys_outbox', 'sys_inbox', 'sys_idempotency_keys', 'sys_counters', 'num_issued_numbers', 'num_counters', 'num_series', 'ntf_notifications', 'ntf_preferences']) {

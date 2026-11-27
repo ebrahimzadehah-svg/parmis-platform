@@ -157,6 +157,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 11. Project controls: schedule and role templates (PHASE6_PLAN 6.1) */
     await projectControlsSelftest(app, mig, selftestEmails, selftestTenants);
+
+    /* 12. Forms (PHASE6_PLAN 6.2) */
+    await formsSelftest(app, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -553,8 +556,8 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
     ],
   };
   const testModule = {
-    manifest: { id: 'forms', version: '0.0.1', kind: 'shared-service', tablePrefix: 'frm_', entitlement: null, permissions: ['forms.selftest.approve'] },
-    requestTypes: [{ key: 'forms.selftest', money: true, approvePermission: 'forms.selftest.approve', template: { name: 'Selftest approval', version: definition } }],
+    manifest: { id: 'reporting', version: '0.0.1', kind: 'shared-service', tablePrefix: 'rpt_', entitlement: null, permissions: ['reporting.selftest.approve'] },
+    requestTypes: [{ key: 'reporting.selftest', money: true, approvePermission: 'reporting.selftest.approve', template: { name: 'Selftest approval', version: definition } }],
   };
   const wfMailer = new MemoryMailer();
   const { app } = await createApp({ modules: [...MODULES, testModule as never], database, mailer: wfMailer, logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -579,7 +582,7 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
     for (const key of ['wf-l1', 'wf-l2', 'wf-fin', 'wf-obs']) {
       const rid = toBin(uuidv7());
       await tdb.insertInto('core_roles').values({ id: rid, key, name_i18n: JSON.stringify({ en: key }), max_scope: 'company' }).execute();
-      if (key !== 'wf-obs') await tdb.insertInto('core_role_permissions').values({ id: toBin(uuidv7()), role_id: rid, permission_key: 'forms.selftest.approve', conditions: '[]' }).execute();
+      if (key !== 'wf-obs') await tdb.insertInto('core_role_permissions').values({ id: toBin(uuidv7()), role_id: rid, permission_key: 'reporting.selftest.approve', conditions: '[]' }).execute();
     }
     for (const u of [req, p1, p2, fin, obs, del, outsider]) await company.activate(tid, u, []);
     const members = await company.listMembers({ ...sys });
@@ -588,10 +591,10 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
       await company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
     }
     const ctxOf = (u: string) => ({ ...anonymousContext('selftest-wf'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
-    await wf.addAuthorityRule(ctxOf(admin), { subjectKind: 'role', subjectRef: 'wf-l2', category: 'forms.selftest', scope: { type: 'company', id: null }, currency: 'EUR', maxAmount: 5000 }, admin);
-    await wf.addAuthorityRule(ctxOf(admin), { subjectKind: 'role', subjectRef: 'wf-fin', category: 'forms.selftest', scope: { type: 'company', id: null }, currency: 'EUR', maxAmount: 100000 }, admin);
+    await wf.addAuthorityRule(ctxOf(admin), { subjectKind: 'role', subjectRef: 'wf-l2', category: 'reporting.selftest', scope: { type: 'company', id: null }, currency: 'EUR', maxAmount: 5000 }, admin);
+    await wf.addAuthorityRule(ctxOf(admin), { subjectKind: 'role', subjectRef: 'wf-fin', category: 'reporting.selftest', scope: { type: 'company', id: null }, currency: 'EUR', maxAmount: 100000 }, admin);
     const start = (amount: number, subjectId = uuidv7()) => database.tenant(ctxOf(req)).transaction().execute((trx) => wf.startRequest(trx, ctxOf(req), {
-      requestType: 'forms.selftest', subject: { module: 'forms', type: 'selftest', id: subjectId, title: `Selftest ${amount}` }, context: { amount, currency: 'EUR' },
+      requestType: 'reporting.selftest', subject: { module: 'reporting', type: 'selftest', id: subjectId, title: `Selftest ${amount}` }, context: { amount, currency: 'EUR' },
     }));
     const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
     const act = (u: string, requestId: string, stage: string, action: 'approve' | 'return' | 'reject' | 'comment', round = 1, reason?: string) => wf.act(ctxOf(u), { requestId, expectedRound: round, stage, action, reason });
@@ -646,7 +649,7 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
 
     /* Version pinning: a new version applies to new requests only */
     const open = await start(4000);
-    await wf.publish(ctxOf(admin), 'forms.selftest', 'Selftest approval v2', { ...definition, stages: [definition.stages[0]!] } as never, admin);
+    await wf.publish(ctxOf(admin), 'reporting.selftest', 'Selftest approval v2', { ...definition, stages: [definition.stages[0]!] } as never, admin);
     const after = await start(4000);
     const openRoute = (await wf.get(ctxOf(req), open.requestId, req)).route; const newRoute = (await wf.get(ctxOf(req), after.requestId, req)).route;
     record('workflow: open requests keep their version; new requests use the new one', openRoute.length === 3 && newRoute.length === 1);
@@ -884,6 +887,132 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
 /* The routes need the module to be live. While the owner has not released project-controls on staging (OA-6.3), this run
    makes it beta for its own duration and gives it only to its synthetic company by an override; other companies'
    snapshots are not recomputed, and the previous availability is put back at the end. */
+/* Forms (PHASE6_PLAN 6.2 step F-1): ready-made forms, approval on the workflow engine, numbers, the personnel rule,
+   the client cycle and revisions, voiding. Through the services, as people of one company. */
+async function formsSelftest(database: Database, emails: string[], tenants: string[]) {
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
+    const { FormsService } = await import('./modules/forms/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const wf = app.get(WorkflowService); const forms = app.get(FormsService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-frm-${stamp}`, displayName: 'Selftest forms', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+frm${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `FRM ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, emp, mate, sup, hr, pm, dcc, outsider] = [await user('admin'), await user('emp'), await user('mate'), await user('sup'), await user('hr'), await user('pm'), await user('dcc'), await user('out')];
+    await company.setupCompany(tid, { name: 'Selftest FRM', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
+    const sys = { ...anonymousContext('selftest-frm'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [emp, mate, sup, hr, pm, dcc, outsider]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-frm'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'FP', name: 'Forms project', legalEntityId: le }, admin);
+    const pB = await company.createProject(ctxOf(admin), { code: 'FQ', name: 'Other project', legalEntityId: le }, admin);
+    const grant = (u: string, role: string, project: string | null) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: project ? { type: 'project', id: project } : { type: 'company', id: null }, reason: 'selftest' }, admin);
+    await grant(emp, 'project-member', pA); await grant(mate, 'project-member', pA); await grant(sup, 'site-supervisor', pA); await grant(hr, 'hr-officer', null);
+    await grant(pm, 'project-manager', pA); await grant(dcc, 'document-controller', pA); await grant(outsider, 'project-member', pB);
+    const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message).slice(0, 80); } };
+    const act = async (u: string, sid: string, action: 'approve' | 'return' = 'approve', reason?: string) => {
+      const s = await forms.get(ctxOf(u), sid);
+      return wf.act(ctxOf(u), { requestId: s.request!.id, expectedRound: s.request!.round, stage: s.request!.currentStage!, action, reason });
+    };
+
+    record('forms: the catalogue has the 20 ready-made forms', forms.catalogue().length === 20);
+
+    /* leave request: draft, full check on sending, number, route supervisor -> HR -> project manager */
+    const d1 = await forms.create(ctxOf(emp), { form: 'leave', projectId: pA, data: { p: emp, from: '2026-12-01' } });
+    record('forms: an incomplete draft is kept', d1.status === 'draft' && d1.number === null);
+    const g1 = await forms.get(ctxOf(emp), d1.id);
+    record('forms: sending checks the required fields (400 validation)', (await slug(forms.submit(ctxOf(emp), d1.id, g1.version))) === 'validation');
+    record('forms: an unknown field is refused even in a draft', (await slug(forms.update(ctxOf(emp), d1.id, { p: emp, nope: 1 }, g1.version))) === 'validation');
+    const u1 = await forms.update(ctxOf(emp), d1.id, { p: emp, type: 'annual', from: '2026-12-01', to: '2026-12-03' }, g1.version);
+    const s1 = await forms.submit(ctxOf(emp), d1.id, u1.version);
+    const g1b = await forms.get(ctxOf(emp), d1.id);
+    record('forms: sent for approval with a project number and the days counted', s1.status === 'in_approval' && s1.number === 'FP-LV-0001' && g1b.data.days === 3, JSON.stringify(s1));
+    record('forms: the title names the person', g1b.title.startsWith('FRM emp'), g1b.title);
+    record('forms: the supervisor of the project gets it in the inbox', (await wf.inbox(ctxOf(sup), sup)).some((t) => t.requestId === g1b.request?.id));
+    record('forms: a sent form is locked', (await slug(forms.update(ctxOf(emp), d1.id, { p: emp }, g1b.version))) === 'invalid-state');
+    record('forms: nobody approves his own form', (await slug(wf.act(ctxOf(emp), { requestId: g1b.request!.id, expectedRound: 1, stage: 'supervisor', action: 'approve' }))) === 'sod-violation');
+    record('forms: the approver reads the form he decides on', (await slug(forms.get(ctxOf(sup), d1.id))) === 'ok');
+    record('forms: a colleague of the project does not see someone\'s leave (404)', (await slug(forms.get(ctxOf(mate), d1.id))) === 'not-found');
+    record('forms: document control does not see personnel forms (404)', (await slug(forms.get(ctxOf(dcc), d1.id))) === 'not-found');
+    record('forms: someone of another project does not see it (404)', (await slug(forms.get(ctxOf(outsider), d1.id))) === 'not-found');
+    await act(sup, d1.id); await act(hr, d1.id);
+    record('forms: after supervisor and HR the project manager decides', (await forms.get(ctxOf(emp), d1.id)).request?.currentStage === 'pm');
+    await act(pm, d1.id);
+    const g1c = await forms.get(ctxOf(emp), d1.id);
+    record('forms: the last approval approves the form at once', g1c.status === 'approved' && !!g1c.decidedAt, g1c.status);
+    record('forms: the project manager sees personnel forms of the project in the register', (await forms.list(ctxOf(pm), { projectId: pA })).items.some((i) => i.id === d1.id));
+    record('forms: a colleague\'s register does not list it', !(await forms.list(ctxOf(mate), { projectId: pA })).items.some((i) => i.id === d1.id));
+
+    /* returned, corrected, sent again: same number, round two */
+    const d2 = await forms.create(ctxOf(emp), { form: 'leave', projectId: pA, data: { p: emp, type: 'sick', from: '2026-12-10' }, submit: true });
+    await act(sup, d2.id, 'return', 'add the medical certificate');
+    const g2 = await forms.get(ctxOf(emp), d2.id);
+    record('forms: a returned form shows why and opens for editing', g2.status === 'returned' && g2.returnReason === 'add the medical certificate' && g2.can.edit, `${g2.status} ${g2.returnReason}`);
+    const u2 = await forms.update(ctxOf(emp), d2.id, { ...g2.data, to: '2026-12-11' }, g2.version);
+    const s2 = await forms.submit(ctxOf(emp), d2.id, u2.version);
+    const g2b = await forms.get(ctxOf(emp), d2.id);
+    record('forms: sent again it keeps its number and starts round two', s2.number === 'FP-LV-0002' && g2b.request?.round === 2 && g2b.status === 'in_approval', JSON.stringify(s2));
+    record('forms: the person withdraws it before any approval of the round', (await slug(forms.withdraw(ctxOf(emp), d2.id))) === 'ok' && (await forms.get(ctxOf(emp), d2.id)).status === 'draft');
+
+    /* shift swap: the replacement named in the form approves first */
+    const sw = await forms.create(ctxOf(emp), { form: 'shift-swap', projectId: pA, data: { p: emp, p2: mate, from: '2026-12-05' }, submit: true });
+    record('forms: the replacement named in a shift swap gets it first', (await wf.inbox(ctxOf(mate), mate)).some((t) => t.title.startsWith(sw.number!)), sw.number ?? '');
+
+    /* company-wide form: company number; a project-only member is asked for a project */
+    const c1 = await forms.create(ctxOf(hr), { form: 'advance', projectId: null, data: { p: hr, amt: 1500, cur: 'EUR' }, submit: true });
+    record('forms: a company form gets a company number', /^AD-\d{4}-0001$/.test(c1.number ?? ''), c1.number ?? '');
+    record('forms: a project member filing a company form is asked for a project', (await slug(forms.create(ctxOf(emp), { form: 'advance', projectId: null, data: {} }))) === 'project-required');
+    record('forms: a project form needs its project', (await slug(forms.create(ctxOf(dcc), { form: 'transmittal', projectId: null, data: {} }))) === 'project-required');
+
+    /* transmittal to the client: approval, sending, code 3, revision with the same number */
+    const tr = await forms.create(ctxOf(dcc), { form: 'transmittal', projectId: pA, data: { to: 'Client', pur: 'ifa', docs: [{ doc: 'FP-DWG-001 Layout', rev: 'A', pg: 2, cp: 1 }] }, submit: true });
+    await act(admin, tr.id); await act(pm, tr.id);
+    record('forms: with no discipline lead the administrators decide; then the project manager', (await forms.get(ctxOf(dcc), tr.id)).status === 'approved');
+    record('forms: a member outside the form cannot record its sending (404)', (await slug(forms.sendToClient(ctxOf(emp), tr.id, { on: '2026-12-01', ref: 'L-1' }))) === 'not-found');
+    await forms.sendToClient(ctxOf(dcc), tr.id, { on: '2026-12-01', ref: 'L-1' });
+    const gt = await forms.get(ctxOf(dcc), tr.id);
+    record('forms: the answer is due 7 days after sending, and late after that', gt.client.status === 'sent' && gt.client.dueOn === '2026-12-08' && gt.client.overdue === (new Date().toISOString().slice(0, 10) > '2026-12-08'));
+    record('forms: an answer the form does not know is refused', (await slug(forms.clientAnswer(ctxOf(dcc), tr.id, { result: 'answered', on: '2026-12-05' }))) === 'validation');
+    await forms.clientAnswer(ctxOf(dcc), tr.id, { result: '3', answer: 'Revise the layout', on: '2026-12-06', ref: 'C-9' });
+    const gt2 = await forms.get(ctxOf(dcc), tr.id);
+    record('forms: code 3 asks for a revision', gt2.client.status === 'revise' && gt2.can.revise);
+    const rv = await forms.revise(ctxOf(dcc), tr.id);
+    const grv = await forms.get(ctxOf(dcc), rv.id);
+    record('forms: the revision is a draft with the same number, revision 1', grv.status === 'draft' && grv.number === tr.number && grv.revision === 1 && (await forms.get(ctxOf(dcc), tr.id)).supersededBy === rv.id);
+    record('forms: one revision per answer', (await slug(forms.revise(ctxOf(dcc), tr.id))) === 'invalid-state');
+    const srv = await forms.submit(ctxOf(dcc), rv.id, grv.version);
+    record('forms: the revision is sent with the same number', srv.number === tr.number && srv.status === 'in_approval');
+
+    /* minutes: final when sent, numbered */
+    const mn = await forms.create(ctxOf(pm), { form: 'minutes', projectId: pA, data: { subj: 'Kick-off', date: '2026-12-02', act: [{ what: 'Send the schedule', who: dcc, due: '2026-12-09', st: 'open' }] }, submit: true });
+    record('forms: the minutes of meeting are final when sent', mn.status === 'final' && mn.number === 'FP-MN-0001', JSON.stringify(mn));
+
+    /* void and delete */
+    record('forms: a draft is deleted, not voided', (await slug(forms.void(ctxOf(emp), d2.id, 'not needed'))) === 'invalid-state');
+    record('forms: a numbered form is never deleted', (await slug(forms.remove(ctxOf(pm), mn.id))) === 'invalid-state');
+    await forms.void(ctxOf(emp), sw.id, 'swap cancelled');
+    const gsw = await forms.get(ctxOf(emp), sw.id);
+    record('forms: voiding keeps the number and closes the approval', gsw.status === 'voided' && gsw.number === sw.number && (await wf.get(ctxOf(emp), gsw.request!.id, emp)).status === 'cancelled');
+    const dr = await forms.create(ctxOf(emp), { form: 'overtime', projectId: pA, data: { p: emp, date: '2026-12-01', t1: '17:00', t2: '20:30' } });
+    record('forms: overtime hours are counted from the times', (await forms.get(ctxOf(emp), dr.id)).data.hrs === 3.5);
+    record('forms: a draft never sent is deleted', (await slug(forms.remove(ctxOf(emp), dr.id))) === 'ok' && (await slug(forms.get(ctxOf(emp), dr.id))) === 'not-found');
+
+    /* isolation */
+    record('forms: another company cannot see the form (404)', (await slug(forms.get({ ...ctxOf(emp), tenantId: uuidv7() }, d1.id))) === 'not-found');
+    const tdb = database.tenant(sys);
+    record('forms: the template is copied into the company once, as version 1', (await tdb.selectFrom('frm_versions').select('id').execute()).length === (await tdb.selectFrom('frm_definitions').select('id').execute()).length);
+  } finally {
+    await app.close();
+  }
+}
+
 async function projectControlsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
   const prev = (await mig.selectFrom('plat_modules').select('availability').where('key', '=', 'project-controls').executeTakeFirst())?.availability as string | undefined;
   const flip = prev !== 'beta' && prev !== 'ga';
