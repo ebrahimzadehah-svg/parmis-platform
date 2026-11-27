@@ -34,6 +34,7 @@ export const fr: Dict = {
     signOut: 'Se déconnecter',
   },
   nav: {
+    industries: 'Solutions sectorielles',
     console: 'Console', main: 'Navigation principale', overview: 'Vue d’ensemble', companies: 'Sociétés', catalogue: 'Catalogue', flags: 'Interrupteurs de fonctions', activity: 'Journal d’activité', staff: 'Personnel',
     account: 'Compte', language: 'Langue', theme: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Système', collapse: 'Réduire le menu', expand: 'Déplier le menu', openMenu: 'Ouvrir le menu',
   },
@@ -104,6 +105,13 @@ export const fr: Dict = {
   preview: {
     title: 'Ce qui change', noChange: 'Rien ne change.', none: 'aucun', access: 'Accès', show: 'Voir l’effet',
     overlaps: 'Inclus plusieurs fois (un seul accès ; à facturer une fois) :', notSellable: 'Pas vendable maintenant :', blocked: 'Un module a besoin d’un autre module que la société n’a pas.',
+  },
+  industries: {
+    title: 'Solutions sectorielles', sub: 'Comment PAX sert chaque secteur : structure, modules, indicateurs et flux.', all: 'Tous les secteurs',
+    preview: 'Aperçu conceptuel pour le propriétaire. Ces solutions combinent des modules dont la plupart sont encore planifiés ; rien ici n’est opérationnel ni montré aux clients.',
+    kpisN: '{n} indicateurs', modulesN: '{n} modules, {b} construits', scenarios: 'Scénarios', structure: 'Structure type', suite: 'Suite', kpis: 'Indicateurs du tableau de bord',
+    kpi: 'Indicateur', formula: 'Formule', unit: 'Unité', source: 'Module propriétaire', standard: 'Norme', flows: 'Flux inter-modules',
+    kinds: { company: 'Société', portfolio: 'Portefeuille', project: 'Projet' },
   },
   productMap: {
     included: 'Inclus dans tout abonnement', tab: 'Carte produit', help: 'Tout ce que PAX a ou aura. Le développement vient du code ; la publication décide ce que voient les clients (onglet Modules) ; vendu signifie qu’une offre active le donne. Une capacité planifiée n’apparaît jamais chez un client.',

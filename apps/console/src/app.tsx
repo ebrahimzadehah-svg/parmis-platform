@@ -1,4 +1,5 @@
 /* Console root: preferences, staff session and routing (hash router; the setup token stays in the hash) */
+import { IndustriesPage } from '@/pages/industries';
 import { DirectionProvider } from '@radix-ui/react-direction';
 import { Button, TooltipProvider } from '@pax/ui';
 import { useT } from '@/lib/i18n';
@@ -38,6 +39,7 @@ function Router() {
     case 'companies': return second === 'new' ? <NewCompanyPage /> : second ? <CompanyPage key={second} id={second} /> : <CompaniesPage />;
     case 'catalogue': return second === 'items' && third ? <ItemPage code={third} /> : <CataloguePage />;
     case 'flags': return <FlagsPage />;
+    case 'industries': return <IndustriesPage />;
     case 'activity': return <ActivityPage />;
     case 'staff': return state.staff.role === 'owner' ? <StaffPage /> : <NotFound />;
     default: return <NotFound />;

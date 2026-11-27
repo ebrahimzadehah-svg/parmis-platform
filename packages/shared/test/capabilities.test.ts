@@ -26,3 +26,18 @@ describe('capability map (ADR-043)', () => {
     expect(CAPABILITIES.find((c) => c.id === 'tender')!.module).toBeUndefined(); // built last with the owner (ADR-036)
   });
 });
+
+import { FLOWS, INDUSTRIES } from '../src/index';
+describe('industry solutions (ADR-043)', () => {
+  const ids = new Set(CAPABILITIES.map((c) => c.id));
+  it('point only at capabilities and flows that exist', () => {
+    for (const i of INDUSTRIES) {
+      expect(ids.has(i.suite), i.suite).toBe(true);
+      if (i.template) expect(ids.has(i.template), i.template).toBe(true);
+      for (const k of i.kpis) expect(ids.has(k.source), `${i.key}.${k.key} -> ${k.source}`).toBe(true);
+      for (const f of i.flows) expect(FLOWS[f], f).toBeTruthy();
+      expect(new Set(i.kpis.map((k) => k.key)).size).toBe(i.kpis.length);
+    }
+    for (const f of Object.values(FLOWS)) for (const s of f.steps) expect(ids.has(s), s).toBe(true);
+  });
+});

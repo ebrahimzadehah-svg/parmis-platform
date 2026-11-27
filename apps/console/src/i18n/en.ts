@@ -32,6 +32,7 @@ export const en = {
     signOut: 'Sign out',
   },
   nav: {
+    industries: 'Industry solutions',
     console: 'Console', main: 'Main navigation', overview: 'Overview', companies: 'Companies', catalogue: 'Catalogue', flags: 'Feature switches', activity: 'Activity log', staff: 'Staff',
     account: 'Account', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', collapse: 'Collapse sidebar', expand: 'Expand sidebar', openMenu: 'Open menu',
   },
@@ -102,6 +103,13 @@ export const en = {
   preview: {
     title: 'What changes', noChange: 'Nothing changes.', none: 'none', access: 'Access', show: 'Show the effect',
     overlaps: 'Included more than once (one access; to be billed once):', notSellable: 'Not sellable now:', blocked: 'A module needs another module that the company does not have.',
+  },
+  industries: {
+    title: 'Industry solutions', sub: 'How PAX serves each industry: structure, modules, KPIs and flows.', all: 'All industries',
+    preview: 'Concept preview for the owner. These solutions combine modules, most of them still planned; nothing here is operational or shown to customers.',
+    kpisN: '{n} KPIs', modulesN: '{n} modules, {b} built', scenarios: 'Scenarios', structure: 'Typical structure', suite: 'Suite', kpis: 'Dashboard KPIs',
+    kpi: 'KPI', formula: 'Formula', unit: 'Unit', source: 'Owning module', standard: 'Standard', flows: 'Cross-module flows',
+    kinds: { company: 'Company', portfolio: 'Portfolio', project: 'Project' },
   },
   productMap: {
     included: 'In every subscription', tab: 'Product map', help: 'Everything PAX has or will have. Development comes from the code; release is what customers may see (set in Modules); sold means an active offer gives it. A planned capability never appears in a customer workspace.',
