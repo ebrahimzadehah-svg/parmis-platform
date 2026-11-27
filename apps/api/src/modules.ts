@@ -9,9 +9,10 @@ import { notificationModule } from './modules/notification';
 import { numberingModule } from './modules/numbering';
 import { documentsModule } from './modules/documents';
 import { siteModule } from './modules/site';
+import { hseQualityModule } from './modules/hse-quality';
 import { workflowModule } from './modules/workflow';
 import { platformModule } from './modules/platform';
 import { projectControlsModule } from './modules/project-controls';
 import { formsModule } from './modules/forms';
 
-export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, formsModule, aiModule, projectControlsModule, siteModule];
+export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, formsModule, aiModule, projectControlsModule, siteModule, hseQualityModule];

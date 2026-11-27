@@ -83,6 +83,24 @@ export class SiteService {
     return rows.map((r) => ({ id: fromBin(r.id), number: r.number, title: r.title, unit: r.measure_unit, quantity: r.quantity === null ? null : Number(r.quantity), activityId: r.activity_id ? fromBin(r.activity_id) : null, weight: Number(r.weight), unitId: r.unit_id ? fromBin(r.unit_id) : null, active: Boolean(r.active), materials: r.materials ? json<{ materialId: string; factor: number }[]>(r.materials) : [] }));
   }
 
+  /* Public API (hse-quality, docs/modules/hse-quality.md 4): the man-hours and the leading safety counts of each day,
+     from approved reports only; the construction units by default (legacy H-D5). Aggregated figures, no names: the
+     caller checks its own permission on the project. */
+  async exposure(ctx: RequestContext, projectId: string, from: string, to: string, allUnits = false) {
+    let q = this.db(ctx).selectFrom('site_daily_reports as r').innerJoin('site_report_units as u', 'u.id', 'r.unit_id')
+      .select(['r.report_date', 'r.man_hours', 'r.content']).where('r.project_id', '=', toBin(projectId)).where('r.status', '=', 'approved')
+      .where('r.report_date', '>=', from).where('r.report_date', '<=', to);
+    if (!allUnits) q = q.where('u.phase', '=', 'C');
+    const out = new Map<string, { date: string; hours: number; toolbox: number; toolboxPeople: number; inspections: number; trainingHours: number }>();
+    for (const r of await q.execute()) {
+      const d = day(r.report_date)!; const k = json<DailyReportContent>(r.content).conditions ?? {};
+      const x = out.get(d) ?? { date: d, hours: 0, toolbox: 0, toolboxPeople: 0, inspections: 0, trainingHours: 0 };
+      x.hours += Number(r.man_hours) || 0; x.toolbox += k.toolbox ? 1 : 0; x.toolboxPeople += k.toolboxPeople ?? 0; x.inspections += k.inspections ?? 0; x.trainingHours += k.trainingHours ?? 0;
+      out.set(d, x);
+    }
+    return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
   /* for the S-2 services: a report the person may read, with his rights on it */
   async access(ctx: RequestContext, id: string) {
     const me = this.me(ctx); const db = this.db(ctx);

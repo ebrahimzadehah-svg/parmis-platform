@@ -27,9 +27,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => [...ofModule(all, 'company-core'), ...ofModule(all, 'workflow'), ...ofModule(all, 'forms'), 'ai.policy.view'].filter((p) => all.includes(p)),
   },
   {
-    key: 'executive', version: 8, maxScope: 'company', locked: false, assignableToExternal: false,
+    key: 'executive', version: 9, maxScope: 'company', locked: false, assignableToExternal: false,
     name: { fa: 'مدیریت ارشد', en: 'Executive', fr: 'Direction' },
-    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed; v6: sees operational units and portfolios (ADR-043); v7: follows up action items (F-2); v8: sees and approves daily reports (6.3) */
+    /* v2: decides general approval requests and may submit them; v3: sees project costs (PC-6); v4: fills in, sees and approves forms, personnel forms included (6.2); v5: the forms permissions renamed; v6: sees operational units and portfolios (ADR-043); v7: follows up action items (F-2); v8: sees and approves daily reports (6.3); v9: sees the safety records and statistics (6.3a) */
     permissions: (all, sensitive) => [...views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.')), 'workflow.general.submit', 'workflow.general.approve', 'forms.entry.create', 'forms.personnel.view', 'forms.approval.decide', 'forms.action.manage', 'site.report.approve'].filter((p) => all.includes(p)),
   },
   {
@@ -37,19 +37,19 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     name: { fa: 'فقط مشاهده', en: 'Read only', fr: 'Lecture seule' },
     /* never the company's prices and costs (project-controls.cost.view): this role may be given to outsiders */
     /* v2: also sees operational units and portfolios (ADR-043). Nor the forms of others (personal and internal matters: leave, advances, purchases) */
-    permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && p !== 'project-controls.cost.view' && !p.startsWith('forms.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
+    permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && p !== 'project-controls.cost.view' && !p.startsWith('forms.') && !p.startsWith('hse-quality.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
-    key: 'project-member', version: 6, maxScope: 'project', locked: false, assignableToExternal: true,
+    key: 'project-member', version: 7, maxScope: 'project', locked: false, assignableToExternal: true,
     name: { fa: 'عضو پروژه', en: 'Project member', fr: 'Membre du projet' },
-    /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule; v4: fills in forms (6.2); v5: the forms permission renamed; v6: writes daily reports for the units he reports for (6.3) */
-    permissions: (all) => ['company-core.project.view', 'workflow.general.submit', 'project-controls.schedule.view', 'forms.entry.create', 'site.report.create'].filter((p) => all.includes(p)),
+    /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule; v4: fills in forms (6.2); v5: the forms permission renamed; v6: writes daily reports for the units he reports for (6.3); v7: reports incidents and safety observations (6.3a) */
+    permissions: (all) => ['company-core.project.view', 'workflow.general.submit', 'project-controls.schedule.view', 'forms.entry.create', 'site.report.create', 'hse-quality.record.create'].filter((p) => all.includes(p)),
   },
   /* ---------- the people of the forms' routes (6.2; docs/modules/forms.md 3): the legacy signature chains ---------- */
   ...([
     ['project-manager', { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' },
-      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond', 'forms.action.manage', 'site.report.view', 'site.report.approve', 'site.report.create', 'site.settings.manage']],
-    ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.view', 'site.report.approve', 'site.report.create']],
+      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond', 'forms.action.manage', 'site.report.view', 'site.report.approve', 'site.report.create', 'site.settings.manage', 'hse-quality.record.view']],
+    ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.view', 'site.report.approve', 'site.report.create', 'hse-quality.record.view']],
     ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view']],
     ['finance-officer', { fa: 'مالی و حسابداری', en: 'Finance officer', fr: 'Comptable' }, ['forms.submission.view', 'project-controls.cost.view']],
     ['storekeeper', { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' }, []],
@@ -58,15 +58,22 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     ['engineering-lead', { fa: 'سرپرست مهندسی', en: 'Engineering lead', fr: "Responsable d'ingénierie" }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.create', 'site.report.view', 'site.report.approve']],
   ] as const).map(([key, name, extra]): RoleTemplate => ({
     /* v2: the forms permissions renamed (no implied view of others' forms); v3: see the operational units they work in (ADR-043);
-       project manager v4: follows up the action items of the project (F-2); v5 (all four site roles v4): daily reports (6.3) */
-    key, version: key === 'project-manager' ? 5 : ['site-supervisor', 'qc-engineer', 'engineering-lead'].includes(key) ? 4 : 3, maxScope: 'company', locked: false, assignableToExternal: false, name,
-    permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', ...extra].filter((p) => all.includes(p)),
+       project manager v4: follows up the action items of the project (F-2); v5 (all four site roles v4): daily reports (6.3);
+       project manager v6, site roles v5, the others v4: report incidents and observations; the project manager and the site supervisor see the safety records (6.3a) */
+    key, version: key === 'project-manager' ? 6 : ['site-supervisor', 'qc-engineer', 'engineering-lead'].includes(key) ? 5 : 4, maxScope: 'company', locked: false, assignableToExternal: false, name,
+    permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', 'hse-quality.record.create', ...extra].filter((p) => all.includes(p)),
   })),
   {
-    /* Site (docs/modules/site.md 5): report units, their reporters and approvers, the list of works; reads every report */
-    key: 'site-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'site',
+    /* Site (docs/modules/site.md 5): report units, their reporters and approvers, the list of works; reads every report; v2: reports and sees safety records (6.3a) */
+    key: 'site-manager', version: 2, maxScope: 'company', locked: false, assignableToExternal: false, module: 'site',
     name: { fa: 'مدیر کارگاه', en: 'Site manager', fr: 'Responsable de chantier' },
-    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'site')].filter((p) => all.includes(p)),
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'site'), 'hse-quality.record.create', 'hse-quality.record.view'].filter((p) => all.includes(p)),
+  },
+  {
+    /* Health and safety (docs/modules/hse-quality.md 5): classifies and investigates incidents, assigns and verifies actions, sees private cases */
+    key: 'hse-officer', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'hse-quality',
+    name: { fa: 'مسئول ایمنی (HSE)', en: 'HSE officer', fr: 'Responsable HSE' },
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'hse-quality')].filter((p) => all.includes(p)),
   },
   {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */

@@ -37,6 +37,7 @@ import { CorrespondencePage } from '@/pages/forms/correspondence';
 import { BuilderListPage, BuilderPage } from '@/pages/forms/builder';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
+import { IncidentPage, ObservationPage } from '@/pages/hse/record';
 import { OperationsPage, UnitPage } from '@/pages/operations/units';
 import { PortfolioPage, PortfoliosPage } from '@/pages/operations/portfolios';
 import { Shell } from '@/shell/shell';
@@ -92,6 +93,12 @@ function Router() {
             return second ? <FormPage key={second} id={second} /> : <FormsPage />;
           case 'routes': return <RoutesPage />;
           case 'dr': return second ? <DailyReportPage key={second} id={second} /> : <NotFound />;
+          case 'hse': {
+            const rid = route.segments[2];
+            if (second === 'inc' && rid) return <IncidentPage key={rid} id={rid} />;
+            if (second === 'obs' && rid) return <ObservationPage key={rid} id={rid} />;
+            return <NotFound />;
+          }
           case 'dr-day': return second && route.segments[2] ? <DayPrintPage projectId={second} date={route.segments[2]} /> : <NotFound />;
           case 'notifications': return <NotificationsPage />;
           case 'projects': return <ProjectsPage />;

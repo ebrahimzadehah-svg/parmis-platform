@@ -1522,7 +1522,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 /* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
    waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
 async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'project-controls'];
+  const keys = ['site', 'project-controls', 'hse-quality'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -1668,6 +1668,50 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('stoppages: a confirmed stoppage not caused by the contractor is evidence of delay', sl.items[0]?.status === 'confirmed' && sl.items[0]?.days === 5 && sl.evidence.count === 1 && sl.evidence.days === 5);
     const dash = await x.dashboard(ctxOf(pm), pA, 30);
     record('dashboard: thirty days of people and man-hours, and the safety figures of the approved reports', dash.series.length === 30 && dash.safety.manHours > 0 && dash.safety.ltifr === 0 && dash.safety.nearMiss >= 0);
+
+    /* ---------- hse-quality H-1: incidents, investigation, actions, observations, man-hours, statistics ---------- */
+    const { HseService } = await import('./modules/hse-quality/application/hse.service');
+    const hse = app.get(HseService);
+    const officer = planner;
+    await grant(officer, 'hse-officer', pA);
+    const injury = { kind: 'injury' as const, occurredOn: '2026-01-11', occurredTime: '10:30', title: 'Hand caught in rebar bender', location: 'Block A', potential: 'high' as const,
+      injuryClass: 'lost-time' as const, daysAway: 3, daysRestricted: 0, person: 'Worker A', employer: 'subcontractor' as const, employerName: 'Rebar Co', bodyPart: 'Left hand', nature: 'Crush', privacy: true, photos: [] };
+    record('hse: no incident on a day that has not come, and the days must fit the class', (await slug(hse.createIncident(ctxOf(rep), pA, { ...injury, occurredOn: '2099-01-01' }))) === 'validation'
+      && (await slug(hse.createIncident(ctxOf(rep), pA, { ...injury, injuryClass: 'medical' }))) === 'validation');
+    const inc1 = await hse.createIncident(ctxOf(rep), pA, injury);
+    const alerted = await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(officer)).where('kind', '=', 'hse.incident').executeTakeFirst();
+    record('hse: any project member reports an incident; it is numbered and the safety officer hears of it at once', inc1.number === 'SP-INC-001' && !!alerted, inc1.number);
+    const seenBySup = await hse.incident(ctxOf(sup), inc1.id);
+    const seenByOfficer = await hse.incident(ctxOf(officer), inc1.id);
+    record('hse: a private case hides the person from those who only see the records, not from the safety officer', seenBySup.personHidden && seenBySup.person === null && seenByOfficer.person === 'Worker A');
+    record('hse: another member without the right to see safety records, or a member of another project, does not see it (404)', (await slug(hse.incident(ctxOf(rep2), inc1.id))) === 'not-found' && (await slug(hse.incident(ctxOf(outsider), inc1.id))) === 'not-found');
+    record('hse: the reporter does not investigate; nothing is closed before its investigation', (await slug(hse.investigate(ctxOf(rep), inc1.id, { method: '5-why', whys: ['x'], rootCauses: ['equipment'], findings: null, team: [], expectedVersion: 1 }))) === 'permission-denied'
+      && (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'investigation-needed');
+    await hse.investigate(ctxOf(officer), inc1.id, { method: '5-why', whys: ['Guard removed', 'Guard hinders long bars', 'No guard for long bars ordered'], rootCauses: ['equipment', 'management'], findings: 'Missing guard', team: [officer, sup], expectedVersion: 1 });
+    const act1 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Fit a guard for long bars', kind: 'corrective', owner: rep, dueOn: '2026-01-20' });
+    record('hse: an incident with an action not verified stays open', (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'actions-open');
+    await hse.actionStep(ctxOf(rep), act1.id, { step: 'done', note: 'Guard fitted' });
+    const act2 = await hse.addAction(ctxOf(officer), 'incident', inc1.id, { title: 'Toolbox talk on guards', kind: 'preventive', owner: officer, dueOn: '2026-01-15' });
+    await hse.actionStep(ctxOf(officer), act2.id, { step: 'done', note: 'Held' });
+    record('hse: the owner marks his action done, never verifies it; only a safety officer verifies', (await slug(hse.actionStep(ctxOf(rep), act1.id, { step: 'verify', note: null }))) === 'permission-denied'
+      && (await slug(hse.actionStep(ctxOf(officer), act2.id, { step: 'verify', note: null }))) === 'permission-denied');
+    await hse.actionStep(ctxOf(officer), act1.id, { step: 'verify', note: 'Checked on site' });
+    await hse.actionStep(ctxOf(officer), act2.id, { step: 'cancel', note: 'Merged with the weekly talk' });
+    record('hse: once its actions are verified, the safety officer closes the incident', (await slug(hse.closeIncident(ctxOf(officer), inc1.id))) === 'ok' && (await hse.incident(ctxOf(officer), inc1.id)).status === 'closed');
+    const obs1 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-condition', category: 'height', observedOn: '2026-01-12', location: 'Scaffold B', description: 'Missing toe board', risk: 'high', stopWork: true, photos: [], assignee: sup, dueOn: '2026-01-13' });
+    const obs2 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-act', category: 'ppe', observedOn: '2026-01-12', description: 'No gloves at the bender', risk: 'medium', photos: [], assignee: sup, dueOn: '2026-01-13' });
+    await hse.createObservation(ctxOf(rep), pA, { kind: 'positive', category: 'housekeeping', observedOn: '2026-01-12', description: 'Clean deck', risk: 'low', photos: [] });
+    record('hse: a high risk is closed with a photo of the fix; the assignee closes the others with a note', (await slug(hse.closeObservation(ctxOf(sup), obs1.id, { note: 'Toe board fitted', photos: [] }))) === 'validation'
+      && (await slug(hse.closeObservation(ctxOf(sup), obs2.id, { note: 'Gloves issued', photos: [] }))) === 'ok' && obs1.number === 'SP-OBS-0001');
+    await hse.addExposure(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-05', hours: 1000, people: 25, note: 'Subcontractor timesheets' });
+    record('hse: manual man-hours never overlap another manual figure', (await slug(hse.addExposure(ctxOf(officer), pA, { from: '2026-01-05', to: '2026-01-06', hours: 10 }))) === 'overlap');
+    const hd = await hse.dashboard(ctxOf(officer), pA, { from: '2026-01-01', to: '2026-01-31' });
+    record('hse: one lost-time case, recordable, counted once; man-hours from approved reports plus the manual figure for its days; close rate never above 100%',
+      hd.stats.lti === 1 && hd.stats.recordable === 1 && hd.stats.daysAway === 3 && hd.stats.manHours > 1000 && hd.stats.ltifr !== null && hd.stats.closeRate === 50 && hd.stats.positive === 1 && hd.stats.daysWithoutLti === 20,
+      JSON.stringify({ lti: hd.stats.lti, mh: hd.stats.manHours, cr: hd.stats.closeRate, d: hd.stats.daysWithoutLti }));
+    record('hse: a project member without the right to see the safety records does not read the statistics', (await slug(hse.dashboard(ctxOf(rep), pA, { from: '2026-01-01', to: '2026-01-31' }))) === 'permission-denied');
+    const mineOnly = await hse.incidents(ctxOf(rep2), pA, {});
+    record('hse: a member sees only the incidents he reported', mineOnly.items.length === 0 && (await hse.incidents(ctxOf(rep), pA, {})).items.length === 1);
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

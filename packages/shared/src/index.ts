@@ -12,4 +12,5 @@ export * from './contracts/project-controls';
 export * from './text';
 export * from './contracts/forms';
 export * from './contracts/site';
+export * from './contracts/hse';
 export * from './industries';
