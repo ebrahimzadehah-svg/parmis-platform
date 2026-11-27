@@ -22,6 +22,7 @@ export interface ResourceView {
   id: string; libraryId: string | null; code: string; name: string; kind: string; unit: string;
   /* null when unknown or when the caller may not see prices (then priceHidden) */
   unitPrice: number | null; currency: string; capacity: number | null; group: string | null; note: string | null; active: boolean;
+  costAccountId: string | null;
 }
 export interface OverheadView { resourceId: string; unitsPerDay: number; from: string | null; to: string | null; note: string | null }
 
@@ -42,6 +43,7 @@ export class ResourceService {
     return {
       id: fromBin(r.id), libraryId: r.library_id ? fromBin(r.library_id) : null, code: r.code, name: r.name, kind: r.kind, unit: r.unit,
       unitPrice: prices ? num(r.unit_price) : null, currency: r.currency, capacity: num(r.capacity), group: r.group_name ?? null, note: r.note ?? null, active: Boolean(r.active),
+      costAccountId: r.cost_account_id ? fromBin(r.cost_account_id) : null,
     };
   }
 
@@ -81,6 +83,11 @@ export class ResourceService {
     await this.authz.assert(ctx, 'project-controls.resources.manage', { projectId, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId });
     const prices = (await this.authz.check(ctx, 'project-controls.cost.view', { projectId, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId })).allowed;
     const ids = new Set(body.resources.map((r) => r.id));
+    const accIds = [...new Set(body.resources.map((r) => r.costAccountId).filter(Boolean) as string[])];
+    if (accIds.length) {
+      const known = new Set((await this.db(ctx).selectFrom('pc_cost_accounts').select('id').where('project_id', '=', toBin(projectId)).where('id', 'in', accIds.map(toBin)).execute()).map((a) => fromBin(a.id)));
+      if (accIds.some((a) => !known.has(a))) throw new ProblemException(422, 'unknown-account', 'A resource names a cost account that is not one of this project\'s');
+    }
     const bad = body.overheads.filter((o) => !ids.has(o.resourceId));
     if (bad.length) throw new ProblemException(422, 'unknown-resource', 'An overhead row names a resource that is not in the list', {}, bad.map((o) => ({ path: 'overheads', message: o.resourceId })));
     return this.db(ctx).transaction().execute(async (trx) => {
@@ -128,6 +135,8 @@ export class ResourceService {
       const v = {
         library_id: r.libraryId ? toBin(r.libraryId) : null, code: r.code, name: r.name, kind: r.kind, unit: r.unit, unit_price: price, currency: r.currency,
         capacity: r.capacity ?? null, group_name: r.group ?? null, note: r.note ?? null, active: r.active ?? true, sort: i,
+        /* the cost account (PC-7) only exists in a project; left out: unchanged */
+        ...(projectId && r.costAccountId !== undefined ? { cost_account_id: r.costAccountId ? toBin(r.costAccountId) : null } : {}),
       };
       if (old) {
         const before = num(old.unit_price);

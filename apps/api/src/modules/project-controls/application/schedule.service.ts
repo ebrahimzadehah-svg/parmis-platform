@@ -14,6 +14,7 @@ import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { CostService } from './cost.service';
 import { ResourceService, type OverheadView, type ResourceView } from './resource.service';
 
 /* Recorded with every result so a later engine change can be told apart */
@@ -43,7 +44,7 @@ export interface BaselineInfo {
   responseCode: string | null; responseRef: string | null; responseDate: string | null; createdAt: string;
 }
 export interface ScheduleView {
-  schedule: null | (Settings & { version: number; calculatedAt: string | null; finish: string | null; engine: string | null; totals: ScheduleTotals | null; progressPoints: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] });
+  schedule: null | (Settings & { version: number; calculatedAt: string | null; finish: string | null; engine: string | null; totals: ScheduleTotals | null; progressPoints: { dataDate: string; planned: number; actual: number; forecastFinish: string; currency: string | null; bac: number | null; pv: number | null; ev: number | null; ac: number | null; eac: number | null }[] });
   activities: (Act & { result: ScheduledActivity | null })[];
   baselines: BaselineInfo[];
   /* dates of the current baseline, so the browser calculates variances exactly like the server */
@@ -77,7 +78,15 @@ export class ScheduleService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(ResourceService) private readonly resourceService: ResourceService,
+    @Inject(CostService) private readonly costService: CostService,
   ) {}
+
+  /* the earned value at the data date for its progress point (PC-7); never blocks a save */
+  private async evmOf(trx: Transaction<any>, projectId: string, st: Settings, result: { activities: ScheduledActivity[]; totals: ScheduleTotals }, acts: Act[]) {
+    if (!st.dataDate) return null;
+    try { return await this.costService.snapshot(trx, projectId, { start: st.startDate, calendar: st.calendar, holidays: st.holidays, dataDate: st.dataDate }, result, acts); }
+    catch { return null; }
+  }
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
 
@@ -122,12 +131,15 @@ export class ScheduleService {
     const acts = await this.load(db, s.id);
     const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
     const results = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
-    const points = await db.selectFrom('pc_progress_points').select(['data_date', 'planned_pct', 'actual_pct', 'forecast_finish']).where('schedule_id', '=', s.id).orderBy('data_date').execute();
+    const points = await db.selectFrom('pc_progress_points').select(['data_date', 'planned_pct', 'actual_pct', 'forecast_finish', 'currency', 'bac', 'pv', 'ev', 'ac', 'eac']).where('schedule_id', '=', s.id).orderBy('data_date').execute();
+    const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     return {
       schedule: {
         version: Number(s.version), startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: day(s.data_date),
         calculatedAt: s.calc_at ? `${String(s.calc_at).replace(' ', 'T')}Z` : null, finish: day(s.calc_finish), engine: s.calc_engine, totals: calc?.totals ?? null,
-        progressPoints: points.map((p) => ({ dataDate: day(p.data_date)!, planned: Number(p.planned_pct), actual: Number(p.actual_pct), forecastFinish: day(p.forecast_finish)! })),
+        /* earned value figures only for those who may see costs */
+        progressPoints: points.map((p) => ({ dataDate: day(p.data_date)!, planned: Number(p.planned_pct), actual: Number(p.actual_pct), forecastFinish: day(p.forecast_finish)!,
+          currency: canCost ? p.currency ?? null : null, bac: canCost ? n(p.bac) : null, pv: canCost ? n(p.pv) : null, ev: canCost ? n(p.ev) : null, ac: canCost ? n(p.ac) : null, eac: canCost ? n(p.eac) : null })),
       },
       activities: acts.map((a) => ({ ...a, result: results.get(a.id) ?? null })),
       baselines: (await db.selectFrom('pc_baselines').select(['id', 'number', 'reason', 'note', 'status', 'is_current', 'schedule_version', 'finish', 'snapshot', 'response_code', 'response_ref', 'response_date', 'created_at']).where('schedule_id', '=', s.id).orderBy('number', 'desc').execute())
@@ -293,7 +305,7 @@ export class ScheduleService {
           }))).execute();
         }
       }
-      await this.point(trx, scheduleId, settings.dataDate, result.totals, version, actorUserId);
+      await this.point(trx, scheduleId, settings.dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));
       const critical = result.activities.filter((a) => a.critical && !a.summary).length;
       await this.audit.record(trx, ctx, {
         action: 'project-controls.schedule.saved', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(scheduleId), projectId,
@@ -338,7 +350,7 @@ export class ScheduleService {
         await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, updated_at: instant(now), updated_by: toBin(actorUserId) })
           .where('id', '=', toBin(it.id)).where('schedule_id', '=', s.id).execute();
       }
-      await this.point(trx, s.id, body.dataDate, result.totals, version, actorUserId);
+      await this.point(trx, s.id, body.dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));
       await this.audit.record(trx, ctx, {
         action: 'project-controls.progress.recorded', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(s.id), projectId,
         changes: { version, dataDate: body.dataDate, items: body.items.length, actual: result.totals.actualPct, planned: result.totals.plannedPct, forecastFinish: result.totals.forecastFinish },
@@ -352,9 +364,10 @@ export class ScheduleService {
   }
 
   /* one point per data date: the latest save of that date wins (D-07) */
-  private async point(trx: Transaction<any>, scheduleId: Buffer, dataDate: string | null, t: ScheduleTotals, version: number, actorUserId: string) {
+  private async point(trx: Transaction<any>, scheduleId: Buffer, dataDate: string | null, t: ScheduleTotals, version: number, actorUserId: string, evm: { currency: string; bac: number; pv: number; ev: number; ac: number; eac: number } | null = null) {
     if (!dataDate) return;
-    const v = { planned_pct: t.plannedPct, actual_pct: t.actualPct, forecast_finish: t.forecastFinish, schedule_version: version, recorded_at: instant(new Date()), recorded_by: toBin(actorUserId) };
+    const v = { planned_pct: t.plannedPct, actual_pct: t.actualPct, forecast_finish: t.forecastFinish, schedule_version: version, recorded_at: instant(new Date()), recorded_by: toBin(actorUserId),
+      currency: evm?.currency ?? null, bac: evm?.bac ?? null, pv: evm?.pv ?? null, ev: evm?.ev ?? null, ac: evm?.ac ?? null, eac: evm?.eac ?? null };
     const existing = await trx.selectFrom('pc_progress_points').select('id').where('schedule_id', '=', scheduleId).where('data_date', '=', dataDate).executeTakeFirst();
     if (existing) await trx.updateTable('pc_progress_points').set(v).where('id', '=', existing.id).execute();
     else await trx.insertInto('pc_progress_points').values({ id: toBin(uuidv7()), schedule_id: scheduleId, data_date: dataDate, ...v }).execute();

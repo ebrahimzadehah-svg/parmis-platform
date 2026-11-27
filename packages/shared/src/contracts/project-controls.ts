@@ -29,6 +29,8 @@ export const resourceBody = z.strictObject({
   currency: z.string().trim().regex(/^[A-Z]{3}$/),
   capacity: z.number().min(0).max(1e9).nullable().optional(),
   group: z.string().trim().max(100).nullable().optional(), note: z.string().trim().max(500).nullable().optional(), active: z.boolean().optional(),
+  /* PC-7: the cost account the resource's cost rolls into */
+  costAccountId: uuid.nullable().optional(),
 });
 export const overheadBody = z.strictObject({ resourceId: uuid, unitsPerDay: z.number().gt(0).max(1e6), from: date.nullable(), to: date.nullable(), note: z.string().trim().max(200).nullable().optional() })
   .refine((o) => !o.from || !o.to || o.from <= o.to, { message: 'From is after to', path: ['to'] });
@@ -90,3 +92,33 @@ export type CreateBaselineBody = z.infer<typeof createBaselineBody>;
 /* client response: 1 and 2 approve, 3 asks for a revision; "deemed" is acceptance by the contract's deadline */
 export const baselineResponseBody = z.strictObject({ code: z.enum(['1', '2', '3', 'deemed']), reference: z.string().trim().max(120).optional(), date: date, note: z.string().trim().max(1000).optional() });
 export type BaselineResponseBody = z.infer<typeof baselineResponseBody>;
+
+/* Cost control and EVM (PC-7) */
+export const EAC_METHODS = ['cpispi', 'cpi', 'bac', 'mgmt', 'cbs'] as const;
+const currency = z.string().trim().regex(/^[A-Z]{3}$/);
+const money = z.number().min(-1e15).max(1e15);
+export const costSettingsBody = z.strictObject({
+  baseCurrency: currency,
+  /* units of the base currency for one unit of each other currency */
+  rates: z.record(currency, z.number().gt(0).max(1e12)).refine((r) => Object.keys(r).length <= 30, 'At most 30 rates'),
+  eacMethod: z.enum(EAC_METHODS), etcManual: z.number().min(0).max(1e15).nullable(), bacManual: z.number().gt(0).max(1e15).nullable(), advancesInAc: z.boolean(),
+});
+export type CostSettingsBody = z.infer<typeof costSettingsBody>;
+export const costAccountBody = z.strictObject({
+  id: uuid, code: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(200), budgetMode: z.enum(['resources', 'manual']),
+  budgetManual: z.number().min(0).max(1e15).nullable().optional(), budgetChanges: money.optional(), etcManual: z.number().min(0).max(1e15).nullable().optional(), note: z.string().trim().max(500).nullable().optional(),
+});
+export const costAccountsBody = z.strictObject({ accounts: z.array(costAccountBody).max(500) });
+export type CostAccountsBody = z.infer<typeof costAccountsBody>;
+export const COMMITMENT_KINDS = ['po', 'subcontract', 'service'] as const;
+export const commitmentBody = z.strictObject({
+  kind: z.enum(COMMITMENT_KINDS), number: z.string().trim().min(1).max(60), vendor: z.string().trim().min(1).max(200), description: z.string().trim().max(500).nullable().optional(),
+  amount: z.number().min(0).max(1e15), currency, date, endDate: date.nullable().optional(), status: z.enum(['open', 'closed', 'cancelled']), costAccountId: uuid.nullable().optional(),
+});
+export type CommitmentBody = z.infer<typeof commitmentBody>;
+/* a negative amount is a credit (a refund or a credit note) */
+export const costEntryBody = z.strictObject({
+  date, amount: money.refine((v) => v !== 0, 'Not zero'), currency, costAccountId: uuid.nullable().optional(), commitmentId: uuid.nullable().optional(),
+  description: z.string().trim().min(1).max(500), vendor: z.string().trim().max(200).nullable().optional(), reference: z.string().trim().max(120).nullable().optional(), advance: z.boolean().optional(),
+});
+export type CostEntryBody = z.infer<typeof costEntryBody>;

@@ -12,6 +12,7 @@
 | 6.3a | `hse-quality` | core، workflow | اولویت بالا (ADR-025) |
 | 6.3b | `risk` | core، workflow | اولویت بالا؛ مطالعات جدا فروختنی (ADR-029) |
 | 6.4 تا 6.10 | contracts، finance، subcontracts، procurement، hr، equipment، engineering، correspondence، company-management | طبق ROADMAP | سپس ماژول‌های ADR-029 (sales، inventory، …) |
+| **آخر** | **مناقصه و برآورد قیمت** (ماژول مستقل، ADR-036) | کتابخانه‌ی منابع (ADR-035)، contracts | **پس از تکمیل همه‌ی ماژول‌های قبلی، با یادآوری Claude و همراه مالک ساخته می‌شود** |
 
 ## ۲. چرخه‌ی هر ماژول (ADR-025، بند ۲۹)
 

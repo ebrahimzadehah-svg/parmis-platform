@@ -45,9 +45,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   },
   {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
-    key: 'project-controller', version: 4, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
+    key: 'project-controller', version: 5, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
     name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },
-    /* v2: records progress (PC-3); v3: sets baselines (PC-4); v4: resources, prices and costs (PC-6) */
+    /* v2: records progress (PC-3); v3: sets baselines (PC-4); v4: resources, prices and costs (PC-6); v5: cost accounts, commitments and costs (PC-7) */
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'project-controls').filter((p) => /^project-controls\.(schedule|progress|baseline|resources|cost)\./.test(p))],
   },
 ];

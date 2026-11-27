@@ -13,6 +13,7 @@ import { Alert, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { inContractScope, projectPages, visibleModules } from '@/modules/registry';
 import { MilestonesPage, milestonesOf } from './schedule/milestones';
 import { ResourcesPage } from './schedule/resources';
+import { CostPage } from './schedule/cost';
 import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
@@ -47,6 +48,7 @@ export function ProjectPage({ id }: { id: string }) {
             <TabsContent value="team"><Team id={id} /></TabsContent>
             {pages.some((pg) => pg.path === 'milestones') && <TabsContent value="milestones"><MilestonesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'resources') && <TabsContent value="resources"><ResourcesPage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'cost') && <TabsContent value="cost"><CostPage projectId={id} /></TabsContent>}
             <TabsContent value="modules"><ProjectModules id={id} scope={p.contractScope} /></TabsContent>
           </div>
         </Tabs>

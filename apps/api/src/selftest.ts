@@ -1071,6 +1071,33 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('resources: a project member sees resources and assignments but no prices', mres.canCost === false && mres.resources.length === 3 && mres.resources.every((r: { unitPrice: unknown }) => r.unitPrice === null) && mres.activities.find((x: { id: string }) => x.id === x2)?.resources.length === 2);
     record('resources: a project member cannot change resources (403)', typeOf(await call('PUT', resUrl, { token: mb, body: resBody })) === 'permission-denied');
     record('resources: the planner on one project cannot edit the company resource library (403)', typeOf(await call('PUT', '/v1/project-controls/resource-library', { token: pl, body: { resources: [] } })) === 'permission-denied');
+    /* cost accounts, commitments, recorded costs and earned value (PC-7) */
+    const costUrl = `/v1/project-controls/projects/${pA}/cost`;
+    const c0 = (await call('GET', costUrl, { token: pl })).json();
+    record('cost: a project without cost settings proposes the currency of its resources', c0.settings?.saved === false && c0.settings.baseCurrency === 'EUR' && c0.canEdit === true);
+    const cs = await call('PUT', `${costUrl}/settings`, { token: pl, body: { baseCurrency: 'EUR', rates: { USD: 0.9 }, eacMethod: 'cbs', etcManual: null, bacManual: null, advancesInAc: false } });
+    const [accL, accS] = [uuidv7(), uuidv7()];
+    const ca = await call('PUT', `${costUrl}/accounts`, { token: pl, body: { accounts: [{ id: accL, code: 'L', name: 'Labor and materials', budgetMode: 'resources', budgetChanges: 500 }, { id: accS, code: 'S', name: 'Steel subcontract', budgetMode: 'manual', budgetManual: 12000 }] } });
+    const linkRes = await call('PUT', resUrl, { token: pl, body: { resources: resBody.resources.map((r) => ({ ...r, costAccountId: r.id === rS ? accS : accL })), overheads: resBody.overheads } });
+    record('cost: settings, cost accounts and the link of resources to accounts are saved', cs.statusCode === 204 && ca.statusCode === 204 && linkRes.statusCode === 200, `${cs.statusCode}/${ca.statusCode}/${linkRes.statusCode} ${linkRes.body.slice(0, 100)}`);
+    const cm = await call('POST', `${costUrl}/commitments`, { token: pl, body: { kind: 'subcontract', number: 'SC-001', vendor: 'Steel Co', amount: 10000, currency: 'EUR', date: '2026-01-08', status: 'open', costAccountId: accS } });
+    const cmId = cm.json().id as string;
+    const e1 = await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-15', amount: 4000, currency: 'EUR', commitmentId: cmId, description: 'Steel invoice 1' } });
+    const e2 = await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-10', amount: 900, currency: 'EUR', costAccountId: accL, description: 'Labor January' } });
+    const e3 = await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-09', amount: 1000, currency: 'EUR', commitmentId: cmId, description: 'Advance payment', advance: true } });
+    const c1 = (await call('GET', costUrl, { token: pl })).json();
+    record('cost: a commitment and costs (one an advance) are recorded against the accounts', cm.statusCode === 201 && e1.statusCode === 201 && e2.statusCode === 201 && e3.statusCode === 201 && c1.commitments.length === 1 && c1.costs.length === 3);
+    record('cost: costs and commitments are not visible without the cost permission (403)', typeOf(await call('GET', costUrl, { token: mb })) === 'permission-denied');
+    record('cost: an account of another project is refused (422)', typeOf(await call('POST', `${costUrl}/entries`, { token: pl, body: { date: '2026-01-10', amount: 5, currency: 'EUR', costAccountId: uuidv7(), description: 'x' } })) === 'unknown-account');
+    record('cost: a commitment with costs is not deleted (409)', typeOf(await call('DELETE', `${costUrl}/commitments/${cmId}`, { token: pl })) === 'commitment-in-use');
+    record('cost: an account with costs is not removed (409)', typeOf(await call('PUT', `${costUrl}/accounts`, { token: pl, body: { accounts: [{ id: accS, code: 'S', name: 'Steel subcontract', budgetMode: 'manual', budgetManual: 12000 }] } })) === 'account-in-use');
+    const v9 = (await call('GET', url(pA), { token: pl })).json().schedule.version as number;
+    const p9 = await prog({ version: v9, dataDate: '2026-01-20', items: [{ id: x2, progress: 50, actualStart: '2026-01-05', actualFinish: null }] });
+    const pts = (await call('GET', url(pA), { token: pl })).json().schedule.progressPoints as { dataDate: string; currency: string | null; bac: number | null; ev: number | null; ac: number | null; eac: number | null }[];
+    const pt = pts.find((x) => x.dataDate === '2026-01-20');
+    record('evm: a progress save keeps the earned value of its data date (AC without the advance, BAC from the accounts)', p9.statusCode === 200 && pt?.currency === 'EUR' && pt.ac === 4900 && (pt.bac ?? 0) > 12000 && (pt.ev ?? 0) > 0 && pt.eac !== null, JSON.stringify(pt));
+    const mpts = (await call('GET', url(pA), { token: mb })).json().schedule.progressPoints as { ev: number | null }[];
+    record('evm: earned value figures are hidden from those who may not see costs', mpts.every((x) => x.ev === null));
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });

@@ -52,8 +52,10 @@ function loadOf(d: ScheduleData, overheads: OverheadView[]): LoadInput | null {
 
 /* ---------------------------------------------------------------- shared resource table */
 
-function ResourceTable({ rows, onChange, edit, canCost, usage }: {
+function ResourceTable({ rows, onChange, edit, canCost, usage, accounts }: {
   rows: ResourceView[]; onChange: (rows: ResourceView[]) => void; edit: boolean; canCost: boolean; usage?: Map<string, { quantity: number; cost: number | null }>;
+  /* the project's cost accounts (PC-7): a column to link each resource to one */
+  accounts?: { id: string; code: string; name: string }[];
 }) {
   const { t, fmt } = useT();
   const rs = t.res;
@@ -68,6 +70,7 @@ function ResourceTable({ rows, onChange, edit, canCost, usage }: {
           <tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
             <th className="w-24">{rs.cols.code}</th><th>{rs.cols.name}</th><th className="w-32">{rs.cols.kind}</th><th className="w-28">{rs.cols.unit}</th>
             {canCost && <th className="w-28 text-end">{rs.cols.price}</th>}<th className="w-16">{rs.cols.currency}</th><th className="w-24 text-end">{rs.cols.capacity}</th><th className="w-28">{rs.cols.group}</th>
+            {accounts && <th className="w-28">{t.cost.cmCols.account}</th>}
             {usage && <th className="w-24 text-end">{rs.cols.quantity}</th>}{usage && canCost && <th className="w-32 text-end">{rs.cols.cost}</th>}<th className="w-8" />
           </tr>
         </thead>
@@ -84,6 +87,7 @@ function ResourceTable({ rows, onChange, edit, canCost, usage }: {
                 <td>{edit ? <input value={r.currency} maxLength={3} dir="ltr" onChange={(e) => set(i, { currency: e.target.value.toUpperCase() })} className={cell} aria-label={rs.cols.currency} /> : <span className="text-xs" dir="ltr">{r.currency}</span>}</td>
                 <td className="text-end">{edit ? <input type="number" min={0} step="any" value={r.capacity ?? ''} placeholder="—" onChange={(e) => set(i, { capacity: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} className={cn(cell, 'num text-end')} aria-label={rs.cols.capacity} /> : <span className="num">{r.capacity === null ? '—' : fmt.qty(r.capacity)}</span>}</td>
                 <td>{edit ? <input value={r.group ?? ''} maxLength={100} onChange={(e) => set(i, { group: e.target.value || null })} className={cell} aria-label={rs.cols.group} /> : <span className="text-xs">{r.group ?? ''}</span>}</td>
+                {accounts && <td>{edit ? <select value={r.costAccountId ?? ''} onChange={(e) => set(i, { costAccountId: e.target.value || null })} className={cell} aria-label={t.cost.cmCols.account}><option value="">—</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select> : <span className="text-xs">{accounts.find((a) => a.id === r.costAccountId)?.code ?? '—'}</span>}</td>}
                 {usage && <td className="num whitespace-nowrap text-end text-xs">{u && u.quantity ? `${fmt.qty(u.quantity)} ${r.unit}` : '—'}</td>}
                 {usage && canCost && <td className="num whitespace-nowrap text-end text-xs">{u && u.cost ? fmt.money(u.cost, r.currency) : '—'}</td>}
                 <td>{edit && <button type="button" aria-label={rs.remove} title={rs.remove} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></button>}</td>
@@ -99,7 +103,8 @@ function ResourceTable({ rows, onChange, edit, canCost, usage }: {
 const blankResource = (currency: string): ResourceView => ({ id: crypto.randomUUID(), libraryId: null, code: '', name: '', kind: 'labor', unit: '', unitPrice: null, currency, capacity: null, group: null, note: null, active: true });
 const valid = (rows: ResourceView[]) => rows.every((r) => r.code.trim() && r.name.trim() && r.unit.trim() && /^[A-Z]{3}$/.test(r.currency));
 const dupOf = (rows: ResourceView[]) => { const seen = new Set<string>(); for (const r of rows) { const k = r.code.trim().toLowerCase(); if (seen.has(k)) return r.code; seen.add(k); } return null; };
-const bodyOf = (r: ResourceView, canCost: boolean) => ({
+const bodyOf = (r: ResourceView, canCost: boolean, withAccount = false) => ({
+  ...(withAccount ? { costAccountId: r.costAccountId ?? null } : {}),
   id: r.id, ...(r.libraryId ? { libraryId: r.libraryId } : {}), code: r.code.trim(), name: r.name.trim(), kind: r.kind, unit: r.unit.trim(), currency: r.currency,
   ...(canCost ? { unitPrice: r.unitPrice } : {}), capacity: r.capacity, group: r.group, note: r.note, active: r.active,
 });
@@ -123,6 +128,9 @@ function Resources({ projectId, d }: { projectId: string; d: ScheduleData }) {
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [leveling, setLeveling] = useState<string[] | null>(null);
+  /* the cost accounts, for those who may see costs (PC-7) */
+  const costR = useResource((signal) => (canCost ? api<{ accounts: { id: string; code: string; name: string }[] }>('GET', `/project-controls/projects/${projectId}/cost`, { signal, quiet: true }).catch(() => null) : Promise.resolve(null)), [projectId, canCost], ['cost']);
+  const accounts = costR.data?.accounts.length ? costR.data.accounts : undefined;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const defs = draft.resources.map(asDef);
   const L = useMemo(() => loadOf(d, draft.overheads), [d, draft.overheads]);
@@ -140,7 +148,7 @@ function Resources({ projectId, d }: { projectId: string; d: ScheduleData }) {
     const dup = dupOf(draft.resources); if (dup) { toast(fill(rs.dupCode, { code: dup }), 'danger'); return; }
     setBusy(true);
     try {
-      await api('PUT', `/project-controls/projects/${projectId}/resources`, { body: { resources: draft.resources.map((r) => bodyOf(r, canCost)), overheads: draft.overheads.map((o) => ({ resourceId: o.resourceId, unitsPerDay: o.unitsPerDay, from: o.from, to: o.to, note: o.note })) } });
+      await api('PUT', `/project-controls/projects/${projectId}/resources`, { body: { resources: draft.resources.map((r) => bodyOf(r, canCost, Boolean(accounts))), overheads: draft.overheads.map((o) => ({ resourceId: o.resourceId, unitsPerDay: o.unitsPerDay, from: o.from, to: o.to, note: o.note })) } });
       toast(rs.saved); invalidate('schedule');
     } catch (e) {
       if (e instanceof ApiError && e.code === 'resource-in-use') toast(fill(rs.inUse, { codes: e.errors.map((x) => x.message).join('، ') }), 'danger');
@@ -172,7 +180,7 @@ function Resources({ projectId, d }: { projectId: string; d: ScheduleData }) {
         </div>
       )}>
         {draft.resources.length === 0 ? <p className="p-4 text-sm text-fg-2">{rs.noResources}</p>
-          : <ResourceTable rows={draft.resources} onChange={(resources) => setDraft((x) => ({ resources, overheads: x.overheads.filter((o) => resources.some((r) => r.id === o.resourceId)) }))} edit={edit} canCost={canCost} usage={usage} />}
+          : <ResourceTable rows={draft.resources} onChange={(resources) => setDraft((x) => ({ resources, overheads: x.overheads.filter((o) => resources.some((r) => r.id === o.resourceId)) }))} edit={edit} canCost={canCost} usage={usage} accounts={accounts} />}
         {canCost && Object.keys(kindCost).length > 0 && (
           <div className="flex flex-wrap gap-x-6 gap-y-1 border-t border-line px-4 py-2 text-xs"><span className="font-medium text-fg-2">{rs.byKind}:</span>
             {KINDS.filter((k) => kindCost[k]).map((k) => <span key={k}>{rs.kinds[k]}: <span className="num font-medium">{Object.entries(kindCost[k]!).map(([c, v]) => fmt.money(v, c)).join(' + ')}</span></span>)}</div>
@@ -381,7 +389,7 @@ function CostCurve({ L, defs }: { L: LoadInput; defs: ResourceDef[] }) {
   const xs = [...months.keys()]; let acc = 0; const cum = xs.map((k) => (acc += months.get(k)!));
   const c = cur || currencies[0]!;
   /* large amounts (rials) are drawn in thousands or millions so the axis stays readable */
-  const top = Math.max(...cum, 1); const scale = top >= 1e9 ? 1e6 : top >= 1e6 ? 1e3 : 1;
+  const top = Math.max(...cum, 1); const scale = top >= 1e10 ? 1e9 : top >= 1e7 ? 1e6 : top >= 1e4 ? 1e3 : 1;
   const unit = scale > 1 ? `×${fmt.compact(scale)} ${c}` : c;
   return (
     <Panel title={rs.costTitle} actions={currencies.length > 1 && <Segmented ariaLabel={rs.cols.currency} value={c} onChange={setCur} options={currencies.map((x) => ({ value: x, label: x }))} />}>

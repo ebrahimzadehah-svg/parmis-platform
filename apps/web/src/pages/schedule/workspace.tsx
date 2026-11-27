@@ -38,7 +38,7 @@ interface Row {
 }
 export interface Assign { resourceId: string; unitsPerDay?: number | null; quantity?: number | null }
 export type ResourceKind = 'labor' | 'equipment' | 'material' | 'subcontract' | 'other';
-export interface ResourceView { id: string; libraryId: string | null; code: string; name: string; kind: ResourceKind; unit: string; unitPrice: number | null; currency: string; capacity: number | null; group: string | null; note: string | null; active: boolean }
+export interface ResourceView { id: string; libraryId: string | null; code: string; name: string; kind: ResourceKind; unit: string; unitPrice: number | null; currency: string; capacity: number | null; group: string | null; note: string | null; active: boolean; costAccountId?: string | null }
 export interface OverheadView { resourceId: string; unitsPerDay: number; from: string | null; to: string | null; note: string | null }
 export type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
 export type Phase = 'G' | 'E' | 'P' | 'C';
@@ -48,7 +48,7 @@ const NEW_PC5 = { responsible: null, phase: null, evidenceRef: null, evidenceUrl
 interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
 export interface ScheduleData {
   schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null;
-    totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[]; baselineFinish?: string | null; finishVariance?: number | null } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] };
+    totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[]; baselineFinish?: string | null; finishVariance?: number | null } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string; currency?: string | null; bac?: number | null; pv?: number | null; ev?: number | null; ac?: number | null; eac?: number | null }[] };
   activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null;
     progress?: number; actualStart?: string | null; actualFinish?: string | null; responsible?: Responsible | null; phase?: Phase | null; evidenceRef?: string | null; evidenceUrl?: string | null; internalDays?: number | null; resources?: Assign[] }[];
   canManage: boolean;
