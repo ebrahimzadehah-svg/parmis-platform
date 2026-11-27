@@ -105,6 +105,13 @@ export const fr: Dict = {
     title: 'Ce qui change', noChange: 'Rien ne change.', none: 'aucun', access: 'Accès', show: 'Voir l’effet',
     overlaps: 'Inclus plusieurs fois (un seul accès ; à facturer une fois) :', notSellable: 'Pas vendable maintenant :', blocked: 'Un module a besoin d’un autre module que la société n’a pas.',
   },
+  productMap: {
+    included: 'Inclus dans tout abonnement', tab: 'Carte produit', help: 'Tout ce que PAX a ou aura. Le développement vient du code ; la publication décide ce que voient les clients (onglet Modules) ; vendu signifie qu’une offre active le donne. Une capacité planifiée n’apparaît jamais chez un client.',
+    type: 'Type', allTypes: 'Tous les types', search: 'Rechercher…', noRelease: 'pas d’interrupteur de publication', sold: 'Vendu', notSold: 'Non vendu',
+    contexts: 'Fonctionne dans', anyContext: 'tous les contextes', owns: 'Propriétaire des données', requires: 'Nécessite', integrates: 'Se connecte, si présent, à', includes: 'Regroupe', industries: 'Secteurs', countries: 'Pays', offers: 'Vendu dans',
+    dev: { planned: 'Planifié', foundation: 'Socle', 'in-development': 'En développement', 'functional-preview': 'Aperçu fonctionnel', beta: 'Test bêta', validated: 'Validé', commercial: 'Commercialisé', retired: 'Retiré' },
+    types: { 'core-service': 'Service socle', 'business-module': 'Module métier', submodule: 'Sous-module', feature: 'Fonction', 'add-on': 'Option avancée', 'industry-extension': 'Extension sectorielle', 'industry-suite': 'Suite sectorielle', 'business-suite': 'Suite métier', 'industry-template': 'Modèle sectoriel', 'country-pack': 'Pack pays', integration: 'Intégration' },
+  },
   catalogue: {
     sub: 'Ce que PAX vend : offres, modules seuls, suites et packs sectoriels, construits à partir des modules logiciels.',
     tabs: { items: 'Offres et packs', modules: 'Modules', families: 'Familles de produits', limits: 'Plafonds' },

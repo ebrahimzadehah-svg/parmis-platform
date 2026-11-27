@@ -13,6 +13,7 @@ import { useStaff } from '@/lib/session';
 import type { Availability, CatalogContent, Catalogue, I18nText, Item, ItemKind, ItemStatus } from '@/lib/types';
 import { Alert, FormDialog, SelectField, TextArea, TextField, errorText, nameIn, useToast } from '@/lib/ui';
 import { Shell } from '@/shell';
+import { ProductMap } from './product-map';
 import { EmptyRow, Loaded, PageHeader, ReasonDialog, StatusBadge, Table, limitText, useCatalogue, useNames } from './common';
 
 const KINDS: ('all' | ItemKind)[] = ['all', 'bundle', 'module', 'plan', 'addon'];
@@ -33,6 +34,7 @@ export function CataloguePage() {
           <TabsTrigger value="modules">{t.catalogue.tabs.modules}</TabsTrigger>
           <TabsTrigger value="families">{t.catalogue.tabs.families}</TabsTrigger>
           <TabsTrigger value="limits">{t.catalogue.tabs.limits}</TabsTrigger>
+          <TabsTrigger value="map">{t.productMap.tab}</TabsTrigger>
         </TabsList>
         <div className="pt-4">
           <Loaded r={cat}>{(c) => <>
@@ -40,6 +42,7 @@ export function CataloguePage() {
             <TabsContent value="modules"><Modules c={c} /></TabsContent>
             <TabsContent value="families"><Families c={c} /></TabsContent>
             <TabsContent value="limits"><Limits c={c} /></TabsContent>
+            <TabsContent value="map"><ProductMap c={c} /></TabsContent>
           </>}</Loaded>
         </div>
       </Tabs>

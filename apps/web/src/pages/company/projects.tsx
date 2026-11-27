@@ -12,6 +12,7 @@ import { useTableSetup } from '@/lib/table';
 import type { LegalEntity, Member, OrgUnit, Project } from '@/lib/types';
 import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { unitTypeName, useUnits } from '@/lib/context';
 import { Loaded, Loading, PageHeader, StatusBadge } from '../common';
 
 const STATUSES = ['planned', 'active', 'closed', 'archived'];
@@ -129,8 +130,10 @@ function AddMemberDialog({ projectId, onClose, onDone }: { projectId: string; on
 }
 
 function NewProjectDialog({ entities, units, onClose }: { entities: LegalEntity[]; units: OrgUnit[]; onClose: () => void }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const toast = useToast();
+  const opUnits = useUnits();
+  const [opUnit, setOpUnit] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('unit') ?? '');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [legalEntityId, setLe] = useState(entities[0]?.id ?? '');
@@ -141,7 +144,7 @@ function NewProjectDialog({ entities, units, onClose }: { entities: LegalEntity[
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={t.projects.newProject} submitLabel={t.common.create} canSubmit={Boolean(code && name.trim() && legalEntityId && datesOk)} wide
       onSubmit={async () => {
-        await api('POST', '/company-core/projects', { body: { code, name: name.trim(), legalEntityId, orgUnitId: orgUnitId || null, ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) } });
+        await api('POST', '/company-core/projects', { body: { code, name: name.trim(), legalEntityId, orgUnitId: orgUnitId || null, operationalUnitId: opUnit || null, ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) } });
         invalidate('projects'); toast(t.projects.created);
       }}>
       <div className="grid grid-cols-[160px_1fr] gap-3">
@@ -152,6 +155,8 @@ function NewProjectDialog({ entities, units, onClose }: { entities: LegalEntity[
         <SelectField label={t.company.legalEntity} value={legalEntityId} onChange={(v) => { setLe(v); setUnit(''); }} options={entities.map((e) => ({ value: e.id, label: e.name }))} />
         <SelectField label={t.projects.responsibleUnit} optional value={orgUnitId} onChange={setUnit}
           options={[{ value: '', label: t.common.none }, ...units.filter((u) => u.legalEntityId === legalEntityId).map((u) => ({ value: u.id, label: `${u.code} · ${u.name}` }))]} />
+        {(opUnits.data?.items.length ?? 0) > 0 && <SelectField label={t.ops.unit} optional value={opUnit} onChange={setOpUnit}
+          options={[{ value: '', label: t.ops.noUnit }, ...(opUnits.data?.items ?? []).map((u) => ({ value: u.id, label: `${u.code} · ${u.name} (${unitTypeName(u.type, lang)})` }))]} />}
         <TextField label={t.projects.startDate} type="date" value={startDate} onChange={setStart} optional dir="ltr" />
         <TextField label={t.projects.endDate} type="date" value={endDate} onChange={setEnd} optional dir="ltr" error={datesOk ? undefined : t.projects.endBeforeStart} />
       </div>

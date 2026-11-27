@@ -1,7 +1,7 @@
 /* English dictionary: the shape every language must match (test/i18n.test.ts checks fa and fr against it). */
 export const en = {
   common: {
-    save: 'Save', cancel: 'Cancel', close: 'Close', create: 'Create', back: 'Back', retry: 'Try again', loading: 'Loading…', saving: 'Saving…',
+    save: 'Save', edit: 'Edit', cancel: 'Cancel', close: 'Close', create: 'Create', back: 'Back', retry: 'Try again', loading: 'Loading…', saving: 'Saving…',
     confirm: 'Confirm', remove: 'Remove', optional: 'optional', search: 'Search', none: 'None', details: 'Details', status: 'Status',
     name: 'Name', code: 'Code', email: 'E-mail', open: 'Open', copy: 'Copy', copied: 'Copied', all: 'All', yes: 'Yes', no: 'No',
     country: 'Country', currency: 'Currency', type: 'Type', createdAt: 'Created', updatedAt: 'Updated', you: 'you', unknownPerson: 'Unknown person',
@@ -59,9 +59,10 @@ export const en = {
     main: 'Main navigation', home: 'Home', inbox: 'Approvals', notifications: 'Notifications', company: 'Company', profile: 'Profile',
     structure: 'Structure', projects: 'Projects', members: 'Members', roles: 'Roles', account: 'My account', openMenu: 'Open menu',
     collapse: 'Collapse sidebar', expand: 'Expand sidebar', switchCompany: 'Switch company', companies: 'Companies', legalEntities: 'Legal entities',
-    settings: 'Company settings', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', modules: 'Modules', forms: 'Forms',
+    settings: 'Company settings', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', modules: 'Modules', forms: 'Forms', operations: 'Operations', portfolios: 'Portfolios',
   },
   shell: {
+    context: 'Working in', company: 'Whole company', switchContext: 'Switch context', findContext: 'Find a project, unit or portfolio…',
     myWork: 'My work', myDay: 'My day', search: 'Search or jump to', searchLong: 'Search projects, pages and actions…', quickCreate: 'Quick create',
     allProjects: 'All projects', recentProjects: 'Projects', projectDashboard: 'Project dashboard', team: 'Team', companyWork: 'Company',
     adminOnly: 'Administrators', help: 'User guide', myAccess: 'My access', density: 'Density', compact: 'Compact', comfortable: 'Comfortable',
@@ -348,6 +349,25 @@ export const en = {
       },
     },
     sheet: { sign: 'Signature', name: 'Name', date: 'Date', footer: 'Printed from PAX on {d} · {n}', client: 'For the client', page: 'Form' },
+  },
+  ops: {
+    title: 'Operations', sub: 'Sites, factories, power plants, warehouses and branches: each with its own identity and lifecycle. Projects attach to them; they outlive projects.',
+    newUnit: 'New unit', newSubUnit: 'Add a sub-unit', all: 'All', search: 'Search units…', emptyTitle: 'No operational unit yet',
+    empty: 'Add your factories, power plants, warehouses or branches when you need them. A company can use PAX without any unit or project.',
+    type: 'Kind', stage: 'Lifecycle stage', legalEntity: 'Legal entity (owner)', parent: 'Part of', noParent: '— none (top level) —', orgUnit: 'Responsible department',
+    status: 'Status', address: 'Address', description: 'Description', projectsN: '{n} projects', lifecycle: 'Lifecycle',
+    lifecycleHint: 'The unit keeps its identity through every stage; construction, expansion or repowering projects attach to it.',
+    details: 'Details', modulesHere: 'Modules for this unit', noModulesHere: 'None of your modules works for this kind of unit yet.',
+    projects: 'Projects at this unit', noProjects: 'No project is attached to this unit.', subUnits: 'Sub-units', unit: 'Operational unit', noUnit: '— no unit —',
+  },
+  pf: {
+    title: 'Portfolios', sub: 'Group projects, plants, factories, companies or other portfolios. Membership changes neither ownership nor access.',
+    newPortfolio: 'New portfolio', emptyTitle: 'No portfolio yet', empty: 'A portfolio groups what you manage together: 20 EPC projects, 15 solar plants, 8 factories, or a mix.',
+    type: 'Kind', owner: 'Owner', wholeCompany: 'Whole company', manager: 'Manager', status: 'Status', description: 'Description', membersN: '{n} members',
+    addMembers: 'Add members', addHint: 'Only what you can see is offered. A member can belong to several portfolios.', addN: 'Add {n}', selectedN: '{n} selected', search: 'Search…', remove: 'Remove from portfolio',
+    kinds: { project: 'Projects', 'operational-unit': 'Operational units', 'legal-entity': 'Companies', portfolio: 'Portfolios' },
+    hidden: 'Outside your access', hiddenHint: 'counted, not shown', hiddenN: '{n} more members are outside your access.', onlyHidden: 'All {n} members are outside your access.',
+    noMembers: 'This portfolio has no members yet.', countRule: 'Each member is counted once, even when it also belongs to a nested portfolio.',
   },
   modulePage: {
     launcherTitle: 'Modules', launcherSub: 'What your company uses, and what it can add.', active: 'In use', available: 'Not in your subscription', availableHint: 'Ask your company administrator if you need it.', open: 'Open',

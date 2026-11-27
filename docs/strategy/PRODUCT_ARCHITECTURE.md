@@ -3,6 +3,7 @@
 - **وضعیت:** پذیرفته (ADR-029، ۱۴۰۵/۰۹/۰۶)؛ اجرای اصلاحیه‌ی مالک «Universal Enterprise Platform, Modular Product Architecture & Flexible Subscription Strategy».
 - **رابطه با سندهای دیگر:** جای بخش ۱-۱ و ۱-۲ [SUBSCRIPTION_MODEL](../phase1/SUBSCRIPTION_MODEL.md) را برای «اجزای کاتالوگ» و «بسته‌ها» می‌گیرد؛ بقیه‌ی آن سند (چرخه‌ی عمر، Entitlement، صورتحساب) معتبر است. شناسه‌ی ماژول‌ها: [CONVENTIONS](../phase1/CONVENTIONS.md) بخش ۱. ترتیب ساخت: [ROADMAP](../phase1/ROADMAP.md) بخش ۲. روش ساخت هر ماژول: [MODULE_DEVELOPMENT_STRATEGY](MODULE_DEVELOPMENT_STRATEGY.md).
 - **قیمت:** هیچ قیمتی در این سند یا در کاتالوگ تعیین نشده است (تصمیم مالک، بعداً).
+- **اصلاح ADR-043 (۱۴۰۵/۰۹/۰۶):** ساختار عملیاتی، پورتفولیو، افزونه‌های صنعتی، بسته‌ی کشور و سه وضعیت جدا (توسعه، انتشار، تجاری) در [ENTERPRISE_ARCHITECTURE](ENTERPRISE_ARCHITECTURE.md) و [CAPABILITY_MATRIX](CAPABILITY_MATRIX.md) آمده است. بند دوم بخش ۲ این سند (ساختارهای مکانی فقط در ماژول مالک) اصلاح شد: هویت، جایگاه و چرخه‌ی عمر واحد عملیاتی اکنون در هسته است و جزئیات تخصصی همچنان در ماژول مالک.
 
 ## ۰. خلاصه
 

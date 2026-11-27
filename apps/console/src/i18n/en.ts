@@ -103,6 +103,13 @@ export const en = {
     title: 'What changes', noChange: 'Nothing changes.', none: 'none', access: 'Access', show: 'Show the effect',
     overlaps: 'Included more than once (one access; to be billed once):', notSellable: 'Not sellable now:', blocked: 'A module needs another module that the company does not have.',
   },
+  productMap: {
+    included: 'In every subscription', tab: 'Product map', help: 'Everything PAX has or will have. Development comes from the code; release is what customers may see (set in Modules); sold means an active offer gives it. A planned capability never appears in a customer workspace.',
+    type: 'Type', allTypes: 'All types', search: 'Search…', noRelease: 'no release switch', sold: 'Sold', notSold: 'Not sold',
+    contexts: 'Works in', anyContext: 'every context', owns: 'Owns (single source of truth)', requires: 'Requires', integrates: 'Connects to when present', includes: 'Brings together', industries: 'Industries', countries: 'Countries', offers: 'Sold in',
+    dev: { planned: 'Planned', foundation: 'Foundation', 'in-development': 'In development', 'functional-preview': 'Functional preview', beta: 'Beta testing', validated: 'Validated', commercial: 'Commercially available', retired: 'Retired' },
+    types: { 'core-service': 'Core service', 'business-module': 'Business module', submodule: 'Submodule', feature: 'Feature', 'add-on': 'Advanced add-on', 'industry-extension': 'Industry extension', 'industry-suite': 'Industry suite', 'business-suite': 'Business suite', 'industry-template': 'Industry template', 'country-pack': 'Country pack', integration: 'Integration' },
+  },
   catalogue: {
     sub: 'What PAX sells: plans, single modules, suites and industry bundles, built from the software modules.',
     tabs: { items: 'Plans and bundles', modules: 'Modules', families: 'Product families', limits: 'Limits' },

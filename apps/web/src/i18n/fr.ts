@@ -3,7 +3,7 @@ import type { Dict } from './en';
 
 export const fr: Dict = {
   common: {
-    save: 'Enregistrer', cancel: 'Annuler', close: 'Fermer', create: 'Créer', back: 'Retour', retry: 'Réessayer', loading: 'Chargement…', saving: 'Enregistrement…',
+    save: 'Enregistrer', edit: 'Modifier', cancel: 'Annuler', close: 'Fermer', create: 'Créer', back: 'Retour', retry: 'Réessayer', loading: 'Chargement…', saving: 'Enregistrement…',
     confirm: 'Confirmer', remove: 'Supprimer', optional: 'facultatif', search: 'Rechercher', none: 'Aucun', details: 'Détails', status: 'Statut',
     name: 'Nom', code: 'Code', email: 'E-mail', open: 'Ouvrir', copy: 'Copier', copied: 'Copié', all: 'Tous', yes: 'Oui', no: 'Non',
     country: 'Pays', currency: 'Devise', type: 'Type', createdAt: 'Créé', updatedAt: 'Mis à jour', you: 'vous', unknownPerson: 'Personne inconnue',
@@ -61,9 +61,10 @@ export const fr: Dict = {
     main: 'Navigation principale', home: 'Accueil', inbox: 'Approbations', notifications: 'Notifications', company: 'Société', profile: 'Profil',
     structure: 'Structure', projects: 'Projets', members: 'Membres', roles: 'Rôles', account: 'Mon compte', openMenu: 'Ouvrir le menu',
     collapse: 'Réduire la barre latérale', expand: 'Déplier la barre latérale', switchCompany: 'Changer de société', companies: 'Sociétés', legalEntities: 'Entités juridiques',
-    settings: 'Paramètres de la société', language: 'Langue', theme: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Système', modules: 'Modules', forms: 'Formulaires',
+    settings: 'Paramètres de la société', language: 'Langue', theme: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Système', modules: 'Modules', forms: 'Formulaires', operations: 'Exploitation', portfolios: 'Portefeuilles',
   },
   shell: {
+    context: 'Contexte', company: 'Toute la société', switchContext: 'Changer de contexte', findContext: 'Chercher un projet, une unité, un portefeuille…',
     myWork: 'Mon travail', myDay: 'Ma journée', search: 'Rechercher ou aller à', searchLong: 'Rechercher projets, pages et actions…', quickCreate: 'Création rapide',
     allProjects: 'Tous les projets', recentProjects: 'Projets', projectDashboard: 'Tableau de bord', team: 'Équipe', companyWork: 'Entreprise',
     adminOnly: 'Administrateurs', help: 'Guide utilisateur', myAccess: 'Mes accès', density: 'Densité', compact: 'Compacte', comfortable: 'Confortable',
@@ -350,6 +351,25 @@ export const fr: Dict = {
       },
     },
     sheet: { sign: 'Signature', name: 'Nom', date: 'Date', footer: 'Imprimé depuis PAX le {d} · {n}', client: 'Pour le client', page: 'Formulaire' },
+  },
+  ops: {
+    title: 'Exploitation', sub: 'Sites, usines, centrales, entrepôts et agences : chacun avec son identité et son cycle de vie. Les projets s’y rattachent ; ils leur survivent.',
+    newUnit: 'Nouvelle unité', newSubUnit: 'Ajouter une sous-unité', all: 'Toutes', search: 'Rechercher une unité…', emptyTitle: 'Aucune unité opérationnelle',
+    empty: 'Ajoutez vos usines, centrales, entrepôts ou agences quand vous en avez besoin. Une société peut utiliser PAX sans unité ni projet.',
+    type: 'Type', stage: 'Étape du cycle de vie', legalEntity: 'Entité juridique (propriétaire)', parent: 'Fait partie de', noParent: '— aucune (premier niveau) —', orgUnit: 'Service responsable',
+    status: 'État', address: 'Adresse', description: 'Description', projectsN: '{n} projets', lifecycle: 'Cycle de vie',
+    lifecycleHint: 'L’unité garde son identité à chaque étape ; les projets de construction, d’extension ou de renouvellement s’y rattachent.',
+    details: 'Détails', modulesHere: 'Modules pour cette unité', noModulesHere: 'Aucun de vos modules ne fonctionne encore pour ce type d’unité.',
+    projects: 'Projets de cette unité', noProjects: 'Aucun projet n’est rattaché à cette unité.', subUnits: 'Sous-unités', unit: 'Unité opérationnelle', noUnit: '— aucune unité —',
+  },
+  pf: {
+    title: 'Portefeuilles', sub: 'Regroupez projets, centrales, usines, sociétés ou autres portefeuilles. L’appartenance ne change ni la propriété ni les accès.',
+    newPortfolio: 'Nouveau portefeuille', emptyTitle: 'Aucun portefeuille', empty: 'Un portefeuille regroupe ce que vous pilotez ensemble : 20 projets EPC, 15 centrales solaires, 8 usines, ou un mélange.',
+    type: 'Type', owner: 'Propriétaire', wholeCompany: 'Toute la société', manager: 'Responsable', status: 'État', description: 'Description', membersN: '{n} membres',
+    addMembers: 'Ajouter des membres', addHint: 'Seul ce que vous voyez est proposé. Un membre peut appartenir à plusieurs portefeuilles.', addN: 'Ajouter {n}', selectedN: '{n} sélectionnés', search: 'Rechercher…', remove: 'Retirer du portefeuille',
+    kinds: { project: 'Projets', 'operational-unit': 'Unités opérationnelles', 'legal-entity': 'Sociétés', portfolio: 'Portefeuilles' },
+    hidden: 'Hors de vos accès', hiddenHint: 'comptés, non affichés', hiddenN: '{n} autres membres sont hors de vos accès.', onlyHidden: 'Les {n} membres sont hors de vos accès.',
+    noMembers: 'Ce portefeuille n’a pas encore de membres.', countRule: 'Chaque membre est compté une fois, même s’il appartient aussi à un portefeuille imbriqué.',
   },
   modulePage: {
     launcherTitle: 'Modules', launcherSub: 'Ce que votre entreprise utilise et ce qu’elle peut ajouter.', active: 'Utilisés', available: 'Hors abonnement', availableHint: 'Demandez à l’administrateur si vous en avez besoin.', open: 'Ouvrir',

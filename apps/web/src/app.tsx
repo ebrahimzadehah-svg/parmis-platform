@@ -32,6 +32,8 @@ import { RequestPage } from '@/pages/workflow/request';
 import { FormsPage } from '@/pages/forms/register';
 import { FormEditPage, FormNewPage } from '@/pages/forms/editor';
 import { FormPage } from '@/pages/forms/detail';
+import { OperationsPage, UnitPage } from '@/pages/operations/units';
+import { PortfolioPage, PortfoliosPage } from '@/pages/operations/portfolios';
 import { Shell } from '@/shell/shell';
 import { Alert } from '@/lib/ui';
 import { Button } from '@pax/ui';
@@ -82,6 +84,9 @@ function Router() {
             return second ? <FormPage key={second} id={second} /> : <FormsPage />;
           case 'notifications': return <NotificationsPage />;
           case 'projects': return <ProjectsPage />;
+          case 'operations': return <OperationsPage />;
+          case 'u': return second ? <UnitPage key={second} id={second} /> : <OperationsPage />;
+          case 'portfolios': return second ? <PortfolioPage key={second} id={second} /> : <PortfoliosPage />;
           case 'structure': return <StructurePage />;
           case 'p': return second ? <ProjectPage key={second} id={second} /> : <ProjectsPage />;
           case 'm': return second ? <ModulePage key={second} moduleKey={second} /> : <ModulesPage />;

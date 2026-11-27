@@ -16,7 +16,7 @@
 | | `company-core` | `core_` |
 | | `console` (ADR-028؛ فقط مسیرهای HTTP در ساخت Console، بدون جدول) | `cns_` |
 | سرویس مشترک | `workflow`، `forms`، `numbering`، `documents`، `notification`، `calendar`، `fx`، `import-export`، `reporting`، `search`، `audit`، `localization`، `jobs` | `wf_`، `frm_`، `num_`، `doc_`، `ntf_`، `cal_`، `fx_`، `imx_`، `rpt_`، `srch_`، `aud_`، `loc_`، `job_` |
-| ماژول تجاری | `project-controls`، `site`، `engineering`، `procurement`، `contracts`، `subcontracts`، `finance`، `hr`، `equipment`، `hse-quality`، `risk` (ADR-025)، `correspondence`، `company-management`؛ رزرو ADR-029 (برنامه‌ریزی‌شده، بدون کد): `inventory`، `manufacturing`، `sales`، `energy`، `analytics` | `pc_`، `site_`، `eng_`، `prc_`، `con_`، `sub_`، `fin_`، `hr_`، `eqp_`، `hse_`، `risk_`، `cor_`، `cm_`؛ `inv_`، `mfg_`، `sal_`، `enr_`، `anl_` |
+| ماژول تجاری | `project-controls`، `site`، `engineering`، `procurement`، `contracts`، `subcontracts`، `finance`، `hr`، `equipment`، `hse-quality`، `risk` (ADR-025)، `correspondence`، `company-management`؛ رزرو ADR-029 (برنامه‌ریزی‌شده، بدون کد): `inventory`، `manufacturing`، `sales`، `energy`، `analytics`؛ رزرو ADR-043: `portfolio`، `document-control`، `power-generation`، `trade`، `retail` | `pc_`، `site_`، `eng_`، `prc_`، `con_`، `sub_`، `fin_`، `hr_`، `eqp_`، `hse_`، `risk_`، `cor_`، `cm_`؛ `inv_`، `mfg_`، `sal_`، `enr_`، `anl_`؛ `pf_`، `dc_`، `pg_`، `trd_`، `rtl_` |
 | زیرساخت داخلی | Outbox، Idempotency | `sys_` |
 
 ## ۲. پایگاه داده

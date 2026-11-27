@@ -22,6 +22,7 @@ import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from '
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
 import { Avatar } from '@pax/ui';
+import { unitIcon, useUnits } from '@/lib/context';
 
 interface TeamMember { membershipId: string; userId: string; displayName: string | null; title: string | null; validFrom: string; validTo: string | null; active: boolean; memberStatus: string }
 
@@ -32,6 +33,7 @@ export function ProjectPage({ id }: { id: string }) {
   const { ready, can } = useReady();
   const pages = projectPages(ready.access.modules, ready.access.permissions);
   const formsOn = can('forms.entry.create');
+  const opUnits = useUnits();
   const tab = route.query.get('tab') ?? 'overview';
   if (tab === 'schedule' && pages.some((pg) => pg.path === 'schedule')) return <ScheduleRoute id={id} />;
   if (r.error && r.error instanceof ApiError && (r.error.status === 404 || r.error.status === 403)) {
@@ -40,7 +42,8 @@ export function ProjectPage({ id }: { id: string }) {
   return (
     <Loaded r={r}>{(p) => (
       <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: `${p.code} — ${p.name}` }]}>
-        <PageHeader title={`${p.code} — ${p.name}`} sub={<span className="flex items-center gap-2"><FolderKanban className="size-4" />{t.project.workspace}<StatusBadge status={p.status} /></span>} />
+        <PageHeader title={`${p.code} — ${p.name}`} sub={<span className="flex flex-wrap items-center gap-2"><FolderKanban className="size-4" />{t.project.workspace}<StatusBadge status={p.status} />
+          {(() => { const u = opUnits.data?.items.find((x) => x.id === p.operationalUnitId); if (!u) return null; const I = unitIcon(u.type); return <a href={`#/u/${u.id}`} className="inline-flex items-center gap-1 hover:underline"><I className="size-3.5" />{u.code} · {u.name}</a>; })()}</span>} />
         <Tabs value={tab} onValueChange={(v) => navigate(`/p/${id}`, { tab: v }, { replace: true })}>
           <TabsList>
             <TabsTrigger value="overview">{t.project.overview}</TabsTrigger>

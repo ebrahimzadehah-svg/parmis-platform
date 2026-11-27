@@ -3,7 +3,7 @@ import type { Dict } from './en';
 
 export const fa: Dict = {
   common: {
-    save: 'ذخیره', cancel: 'انصراف', close: 'بستن', create: 'ایجاد', back: 'بازگشت', retry: 'تلاش دوباره', loading: 'در حال بارگذاری…', saving: 'در حال ذخیره…',
+    save: 'ذخیره', edit: 'ویرایش', cancel: 'انصراف', close: 'بستن', create: 'ایجاد', back: 'بازگشت', retry: 'تلاش دوباره', loading: 'در حال بارگذاری…', saving: 'در حال ذخیره…',
     confirm: 'تأیید', remove: 'حذف', optional: 'اختیاری', search: 'جستجو', none: 'هیچ', details: 'جزئیات', status: 'وضعیت',
     name: 'نام', code: 'کد', email: 'ایمیل', open: 'باز کردن', copy: 'رونوشت', copied: 'رونوشت شد', all: 'همه', yes: 'بله', no: 'خیر',
     country: 'کشور', currency: 'ارز', type: 'نوع', createdAt: 'ایجاد', updatedAt: 'به‌روزرسانی', you: 'شما', unknownPerson: 'شخص نامشخص',
@@ -61,9 +61,10 @@ export const fa: Dict = {
     main: 'ناوبری اصلی', home: 'خانه', inbox: 'تأییدها', notifications: 'اعلان‌ها', company: 'شرکت', profile: 'نمایه',
     structure: 'ساختار', projects: 'پروژه‌ها', members: 'اعضا', roles: 'نقش‌ها', account: 'حساب من', openMenu: 'باز کردن منو',
     collapse: 'جمع کردن نوار کناری', expand: 'باز کردن نوار کناری', switchCompany: 'تغییر شرکت', companies: 'شرکت‌ها', legalEntities: 'اشخاص حقوقی',
-    settings: 'تنظیمات شرکت', language: 'زبان', theme: 'پوسته', light: 'روشن', dark: 'تیره', system: 'سیستم', modules: 'ماژول‌ها', forms: 'فرم‌ها',
+    settings: 'تنظیمات شرکت', language: 'زبان', theme: 'پوسته', light: 'روشن', dark: 'تیره', system: 'سیستم', modules: 'ماژول‌ها', forms: 'فرم‌ها', operations: 'عملیات و تأسیسات', portfolios: 'پورتفولیوها',
   },
   shell: {
+    context: 'محدوده‌ی کار', company: 'کل شرکت', switchContext: 'تغییر محدوده', findContext: 'جست‌وجوی پروژه، واحد یا پورتفولیو…',
     myWork: 'کار من', myDay: 'امروز من', search: 'جست‌وجو یا رفتن به…', searchLong: 'جست‌وجوی پروژه، صفحه و کار…', quickCreate: 'ایجاد سریع',
     allProjects: 'همه‌ی پروژه‌ها', recentProjects: 'پروژه‌ها', projectDashboard: 'داشبورد پروژه', team: 'تیم', companyWork: 'شرکت',
     adminOnly: 'مدیران', help: 'راهنمای کاربر', myAccess: 'دسترسی من', density: 'تراکم', compact: 'فشرده', comfortable: 'راحت',
@@ -350,6 +351,25 @@ export const fa: Dict = {
       },
     },
     sheet: { sign: 'امضا', name: 'نام', date: 'تاریخ', footer: 'چاپ از PAX در {d} · {n}', client: 'برای کارفرما', page: 'فرم' },
+  },
+  ops: {
+    title: 'عملیات و تأسیسات', sub: 'سایت، کارخانه، نیروگاه، انبار و شعبه: هر کدام با هویت و چرخه‌ی عمر خودش. پروژه‌ها به آن‌ها وصل می‌شوند و آن‌ها پس از پروژه باقی می‌مانند.',
+    newUnit: 'واحد جدید', newSubUnit: 'افزودن زیرواحد', all: 'همه', search: 'جست‌وجوی واحد…', emptyTitle: 'هنوز واحد عملیاتی ندارید',
+    empty: 'هر وقت لازم شد کارخانه، نیروگاه، انبار یا شعبه‌هایتان را اضافه کنید. شرکت بدون هیچ واحد یا پروژه‌ای هم می‌تواند از PAX استفاده کند.',
+    type: 'نوع', stage: 'مرحله‌ی چرخه‌ی عمر', legalEntity: 'شخصیت حقوقی (مالک)', parent: 'زیرمجموعه‌ی', noParent: '— هیچ (سطح اول) —', orgUnit: 'واحد سازمانی مسئول',
+    status: 'وضعیت', address: 'نشانی', description: 'توضیح', projectsN: '{n} پروژه', lifecycle: 'چرخه‌ی عمر',
+    lifecycleHint: 'واحد در همه‌ی مرحله‌ها هویت خود را نگه می‌دارد؛ پروژه‌های احداث، توسعه یا نوسازی به آن وصل می‌شوند.',
+    details: 'مشخصات', modulesHere: 'ماژول‌های این واحد', noModulesHere: 'هنوز هیچ‌کدام از ماژول‌های شما برای این نوع واحد کار نمی‌کند.',
+    projects: 'پروژه‌های این واحد', noProjects: 'پروژه‌ای به این واحد وصل نیست.', subUnits: 'زیرواحدها', unit: 'واحد عملیاتی', noUnit: '— بدون واحد —',
+  },
+  pf: {
+    title: 'پورتفولیوها', sub: 'پروژه‌ها، نیروگاه‌ها، کارخانه‌ها، شرکت‌ها یا پورتفولیوهای دیگر را گروه کنید. عضویت نه مالکیت را عوض می‌کند نه دسترسی را.',
+    newPortfolio: 'پورتفولیوی جدید', emptyTitle: 'هنوز پورتفولیویی ندارید', empty: 'پورتفولیو آنچه را با هم مدیریت می‌کنید گروه می‌کند: ۲۰ پروژه‌ی EPC، ۱۵ نیروگاه خورشیدی، ۸ کارخانه، یا ترکیبی از آن‌ها.',
+    type: 'نوع', owner: 'مالک', wholeCompany: 'کل شرکت', manager: 'مدیر', status: 'وضعیت', description: 'توضیح', membersN: '{n} عضو',
+    addMembers: 'افزودن عضو', addHint: 'فقط مواردی که خودتان می‌بینید پیشنهاد می‌شود. هر عضو می‌تواند در چند پورتفولیو باشد.', addN: 'افزودن {n}', selectedN: '{n} انتخاب شد', search: 'جست‌وجو…', remove: 'حذف از پورتفولیو',
+    kinds: { project: 'پروژه‌ها', 'operational-unit': 'واحدهای عملیاتی', 'legal-entity': 'شرکت‌ها', portfolio: 'پورتفولیوها' },
+    hidden: 'بیرون از دسترسی شما', hiddenHint: 'شمرده می‌شود، نشان داده نمی‌شود', hiddenN: '{n} عضو دیگر بیرون از دسترسی شماست.', onlyHidden: 'هر {n} عضو بیرون از دسترسی شماست.',
+    noMembers: 'این پورتفولیو هنوز عضوی ندارد.', countRule: 'هر عضو یک بار شمرده می‌شود، حتی اگر در پورتفولیوی زیرمجموعه هم باشد.',
   },
   modulePage: {
     launcherTitle: 'ماژول‌ها', launcherSub: 'آنچه شرکت شما استفاده می‌کند و آنچه می‌تواند اضافه کند.', active: 'در حال استفاده', available: 'در اشتراک شما نیست', availableHint: 'اگر لازم دارید، به مدیر شرکت بگویید.', open: 'باز کردن',

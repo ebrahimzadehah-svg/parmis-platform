@@ -4,7 +4,7 @@
    with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, Bell, BookOpen, ClipboardList, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
+  ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
   KeyRound, Languages, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
 } from 'lucide-react';
 import {
@@ -13,6 +13,7 @@ import {
   PopoverTrigger, Tooltip,
 } from '@pax/ui';
 import { useCurrentProjectId, useProjects } from '@/lib/project';
+import { unitIcon, unitTypeName, useCurrentContext, usePortfolios, useUnits } from '@/lib/context';
 import { projectPages, visibleModules } from '@/modules/registry';
 import { LANG_NAMES, useT } from '@/lib/i18n';
 import { LANGS, usePrefs, type Density, type Lang, type ThemePref } from '@/lib/prefs';
@@ -38,6 +39,10 @@ function useNav() {
   const tab = route.query.get('tab') ?? 'overview';
   const modules = visibleModules(ready.access.modules, ready.access.permissions);
   const pages = projectPages(ready.access.modules, ready.access.permissions);
+  /* ADR-043: shown only when there is something to see or the person may create the first one (a small company sees neither) */
+  const units = useUnits(); const portfolios = usePortfolios();
+  const showUnits = (units.data?.items.length ?? 0) > 0 || !!units.data?.canCreate;
+  const showPortfolios = (portfolios.data?.items.length ?? 0) > 0 || !!portfolios.data?.canCreate;
 
   const work: Item[] = [
     { key: 'home', label: t.shell.myDay, icon: Home, path: '/', active: first === undefined },
@@ -46,6 +51,8 @@ function useNav() {
     ...(can('forms.entry.create') ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' }] : []),
   ];
   const company: Item[] = [
+    ...(showPortfolios ? [{ key: 'portfolios', label: t.nav.portfolios, icon: Briefcase, path: '/portfolios', active: first === 'portfolios' }] : []),
+    ...(showUnits ? [{ key: 'operations', label: t.nav.operations, icon: Factory, path: '/operations', active: first === 'operations' || first === 'u' }] : []),
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
     ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: `/m/${m.key}`, active: first === 'm' && route.segments[1] === m.key })),
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
@@ -64,7 +71,8 @@ function useNav() {
     ...((can('company-core.legal-entity.view') || can('company-core.org-unit.view')) ? [{ key: 'structure', label: t.nav.structure, icon: Network, path: '/structure', active: first === 'structure' }] : []),
     ...(can('company-core.profile.view') ? [{ key: 'company', label: t.nav.profile, icon: Building2, path: '/company', active: first === 'company' }] : []),
   ];
-  return { work, company, project, admin, projectId };
+  const context = useCurrentContext();
+  return { work, company, project, admin, projectId, context };
 }
 
 /* ---------------------------------------------------------------- shell */
@@ -131,10 +139,10 @@ function SideNav({ rail, onToggle, onNavigate, onSearch }: { rail: boolean; onTo
         </div>
       )}
 
-      {nav.projectId && !rail && (
+      {nav.context && !rail && (
         <div className="mx-3 mb-3 rounded-lg border border-[var(--nav-line)] p-2">
-          <button type="button" onClick={() => { navigate('/projects'); onNavigate?.(); }} className="mb-1.5 flex items-center gap-1 text-2xs text-[var(--nav-fg-2)] hover:text-[var(--nav-fg)]"><ArrowLeft className="size-3 flip-rtl" />{t.shell.allProjects}</button>
-          <ProjectSwitcher current={nav.projectId} onNavigate={onNavigate} />
+          <button type="button" onClick={() => { navigate(nav.context!.kind === 'project' ? '/projects' : nav.context!.kind === 'unit' ? '/operations' : '/portfolios'); onNavigate?.(); }} className="mb-1.5 flex items-center gap-1 text-2xs text-[var(--nav-fg-2)] hover:text-[var(--nav-fg)]"><ArrowLeft className="size-3 flip-rtl" />{nav.context.kind === 'project' ? t.shell.allProjects : nav.context.kind === 'unit' ? t.nav.operations : t.nav.portfolios}</button>
+          <ContextSwitcher current={nav.context} onNavigate={onNavigate} />
         </div>
       )}
 
@@ -217,30 +225,45 @@ function CompanyMenu({ rail }: { rail: boolean }) {
   );
 }
 
-function ProjectSwitcher({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
-  const { t } = useT();
-  const projects = useProjects();
+/* Context switcher (ADR-043): the company, portfolios, operational units and projects the person can see, in one
+   searchable list; groups the company does not use are not shown, so a small company sees only its projects. */
+function ContextSwitcher({ current, onNavigate }: { current: { kind: 'project' | 'unit' | 'portfolio'; id: string }; onNavigate?: () => void }) {
+  const { t, lang } = useT();
+  const projects = useProjects(); const units = useUnits(); const portfolios = usePortfolios();
   const [q, setQ] = useState('');
-  const items = projects.data?.items ?? [];
-  const p = items.find((x) => x.id === current);
   const ql = q.trim().toLowerCase();
+  const go = (path: string) => { navigate(path); onNavigate?.(); };
+  const groups: { label: string; items: { id: string; code: string; name: string; sub?: string; icon: typeof Home; path: string }[] }[] = [
+    { label: t.nav.portfolios, items: (portfolios.data?.items ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, icon: Briefcase, path: `/portfolios/${x.id}` })) },
+    { label: t.nav.operations, items: (units.data?.items ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, sub: unitTypeName(x.type, lang), icon: unitIcon(x.type), path: `/u/${x.id}` })) },
+    { label: t.nav.projects, items: (projects.data?.items ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, icon: FolderKanban, path: `/p/${x.id}` })) },
+  ].map((g) => ({ ...g, items: g.items.filter((x) => !ql || `${x.code} ${x.name}`.toLowerCase().includes(ql)) })).filter((g) => g.items.length > 0);
+  const cur = current.kind === 'project' ? projects.data?.items.find((x) => x.id === current.id)
+    : current.kind === 'unit' ? units.data?.items.find((x) => x.id === current.id) : portfolios.data?.items.find((x) => x.id === current.id);
+  const CurIcon = current.kind === 'project' ? FolderKanban : current.kind === 'portfolio' ? Briefcase : unitIcon((cur as { type?: string } | undefined)?.type ?? '');
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={t.project.choose} className="flex w-full items-center gap-2 rounded-md p-1 text-start hover:bg-[var(--nav-hover)]">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--nav-hover)]"><FolderKanban className="size-4" /></span>
-          <span className="min-w-0 flex-1 leading-tight"><span className="block text-2xs text-[var(--nav-fg-2)]" dir="ltr">{p?.code ?? '…'}</span><span className="block truncate text-[13px] font-semibold">{p?.name ?? ''}</span></span>
+        <button type="button" aria-label={t.shell.switchContext} className="flex w-full items-center gap-2 rounded-md p-1 text-start hover:bg-[var(--nav-hover)]">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--nav-hover)]"><CurIcon className="size-4" /></span>
+          <span className="min-w-0 flex-1 leading-tight"><span className="block text-2xs text-[var(--nav-fg-2)]" dir="ltr">{cur?.code ?? '…'}</span><span className="block truncate text-[13px] font-semibold">{cur?.name ?? ''}</span></span>
           <ChevronDown className="size-3.5 text-[var(--nav-fg-2)]" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-1">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.project.find} className="mb-1 h-8 w-full rounded-md border border-line bg-surface-2 px-2 text-sm outline-none focus:border-accent" />
-        <div className="px-2 py-1 text-xs text-fg-2">{t.project.hint}</div>
-        <div className="max-h-72 overflow-y-auto">
-          {items.filter((x) => !ql || x.code.toLowerCase().includes(ql) || x.name.toLowerCase().includes(ql)).map((x) => (
-            <button key={x.id} type="button" onClick={() => { navigate(`/p/${x.id}`); onNavigate?.(); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-surface-2">
-              <span className="w-20 shrink-0 text-xs text-fg-2" dir="ltr">{x.code}</span><span className="flex-1 truncate">{x.name}</span>{x.id === current && <Check className="size-4 text-accent" />}
-            </button>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.shell.findContext} className="mb-1 h-8 w-full rounded-md border border-line bg-surface-2 px-2 text-sm outline-none focus:border-accent" />
+        <button type="button" onClick={() => go('/')} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-surface-2"><Building2 className="size-4 text-fg-2" />{t.shell.company}</button>
+        <div className="max-h-80 overflow-y-auto">
+          {groups.map((g) => (
+            <div key={g.label}>
+              <div className="px-2 pb-0.5 pt-2 text-2xs font-medium text-fg-2">{g.label}</div>
+              {g.items.map((x) => { const I = x.icon; return (
+                <button key={x.id} type="button" onClick={() => go(x.path)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-surface-2">
+                  <I className="size-3.5 shrink-0 text-fg-2" /><span className="w-16 shrink-0 truncate text-xs text-fg-2" dir="ltr">{x.code}</span><span className="flex-1 truncate">{x.name}</span>
+                  {x.sub && <span className="text-2xs text-fg-3">{x.sub}</span>}{x.id === current.id && <Check className="size-4 text-accent" />}
+                </button>
+              ); })}
+            </div>
           ))}
         </div>
       </PopoverContent>
@@ -401,6 +424,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
   const { t } = useT();
   const nav = useNav();
   const projects = useProjects();
+  const units = useUnits(); const portfolios = usePortfolios();
   const { can } = useReady();
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
@@ -408,6 +432,8 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
   const groups: { label: string; items: { label: string; run: () => void }[] }[] = [
     { label: t.shell.goTo, items: [...nav.work, ...nav.company, ...nav.admin].map((x) => ({ label: x.label, run: () => navigate(x.path, x.query) })) },
     { label: t.nav.projects, items: (projects.data?.items ?? []).map((p) => ({ label: `${p.code} · ${p.name}`, run: () => navigate(`/p/${p.id}`) })) },
+    { label: t.nav.operations, items: (units.data?.items ?? []).map((u) => ({ label: `${u.code} · ${u.name}`, run: () => navigate(`/u/${u.id}`) })) },
+    { label: t.nav.portfolios, items: (portfolios.data?.items ?? []).map((u) => ({ label: `${u.code} · ${u.name}`, run: () => navigate(`/portfolios/${u.id}`) })) },
     { label: t.shell.create, items: [
       ...(can('workflow.general.submit') ? [{ label: t.shell.newRequest, run: () => navigate('/inbox', { new: '1' }) }] : []),
       ...(can('company-core.project.create') ? [{ label: t.shell.newProject, run: () => navigate('/projects', { new: '1' }) }] : []),
