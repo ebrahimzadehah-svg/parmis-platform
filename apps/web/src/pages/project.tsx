@@ -1,7 +1,7 @@
 /* Project workspace (PHASE5_PLAN 5.3; ARCHITECTURE_BLUEPRINT 6): the same modules in the context of one project.
    A project outside the user's scope answers 404 from the API, so a typed address shows "not found" (scenario 7). */
 import { useState } from 'react';
-import { CalendarDays, FolderKanban, Plus, UserMinus } from 'lucide-react';
+import { CalendarDays, FileSignature, FolderKanban, Plus, UserMinus } from 'lucide-react';
 import { Badge, Button, cn, LineChart, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -10,8 +10,9 @@ import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import type { Member, Project } from '@/lib/types';
 import { Alert, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
-import { projectPages, visibleModules } from '@/modules/registry';
-import { ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
+import { inContractScope, projectPages, visibleModules } from '@/modules/registry';
+import { MilestonesPage, milestonesOf } from './schedule/milestones';
+import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
 import { Avatar } from '@pax/ui';
@@ -43,7 +44,8 @@ export function ProjectPage({ id }: { id: string }) {
           <div className="pt-4">
             <TabsContent value="overview"><Overview p={p} /></TabsContent>
             <TabsContent value="team"><Team id={id} /></TabsContent>
-            <TabsContent value="modules"><ProjectModules id={id} /></TabsContent>
+            {pages.some((pg) => pg.path === 'milestones') && <TabsContent value="milestones"><MilestonesPage projectId={id} /></TabsContent>}
+            <TabsContent value="modules"><ProjectModules id={id} scope={p.contractScope} /></TabsContent>
           </div>
         </Tabs>
       </Shell>
@@ -64,7 +66,9 @@ function Overview({ p }: { p: Project }) {
   const leaves = acts.filter((a) => a.result && !a.result.summary);
   const crit = leaves.filter((a) => a.result!.critical);
   const todayIso = new Date().toISOString().slice(0, 10);
-  const upcoming = acts.filter((a) => a.milestone && a.result && a.result.earlyFinish >= todayIso).sort((a, b) => a.result!.earlyFinish.localeCompare(b.result!.earlyFinish)).slice(0, 6);
+  const upcoming = acts.filter((a) => a.milestone && !a.actualFinish && a.result && a.result.earlyFinish >= todayIso).sort((a, b) => a.result!.earlyFinish.localeCompare(b.result!.earlyFinish)).slice(0, 6);
+  const mlist = d?.schedule ? milestonesOf(d) : [];
+  const mLate = mlist.filter((x) => x.status === 'late').length;
   const finish = d?.schedule?.finish ?? null;
   const overrun = finish && p.endDate ? Math.round((Date.parse(finish) - Date.parse(p.endDate)) / 86_400_000) : null;
   const start = p.startDate ? Date.parse(p.startDate) : null; const end = p.endDate ? Date.parse(p.endDate) : null;
@@ -86,6 +90,7 @@ function Overview({ p }: { p: Project }) {
         {schedOn && d?.schedule?.totals && d.schedule.dataDate && kpi(t.project.kpiProgress, `${fmt.pct(d.schedule.totals.actualPct)} / ${fmt.pct(d.schedule.totals.plannedPct)}`, fmt.date(d.schedule.dataDate), d.schedule.totals.actualPct + 1e-9 < d.schedule.totals.plannedPct ? 'danger' : 'success')}
         {schedOn && d?.schedule?.totals && d.schedule.dataDate && kpi(t.project.kpiForecast, fmt.date(d.schedule.totals.forecastFinish), undefined, p.endDate && d.schedule.totals.forecastFinish > p.endDate ? 'danger' : undefined)}
         {schedOn && d?.schedule?.totals?.finishVariance !== null && d?.schedule?.totals?.finishVariance !== undefined && d.currentBaseline && kpi(`${t.schedule.bl.projectVariance} (Rev.${d.currentBaseline.number})`, `${d.schedule.totals.finishVariance > 0 ? '+' : ''}${fill(t.schedule.bl.varianceDays, { n: fmt.num(d.schedule.totals.finishVariance) })}`, `${t.schedule.bl.baselineFinish}: ${fmt.date(d.schedule.totals.baselineFinish ?? null)}`, d.schedule.totals.finishVariance > 0 ? 'danger' : 'success')}
+        {schedOn && mlist.length > 0 && kpi(t.milestones.kpiDone, `${fmt.num(mlist.filter((x) => x.a.actualFinish).length)} / ${fmt.num(mlist.length)}`, mLate ? fill(t.milestones.lateN, { n: fmt.num(mLate) }) : t.milestones.noLate, mLate ? 'danger' : 'success')}
         {kpi(t.project.kpiTeam, fmt.num(team.data?.items.filter((m) => m.active).length ?? 0))}
         {elapsed !== null && kpi(t.project.kpiElapsed, fmt.pct(elapsed), <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface-3"><span className="block h-full rounded-full bg-accent" style={{ width: `${elapsed * 100}%` }} /></span>)}
       </div>
@@ -96,7 +101,7 @@ function Overview({ p }: { p: Project }) {
           <>
           {d?.schedule?.totals && d.schedule.totals.curve.length > 1 && <SCurve totals={d.schedule.totals} points={d.schedule.progressPoints ?? []} dataDate={d.schedule.dataDate} />}
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title={t.project.milestonesTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.openSchedule}</Button>}>
+            <Panel title={t.project.milestonesTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'milestones' })}>{t.milestones.title}</Button>}>
               {upcoming.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noMilestones}</p> : (
                 <ul className="divide-y divide-line">{upcoming.map((a) => <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm"><span className="size-2.5 rotate-45 bg-accent" aria-hidden /><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="min-w-0 flex-1 truncate">{a.name}</span><span className="num text-xs">{fmt.date(a.result!.earlyFinish)}</span></li>)}</ul>
               )}
@@ -112,7 +117,44 @@ function Overview({ p }: { p: Project }) {
       ) : (
         <p className="text-xs text-fg-2">{t.project.scheduleOff}</p>
       )}
+      <ContractScope p={p} />
     </div>
+  );
+}
+
+/* Contract scope (PC-5; legacy sc.js): which sections the company is committed to. Changing it hides or shows the
+   sections' modules; nothing is deleted. */
+function ContractScope({ p }: { p: Project }) {
+  const { t, lang } = useT();
+  const { can } = useReady();
+  const toast = useToast();
+  const sc = t.milestones.scope;
+  const scope = p.contractScope ?? [...CONTRACT_SCOPE];
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string[]>(scope);
+  const label = scope.length === 4 ? sc.all : scope.map((k) => t.milestones.phases[k as 'G']).join(lang === 'fa' ? '، ' : ', ');
+  const ok = draft.some((k) => k !== 'G');
+  return (
+    <>
+      <Panel title={sc.title} icon={<FileSignature className="size-4" />} actions={can('company-core.project.manage') && <Button size="sm" variant="secondary" onClick={() => { setDraft(scope); setOpen(true); }}>{sc.change}</Button>}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="accent">{label}</Badge>
+          {CONTRACT_SCOPE.map((k) => <span key={k} className={cn('rounded-md border px-2 py-0.5 text-xs', scope.includes(k) ? 'border-line text-fg' : 'border-dashed border-line text-fg-3 line-through')}>{t.milestones.phases[k]}</span>)}
+        </div>
+      </Panel>
+      <FormDialog open={open} onOpenChange={setOpen} title={sc.title} description={sc.sub} submitLabel={t.common.save} canSubmit={ok}
+        onSubmit={async () => { await api('PUT', `/company-core/projects/${p.id}/contract-scope`, { body: { scope: draft } }); invalidate('projects'); invalidate('schedule'); toast(sc.saved); }}>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {CONTRACT_SCOPE.map((k) => (
+            <label key={k} className="flex items-start gap-2 rounded-lg border border-line p-3 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={draft.includes(k)} onChange={(e) => setDraft((d) => (e.target.checked ? [...d, k] : d.filter((x) => x !== k)))} />
+              <span><span className="block font-medium">{t.milestones.phases[k]}</span><span className="text-xs text-fg-2">{t.milestones.phaseHints[k]}</span></span>
+            </label>
+          ))}
+        </div>
+        {!ok && <Alert>{sc.needOne}</Alert>}
+      </FormDialog>
+    </>
   );
 }
 
@@ -183,10 +225,10 @@ function Team({ id }: { id: string }) {
   );
 }
 
-function ProjectModules({ id }: { id: string }) {
+function ProjectModules({ id, scope }: { id: string; scope?: string[] }) {
   const { t } = useT();
   const { ready } = useReady();
-  const mods = visibleModules(ready.access.modules, ready.access.permissions).filter((m) => m.scope !== 'company');
+  const mods = visibleModules(ready.access.modules, ready.access.permissions).filter((m) => m.scope !== 'company' && inContractScope(m.key, scope));
   return (
     <Panel title={t.nav.modules}>
       {mods.length === 0 ? <p className="text-sm text-fg-2">{t.modulePage.noneInProject}</p> : (

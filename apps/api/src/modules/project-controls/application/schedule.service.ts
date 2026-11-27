@@ -28,7 +28,11 @@ interface Act {
   id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null;
   constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: string; lagDays: number }[];
   progress: number; actualStart: string | null; actualFinish: string | null;
+  /* PC-5 */
+  responsible: Responsible | null; phase: Phase | null; evidenceRef: string | null; evidenceUrl: string | null;
 }
+type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
+type Phase = 'G' | 'E' | 'P' | 'C';
 
 type Dates = Record<string, { start: string; finish: string }>;
 export interface BaselineInfo {
@@ -44,6 +48,8 @@ export interface ScheduleView {
   canManage: boolean;
   canProgress: boolean;
   canBaseline: boolean;
+  /* the project's contract scope (company-core): activities of a section outside it are done by others */
+  contractScope: string[];
 }
 
 function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null): ScheduleInput {
@@ -87,18 +93,20 @@ export class ScheduleService {
         milestone: Boolean(a.milestone), milestoneKind: a.milestone_kind, constraint: a.constraint_type ? { type: a.constraint_type, date: day(a.constraint_date) } : null,
         predecessors: rels.filter((r) => fromBin(r.to_activity_id) === id).map((r) => ({ id: fromBin(r.from_activity_id), type: r.type, lagDays: Number(r.lag_days) })),
         progress: Number(a.progress ?? 0), actualStart: day(a.actual_start), actualFinish: day(a.actual_finish),
+        responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidence_ref ?? null, evidenceUrl: a.evidence_url ?? null,
       };
     });
   }
 
   async get(ctx: RequestContext, projectId: string): Promise<ScheduleView> {
-    const { record } = await this.project(ctx, projectId, 'project-controls.schedule.view');
+    const { project, record } = await this.project(ctx, projectId, 'project-controls.schedule.view');
+    const contractScope = project.contractScope;
     const canManage = (await this.authz.check(ctx, 'project-controls.schedule.manage', record)).allowed;
     const canProgress = canManage || (await this.authz.check(ctx, 'project-controls.progress.update', record)).allowed;
     const canBaseline = (await this.authz.check(ctx, 'project-controls.baseline.manage', record)).allowed;
     const db = this.db(ctx);
     const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline };
+    if (!s) return { schedule: null, activities: [], baselines: [], currentBaseline: null, canManage, canProgress, canBaseline, contractScope };
     const acts = await this.load(db, s.id);
     const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
     const results = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
@@ -114,7 +122,7 @@ export class ScheduleService {
         .map((b) => ({ id: fromBin(b.id), number: Number(b.number), reason: b.reason, note: b.note, status: b.status, isCurrent: Boolean(b.is_current), scheduleVersion: Number(b.schedule_version), finish: day(b.finish)!,
           activities: json<unknown[]>(b.snapshot).length, responseCode: b.response_code, responseRef: b.response_ref, responseDate: day(b.response_date), createdAt: `${String(b.created_at).replace(' ', 'T')}Z` })),
       currentBaseline: await this.currentBaseline(db, s.id),
-      canManage, canProgress, canBaseline,
+      canManage, canProgress, canBaseline, contractScope,
     };
   }
 
@@ -215,6 +223,7 @@ export class ScheduleService {
     const acts: Act[] = body.activities.map((a) => ({
       id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
       constraint: a.constraint ?? null, predecessors: a.predecessors, progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
+      responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef || null, evidenceUrl: a.evidenceUrl || null,
     }));
     const existing = await this.db(ctx).selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
     const baseline = existing ? (await this.currentBaseline(this.db(ctx), existing.id))?.dates ?? null : null;
@@ -246,7 +255,8 @@ export class ScheduleService {
             id: toBin(a.id), schedule_id: scheduleId, project_id: toBin(projectId), parent_id: a.parentId ? toBin(a.parentId) : null, sort: i,
             code: a.code, name: a.name, duration_days: a.durationDays, milestone: a.milestone, milestone_kind: a.milestoneKind,
             constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
-            progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, created_by: toBin(actorUserId),
+            progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish,
+            responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, created_by: toBin(actorUserId),
           }))).execute();
         } catch (e) {
           /* an activity id that belongs to another schedule of the company */
@@ -289,6 +299,8 @@ export class ScheduleService {
         if (it.actualFinish && it.actualStart && it.actualFinish < it.actualStart) throw invalid([{ code: 'finish-before-start', activityIds: [a.id] }]);
         if ((it.actualStart && it.actualStart > body.dataDate) || (it.actualFinish && it.actualFinish > body.dataDate)) throw invalid([{ code: 'actual-after-data-date', activityIds: [a.id] }]);
         a.progress = it.actualFinish ? 100 : it.progress; a.actualStart = it.actualStart ?? (it.progress > 0 ? a.actualStart : null); a.actualFinish = it.actualFinish;
+        if (it.evidenceRef !== undefined) a.evidenceRef = it.evidenceRef || null;
+        if (it.evidenceUrl !== undefined) a.evidenceUrl = it.evidenceUrl || null;
       }
       const settings: Settings = { startDate: day(s.start_date)!, calendar: s.calendar_mode, holidays: json<string[]>(s.holidays), deadline: day(s.deadline), dataDate: body.dataDate };
       const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null));
@@ -300,7 +312,7 @@ export class ScheduleService {
       }).where('id', '=', s.id).execute();
       for (const it of body.items) {
         const a = byId.get(it.id)!;
-        await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, updated_at: instant(now), updated_by: toBin(actorUserId) })
+        await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, updated_at: instant(now), updated_by: toBin(actorUserId) })
           .where('id', '=', toBin(it.id)).where('schedule_id', '=', s.id).execute();
       }
       await this.point(trx, s.id, body.dataDate, result.totals, version, actorUserId);

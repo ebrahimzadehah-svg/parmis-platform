@@ -31,18 +31,45 @@ interface Row {
   id: string; parentId: string | null; code: string; name: string; dur: number; milestone: boolean; kind: 'start' | 'finish' | null;
   preds: { id: string; type: Rel; lag: number }[]; constraint: { type: string; date: string | null } | null;
   progress: number; actualStart: string | null; actualFinish: string | null;
+  /* PC-5: responsible party, contract section (empty = the parent's) and evidence of completion */
+  responsible: Responsible | null; phase: Phase | null; evidenceRef: string | null; evidenceUrl: string | null;
 }
+export type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
+export type Phase = 'G' | 'E' | 'P' | 'C';
+export const RESPONSIBLES: Responsible[] = ['employer', 'contractor', 'consultant', 'other'];
+export const PHASES: Phase[] = ['G', 'E', 'P', 'C'];
+const NEW_PC5 = { responsible: null, phase: null, evidenceRef: null, evidenceUrl: null } as const;
 interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
 export interface ScheduleData {
   schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null;
     totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[]; baselineFinish?: string | null; finishVariance?: number | null } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] };
   activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null;
-    progress?: number; actualStart?: string | null; actualFinish?: string | null }[];
+    progress?: number; actualStart?: string | null; actualFinish?: string | null; responsible?: Responsible | null; phase?: Phase | null; evidenceRef?: string | null; evidenceUrl?: string | null }[];
   canManage: boolean;
   canProgress?: boolean;
   canBaseline?: boolean;
   baselines?: BaselineInfo[];
   currentBaseline?: null | { id: string; number: number; dates: Record<string, { start: string; finish: string }> };
+  contractScope?: string[];
+}
+
+/* the contract section of an activity: its own, else the nearest parent's */
+export function phaseOf(id: string, byId: Map<string, { parentId: string | null; phase?: Phase | null }>): Phase | null {
+  let x = byId.get(id);
+  while (x) { if (x.phase) return x.phase; x = x.parentId ? byId.get(x.parentId) : undefined; }
+  return null;
+}
+
+/* the body of a whole-schedule save (also used by the milestones page) */
+export function scheduleBody(d: ScheduleData, acts: ScheduleData['activities']) {
+  const s = d.schedule!;
+  const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
+  return {
+    version: s.version, startDate: s.startDate, calendar: s.calendar, holidays: s.holidays, deadline: s.deadline, dataDate: s.dataDate,
+    activities: acts.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, durationDays: a.milestone || parents.has(a.id) ? 0 : a.durationDays, milestone: a.milestone && !parents.has(a.id), milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : null,
+      constraint: a.constraint, predecessors: parents.has(a.id) ? [] : a.predecessors, responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef ?? null, evidenceUrl: a.evidenceUrl ?? null,
+      ...(parents.has(a.id) ? {} : { progress: a.actualFinish ? 100 : a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null }) })),
+  };
 }
 interface Model { rows: Row[]; settings: Settings }
 
@@ -54,7 +81,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function fromApi(d: ScheduleData): Model {
   return {
-    rows: d.activities.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, dur: a.durationDays, milestone: a.milestone, kind: a.milestoneKind, preds: a.predecessors.map((p) => ({ id: p.id, type: p.type, lag: p.lagDays })), constraint: a.constraint, progress: a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null })),
+    rows: d.activities.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, dur: a.durationDays, milestone: a.milestone, kind: a.milestoneKind, preds: a.predecessors.map((p) => ({ id: p.id, type: p.type, lag: p.lagDays })), constraint: a.constraint, progress: a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null,
+      responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef ?? null, evidenceUrl: a.evidenceUrl ?? null })),
     settings: d.schedule ? { startDate: d.schedule.startDate, calendar: d.schedule.calendar, holidays: d.schedule.holidays, deadline: d.schedule.deadline, dataDate: d.schedule.dataDate } : { startDate: today(), calendar: 'fri', holidays: [], deadline: null, dataDate: null },
   };
 }
@@ -108,13 +136,15 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const cur: Ok | null = result.ok ? result : lastGood;
   const bad = new Set(result.ok ? [] : result.issues.flatMap((i) => i.activityIds));
 
-  const [sel, setSel] = useState<string | null>(m.rows[0]?.id ?? null);
+  const [sel, setSel] = useState<string | null>(() => { const q0 = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('sel'); return q0 && m.rows.some((r) => r.id === q0) ? q0 : m.rows[0]?.id ?? null; });
+  const scope = data.contractScope ?? ['G', 'E', 'P', 'C'];
+  const outOfScope = (id: string) => { const ph = phaseOf(id, byId); return ph !== null && !scope.includes(ph); };
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [zoom, setZoom] = useState<Zoom>('week');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [q, setQ] = useState('');
   const [show, setShow] = useState({ critical: true, links: true, dataDate: true, baseline: true });
-  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false, pct: true, status: true, planned: false, astart: false, afinish: false, fc: false, bstart: false, bfinish: false, variance: Boolean(data.currentBaseline) });
+  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false, pct: true, status: true, planned: false, astart: false, afinish: false, fc: false, bstart: false, bfinish: false, variance: Boolean(data.currentBaseline), resp: false, phase: false });
   const [panel, setPanel] = useState(() => window.innerWidth >= 768);
   const [leftW, setLeftW] = useState(() => (window.innerWidth < 768 ? 230 : 560));
   const [editing, setEditing] = useState<{ id: string; field: 'dur' | 'name' | 'code' } | null>(null);
@@ -133,7 +163,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
     const rows: Row[] = io.activities.map((x) => {
       let code = x.code; let n = 2; while (used.has(code.toLowerCase())) code = `${x.code}-${n++}`; used.add(code.toLowerCase());
       return { id: ids.get(x.key)!, parentId: x.parentKey ? ids.get(x.parentKey) ?? null : null, code, name: x.name || code, dur: x.milestone ? 0 : Math.max(1, Math.round(x.durationDays)), milestone: x.milestone, kind: x.milestone ? x.milestoneKind ?? 'finish' : null,
-        preds: x.predecessors.filter((p) => ids.has(p.key)).map((p) => ({ id: ids.get(p.key)!, type: p.type, lag: p.lagDays })), constraint: x.constraint ?? null, progress: 0, actualStart: null, actualFinish: null };
+        preds: x.predecessors.filter((p) => ids.has(p.key)).map((p) => ({ id: ids.get(p.key)!, type: p.type, lag: p.lagDays })), constraint: x.constraint ?? null, progress: 0, actualStart: null, actualFinish: null, ...NEW_PC5 };
     });
     commit({ rows: [...keep, ...rows], settings: mode === 'replace' && io.start ? { ...m.settings, startDate: io.start } : m.settings });
     setSel(rows[0]?.id ?? null);
@@ -200,13 +230,13 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       id, parentId: parent, code: nextCode(kind === 'milestone' ? 'M' : kind === 'summary' ? 'W' : 'A'),
       name: kind === 'milestone' ? w.newMilestone : kind === 'summary' ? w.newSummary : w.newName, dur: kind === 'activity' ? 5 : 0,
       milestone: kind === 'milestone', kind: kind === 'milestone' ? 'finish' : null,
-      preds: s0 && !kids.has(s0.id) && kind !== 'summary' ? [{ id: s0.id, type: 'FS', lag: 0 }] : [], constraint: null, progress: 0, actualStart: null, actualFinish: null,
+      preds: s0 && !kids.has(s0.id) && kind !== 'summary' ? [{ id: s0.id, type: 'FS', lag: 0 }] : [], constraint: null, progress: 0, actualStart: null, actualFinish: null, ...NEW_PC5,
     };
     let rs = [...m.rows];
     const idx = s0 ? rs.findIndex((r) => r.id === s0.id) : rs.length - 1;
     const at = idx < 0 ? rs.length : (kids.has(s0!.id) ? subtreeEnd(rs, idx) : subtreeEnd(rs, idx)) + 1;
     rs = [...rs.slice(0, at), row, ...rs.slice(at)];
-    if (kind === 'summary') { const child: Row = { id: crypto.randomUUID(), parentId: id, code: nextCode('A'), name: w.newName, dur: 5, milestone: false, kind: null, preds: [], constraint: null, progress: 0, actualStart: null, actualFinish: null }; rs = [...rs.slice(0, at + 1), child, ...rs.slice(at + 1)]; }
+    if (kind === 'summary') { const child: Row = { id: crypto.randomUUID(), parentId: id, code: nextCode('A'), name: w.newName, dur: 5, milestone: false, kind: null, preds: [], constraint: null, progress: 0, actualStart: null, actualFinish: null, ...NEW_PC5 }; rs = [...rs.slice(0, at + 1), child, ...rs.slice(at + 1)]; }
     commit({ ...m, rows: rs }); setSel(id); setEditing({ id, field: 'name' });
   };
   const remove = () => {
@@ -249,8 +279,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const saveProgress = async () => {
     if (!data.schedule || !m.settings.dataDate) { toast(t.schedule.pg.setDataDate, 'danger'); return; }
     const before = new Map(saved.rows.map((r) => [r.id, r]));
-    const items = m.rows.filter((r) => !kids.has(r.id)).filter((r) => { const b = before.get(r.id); return !b || b.progress !== r.progress || b.actualStart !== r.actualStart || b.actualFinish !== r.actualFinish; })
-      .map((r) => ({ id: r.id, progress: r.actualFinish ? 100 : r.progress, actualStart: r.actualStart, actualFinish: r.actualFinish }));
+    const items = m.rows.filter((r) => !kids.has(r.id)).filter((r) => { const b = before.get(r.id); return !b || b.progress !== r.progress || b.actualStart !== r.actualStart || b.actualFinish !== r.actualFinish || b.evidenceRef !== r.evidenceRef || b.evidenceUrl !== r.evidenceUrl; })
+      .map((r) => ({ id: r.id, progress: r.actualFinish ? 100 : r.progress, actualStart: r.actualStart, actualFinish: r.actualFinish, evidenceRef: r.evidenceRef, evidenceUrl: r.evidenceUrl }));
     setSaving(true);
     try { await api('PUT', `/project-controls/projects/${projectId}/schedule/progress`, { body: { version: data.schedule.version, dataDate: m.settings.dataDate, items } }); toast(t.schedule.pg.saved); invalidate('schedule'); }
     catch (e) {
@@ -267,6 +297,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       await api('PUT', `/project-controls/projects/${projectId}/schedule`, { body: {
         version: data.schedule?.version ?? null, startDate: m.settings.startDate, calendar: m.settings.calendar, holidays: m.settings.holidays, deadline: m.settings.deadline, dataDate: m.settings.dataDate,
         activities: m.rows.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code.trim(), name: a.name.trim() || a.code, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.milestone ? a.kind ?? 'finish' : null, constraint: a.constraint, predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })),
+          responsible: a.responsible, phase: a.phase, evidenceRef: a.evidenceRef, evidenceUrl: a.evidenceUrl,
           ...(kids.has(a.id) ? {} : { progress: a.actualFinish ? 100 : a.progress, actualStart: a.actualStart, actualFinish: a.actualFinish }) })),
       } });
       toast(s.saved); setServerIssues(new Set()); invalidate('schedule');
@@ -376,7 +407,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           <DropdownMenuTrigger asChild><Button size="sm" variant="secondary"><Columns3 className="size-3.5" />{w.columns}</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>{w.columns}</DropdownMenuLabel>
-            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors], ['pct', pg.actual], ['planned', pg.planned], ['status', pg.status], ['astart', pg.actualStart], ['afinish', pg.actualFinish], ['fc', pg.forecastFinish], ['bstart', t.schedule.bl.bStart], ['bfinish', t.schedule.bl.bFinish], ['variance', t.schedule.bl.variance]] as [keyof typeof cols, string][]).map(([k, l]) => (
+            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors], ['pct', pg.actual], ['planned', pg.planned], ['status', pg.status], ['astart', pg.actualStart], ['afinish', pg.actualFinish], ['fc', pg.forecastFinish], ['bstart', t.schedule.bl.bStart], ['bfinish', t.schedule.bl.bFinish], ['variance', t.schedule.bl.variance], ['resp', t.milestones.responsible], ['phase', t.milestones.phase]] as [keyof typeof cols, string][]).map(([k, l]) => (
               <DropdownMenuCheckboxItem key={k} checked={cols[k]} onCheckedChange={(v) => setCols((c) => ({ ...c, [k]: v === true }))} onSelect={(e) => e.preventDefault()}>{l}</DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuContent>
@@ -444,6 +475,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
                   {cols.pct && <span>{pg.actual}</span>}{cols.planned && <span className="text-end">{pg.planned}</span>}{cols.status && <span>{pg.status}</span>}
                   {cols.astart && <span>{pg.actualStart}</span>}{cols.afinish && <span>{pg.actualFinish}</span>}{cols.fc && <span>{pg.forecastFinish}</span>}
                   {cols.bstart && <span>{t.schedule.bl.bStart}</span>}{cols.bfinish && <span>{t.schedule.bl.bFinish}</span>}{cols.variance && <span className="text-end">{t.schedule.bl.variance}</span>}
+                  {cols.resp && <span>{t.milestones.responsible}</span>}{cols.phase && <span>{t.milestones.phase}</span>}
                 </GridRow>
               </div>
               {rows.map((r) => {
@@ -463,7 +495,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
                         ) : r.milestone ? <Diamond className="size-3 shrink-0 text-accent" /> : <span className="w-[18px] shrink-0" />}
                         {editing?.id === r.id && editing.field === 'name'
                           ? <CellInput value={r.name} onDone={(v) => { setEditing(null); if (v !== null && v.trim()) setRow(r.id, { name: v.trim() }); }} />
-                          : <span className={cn('truncate', sum && 'font-semibold', res?.critical && show.critical && !sum && 'text-danger')} onDoubleClick={(e) => { if (edit) { e.stopPropagation(); setEditing({ id: r.id, field: 'name' }); } }}>{r.name}</span>}
+                          : <span title={outOfScope(r.id) ? t.milestones.byOthers : undefined} className={cn('truncate', sum && 'font-semibold', res?.critical && show.critical && !sum && 'text-danger', outOfScope(r.id) && 'text-fg-3 italic')} onDoubleClick={(e) => { if (edit) { e.stopPropagation(); setEditing({ id: r.id, field: 'name' }); } }}>{r.name}</span>}
                       </span>
                       <span className="num text-end">
                         {editing?.id === r.id && editing.field === 'dur'
@@ -486,6 +518,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
                       {cols.bstart && <span className="num truncate text-fg-2">{fmt.date(res?.baselineStart ?? null)}</span>}
                       {cols.bfinish && <span className="num truncate text-fg-2">{fmt.date(res?.baselineFinish ?? null)}</span>}
                       {cols.variance && <span className={cn('num text-end', (res?.finishVariance ?? 0) > 0 ? 'font-semibold text-danger' : (res?.finishVariance ?? 0) < 0 ? 'text-success' : 'text-fg-3')}>{res?.finishVariance === null || res?.finishVariance === undefined ? '—' : `${res.finishVariance > 0 ? '+' : ''}${fmt.num(res.finishVariance)}`}</span>}
+                      {cols.resp && <span className="truncate text-2xs">{r.responsible ? t.milestones.responsibles[r.responsible] : ''}</span>}
+                      {cols.phase && <span className={cn('truncate text-2xs', r.phase ? '' : 'text-fg-3')}>{(() => { const ph = phaseOf(r.id, byId); return ph ? t.milestones.phases[ph] : ''; })()}</span>}
                     </GridRow>
                   </div>
                 );
@@ -502,7 +536,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       )}
 
       {panel && a && m.rows.length > 0 && (
-        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit} editProgress={editProgress} dataDate={m.settings.dataDate}
+        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit} editProgress={editProgress} dataDate={m.settings.dataDate} scope={scope}
           onChange={(patch) => setRow(a.id, patch)} onGo={(id) => setSel(id)} />
       )}
       {m.rows.length > 0 && <p className="hidden border-t border-line bg-surface px-4 py-1 text-2xs text-fg-3 lg:block">{w.keyboard}</p>}
@@ -536,14 +570,14 @@ function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void
 }
 /* the grid never squeezes its columns: it is at least as wide as the columns shown */
 function gridMin(cols: Record<string, boolean>) {
-  const w: Record<string, number> = { start: 80, finish: 80, ls: 80, lf: 80, float: 40, ffloat: 40, preds: 110, pct: 84, planned: 48, status: 96, astart: 80, afinish: 80, fc: 80, bstart: 80, bfinish: 80, variance: 52 };
+  const w: Record<string, number> = { start: 80, finish: 80, ls: 80, lf: 80, float: 40, ffloat: 40, preds: 110, pct: 84, planned: 48, status: 96, astart: 80, afinish: 80, fc: 80, bstart: 80, bfinish: 80, variance: 52, resp: 76, phase: 76 };
   if (typeof window !== 'undefined' && window.innerWidth < 768) return 0;
   return 68 + 170 + 46 + Object.entries(cols).reduce((n, [k, on]) => n + (on ? (w[k] ?? 0) + 8 : 0), 0) + 40;
 }
 
 function GridRow({ children, h, cols, head }: { children: ReactNode; h: number; cols: Record<string, boolean>; head?: boolean }) {
   const tpl = ['68px', 'minmax(170px,1fr)', '46px', cols.start && '80px', cols.finish && '80px', cols.ls && '80px', cols.lf && '80px', cols.float && '40px', cols.ffloat && '40px', cols.preds && '110px',
-    cols.pct && '84px', cols.planned && '48px', cols.status && '96px', cols.astart && '80px', cols.afinish && '80px', cols.fc && '80px', cols.bstart && '80px', cols.bfinish && '80px', cols.variance && '52px'].filter(Boolean).join(' ');
+    cols.pct && '84px', cols.planned && '48px', cols.status && '96px', cols.astart && '80px', cols.afinish && '80px', cols.fc && '80px', cols.bstart && '80px', cols.bfinish && '80px', cols.variance && '52px', cols.resp && '76px', cols.phase && '76px'].filter(Boolean).join(' ');
   return <div className={cn('grid items-center gap-2 px-2', head && 'pb-1.5')} style={{ gridTemplateColumns: tpl, height: h }}>{children}</div>;
 }
 function CellInput({ value, onDone, num }: { value: string; onDone: (v: string | null) => void; num?: boolean }) {
@@ -654,21 +688,27 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
 
 /* ---------------------------------------------------------------- details panel */
 
-function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataDate, onChange, onGo }: {
-  a: Row; r?: ScheduledActivity; sum: boolean; succs: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; rows: Row[]; kids: Map<string, string[]>; edit: boolean; editProgress: boolean; dataDate: string | null;
+function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataDate, scope, onChange, onGo }: {
+  a: Row; r?: ScheduledActivity; sum: boolean; succs: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; rows: Row[]; kids: Map<string, string[]>; edit: boolean; editProgress: boolean; dataDate: string | null; scope: string[];
   onChange: (p: Partial<Row>) => void; onGo: (id: string) => void;
 }) {
   const { t, fmt } = useT();
   const s = t.schedule; const w = t.schedule.ws;
   const [newPred, setNewPred] = useState('');
   const field = (label: string, value: ReactNode) => <div className="min-w-0"><dt className="text-2xs text-fg-2">{label}</dt><dd className="num truncate text-sm">{value}</dd></div>;
+  const ms = t.milestones;
+  const parentPhase = a.parentId ? phaseOf(a.parentId, byId) : null;
+  const phase = a.phase ?? parentPhase;
+  const others = phase !== null && !scope.includes(phase);
+  const sel = 'h-7 max-w-full rounded-md border border-line-input bg-surface px-1.5 text-sm';
   return (
     <div className="h-[240px] shrink-0 border-t border-line bg-surface">
       <Tabs defaultValue="general" className="flex h-full flex-col">
         <div className="flex items-center gap-3 border-b border-line px-3">
           <div className="flex min-w-0 items-center gap-2 py-1.5"><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="truncate text-sm font-semibold">{a.name}</span>
             {r?.critical && !sum && <span className="rounded-full bg-danger-soft px-2 text-2xs font-medium text-danger">{w.critical}</span>}
-            {a.milestone && <span className="rounded-full bg-accent-soft px-2 text-2xs font-medium text-accent-text">{s.milestone}</span>}</div>
+            {a.milestone && <span className="rounded-full bg-accent-soft px-2 text-2xs font-medium text-accent-text">{s.milestone}</span>}
+            {others && <span className="rounded-full bg-surface-3 px-2 text-2xs font-medium text-fg-2">{ms.byOthers}</span>}</div>
           <TabsList className="ms-auto">
             <TabsTrigger value="general">{w.general}</TabsTrigger>
             {!sum && <TabsTrigger value="progress">{t.schedule.pg.tab}</TabsTrigger>}
@@ -686,6 +726,12 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
               {field(w.floats, r ? `${r.totalFloat === null ? '—' : fmt.num(r.totalFloat)} / ${r.freeFloat === null ? '—' : fmt.num(r.freeFloat)}` : '—')}
               {field(w.wbs, <span dir="ltr">{r?.wbs ?? '—'}</span>)}
               <div><dt className="text-2xs text-fg-2">{w.constraint}</dt><dd className="flex items-center gap-1 text-sm">{a.constraint ? <><span dir="ltr">{a.constraint.type}</span> {fmt.date(a.constraint.date)} {edit && <button type="button" className="text-xs text-accent-text" onClick={() => onChange({ constraint: null })}>{w.removeConstraint}</button>}</> : '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-2xs text-fg-2">{ms.responsible}</dt><dd className="text-sm">{edit
+                ? <select value={a.responsible ?? ''} onChange={(e) => onChange({ responsible: (e.target.value || null) as Responsible | null })} aria-label={ms.responsible} className={sel}><option value="">—</option>{RESPONSIBLES.map((k) => <option key={k} value={k}>{ms.responsibles[k]}</option>)}</select>
+                : a.responsible ? ms.responsibles[a.responsible] : '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-2xs text-fg-2">{ms.phase}</dt><dd className="text-sm">{edit
+                ? <select value={a.phase ?? ''} onChange={(e) => onChange({ phase: (e.target.value || null) as Phase | null })} aria-label={ms.phase} className={sel}><option value="">{parentPhase ? fill(ms.inherited, { p: ms.phases[parentPhase] }) : '—'}</option>{PHASES.map((k) => <option key={k} value={k}>{ms.phases[k]}{scope.includes(k) ? '' : ' ✕'}</option>)}</select>
+                : phase ? (a.phase ? ms.phases[phase] : fill(ms.inherited, { p: ms.phases[phase] })) : '—'}</dd></div>
               {!sum && edit && <div><dt className="text-2xs text-fg-2">{s.milestone}</dt><dd><label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={a.milestone} onChange={(e) => onChange({ milestone: e.target.checked, kind: e.target.checked ? 'finish' : null, dur: e.target.checked ? 0 : Math.max(1, a.dur || 1) })} />{s.milestone}</label></dd></div>}
             </dl>
           </TabsContent>
@@ -748,6 +794,15 @@ function ProgressPanel({ a, r, edit, dataDate, onChange }: { a: Row; r?: Schedul
         <div><dt className="text-2xs text-fg-2">{pg.forecastStart}</dt><dd className="num text-sm">{fmt.date(r?.forecastStart ?? null)}</dd></div>
         <div><dt className="text-2xs text-fg-2">{pg.forecastFinish}</dt><dd className="num text-sm">{fmt.date(r?.forecastFinish ?? null)}</dd></div>
       </dl>
+      {a.milestone && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-2xs text-fg-2">{t.milestones.evidenceRef}
+            {edit ? <input value={a.evidenceRef ?? ''} maxLength={120} onChange={(e) => onChange({ evidenceRef: e.target.value || null })} className="mt-0.5 block h-7 w-48 rounded-md border border-line-input bg-surface px-2 text-sm text-fg" /> : <span className="block text-sm text-fg">{a.evidenceRef ?? '—'}</span>}</label>
+          <label className="text-2xs text-fg-2">{t.milestones.evidenceUrl}
+            {edit ? <input value={a.evidenceUrl ?? ''} maxLength={500} dir="ltr" placeholder="https://" onChange={(e) => onChange({ evidenceUrl: e.target.value.trim() || null })} className={cn('mt-0.5 block h-7 w-72 rounded-md border bg-surface px-2 text-sm text-fg', a.evidenceUrl && !/^https:\/\/\S+$/.test(a.evidenceUrl) ? 'border-danger' : 'border-line-input')} /> : null}</label>
+          {a.evidenceUrl && /^https:\/\/\S+$/.test(a.evidenceUrl) && <a href={a.evidenceUrl} target="_blank" rel="noopener noreferrer" className="pb-1 text-xs text-accent-text underline">{t.milestones.openLink}</a>}
+        </div>
+      )}
       <p className="text-2xs text-fg-2">{pct >= 100 && !a.actualFinish ? <span className="text-warning">{pg.needFinish}</span> : pg.finishSets100}{(bad(a.actualStart) || bad(a.actualFinish)) && <span className="ms-2 text-danger">{pg.afterDataDate}</span>}</p>
     </div>
   );

@@ -4,7 +4,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { systemContext, type RequestContext } from '@pax/shared';
+import { CONTRACT_SCOPE, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { PERMISSION_CATALOGUE, type MembershipDirectory, type MembershipSink, type PermissionCatalogue } from '../../../kernel/tokens';
@@ -17,6 +17,8 @@ import { createRoleFromTemplate, ROLE_TEMPLATES } from './role-templates';
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const SCOPE_RANK: Record<ScopeType, number> = { own: 0, project: 1, 'org-unit': 2, 'legal-entity': 3, company: 4 };
+/* stored as letters in a fixed order ('GEPC'); anything unknown is ignored */
+const scopeOf = (v: unknown) => CONTRACT_SCOPE.filter((k) => String(v ?? 'GEPC').includes(k));
 const notFound = () => new ProblemException(404, 'not-found', 'Not found');
 const invalid = (title: string) => new ProblemException(400, 'validation', title);
 
@@ -420,20 +422,36 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
   /* Project register (ADR-006). The list is filtered by the caller's scope (404 outside it, PERMISSION_MODEL 3 step 7). */
   async listProjects(ctx: RequestContext) {
     const f = await this.authz.scopeFilter(ctx, 'company-core.project.view');
-    const q = applyScope(this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'status', 'start_date', 'end_date']),
+    const q = applyScope(this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'status', 'start_date', 'end_date', 'contract_scope']),
       f, { legalEntity: 'legal_entity_id', orgUnit: 'responsible_org_unit_id', project: 'id' });
     const rows = await q.orderBy('code').execute();
     return rows.map((r) => ({
       id: fromBin(r.id), code: r.code, name: r.name, legalEntityId: fromBin(r.legal_entity_id),
-      orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, status: r.status, startDate: r.start_date, endDate: r.end_date,
+      orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, status: r.status, startDate: r.start_date, endDate: r.end_date, contractScope: scopeOf(r.contract_scope),
     }));
   }
 
   async getProject(ctx: RequestContext, id: string) {
-    const r = await this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'status']).where('id', '=', toBin(id)).executeTakeFirst();
+    const r = await this.db(ctx).selectFrom('core_projects').select(['id', 'code', 'name', 'legal_entity_id', 'responsible_org_unit_id', 'status', 'start_date', 'end_date', 'contract_scope']).where('id', '=', toBin(id)).executeTakeFirst();
     if (!r) throw notFound();
     await this.authz.assert(ctx, 'company-core.project.view', { projectId: id, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null });
-    return { id, code: r.code, name: r.name, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, status: r.status };
+    return {
+      id, code: r.code, name: r.name, legalEntityId: fromBin(r.legal_entity_id), orgUnitId: r.responsible_org_unit_id ? fromBin(r.responsible_org_unit_id) : null, status: r.status,
+      startDate: r.start_date ? String(r.start_date).slice(0, 10) : null, endDate: r.end_date ? String(r.end_date).slice(0, 10) : null, contractScope: scopeOf(r.contract_scope),
+    };
+  }
+
+  /* Contract scope (PC-5): needs company-core.project.manage on THIS project; hides sections, never deletes data */
+  async setContractScope(ctx: RequestContext, id: string, scope: readonly string[], actorUserId: string) {
+    const p = await this.getProject(ctx, id);
+    await this.authz.assert(ctx, 'company-core.project.manage', { projectId: id, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId });
+    const value = CONTRACT_SCOPE.filter((k) => scope.includes(k)).join('');
+    if (value === p.contractScope.join('')) return;
+    await this.db(ctx).transaction().execute(async (trx) => {
+      await trx.updateTable('core_projects').set({ contract_scope: value, updated_at: new Date().toISOString().slice(0, 23).replace('T', ' '), updated_by: toBin(actorUserId) }).where('id', '=', toBin(id)).execute();
+      await this.audit.record(trx, ctx, { action: 'company-core.project.scope-changed', objectModule: 'company-core', objectType: 'project', objectId: id, projectId: id, changes: { from: p.contractScope.join(''), to: value } });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.project.scope-changed', aggregateType: 'project', aggregateId: id, payload: { scope: value.split('') } });
+    });
   }
 
   async createProject(ctx: RequestContext, input: { code: string; name: string; legalEntityId: string; orgUnitId?: string | null; startDate?: string; endDate?: string }, actorUserId: string) {

@@ -6,7 +6,7 @@ export interface Access { tenantId: string; membershipId: string; permissions: s
 export interface Profile { name: string; legalName: string | null; country: string; currency: string; locale: string; timezone: string; settings: { rounding?: 'half-up' | 'half-even'; calendar?: 'persian' | 'gregorian' } | null; version: number }
 export interface LegalEntity { id: string; name: string; country: string; currency: string; status: string }
 export interface OrgUnit { id: string; legalEntityId: string; parentId: string | null; code: string; name: string; status: string }
-export interface Project { id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null; status: string; startDate?: string | null; endDate?: string | null }
+export interface Project { id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null; status: string; startDate?: string | null; endDate?: string | null; contractScope?: string[] }
 export interface Member { id: string; userId: string; memberType: string; status: string; displayName: string | null; email: string | null }
 export interface Person { userId: string; displayName: string | null }
 export interface Role { id: string; key: string; name: Record<string, string> | string; locked: boolean; maxScope: string; assignableToExternal: boolean; templateKey: string | null; permissions: string[] }

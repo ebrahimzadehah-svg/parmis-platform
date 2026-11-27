@@ -18,6 +18,12 @@ export const updateProfileBody = z.strictObject({
 export const createLegalEntityBody = z.strictObject({ name, country, currency, registrationNo: z.string().trim().max(60).optional() });
 export const createOrgUnitBody = z.strictObject({ legalEntityId: uuid, parentId: uuid.nullable().optional(), code, name });
 export const createProjectBody = z.strictObject({ code, name, legalEntityId: uuid, orgUnitId: uuid.nullable().optional(), startDate: date.optional(), endDate: date.optional() });
+/* Contract scope (PHASE6_PLAN PC-5; legacy sc.js): permits (G), engineering (E), procurement (P), construction (C).
+   Sections outside the scope are hidden, never deleted; at least one of E, P and C stays in scope. */
+export const CONTRACT_SCOPE = ['G', 'E', 'P', 'C'] as const;
+export const contractScopeBody = z.strictObject({ scope: z.array(z.enum(CONTRACT_SCOPE)).min(1).max(4) })
+  .refine((b) => b.scope.some((k) => k !== 'G'), { message: 'At least one of engineering, procurement or construction', path: ['scope'] });
+export type ContractScopeBody = z.infer<typeof contractScopeBody>;
 export const addProjectMemberBody = z.strictObject({ membershipId: uuid, title: z.string().trim().max(120).nullable().optional() });
 export const inviteMemberBody = z.strictObject({ email: z.string().trim().email().max(254), roleKeys: z.array(z.string().min(1).max(60)).max(10).default([]) });
 export const memberStatusBody = z.strictObject({ status: z.enum(['active', 'suspended']) });

@@ -1031,6 +1031,22 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     const snap = await call('GET', `${url(pA)}/baselines/${b0.json().id}`, { token: mb });
     record('baseline: a snapshot can be read for comparison by whoever sees the schedule', snap.statusCode === 200 && snap.json().activities.length === 4);
     record('baseline: a project member cannot set a baseline (403)', typeOf(await bl('', { reason: 'other' }, mb)) === 'permission-denied');
+    /* milestones and contract scope (PC-5) */
+    const m5 = await call('PUT', url(pA), { token: pl, body: { ...body, version: 3, activities: acts.map((x) => (x.id === x4 ? { ...x, responsible: 'employer' } : x.id === x1 ? { ...x, phase: 'C' } : x)) } });
+    const g5 = (await call('GET', url(pA), { token: pl })).json();
+    const act5 = (id: string) => g5.activities.find((x: { id: string }) => x.id === id);
+    record('milestones: the responsible party and the contract section are saved with the schedule', m5.statusCode === 200 && act5(x4)?.responsible === 'employer' && act5(x1)?.phase === 'C' && act5(x2)?.phase === null, `${m5.statusCode} ${m5.body.slice(0, 120)}`);
+    const done5 = await prog({ version: 4, dataDate: '2026-02-20', items: [{ id: x4, progress: 100, actualStart: '2026-02-18', actualFinish: '2026-02-18', evidenceRef: 'MIN-012', evidenceUrl: 'https://example.com/minutes-012.pdf' }] });
+    const g6 = (await call('GET', url(pA), { token: pl })).json();
+    const m6 = g6.activities.find((x: { id: string }) => x.id === x4);
+    record('milestones: completing a milestone records its date and evidence with the progress', done5.statusCode === 200 && m6?.actualFinish === '2026-02-18' && m6?.evidenceRef === 'MIN-012' && m6?.evidenceUrl === 'https://example.com/minutes-012.pdf' && m6?.result?.status === 'done', `${done5.statusCode} ${done5.body.slice(0, 120)}`);
+    record('milestones: an evidence link that is not https is refused', (await prog({ version: 5, dataDate: '2026-02-20', items: [{ id: x4, progress: 100, actualStart: '2026-02-18', actualFinish: '2026-02-18', evidenceUrl: 'javascript:alert(1)' }] })).statusCode === 400);
+    const scopeUrl = `/v1/company-core/projects/${pA}/contract-scope`;
+    record('scope: a new project has every section in scope', JSON.stringify(g6.contractScope) === JSON.stringify(['G', 'E', 'P', 'C']));
+    const sc1 = await call('PUT', scopeUrl, { token: a, body: { scope: ['C', 'E'] } });
+    record('scope: the project manager narrows the contract scope; the schedule reports it', sc1.statusCode === 204 && JSON.stringify((await call('GET', url(pA), { token: pl })).json().contractScope) === JSON.stringify(['E', 'C']));
+    record('scope: permits alone is refused (one of engineering, procurement or construction stays)', (await call('PUT', scopeUrl, { token: a, body: { scope: ['G'] } })).statusCode === 400);
+    record('scope: the planner without project management cannot change it (403)', typeOf(await call('PUT', scopeUrl, { token: pl, body: { scope: ['E'] } })) === 'permission-denied');
 
     record('schedule: the planner\'s other project answers 404 (scenario 7)', (await call('GET', url(pB), { token: pl })).statusCode === 404 && (await call('PUT', url(pB), { token: pl, body }) ).statusCode === 404);
     const mread = await call('GET', url(pA), { token: mb });

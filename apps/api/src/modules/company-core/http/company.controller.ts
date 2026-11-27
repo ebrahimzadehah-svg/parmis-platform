@@ -2,7 +2,7 @@
    permission; record scope is enforced in the service (404 outside the caller's scope). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
-  accessOverrideBody, addProjectMemberBody, applyRoleTemplateBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
+  accessOverrideBody, addProjectMemberBody, contractScopeBody, applyRoleTemplateBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
   updateProfileBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -99,6 +99,12 @@ export class CompanyController {
   async createProject(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createProjectBody)) b: z.infer<typeof createProjectBody>) {
     try { await this.platform.reserve(ctx.tenantId!, 'active_projects'); } catch (e) { throw quota(e); }
     return { id: await this.company.createProject(ctx, b, userOf(ctx)) };
+  }
+
+  /* PC-5: which contract sections (G/E/P/C) the company is committed to on this project */
+  @Put('projects/:id/contract-scope') @RequirePermission('company-core.project.manage') @HttpCode(204)
+  async contractScope(@Ctx() ctx: RequestContext, @Param('id', id) projectId: string, @Body(new ZodPipe(contractScopeBody)) b: z.infer<typeof contractScopeBody>) {
+    await this.company.setContractScope(ctx, projectId, b.scope, userOf(ctx));
   }
 
   @Get('projects/:id/members') @RequirePermission('company-core.project.view')

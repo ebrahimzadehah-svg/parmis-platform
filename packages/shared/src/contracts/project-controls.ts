@@ -8,6 +8,11 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const CALENDAR_MODES = ['all', 'fri', 'thufri'] as const;
 export const REL_TYPES = ['FS', 'SS', 'FF', 'SF', 'FSM'] as const;
 export const CONSTRAINT_TYPES = ['SNET', 'SNLT', 'SO', 'FNET', 'FNLT', 'FO', 'MS', 'MF', 'ALAP'] as const;
+/* PC-5: who is responsible for an activity or milestone, and the contract section it belongs to (inherited) */
+export const RESPONSIBLES = ['employer', 'contractor', 'consultant', 'other'] as const;
+export const PHASES = ['G', 'E', 'P', 'C'] as const;
+const evidenceRef = z.string().trim().max(120).nullable();
+const evidenceUrl = z.string().trim().max(500).regex(/^https:\/\/\S+$/, 'https:// link').nullable();
 export const SCHEDULE_LIMITS = { activities: 2000, predecessors: 50, holidays: 400 } as const;
 
 export const scheduleActivityBody = z.strictObject({
@@ -24,6 +29,11 @@ export const scheduleActivityBody = z.strictObject({
   progress: z.number().min(0).max(100).optional(),
   actualStart: date.nullable().optional(),
   actualFinish: date.nullable().optional(),
+  /* milestones and contract scope (PC-5) */
+  responsible: z.enum(RESPONSIBLES).nullable().optional(),
+  phase: z.enum(PHASES).nullable().optional(),
+  evidenceRef: evidenceRef.optional(),
+  evidenceUrl: evidenceUrl.optional(),
 });
 
 export const saveScheduleBody = z.strictObject({
@@ -39,7 +49,8 @@ export const saveScheduleBody = z.strictObject({
 export type SaveScheduleBody = z.infer<typeof saveScheduleBody>;
 
 /* Progress update without changing the plan (permission project-controls.progress.update) */
-export const progressItem = z.strictObject({ id: uuid, progress: z.number().min(0).max(100), actualStart: date.nullable(), actualFinish: date.nullable() });
+/* evidence (minutes, letter or archive number, and a link) is part of recording progress; left out = unchanged */
+export const progressItem = z.strictObject({ id: uuid, progress: z.number().min(0).max(100), actualStart: date.nullable(), actualFinish: date.nullable(), evidenceRef: evidenceRef.optional(), evidenceUrl: evidenceUrl.optional() });
 export const saveProgressBody = z.strictObject({
   version: z.number().int().min(1),
   dataDate: date,

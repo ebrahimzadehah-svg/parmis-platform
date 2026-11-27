@@ -7,6 +7,7 @@ import { CompanyController } from './http/company.controller';
 import { manifest } from './manifest';
 import { companyCoreTables } from './migrations/0006_company-core_core';
 import { companyCoreUserSettings } from './migrations/0013_company-core_user_settings';
+import { companyCoreContractScope } from './migrations/0021_company-core_contract_scope';
 
 export const companyCoreModule: PaxModule = {
   manifest,
@@ -19,5 +20,5 @@ export const companyCoreModule: PaxModule = {
   ],
   /* roles that follow their templates pick up new module permissions (PERMISSION_MODEL 6-1) */
   cronTasks: [{ name: 'company-core.role-templates', everyMinutes: 10, run: async (get) => { await get<RoleTemplateService>(RoleTemplateService).syncAll(); } }],
-  migrations: { '0006_company-core_core': companyCoreTables, '0013_company-core_user_settings': companyCoreUserSettings },
+  migrations: { '0006_company-core_core': companyCoreTables, '0013_company-core_user_settings': companyCoreUserSettings, '0021_company-core_contract_scope': companyCoreContractScope },
 };

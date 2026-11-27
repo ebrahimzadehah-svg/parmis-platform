@@ -11,7 +11,10 @@ export interface ModulePage { path: string; labelKey: string; permission: string
 export interface WebModule { key: string; icon: LucideIcon; scope: ModuleScope; pages: ModulePage[] }
 
 export const BUSINESS_MODULES: WebModule[] = [
-  { key: 'project-controls', icon: Gauge, scope: 'project', pages: [{ path: 'schedule', labelKey: 'schedule', permission: 'project-controls.schedule.view', scope: 'project' }] },
+  { key: 'project-controls', icon: Gauge, scope: 'project', pages: [
+    { path: 'schedule', labelKey: 'schedule', permission: 'project-controls.schedule.view', scope: 'project' },
+    { path: 'milestones', labelKey: 'milestones', permission: 'project-controls.schedule.view', scope: 'project' },
+  ] },
   { key: 'site', icon: HardHat, scope: 'project', pages: [] },
   { key: 'engineering', icon: FileText, scope: 'hybrid', pages: [] },
   { key: 'correspondence', icon: Mail, scope: 'hybrid', pages: [] },
@@ -30,6 +33,11 @@ export const BUSINESS_MODULES: WebModule[] = [
   { key: 'analytics', icon: BarChart3, scope: 'company', pages: [] },
   { key: 'company-management', icon: Building, scope: 'company', pages: [] },
 ];
+
+/* Contract scope of a project (PC-5; legacy sc.js SC_MOD): a module that serves one section of the contract is hidden in
+   a project whose scope leaves that section out. Its data is not touched. */
+export const MODULE_SECTION: Record<string, 'G' | 'E' | 'P' | 'C'> = { engineering: 'E', procurement: 'P', site: 'C', 'hse-quality': 'C' };
+export const inContractScope = (moduleKey: string, scope: readonly string[] | undefined) => { const k = MODULE_SECTION[moduleKey]; return !k || !scope || scope.includes(k); };
 
 export const moduleOf = (key: string) => BUSINESS_MODULES.find((m) => m.key === key);
 
