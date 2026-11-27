@@ -12,6 +12,9 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   and restricted (cap 180), injured person with private cases, photos; notification to safety officers and project
   managers. Investigation (five whys or fishbone, root-cause categories, findings, team). An incident is closed only
   with its investigation, when one is needed, and every action verified or cancelled (ISO 45001 10.2).
+- Incident categories by what happened (owner's request): 1 death, amputation or permanent disability; 2 lost
+  time; 3 restricted work or medical treatment; 4 first aid; 5 assets or environment only; 6 near miss. Counted on
+  the statistics; migration 0042 adds the "amputation or permanent disability" flag.
 - Safety observations (unsafe act or condition, environmental, good practice) with category, risk, stop work, photos,
   assignee, due date and close-out; a high risk closes with a photo of the fix.
 - Corrective and preventive actions: the owner marks done, a safety officer who is not the owner verifies, reopens as
