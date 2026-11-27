@@ -2,7 +2,7 @@
    A project outside the user's scope answers 404 from the API, so a typed address shows "not found" (scenario 7). */
 import { useState } from 'react';
 import { CalendarDays, FolderKanban, Plus, UserMinus } from 'lucide-react';
-import { Badge, Button, cn, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Badge, Button, cn, LineChart, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -83,6 +83,8 @@ function Overview({ p }: { p: Project }) {
         {schedOn && kpi(t.project.kpiFinish, finish ? fmt.date(finish) : '—', overrun === null ? undefined : overrun > 0 ? fill(t.project.after, { n: fmt.num(overrun) }) : t.project.before, overrun !== null ? (overrun > 0 ? 'danger' : 'success') : undefined)}
         {schedOn && kpi(t.project.kpiCritical, fmt.num(crit.length), undefined, crit.length ? 'danger' : undefined)}
         {schedOn && kpi(t.project.kpiActivities, fmt.num(leaves.length))}
+        {schedOn && d?.schedule?.totals && d.schedule.dataDate && kpi(t.project.kpiProgress, `${fmt.pct(d.schedule.totals.actualPct)} / ${fmt.pct(d.schedule.totals.plannedPct)}`, fmt.date(d.schedule.dataDate), d.schedule.totals.actualPct + 1e-9 < d.schedule.totals.plannedPct ? 'danger' : 'success')}
+        {schedOn && d?.schedule?.totals && d.schedule.dataDate && kpi(t.project.kpiForecast, fmt.date(d.schedule.totals.forecastFinish), undefined, p.endDate && d.schedule.totals.forecastFinish > p.endDate ? 'danger' : undefined)}
         {kpi(t.project.kpiTeam, fmt.num(team.data?.items.filter((m) => m.active).length ?? 0))}
         {elapsed !== null && kpi(t.project.kpiElapsed, fmt.pct(elapsed), <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface-3"><span className="block h-full rounded-full bg-accent" style={{ width: `${elapsed * 100}%` }} /></span>)}
       </div>
@@ -90,6 +92,8 @@ function Overview({ p }: { p: Project }) {
         d && !d.schedule ? (
           <Panel><div className="flex flex-wrap items-center gap-3"><CalendarDays className="size-5 text-accent-text" /><span className="flex-1 text-sm">{t.project.noScheduleYet}</span><Button variant="primary" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.createSchedule}</Button></div></Panel>
         ) : (
+          <>
+          {d?.schedule?.totals && d.schedule.totals.curve.length > 1 && <SCurve totals={d.schedule.totals} points={d.schedule.progressPoints ?? []} dataDate={d.schedule.dataDate} />}
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title={t.project.milestonesTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.openSchedule}</Button>}>
               {upcoming.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noMilestones}</p> : (
@@ -102,11 +106,36 @@ function Overview({ p }: { p: Project }) {
               )}
             </Panel>
           </div>
+          </>
         )
       ) : (
         <p className="text-xs text-fg-2">{t.project.scheduleOff}</p>
       )}
     </div>
+  );
+}
+
+/* Planned curve from the engine, actual from the recorded data dates (D-07): straight lines between recorded points,
+   starting at 0 on the first planned date; the chart says that values between points are interpolated. */
+function SCurve({ totals, points, dataDate }: { totals: { curve: { date: string; planned: number }[] }; points: { dataDate: string; actual: number }[]; dataDate: string | null }) {
+  const { t, fmt } = useT();
+  const xs = totals.curve.map((c) => c.date);
+  const pts = [{ dataDate: xs[0]!, actual: 0 }, ...points];
+  const actual = xs.map((x) => {
+    if (!points.length || x > points[points.length - 1]!.dataDate) return undefined;
+    let i = pts.findIndex((p) => p.dataDate >= x); if (i <= 0) return pts[0]!.actual * 100;
+    const a = pts[i - 1]!; const b = pts[i]!; const f = (Date.parse(x) - Date.parse(a.dataDate)) / Math.max(1, Date.parse(b.dataDate) - Date.parse(a.dataDate));
+    return (a.actual + (b.actual - a.actual) * f) * 100;
+  });
+  const marker = dataDate ? xs.findIndex((x) => x >= dataDate) : -1;
+  return (
+    <Panel title={t.project.sCurve} meta={t.project.sCurveSub}>
+      {!points.length && <p className="mb-2 text-xs text-fg-2">{t.project.noProgressYet}</p>}
+      <LineChart xs={xs} height={240} xTickEvery={Math.max(1, Math.round(xs.length / 8))} yMax={100}
+        series={[{ label: t.project.plannedSeries, values: totals.curve.map((c) => c.planned * 100), dashed: true }, { label: t.project.actualSeries, values: actual }]}
+        xLabel={(x) => fmt.date(x)} yFormat={(v) => `${fmt.num(v)}%`} valueFormat={(v) => `${fmt.num(Math.round(v))}%`} ariaLabel={t.project.sCurve}
+        marker={marker >= 0 ? { index: marker, label: t.schedule.pg.dataDate } : undefined} />
+    </Panel>
   );
 }
 

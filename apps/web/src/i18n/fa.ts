@@ -98,6 +98,7 @@ export const fa: Dict = {
     binding: 'پیوند', bindingFixed: 'ثابت', bindingMemberOf: 'پروژه‌هایی که شخص عضو آن است', permanent: 'بدون تاریخ پایان',
   },
   project: {
+    sCurve: 'منحنی S', sCurveSub: 'پیشرفت برنامه‌ای در برابر واقعی؛ مقدار واقعی میان تاریخ‌های ثبت‌شده برآوردی است.', plannedSeries: 'برنامه‌ای', actualSeries: 'واقعی', noProgressYet: 'هنوز پیشرفتی ثبت نشده. در برنامه‌ی زمانی تاریخ وضعیت را تعیین و پیشرفت را ثبت کنید.', kpiProgress: 'واقعی / برنامه‌ای', kpiForecast: 'پایان پیش‌بینی',
     kpiFinish: 'پایان محاسبه‌شده', kpiPlanned: 'پایان برنامه‌ریزی‌شده', kpiCritical: 'فعالیت بحرانی', kpiActivities: 'فعالیت‌ها', kpiTeam: 'تیم', kpiElapsed: 'زمان سپری‌شده', milestonesTitle: 'نقاط عطف پیش رو', criticalTitle: 'فعالیت‌های بحرانی', openSchedule: 'باز کردن برنامه', noScheduleYet: 'این پروژه هنوز برنامه‌ی زمانی ندارد.', createSchedule: 'ساختن برنامه', noMilestones: 'نقطه‌ی عطف پیش رویی نیست.', noCritical: 'فعالیت بحرانی‌ای نیست.', after: '{n} روز بعد از پایان برنامه‌ریزی‌شده', before: 'در مهلت', datesTitle: 'تاریخ‌های کلیدی', scheduleOff: 'ماژول کنترل پروژه در اشتراک شرکت شما نیست.',
     open: 'باز کردن فضای پروژه', workspace: 'فضای کاری پروژه', overview: 'نمای کلی', team: 'تیم', teamSub: 'اعضای تیم دسترسی‌ای را می‌گیرند که نقش‌هایشان «در پروژه‌هایی که عضو آن‌اند» می‌دهد.',
     noTeam: 'هنوز کسی در تیم نیست.', since: 'از', remove: 'برداشتن از تیم', removeSub: 'دسترسی او از راه تیم همین حالا پایان می‌یابد؛ نقش‌هایی که مستقیم داده شده می‌مانند.',
@@ -106,6 +107,13 @@ export const fa: Dict = {
     find: 'جست‌وجوی پروژه', none: 'کل شرکت', empty: 'پروژه‌ای پیدا نشد', hint: 'پروژه‌هایی که می‌بینید', choose: 'انتخاب پروژه',
   },
   schedule: {
+    pg: {
+      tab: 'پیشرفت', actual: 'درصد واقعی', planned: 'درصد برنامه‌ای', status: 'وضعیت', actualStart: 'شروع واقعی', actualFinish: 'پایان واقعی', forecastFinish: 'پایان پیش‌بینی', forecastStart: 'شروع پیش‌بینی',
+      dataDate: 'تاریخ وضعیت', setDataDate: 'برای ثبت پیشرفت، تاریخ وضعیت را تعیین کنید.', overallActual: 'واقعی', overallPlanned: 'برنامه‌ای', forecast: 'پایان پیش‌بینی',
+      statuses: { done: 'تمام‌شده', 'complete-no-finish': '۱۰۰٪ بدون پایان واقعی', 'in-progress': 'در جریان', late: 'عقب', 'late-start': 'شروع با تأخیر', 'not-started': 'شروع‌نشده' },
+      finishSets100: 'ثبت پایان واقعی، پیشرفت را ۱۰۰٪ می‌کند.', needFinish: 'در ۱۰۰٪ تاریخ پایان واقعی را وارد کنید.', progressMode: 'ثبت پیشرفت: می‌توانید پیشرفت ثبت کنید؛ برنامه همان‌طور می‌ماند.',
+      afterDataDate: 'تاریخ واقعی نمی‌تواند بعد از تاریخ وضعیت باشد.', noFinish: '۱۰۰٪ بدون پایان واقعی', saveProgress: 'ذخیره‌ی پیشرفت', saved: 'پیشرفت ذخیره شد.', fillToday: 'همان تاریخ وضعیت',
+    },
     io: {
       menu: 'ورود / خروج', import: 'ورود برنامه…', export: 'خروجی', xer: 'Primavera P6 (XER)', msp: 'MS Project (XML)', xlsx: 'اکسل (.xlsx)', csv: 'CSV',
       title: 'ورود برنامه‌ی زمانی', chooseTitle: 'انتخاب فایل', choose: 'فایل را این‌جا رها کنید یا انتخاب کنید', formats: 'P6 (‎.xer)، MS Project (‎.xml)، اکسل (‎.xlsx) یا CSV. ردیف‌های کپی‌شده از اکسل را هم می‌توانید بچسبانید.',

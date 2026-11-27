@@ -96,6 +96,7 @@ export const en = {
     binding: 'Binding', bindingFixed: 'Fixed', bindingMemberOf: 'Projects the person belongs to', permanent: 'No end date',
   },
   project: {
+    sCurve: 'S-curve', sCurveSub: 'Planned against actual progress; actual values between recorded data dates are interpolated.', plannedSeries: 'Planned', actualSeries: 'Actual', noProgressYet: 'No progress recorded yet. Set a data date in the schedule and record progress.', kpiProgress: 'Actual / planned', kpiForecast: 'Forecast finish',
     kpiFinish: 'Calculated finish', kpiPlanned: 'Planned end', kpiCritical: 'Critical activities', kpiActivities: 'Activities', kpiTeam: 'Team', kpiElapsed: 'Time elapsed', milestonesTitle: 'Next milestones', criticalTitle: 'Critical activities', openSchedule: 'Open schedule', noScheduleYet: 'This project has no schedule yet.', createSchedule: 'Build the schedule', noMilestones: 'No upcoming milestone.', noCritical: 'No critical activity.', after: '{n} d after the planned end', before: 'on time', datesTitle: 'Key dates', scheduleOff: 'Project controls is not part of your company’s subscription.',
     open: 'Open project workspace', workspace: 'Project workspace', overview: 'Overview', team: 'Team', teamSub: 'People in the team get the access their roles give "in the projects they belong to".',
     noTeam: 'No one in the team yet.', since: 'since', remove: 'Remove from the team', removeSub: 'Their access through the team ends now; roles given directly stay.',
@@ -104,6 +105,13 @@ export const en = {
     find: 'Find a project', none: 'Whole company', empty: 'No project found', hint: 'Projects you can see', choose: 'Choose a project',
   },
   schedule: {
+    pg: {
+      tab: 'Progress', actual: 'Actual %', planned: 'Planned %', status: 'Status', actualStart: 'Actual start', actualFinish: 'Actual finish', forecastFinish: 'Forecast finish', forecastStart: 'Forecast start',
+      dataDate: 'Data date', setDataDate: 'Set the data date to record progress.', overallActual: 'Actual', overallPlanned: 'Planned', forecast: 'Forecast finish',
+      statuses: { done: 'Done', 'complete-no-finish': '100 %, no actual finish', 'in-progress': 'In progress', late: 'Late', 'late-start': 'Late start', 'not-started': 'Not started' },
+      finishSets100: 'An actual finish date sets 100 %.', needFinish: 'At 100 %, enter the actual finish date.', progressMode: 'Progress update: you can record progress; the plan stays as it is.',
+      afterDataDate: 'Actual dates cannot be after the data date.', noFinish: '100 % without actual finish', saveProgress: 'Save progress', saved: 'Progress saved.', fillToday: 'Use data date',
+    },
     io: {
       menu: 'Import / export', import: 'Import schedule…', export: 'Export', xer: 'Primavera P6 (XER)', msp: 'MS Project (XML)', xlsx: 'Excel (.xlsx)', csv: 'CSV',
       title: 'Import a schedule', chooseTitle: 'Choose a file', choose: 'Drop a file here or choose one', formats: 'P6 (.xer), MS Project (.xml), Excel (.xlsx) or CSV. You can also paste rows copied from Excel.',

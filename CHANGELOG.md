@@ -6,6 +6,13 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Progress (PC-3) — 2026-11-27 [1405/09/06]
+- Scheduling facade passes progress to the verified engine: percent, actual dates and data date; returns planned and
+  actual percentages, status (D-03: 100 % without an actual finish is reported), forecast dates and finish, the planned
+  S-curve. Migration 0019 progress points (D-07); progress-only endpoint with its own permission; project-controller
+  template v2. Workspace: data date in the header, progress tab, status and percent columns, progress fill and forecast
+  line on the Gantt; project dashboard S-curve and progress KPIs. Selftest 202/202.
+
 ### Schedule import and export (PC-2) — 2026-11-27 [1405/09/06]
 - packages/domain/src/io: one exchange model; Primavera P6 XER read/write, MS Project XML read/write, Excel .xlsx
   read/write and CSV, without new libraries (own ZIP reader with the platform's inflate, ZIP writer with CRC-32, a small

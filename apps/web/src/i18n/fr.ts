@@ -98,6 +98,7 @@ export const fr: Dict = {
     binding: 'Rattachement', bindingFixed: 'Fixe', bindingMemberOf: 'Projets dont la personne est membre', permanent: 'Sans date de fin',
   },
   project: {
+    sCurve: 'Courbe en S', sCurveSub: 'Avancement prévu contre réel ; entre deux dates d’état, le réel est interpolé.', plannedSeries: 'Prévu', actualSeries: 'Réel', noProgressYet: 'Aucun avancement saisi. Définissez une date d’état dans le planning et saisissez l’avancement.', kpiProgress: 'Réel / prévu', kpiForecast: 'Fin prévisionnelle',
     kpiFinish: 'Fin calculée', kpiPlanned: 'Fin prévue', kpiCritical: 'Activités critiques', kpiActivities: 'Activités', kpiTeam: 'Équipe', kpiElapsed: 'Temps écoulé', milestonesTitle: 'Prochains jalons', criticalTitle: 'Activités critiques', openSchedule: 'Ouvrir le planning', noScheduleYet: 'Ce projet n’a pas encore de planning.', createSchedule: 'Construire le planning', noMilestones: 'Aucun jalon à venir.', noCritical: 'Aucune activité critique.', after: '{n} j après la fin prévue', before: 'dans les délais', datesTitle: 'Dates clés', scheduleOff: 'Le contrôle de projet ne fait pas partie de l’abonnement.',
     open: 'Ouvrir l’espace projet', workspace: 'Espace projet', overview: 'Vue d’ensemble', team: 'Équipe', teamSub: 'Les membres de l’équipe reçoivent l’accès que leurs rôles donnent « dans les projets dont ils font partie ».',
     noTeam: 'Personne dans l’équipe pour l’instant.', since: 'depuis', remove: 'Retirer de l’équipe', removeSub: 'Son accès via l’équipe prend fin maintenant ; les rôles donnés directement restent.',
@@ -106,6 +107,13 @@ export const fr: Dict = {
     find: 'Chercher un projet', none: 'Toute la société', empty: 'Aucun projet trouvé', hint: 'Projets visibles', choose: 'Choisir un projet',
   },
   schedule: {
+    pg: {
+      tab: 'Avancement', actual: '% réel', planned: '% prévu', status: 'État', actualStart: 'Début réel', actualFinish: 'Fin réelle', forecastFinish: 'Fin prévisionnelle', forecastStart: 'Début prévisionnel',
+      dataDate: 'Date d’état', setDataDate: 'Définissez la date d’état pour saisir l’avancement.', overallActual: 'Réel', overallPlanned: 'Prévu', forecast: 'Fin prévisionnelle',
+      statuses: { done: 'Terminée', 'complete-no-finish': '100 %, sans fin réelle', 'in-progress': 'En cours', late: 'En retard', 'late-start': 'Démarrage en retard', 'not-started': 'Non démarrée' },
+      finishSets100: 'Une fin réelle met l’avancement à 100 %.', needFinish: 'À 100 %, saisissez la date de fin réelle.', progressMode: 'Mise à jour d’avancement : vous saisissez l’avancement ; le planning reste inchangé.',
+      afterDataDate: 'Les dates réelles ne peuvent pas dépasser la date d’état.', noFinish: '100 % sans fin réelle', saveProgress: 'Enregistrer l’avancement', saved: 'Avancement enregistré.', fillToday: 'Date d’état',
+    },
     io: {
       menu: 'Import / export', import: 'Importer un planning…', export: 'Exporter', xer: 'Primavera P6 (XER)', msp: 'MS Project (XML)', xlsx: 'Excel (.xlsx)', csv: 'CSV',
       title: 'Importer un planning', chooseTitle: 'Choisir un fichier', choose: 'Déposez un fichier ici ou choisissez-en un', formats: 'P6 (.xer), MS Project (.xml), Excel (.xlsx) ou CSV. Vous pouvez aussi coller des lignes copiées d’Excel.',

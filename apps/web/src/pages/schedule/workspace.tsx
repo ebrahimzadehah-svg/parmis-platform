@@ -29,12 +29,16 @@ type FilterKey = 'all' | 'critical' | 'near' | 'milestones';
 interface Row {
   id: string; parentId: string | null; code: string; name: string; dur: number; milestone: boolean; kind: 'start' | 'finish' | null;
   preds: { id: string; type: Rel; lag: number }[]; constraint: { type: string; date: string | null } | null;
+  progress: number; actualStart: string | null; actualFinish: string | null;
 }
 interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
 export interface ScheduleData {
-  schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null };
-  activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null }[];
+  schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null;
+    totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[] } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] };
+  activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null;
+    progress?: number; actualStart?: string | null; actualFinish?: string | null }[];
   canManage: boolean;
+  canProgress?: boolean;
 }
 interface Model { rows: Row[]; settings: Settings }
 
@@ -46,25 +50,26 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function fromApi(d: ScheduleData): Model {
   return {
-    rows: d.activities.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, dur: a.durationDays, milestone: a.milestone, kind: a.milestoneKind, preds: a.predecessors.map((p) => ({ id: p.id, type: p.type, lag: p.lagDays })), constraint: a.constraint })),
+    rows: d.activities.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, dur: a.durationDays, milestone: a.milestone, kind: a.milestoneKind, preds: a.predecessors.map((p) => ({ id: p.id, type: p.type, lag: p.lagDays })), constraint: a.constraint, progress: a.progress ?? 0, actualStart: a.actualStart ?? null, actualFinish: a.actualFinish ?? null })),
     settings: d.schedule ? { startDate: d.schedule.startDate, calendar: d.schedule.calendar, holidays: d.schedule.holidays, deadline: d.schedule.deadline, dataDate: d.schedule.dataDate } : { startDate: today(), calendar: 'fri', holidays: [], deadline: null, dataDate: null },
   };
 }
 
-interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number }
+interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number; totals: { plannedPct: number; actualPct: number; forecastFinish: string } }
 interface Bad { ok: false; issues: { code: string; activityIds: string[] }[]; ms: number }
 function calc(m: Model, kids: Map<string, string[]>): Ok | Bad {
   const t0 = performance.now();
-  if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0 };
+  if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0, totals: { plannedPct: 0, actualPct: 0, forecastFinish: m.settings.startDate } };
   const r = calculateSchedule({
-    start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline,
+    start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline, dataDate: m.settings.dataDate,
     activities: m.rows.map((a) => ({
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.kind ?? undefined,
       predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })), constraint: a.constraint ? { type: a.constraint.type as never, date: a.constraint.date } : null,
+      progress: kids.has(a.id) ? 0 : a.actualFinish ? 1 : a.progress / 100, actualStart: kids.has(a.id) ? null : a.actualStart, actualFinish: kids.has(a.id) ? null : a.actualFinish,
     })),
   });
   const ms = performance.now() - t0;
-  return r.ok ? { ok: true, finish: r.projectFinish, rows: new Map(r.activities.map((x) => [x.id, x])), ms } : { ok: false, issues: r.issues, ms };
+  return r.ok ? { ok: true, finish: r.projectFinish, rows: new Map(r.activities.map((x) => [x.id, x])), ms, totals: r.totals } : { ok: false, issues: r.issues, ms };
 }
 
 export function ScheduleWorkspace({ projectId, data, project }: { projectId: string; data: ScheduleData; project: { code: string; name: string } }) {
@@ -75,6 +80,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const rtl = dir === 'rtl';
   const rowH = density === 'compact' ? 28 : 34;
   const edit = data.canManage;
+  /* progress-only users (project-controls.progress.update) change progress fields and nothing else */
+  const editProgress = edit || Boolean(data.canProgress);
 
   /* model with undo/redo; `saved` is what the server holds */
   const saved = useMemo(() => fromApi(data), [data]);
@@ -102,7 +109,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const [filter, setFilter] = useState<FilterKey>('all');
   const [q, setQ] = useState('');
   const [show, setShow] = useState({ critical: true, links: true, dataDate: true });
-  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false });
+  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false, pct: true, status: true, planned: false, astart: false, afinish: false, fc: false });
   const [panel, setPanel] = useState(() => window.innerWidth >= 768);
   const [leftW, setLeftW] = useState(() => (window.innerWidth < 768 ? 230 : 560));
   const [editing, setEditing] = useState<{ id: string; field: 'dur' | 'name' | 'code' } | null>(null);
@@ -120,7 +127,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
     const rows: Row[] = io.activities.map((x) => {
       let code = x.code; let n = 2; while (used.has(code.toLowerCase())) code = `${x.code}-${n++}`; used.add(code.toLowerCase());
       return { id: ids.get(x.key)!, parentId: x.parentKey ? ids.get(x.parentKey) ?? null : null, code, name: x.name || code, dur: x.milestone ? 0 : Math.max(1, Math.round(x.durationDays)), milestone: x.milestone, kind: x.milestone ? x.milestoneKind ?? 'finish' : null,
-        preds: x.predecessors.filter((p) => ids.has(p.key)).map((p) => ({ id: ids.get(p.key)!, type: p.type, lag: p.lagDays })), constraint: x.constraint ?? null };
+        preds: x.predecessors.filter((p) => ids.has(p.key)).map((p) => ({ id: ids.get(p.key)!, type: p.type, lag: p.lagDays })), constraint: x.constraint ?? null, progress: 0, actualStart: null, actualFinish: null };
     });
     commit({ rows: [...keep, ...rows], settings: mode === 'replace' && io.start ? { ...m.settings, startDate: io.start } : m.settings });
     setSel(rows[0]?.id ?? null);
@@ -186,13 +193,13 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       id, parentId: parent, code: nextCode(kind === 'milestone' ? 'M' : kind === 'summary' ? 'W' : 'A'),
       name: kind === 'milestone' ? w.newMilestone : kind === 'summary' ? w.newSummary : w.newName, dur: kind === 'activity' ? 5 : 0,
       milestone: kind === 'milestone', kind: kind === 'milestone' ? 'finish' : null,
-      preds: s0 && !kids.has(s0.id) && kind !== 'summary' ? [{ id: s0.id, type: 'FS', lag: 0 }] : [], constraint: null,
+      preds: s0 && !kids.has(s0.id) && kind !== 'summary' ? [{ id: s0.id, type: 'FS', lag: 0 }] : [], constraint: null, progress: 0, actualStart: null, actualFinish: null,
     };
     let rs = [...m.rows];
     const idx = s0 ? rs.findIndex((r) => r.id === s0.id) : rs.length - 1;
     const at = idx < 0 ? rs.length : (kids.has(s0!.id) ? subtreeEnd(rs, idx) : subtreeEnd(rs, idx)) + 1;
     rs = [...rs.slice(0, at), row, ...rs.slice(at)];
-    if (kind === 'summary') { const child: Row = { id: crypto.randomUUID(), parentId: id, code: nextCode('A'), name: w.newName, dur: 5, milestone: false, kind: null, preds: [], constraint: null }; rs = [...rs.slice(0, at + 1), child, ...rs.slice(at + 1)]; }
+    if (kind === 'summary') { const child: Row = { id: crypto.randomUUID(), parentId: id, code: nextCode('A'), name: w.newName, dur: 5, milestone: false, kind: null, preds: [], constraint: null, progress: 0, actualStart: null, actualFinish: null }; rs = [...rs.slice(0, at + 1), child, ...rs.slice(at + 1)]; }
     commit({ ...m, rows: rs }); setSel(id); setEditing({ id, field: 'name' });
   };
   const remove = () => {
@@ -232,13 +239,28 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   };
 
   /* ---------- save ---------- */
+  const saveProgress = async () => {
+    if (!data.schedule || !m.settings.dataDate) { toast(t.schedule.pg.setDataDate, 'danger'); return; }
+    const before = new Map(saved.rows.map((r) => [r.id, r]));
+    const items = m.rows.filter((r) => !kids.has(r.id)).filter((r) => { const b = before.get(r.id); return !b || b.progress !== r.progress || b.actualStart !== r.actualStart || b.actualFinish !== r.actualFinish; })
+      .map((r) => ({ id: r.id, progress: r.actualFinish ? 100 : r.progress, actualStart: r.actualStart, actualFinish: r.actualFinish }));
+    setSaving(true);
+    try { await api('PUT', `/project-controls/projects/${projectId}/schedule/progress`, { body: { version: data.schedule.version, dataDate: m.settings.dataDate, items } }); toast(t.schedule.pg.saved); invalidate('schedule'); }
+    catch (e) {
+      if (e instanceof ApiError && e.code === 'schedule-invalid') { setServerIssues(new Set(e.errors.flatMap((x) => x.message.split(',')))); toast(e.errors.some((x) => x.path === 'actual-after-data-date') ? t.schedule.pg.afterDataDate : s.invalid, 'danger'); }
+      else if (e instanceof ApiError && e.code === 'conflict') toast(s.conflict, 'danger');
+      else toast(errorText(t, e), 'danger');
+    } finally { setSaving(false); }
+  };
   const save = async () => {
+    if (!edit) { await saveProgress(); return; }
     if (!result.ok) { toast(w.invalidNow + result.issues.flatMap((i) => i.activityIds.map((id) => byId.get(id)?.code ?? id)).join(', '), 'danger'); return; }
     setSaving(true);
     try {
       await api('PUT', `/project-controls/projects/${projectId}/schedule`, { body: {
         version: data.schedule?.version ?? null, startDate: m.settings.startDate, calendar: m.settings.calendar, holidays: m.settings.holidays, deadline: m.settings.deadline, dataDate: m.settings.dataDate,
-        activities: m.rows.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code.trim(), name: a.name.trim() || a.code, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.milestone ? a.kind ?? 'finish' : null, constraint: a.constraint, predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })) })),
+        activities: m.rows.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code.trim(), name: a.name.trim() || a.code, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.milestone ? a.kind ?? 'finish' : null, constraint: a.constraint, predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })),
+          ...(kids.has(a.id) ? {} : { progress: a.actualFinish ? 100 : a.progress, actualStart: a.actualStart, actualFinish: a.actualFinish }) })),
       } });
       toast(s.saved); setServerIssues(new Set()); invalidate('schedule');
     } catch (e) {
@@ -252,7 +274,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const onKey = (e: React.KeyboardEvent) => {
     if (editing) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (edit && dirty) void save(); return; }
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (editProgress && dirty) void save(); return; }
     const i = rows.findIndex((r) => r.id === sel);
     if (e.key === 'ArrowDown' && !e.altKey) { e.preventDefault(); if (i < rows.length - 1) setSel(rows[i + 1]!.id); }
     else if (e.key === 'ArrowUp' && !e.altKey) { e.preventDefault(); if (i > 0) setSel(rows[i - 1]!.id); }
@@ -276,12 +298,14 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
     const noSucc = leaves.filter((a) => !(succs.get(a.id)?.length) && a.id !== lastId).length;
     const neg = cur ? [...cur.rows.values()].filter((r) => (r.totalFloat ?? 0) < 0).length : 0;
     const hard = m.rows.filter((a) => a.constraint && !['SNET', 'FNET'].includes(a.constraint.type)).length;
-    return { noPred, noSucc, neg, hard, n: noPred + noSucc + neg };
+    const noFinish = cur ? [...cur.rows.values()].filter((r) => r.status === 'complete-no-finish').length : 0;
+    return { noPred, noSucc, neg, hard, noFinish, n: noPred + noSucc + neg + noFinish };
   }, [m.rows, kids, succs, cur]);
 
   const a = sel ? byId.get(sel) : undefined;
   const crit = cur ? [...cur.rows.values()].filter((r) => r.critical && !r.summary).length : 0;
   const late = cur && m.settings.deadline ? cur.finish > m.settings.deadline : false;
+  const pg = t.schedule.pg;
   const gridRef = useRef<HTMLDivElement>(null);
 
   return (
@@ -291,9 +315,17 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         <Stat label={s.finish} value={cur && m.rows.length ? <span className={late ? 'text-danger' : undefined}>{fmt.date(cur.finish)}</span> : '—'} />
         {m.settings.deadline && <Stat label={s.deadline} value={fmt.date(m.settings.deadline)} />}
         <Stat label={w.critical} value={fmt.num(crit)} />
+        {m.settings.dataDate && cur && <>
+          <Stat label={`${pg.overallActual} / ${pg.overallPlanned}`} value={<span><span className={cur.totals.actualPct + 1e-9 < cur.totals.plannedPct ? 'text-danger' : 'text-success'}>{fmt.pct(cur.totals.actualPct)}</span> / {fmt.pct(cur.totals.plannedPct)}</span>} />
+          <Stat label={pg.forecast} value={<span className={m.settings.deadline && cur.totals.forecastFinish > m.settings.deadline ? 'text-danger' : undefined}>{fmt.date(cur.totals.forecastFinish)}</span>} />
+        </>}
+        {editProgress ? (
+          <label className="leading-tight"><span className="block text-2xs text-fg-2">{pg.dataDate}</span>
+            <input type="date" value={m.settings.dataDate ?? ''} onChange={(e) => commit({ ...m, settings: { ...m.settings, dataDate: e.target.value || null } })} className="num h-6 rounded border border-line-input bg-surface px-1 text-xs" dir="ltr" /></label>
+        ) : m.settings.dataDate && <Stat label={pg.dataDate} value={fmt.date(m.settings.dataDate)} />}
         <Stat label={s.calendar} value={s.calendars[m.settings.calendar]} />
         {m.rows.length > 0 && (
-          <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)} · ${w.noSucc} ${fmt.num(health.noSucc)} · ${w.negFloat} ${fmt.num(health.neg)} · ${w.hardC} ${fmt.num(health.hard)}`}>
+          <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)} · ${w.noSucc} ${fmt.num(health.noSucc)} · ${w.negFloat} ${fmt.num(health.neg)} · ${w.hardC} ${fmt.num(health.hard)} · ${t.schedule.pg.noFinish} ${fmt.num(health.noFinish)}`}>
             <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium', health.n === 0 ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
               {health.n === 0 ? <ShieldCheck className="size-3.5" /> : <AlertTriangle className="size-3.5" />}{w.health}: {health.n === 0 ? w.healthGood : fill(w.issuesN, { n: fmt.num(health.n) })}
             </span>
@@ -336,7 +368,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           <DropdownMenuTrigger asChild><Button size="sm" variant="secondary"><Columns3 className="size-3.5" />{w.columns}</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>{w.columns}</DropdownMenuLabel>
-            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors]] as [keyof typeof cols, string][]).map(([k, l]) => (
+            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors], ['pct', pg.actual], ['planned', pg.planned], ['status', pg.status], ['astart', pg.actualStart], ['afinish', pg.actualFinish], ['fc', pg.forecastFinish]] as [keyof typeof cols, string][]).map(([k, l]) => (
               <DropdownMenuCheckboxItem key={k} checked={cols[k]} onCheckedChange={(v) => setCols((c) => ({ ...c, [k]: v === true }))} onSelect={(e) => e.preventDefault()}>{l}</DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuContent>
@@ -360,11 +392,11 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           </DropdownMenu>
           <IconBtn label={w.settings} onClick={() => setSettingsOpen(true)}><Settings2 /></IconBtn>
           <IconBtn label={panel ? w.hideDetails : w.showDetails} onClick={() => setPanel((v) => !v)}>{panel ? <PanelBottomClose /> : <PanelBottomOpen />}</IconBtn>
-          {edit && <Button size="sm" variant={dirty ? 'primary' : 'secondary'} onClick={() => void save()} disabled={!dirty || saving}><Save className="size-3.5" />{saving ? w.saving : w.saveNow}{dirty && <span className="ms-1 size-1.5 rounded-full bg-on-accent" aria-label={w.unsavedN} />}</Button>}
+          {editProgress && <Button size="sm" variant={dirty ? 'primary' : 'secondary'} onClick={() => void save()} disabled={!dirty || saving}><Save className="size-3.5" />{saving ? w.saving : edit ? w.saveNow : pg.saveProgress}{dirty && <span className="ms-1 size-1.5 rounded-full bg-on-accent" aria-label={w.unsavedN} />}</Button>}
         </div>
       </div>
 
-      {!edit && <div className="border-b border-line bg-info-soft px-4 py-1.5 text-xs text-info">{w.readOnly}</div>}
+      {!edit && <div className="border-b border-line bg-info-soft px-4 py-1.5 text-xs text-info">{editProgress ? pg.progressMode : w.readOnly}</div>}
       {!result.ok && (
         <div className="flex items-center gap-2 border-b border-line bg-danger-soft px-4 py-2 text-sm text-danger">
           <AlertTriangle className="size-4 shrink-0" />
@@ -384,12 +416,14 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         <div ref={gridRef} tabIndex={0} onKeyDown={onKey} aria-label={s.activities} className="relative min-h-0 flex-1 overflow-auto bg-surface outline-none scroll-thin focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
           <div className="flex min-w-max">
             {/* grid */}
-            <div className="sticky start-0 z-20 shrink-0 border-e border-line bg-surface" style={{ width: leftW }}>
+            <div className="sticky start-0 z-20 shrink-0 border-e border-line bg-surface" style={{ width: Math.max(leftW, gridMin(cols)) }}>
               <div className="sticky top-0 z-10 flex h-[46px] items-end border-b border-line bg-surface-2 text-2xs font-medium text-fg-2">
                 <GridRow h={45} cols={cols} head>
                   <span>{s.code}</span><span>{s.name}</span><span className="text-end">{s.duration}</span>
                   {cols.start && <span>{s.es}</span>}{cols.finish && <span>{s.ef}</span>}{cols.ls && <span>{w.lateStart}</span>}{cols.lf && <span>{w.lateFinish}</span>}
                   {cols.float && <span className="text-end">{s.tf}</span>}{cols.ffloat && <span className="text-end">FF</span>}{cols.preds && <span>{s.predecessors}</span>}
+                  {cols.pct && <span>{pg.actual}</span>}{cols.planned && <span className="text-end">{pg.planned}</span>}{cols.status && <span>{pg.status}</span>}
+                  {cols.astart && <span>{pg.actualStart}</span>}{cols.afinish && <span>{pg.actualFinish}</span>}{cols.fc && <span>{pg.forecastFinish}</span>}
                 </GridRow>
               </div>
               {rows.map((r) => {
@@ -423,6 +457,12 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
                       {cols.float && <span className={cn('num text-end', res && !sum && (res.totalFloat ?? 0) <= 0 && 'font-semibold text-danger')}>{res && res.totalFloat !== null ? fmt.num(res.totalFloat) : '—'}</span>}
                       {cols.ffloat && <span className="num text-end text-fg-2">{res && res.freeFloat !== null ? fmt.num(res.freeFloat) : '—'}</span>}
                       {cols.preds && <span className="truncate text-2xs text-fg-2" dir="ltr">{r.preds.map((p) => `${byId.get(p.id)?.code ?? '?'}${p.type === 'FS' ? '' : p.type}${p.lag ? (p.lag > 0 ? '+' : '') + p.lag : ''}`).join(', ')}</span>}
+                      {cols.pct && <span className="flex items-center gap-1"><span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><span className="block h-full rounded-full bg-accent" style={{ width: `${(res?.actualPct ?? 0) * 100}%` }} /></span><span className="num w-8 text-end text-2xs">{fmt.pct(res?.actualPct ?? 0)}</span></span>}
+                      {cols.planned && <span className="num text-end text-2xs text-fg-2">{m.settings.dataDate ? fmt.pct(res?.plannedPct ?? 0) : '—'}</span>}
+                      {cols.status && <span>{res && !sum && m.settings.dataDate ? <StatusChip st={res.status} /> : null}</span>}
+                      {cols.astart && <span className="num truncate">{fmt.date(sum ? null : r.actualStart)}</span>}
+                      {cols.afinish && <span className="num truncate">{fmt.date(sum ? null : r.actualFinish)}</span>}
+                      {cols.fc && <span className="num truncate text-fg-2">{res ? fmt.date(res.forecastFinish) : '—'}</span>}
                     </GridRow>
                   </div>
                 );
@@ -439,7 +479,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       )}
 
       {panel && a && m.rows.length > 0 && (
-        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit}
+        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit} editProgress={editProgress} dataDate={m.settings.dataDate}
           onChange={(patch) => setRow(a.id, patch)} onGo={(id) => setSel(id)} />
       )}
       {m.rows.length > 0 && <p className="hidden border-t border-line bg-surface px-4 py-1 text-2xs text-fg-3 lg:block">{w.keyboard}</p>}
@@ -452,6 +492,12 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
 
 /* ---------------------------------------------------------------- small parts */
 
+function StatusChip({ st }: { st: ScheduledActivity['status'] }) {
+  const { t } = useT();
+  const tone = st === 'done' ? 'bg-success-soft text-success' : st === 'late' || st === 'late-start' ? 'bg-danger-soft text-danger' : st === 'complete-no-finish' ? 'bg-warning-soft text-warning' : st === 'in-progress' ? 'bg-info-soft text-info' : 'bg-neutral-soft text-fg-2';
+  return <span className={cn('inline-flex h-5 max-w-full items-center truncate rounded-full px-2 text-2xs font-medium', tone)}>{t.schedule.pg.statuses[st]}</span>;
+}
+
 function Stat({ label, value }: { label: string; value: ReactNode }) {
   return <div className="leading-tight"><div className="text-2xs text-fg-2">{label}</div><div className="num text-sm font-semibold">{value}</div></div>;
 }
@@ -461,8 +507,16 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
 function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void; icon: ReactNode; label: string }) {
   return <Tooltip content={label}><button type="button" aria-pressed={on} aria-label={label} onClick={onClick} className={cn('inline-flex size-7 items-center justify-center rounded-md [&_svg]:size-4', on ? 'bg-accent-soft text-accent-text' : 'text-fg-2 hover:bg-surface-2')}>{icon}</button></Tooltip>;
 }
+/* the grid never squeezes its columns: it is at least as wide as the columns shown */
+function gridMin(cols: Record<string, boolean>) {
+  const w: Record<string, number> = { start: 80, finish: 80, ls: 80, lf: 80, float: 40, ffloat: 40, preds: 110, pct: 84, planned: 48, status: 96, astart: 80, afinish: 80, fc: 80 };
+  if (typeof window !== 'undefined' && window.innerWidth < 768) return 0;
+  return 68 + 170 + 46 + Object.entries(cols).reduce((n, [k, on]) => n + (on ? (w[k] ?? 0) + 8 : 0), 0) + 40;
+}
+
 function GridRow({ children, h, cols, head }: { children: ReactNode; h: number; cols: Record<string, boolean>; head?: boolean }) {
-  const tpl = ['68px', 'minmax(170px,1fr)', '46px', cols.start && '80px', cols.finish && '80px', cols.ls && '80px', cols.lf && '80px', cols.float && '40px', cols.ffloat && '40px', cols.preds && '110px'].filter(Boolean).join(' ');
+  const tpl = ['68px', 'minmax(170px,1fr)', '46px', cols.start && '80px', cols.finish && '80px', cols.ls && '80px', cols.lf && '80px', cols.float && '40px', cols.ffloat && '40px', cols.preds && '110px',
+    cols.pct && '84px', cols.planned && '48px', cols.status && '96px', cols.astart && '80px', cols.afinish && '80px', cols.fc && '80px'].filter(Boolean).join(' ');
   return <div className={cn('grid items-center gap-2 px-2', head && 'pb-1.5')} style={{ gridTemplateColumns: tpl, height: h }}>{children}</div>;
 }
 function CellInput({ value, onDone, num }: { value: string; onDone: (v: string | null) => void; num?: boolean }) {
@@ -547,6 +601,7 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
           const crit = show.critical && res.critical && !sum;
           return (
             <div key={r.id} className="absolute z-[7]" style={{ top: i * rowH, height: rowH, insetInlineStart: 0, width: W }}>
+              {dataDate && !sum && !r.milestone && (res.forecastStart !== res.earlyStart || res.forecastFinish !== res.earlyFinish) && (() => { const fs = dn(res.forecastStart); const ff = dn(res.forecastFinish); const fw = Math.max(ppd, (ff - fs + 1) * ppd); return <span className="absolute h-[3px] rounded-full bg-warning" style={{ left: X(fs, fw), width: fw, top: 2 }} title={`${t.schedule.pg.forecastFinish}: ${fmt.date(res.forecastFinish)}`} />; })()}
               {r.milestone && !sum ? (
                 <span className="absolute size-3 rotate-45 border border-surface" style={{ left: X(es) - 6, top: rowH / 2 - 7, background: crit ? 'var(--danger)' : 'var(--fg)' }} title={`${r.name} · ${fmt.date(res.earlyFinish)}`} />
               ) : sum ? (
@@ -554,7 +609,8 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
               ) : (
                 <span {...pointer(r.id, 'move')} title={`${r.code} · ${r.name} · ${fmt.date(iso(es))} → ${fmt.date(iso(ef))}${byId.get(r.id)?.constraint ? ` · ${byId.get(r.id)!.constraint!.type}` : ''}`}
                   className={cn('group absolute touch-none overflow-hidden rounded-[4px] shadow-sm', edit ? 'cursor-grab active:cursor-grabbing' : 'cursor-default', r.id === sel && 'ring-2 ring-accent ring-offset-1 ring-offset-surface')}
-                  style={{ left: x, width: wid, top: rowH / 2 - 7, height: 14, background: crit ? 'var(--danger)' : 'var(--accent)' }}>
+                  style={{ left: x, width: wid, top: rowH / 2 - 7, height: 14, background: crit ? 'color-mix(in oklab, var(--danger) 35%, var(--surface))' : 'color-mix(in oklab, var(--accent) 35%, var(--surface))' }}>
+                  <span className="absolute inset-y-0 start-0" style={{ width: `${(res.actualPct ?? 0) * 100}%`, background: crit ? 'var(--danger)' : 'var(--accent)' }} />
                   {edit && <span {...pointer(r.id, 'end')} className="absolute inset-y-0 end-0 w-2 cursor-ew-resize bg-black/20 opacity-0 group-hover:opacity-100" />}
                 </span>
               )}
@@ -569,8 +625,8 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
 
 /* ---------------------------------------------------------------- details panel */
 
-function Details({ a, r, sum, succs, byId, rows, kids, edit, onChange, onGo }: {
-  a: Row; r?: ScheduledActivity; sum: boolean; succs: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; rows: Row[]; kids: Map<string, string[]>; edit: boolean;
+function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataDate, onChange, onGo }: {
+  a: Row; r?: ScheduledActivity; sum: boolean; succs: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; rows: Row[]; kids: Map<string, string[]>; edit: boolean; editProgress: boolean; dataDate: string | null;
   onChange: (p: Partial<Row>) => void; onGo: (id: string) => void;
 }) {
   const { t, fmt } = useT();
@@ -586,6 +642,7 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, onChange, onGo }: {
             {a.milestone && <span className="rounded-full bg-accent-soft px-2 text-2xs font-medium text-accent-text">{s.milestone}</span>}</div>
           <TabsList className="ms-auto">
             <TabsTrigger value="general">{w.general}</TabsTrigger>
+            {!sum && <TabsTrigger value="progress">{t.schedule.pg.tab}</TabsTrigger>}
             {!sum && <TabsTrigger value="rel" count={a.preds.length + succs.length}>{w.relationships}</TabsTrigger>}
           </TabsList>
         </div>
@@ -603,6 +660,11 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, onChange, onGo }: {
               {!sum && edit && <div><dt className="text-2xs text-fg-2">{s.milestone}</dt><dd><label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={a.milestone} onChange={(e) => onChange({ milestone: e.target.checked, kind: e.target.checked ? 'finish' : null, dur: e.target.checked ? 0 : Math.max(1, a.dur || 1) })} />{s.milestone}</label></dd></div>}
             </dl>
           </TabsContent>
+          {!sum && (
+            <TabsContent value="progress">
+              <ProgressPanel a={a} r={r} edit={editProgress} dataDate={dataDate} onChange={onChange} />
+            </TabsContent>
+          )}
           {!sum && (
             <TabsContent value="rel">
               <div className="grid gap-4 md:grid-cols-2">
@@ -625,6 +687,39 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, onChange, onGo }: {
           )}
         </div>
       </Tabs>
+    </div>
+  );
+}
+
+function ProgressPanel({ a, r, edit, dataDate, onChange }: { a: Row; r?: ScheduledActivity; edit: boolean; dataDate: string | null; onChange: (p: Partial<Row>) => void }) {
+  const { t, fmt } = useT();
+  const pg = t.schedule.pg;
+  const pct = a.actualFinish ? 100 : a.progress;
+  const bad = (d: string | null) => Boolean(d && dataDate && d > dataDate);
+  if (!dataDate) return <p className="text-sm text-fg-2">{pg.setDataDate}</p>;
+  const date = (label: string, v: string | null, set: (v: string | null) => void) => (
+    <div><dt className="text-2xs text-fg-2">{label}</dt><dd className="flex items-center gap-1">
+      {edit ? <input type="date" value={v ?? ''} max={dataDate} onChange={(e) => set(e.target.value || null)} className={cn('num h-7 rounded-md border bg-surface px-2 text-sm', bad(v) ? 'border-danger' : 'border-line-input')} dir="ltr" /> : <span className="num text-sm">{fmt.date(v)}</span>}
+      {edit && !v && <button type="button" className="text-2xs text-accent-text" onClick={() => set(dataDate)}>{pg.fillToday}</button>}
+    </dd></div>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">
+        <div className="sm:col-span-2"><dt className="mb-1 flex justify-between text-2xs text-fg-2"><span>{pg.actual}</span><span className="num font-medium text-fg">{fmt.pct(pct / 100)}</span></dt>
+          <dd className="flex items-center gap-2">{edit && !a.milestone
+            ? <><input type="range" min={0} max={100} step={5} value={pct} disabled={Boolean(a.actualFinish)} onChange={(e) => onChange({ progress: Number(e.target.value), actualStart: a.actualStart ?? (Number(e.target.value) > 0 ? dataDate : null) })} className="flex-1 accent-[var(--accent)]" aria-label={pg.actual} />
+                <input type="number" min={0} max={100} value={pct} disabled={Boolean(a.actualFinish)} onChange={(e) => onChange({ progress: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} className="num h-7 w-16 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={pg.actual} /></>
+            : edit && a.milestone ? <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={pct >= 100} onChange={(e) => onChange({ progress: e.target.checked ? 100 : 0, actualFinish: e.target.checked ? a.actualFinish ?? dataDate : null, actualStart: e.target.checked ? a.actualStart ?? dataDate : null })} />{pg.statuses.done}</label>
+            : <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-3"><span className="block h-full bg-accent" style={{ width: `${pct}%` }} /></span>}</dd></div>
+        {!a.milestone && date(pg.actualStart, a.actualStart, (v) => onChange({ actualStart: v }))}
+        {date(pg.actualFinish, a.actualFinish, (v) => onChange({ actualFinish: v, progress: v ? 100 : Math.min(a.progress, 95), actualStart: v ? a.actualStart ?? v : a.actualStart }))}
+        <div><dt className="text-2xs text-fg-2">{pg.status}</dt><dd className="pt-1">{r ? <StatusChip st={r.status} /> : '—'}</dd></div>
+        <div><dt className="text-2xs text-fg-2">{pg.planned}</dt><dd className="num text-sm">{fmt.pct(r?.plannedPct ?? 0)}</dd></div>
+        <div><dt className="text-2xs text-fg-2">{pg.forecastStart}</dt><dd className="num text-sm">{fmt.date(r?.forecastStart ?? null)}</dd></div>
+        <div><dt className="text-2xs text-fg-2">{pg.forecastFinish}</dt><dd className="num text-sm">{fmt.date(r?.forecastFinish ?? null)}</dd></div>
+      </dl>
+      <p className="text-2xs text-fg-2">{pct >= 100 && !a.actualFinish ? <span className="text-warning">{pg.needFinish}</span> : pg.finishSets100}{(bad(a.actualStart) || bad(a.actualFinish)) && <span className="ms-2 text-danger">{pg.afterDataDate}</span>}</p>
     </div>
   );
 }
