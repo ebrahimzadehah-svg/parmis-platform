@@ -6,6 +6,15 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Baselines (PC-4) — 2026-11-27 [1405/09/06]
+- Baseline dates and variances in the scheduling facade (planned percentage against the current baseline, C-35; summaries
+  span their children; activities added later have none), 4 domain tests. Migration 0020 baselines (Rev.0.., reason,
+  internal/submitted/approved/revise/deemed, client response and reference, current flag, frozen JSON snapshot);
+  create, make current, respond, read a snapshot; sensitive permission baseline.manage; project-controller template v3.
+- Workspace: baseline menu, set baseline dialog, list of revisions with client response and compare (two versions or a
+  version with the current plan), delays against the baseline, baseline columns, variance column and filter, baseline
+  bars on the Gantt; project dashboard variance. Selftest 207/207.
+
 ### Progress (PC-3) — 2026-11-27 [1405/09/06]
 - Scheduling facade passes progress to the verified engine: percent, actual dates and data date; returns planned and
   actual percentages, status (D-03: 100 % without an actual finish is reported), forecast dates and finish, the planned

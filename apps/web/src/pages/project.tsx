@@ -85,6 +85,7 @@ function Overview({ p }: { p: Project }) {
         {schedOn && kpi(t.project.kpiActivities, fmt.num(leaves.length))}
         {schedOn && d?.schedule?.totals && d.schedule.dataDate && kpi(t.project.kpiProgress, `${fmt.pct(d.schedule.totals.actualPct)} / ${fmt.pct(d.schedule.totals.plannedPct)}`, fmt.date(d.schedule.dataDate), d.schedule.totals.actualPct + 1e-9 < d.schedule.totals.plannedPct ? 'danger' : 'success')}
         {schedOn && d?.schedule?.totals && d.schedule.dataDate && kpi(t.project.kpiForecast, fmt.date(d.schedule.totals.forecastFinish), undefined, p.endDate && d.schedule.totals.forecastFinish > p.endDate ? 'danger' : undefined)}
+        {schedOn && d?.schedule?.totals?.finishVariance !== null && d?.schedule?.totals?.finishVariance !== undefined && d.currentBaseline && kpi(`${t.schedule.bl.projectVariance} (Rev.${d.currentBaseline.number})`, `${d.schedule.totals.finishVariance > 0 ? '+' : ''}${fill(t.schedule.bl.varianceDays, { n: fmt.num(d.schedule.totals.finishVariance) })}`, `${t.schedule.bl.baselineFinish}: ${fmt.date(d.schedule.totals.baselineFinish ?? null)}`, d.schedule.totals.finishVariance > 0 ? 'danger' : 'success')}
         {kpi(t.project.kpiTeam, fmt.num(team.data?.items.filter((m) => m.active).length ?? 0))}
         {elapsed !== null && kpi(t.project.kpiElapsed, fmt.pct(elapsed), <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface-3"><span className="block h-full rounded-full bg-accent" style={{ width: `${elapsed * 100}%` }} /></span>)}
       </div>

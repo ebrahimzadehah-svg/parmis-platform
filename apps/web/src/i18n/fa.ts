@@ -107,6 +107,19 @@ export const fa: Dict = {
     find: 'جست‌وجوی پروژه', none: 'کل شرکت', empty: 'پروژه‌ای پیدا نشد', hint: 'پروژه‌هایی که می‌بینید', choose: 'انتخاب پروژه',
   },
   schedule: {
+    bl: {
+      menu: 'مبنا', none: 'بدون مبنا', current: 'مبنای فعلی: Rev.{n}', set: 'ثبت مبنای Rev.{n}…', manage: 'مبناها و بازنگری‌ها…', delays: 'تأخیرها نسبت به مبنا…',
+      setTitle: 'ثبت برنامه‌ی مبنا', setSub: 'تاریخ‌های محاسبه‌شده‌ی برنامه‌ی ذخیره‌شده به‌عنوان Rev.{n} ثابت می‌شود. پیشرفت برنامه‌ای و تأخیرها با مبنای فعلی سنجیده می‌شود.',
+      reason: 'دلیل', note: 'توضیح', makeCurrent: 'مبنای فعلی شود', submitted: 'برای تأیید به کارفرما ارسال شده است', saveFirst: 'اول برنامه را ذخیره کنید؛ مبنا نسخه‌ی ذخیره‌شده را ثابت می‌کند.', created: 'مبنای Rev.{n} ثبت شد.',
+      reasons: { initial: 'مبنای اولیه', variation: 'دستور تغییر', 'extension-of-time': 'تمدید مدت', 'excusable-delay': 'تأخیر مجاز', resequencing: 'تغییر توالی', other: 'سایر' },
+      statuses: { internal: 'داخلی', submitted: 'ارسال‌شده', approved: 'تأییدشده', revise: 'نیازمند اصلاح', deemed: 'پذیرش ضمنی' },
+      listTitle: 'مبناها و بازنگری‌ها', rev: 'Rev.', finish: 'پایان', status: 'وضعیت', reasonCol: 'دلیل', createdOn: 'تاریخ ثبت', actions: 'کارها', isCurrent: 'فعلی', makeCurrentBtn: 'فعلی شود', respond: 'پاسخ کارفرما', compare: 'مقایسه',
+      respondTitle: 'ثبت پاسخ کارفرما', code: 'کد پاسخ', codes: { '1': '۱ — تأیید', '2': '۲ — تأیید با ملاحظات', '3': '۳ — اصلاح و ارسال دوباره', deemed: 'پذیرش ضمنی (مهلت قراردادی گذشته)' }, reference: 'شماره‌ی نامه یا ترانسمیتال', date: 'تاریخ',
+      compareTitle: 'مقایسه', compareWith: 'با', currentPlan: 'برنامه‌ی فعلی', added: 'اضافه‌شده', removed: 'حذف‌شده', startA: 'شروع الف', finishA: 'پایان الف', startB: 'شروع ب', finishB: 'پایان ب', diff: 'اختلاف پایان (روز)', onlyChanged: 'فقط تغییرها',
+      bStart: 'شروع مبنا', bFinish: 'پایان مبنا', variance: 'اختلاف پایان', varianceDays: '{n} روز', baselineFinish: 'پایان مبنا', projectVariance: 'نسبت به مبنا',
+      delaysTitle: 'تأخیرها نسبت به مبنا', delaysSub: 'فعالیت‌هایی که دیرتر از مبنای فعلی تمام می‌شوند (تمام‌شده‌ها با پایان واقعی، بقیه با پایان پیش‌بینی).', noDelays: 'هیچ فعالیتی نسبت به مبنا عقب نیست.', critical: 'بحرانی', lateBy: 'تأخیر',
+      lateFilter: 'عقب از مبنا', showBaseline: 'میله‌ی مبنا',
+    },
     pg: {
       tab: 'پیشرفت', actual: 'درصد واقعی', planned: 'درصد برنامه‌ای', status: 'وضعیت', actualStart: 'شروع واقعی', actualFinish: 'پایان واقعی', forecastFinish: 'پایان پیش‌بینی', forecastStart: 'شروع پیش‌بینی',
       dataDate: 'تاریخ وضعیت', setDataDate: 'برای ثبت پیشرفت، تاریخ وضعیت را تعیین کنید.', overallActual: 'واقعی', overallPlanned: 'برنامه‌ای', forecast: 'پایان پیش‌بینی',

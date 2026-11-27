@@ -6,7 +6,7 @@
    Only real data: no progress, baseline or resource figures are shown until those steps exist. */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, CalendarClock, Download, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
+  AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, Baseline, CalendarClock, Download, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
   IndentIncrease, Link2, Minus, PanelBottomClose, PanelBottomOpen, Plus, Redo2, Save, Search, Settings2, ShieldCheck, Trash2, Undo2, Upload, Zap,
 } from 'lucide-react';
 import {
@@ -21,11 +21,12 @@ import { usePrefs } from '@/lib/prefs';
 import { errorText, SelectField, TextField, useToast } from '@/lib/ui';
 import type { IoSchedule } from '@pax/domain';
 import { ImportDialog, useExport } from './io';
+import { BaselinesDialog, DelaysDialog, SetBaselineDialog, type BaselineInfo } from './baselines';
 
 type Rel = 'FS' | 'SS' | 'FF' | 'SF' | 'FSM';
 type Cal = 'all' | 'fri' | 'thufri';
 type Zoom = 'day' | 'week' | 'month';
-type FilterKey = 'all' | 'critical' | 'near' | 'milestones';
+type FilterKey = 'all' | 'critical' | 'near' | 'milestones' | 'late';
 interface Row {
   id: string; parentId: string | null; code: string; name: string; dur: number; milestone: boolean; kind: 'start' | 'finish' | null;
   preds: { id: string; type: Rel; lag: number }[]; constraint: { type: string; date: string | null } | null;
@@ -34,11 +35,14 @@ interface Row {
 interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
 export interface ScheduleData {
   schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null;
-    totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[] } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] };
+    totals?: { plannedPct: number; actualPct: number; forecastFinish: string; curve: { date: string; planned: number }[]; baselineFinish?: string | null; finishVariance?: number | null } | null; progressPoints?: { dataDate: string; planned: number; actual: number; forecastFinish: string }[] };
   activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null;
     progress?: number; actualStart?: string | null; actualFinish?: string | null }[];
   canManage: boolean;
   canProgress?: boolean;
+  canBaseline?: boolean;
+  baselines?: BaselineInfo[];
+  currentBaseline?: null | { id: string; number: number; dates: Record<string, { start: string; finish: string }> };
 }
 interface Model { rows: Row[]; settings: Settings }
 
@@ -55,13 +59,13 @@ function fromApi(d: ScheduleData): Model {
   };
 }
 
-interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number; totals: { plannedPct: number; actualPct: number; forecastFinish: string } }
+interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number; totals: { plannedPct: number; actualPct: number; forecastFinish: string; baselineFinish?: string | null; finishVariance?: number | null } }
 interface Bad { ok: false; issues: { code: string; activityIds: string[] }[]; ms: number }
-function calc(m: Model, kids: Map<string, string[]>): Ok | Bad {
+function calc(m: Model, kids: Map<string, string[]>, baseline: Record<string, { start: string; finish: string }> | null): Ok | Bad {
   const t0 = performance.now();
   if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0, totals: { plannedPct: 0, actualPct: 0, forecastFinish: m.settings.startDate } };
   const r = calculateSchedule({
-    start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline, dataDate: m.settings.dataDate,
+    start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline, dataDate: m.settings.dataDate, baseline,
     activities: m.rows.map((a) => ({
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.kind ?? undefined,
       predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })), constraint: a.constraint ? { type: a.constraint.type as never, date: a.constraint.date } : null,
@@ -97,7 +101,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const kids = useMemo(() => { const k = new Map<string, string[]>(); for (const a of m.rows) if (a.parentId) k.set(a.parentId, [...(k.get(a.parentId) ?? []), a.id]); return k; }, [m.rows]);
   const level = useMemo(() => { const l = new Map<string, number>(); for (const a of m.rows) l.set(a.id, a.parentId ? (l.get(a.parentId) ?? 0) + 1 : 0); return l; }, [m.rows]);
   const succs = useMemo(() => { const k = new Map<string, { id: string; type: Rel; lag: number }[]>(); for (const a of m.rows) for (const p of a.preds) k.set(p.id, [...(k.get(p.id) ?? []), { id: a.id, type: p.type, lag: p.lag }]); return k; }, [m.rows]);
-  const result = useMemo(() => calc(m, kids), [m, kids]);
+  const baselineDates = data.currentBaseline?.dates ?? null;
+  const result = useMemo(() => calc(m, kids, baselineDates), [m, kids, baselineDates]);
   const [lastGood, setLastGood] = useState<Ok | null>(null);
   useEffect(() => { if (result.ok) setLastGood(result); }, [result]);
   const cur: Ok | null = result.ok ? result : lastGood;
@@ -108,8 +113,8 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const [zoom, setZoom] = useState<Zoom>('week');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [q, setQ] = useState('');
-  const [show, setShow] = useState({ critical: true, links: true, dataDate: true });
-  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false, pct: true, status: true, planned: false, astart: false, afinish: false, fc: false });
+  const [show, setShow] = useState({ critical: true, links: true, dataDate: true, baseline: true });
+  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false, pct: true, status: true, planned: false, astart: false, afinish: false, fc: false, bstart: false, bfinish: false, variance: Boolean(data.currentBaseline) });
   const [panel, setPanel] = useState(() => window.innerWidth >= 768);
   const [leftW, setLeftW] = useState(() => (window.innerWidth < 768 ? 230 : 560));
   const [editing, setEditing] = useState<{ id: string; field: 'dur' | 'name' | 'code' } | null>(null);
@@ -117,6 +122,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
   const [saving, setSaving] = useState(false);
   const [serverIssues, setServerIssues] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
+  const [blDialog, setBlDialog] = useState<'set' | 'list' | 'delays' | null>(null);
   const exportFile = useExport();
 
   /* import: one undoable edit; new ids, codes kept unique against what stays */
@@ -162,6 +168,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       if (filter === 'critical') return Boolean(r?.critical);
       if (filter === 'near') return r ? (r.totalFloat ?? 99) <= 10 : false;
       if (filter === 'milestones') return a.milestone;
+      if (filter === 'late') return (r?.finishVariance ?? 0) > 0;
       return true;
     };
     const filtered = filter !== 'all' || Boolean(ql);
@@ -317,6 +324,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         <Stat label={w.critical} value={fmt.num(crit)} />
         {m.settings.dataDate && cur && <>
           <Stat label={`${pg.overallActual} / ${pg.overallPlanned}`} value={<span><span className={cur.totals.actualPct + 1e-9 < cur.totals.plannedPct ? 'text-danger' : 'text-success'}>{fmt.pct(cur.totals.actualPct)}</span> / {fmt.pct(cur.totals.plannedPct)}</span>} />
+          {cur.totals.finishVariance !== null && cur.totals.finishVariance !== undefined && <Stat label={t.schedule.bl.projectVariance} value={<span className={cur.totals.finishVariance > 0 ? 'text-danger' : 'text-success'}>{cur.totals.finishVariance > 0 ? '+' : ''}{fill(t.schedule.bl.varianceDays, { n: fmt.num(cur.totals.finishVariance) })}</span>} />}
           <Stat label={pg.forecast} value={<span className={m.settings.deadline && cur.totals.forecastFinish > m.settings.deadline ? 'text-danger' : undefined}>{fmt.date(cur.totals.forecastFinish)}</span>} />
         </>}
         {editProgress ? (
@@ -361,14 +369,14 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.search} aria-label={w.search} className="h-7 w-44 rounded-md border border-line bg-surface-2 ps-7 pe-2 text-xs outline-none focus:border-accent" />
         </div>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button size="sm" variant={filter === 'all' ? 'secondary' : 'subtle'}><Filter className="size-3.5" />{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones } as Record<FilterKey, string>)[filter]}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="start">{(['all', 'critical', 'near', 'milestones'] as FilterKey[]).map((f) => <DropdownMenuItem key={f} onSelect={() => setFilter(f)}>{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones } as Record<FilterKey, string>)[f]}</DropdownMenuItem>)}</DropdownMenuContent>
+          <DropdownMenuTrigger asChild><Button size="sm" variant={filter === 'all' ? 'secondary' : 'subtle'}><Filter className="size-3.5" />{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones, late: t.schedule.bl.lateFilter } as Record<FilterKey, string>)[filter]}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start">{(['all', 'critical', 'near', 'milestones', ...(data.currentBaseline ? ['late'] : [])] as FilterKey[]).map((f) => <DropdownMenuItem key={f} onSelect={() => setFilter(f)}>{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones, late: t.schedule.bl.lateFilter } as Record<FilterKey, string>)[f]}</DropdownMenuItem>)}</DropdownMenuContent>
         </DropdownMenu>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button size="sm" variant="secondary"><Columns3 className="size-3.5" />{w.columns}</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>{w.columns}</DropdownMenuLabel>
-            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors], ['pct', pg.actual], ['planned', pg.planned], ['status', pg.status], ['astart', pg.actualStart], ['afinish', pg.actualFinish], ['fc', pg.forecastFinish]] as [keyof typeof cols, string][]).map(([k, l]) => (
+            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors], ['pct', pg.actual], ['planned', pg.planned], ['status', pg.status], ['astart', pg.actualStart], ['afinish', pg.actualFinish], ['fc', pg.forecastFinish], ['bstart', t.schedule.bl.bStart], ['bfinish', t.schedule.bl.bFinish], ['variance', t.schedule.bl.variance]] as [keyof typeof cols, string][]).map(([k, l]) => (
               <DropdownMenuCheckboxItem key={k} checked={cols[k]} onCheckedChange={(v) => setCols((c) => ({ ...c, [k]: v === true }))} onSelect={(e) => e.preventDefault()}>{l}</DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuContent>
@@ -380,8 +388,19 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         </div>
         <Toggle on={show.critical} onClick={() => setShow((x) => ({ ...x, critical: !x.critical }))} icon={<GitBranch />} label={w.criticalPath} />
         <Toggle on={show.links} onClick={() => setShow((x) => ({ ...x, links: !x.links }))} icon={<Link2 />} label={w.links} />
+        {data.currentBaseline && <Toggle on={show.baseline} onClick={() => setShow((x) => ({ ...x, baseline: !x.baseline }))} icon={<Baseline />} label={t.schedule.bl.showBaseline} />}
         {m.settings.dataDate && <Toggle on={show.dataDate} onClick={() => setShow((x) => ({ ...x, dataDate: !x.dataDate }))} icon={<CalendarClock />} label={w.dataDate} />}
         <div className="ms-auto flex items-center gap-1">
+          {(data.schedule || (data.baselines?.length ?? 0) > 0) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button size="sm" variant={data.currentBaseline ? 'subtle' : 'ghost'}><Baseline className="size-3.5" />{data.currentBaseline ? fill(t.schedule.bl.current, { n: String(data.currentBaseline.number) }) : t.schedule.bl.none}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {data.canBaseline && <DropdownMenuItem disabled={!data.schedule} onSelect={() => { if (dirty) { toast(t.schedule.bl.saveFirst, 'danger'); return; } setBlDialog('set'); }}>{fill(t.schedule.bl.set, { n: String((data.baselines ?? []).reduce((n, b) => Math.max(n, b.number + 1), 0)) })}</DropdownMenuItem>}
+                <DropdownMenuItem disabled={!(data.baselines?.length)} onSelect={() => setBlDialog('list')}>{t.schedule.bl.manage}</DropdownMenuItem>
+                <DropdownMenuItem disabled={!data.currentBaseline} onSelect={() => setBlDialog('delays')}>{t.schedule.bl.delays}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="sm" variant="ghost"><Upload className="size-3.5" />{t.schedule.io.menu}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -424,6 +443,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
                   {cols.float && <span className="text-end">{s.tf}</span>}{cols.ffloat && <span className="text-end">FF</span>}{cols.preds && <span>{s.predecessors}</span>}
                   {cols.pct && <span>{pg.actual}</span>}{cols.planned && <span className="text-end">{pg.planned}</span>}{cols.status && <span>{pg.status}</span>}
                   {cols.astart && <span>{pg.actualStart}</span>}{cols.afinish && <span>{pg.actualFinish}</span>}{cols.fc && <span>{pg.forecastFinish}</span>}
+                  {cols.bstart && <span>{t.schedule.bl.bStart}</span>}{cols.bfinish && <span>{t.schedule.bl.bFinish}</span>}{cols.variance && <span className="text-end">{t.schedule.bl.variance}</span>}
                 </GridRow>
               </div>
               {rows.map((r) => {
@@ -463,6 +483,9 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
                       {cols.astart && <span className="num truncate">{fmt.date(sum ? null : r.actualStart)}</span>}
                       {cols.afinish && <span className="num truncate">{fmt.date(sum ? null : r.actualFinish)}</span>}
                       {cols.fc && <span className="num truncate text-fg-2">{res ? fmt.date(res.forecastFinish) : '—'}</span>}
+                      {cols.bstart && <span className="num truncate text-fg-2">{fmt.date(res?.baselineStart ?? null)}</span>}
+                      {cols.bfinish && <span className="num truncate text-fg-2">{fmt.date(res?.baselineFinish ?? null)}</span>}
+                      {cols.variance && <span className={cn('num text-end', (res?.finishVariance ?? 0) > 0 ? 'font-semibold text-danger' : (res?.finishVariance ?? 0) < 0 ? 'text-success' : 'text-fg-3')}>{res?.finishVariance === null || res?.finishVariance === undefined ? '—' : `${res.finishVariance > 0 ? '+' : ''}${fmt.num(res.finishVariance)}`}</span>}
                     </GridRow>
                   </div>
                 );
@@ -484,6 +507,10 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       )}
       {m.rows.length > 0 && <p className="hidden border-t border-line bg-surface px-4 py-1 text-2xs text-fg-3 lg:block">{w.keyboard}</p>}
 
+      {blDialog === 'set' && <SetBaselineDialog open onOpenChange={(o) => !o && setBlDialog(null)} projectId={projectId} next={(data.baselines ?? []).reduce((n, b) => Math.max(n, b.number + 1), 0)} />}
+      {blDialog === 'list' && <BaselinesDialog open onOpenChange={(o) => !o && setBlDialog(null)} projectId={projectId} baselines={data.baselines ?? []} canManage={Boolean(data.canBaseline)}
+        plan={saved.rows.map((r) => { const x = cur?.rows.get(r.id); return { id: r.id, code: r.code, name: r.name, start: x?.earlyStart ?? m.settings.startDate, finish: x?.earlyFinish ?? m.settings.startDate, duration: r.dur, milestone: r.milestone, summary: kids.has(r.id) }; })} />}
+      {blDialog === 'delays' && <DelaysDialog open onOpenChange={(o) => !o && setBlDialog(null)} onGo={(id) => setSel(id)} rows={m.rows.flatMap((r) => { const x = cur?.rows.get(r.id); return x ? [{ id: r.id, code: r.code, name: r.name, r: x }] : []; })} />}
       {edit && <ImportDialog open={importing} onOpenChange={setImporting} existing={m.rows.length} start={m.settings.startDate} calendar={m.settings.calendar} onApply={applyImport} />}
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={m.settings} edit={edit} onSave={(st) => commit({ ...m, settings: st })} />
     </div>
@@ -509,14 +536,14 @@ function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void
 }
 /* the grid never squeezes its columns: it is at least as wide as the columns shown */
 function gridMin(cols: Record<string, boolean>) {
-  const w: Record<string, number> = { start: 80, finish: 80, ls: 80, lf: 80, float: 40, ffloat: 40, preds: 110, pct: 84, planned: 48, status: 96, astart: 80, afinish: 80, fc: 80 };
+  const w: Record<string, number> = { start: 80, finish: 80, ls: 80, lf: 80, float: 40, ffloat: 40, preds: 110, pct: 84, planned: 48, status: 96, astart: 80, afinish: 80, fc: 80, bstart: 80, bfinish: 80, variance: 52 };
   if (typeof window !== 'undefined' && window.innerWidth < 768) return 0;
   return 68 + 170 + 46 + Object.entries(cols).reduce((n, [k, on]) => n + (on ? (w[k] ?? 0) + 8 : 0), 0) + 40;
 }
 
 function GridRow({ children, h, cols, head }: { children: ReactNode; h: number; cols: Record<string, boolean>; head?: boolean }) {
   const tpl = ['68px', 'minmax(170px,1fr)', '46px', cols.start && '80px', cols.finish && '80px', cols.ls && '80px', cols.lf && '80px', cols.float && '40px', cols.ffloat && '40px', cols.preds && '110px',
-    cols.pct && '84px', cols.planned && '48px', cols.status && '96px', cols.astart && '80px', cols.afinish && '80px', cols.fc && '80px'].filter(Boolean).join(' ');
+    cols.pct && '84px', cols.planned && '48px', cols.status && '96px', cols.astart && '80px', cols.afinish && '80px', cols.fc && '80px', cols.bstart && '80px', cols.bfinish && '80px', cols.variance && '52px'].filter(Boolean).join(' ');
   return <div className={cn('grid items-center gap-2 px-2', head && 'pb-1.5')} style={{ gridTemplateColumns: tpl, height: h }}>{children}</div>;
 }
 function CellInput({ value, onDone, num }: { value: string; onDone: (v: string | null) => void; num?: boolean }) {
@@ -541,7 +568,7 @@ function Resizer({ onResize }: { onResize: (dx: number) => void }) {
 
 function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel, setSel, edit, dataDate, byId, working, onResize, onMove }: {
   rows: Row[]; rowH: number; cur: Ok | null; W: number; t0: number; t1: number; ppd: number; X: (d: number, w?: number) => number; zoom: Zoom; rtl: boolean;
-  show: { critical: boolean; links: boolean; dataDate: boolean }; kids: Map<string, string[]>; sel: string | null; setSel: (id: string) => void; edit: boolean;
+  show: { critical: boolean; links: boolean; dataDate: boolean; baseline: boolean }; kids: Map<string, string[]>; sel: string | null; setSel: (id: string) => void; edit: boolean;
   dataDate: string | null; byId: Map<string, Row>; working: (d: number) => boolean; onResize: (id: string, newEf: number) => void; onMove: (id: string, newEs: number) => void;
 }) {
   const { t, fmt } = useT();
@@ -601,6 +628,8 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
           const crit = show.critical && res.critical && !sum;
           return (
             <div key={r.id} className="absolute z-[7]" style={{ top: i * rowH, height: rowH, insetInlineStart: 0, width: W }}>
+              {show.baseline && res.baselineStart && res.baselineFinish && !r.milestone && (() => { const bs = dn(res.baselineStart); const bf = dn(res.baselineFinish); const bw = Math.max(ppd, (bf - bs + 1) * ppd); return <span className="absolute h-1 rounded-full bg-fg-3/80" style={{ left: X(bs, bw), width: bw, top: rowH - 6 }} title={`${t.schedule.bl.bFinish}: ${fmt.date(res.baselineFinish)}`} />; })()}
+              {show.baseline && r.milestone && res.baselineFinish && <span className="absolute size-2 rotate-45 border border-fg-3" style={{ left: X(dn(res.baselineFinish)) - 4, top: rowH - 9 }} title={`${t.schedule.bl.bFinish}: ${fmt.date(res.baselineFinish)}`} />}
               {dataDate && !sum && !r.milestone && (res.forecastStart !== res.earlyStart || res.forecastFinish !== res.earlyFinish) && (() => { const fs = dn(res.forecastStart); const ff = dn(res.forecastFinish); const fw = Math.max(ppd, (ff - fs + 1) * ppd); return <span className="absolute h-[3px] rounded-full bg-warning" style={{ left: X(fs, fw), width: fw, top: 2 }} title={`${t.schedule.pg.forecastFinish}: ${fmt.date(res.forecastFinish)}`} />; })()}
               {r.milestone && !sum ? (
                 <span className="absolute size-3 rotate-45 border border-surface" style={{ left: X(es) - 6, top: rowH / 2 - 7, background: crit ? 'var(--danger)' : 'var(--fg)' }} title={`${r.name} · ${fmt.date(res.earlyFinish)}`} />

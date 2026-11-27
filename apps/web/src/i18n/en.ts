@@ -105,6 +105,19 @@ export const en = {
     find: 'Find a project', none: 'Whole company', empty: 'No project found', hint: 'Projects you can see', choose: 'Choose a project',
   },
   schedule: {
+    bl: {
+      menu: 'Baseline', none: 'No baseline', current: 'Current: Rev.{n}', set: 'Set baseline Rev.{n}…', manage: 'Baselines and revisions…', delays: 'Delays against the baseline…',
+      setTitle: 'Set a baseline', setSub: 'The calculated dates of the saved schedule are frozen as Rev.{n}. Planned progress and delays are measured against the current baseline.',
+      reason: 'Reason', note: 'Note', makeCurrent: 'Make it the current baseline', submitted: 'Submitted to the client for approval', saveFirst: 'Save the schedule first; the baseline freezes the saved version.', created: 'Baseline Rev.{n} set.',
+      reasons: { initial: 'Initial baseline', variation: 'Variation order', 'extension-of-time': 'Extension of time', 'excusable-delay': 'Excusable delay', resequencing: 'Resequencing', other: 'Other' },
+      statuses: { internal: 'Internal', submitted: 'Submitted', approved: 'Approved', revise: 'Revise and resubmit', deemed: 'Deemed accepted' },
+      listTitle: 'Baselines and revisions', rev: 'Rev.', finish: 'Finish', status: 'Status', reasonCol: 'Reason', createdOn: 'Set on', actions: 'Actions', isCurrent: 'Current', makeCurrentBtn: 'Make current', respond: 'Client response', compare: 'Compare',
+      respondTitle: 'Record the client response', code: 'Response code', codes: { '1': '1 — Approved', '2': '2 — Approved with comments', '3': '3 — Revise and resubmit', deemed: 'Deemed accepted (contract deadline passed)' }, reference: 'Letter or transmittal reference', date: 'Date',
+      compareTitle: 'Compare', compareWith: 'with', currentPlan: 'Current plan', added: 'Added', removed: 'Removed', startA: 'Start A', finishA: 'Finish A', startB: 'Start B', finishB: 'Finish B', diff: 'Finish difference (days)', onlyChanged: 'Only changes',
+      bStart: 'Baseline start', bFinish: 'Baseline finish', variance: 'Finish variance', varianceDays: '{n} d', baselineFinish: 'Baseline finish', projectVariance: 'vs baseline',
+      delaysTitle: 'Delays against the baseline', delaysSub: 'Activities finishing later than in the current baseline (done: by their actual finish; others: by their forecast).', noDelays: 'No activity is late against the baseline.', critical: 'Critical', lateBy: 'Late by',
+      lateFilter: 'Late vs baseline', showBaseline: 'Baseline bars',
+    },
     pg: {
       tab: 'Progress', actual: 'Actual %', planned: 'Planned %', status: 'Status', actualStart: 'Actual start', actualFinish: 'Actual finish', forecastFinish: 'Forecast finish', forecastStart: 'Forecast start',
       dataDate: 'Data date', setDataDate: 'Set the data date to record progress.', overallActual: 'Actual', overallPlanned: 'Planned', forecast: 'Forecast finish',

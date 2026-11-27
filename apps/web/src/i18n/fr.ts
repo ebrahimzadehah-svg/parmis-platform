@@ -107,6 +107,19 @@ export const fr: Dict = {
     find: 'Chercher un projet', none: 'Toute la société', empty: 'Aucun projet trouvé', hint: 'Projets visibles', choose: 'Choisir un projet',
   },
   schedule: {
+    bl: {
+      menu: 'Référence', none: 'Sans référence', current: 'Actuelle : Rév.{n}', set: 'Figer la référence Rév.{n}…', manage: 'Références et révisions…', delays: 'Retards par rapport à la référence…',
+      setTitle: 'Figer une référence', setSub: 'Les dates calculées du planning enregistré sont figées en Rév.{n}. L’avancement prévu et les retards se mesurent par rapport à la référence actuelle.',
+      reason: 'Motif', note: 'Note', makeCurrent: 'En faire la référence actuelle', submitted: 'Soumise au client pour approbation', saveFirst: 'Enregistrez d’abord le planning ; la référence fige la version enregistrée.', created: 'Référence Rév.{n} figée.',
+      reasons: { initial: 'Référence initiale', variation: 'Ordre de modification', 'extension-of-time': 'Prolongation de délai', 'excusable-delay': 'Retard excusable', resequencing: 'Re-séquencement', other: 'Autre' },
+      statuses: { internal: 'Interne', submitted: 'Soumise', approved: 'Approuvée', revise: 'À reprendre', deemed: 'Acceptation tacite' },
+      listTitle: 'Références et révisions', rev: 'Rév.', finish: 'Fin', status: 'État', reasonCol: 'Motif', createdOn: 'Figée le', actions: 'Actions', isCurrent: 'Actuelle', makeCurrentBtn: 'Rendre actuelle', respond: 'Réponse du client', compare: 'Comparer',
+      respondTitle: 'Saisir la réponse du client', code: 'Code de réponse', codes: { '1': '1 — Approuvée', '2': '2 — Approuvée avec réserves', '3': '3 — À reprendre', deemed: 'Acceptation tacite (délai contractuel dépassé)' }, reference: 'Référence du courrier ou de l’envoi', date: 'Date',
+      compareTitle: 'Comparer', compareWith: 'avec', currentPlan: 'Planning actuel', added: 'Ajoutée', removed: 'Supprimée', startA: 'Début A', finishA: 'Fin A', startB: 'Début B', finishB: 'Fin B', diff: 'Écart de fin (jours)', onlyChanged: 'Seulement les écarts',
+      bStart: 'Début réf.', bFinish: 'Fin réf.', variance: 'Écart de fin', varianceDays: '{n} j', baselineFinish: 'Fin de référence', projectVariance: 'vs référence',
+      delaysTitle: 'Retards par rapport à la référence', delaysSub: 'Activités finissant plus tard que dans la référence actuelle (terminées : fin réelle ; autres : fin prévisionnelle).', noDelays: 'Aucune activité en retard sur la référence.', critical: 'Critique', lateBy: 'Retard',
+      lateFilter: 'En retard / référence', showBaseline: 'Barres de référence',
+    },
     pg: {
       tab: 'Avancement', actual: '% réel', planned: '% prévu', status: 'État', actualStart: 'Début réel', actualFinish: 'Fin réelle', forecastFinish: 'Fin prévisionnelle', forecastStart: 'Début prévisionnel',
       dataDate: 'Date d’état', setDataDate: 'Définissez la date d’état pour saisir l’avancement.', overallActual: 'Réel', overallPlanned: 'Prévu', forecast: 'Fin prévisionnelle',
