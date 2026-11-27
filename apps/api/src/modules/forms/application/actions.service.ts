@@ -16,6 +16,7 @@ import { AuthzService, applyScope } from '../../company-core/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { NotificationService } from '../../notification/public-api';
+import { CapaService } from '../../workflow/public-api';
 import { codeOf, companyForms } from './custom';
 
 type Row = Record<string, any>;
@@ -26,6 +27,8 @@ const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) a
 const today = () => new Date().toISOString().slice(0, 10);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+/* the register's steps, as the follow-up page speaks them */
+const STATUS_OF: Record<string, 'open' | 'done' | 'cancelled'> = { assigned: 'open', 'in-progress': 'open', completed: 'done', cancelled: 'cancelled', implemented: 'done', verified: 'done', effective: 'done', 'partially-effective': 'done', ineffective: 'open', superseded: 'done' };
 
 export interface ActionItem {
   id: string; what: string; owner: { userId: string | null; name: string | null }; due: string | null; status: 'open' | 'done' | 'cancelled';
@@ -44,6 +47,7 @@ export class ActionsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(CapaService) private readonly capa: CapaService,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -57,17 +61,18 @@ export class ActionsService {
     const v = await db.selectFrom('frm_versions').select('schema').where('id', '=', s.version_id).executeTakeFirst();
     if (!v) return 0;
     const rows = actionRows(json<FormDefinition>(v.schema), json<FormValues>(s.data));
+    /* kept by the platform's action register (ADR-047); a row already taken over is left as it is */
+    const have = new Set((await this.capa.ofSource(db, { module: 'forms', type: 'submission', id: fromBin(s.id) })).map((x) => { const r = x.source_ref ? json<{ fieldKey?: string; row?: number }>(x.source_ref) : {}; return `${r.fieldKey}:${r.row}`; }));
+    const by = s.created_by ? fromBin(s.created_by) : '00000000-0000-0000-0000-000000000000';
+    const sys = { requestId: 'forms-sync', actor: { kind: 'system', channel: 'system', process: 'forms.actions' }, tenantId: s.tenant_id ? fromBin(s.tenant_id) : undefined } as unknown as RequestContext;
     let added = 0;
     for (const a of rows) {
+      if (have.has(`${a.field}:${a.row}`)) continue;
       const member = a.who && UUID_RE.test(a.who) ? a.who : null;
-      const res = await db.insertInto('frm_actions').values({
-        id: toBin(uuidv7()), submission_id: s.id, form_key: s.form_key, field_key: a.field, row_no: a.row, what: a.what,
-        owner_user_id: member ? toBin(member) : null, owner_name: member ? null : a.who, due_on: a.due, status: a.status,
-        closed_at: a.status === 'open' ? null : instant(new Date()), closed_by: a.status === 'open' ? null : s.created_by,
-        project_id: s.project_id, operational_unit_id: s.operational_unit_id, legal_entity_id: s.legal_entity_id, org_unit_id: s.org_unit_id,
-        created_by: s.created_by, updated_by: s.created_by,
-      }).onDuplicateKeyUpdate({ row_no: a.row }).executeTakeFirst();
-      if (Number(res.numInsertedOrUpdatedRows) !== 1) continue;
+      const id = await this.capa.create(db, sys, { module: 'forms', type: 'submission', id: fromBin(s.id), ref: { formKey: s.form_key, fieldKey: a.field, row: a.row } },
+        { projectId: s.project_id ? fromBin(s.project_id) : null, operationalUnitId: s.operational_unit_id ? fromBin(s.operational_unit_id) : null, legalEntityId: s.legal_entity_id ? fromBin(s.legal_entity_id) : null, orgUnitId: s.org_unit_id ? fromBin(s.org_unit_id) : null },
+        { title: a.what, kind: 'corrective', ownerUserId: member, ownerName: member ? null : a.who, dueOn: a.due, verification: false }, by);
+      if (a.status !== 'open') { const x = (await this.capa.row(db, id))!; await this.capa.updateSimple(db, sys, x, { status: a.status === 'done' ? 'completed' : 'cancelled' }, by); }
       added++;
       if (member && a.status === 'open' && (!s.created_by || fromBin(s.created_by) !== member)) {
         await this.notifications.notify(db, { recipientUserId: member, kind: 'forms.action', title: a.what, body: [s.number, a.due].filter(Boolean).join(' · ') || undefined, link: `/forms/actions?mine=1` });
@@ -78,8 +83,7 @@ export class ActionsService {
 
   /* a voided form takes its open items with it */
   async cancelOf(db: Kysely<any>, submissionId: Buffer, by: string): Promise<void> {
-    await db.updateTable('frm_actions').set((eb) => ({ status: 'cancelled', note: 'form voided', closed_at: instant(new Date()), closed_by: toBin(by), updated_by: toBin(by), updated_at: instant(new Date()), version: eb('version', '+', 1) }))
-      .where('submission_id', '=', submissionId).where('status', '=', 'open').execute();
+    await this.capa.cancelAll(db, { module: 'forms', id: fromBin(submissionId) }, 'form voided', by);
   }
 
   private async rights(ctx: RequestContext, r: Row, me: string, personnel: Set<string>): Promise<{ read: boolean; update: boolean; manage: boolean }> {
@@ -92,8 +96,8 @@ export class ActionsService {
   }
 
   private base(db: Kysely<any>) {
-    return db.selectFrom('frm_actions as a').innerJoin('frm_submissions as s', 's.id', 'a.submission_id')
-      .selectAll('a').select(['s.number as s_number', 's.revision as s_revision', 's.title as s_title', 's.created_by as s_created_by', 's.status as s_status']);
+    return this.capa.base(db, 'forms').innerJoin('frm_submissions as s', 's.id', 'a.source_id')
+      .selectAll('a').select(['s.form_key as form_key', 's.number as s_number', 's.revision as s_revision', 's.title as s_title', 's.created_by as s_created_by', 's.status as s_status']);
   }
 
   private async items(ctx: RequestContext, rows: Row[], me: string, personnel: Set<string>, codes: Map<string, string>, readable = false): Promise<ActionItem[]> {
@@ -102,10 +106,11 @@ export class ActionsService {
       const can = await this.rights(ctx, r, me, personnel);
       if (!can.read && !readable) continue;
       const due = day(r.due_on);
+      const status = STATUS_OF[r.status as string] ?? 'open';
       out.push({
-        id: fromBin(r.id), what: r.what, owner: { userId: r.owner_user_id ? fromBin(r.owner_user_id) : null, name: r.owner_name ?? null }, due, status: r.status,
-        overdue: r.status === 'open' && !!due && today() > due, note: r.note ?? null, closedAt: iso(r.closed_at), closedBy: r.closed_by ? fromBin(r.closed_by) : null, version: Number(r.version),
-        submission: { id: fromBin(r.submission_id), form: r.form_key, code: codeOf(r.form_key, codes), number: r.s_number ?? null, revision: Number(r.s_revision ?? 0), title: r.s_title },
+        id: fromBin(r.id), what: r.title, owner: { userId: r.owner_user_id ? fromBin(r.owner_user_id) : null, name: r.owner_name ?? null }, due, status,
+        overdue: status === 'open' && !!due && today() > due, note: r.note ?? null, closedAt: iso(r.closed_at), closedBy: r.closed_by ? fromBin(r.closed_by) : null, version: Number(r.version),
+        submission: { id: fromBin(r.source_id), form: r.form_key, code: codeOf(r.form_key, codes), number: r.s_number ?? null, revision: Number(r.s_revision ?? 0), title: r.s_title },
         projectId: r.project_id ? fromBin(r.project_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null,
         can: { update: can.update, manage: can.manage },
       });
@@ -115,7 +120,8 @@ export class ActionsService {
 
   /* the items of one form (on the form's page): the caller has checked that the person may read the form */
   async ofSubmission(ctx: RequestContext, db: Kysely<any>, s: Row, me: string): Promise<ActionItem[]> {
-    const rows = await this.base(db).where('a.submission_id', '=', s.id).orderBy('a.field_key').orderBy('a.row_no').execute();
+    const ref = (r: Row) => (r.source_ref ? json<{ fieldKey?: string; row?: number }>(r.source_ref) : {});
+    const rows = (await this.base(db).where('a.source_id', '=', s.id).execute()).sort((a, b) => String(ref(a).fieldKey).localeCompare(String(ref(b).fieldKey)) || Number(ref(a).row) - Number(ref(b).row));
     if (!rows.length) return [];
     const codes = isCustomForm(s.form_key) ? (await companyForms(db)).codes : new Map<string, string>();
     return this.items(ctx, rows, me, new Set(), codes, true);
@@ -131,8 +137,8 @@ export class ActionsService {
       let x = qb;
       if (q.projectId) x = x.where('a.project_id', '=', toBin(q.projectId));
       if (q.operationalUnitId) x = x.where('a.operational_unit_id', '=', toBin(q.operationalUnitId));
-      if (q.status) x = x.where('a.status', '=', q.status);
-      if (q.submissionId) x = x.where('a.submission_id', '=', toBin(q.submissionId));
+      if (q.status) x = x.where('a.status', 'in', q.status === 'open' ? ['assigned', 'in-progress'] : q.status === 'done' ? ['completed'] : ['cancelled']);
+      if (q.submissionId) x = x.where('a.source_id', '=', toBin(q.submissionId));
       return x;
     };
     const cols = { legalEntity: 'a.legal_entity_id', orgUnit: 'a.org_unit_id', operationalUnit: 'a.operational_unit_id', project: 'a.project_id' };
@@ -142,16 +148,17 @@ export class ActionsService {
       const [viewF, persF, manF] = await Promise.all([this.authz.scopeFilter(ctx, 'forms.submission.view'), this.authz.scopeFilter(ctx, 'forms.personnel.view'), this.authz.scopeFilter(ctx, 'forms.action.manage')]);
       lists.push(
         await narrow(this.base(db).where('s.created_by', '=', toBin(me))).limit(1000).execute(),
-        await applyScope(narrow(this.base(db).where('a.form_key', 'not in', personnel)), viewF, cols).limit(1000).execute(),
-        await applyScope(narrow(this.base(db).where('a.form_key', 'in', personnel)), persF, cols).limit(1000).execute(),
+        await applyScope(narrow(personnel.length ? this.base(db).where('s.form_key', 'not in', personnel) : this.base(db)), viewF, cols).limit(1000).execute(),
+        ...(personnel.length ? [await applyScope(narrow(this.base(db).where('s.form_key', 'in', personnel)), persF, cols).limit(1000).execute()] : []),
         await applyScope(narrow(this.base(db)), manF, cols).limit(1000).execute(),
       );
     }
     const seen = new Map<string, Row>();
     for (const r of lists.flat()) seen.set(fromBin(r.id), r);
     /* open first, the most urgent first; then the closed ones, the latest first */
-    const rows = [...seen.values()].sort((a, b) => (a.status === 'open') !== (b.status === 'open') ? (a.status === 'open' ? -1 : 1)
-      : a.status === 'open' ? String(day(a.due_on) ?? '9999').localeCompare(String(day(b.due_on) ?? '9999')) : String(b.closed_at ?? '').localeCompare(String(a.closed_at ?? '')));
+    const isOpen = (r: Row) => STATUS_OF[r.status as string] === 'open';
+    const rows = [...seen.values()].sort((a, b) => isOpen(a) !== isOpen(b) ? (isOpen(a) ? -1 : 1)
+      : isOpen(a) ? String(day(a.due_on) ?? '9999').localeCompare(String(day(b.due_on) ?? '9999')) : String(b.closed_at ?? '').localeCompare(String(a.closed_at ?? '')));
     const items = await this.items(ctx, rows, me, own.personnel, own.codes);
     const names = await this.identity.namesOf([...new Set(items.flatMap((i) => [i.owner.userId, i.closedBy].filter((x): x is string => !!x)))]);
     return { items, names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])) };
@@ -170,21 +177,21 @@ export class ActionsService {
       if ((b.due !== undefined || b.owner !== undefined) && !can.manage) throw new ProblemException(403, 'permission-denied', 'The owner closes the action; the writer of the form changes its owner and due date');
       if (Number(r.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The action was changed meanwhile; reload');
       if (r.s_status === 'voided') throw new ProblemException(409, 'invalid-state', 'The form was voided');
-      const now = instant(new Date());
-      const set: Record<string, unknown> = { updated_by: toBin(me), updated_at: now };
-      if (b.status && b.status !== r.status) { set.status = b.status; set.closed_at = b.status === 'open' ? null : now; set.closed_by = b.status === 'open' ? null : toBin(me); }
-      if (b.note !== undefined) set.note = b.note;
-      if (b.due !== undefined) set.due_on = b.due;
-      if (b.owner !== undefined) { const m = b.owner && UUID_RE.test(b.owner); set.owner_user_id = m ? toBin(b.owner!) : null; set.owner_name = m ? null : b.owner; }
-      await trx.updateTable('frm_actions').set((eb) => ({ ...set, version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      const cur = STATUS_OF[r.status as string] ?? 'open';
+      const m = !!b.owner && UUID_RE.test(b.owner);
+      await this.capa.updateSimple(trx, ctx, r, {
+        ...(b.status && b.status !== cur ? { status: b.status === 'open' ? 'assigned' : b.status === 'done' ? 'completed' : 'cancelled' } : {}),
+        ...(b.note !== undefined ? { note: b.note } : {}), ...(b.due !== undefined ? { due: b.due } : {}),
+        ...(b.owner !== undefined ? { owner: { userId: m ? b.owner! : null, name: m ? null : b.owner ?? null } } : {}),
+      }, me);
       await this.audit.record(trx, ctx, { action: 'forms.action.updated', objectModule: 'forms', objectType: 'action', objectId: id, changes: { status: b.status ?? null, due: b.due ?? null, owner: b.owner ?? null, note: b.note ?? null } });
-      if (b.status && b.status !== 'open' && b.status !== r.status) {
-        await this.outbox.publish(trx, ctx, { type: 'forms.action.closed', aggregateType: 'action', aggregateId: id, payload: { status: b.status, submissionId: fromBin(r.submission_id) } });
+      if (b.status && b.status !== 'open' && b.status !== cur) {
+        await this.outbox.publish(trx, ctx, { type: 'forms.action.closed', aggregateType: 'action', aggregateId: id, payload: { status: b.status, submissionId: fromBin(r.source_id) } });
         /* the writer of the form hears that an item was closed */
-        if (r.s_created_by && fromBin(r.s_created_by) !== me) await this.notifications.notify(trx, { recipientUserId: fromBin(r.s_created_by), kind: 'forms.action.closed', title: r.what, body: b.status, link: `/forms/${fromBin(r.submission_id)}` });
+        if (r.s_created_by && fromBin(r.s_created_by) !== me) await this.notifications.notify(trx, { recipientUserId: fromBin(r.s_created_by), kind: 'forms.action.closed', title: r.title, body: b.status, link: `/forms/${fromBin(r.source_id)}` });
       }
       if (b.owner && UUID_RE.test(b.owner) && b.owner !== me && (!r.owner_user_id || fromBin(r.owner_user_id) !== b.owner)) {
-        await this.notifications.notify(trx, { recipientUserId: b.owner, kind: 'forms.action', title: r.what, body: [r.s_number, b.due ?? day(r.due_on)].filter(Boolean).join(' · ') || undefined, link: `/forms/actions?mine=1` });
+        await this.notifications.notify(trx, { recipientUserId: b.owner, kind: 'forms.action', title: r.title, body: [r.s_number, b.due ?? day(r.due_on)].filter(Boolean).join(' · ') || undefined, link: `/forms/actions?mine=1` });
       }
       return { version: Number(r.version) + 1 };
     });

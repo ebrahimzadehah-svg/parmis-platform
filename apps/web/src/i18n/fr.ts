@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    render: 'Cette partie de la page n\'a pas pu s\'afficher.', renderHelp: 'Le reste de PAX fonctionne. Réessayez ; si cela se reproduit, dites à votre administrateur ce que vous faisiez.', retry: 'Réessayer',
     'procedure-stages-open': 'Des étapes de la procédure sont encore ouvertes : terminez-les d\'abord (onglet Procédure).', 'fixed-deadline': 'Une échéance fixée par la loi, un contrat ou un assureur ne se prolonge pas.', 'run-open': 'Cet enregistrement suit déjà une procédure.', 'extension-pending': 'Une demande de délai est déjà en attente.',
     'request-open': 'Ce formulaire est déjà en approbation.', 'already-approved': 'Ce formulaire est déjà approuvé.', 'no-approver': "Personne d'autre que vous ne peut approuver ce formulaire. Demandez à l'administrateur d'attribuer les rôles d'approbation.", 'version-conflict': 'Quelqu\'un a modifié ce formulaire entre-temps. Rechargez et réessayez.', 'numbering-not-configured': "La numérotation de ce formulaire n'est pas encore configurée.",
     'project-required': 'Choisissez le projet concerné par cette demande.',

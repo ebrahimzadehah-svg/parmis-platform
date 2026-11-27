@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkExtension, extensionNeedsApproval, hoursByDay, hseStats, incidentCategory, type ActionType, type ControlLevel, type Extension, type Priority, isHighPotential, worst, worstPerson, type AffectedPerson, type IncidentKind, type InjuryClass, type Potential, type SeveritySet } from '@pax/domain';
+import { legacyOf, type CapaState, checkExtension, extensionNeedsApproval, hoursByDay, hseStats, incidentCategory, type ActionType, type ControlLevel, type Extension, type Priority, isHighPotential, worst, worstPerson, type AffectedPerson, type IncidentKind, type InjuryClass, type Potential, type SeveritySet } from '@pax/domain';
 import {
   hasEntitlement, type ActionDetailsBody, type ExtensionBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type ObservationBody, type ObservationCloseBody, type RequestContext,
 } from '@pax/shared';
@@ -21,7 +21,7 @@ import { NotificationService } from '../../notification/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { SiteService } from '../../site/public-api';
-import { ProcedureService } from '../../workflow/public-api';
+import { CapaService, ProcedureService } from '../../workflow/public-api';
 
 type Row = Record<string, any>;
 type Scope = { projectId: string | null; legalEntityId: string | null; orgUnitId: string | null; operationalUnitId?: string | null };
@@ -49,6 +49,7 @@ export class HseService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(ProcedureService) private readonly procedures: ProcedureService,
+    @Inject(CapaService) private readonly capa: CapaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
@@ -122,37 +123,33 @@ export class HseService {
   }
   async notify(db: Kysely<any>, to: string, kind: string, title: string, body: string | undefined, link: string) { await this.notifications.notify(db, { recipientUserId: to, kind, title, body, link }); }
 
-  /* ---------------------------------------------------------------- actions (CAPA) */
+  /* ---------------------------------------------------------------- actions (CAPA, kept by the platform's action register: workflow CapaService, ADR-047) */
 
-  private actionView(x: Row) {
-    const extensions = x.extensions ? json<Extension[]>(x.extensions) : [];
-    return {
-      id: fromBin(x.id), reference: x.reference ?? null, sourceType: x.source_type as 'incident' | 'observation', sourceId: fromBin(x.source_id), title: x.title, kind: x.kind as 'corrective' | 'preventive',
-      actionType: (x.action_type ?? (x.kind === 'preventive' ? 'preventive' : 'corrective')) as ActionType, priority: (x.priority ?? 'medium') as Priority, controlLevel: (x.control_level ?? null) as ControlLevel | null,
-      causeId: x.cause_id ?? null, riskObjective: x.risk_objective ?? null, responsibleOrg: x.responsible_org ?? null,
-      owner: fromBin(x.owner_user_id), dueOn: day(x.due_on)!, originalDue: day(x.original_due) ?? day(x.due_on)!, extensions, extensionPending: extensions.some((e) => e.status === 'pending'),
-      estimatedCost: x.estimated_cost === null || x.estimated_cost === undefined ? null : Number(x.estimated_cost), actualCost: x.actual_cost === null || x.actual_cost === undefined ? null : Number(x.actual_cost), currency: x.currency ?? null,
-      effectivenessCriteria: x.effectiveness_criteria ?? null, effectivenessDue: day(x.effectiveness_due), evidenceNote: x.evidence_note ?? null,
-      status: x.status as 'open' | 'done' | 'verified' | 'cancelled', history: x.history ? json<Step[]>(x.history) : [],
-      doneAt: iso(x.done_at), verifiedBy: x.verified_by ? fromBin(x.verified_by) : null, verifiedAt: iso(x.verified_at), overdue: x.status === 'open' && day(x.due_on)! < today(),
-    };
-  }
+  private actionView(x: Row) { return this.capa.view(x); }
   private async actionRow(ctx: RequestContext, actionId: string) {
-    const x = await this.db(ctx).selectFrom('hse_actions').selectAll().where('id', '=', toBin(actionId)).executeTakeFirst();
-    if (!x) throw notFound();
+    const x = await this.capa.row(this.db(ctx), actionId);
+    if (!x || x.source_module !== 'hse-quality') throw notFound();
     const a = await this.accessAt(ctx, this.where(x)).catch(() => { throw notFound(); });
-    const owner = fromBin(x.owner_user_id) === a.me;
+    const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === a.me;
     if (!owner && !a.view) throw notFound();
     return { x, a, owner };
   }
+  /* the safety module's policy: verified by a safety officer, by someone other than the owner when the profile asks,
+     with evidence for high and critical actions when the profile asks */
+  private async policy(db: Kysely<any>, x: Row) {
+    const c = await this.controls(db, this.where(x));
+    return { verification: true, independent: c.on('hse.independent-verification'), evidenceRequired: c.on('hse.action-evidence') };
+  }
+  private linkOf(x: Row) { return `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}`; }
   async action(ctx: RequestContext, actionId: string) {
     const { x, a } = await this.actionRow(ctx, actionId);
     const v = this.actionView(x);
-    return { ...v, files: await this.documents.list(a.db, { module: 'hse-quality', type: 'action', id: actionId }, 'attachment'), can: { manage: a.manage, owner: v.owner === a.me },
-      names: await this.names([v.owner, v.verifiedBy ?? '', ...v.history.map((h) => h.by), ...v.extensions.flatMap((e) => [e.by, e.decidedBy ?? ''])]) };
+    const files = await this.capa.files(a.db, actionId);
+    return { ...v, files, can: { manage: a.manage, owner: v.owner === a.me, steps: this.capa.stepsFor(x, { me: a.me, manage: a.manage }, await this.policy(a.db, x), files.length > 0 || !!x.evidence_note) },
+      names: await this.names([v.owner, v.verifiedBy ?? '', v.reviewedBy ?? '', ...v.history.map((h) => h.by), ...v.extensions.flatMap((e) => [e.by, e.decidedBy ?? ''])]) };
   }
   async actionsOf(db: Kysely<any>, type: 'incident' | 'observation', id: string) {
-    return (await db.selectFrom('hse_actions').selectAll().where('source_type', '=', type).where('source_id', '=', toBin(id)).orderBy('created_at').execute()).map((x) => this.actionView(x));
+    return (await this.capa.ofSource(db, { module: 'hse-quality', type, id })).map((x) => this.actionView(x));
   }
 
   async addAction(ctx: RequestContext, type: 'incident' | 'observation', sourceId: string, b: HseActionBody): Promise<{ id: string }> {
@@ -162,15 +159,17 @@ export class HseService {
     if (['closed', 'archived', 'void'].includes(r.status)) throw state('Nothing is added to a closed record: reopen the incident or record a new observation');
     const member = await a.db.selectFrom('core_memberships').select('id').where('user_id', '=', toBin(b.owner)).where('status', '=', 'active').executeTakeFirst();
     if (!member) throw new ProblemException(400, 'validation', 'The owner must be an active member', {}, [{ path: 'owner', message: 'member' }]);
-    const id = uuidv7();
-    await a.db.transaction().execute(async (trx) => {
+    if (b.permanentActionId && !(await this.capa.row(a.db, b.permanentActionId))) throw new ProblemException(400, 'validation', 'Unknown permanent action', {}, [{ path: 'permanentActionId', message: 'unknown' }]);
+    return a.db.transaction().execute(async (trx) => {
+      const pre = uuidv7();
       const reference = await this.numbering.next(trx, {
-        documentType: 'hse.action', scope: { ...a.scope, operationalUnitId: a.scope.projectId ? null : a.scope.operationalUnitId ?? null }, date: today(), vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'action', id },
-        fallback: { scope: { type: 'project', id: a.scope.projectId }, pattern: '{PRJ}-CAPA-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
+        documentType: 'hse.action', scope: { ...a.scope, operationalUnitId: a.scope.projectId ? null : a.scope.operationalUnitId ?? null }, date: today(), vars: { PRJ: a.p.code }, owner: { module: 'hse-quality', type: 'action', id: pre },
+        fallback: { scope: a.scope.projectId ? { type: 'project', id: a.scope.projectId } : { type: 'operational-unit', id: a.scope.operationalUnitId! }, pattern: '{PRJ}-CAPA-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
       });
-      await trx.insertInto('hse_actions').values({ id: toBin(id), project_id: r.project_id, operational_unit_id: r.operational_unit_id ?? null, source_type: type, source_id: r.id, title: b.title, kind: b.kind, owner_user_id: toBin(b.owner), due_on: b.dueOn, original_due: b.dueOn, status: 'open', history: JSON.stringify([]),
-        reference, action_type: b.actionType ?? (b.kind === 'preventive' ? 'preventive' : 'corrective'), priority: b.priority ?? 'medium', control_level: b.controlLevel ?? null, cause_id: b.causeId ?? null, effectiveness_criteria: b.effectivenessCriteria ?? null,
-        created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      const id = await this.capa.create(trx, ctx, { module: 'hse-quality', type, id: sourceId }, { projectId: a.scope.projectId, operationalUnitId: a.scope.operationalUnitId ?? null, legalEntityId: a.scope.legalEntityId, orgUnitId: a.scope.orgUnitId }, {
+        reference, title: b.title, kind: b.actionType ?? (b.kind === 'preventive' ? 'preventive' : 'corrective'), priority: b.priority ?? 'medium', controlLevel: b.controlLevel ?? null, causeId: b.causeId ?? null,
+        ownerUserId: b.owner, dueOn: b.dueOn, effectivenessCriteria: b.effectivenessCriteria ?? null, temporary: !!b.temporary, permanentActionId: b.permanentActionId ?? null, verification: true,
+      }, a.me, { title: b.title, body: [r.number, b.dueOn].join(' · '), href: `/hse/${type === 'incident' ? 'inc' : 'obs'}/${sourceId}` });
       /* a recommendation of the investigation now points to its action */
       if (type === 'incident' && b.recommendationId) {
         const w = await trx.selectFrom('hse_investigations').select(['id', 'data']).where('incident_id', '=', r.id).executeTakeFirst();
@@ -178,55 +177,21 @@ export class HseService {
       }
       /* ADR-047: an incident with actions needs its action plan approved and their effectiveness verified */
       if (type === 'incident') await this.procedures.updateContext(trx, ctx, { module: 'hse-quality', type: 'incident', id: sourceId }, { hasActions: true });
-      await this.audit.record(trx, ctx, { action: 'hse.action.assigned', objectModule: 'hse-quality', objectType: 'action', objectId: id, projectId: this.pid(r), changes: { source: `${type}:${sourceId}`, owner: b.owner, dueOn: b.dueOn } });
-      if (b.owner !== a.me) await this.notifications.notify(trx, { recipientUserId: b.owner, kind: 'hse.action', title: b.title, body: [r.number, b.dueOn].join(' · '), link: `/hse/${type === 'incident' ? 'inc' : 'obs'}/${sourceId}` });
+      return { id };
     });
-    return { id };
   }
 
-  /* done: its owner (or a safety officer); verify: a safety officer who is not its owner; reopen (not effective) and cancel: a safety officer */
+  /* done (implemented): its owner or a safety officer; verify: a safety officer (not its owner when the profile says so);
+     review of effectiveness when it has criteria; reopen (not effective) and cancel: a safety officer */
   async actionStep(ctx: RequestContext, actionId: string, b: HseActionStepBody): Promise<void> {
-    const { x, a, owner } = await this.actionRow(ctx, actionId);
-    const note = b.note?.trim() || null;
-    const now = instant(new Date());
-    let set: Record<string, unknown>;
-    if (b.step === 'done') {
-      if (!owner && !a.manage) throw denied('The owner of the action marks it done');
-      if (x.status !== 'open') throw state('Only an open action is marked done');
-      if (!note) throw new ProblemException(400, 'validation', 'Say what was done', {}, [{ path: 'note', message: 'required' }]);
-      /* Professional and above: a high or critical action is marked done with its evidence (files or a reference) */
-      if ((x.priority === 'high' || x.priority === 'critical') && (await this.controls(a.db, this.where(x))).on('hse.action-evidence')) {
-        const files = await this.documents.list(a.db, { module: 'hse-quality', type: 'action', id: actionId }, 'attachment');
-        if (!files.length && !x.evidence_note) throw new ProblemException(400, 'evidence-required', 'Attach the evidence of implementation first', {}, [{ path: 'evidence', message: 'required' }]);
-      }
-      set = { status: 'done', done_at: now };
-    } else if (b.step === 'verify') {
-      if (!a.manage) throw denied('A safety officer verifies an action');
-      /* Professional and above (and at high-risk places): someone other than the owner verifies; in Essentials a safety officer may verify his own */
-      if (owner && (await this.controls(a.db, this.where(x))).on('hse.independent-verification')) throw denied('Nobody verifies his own action');
-      if (x.status !== 'done') throw state('Only a done action is verified');
-      set = { status: 'verified', verified_by: toBin(a.me), verified_at: now };
-    } else if (b.step === 'reopen') {
-      if (!a.manage) throw denied('A safety officer reopens an action');
-      if (!['done', 'verified'].includes(x.status)) throw state('Only a done or verified action is reopened');
-      if (!note) throw new ProblemException(400, 'validation', 'Say why it was not effective', {}, [{ path: 'note', message: 'required' }]);
-      set = { status: 'open', done_at: null, verified_by: null, verified_at: null };
-    } else {
-      if (!a.manage) throw denied('A safety officer cancels an action');
-      if (!['open', 'done'].includes(x.status)) throw state('Only an open or done action is cancelled');
-      if (!note) throw new ProblemException(400, 'validation', 'Give the reason', {}, [{ path: 'note', message: 'required' }]);
-      set = { status: 'cancelled' };
-    }
-    const history: Step[] = [...(x.history ? json<Step[]>(x.history) : []), { at: new Date().toISOString(), by: a.me, step: b.step, note }].slice(-50);
+    const { x, a } = await this.actionRow(ctx, actionId);
+    const step = b.step === 'done' ? 'implement' : b.step;
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('hse_actions').set((eb) => ({ ...set, history: JSON.stringify(history), updated_by: toBin(a.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: `hse.action.${b.step}`, objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { note } });
-      /* ADR-047: once every action of an incident is verified or cancelled, the effectiveness stage of its procedure is done */
-      if ((b.step === 'verify' || b.step === 'cancel') && x.source_type === 'incident') {
-        const left = await trx.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', x.source_id).where('status', 'in', ['open', 'done']).execute();
-        if (!left.length) await this.procedures.finish(trx, ctx, { module: 'hse-quality', type: 'incident', id: fromBin(x.source_id) }, 'effect', 'done', 'All actions verified or cancelled');
+      await this.capa.step(trx, ctx, x, step, { me: a.me, manage: a.manage }, await this.policy(trx, x), { note: b.note ?? null, outcome: b.outcome, residualRisk: b.residualRisk ?? null, link: this.linkOf(x) });
+      /* ADR-047: once every action of an incident is closed (effective, cancelled…), the effectiveness stage of its procedure is done */
+      if (x.source_type === 'incident' && (await this.capa.openOf(trx, { module: 'hse-quality', type: 'incident', id: fromBin(x.source_id) })) === 0) {
+        await this.procedures.finish(trx, ctx, { module: 'hse-quality', type: 'incident', id: fromBin(x.source_id) }, 'effect', 'done', 'All actions verified or cancelled');
       }
-      if (b.step === 'reopen' && !owner) await this.notifications.notify(trx, { recipientUserId: fromBin(x.owner_user_id), kind: 'hse.action', title: x.title, body: note ?? undefined, link: `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}` });
     });
   }
 
@@ -234,71 +199,40 @@ export class HseService {
   async updateAction(ctx: RequestContext, actionId: string, b: ActionDetailsBody): Promise<void> {
     const { x, a } = await this.actionRow(ctx, actionId);
     if (!a.manage) throw denied('The safety officers change an action');
-    if (['verified', 'cancelled'].includes(x.status)) throw state('A verified or cancelled action does not change');
-    await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('hse_actions').set((eb) => ({ title: b.title, action_type: b.actionType, priority: b.priority, control_level: b.controlLevel ?? null, cause_id: b.causeId ?? null, risk_objective: b.riskObjective ?? null, responsible_org: b.responsibleOrg ?? null,
-        estimated_cost: b.estimatedCost ?? null, actual_cost: b.actualCost ?? null, currency: b.currency ?? null, effectiveness_criteria: b.effectivenessCriteria ?? null, effectiveness_due: b.effectivenessDue ?? null,
-        updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'hse.action.changed', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { priority: b.priority, actionType: b.actionType, controlLevel: b.controlLevel ?? null } });
-    });
+    await a.db.transaction().execute((trx) => this.capa.update(trx, ctx, x, { ...b, kind: b.actionType }, a.me));
   }
 
   /* a later due date, with its reason: high and critical actions wait for a safety officer who is not the requester
      (hse.critical-extension-approval, mandatory); others apply at once when a safety officer asks, wait otherwise */
   async requestExtension(ctx: RequestContext, actionId: string, b: ExtensionBody): Promise<{ status: 'approved' | 'pending' }> {
-    const { x, a, owner } = await this.actionRow(ctx, actionId);
-    if (!owner && !a.manage) throw denied('The owner of the action or a safety officer asks for more time');
-    if (x.status !== 'open') throw state('Only an open action gets more time');
-    const extensions = x.extensions ? json<Extension[]>(x.extensions) : [];
-    const issue = checkExtension(day(x.due_on)!, b.to, b.reason, extensions.some((e) => e.status === 'pending'));
-    if (issue) throw new ProblemException(issue === 'pending' ? 409 : 400, issue === 'pending' ? 'extension-pending' : 'validation', issue === 'pending' ? 'A request is already waiting' : 'A later date with its reason', {}, [{ path: issue === 'order' ? 'to' : 'reason', message: issue }]);
-    const direct = a.manage && !extensionNeedsApproval((x.priority ?? 'medium') as Priority);
-    const now = new Date().toISOString();
-    const ext: Extension = { id: uuidv7().slice(-12), from: day(x.due_on)!, to: b.to, reason: b.reason, by: a.me, at: now, status: direct ? 'approved' : 'pending', decidedBy: direct ? a.me : null, decidedAt: direct ? now : null };
-    await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('hse_actions').set((eb) => ({ extensions: JSON.stringify([...extensions, ext]), ...(direct ? { due_on: b.to } : {}), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'hse.action.extension', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { from: ext.from, to: b.to, status: ext.status, reason: b.reason } });
-      if (!direct) await this.alert(trx, this.scopeOf({ project_id: x.project_id, operational_unit_id: x.operational_unit_id, legal_entity_id: null, org_unit_id: null }), a.me, `${x.reference ?? ''} ${x.title}`.trim(), `${ext.from} → ${b.to}`, `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}`);
+    const { x, a } = await this.actionRow(ctx, actionId);
+    return a.db.transaction().execute(async (trx) => {
+      const { ext, direct } = await this.capa.requestExtension(trx, ctx, x, b.to, b.reason, { me: a.me, manage: a.manage });
+      if (!direct) await this.alert(trx, this.scopeOf({ project_id: x.project_id, operational_unit_id: x.operational_unit_id, legal_entity_id: null, org_unit_id: null }), a.me, `${x.reference ?? ''} ${x.title}`.trim(), `${ext.from} → ${b.to}`, this.linkOf(x));
+      return { status: ext.status as 'approved' | 'pending' };
     });
-    return { status: ext.status as 'approved' | 'pending' };
   }
 
   async decideExtension(ctx: RequestContext, actionId: string, approve: boolean, note: string | null): Promise<void> {
     const { x, a } = await this.actionRow(ctx, actionId);
-    if (!a.manage) throw denied('A safety officer decides on more time');
-    const extensions = x.extensions ? json<Extension[]>(x.extensions) : [];
-    const p = extensions.find((e) => e.status === 'pending');
-    if (!p) throw state('No request is waiting');
-    if (p.by === a.me && extensionNeedsApproval((x.priority ?? 'medium') as Priority)) throw denied('Nobody approves his own request for more time on a high or critical action');
-    p.status = approve ? 'approved' : 'rejected'; p.decidedBy = a.me; p.decidedAt = new Date().toISOString(); p.note = note;
-    await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('hse_actions').set((eb) => ({ extensions: JSON.stringify(extensions), ...(approve ? { due_on: p.to } : {}), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: `hse.action.extension-${approve ? 'approved' : 'rejected'}`, objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { to: p.to, note } });
-      if (p.by !== a.me) await this.notifications.notify(trx, { recipientUserId: p.by, kind: 'hse.action', title: x.title, body: approve ? `→ ${p.to}` : note ?? undefined, link: `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}` });
-    });
+    await a.db.transaction().execute((trx) => this.capa.decideExtension(trx, ctx, x, approve, note, { me: a.me, manage: a.manage }, this.linkOf(x)));
   }
 
   /* the evidence of implementation: files and a reference */
   async setActionEvidence(ctx: RequestContext, actionId: string, fileIds: string[], note: string | null): Promise<void> {
-    const { x, a, owner } = await this.actionRow(ctx, actionId);
-    if (!owner && !a.manage) throw denied('The owner of the action or a safety officer adds its evidence');
-    if (['verified', 'cancelled'].includes(x.status)) throw state('A verified or cancelled action does not change');
-    await a.db.transaction().execute(async (trx) => {
-      await this.documents.sync(trx, ctx, { module: 'hse-quality', type: 'action', id: actionId }, 'attachment', fileIds);
-      await trx.updateTable('hse_actions').set((eb) => ({ evidence_note: note, updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'hse.action.evidence', objectModule: 'hse-quality', objectType: 'action', objectId: actionId, projectId: this.pid(x), changes: { files: fileIds.length } });
-    });
+    const { x, a } = await this.actionRow(ctx, actionId);
+    await a.db.transaction().execute((trx) => this.capa.setEvidence(trx, ctx, x, fileIds, note, { me: a.me, manage: a.manage }));
   }
 
   async actionFile(ctx: RequestContext, actionId: string, fileId: string) {
     await this.actionRow(ctx, actionId);
-    return this.documents.read(ctx, fileId, { module: 'hse-quality', type: 'action', id: actionId });
+    return this.capa.readFile(ctx, actionId, fileId);
   }
 
   /* the actions of the project (all for those who see the safety records, otherwise mine) */
   async actions(ctx: RequestContext, projectId: string, mine: boolean) {
     const a = await this.access(ctx, projectId);
-    let s = a.db.selectFrom('hse_actions').selectAll().where('project_id', '=', toBin(projectId));
+    let s = a.db.selectFrom('wf_capa_actions').selectAll().where('source_module', '=', 'hse-quality').where('project_id', '=', toBin(projectId));
     if (mine || !a.view) s = s.where('owner_user_id', '=', toBin(a.me));
     const items = (await s.orderBy('due_on').limit(2000).execute()).map((x) => this.actionView(x));
     const incs = items.filter((i) => i.sourceType === 'incident').map((i) => toBin(i.sourceId));
@@ -475,7 +409,7 @@ export class HseService {
     });
     const observations = (await a.db.selectFrom('hse_observations').select(['observed_on', 'kind', 'status', 'closed_at']).where('project_id', '=', toBin(projectId)).where('observed_on', '>=', q.from).where('observed_on', '<=', q.to).execute())
       .map((o) => ({ createdOn: day(o.observed_on)!, kind: o.kind, status: o.status, closedOn: day(o.closed_at) }));
-    const actions = (await a.db.selectFrom('hse_actions').select(['due_on', 'status']).where('project_id', '=', toBin(projectId)).execute()).map((x) => ({ dueOn: day(x.due_on), status: x.status }));
+    const actions = (await a.db.selectFrom('wf_capa_actions').select(['due_on', 'status']).where('source_module', '=', 'hse-quality').where('project_id', '=', toBin(projectId)).execute()).map((x) => ({ dueOn: day(x.due_on), status: legacyOf(x.status as CapaState) }));
     const inRange = reported.filter((r) => r.date >= q.from && r.date <= q.to);
     const lead = { toolbox: inRange.reduce((x, r) => x + r.toolbox, 0), toolboxPeople: inRange.reduce((x, r) => x + r.toolboxPeople, 0), inspections: inRange.reduce((x, r) => x + r.inspections, 0), trainingHours: inRange.reduce((x, r) => x + r.trainingHours, 0) };
     const stats = hseStats({ from: q.from, to: q.to, hours, incidents, observations, actions, lead, today: today() });

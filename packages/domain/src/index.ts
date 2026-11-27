@@ -27,3 +27,4 @@ export * from './hse-investigation';
 export * from './calendar';
 export * from './procedure';
 export * from './hse-procedures';
+export * from './actions';

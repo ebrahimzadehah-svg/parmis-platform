@@ -1811,6 +1811,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('capa: with the evidence recorded it is marked done', (await slug(hse.actionStep(ctxOf(rep), actC.id, { step: 'done', note: 'Gaskets replaced' }))) === 'ok');
     const actL = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Update the flange inspection sheet', kind: 'preventive', owner: rep, dueOn: '2026-02-01', priority: 'low' });
     record('capa: a safety officer gives more time on a low-priority action at once', (await hse.requestExtension(ctxOf(officer), actL.id, { to: '2026-02-10', reason: 'Shutdown moved' })).status === 'approved' && (await hse.action(ctxOf(officer), actL.id)).dueOn === '2026-02-10');
+
+    /* ADR-047 phase 4: the shared action register — implementation, verification and effectiveness are separate steps */
+    const actE2 = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Install a drip tray under the flange', kind: 'corrective', owner: rep, dueOn: '2026-02-05', priority: 'medium', effectivenessCriteria: 'No hydrocarbon on the ground for three months' });
+    await hse.actionStep(ctxOf(rep), actE2.id, { step: 'done', note: 'Tray installed' });
+    await hse.actionStep(ctxOf(officer), actE2.id, { step: 'verify', note: 'Seen on site' });
+    const e2 = await hse.action(ctxOf(officer), actE2.id);
+    record('capa: a verified action with effectiveness criteria waits for its effectiveness review (completion is not effectiveness)', e2.state === 'verified' && e2.can.steps.includes('review'), e2.state);
+    record('capa: a review that finds it not effective needs its reason and sends it back to its owner (round 2)', (await slug(hse.actionStep(ctxOf(officer), actE2.id, { step: 'review', outcome: 'ineffective' }))) === 'validation'
+      && (await slug(hse.actionStep(ctxOf(officer), actE2.id, { step: 'review', outcome: 'ineffective', note: 'Tray overflows in rain' }))) === 'ok' && (await hse.action(ctxOf(officer), actE2.id)).state === 'assigned' && (await hse.action(ctxOf(officer), actE2.id)).round === 2);
+    const tmp = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Barrier tape and daily inspection of the flange', kind: 'corrective', owner: rep, dueOn: '2026-01-20', actionType: 'containment', temporary: true, permanentActionId: actE2.id });
+    await hse.actionStep(ctxOf(rep), actE2.id, { step: 'done', note: 'Larger tray with a cover' });
+    await hse.actionStep(ctxOf(officer), actE2.id, { step: 'verify', note: 'Seen' });
+    await hse.actionStep(ctxOf(officer), actE2.id, { step: 'review', outcome: 'effective', residualRisk: 'low', note: 'Dry for three months' });
+    const tmpV = await hse.action(ctxOf(officer), tmp.id); const e2b = await hse.action(ctxOf(officer), actE2.id);
+    record('capa: once the permanent action is effective, the temporary control it replaces ends; the residual risk is kept', tmpV.state === 'superseded' && e2b.state === 'effective' && e2b.residualRisk === 'low', `${tmpV.state} ${e2b.state}`);
+    const myT = await (app.get((await import('./modules/workflow/application/capa.service')).CapaService)).mine(tdb, rep);
+    record('capa: the actions a person still owes appear together, whatever module they come from', myT.some((x) => x.sourceModule === 'hse-quality') && myT.every((x) => x.state === 'assigned' || x.state === 'in-progress'), String(myT.length));
     const obs1 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-condition', category: 'height', observedOn: '2026-01-12', location: 'Scaffold B', description: 'Missing toe board', risk: 'high', stopWork: true, photos: [], assignee: sup, dueOn: '2026-01-13' });
     const obs2 = await hse.createObservation(ctxOf(rep), pA, { kind: 'unsafe-act', category: 'ppe', observedOn: '2026-01-12', description: 'No gloves at the bender', risk: 'medium', photos: [], assignee: sup, dueOn: '2026-01-13' });
     await hse.createObservation(ctxOf(rep), pA, { kind: 'positive', category: 'housekeeping', observedOn: '2026-01-12', description: 'Clean deck', risk: 'low', photos: [] });

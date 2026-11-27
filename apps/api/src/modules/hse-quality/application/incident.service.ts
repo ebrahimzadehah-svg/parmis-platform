@@ -107,11 +107,11 @@ export class IncidentService {
     if (q.kind) s = s.where('kind', '=', q.kind);
     const items = (await s.orderBy('occurred_on', 'desc').orderBy('number', 'desc').limit(1000).execute()).map((r) => this.view(r));
     const ids = items.map((i) => toBin(i.id));
-    const open = ids.length ? await a.db.selectFrom('hse_actions').select(['source_id', 'status', 'due_on']).where('source_type', '=', 'incident').where('source_id', 'in', ids).where('status', 'in', ['open', 'done']).execute() : [];
+    const open = ids.length ? await a.db.selectFrom('wf_capa_actions').select(['source_id', 'status', 'due_on']).where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', 'in', ids).where('status', 'in', ['assigned', 'in-progress', 'implemented', 'verified']).execute() : [];
     const t = today();
     return {
       items: items.map((i) => { const mine = open.filter((x) => fromBin(x.source_id) === i.id); const { investigation, regulatory, processSafety, ...rest } = i; void investigation; void regulatory; void processSafety;
-        return { ...rest, openActions: mine.length, overdueActions: mine.filter((x) => x.status === 'open' && day(x.due_on)! < t).length }; }),
+        return { ...rest, openActions: mine.length, overdueActions: mine.filter((x) => (x.status === 'assigned' || x.status === 'in-progress') && !!x.due_on && day(x.due_on)! < t).length }; }),
       can: { create: a.create, view: a.view, manage: a.manage }, names: await this.hse.names(items.flatMap((i) => [i.reportedBy, i.investigationOwner ?? ''])),
     };
   }
@@ -123,7 +123,7 @@ export class IncidentService {
     const c = await this.hse.controls(db, this.hse.where(r));
     /* a root cause counts once a person validated it in the workspace (phase C) */
     const ws = (await this.investigations.load(db, r)).w;
-    const open = await db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
+    const open = await db.selectFrom('wf_capa_actions').select('id').where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['assigned', 'in-progress', 'implemented', 'verified']).execute();
     const hipo = isHighPotential(s.potential) || peopleSeverity(persons) >= 4;
     const reviewWhy = hipo && c.on('hse.hipo-escalation') ? 'high-potential' : c.on('hse.management-review') ? 'profile' : null;
     return {
@@ -165,7 +165,7 @@ export class IncidentService {
   private async runFacts(db: Kysely<any>, r: Row): Promise<IncidentRunFacts> {
     const persons = await this.personsOf(db, r.id);
     const f = await this.facts(db, r, persons);
-    const acts = await db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', '!=', 'cancelled').execute();
+    const acts = await db.selectFrom('wf_capa_actions').select('id').where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', '!=', 'cancelled').execute();
     const ps = r.process_safety ? json<ProcessSafety>(r.process_safety) : null;
     return { investigationRequired: f.investigationRequired, formal: f.formal, reviewRequired: f.reviewRequired && f.investigationRequired, highPotential: f.hipo,
       category: incidentCategory({ kind: r.kind, injuryClass: r.injury_class, permanent: Boolean(r.permanent) }), processSafety: !!ps?.lopc, hasActions: acts.length > 0 };
@@ -421,7 +421,7 @@ export class IncidentService {
       if (!w.termsOfReference?.trim() || w.team.length < 2) throw new ProblemException(409, 'investigation-incomplete', 'A formal investigation needs its terms of reference and a team of two or more', { missing: 'terms-of-reference,team' });
     }
     if (node === 'effect') {
-      const open = await a.db.selectFrom('hse_actions').select('id').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
+      const open = await a.db.selectFrom('wf_capa_actions').select('id').where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['assigned', 'in-progress', 'implemented', 'verified']).execute();
       if (open.length) throw new ProblemException(409, 'actions-open', `${open.length} action(s) are not verified yet`, { count: String(open.length) });
     }
     await a.db.transaction().execute(async (trx) => {
@@ -520,7 +520,7 @@ export class IncidentService {
     if (r.status === 'void') throw state('Already void');
     await a.db.transaction().execute(async (trx) => {
       await this.bump(trx, r, a.me, { status: 'void', void_reason: reason });
-      await trx.updateTable('hse_actions').set((eb) => ({ status: 'cancelled', updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['open', 'done']).execute();
+      await trx.updateTable('wf_capa_actions').set((eb) => ({ status: 'cancelled', closed_at: instant(new Date()), closed_by: toBin(a.me), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', 'in', ['assigned', 'in-progress', 'implemented', 'verified']).execute();
       await this.numbering.void(trx, 'hse-quality', id);
       await this.history(trx, r.id, 'status', r.status, 'void', reason, a.me);
       await this.procedures.cancel(trx, ctx, SUBJECT(id), reason);

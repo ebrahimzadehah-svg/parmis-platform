@@ -9,6 +9,7 @@ import { ProblemException } from '../../../kernel/problem';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { ProcedureService } from '../application/procedure.service';
+import { CapaService } from '../application/capa.service';
 import { WorkflowService } from '../application/workflow.service';
 
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
@@ -50,11 +51,16 @@ const id = new ZodPipe(idParam);
 
 @Controller('v1/workflow')
 export class WorkflowController {
-  constructor(@Inject(WorkflowService) private readonly wf: WorkflowService, @Inject(ProcedureService) private readonly procedures: ProcedureService) {}
+  constructor(@Inject(WorkflowService) private readonly wf: WorkflowService, @Inject(ProcedureService) private readonly procedures: ProcedureService, @Inject(CapaService) private readonly capa: CapaService) {}
 
   /* ADR-047: the procedure stages waiting for me, with their deadlines */
   @Get('my-tasks') @Authenticated()
-  myTasks(@Ctx() ctx: RequestContext) { return this.procedures.myTasks(ctx); }
+  async myTasks(@Ctx() ctx: RequestContext) {
+    const tasks = await this.procedures.myTasks(ctx);
+    /* and the actions I still owe, every module together (ADR-047 phase 4) */
+    const actions = ctx.actor.kind === 'user' ? (await this.capa.mine(this.procedures.dbOf(ctx), ctx.actor.userId)).map((a) => ({ id: a.id, reference: a.reference, title: a.title, sourceModule: a.sourceModule, sourceType: a.sourceType, sourceId: a.sourceId, dueOn: a.dueOn, overdue: a.overdue, priority: a.priority, state: a.state })) : [];
+    return { ...tasks, actions };
+  }
 
   @Get('inbox') @Authenticated()
   async inbox(@Ctx() ctx: RequestContext) { return { items: await this.wf.inbox(ctx, userOf(ctx)) }; }

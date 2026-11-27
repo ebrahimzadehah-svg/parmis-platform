@@ -31,11 +31,15 @@ export const investigationBody = z.strictObject({
 export const hseActionBody = z.strictObject({
   title: z.string().trim().min(3).max(300), kind: z.enum(['corrective', 'preventive']), owner: uuid, dueOn: date,
   /* phase C: optional on creation, defaults medium priority and the type from kind */
-  actionType: z.enum(['immediate', 'corrective', 'preventive', 'systemic']).optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+  actionType: z.enum(['immediate', 'containment', 'corrective', 'preventive', 'systemic', 'lessons']).optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+  /* a temporary control, kept until the permanent action that replaces it is effective */
+  temporary: z.boolean().optional(), permanentActionId: uuid.nullable().optional(),
   controlLevel: z.enum(['elimination', 'substitution', 'engineering', 'administrative', 'ppe']).nullable().optional(), causeId: z.string().max(40).nullable().optional(),
   effectivenessCriteria: text(1000), recommendationId: z.string().max(40).nullable().optional(),
 });
-export const hseActionStepBody = z.strictObject({ step: z.enum(['done', 'verify', 'reopen', 'cancel']), note: text(1000) });
+/* ADR-047: implemented (done), verified, then the effectiveness review when the action has criteria */
+export const hseActionStepBody = z.strictObject({ step: z.enum(['start', 'done', 'verify', 'review', 'reopen', 'cancel']), note: text(1000),
+  outcome: z.enum(['effective', 'partially-effective', 'ineffective']).optional(), residualRisk: z.enum(['low', 'medium', 'high', 'critical']).nullable().optional() });
 export const observationBody = z.strictObject({
   kind: z.enum(HSE_OBS_KINDS), category: z.enum(HSE_OBS_CATEGORIES), observedOn: date, location: text(200), description: z.string().trim().min(3).max(3000),
   risk: z.enum(HSE_RISKS), stopWork: z.boolean().optional(), photos: z.array(uuid).max(6), assignee: uuid.nullable().optional(), dueOn: date.nullable().optional(),
@@ -138,7 +142,7 @@ export const workspaceBody = z.strictObject({
 });
 export const reportStepBody = z.strictObject({ step: z.enum(['submit', 'withdraw']), expectedVersion: z.number().int() });
 export const actionDetailsBody = z.strictObject({
-  title: z.string().trim().min(3).max(300), actionType: z.enum(['immediate', 'corrective', 'preventive', 'systemic']), priority: z.enum(['low', 'medium', 'high', 'critical']),
+  title: z.string().trim().min(3).max(300), actionType: z.enum(['immediate', 'containment', 'corrective', 'preventive', 'systemic', 'lessons']), priority: z.enum(['low', 'medium', 'high', 'critical']),
   controlLevel: z.enum(['elimination', 'substitution', 'engineering', 'administrative', 'ppe']).nullable().optional(), causeId: z.string().max(40).nullable().optional(),
   riskObjective: text(1000), responsibleOrg: text(200), estimatedCost: z.number().min(0).max(1e12).nullable().optional(), actualCost: z.number().min(0).max(1e12).nullable().optional(), currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
   effectivenessCriteria: text(1000), effectivenessDue: date.nullable().optional(),

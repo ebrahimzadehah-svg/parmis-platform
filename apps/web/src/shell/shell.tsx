@@ -2,6 +2,7 @@
    sidebar beside a light workspace, two contexts (company and project: the sidebar changes inside a project), compact
    rail, mobile drawer and bottom bar, command palette (⌘K). Everything shown comes from the session: entries appear only
    with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
+import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
@@ -107,7 +108,7 @@ export function Shell({ crumbs, actions, children, full }: { crumbs: Crumb[]; ac
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar crumbs={crumbs} actions={actions} onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
         <main className={cn('min-h-0 flex-1', full ? 'flex flex-col overflow-hidden' : 'overflow-y-auto scroll-thin pb-20 md:pb-0')}>
-          {full ? children : <div className="mx-auto w-full max-w-[1480px] px-4 py-5 md:px-[var(--page-pad)]">{children}</div>}
+          {full ? <ErrorBoundary resetKey={location.hash}>{children}</ErrorBoundary> : <div className="mx-auto w-full max-w-[1480px] px-4 py-5 md:px-[var(--page-pad)]"><ErrorBoundary resetKey={location.hash}>{children}</ErrorBoundary></div>}
         </main>
         <MobileBar onSearch={() => setPalette(true)} />
       </div>

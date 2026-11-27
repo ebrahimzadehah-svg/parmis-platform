@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    render: 'This part of the page could not be shown.', renderHelp: 'The rest of PAX works. Try again; if it keeps happening, tell your administrator what you were doing.', retry: 'Try again',
     'procedure-stages-open': 'Some stages of the procedure are still open: finish them first (Procedure tab).', 'fixed-deadline': 'A deadline set by law, contract or insurer cannot be extended.', 'run-open': 'This record already follows a procedure.', 'extension-pending': 'A request for more time is already waiting.',
     'request-open': 'This form is already in approval.', 'already-approved': 'This form is already approved.', 'no-approver': 'Nobody but you could approve this form. Ask your administrator to give the approval roles to colleagues.', 'version-conflict': 'Someone changed this form in the meantime. Reload and try again.', 'numbering-not-configured': 'Numbering is not set up for this form yet.',
     'project-required': 'Choose the project this request is about.',

@@ -439,6 +439,8 @@ export class ProcedureService {
     };
   }
 
+  dbOf(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+
   /* the stages waiting for me, over every module, with their deadlines */
   async myTasks(ctx: RequestContext) {
     const db = this.database.tenant(ctx);
