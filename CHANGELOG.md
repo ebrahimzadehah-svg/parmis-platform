@@ -6,6 +6,20 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
 
 ## [Unreleased] — Global UI/UX redesign (ADR-033), staging
 
+### Unified enterprise architecture (ADR-043) — 2026-11-27 [1405/09/06]
+- Capability map in code (packages/shared capabilities.ts, organization.ts): 238 capabilities (core services, modules,
+  submodules, add-ons, industry extensions, suites, templates, country packs) with contexts, data ownership,
+  dependencies and a development status kept apart from release and commercial status; CAPABILITY_MATRIX generated.
+- New module ids, planned (migration 0030): portfolio, document-control, power-generation, trade, retail.
+- Company core (migration 0031): operational units (site, factory, production line, power plant, refinery, warehouse,
+  branch…) with owner, responsible department, parent and lifecycle; projects attached to the unit they build; basic
+  portfolios of any kind with members of any kind, totals counted once, hidden members only counted, no cycles; the
+  operational-unit permission scope (sub-units and attached projects; list filter equal to decisions). Role templates
+  company-admin v5, executive v6, read-only v2.
+- Web: Operations register and unit workspace, Portfolios, context switcher (company, portfolios, units, projects),
+  menu entries only when useful. Console: product map tab. Docs: ENTERPRISE_ARCHITECTURE (gap analysis, target
+  architecture, boundaries, ownership, integrations, industries, countries, roadmap, scenarios). Selftest 311/311.
+
 ### Forms on the workflow engine (6.2, step F-1) — 2026-11-27 [1405/09/06]
 - Domain forms.ts (ADR-042): field types (text, long text, number, money, currency, date, time, choice, multiple choice,
   yes/no, person, schedule activity, link, table, section), required fields, limits, conditional fields, calculated
