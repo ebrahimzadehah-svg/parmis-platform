@@ -441,6 +441,31 @@ export class ProcedureService {
 
   dbOf(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
 
+  /* how the deadlines of a module's procedures were kept (the procedure compliance dashboard): for the deadlines due
+     in the period, those met by their due date in force, met late, still open and late, by stage and kind; the subjects
+     are the ones the reader may see (the owner module passes them) */
+  async compliance(db: Kysely<any>, module: string, subjectIds: string[], from: number, to: number) {
+    if (!subjectIds.length) return { total: 0, onTime: 0, late: 0, overdue: 0, breachedOriginal: 0, byStage: [] as { node: string | null; kind: string; total: number; onTime: number; late: number; overdue: number }[] };
+    const rows = await db.selectFrom('wf_deadlines as d').innerJoin('wf_procedure_runs as r', 'r.id', 'd.run_id')
+      .select(['d.node_id', 'd.kind', 'd.due', 'd.original_due', 'd.status', 'd.met_at', 'd.breached_at'])
+      .where('r.subject_module', '=', module).where('r.subject_id', 'in', subjectIds.map(toBin)).where('d.status', '!=', 'cancelled')
+      .where('d.due', '>=', instant(from)).where('d.due', '<=', instant(Math.min(to, Date.now()))).execute();
+    const now = Date.now();
+    const cls = (d: Row) => (d.status === 'met' ? (ms(d.met_at) <= ms(d.due) ? 'onTime' : 'late') : ms(d.due) < now ? 'overdue' : 'open');
+    const by = new Map<string, { node: string | null; kind: string; total: number; onTime: number; late: number; overdue: number }>();
+    let onTime = 0; let late = 0; let overdue = 0; let breachedOriginal = 0;
+    for (const d of rows) {
+      const c = cls(d);
+      if (c === 'open') continue;
+      const k = `${d.node_id ?? ''}|${d.kind}`;
+      const e = by.get(k) ?? { node: d.node_id ?? null, kind: d.kind, total: 0, onTime: 0, late: 0, overdue: 0 };
+      e.total++; e[c]++; by.set(k, e);
+      if (c === 'onTime') onTime++; else if (c === 'late') late++; else overdue++;
+      if (d.breached_at) breachedOriginal++;
+    }
+    return { total: onTime + late + overdue, onTime, late, overdue, breachedOriginal, byStage: [...by.values()].sort((a, b) => b.total - a.total) };
+  }
+
   /* the stages waiting for me, over every module, with their deadlines */
   async myTasks(ctx: RequestContext) {
     const db = this.database.tenant(ctx);

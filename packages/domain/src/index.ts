@@ -28,3 +28,5 @@ export * from './calendar';
 export * from './procedure';
 export * from './hse-procedures';
 export * from './actions';
+export * from './hse-kpis';
+export * from './regulatory-rules';

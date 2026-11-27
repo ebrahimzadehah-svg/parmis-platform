@@ -161,3 +161,7 @@ export const actionEvidenceBody = z.strictObject({ fileIds: z.array(uuid).max(10
 export type WorkspaceBody = z.infer<typeof workspaceBody>;
 export type ActionDetailsBody = z.infer<typeof actionDetailsBody>;
 export type ExtensionBody = z.infer<typeof extensionBody>;
+/* reporting obligations (ADR-047 phase 5): a person decides whether a rule applies; the notification is made outside PAX */
+export const obligationDecisionBody = z.strictObject({ ruleId: z.string().min(3).max(80), applies: z.boolean(), triggerAt: z.string().datetime().nullable().optional(), reason: text(500) });
+export const obligationSubmitBody = z.strictObject({ at: z.string().datetime(), reference: text(200) });
+export const periodQuery = z.strictObject({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });

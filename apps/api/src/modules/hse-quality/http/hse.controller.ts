@@ -2,7 +2,7 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  actionDetailsBody, actionEvidenceBody, evidenceHoldBody, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
+  actionDetailsBody, actionEvidenceBody, evidenceHoldBody, obligationDecisionBody, obligationSubmitBody, periodQuery, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
   type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
   type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
 } from '@pax/shared';
@@ -54,6 +54,22 @@ export class HseController {
 
   @Put('incidents/:id/regulatory') @Authenticated()
   regulatory(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(regulatoryBody)) b: RegulatoryBody) { return this.cases.saveRegulatory(ctx, iid, b); }
+
+  /* ADR-047 phase 5: the company's safety across every project and site the reader sees */
+  @Get('overview') @Authenticated()
+  overview(@Ctx() ctx: RequestContext, @Query(new ZodPipe(periodQuery)) q: { from: string; to: string }) { return this.cases.overview(ctx, q); }
+
+  @Get('units/:uid/dashboard') @Authenticated()
+  unitDashboard(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Query(new ZodPipe(periodQuery)) q: { from: string; to: string }) { return this.hse.dashboard(ctx, { unitId: uid }, q); }
+
+  @Get('incidents/:id/obligations') @Authenticated()
+  obligations(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.cases.obligations(ctx, iid); }
+
+  @Post('incidents/:id/obligations') @Authenticated() @HttpCode(204)
+  async decideObligation(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(obligationDecisionBody)) b: { ruleId: string; applies: boolean; triggerAt?: string | null; reason?: string | null }) { await this.cases.decideObligation(ctx, iid, b); }
+
+  @Post('incidents/:id/obligations/:rule/submitted') @Authenticated() @HttpCode(204)
+  async submitObligation(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('rule') rule: string, @Body(new ZodPipe(obligationSubmitBody)) b: { at: string; reference?: string | null }) { await this.cases.submitObligation(ctx, iid, rule.slice(0, 80), b); }
 
   /* ADR-047: incidents of a site, factory or plant without a project */
   @Get('units/:uid/incidents') @Authenticated()

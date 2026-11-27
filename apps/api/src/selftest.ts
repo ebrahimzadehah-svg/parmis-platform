@@ -2009,6 +2009,26 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('analysis: "human error" alone is not a final root cause: its human and organizational factors are asked', (await slug(step(officer, incK.id, 'complete-investigation'))) === 'investigation-incomplete');
     await ws(officer, incK.id, (w) => { w.causes[0].hof = ['production-pressure', 'procedure-quality']; });
     record('analysis: with its factors named, the investigation completes', ['actions', 'review'].includes((await step(officer, incK.id, 'complete-investigation')).status));
+
+    /* ---------- ADR-047 phase 5: reporting obligations, the company-wide overview, procedure compliance ---------- */
+    const ob = await cases.obligations(ctxOf(officer), incP.id);
+    record('obligations: in France, an employee with a lost-time injury suggests the declaration to the CPAM, with its legal reference and source',
+      ob.country === 'FR' && ob.items.some((x) => x.id === 'fr-css-r441-3' && x.suggestion === 'yes' && x.url.startsWith('https://www.legifrance.gouv.fr/')) && !ob.items.some((x) => x.jurisdiction === 'US'), JSON.stringify(ob.items.map((x) => `${x.id}:${x.suggestion}`)));
+    record('obligations: saying a rule does not apply needs a reason', (await slug(cases.decideObligation(ctxOf(officer), incP.id, { ruleId: 'fr-css-r441-3', applies: false }))) === 'validation');
+    /* Friday 16 January 2026, 10:00 Paris: 48 hours without Sunday → Monday 19 January 10:00 */
+    await cases.decideObligation(ctxOf(officer), incP.id, { ruleId: 'fr-css-r441-3', applies: true, triggerAt: '2026-01-16T09:00:00.000Z' });
+    const ob2 = (await cases.obligations(ctxOf(officer), incP.id)).items.find((x) => x.id === 'fr-css-r441-3')!;
+    const dl2 = (await cases.procedure(ctxOf(officer), incP.id)).timeline!.deadlines.find((d) => d.id === ob2.decision?.deadlineId);
+    record('obligations: the declaration is due 48 hours after the employer knew, Sundays not counted, as a statutory deadline citing its source',
+      ob2.decision?.due === '2026-01-19T09:00:00.000Z' && dl2?.kind === 'statutory' && dl2.source.includes('R441-3'), ob2.decision?.due ?? 'none');
+    await cases.submitObligation(ctxOf(officer), incP.id, 'fr-css-r441-3', { at: '2026-01-19T08:00:00.000Z', reference: 'DAT-2026-0042' });
+    record('obligations: recording the notification (made outside PAX) meets the deadline with its evidence', (await cases.procedure(ctxOf(officer), incP.id)).timeline!.deadlines.find((d) => d.id === ob2.decision?.deadlineId)?.status === 'met');
+    const ovw = await cases.overview(ctxOf(officer), { from: '2026-01-01', to: '2026-01-31' });
+    const pRow = ovw.places.find((p) => p.id === pA); const fRow = ovw.places.find((p) => p.id === factory);
+    record('overview: every project and site the safety officer sees, the company figures from summed counts and hours; a site without man-hours makes them incomplete, not lower',
+      !!pRow && fRow?.kind === 'unit' && fRow.hours === null && ovw.consolidated.complete === false && ovw.consolidated.counts.recordable >= pRow.counts.recordable && ovw.consolidated.rates.trir === pRow.rates.trir, JSON.stringify({ c: ovw.consolidated.counts, trir: ovw.consolidated.rates.trir, p: pRow?.rates.trir }));
+    record('overview: how the procedures were kept (deadlines met on time, late, overdue) and reporting times', ovw.compliance.total > 0 && ovw.compliance.total === ovw.compliance.onTime + ovw.compliance.late + ovw.compliance.overdue && ovw.process.reportingMedianHours !== null && ovw.kpis.length > 5);
+    record('overview: someone who does not see the safety records sees no place', (await cases.overview(ctxOf(rep2), { from: '2026-01-01', to: '2026-01-31' })).places.length === 0);
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

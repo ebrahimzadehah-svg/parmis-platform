@@ -97,7 +97,7 @@ export interface LeadCounts { toolbox: number; toolboxPeople: number; inspection
 
 export interface HseStats {
   manHours: number; incidents: number; nearMisses: number; seriousNearMisses: number; firstAid: number; recordable: number; lti: number; fatalities: number;
-  daysAway: number; daysRestricted: number; trir: number | null; ltifr: number | null; dart: number | null; severity: number | null;
+  daysAway: number; daysRestricted: number; dartCases: number; trir: number | null; ltifr: number | null; dart: number | null; severity: number | null;
   daysWithoutLti: number | null; lastLti: string | null; byCategory: Record<IncidentCategory, number>;
   cases: number; thirdParty: number; illnesses: number; highPotential: number; pse: { tier1: number; tier2: number; tier3: number; rate1: number | null; rate2: number | null };
   observations: number; unsafe: number; closedUnsafe: number; closeRate: number | null; positive: number;
@@ -137,7 +137,7 @@ export function hseStats(p: {
     manHours: Math.round(manHours), incidents: inc.length, nearMisses: inc.filter((i) => i.kind === 'near-miss').length,
     seriousNearMisses: inc.filter((i) => i.kind === 'near-miss' && (i.potential === 'high' || i.potential === 'critical')).length,
     firstAid: cases.firstAid, recordable, lti, fatalities: cases.fatalities,
-    daysAway, daysRestricted: cases.daysRestricted,
+    daysAway, daysRestricted: cases.daysRestricted, dartCases: cases.dart,
     trir: rate(recordable, manHours, 200_000), ltifr: rate(lti, manHours, 1_000_000), dart: rate(cases.dart, manHours, 200_000), severity: rate(daysAway, manHours, 200_000),
     byCategory: Object.fromEntries(INCIDENT_CATEGORIES.map((c) => [c, inc.filter((i) => catOf(i) === c).length])) as Record<IncidentCategory, number>,
     cases: cases.cases, thirdParty: cases.thirdParty, illnesses: cases.illnesses, highPotential: inc.filter((i) => i.hipo).length,

@@ -10,7 +10,7 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   DIMENSIONS, casesOf, checkPersons, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
-  investigationBlocks, needsFormalInvestigation, requiresInvestigation, zonedTime, type IncidentRunFacts, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
+  investigationBlocks, needsFormalInvestigation, requiresInvestigation, zonedTime, addDuration, ruleById, suggestRules, consolidate, KPI_DEFINITIONS, type SiteCounts, type IncidentRunFacts, type RuleFacts, type WorkCalendar, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
   type AffectedPerson, type CaseFacts, type IncidentStatus, type IncidentStep, type InjuryClass, type ProcessSafety, type Regulatory, type Severity, type SeveritySet,
 } from '@pax/domain';
 import type { ClassificationBody, IncidentDetailsBody, IncidentStepBody, PersonsBody, ProcessSafetyBody, QuickReportBody, RegulatoryBody, RequestContext } from '@pax/shared';
@@ -41,6 +41,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ZERO: SeveritySet = { people: 0, environment: 0, asset: 0, operations: 0 };
 const OPEN: IncidentStatus[] = ['draft', 'reported', 'assessed', 'investigating', 'review', 'actions'];
 const SUBJECT = (id: string) => ({ module: 'hse-quality', type: 'incident', id });
+interface Obligation { ruleId: string; applies: boolean; reason: string | null; decidedBy: string; decidedAt: string; triggerAt: string | null; due: string | null; deadlineId: string | null; submittedAt: string | null; submittedBy: string | null; reference: string | null }
 /* stages a person finishes by hand from the timeline; the others follow the steps of the case */
 const MANUAL_STAGES: Record<string, { manageOnly: boolean }> = { contain: { manageOnly: false }, prelim: { manageOnly: false }, regulatory: { manageOnly: true }, formal: { manageOnly: false }, capa: { manageOnly: true }, effect: { manageOnly: true } };
 
@@ -443,6 +444,141 @@ export class IncidentService {
     const s = await this.procedures.extensionSubject(a.db, extensionId);
     if (!s || s.id !== id) throw notFound();
     await a.db.transaction().execute((trx) => this.procedures.decideExtension(trx, ctx, extensionId, approve, note));
+  }
+
+  /* ---------------------------------------------------------------- reporting obligations (ADR-047 phase 5) */
+
+  /* the country of the place: its unit's, else its legal entity's, else the company's */
+  private async countryOf(db: Kysely<any>, r: Row): Promise<string | null> {
+    if (r.operational_unit_id) { const u = await db.selectFrom('core_operational_units').select('country').where('id', '=', r.operational_unit_id).executeTakeFirst(); if (u?.country) return u.country; }
+    if (r.legal_entity_id) { const le = await db.selectFrom('core_legal_entities').select('country').where('id', '=', r.legal_entity_id).executeTakeFirst(); if (le?.country) return le.country; }
+    const c = await db.selectFrom('core_company_profiles').select('country').executeTakeFirst();
+    return c?.country ?? null;
+  }
+  private async ruleFacts(db: Kysely<any>, r: Row): Promise<RuleFacts> {
+    const persons = (await this.personsOf(db, r.id)).filter((p) => p.employer !== 'third-party');
+    const has = (c: string) => persons.some((p) => p.injuryClass === c);
+    return {
+      country: await this.countryOf(db, r),
+      workforce: { fatality: has('fatality'), hospitalized: false, amputation: persons.some((p) => p.permanent), eyeLoss: false, lostTime: has('lost-time'), injury: persons.some((p) => !!p.injuryClass && p.injuryClass !== 'first-aid') || has('first-aid') },
+      ownEmployeeInjured: persons.some((p) => p.employer === 'own' && !!p.injuryClass),
+    };
+  }
+  private stored(r: Row): { reg: Regulatory & { obligations?: Obligation[] }; list: Obligation[] } {
+    const reg = (r.regulatory ? json<Regulatory & { obligations?: Obligation[] }>(r.regulatory) : null) ?? ({ reportable: 'to-assess' } as Regulatory & { obligations?: Obligation[] });
+    return { reg, list: reg.obligations ?? [] };
+  }
+
+  /* the rules that may apply, as suggestions, with what was decided about each */
+  async obligations(ctx: RequestContext, id: string) {
+    const { r, a } = await this.row(ctx, id);
+    if (!a.view) throw denied('The reporting obligations are read by those who see the safety records');
+    const f = await this.ruleFacts(a.db, r);
+    const { list } = this.stored(r);
+    const view = (ruleId: string, applies: 'yes' | 'possible' | 'no') => {
+      const rule = ruleById(ruleId)!;
+      const { applies: _x, ...rest } = rule as typeof rule & { applies: unknown }; void _x;
+      return { ...rest, suggestion: applies, decision: list.find((o) => o.ruleId === ruleId) ?? null };
+    };
+    const suggested = suggestRules(f).map((x) => view(x.rule.id, x.applies));
+    const decidedOnly = list.filter((o) => !suggested.some((x) => x.id === o.ruleId) && ruleById(o.ruleId)).map((o) => view(o.ruleId, 'no'));
+    return { country: f.country, items: [...suggested, ...decidedOnly], can: { manage: a.manage && r.status !== 'void' }, names: await this.hse.names(list.flatMap((o) => [o.decidedBy, o.submittedBy ?? ''])) };
+  }
+
+  /* a safety officer decides whether a rule applies; when it does, its deadline is computed from the rule's own trigger
+     (the employer's awareness by default) and calculation, and becomes a statutory deadline of the case */
+  async decideObligation(ctx: RequestContext, id: string, b: { ruleId: string; applies: boolean; triggerAt?: string | null; reason?: string | null }): Promise<void> {
+    const { r, a } = await this.row(ctx, id);
+    if (!a.manage) throw denied('A safety officer decides on a reporting obligation');
+    if (r.status === 'void') throw state('A void incident does not change');
+    const rule = ruleById(b.ruleId);
+    if (!rule) throw new ProblemException(400, 'validation', 'Unknown rule', {}, [{ path: 'ruleId', message: 'unknown' }]);
+    const { reg, list } = this.stored(r);
+    if (list.some((o) => o.ruleId === b.ruleId)) throw state('Already decided');
+    if (!b.applies && !(b.reason && b.reason.trim().length >= 3)) throw new ProblemException(400, 'validation', 'Say why it does not apply', {}, [{ path: 'reason', message: 'required' }]);
+    const now = new Date().toISOString();
+    const o: Obligation = { ruleId: b.ruleId, applies: b.applies, reason: b.reason ?? null, decidedBy: a.me, decidedAt: now, triggerAt: null, due: null, deadlineId: null, submittedAt: null, submittedBy: null, reference: null };
+    await a.db.transaction().execute(async (trx) => {
+      if (b.applies) {
+        const where = this.hse.where(r);
+        const place = await this.calendars.forPlace(trx, { projectId: where.projectId, operationalUnitId: where.unitId });
+        const trigger = b.triggerAt ? Date.parse(b.triggerAt) : r.employer_aware_at ? Date.parse(iso(r.employer_aware_at)!) : Date.parse(iso(r.created_at)!);
+        const cal: WorkCalendar = rule.calendar === 'except-sundays-and-holidays'
+          ? { timeZone: place.timeZone, workDays: [1, 2, 3, 4, 5, 6], hours: [{ start: '00:00', end: '24:00' }], holidays: place.holidays }
+          : { timeZone: place.timeZone, workDays: [0, 1, 2, 3, 4, 5, 6], hours: [{ start: '00:00', end: '24:00' }], holidays: [] };
+        const due = addDuration(trigger, rule.amount, rule.unit, cal);
+        o.triggerAt = new Date(trigger).toISOString(); o.due = new Date(due).toISOString();
+        o.deadlineId = await this.procedures.addDeadline(trx, ctx, SUBJECT(id), { kind: 'statutory', label: `${rule.authority.en}: ${rule.title.en}`.slice(0, 300), source: `${rule.reference} — ${rule.url} (read ${rule.readOn}; ${rule.review})`, trigger: rule.trigger, triggerAt: trigger, due, owners: [a.me] });
+      }
+      const next = { ...reg, reportable: b.applies ? 'yes' as const : reg.reportable, obligations: [...list, o] };
+      await this.bump(trx, r, a.me, { regulatory: JSON.stringify(next) });
+      await this.history(trx, r.id, 'regulatory', null, { rule: b.ruleId, applies: b.applies, due: o.due }, b.reason ?? null, a.me);
+      await this.audit.record(trx, ctx, { action: 'hse.incident.obligation', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { rule: b.ruleId, applies: b.applies, due: o.due, reason: b.reason ?? null } });
+    });
+  }
+
+  /* the notification was made by a person, outside PAX: its date and reference are the evidence */
+  async submitObligation(ctx: RequestContext, id: string, ruleId: string, b: { at: string; reference?: string | null }): Promise<void> {
+    const { r, a } = await this.row(ctx, id);
+    if (!a.manage) throw denied('A safety officer records the notification');
+    const { reg, list } = this.stored(r);
+    const o = list.find((x) => x.ruleId === ruleId && x.applies);
+    if (!o) throw state('This obligation was not found to apply');
+    if (o.submittedAt) throw state('Already recorded');
+    o.submittedAt = new Date(b.at).toISOString(); o.submittedBy = a.me; o.reference = b.reference ?? null;
+    await a.db.transaction().execute(async (trx) => {
+      if (o.deadlineId) await this.procedures.meetDeadline(trx, ctx, o.deadlineId, [o.submittedAt, o.reference].filter(Boolean).join(' · '));
+      await this.bump(trx, r, a.me, { regulatory: JSON.stringify({ ...reg, obligations: list }) });
+      await this.history(trx, r.id, 'regulatory', null, { rule: ruleId, submittedAt: o.submittedAt, reference: o.reference }, null, a.me);
+      await this.audit.record(trx, ctx, { action: 'hse.incident.obligation-submitted', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { rule: ruleId, at: o.submittedAt, reference: o.reference } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- company-wide overview (ADR-047 phase 5) */
+
+  /* every project and every site the reader may see, their counts and man-hours, the company's figures computed from
+     the summed counts and hours (never an average of rates), and how the incident procedures were kept */
+  async overview(ctx: RequestContext, q: { from: string; to: string }) {
+    if (q.to < q.from) throw new ProblemException(400, 'validation', 'The period runs forward', {}, [{ path: 'to', message: 'order' }]);
+    const db = this.hse.dbOf(ctx);
+    const places: { kind: 'project' | 'unit'; id: string; code: string; name: string; hours: number | null; counts: SiteCounts; stats: Awaited<ReturnType<HseService['dashboard']>>['stats']; incidentIds: string[]; timeZone: string }[] = [];
+    for (const p of await this.hse.projectsOf(ctx)) {
+      const d = await this.hse.dashboard(ctx, p.id, q).catch(() => null);
+      if (!d) continue;
+      const cal = await this.calendars.forPlace(db, { projectId: p.id });
+      places.push({ kind: 'project', id: p.id, code: p.code, name: p.name, hours: d.stats.manHours > 0 ? d.stats.manHours : null, counts: this.countsOf(d.stats, d.stats.manHours > 0 ? d.stats.manHours : null), stats: d.stats, incidentIds: d.incidents.map((i) => i.id), timeZone: cal.timeZone });
+    }
+    const unitIds = [...new Set((await db.selectFrom('hse_incidents').select('operational_unit_id').where('project_id', 'is', null).where('operational_unit_id', 'is not', null).execute()).map((r) => fromBin(r.operational_unit_id)))];
+    for (const uid of unitIds) {
+      const d = await this.hse.dashboard(ctx, { unitId: uid }, q).catch(() => null);
+      if (!d) continue;
+      const u = await db.selectFrom('core_operational_units').select(['code', 'name']).where('id', '=', toBin(uid)).executeTakeFirst();
+      const cal = await this.calendars.forPlace(db, { operationalUnitId: uid });
+      places.push({ kind: 'unit', id: uid, code: u?.code ?? '', name: u?.name ?? '', hours: null, counts: this.countsOf(d.stats, null), stats: d.stats, incidentIds: d.incidents.map((i) => i.id), timeZone: cal.timeZone });
+    }
+    const all = places.flatMap((p) => p.incidentIds);
+    const rows = all.length ? await db.selectFrom('hse_incidents').select(['id', 'occurred_on', 'occurred_time', 'created_at', 'closed_at', 'status', 'reopened', 'investigation_due', 'project_id', 'operational_unit_id']).where('id', 'in', all.map(toBin)).execute() : [];
+    const tzOf = (r: Row) => places.find((p) => p.incidentIds.includes(fromBin(r.id)))?.timeZone ?? 'UTC';
+    /* hours from the occurrence (local time of the place) to the report */
+    const reporting = rows.map((r) => (Date.parse(iso(r.created_at)!) - zonedTime(day(r.occurred_on)!, r.occurred_time ?? '00:00', tzOf(r))) / 3_600_000).filter((h) => h >= 0).sort((x, y) => x - y);
+    const closing = rows.filter((r) => r.closed_at).map((r) => (Date.parse(iso(r.closed_at)!) - Date.parse(iso(r.created_at)!)) / 86_400_000);
+    const median = (v: number[]) => (v.length ? Math.round((v.length % 2 ? v[(v.length - 1) / 2]! : (v[v.length / 2 - 1]! + v[v.length / 2]!) / 2) * 10) / 10 : null);
+    const compliance = await this.procedures.compliance(db, 'hse-quality', all, Date.parse(`${q.from}T00:00:00Z`), Date.parse(`${q.to}T23:59:59Z`));
+    return {
+      from: q.from, to: q.to,
+      places: places.map(({ incidentIds, stats, ...p }) => ({ ...p, incidents: stats.incidents, highPotential: stats.highPotential, rates: { trir: stats.trir, ltifr: stats.ltifr, dart: stats.dart } , openActions: stats.openActions, overdueActions: stats.overdueActions, incidentCount: incidentIds.length })),
+      consolidated: consolidate(places.map((p) => p.counts)),
+      process: {
+        reportingMedianHours: median(reporting), reportedWithin24h: reporting.length ? Math.round((reporting.filter((h) => h <= 24).length / reporting.length) * 100) : null,
+        closingMedianDays: median(closing.sort((x, y) => x - y)), reopened: rows.filter((r) => Number(r.reopened) > 0).length,
+        investigationsOverdue: rows.filter((r) => r.investigation_due && ['assessed', 'investigating'].includes(r.status) && day(r.investigation_due)! < today()).length,
+        open: rows.filter((r) => OPEN.includes(r.status)).length,
+      },
+      compliance, kpis: KPI_DEFINITIONS,
+    };
+  }
+  private countsOf(s: Awaited<ReturnType<HseService['dashboard']>>['stats'], hours: number | null): SiteCounts {
+    return { recordable: s.recordable, lti: s.lti, dartCases: s.dartCases, daysAway: s.daysAway, pse1: s.pse.tier1, pse2: s.pse.tier2, hipo: s.highPotential, hours };
   }
 
   /* ---------------------------------------------------------------- lifecycle */

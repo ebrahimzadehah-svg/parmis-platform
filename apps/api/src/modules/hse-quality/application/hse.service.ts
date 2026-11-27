@@ -60,6 +60,7 @@ export class HseService {
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+  dbOf(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Safety records are written by people'); return ctx.actor.userId; }
   private async can(ctx: RequestContext, permission: string, scope: Scope) { return (await this.authz.check(ctx, permission, scope)).allowed; }
   async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
@@ -244,6 +245,33 @@ export class HseService {
     return { items: items.map((i) => ({ ...i, sourceNumber: src.get(i.sourceId) ?? null })), can: { manage: a.manage }, controls: { profile: c.profile, ...c.map }, me: a.me, names: await this.names(items.flatMap((i) => [i.owner, i.verifiedBy ?? ''])) };
   }
 
+  private async unitDashboard(a: Awaited<ReturnType<HseService['accessAt']>>, unitId: string, q: { from: string; to: string }) {
+    const rows = await a.db.selectFrom('hse_incidents').selectAll().where('operational_unit_id', '=', toBin(unitId)).where('project_id', 'is', null).where('occurred_on', '<=', q.to).execute();
+    const people = new Map<string, AffectedPerson[]>();
+    if (rows.length) for (const p of await a.db.selectFrom('hse_incident_persons').select(['incident_id', 'employer', 'injury_class', 'illness', 'permanent', 'days_away', 'days_restricted']).where('incident_id', 'in', rows.map((r) => r.id)).execute()) {
+      const k = fromBin(p.incident_id); const l = people.get(k) ?? [];
+      l.push({ id: String(l.length), person: '-', employer: p.employer, injuryClass: p.injury_class ?? null, illness: Boolean(p.illness), permanent: Boolean(p.permanent), daysAway: Number(p.days_away), daysRestricted: Number(p.days_restricted) });
+      people.set(k, l);
+    }
+    const incidents = rows.map((r) => {
+      const id = fromBin(r.id); const sev = r.severity ? json<{ potential?: Partial<SeveritySet> }>(r.severity) : {}; const ps = r.process_safety ? json<{ confirmedTier?: 0 | 1 | 2 | 3 | null }>(r.process_safety) : null;
+      const persons = people.get(id) ?? []; const w = worstPerson(persons);
+      return { id, number: r.number as string, title: r.title as string, occurredOn: day(r.occurred_on)!, kind: r.kind as IncidentKind, potential: r.potential as Potential, status: r.status as string,
+        injuryClass: (w?.injuryClass ?? r.injury_class ?? null) as InjuryClass | null, permanent: !!(w?.permanent ?? r.permanent), daysAway: Number(r.days_away), daysRestricted: Number(r.days_restricted),
+        persons, hipo: isHighPotential(sev.potential), potentialSeverity: worst(sev.potential), pseTier: ps?.confirmedTier ?? null,
+        category: incidentCategory({ kind: (w?.injuryClass ? 'injury' : r.kind) as IncidentKind, injuryClass: w?.injuryClass ?? r.injury_class, permanent: !!(w?.permanent ?? r.permanent) }) };
+    });
+    const actions = (await a.db.selectFrom('wf_capa_actions').select(['due_on', 'status']).where('source_module', '=', 'hse-quality').where('operational_unit_id', '=', toBin(unitId)).where('project_id', 'is', null).execute()).map((x) => ({ dueOn: day(x.due_on), status: legacyOf(x.status as CapaState) }));
+    const lead = { toolbox: 0, toolboxPeople: 0, inspections: 0, trainingHours: 0 };
+    const stats = hseStats({ from: q.from, to: q.to, hours: new Map(), incidents, observations: [], actions, lead, today: today() });
+    return { from: q.from, to: q.to, site: false, stats, lead, days: [] as { date: string; hours: number }[],
+      incidents: incidents.filter((i) => i.occurredOn >= q.from && i.status !== 'void').map(({ persons, ...i }) => ({ ...i, persons: persons.map((p) => ({ employer: p.employer, injuryClass: p.injuryClass, permanent: p.permanent, daysAway: p.daysAway, daysRestricted: p.daysRestricted })) })),
+      observations: [] as { createdOn: string; kind: string; status: string; closedOn: string | null }[] };
+  }
+
+  /* the projects the reader sees (for the company-wide safety overview) */
+  projectsOf(ctx: RequestContext) { return this.company.listProjects(ctx); }
+
   /* ---------------------------------------------------------------- observations */
 
   private observationView(r: Row) {
@@ -377,10 +405,15 @@ export class HseService {
   }
 
   /* the statistics of [from, to] and its days (the browser groups them by the reader's months with the same engine) */
-  async dashboard(ctx: RequestContext, projectId: string, q: { from: string; to: string; allUnits?: boolean }) {
-    const a = await this.access(ctx, projectId);
+  /* the statistics of a project, or of a site's own incidents (ADR-047: a site without a project has no man-hours yet,
+     so its rates stay empty rather than wrong) */
+  async dashboard(ctx: RequestContext, at: string | Where, q: { from: string; to: string; allUnits?: boolean }) {
+    const w: Where = typeof at === 'string' ? { projectId: at } : at;
+    const a = await this.accessAt(ctx, w);
     if (!a.view) throw denied('The safety statistics need the right to see the safety records');
     if (q.to < q.from) throw new ProblemException(400, 'validation', 'The period runs forward', {}, [{ path: 'to', message: 'order' }]);
+    if (!w.projectId) return this.unitDashboard(a, w.unitId!, q);
+    const projectId = w.projectId;
     const site = await this.withSite(ctx);
     /* the hours since the project's first report: the days without a lost-time injury may start before the period */
     const start = '2000-01-01';
