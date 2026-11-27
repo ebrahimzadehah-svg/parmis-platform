@@ -185,7 +185,23 @@ interface MyTask {
   stageId: string; runId: string; node: string; kind: string; name: Text; round: number; activatedAt: string | null; timeZone: string;
   subject: { module: string; type: string; id: string; title: string; link: string | null }; due: string | null; originalDue: string | null; breached: boolean; clock: ClockState;
 }
-export function useMyTasks() { return useResource((signal) => api<{ items: MyTask[]; now: string }>('GET', '/workflow/my-tasks', { signal }), [], ['hse', 'tasks']); }
+interface MyAction { id: string; reference: string | null; title: string; sourceModule: string; sourceType: string; sourceId: string; dueOn: string | null; overdue: boolean; priority: string; state: string }
+export function useMyTasks() { return useResource((signal) => api<{ items: MyTask[]; now: string; actions?: MyAction[] }>('GET', '/workflow/my-tasks', { signal }), [], ['hse', 'tasks', 'forms']); }
+/* where an action's record is */
+const actionLink = (a: MyAction) => (a.sourceModule === 'hse-quality' ? `/hse/${a.sourceType === 'incident' ? 'inc' : 'obs'}/${a.sourceId}` : a.sourceModule === 'forms' ? `/forms/${a.sourceId}` : '/');
+function ActionRows({ items }: { items: MyAction[] }) {
+  const { t, fmt } = useT();
+  return (
+    <ul className="divide-y divide-line">{items.map((a) => (
+      <li key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-surface-2">
+        <button type="button" onClick={() => navigate(actionLink(a))} className="min-w-0 flex-1 text-start">
+          <span className="block truncate font-medium">{a.reference && <span className="num me-1 text-fg-2" dir="ltr">{a.reference}</span>}{a.title}</span>
+          <span className="block truncate text-xs text-fg-2">{(t.hse.capa.priorities as Record<string, string>)[a.priority] ?? a.priority}</span>
+        </button>
+        {a.dueOn ? <Badge tone={a.overdue ? 'danger' : 'neutral'}>{a.overdue && <AlertTriangle className="me-1 inline size-3" />}{fmt.date(a.dueOn)}</Badge> : <span className="text-2xs text-fg-3">{t.proc.noDeadline}</span>}
+      </li>))}</ul>
+  );
+}
 
 export function TaskRows({ items, now, limit }: { items: MyTask[]; now: string; limit?: number }): ReactNode {
   const { t, lang, fmt } = useT();
@@ -210,9 +226,12 @@ export function MyTasksPage() {
   return (
     <Shell crumbs={[{ label: t.proc.myTasks }]}>
       <PageHeader title={t.proc.myTasks} sub={t.proc.myTasksSub} />
-      <Panel flush title={t.proc.myTasks} icon={<ListChecks className="size-4" />}>
-        <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="px-4 py-5 text-sm text-fg-2">{t.proc.none}</p> : <TaskRows items={d.items} now={d.now} />}</Loaded>
-      </Panel>
+      <div className="flex flex-col gap-4">
+        <Panel flush title={t.proc.myTasks} icon={<ListChecks className="size-4" />}>
+          <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="px-4 py-5 text-sm text-fg-2">{t.proc.none}</p> : <TaskRows items={d.items} now={d.now} />}</Loaded>
+        </Panel>
+        {(r.data?.actions?.length ?? 0) > 0 && <Panel flush title={t.hse.capa.myActions} icon={<ListChecks className="size-4" />}><ActionRows items={r.data!.actions!} /></Panel>}
+      </div>
     </Shell>
   );
 }

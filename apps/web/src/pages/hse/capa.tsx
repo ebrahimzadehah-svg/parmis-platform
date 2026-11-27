@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react';
 import { CalendarClock, FileCheck2, Pencil, X } from 'lucide-react';
 import { Badge, Button, Dialog, DialogClose, SheetContent, cn } from '@pax/ui';
-import { ACTION_TYPES, CONTROL_LEVELS, PRIORITIES, weakControlsOnly, type ActionType, type ControlLevel, type Extension, type Priority } from '@pax/domain';
+import { CAPA_KINDS, CONTROL_LEVELS, PRIORITIES, weakControlsOnly, type CapaKind, type ControlLevel, type Extension, type Priority } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -14,13 +14,14 @@ import { useT } from '@/lib/i18n';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { FileChips, FilesInput } from '../forms/files';
-import { ACT_TONE, PRIO_TONE, type HseAction } from './hse';
+import { ACT_TONE, PRIO_TONE, STATE_TONE, type HseAction } from './hse';
 
 interface Detail extends HseAction {
-  actionType: ActionType; priority: Priority; controlLevel: ControlLevel | null; causeId: string | null; riskObjective: string | null; responsibleOrg: string | null;
+  actionType: CapaKind; priority: Priority; controlLevel: ControlLevel | null; causeId: string | null; riskObjective: string | null; responsibleOrg: string | null;
   originalDue: string; extensions: Extension[]; extensionPending: boolean; estimatedCost: number | null; actualCost: number | null; currency: string | null;
   effectivenessCriteria: string | null; effectivenessDue: string | null; evidenceNote: string | null; doneAt: string | null; verifiedAt: string | null;
-  files: FileMeta[]; can: { manage: boolean; owner: boolean }; names: Record<string, string | null>;
+  residualRisk: 'low' | 'medium' | 'high' | 'critical' | null; reviewedBy: string | null; reviewedAt: string | null;
+  files: FileMeta[]; can: { manage: boolean; owner: boolean; steps?: string[] }; names: Record<string, string | null>;
 }
 const EXT_TONE = { pending: 'warning', approved: 'success', rejected: 'neutral' } as const;
 
@@ -45,7 +46,7 @@ function Body({ d }: { d: Detail }) {
   const toast = useToast();
   const [dlg, setDlg] = useState<null | 'edit' | 'extend' | 'evidence' | { decide: boolean }>(null);
   const name = (u?: string | null) => (u ? d.names[u] ?? '—' : '—');
-  const live = d.status !== 'verified' && d.status !== 'cancelled';
+  const live = d.state ? ['assigned', 'in-progress', 'implemented', 'verified'].includes(d.state) : d.status !== 'verified' && d.status !== 'cancelled';
   const pending = d.extensions.find((e) => e.status === 'pending');
   const weak = weakControlsOnly(d.priority, [d.controlLevel]);
   const money = (n: number | null) => (n === null ? '—' : `${fmt.num(n)}${d.currency ? ` ${d.currency}` : ''}`);
@@ -55,7 +56,8 @@ function Body({ d }: { d: Detail }) {
         <p className="num text-xs text-fg-2" dir="ltr">{d.reference ?? '—'}</p>
         <h2 className="text-lg font-semibold">{d.title}</h2>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          <Badge tone={ACT_TONE[d.status]}>{h.actionStatuses[d.status]}</Badge><Badge tone={PRIO_TONE[d.priority]}>{c.priorities[d.priority]}</Badge>
+          <Badge tone={d.state ? STATE_TONE[d.state] : ACT_TONE[d.status]}>{d.state ? c.states[d.state] : h.actionStatuses[d.status]}</Badge>{d.temporary && <Badge tone="warning">{c.temporary}</Badge>}
+          {d.residualRisk && <span className="text-xs text-fg-2">{c.residual}: {c.priorities[d.residualRisk]}</span>}<Badge tone={PRIO_TONE[d.priority]}>{c.priorities[d.priority]}</Badge>
           <span className="text-xs text-fg-2">{c.types[d.actionType]}{d.controlLevel && ` · ${c.controls[d.controlLevel]}`}</span>
           {d.can.manage && live && <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setDlg('edit')}><Pencil className="size-3.5" />{c.edit}</Button>}
         </div>
@@ -73,7 +75,7 @@ function Body({ d }: { d: Detail }) {
 
       <section className="rounded-lg border border-line p-3">
         <div className="mb-2 flex items-center gap-2"><CalendarClock className="size-4 text-fg-2" /><h3 className="text-sm font-medium">{c.extensions}</h3>
-          {live && d.status === 'open' && !pending && (d.can.owner || d.can.manage) && <Button size="sm" variant="secondary" className="ms-auto" onClick={() => setDlg('extend')}>{c.askMore}</Button>}</div>
+          {live && (d.state ? ['assigned', 'in-progress'].includes(d.state) : d.status === 'open') && !pending && (d.can.owner || d.can.manage) && <Button size="sm" variant="secondary" className="ms-auto" onClick={() => setDlg('extend')}>{c.askMore}</Button>}</div>
         {d.extensions.length === 0 ? <p className="text-xs text-fg-2">{c.noExtensions}</p> : <ol className="flex flex-col gap-1.5 text-xs">{[...d.extensions].reverse().map((e) => (
           <li key={e.id} className="rounded-md bg-surface-2 px-2 py-1.5">
             <p className="flex flex-wrap items-center gap-1.5"><span className="num">{fmt.date(e.from)} → {fmt.date(e.to)}</span><Badge tone={EXT_TONE[e.status]}>{c.extStates[e.status]}</Badge><span className="text-fg-2">{name(e.by)} · {fmt.dateTime(e.at)}</span></p>
@@ -119,7 +121,7 @@ function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const c = t.hse.capa;
   const submit = useSubmit();
   const [title, setTitle] = useState(d.title);
-  const [type, setType] = useState<ActionType>(d.actionType);
+  const [type, setType] = useState<CapaKind>(d.actionType);
   const [priority, setPriority] = useState<Priority>(d.priority);
   const [control, setControl] = useState<ControlLevel | ''>(d.controlLevel ?? '');
   const [riskObjective, setRiskObjective] = useState(d.riskObjective ?? '');
@@ -137,7 +139,7 @@ function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
         estimatedCost: num(est), actualCost: num(act), currency: cur || null, effectivenessCriteria: criteria.trim() || null, effectivenessDue: effDue || null } }))}>
       <TextField label={t.hse.actionTitle} value={title} onChange={setTitle} maxLength={300} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField label={c.type} value={type} onChange={(v) => setType(v as ActionType)} options={ACTION_TYPES.map((k) => ({ value: k, label: c.types[k] }))} />
+        <SelectField label={c.type} value={type} onChange={(v) => setType(v as CapaKind)} options={CAPA_KINDS.map((k) => ({ value: k, label: c.types[k] }))} />
         <SelectField label={c.priority} value={priority} onChange={(v) => setPriority(v as Priority)} options={PRIORITIES.map((k) => ({ value: k, label: c.priorities[k] }))} />
         <SelectField label={c.control} value={control} onChange={(v) => setControl(v as ControlLevel | '')} options={[{ value: '', label: '—' }, ...CONTROL_LEVELS.map((k) => ({ value: k, label: c.controls[k] }))]} />
       </div>

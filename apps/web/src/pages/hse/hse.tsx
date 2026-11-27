@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ClipboardCheck, Download, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, ordinal, type Tone } from '@pax/ui';
 import {
-  ACTION_TYPES, CONTROL_LEVELS, EVENT_TYPES, INCIDENT_CATEGORIES, PRIORITIES, weakControlsOnly, type ActionType, type ControlLevel, type Priority, INCIDENT_KINDS, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, hseStats, toCsv,
+  CAPA_KINDS, CONTROL_LEVELS, EVENT_TYPES, INCIDENT_CATEGORIES, PRIORITIES, weakControlsOnly, type CapaKind, type CapaState, type ControlLevel, type Priority, INCIDENT_KINDS, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, hseStats, toCsv,
   type HseStats, type IncidentCategory, type IncidentKind, type InjuryClass, type Potential,
 } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -43,7 +43,9 @@ export interface Observation {
 export interface HseAction {
   id: string; sourceType: 'incident' | 'observation'; sourceId: string; sourceNumber?: string | null; title: string; kind: 'corrective' | 'preventive'; owner: string; dueOn: string;
   status: 'open' | 'done' | 'verified' | 'cancelled'; history: { at: string; by: string; step: string; note: string | null }[]; verifiedBy: string | null; overdue: boolean;
-  reference?: string | null; actionType?: ActionType; priority?: Priority; controlLevel?: ControlLevel | null; causeId?: string | null; originalDue?: string; extensionPending?: boolean;
+  /* ADR-047: the step of the shared register (assigned, implemented, verified, effective…) */
+  state?: CapaState; round?: number; temporary?: boolean;
+  reference?: string | null; actionType?: CapaKind; priority?: Priority; controlLevel?: ControlLevel | null; causeId?: string | null; originalDue?: string; extensionPending?: boolean;
 }
 export const PRIO_TONE: Record<Priority, Tone> = { low: 'neutral', medium: 'info', high: 'warning', critical: 'danger' };
 
@@ -529,7 +531,7 @@ export function ActionTable({ rows, manage, me, names, withSource, selfVerify }:
   const { t, fmt } = useT();
   const h = t.hse;
   const toast = useToast();
-  const [dlg, setDlg] = useState<null | { a: HseAction; step: 'done' | 'verify' | 'reopen' | 'cancel' }>(null);
+  const [dlg, setDlg] = useState<null | { a: HseAction; step: ActStep }>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   return (
     <>
@@ -546,12 +548,13 @@ export function ActionTable({ rows, manage, me, names, withSource, selfVerify }:
                     <p className="flex flex-wrap items-center gap-1 text-fg-2">{a.priority && <Badge tone={PRIO_TONE[a.priority]}>{h.capa.priorities[a.priority]}</Badge>}{a.actionType ? h.capa.types[a.actionType] : h.actionKinds[a.kind]}{a.controlLevel && <span>· {h.capa.controls[a.controlLevel]}</span>}{a.extensionPending && <Badge tone="warning">{h.capa.pending}</Badge>}</p>{last?.note && <p className="text-2xs text-fg-2">{h.steps[last.step as keyof typeof h.steps]}: {last.note}</p>}</td>
                   <td className="text-xs">{names[a.owner] ?? '—'}</td>
                   <td className={cn('num whitespace-nowrap text-xs', a.overdue && 'font-medium text-danger')}>{fmt.date(a.dueOn)}{a.overdue && <p className="text-2xs">{h.overdue}</p>}</td>
-                  <td><Badge tone={ACT_TONE[a.status]}>{h.actionStatuses[a.status]}</Badge></td>
+                  <td><Badge tone={a.state ? STATE_TONE[a.state] : ACT_TONE[a.status]}>{a.state ? h.capa.states[a.state] : h.actionStatuses[a.status]}</Badge>{a.temporary && <Badge className="ms-1" tone="warning">{h.capa.temporary}</Badge>}{(a.round ?? 1) > 1 && <span className="ms-1 text-2xs text-fg-2">{fill(t.proc.round, { n: String(a.round) })}</span>}</td>
                   <td className="whitespace-nowrap">
                     {a.status === 'open' && (a.owner === me || manage) && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'done' })}>{h.markDone}</Button>}
-                    {a.status === 'done' && manage && (a.owner !== me || selfVerify) && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'verify' })}>{h.verify}</Button>}
-                    {(a.status === 'done' || a.status === 'verified') && manage && <Button size="sm" variant="ghost" onClick={() => setDlg({ a, step: 'reopen' })}>{h.reopen}</Button>}
-                    {(a.status === 'open' || a.status === 'done') && manage && <Button size="sm" variant="ghost" onClick={() => setDlg({ a, step: 'cancel' })}>{h.cancelAction}</Button>}
+                    {(a.state ?? (a.status === 'done' ? 'implemented' : '')) === 'implemented' && manage && (a.owner !== me || selfVerify) && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'verify' })}>{h.verify}</Button>}
+                    {a.state === 'verified' && manage && <Button size="sm" variant="secondary" onClick={() => setDlg({ a, step: 'review' })}>{h.capa.review}</Button>}
+                    {['implemented', 'verified', 'effective', 'partially-effective'].includes(a.state ?? (a.status === 'done' ? 'implemented' : a.status === 'verified' ? 'effective' : '')) && manage && <Button size="sm" variant="ghost" onClick={() => setDlg({ a, step: 'reopen' })}>{h.reopen}</Button>}
+                    {['assigned', 'in-progress', 'implemented'].includes(a.state ?? (a.status === 'open' ? 'assigned' : a.status === 'done' ? 'implemented' : '')) && manage && <Button size="sm" variant="ghost" onClick={() => setDlg({ a, step: 'cancel' })}>{h.cancelAction}</Button>}
                   </td>
                 </tr>
               );
@@ -565,16 +568,26 @@ export function ActionTable({ rows, manage, me, names, withSource, selfVerify }:
   );
 }
 
-function StepDialog({ a, step, onClose, onDone }: { a: HseAction; step: 'done' | 'verify' | 'reopen' | 'cancel'; onClose: () => void; onDone: (m: string) => void }) {
+type ActStep = 'done' | 'verify' | 'review' | 'reopen' | 'cancel';
+export const STATE_TONE: Record<CapaState, Tone> = { assigned: 'warning', 'in-progress': 'warning', implemented: 'info', verified: 'info', effective: 'success', 'partially-effective': 'warning', ineffective: 'danger', completed: 'success', superseded: 'neutral', cancelled: 'neutral' };
+
+function StepDialog({ a, step, onClose, onDone }: { a: HseAction; step: ActStep; onClose: () => void; onDone: (m: string) => void }) {
   const { t } = useT();
   const toast = useToast();
   const h = t.hse;
   const [note, setNote] = useState('');
-  const needs = step !== 'verify';
+  const [outcome, setOutcome] = useState<'effective' | 'partially-effective' | 'ineffective'>('effective');
+  const [residual, setResidual] = useState<'' | 'low' | 'medium' | 'high' | 'critical'>('');
+  const needs = step !== 'verify' && !(step === 'review' && outcome !== 'ineffective');
+  const title = step === 'review' ? h.capa.review : h.stepTitles[step];
   return (
-    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={`${h.stepTitles[step]}: ${a.title}`} description={h.stepHelp[step]} submitLabel={h.stepTitles[step]} canSubmit={!needs || note.trim().length >= 3}
-      onSubmit={async () => { try { await api('POST', `/hse/actions/${a.id}/step`, { body: { step, note: note.trim() || null } }); invalidate('hse'); onDone(t.common.saved); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
-      <TextField label={h.stepNotes[step]} value={note} onChange={setNote} maxLength={1000} autoFocus optional={!needs} />
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={`${title}: ${a.title}`} description={step === 'review' ? h.capa.reviewHelp : h.stepHelp[step]} submitLabel={title} canSubmit={!needs || note.trim().length >= 3}
+      onSubmit={async () => { try { await api('POST', `/hse/actions/${a.id}/step`, { body: { step, note: note.trim() || null, ...(step === 'review' ? { outcome, residualRisk: residual || null } : {}) } }); invalidate('hse'); onDone(t.common.saved); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
+      {step === 'review' && <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label={h.capa.outcome} value={outcome} onChange={(v) => setOutcome(v as typeof outcome)} options={(['effective', 'partially-effective', 'ineffective'] as const).map((k) => ({ value: k, label: h.capa.states[k] }))} />
+        <SelectField label={h.capa.residual} value={residual} onChange={(v) => setResidual(v as typeof residual)} options={[{ value: '', label: '—' }, ...(['low', 'medium', 'high', 'critical'] as const).map((k) => ({ value: k, label: h.capa.priorities[k] }))]} />
+      </div>}
+      <TextField label={step === 'review' ? h.capa.reviewNote : h.stepNotes[step]} value={note} onChange={setNote} maxLength={1000} autoFocus optional={!needs} />
     </FormDialog>
   );
 }
@@ -584,7 +597,7 @@ export function NewActionDialog({ path, onClose, causes, preset }: { path: strin
   const h = t.hse;
   const people = usePeopleList();
   const [title, setTitle] = useState(preset?.title ?? '');
-  const [type, setType] = useState<ActionType>('corrective');
+  const [type, setType] = useState<CapaKind>('corrective');
   const [priority, setPriority] = useState<Priority>('medium');
   const [control, setControl] = useState<ControlLevel | ''>('');
   const [causeId, setCauseId] = useState(preset?.causeId ?? '');
@@ -594,10 +607,10 @@ export function NewActionDialog({ path, onClose, causes, preset }: { path: strin
   const weak = control !== '' && weakControlsOnly(priority, [control]);
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.addAction} description={h.addActionHelp} submitLabel={t.common.save} wide canSubmit={title.trim().length >= 3 && !!owner && !!dueOn}
-      onSubmit={async () => { await api('POST', path, { body: { title: title.trim(), kind: type === 'preventive' || type === 'systemic' ? 'preventive' : 'corrective', owner, dueOn, actionType: type, priority, controlLevel: control || null, causeId: causeId || null, effectivenessCriteria: criteria.trim() || null, ...(preset ? { recommendationId: preset.recommendationId } : {}) } }); invalidate('hse'); }}>
+      onSubmit={async () => { await api('POST', path, { body: { title: title.trim(), kind: type === 'preventive' || type === 'systemic' ? 'preventive' : 'corrective', owner, dueOn, actionType: type, temporary: type === 'containment', priority, controlLevel: control || null, causeId: causeId || null, effectivenessCriteria: criteria.trim() || null, ...(preset ? { recommendationId: preset.recommendationId } : {}) } }); invalidate('hse'); }}>
       <TextField label={h.actionTitle} value={title} onChange={setTitle} maxLength={300} autoFocus />
       <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField label={h.capa.type} value={type} onChange={(v) => setType(v as ActionType)} options={ACTION_TYPES.map((k) => ({ value: k, label: h.capa.types[k] }))} />
+        <SelectField label={h.capa.type} value={type} onChange={(v) => setType(v as CapaKind)} options={CAPA_KINDS.map((k) => ({ value: k, label: h.capa.types[k] }))} />
         <SelectField label={h.capa.priority} value={priority} onChange={(v) => setPriority(v as Priority)} options={PRIORITIES.map((k) => ({ value: k, label: h.capa.priorities[k] }))} />
         <SelectField label={h.capa.control} value={control} onChange={(v) => setControl(v as ControlLevel | '')} options={[{ value: '', label: '—' }, ...CONTROL_LEVELS.map((k) => ({ value: k, label: h.capa.controls[k] }))]} />
         <SelectField label={h.owner} value={owner} onChange={setOwner} options={[{ value: '', label: '—' }, ...(people.data?.items ?? []).map((p) => ({ value: p.userId, label: p.displayName ?? p.userId.slice(0, 8) }))]} />

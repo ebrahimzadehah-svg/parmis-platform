@@ -549,7 +549,10 @@ export const en = {
       approvedOnComplete: 'The report is approved when the investigation is completed, or at the management review.',
     },
     capa: {
-      reference: 'Reference', priority: 'Priority', priorities: { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }, type: 'Type', types: { immediate: 'Immediate', corrective: 'Corrective', preventive: 'Preventive', systemic: 'Systemic' },
+      states: { assigned: 'Assigned', 'in-progress': 'In progress', implemented: 'Implemented — to verify', verified: 'Verified — effectiveness to review', effective: 'Effective', 'partially-effective': 'Partly effective', ineffective: 'Not effective', completed: 'Completed', superseded: 'Replaced by its permanent action', cancelled: 'Cancelled' },
+      review: 'Review effectiveness', reviewHelp: 'Judge the result against the effectiveness criteria. Not effective sends the action back to its owner as a new round.', outcome: 'Result', residual: 'Residual risk', reviewNote: 'What was observed',
+      temporary: 'Temporary control', myActions: 'Actions I owe',
+      reference: 'Reference', priority: 'Priority', priorities: { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }, type: 'Type', types: { immediate: 'Immediate', containment: 'Temporary containment', corrective: 'Corrective', preventive: 'Preventive', systemic: 'Systemic', lessons: 'Lessons learned deployment' },
       control: 'Level of control', controls: { elimination: 'Elimination', substitution: 'Substitution', engineering: 'Engineering control', administrative: 'Administrative (procedure, training)', ppe: 'Protective equipment' },
       controlHelp: 'The hierarchy of controls (ISO 45001 8.1.2): remove the hazard first; procedures and protective equipment come last.', weak: 'A high or critical risk answered only by procedures or protective equipment: look for a stronger control.',
       cause: 'Cause it answers', riskObjective: 'Risk objective', responsibleOrg: 'Responsible organisation', estimatedCost: 'Estimated cost', actualCost: 'Actual cost', currency: 'Currency', criteria: 'Effectiveness criteria', criteriaHelp: 'How you will know it worked.', effectivenessDue: 'Check effectiveness by',

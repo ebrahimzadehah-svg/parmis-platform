@@ -551,7 +551,10 @@ export const fa: Dict = {
       approvedOnComplete: 'گزارش هنگام کامل شدن بررسی، یا در بازبینی مدیریت، تأیید می‌شود.',
     },
     capa: {
-      reference: 'شماره', priority: 'اولویت', priorities: { low: 'کم', medium: 'متوسط', high: 'بالا', critical: 'بحرانی' }, type: 'نوع', types: { immediate: 'فوری', corrective: 'اصلاحی', preventive: 'پیشگیرانه', systemic: 'سامانه‌ای' },
+      states: { assigned: 'تعیین‌شده', 'in-progress': 'در حال انجام', implemented: 'انجام‌شده — منتظر تأیید', verified: 'تأییدشده — منتظر سنجش اثربخشی', effective: 'اثربخش', 'partially-effective': 'تا حدی اثربخش', ineffective: 'اثربخش نبود', completed: 'تمام‌شده', superseded: 'با اقدام دائمی جایگزین شد', cancelled: 'لغوشده' },
+      review: 'سنجش اثربخشی', reviewHelp: 'نتیجه را با معیار اثربخشی بسنجید. «اثربخش نبود» اقدام را برای دور تازه به مسئولش برمی‌گرداند.', outcome: 'نتیجه', residual: 'ریسک باقیمانده', reviewNote: 'چه دیده شد',
+      temporary: 'کنترل موقت', myActions: 'اقدام‌هایی که به عهده‌ی من است',
+      reference: 'شماره', priority: 'اولویت', priorities: { low: 'کم', medium: 'متوسط', high: 'بالا', critical: 'بحرانی' }, type: 'نوع', types: { immediate: 'فوری', containment: 'کنترل موقت', corrective: 'اصلاحی', preventive: 'پیشگیرانه', systemic: 'سامانه‌ای', lessons: 'به‌کارگیری درس‌آموخته' },
       control: 'سطح کنترل', controls: { elimination: 'حذف خطر', substitution: 'جایگزینی', engineering: 'کنترل مهندسی', administrative: 'اداری (روش کار، آموزش)', ppe: 'تجهیزات حفاظت فردی' },
       controlHelp: 'سلسله‌مراتب کنترل (ISO 45001 بند 8.1.2): اول خطر را حذف کنید؛ روش کار و تجهیزات حفاظت فردی آخرین گزینه‌اند.', weak: 'ریسک بالا یا بحرانی فقط با روش کار یا تجهیزات حفاظت فردی پاسخ گرفته: کنترل قوی‌تری بیابید.',
       cause: 'علتی که پاسخ می‌دهد', riskObjective: 'هدف ریسک', responsibleOrg: 'سازمان مسئول', estimatedCost: 'هزینه‌ی برآوردی', actualCost: 'هزینه‌ی واقعی', currency: 'واحد پول', criteria: 'معیار اثربخشی', criteriaHelp: 'از کجا می‌فهمید کار کرده است.', effectivenessDue: 'بررسی اثربخشی تا',

@@ -1,6 +1,6 @@
 # معماری اقدام اصلاحی و پیشگیرانه (CAPA Architecture)
 
-- **وضعیت:** نسخه‌ی ۱ (ADR-046، فاز C، ۱۴۰۵/۰۹/۰۶). کد: `packages/domain/src/hse-investigation.ts` (بخش اقدام‌ها)، `HseService` در `apps/api/src/modules/hse-quality/application/hse.service.ts`، صفحه‌ی `apps/web/src/pages/hse/capa.tsx`. الزام‌ها: RQ-OHS-03، RQ-OHS-09.
+- **وضعیت:** جایگزین‌شده با [CAPA_MANAGEMENT_FRAMEWORK](CAPA_MANAGEMENT_FRAMEWORK.md) (ADR-047 فاز ۴). نسخه‌ی ۱ (ADR-046، فاز C، ۱۴۰۵/۰۹/۰۶). کد: `packages/domain/src/hse-investigation.ts` (بخش اقدام‌ها)، `HseService` در `apps/api/src/modules/hse-quality/application/hse.service.ts`، صفحه‌ی `apps/web/src/pages/hse/capa.tsx`. الزام‌ها: RQ-OHS-03، RQ-OHS-09.
 
 ## ۱. داده‌ی هر اقدام (`hse_actions`)
 

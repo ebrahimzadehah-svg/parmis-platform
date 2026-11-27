@@ -20,6 +20,16 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phase 4a: one action register (ADR-047) — 2026-11-28 [1405/09/07]
+- Corrective and preventive actions of every module live in one register (workflow, migration 0049): safety actions
+  and the follow-up items of forms were copied with their ids, files and history; the old tables stay untouched.
+- Steps: implemented, verified by someone else, then the effectiveness review (effective, partly effective, not
+  effective sends it back as a new round, residual risk recorded); simple follow-up items are completed; temporary
+  controls end when their permanent action is effective. Completing is never the same as being effective.
+- My tasks lists the actions a person owes, whatever module they come from. Action table and panel show the new steps.
+- Web: one failing part of a page shows a message instead of blanking the app (error boundary).
+- Selftest 460/460. Evidence versions and more analysis methods follow (phase 4b).
+
 ### Procedure-driven platform, phase 3: incidents on their procedure (ADR-047) — 2026-11-28 [1405/09/07]
 - Incidents no longer need a project: a site, factory or plant reports and follows its own (Safety tab on the unit
   page); access, profile, numbering and alerts follow the place. Migration 0048 (additive).

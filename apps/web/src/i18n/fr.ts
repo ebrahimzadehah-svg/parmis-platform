@@ -551,7 +551,10 @@ export const fr: Dict = {
       approvedOnComplete: 'Le rapport est approuvé quand l\'analyse est achevée, ou lors de la revue de direction.',
     },
     capa: {
-      reference: 'Référence', priority: 'Priorité', priorities: { low: 'Basse', medium: 'Moyenne', high: 'Haute', critical: 'Critique' }, type: 'Type', types: { immediate: 'Immédiate', corrective: 'Corrective', preventive: 'Préventive', systemic: 'Systémique' },
+      states: { assigned: 'Attribuée', 'in-progress': 'En cours', implemented: 'Réalisée — à vérifier', verified: 'Vérifiée — efficacité à évaluer', effective: 'Efficace', 'partially-effective': 'Partiellement efficace', ineffective: 'Inefficace', completed: 'Terminée', superseded: 'Remplacée par l\'action définitive', cancelled: 'Annulée' },
+      review: 'Évaluer l\'efficacité', reviewHelp: 'Jugez le résultat au regard des critères d\'efficacité. Inefficace renvoie l\'action à son responsable pour un nouveau tour.', outcome: 'Résultat', residual: 'Risque résiduel', reviewNote: 'Ce qui a été constaté',
+      temporary: 'Mesure provisoire', myActions: 'Actions qui m\'incombent',
+      reference: 'Référence', priority: 'Priorité', priorities: { low: 'Basse', medium: 'Moyenne', high: 'Haute', critical: 'Critique' }, type: 'Type', types: { immediate: 'Immédiate', containment: 'Mesure conservatoire', corrective: 'Corrective', preventive: 'Préventive', systemic: 'Systémique', lessons: 'Déploiement du retour d\'expérience' },
       control: 'Niveau de maîtrise', controls: { elimination: 'Suppression', substitution: 'Substitution', engineering: 'Mesure technique', administrative: 'Organisationnelle (procédure, formation)', ppe: 'Équipement de protection' },
       controlHelp: 'La hiérarchie des mesures (ISO 45001 8.1.2) : supprimer d\'abord le danger ; procédures et EPI en dernier.', weak: 'Un risque haut ou critique traité seulement par des procédures ou des EPI : cherchez une mesure plus forte.',
       cause: 'Cause traitée', riskObjective: 'Objectif de risque', responsibleOrg: 'Organisation responsable', estimatedCost: 'Coût estimé', actualCost: 'Coût réel', currency: 'Devise', criteria: 'Critères d\'efficacité', criteriaHelp: 'Comment saurez-vous que cela a marché.', effectivenessDue: 'Vérifier l\'efficacité avant le',
