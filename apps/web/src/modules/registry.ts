@@ -7,7 +7,8 @@ import type { LucideIcon } from 'lucide-react';
 import { BarChart3, Boxes, Building, Factory, FileSignature, FileText, Gauge, HardHat, Handshake, Landmark, Leaf, Mail, ShieldAlert, ShieldCheck, ShoppingCart, Truck, Users, Wrench } from 'lucide-react';
 
 export type ModuleScope = 'company' | 'project' | 'hybrid';
-export interface ModulePage { path: string; labelKey: string; permission: string; scope: 'company' | 'project' }
+/* permission: the page opens for whoever holds it, or any one of a list */
+export interface ModulePage { path: string; labelKey: string; permission: string | string[]; scope: 'company' | 'project' }
 export interface WebModule { key: string; icon: LucideIcon; scope: ModuleScope; pages: ModulePage[] }
 
 export const BUSINESS_MODULES: WebModule[] = [
@@ -20,7 +21,9 @@ export const BUSINESS_MODULES: WebModule[] = [
     { path: 'changes', labelKey: 'chg', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'report', labelKey: 'report', permission: 'project-controls.schedule.view', scope: 'project' },
   ] },
-  { key: 'site', icon: HardHat, scope: 'project', pages: [] },
+  { key: 'site', icon: HardHat, scope: 'project', pages: [
+    { path: 'daily', labelKey: 'site', permission: ['site.report.create', 'site.report.view', 'site.report.approve', 'site.settings.manage'], scope: 'project' },
+  ] },
   { key: 'engineering', icon: FileText, scope: 'hybrid', pages: [] },
   { key: 'correspondence', icon: Mail, scope: 'hybrid', pages: [] },
   { key: 'procurement', icon: ShoppingCart, scope: 'hybrid', pages: [] },
@@ -48,7 +51,7 @@ export const moduleOf = (key: string) => BUSINESS_MODULES.find((m) => m.key === 
 
 /* Project tabs of the entitled modules whose page permission the user holds somewhere (the API decides per project) */
 export function projectPages(entitled: readonly string[], permissions: readonly string[]): (ModulePage & { module: string })[] {
-  return BUSINESS_MODULES.filter((m) => entitled.includes(m.key)).flatMap((m) => m.pages.filter((p) => p.scope === 'project' && permissions.includes(p.permission)).map((p) => ({ ...p, module: m.key })));
+  return BUSINESS_MODULES.filter((m) => entitled.includes(m.key)).flatMap((m) => m.pages.filter((p) => p.scope === 'project' && (Array.isArray(p.permission) ? p.permission.some((x) => permissions.includes(x)) : permissions.includes(p.permission))).map((p) => ({ ...p, module: m.key })));
 }
 
 /* Modules shown to this user: entitled to the company, and either the user holds one of its permissions or the module

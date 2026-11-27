@@ -1542,6 +1542,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const user = async (label: string) => { const email = `selftest+site${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `SITE ${label}`, `${randomToken(18)} long enough`); };
     const [admin, pm, rep, rep2, sup, planner, outsider] = [await user('admin'), await user('pm'), await user('rep'), await user('rep2'), await user('sup'), await user('plan'), await user('out')];
     await company.setupCompany(tid, { name: 'Selftest SITE', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest site' });
     await app.get(RoleTemplateService).sync(tid);
     const sys = { ...anonymousContext('selftest-site'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
     for (const u of [pm, rep, rep2, sup, planner, outsider]) await company.activate(tid, u, []);

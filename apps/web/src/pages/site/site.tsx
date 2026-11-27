@@ -1,0 +1,326 @@
+/* Site and daily reports in a project (6.3; docs/modules/site.md). Three views: the day (every report unit with its
+   reports of the day, the totals of the project's day, new report, copy from the previous one; legacy drMy, drDay),
+   the reports (archive with filters; drList) and the settings for the site manager (report units with their reporters
+   and approvers, the list of works with its schedule activity; drAclBody, drCwView). */
+import { useMemo, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, HardHat, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
+import { Badge, Button, Checkbox, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { navigate, useRoute } from '@/lib/router';
+import { Alert, errorText, Field, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
+import { Loaded } from '../common';
+import { usePeopleList } from '../forms/fields';
+
+export type ReportStatus = 'draft' | 'submitted' | 'approved' | 'returned' | 'cancelled';
+export const REPORT_TONE: Record<ReportStatus, Tone> = { draft: 'neutral', submitted: 'info', approved: 'success', returned: 'warning', cancelled: 'neutral' };
+export interface SiteUnit { id: string; key: string; name: string; phase: 'O' | 'G' | 'E' | 'P' | 'C'; discipline: string | null; active: boolean; sections: string[]; reporters: string[]; approvers: string[] }
+export interface WorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number; unitId: string | null; active: boolean }
+export interface SiteOverview {
+  project: { id: string; code: string; name: string }; units: SiteUnit[]; items: WorkItem[]; remaining: Record<string, number>;
+  mine: { report: string[]; approve: string[] }; can: { manage: boolean; view: boolean; create: boolean }; schedule: boolean; lock: string | null; names: Record<string, string | null>;
+}
+export interface ReportSummary {
+  id: string; projectId: string; unitId: string; unitKey: string; unitName: string; date: string; seq: number; number: string | null; status: ReportStatus; revision: number; author: string;
+  people: number; manHours: number; stoppageHours: number; submittedAt: string | null; approvedAt: string | null; returnReason: string | null; version: number;
+}
+export interface Activity { id: string; code: string; name: string; start: string | null; finish: string | null; progress: number }
+
+export const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+export function useSite(projectId: string) { return useResource((signal) => api<SiteOverview>('GET', `/site/projects/${projectId}`, { signal }), [projectId], ['site']); }
+export function useActivities(projectId: string, on: boolean) {
+  return useResource((signal) => (on ? api<{ items: Activity[] }>('GET', `/site/projects/${projectId}/activities`, { signal }) : Promise.resolve({ items: [] as Activity[] })), [projectId, on]);
+}
+
+export function SitePage({ projectId }: { projectId: string }) {
+  const { t, fmt } = useT();
+  const route = useRoute();
+  const o = useSite(projectId);
+  const view = route.query.get('view') ?? 'day';
+  const go = (v: string) => navigate(`/p/${projectId}`, { tab: 'daily', view: v }, { replace: true });
+  return (
+    <Loaded r={o}>{(d) => (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented ariaLabel={t.site.tab} value={view} onChange={go} options={[
+            { value: 'day', label: <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-3.5" />{t.site.views.day}</span> },
+            { value: 'list', label: <span className="inline-flex items-center gap-1.5"><Search className="size-3.5" />{t.site.views.list}</span> },
+            ...(d.can.manage ? [{ value: 'settings', label: <span className="inline-flex items-center gap-1.5"><Settings2 className="size-3.5" />{t.site.views.settings}</span> }] : []),
+          ]} />
+          {d.lock && <span className="text-xs text-fg-2">{fill(t.site.lockedUntil, { d: fmt.date(d.lock) })}</span>}
+        </div>
+        {d.units.length === 0 && view !== 'settings' ? (
+          <Panel><div className="flex flex-col items-center gap-2 py-10 text-center"><HardHat className="size-9 text-fg-3" /><p className="max-w-md text-sm text-fg-2">{d.can.manage ? t.site.noUnitsManager : t.site.noUnits}</p>
+            {d.can.manage && <Button variant="primary" onClick={() => go('settings')}><Settings2 className="size-4" />{t.site.views.settings}</Button>}</div></Panel>
+        ) : view === 'list' ? <ReportList projectId={projectId} o={d} /> : view === 'settings' && d.can.manage ? <Settings projectId={projectId} o={d} /> : <Day projectId={projectId} o={d} />}
+      </div>
+    )}</Loaded>
+  );
+}
+
+/* ---------------------------------------------------------------- the day */
+
+interface DayView {
+  date: string; units: (SiteUnit & { reports: ReportSummary[] })[];
+  totals: { units: number; approved: number; waiting: number; missing: number; people: number; manHours: number; stoppageHours: number; equipment: number; incidents: number; nearMiss: number; weather: string | null };
+  names: Record<string, string | null>;
+}
+
+function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
+  const { t, fmt } = useT();
+  const toast = useToast();
+  const route = useRoute();
+  const date = route.query.get('date') ?? todayIso();
+  const setDate = (d: string) => navigate(`/p/${projectId}`, { tab: 'daily', view: 'day', date: d }, { replace: true });
+  const r = useResource((signal) => api<DayView>('GET', `/site/projects/${projectId}/days/${date}`, { signal }), [projectId, date], ['site']);
+  const [busy, setBusy] = useState<string | null>(null);
+  const create = async (unitId: string, copyPrevious: boolean) => {
+    setBusy(unitId);
+    try { const x = await api<{ id: string }>('POST', `/site/projects/${projectId}/reports`, { body: { unitId, date, copyPrevious } }); invalidate('site'); navigate(`/dr/${x.id}`); }
+    catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } finally { setBusy(null); }
+  };
+  const future = date > todayIso();
+  const locked = !!o.lock && date <= o.lock;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="icon-sm" variant="secondary" aria-label={t.site.prevDay} onClick={() => setDate(shift(date, -1))}><ChevronRight className="size-4 ltr:rotate-180" /></Button>
+        <input type="date" dir="ltr" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={t.site.date} />
+        <Button size="icon-sm" variant="secondary" aria-label={t.site.nextDay} disabled={date >= todayIso()} onClick={() => setDate(shift(date, 1))}><ChevronLeft className="size-4 ltr:rotate-180" /></Button>
+        <Button size="sm" variant="ghost" onClick={() => setDate(todayIso())}>{t.site.today}</Button>
+        <span className="text-sm font-medium">{fmt.date(date)}</span>
+        <Button size="sm" variant="secondary" className="ms-auto" onClick={() => navigate(`/dr-day/${projectId}/${date}`)}><Printer className="size-4" />{t.site.dayPrint}</Button>
+      </div>
+      {locked && <Alert tone="info">{fill(t.site.lockedUntil, { d: fmt.date(o.lock!) })}</Alert>}
+      <Loaded r={r}>{(d) => (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <KpiTile label={t.site.kpi.reports} value={`${fmt.num(d.totals.approved + d.totals.waiting)}/${fmt.num(d.totals.units)}`} sub={fill(t.site.kpi.missing, { n: fmt.num(d.totals.missing) })} tone={d.totals.missing ? 'warning' : undefined} />
+            <KpiTile label={t.site.kpi.people} value={fmt.num(d.totals.people)} sub={fill(t.site.kpi.manHours, { n: fmt.num(d.totals.manHours) })} />
+            <KpiTile label={t.site.kpi.equipment} value={fmt.num(d.totals.equipment)} />
+            <KpiTile label={t.site.kpi.stoppage} value={fmt.num(d.totals.stoppageHours)} tone={d.totals.stoppageHours ? 'warning' : undefined} />
+            <KpiTile label={t.site.kpi.safety} value={fmt.num(d.totals.incidents)} tone={d.totals.incidents ? 'danger' : undefined} sub={fill(t.site.kpi.nearMiss, { n: fmt.num(d.totals.nearMiss) })} />
+          </div>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {d.units.map((u) => {
+              const mayReport = o.mine.report.includes(u.id) && !future && !locked;
+              return (
+                <div key={u.id} className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1"><p className="font-medium">{u.name}</p><p className="text-2xs text-fg-2" dir="ltr">{u.key}</p></div>
+                    {u.reports.length === 0 ? <Badge tone="neutral">{t.site.notYet}</Badge> : null}
+                  </div>
+                  <p className="text-2xs text-fg-2">{t.site.reporters}: {u.reporters.map((x) => d.names[x] ?? '—').join('، ') || '—'}</p>
+                  {u.reports.length > 0 && (
+                    <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
+                      {u.reports.map((x) => (
+                        <li key={x.id}><a href={`#/dr/${x.id}`} className="flex items-center gap-2 px-2 py-1.5 text-sm hover:bg-surface-2">
+                          <span className="num text-xs" dir="ltr">{x.number ?? `#${x.seq}`}</span>
+                          <span className="flex-1 truncate text-xs text-fg-2">{d.names[x.author] ?? '—'} · {fill(t.site.peopleN, { n: fmt.num(x.people) })}</span>
+                          <Badge tone={REPORT_TONE[x.status]}>{t.site.statuses[x.status]}</Badge>
+                        </a></li>
+                      ))}
+                    </ul>
+                  )}
+                  {mayReport && (
+                    <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+                      <Button size="sm" variant={u.reports.length ? 'secondary' : 'primary'} disabled={busy === u.id} onClick={() => void create(u.id, false)}><Plus className="size-3.5" />{u.reports.length ? t.site.anotherReport : t.site.newReport}</Button>
+                      <Button size="sm" variant="ghost" disabled={busy === u.id} onClick={() => void create(u.id, true)}><Copy className="size-3.5" />{t.site.copyPrevious}</Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}</Loaded>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- the reports */
+
+function ReportList({ projectId, o }: { projectId: string; o: SiteOverview }) {
+  const { t, fmt } = useT();
+  const [unit, setUnit] = useState('');
+  const [status, setStatus] = useState<'' | ReportStatus>('');
+  const [mine, setMine] = useState(false);
+  const qs = new URLSearchParams({ ...(unit ? { unitId: unit } : {}), ...(status ? { status } : {}), ...(mine ? { mine: '1' } : {}) }).toString();
+  const r = useResource((signal) => api<{ items: ReportSummary[]; names: Record<string, string | null> }>('GET', `/site/projects/${projectId}/reports${qs ? `?${qs}` : ''}`, { signal }), [projectId, qs], ['site']);
+  return (
+    <Panel flush>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label={t.site.unit} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+          <option value="">{t.site.allUnits}</option>{o.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.site.status} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+          <option value="">{t.site.allStatuses}</option>{(Object.keys(t.site.statuses) as ReportStatus[]).map((s) => <option key={s} value={s}>{t.site.statuses[s]}</option>)}
+        </select>
+        <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} />{t.site.onlyMine}</label>
+      </div>
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.site.noReports}</p> : (
+        <div className="overflow-x-auto scroll-thin">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
+              <th>{t.site.date}</th><th>{t.site.number}</th><th>{t.site.unit}</th><th>{t.site.author}</th><th>{t.site.kpi.people}</th><th>{t.site.kpi.stoppage}</th><th>{t.site.status}</th>
+            </tr></thead>
+            <tbody className="divide-y divide-line">
+              {d.items.map((x) => (
+                <tr key={x.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/dr/${x.id}`)}>
+                  <td className="num whitespace-nowrap text-xs">{fmt.date(x.date)}</td>
+                  <td className="num text-xs" dir="ltr">{x.number ?? '—'}</td>
+                  <td className="text-xs">{x.unitName}</td>
+                  <td className="text-xs">{d.names[x.author] ?? '—'}</td>
+                  <td className="num text-xs">{fmt.num(x.people)} · {fmt.num(x.manHours)}</td>
+                  <td className="num text-xs">{x.stoppageHours ? fmt.num(x.stoppageHours) : '—'}</td>
+                  <td><Badge tone={REPORT_TONE[x.status]}>{t.site.statuses[x.status]}</Badge></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}</Loaded>
+    </Panel>
+  );
+}
+
+/* ---------------------------------------------------------------- settings (site manager) */
+
+const PHASES = ['C', 'E', 'P', 'G', 'O'] as const;
+
+function Settings({ projectId, o }: { projectId: string; o: SiteOverview }) {
+  const { t } = useT();
+  const [unit, setUnit] = useState<SiteUnit | 'new' | null>(null);
+  const [members, setMembers] = useState<SiteUnit | null>(null);
+  return (
+    <div className="flex flex-col gap-4">
+      <Panel title={t.site.units} icon={<Users className="size-4" />} actions={<Button size="sm" variant="primary" onClick={() => setUnit('new')}><Plus className="size-3.5" />{t.site.addUnit}</Button>} flush>
+        {o.units.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.site.unitsHelp}</p> : (
+          <ul className="divide-y divide-line">
+            {o.units.map((u) => (
+              <li key={u.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                <span className="num w-16 text-xs font-semibold" dir="ltr">{u.key}</span>
+                <span className="min-w-[140px] flex-1 text-sm">{u.name}{!u.active && <Badge className="ms-2" tone="neutral">{t.site.inactive}</Badge>}</span>
+                <span className="text-xs text-fg-2">{t.site.reporters}: {u.reporters.map((x) => o.names[x] ?? '—').join('، ') || '—'}</span>
+                <span className="text-xs text-fg-2">{t.site.approvers}: {u.approvers.map((x) => o.names[x] ?? '—').join('، ') || <span className="text-warning">{t.site.noApprover}</span>}</span>
+                <Button size="sm" variant="ghost" onClick={() => setMembers(u)}><Users className="size-3.5" />{t.site.people}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setUnit(u)}>{t.common.edit}</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+      <WorkItems projectId={projectId} o={o} />
+      {unit && <UnitDialog projectId={projectId} unit={unit === 'new' ? null : unit} onClose={() => setUnit(null)} />}
+      {members && <MembersDialog projectId={projectId} unit={members} onClose={() => setMembers(null)} />}
+    </div>
+  );
+}
+
+function UnitDialog({ projectId, unit, onClose }: { projectId: string; unit: SiteUnit | null; onClose: () => void }) {
+  const { t } = useT();
+  const [phase, setPhase] = useState<SiteUnit['phase']>(unit?.phase ?? 'C');
+  const [disc, setDisc] = useState(unit ? unit.key.split('.')[1] ?? '' : '');
+  const [name, setName] = useState(unit?.name ?? '');
+  const [active, setActive] = useState(unit?.active ?? true);
+  const key = `${phase}.${disc.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)}`;
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={unit ? t.site.editUnit : t.site.addUnit} description={t.site.unitHelp} submitLabel={t.common.save} canSubmit={!!name.trim() && /^[OGEPC]\.[A-Z0-9]{1,8}$/.test(key)}
+      onSubmit={async () => { await api('PUT', `/site/projects/${projectId}/units`, { body: { key, name: name.trim(), phase, discipline: disc || null, active } }); invalidate('site'); }}>
+      <SelectField label={t.site.phase} value={phase} onChange={(v) => setPhase(v as SiteUnit['phase'])} options={PHASES.map((p) => ({ value: p, label: t.site.phases[p] }))} />
+      <TextField label={t.site.discipline} value={disc} onChange={setDisc} dir="ltr" maxLength={8} hint={fill(t.site.keyHint, { k: key })} />
+      <TextField label={t.site.unitName} value={name} onChange={setName} maxLength={120} />
+      {unit && <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onCheckedChange={(v) => setActive(v === true)} />{t.site.active}</label>}
+    </FormDialog>
+  );
+}
+
+function MembersDialog({ projectId, unit, onClose }: { projectId: string; unit: SiteUnit; onClose: () => void }) {
+  const { t } = useT();
+  const people = usePeopleList();
+  const [rep, setRep] = useState<string[]>(unit.reporters);
+  const [apr, setApr] = useState<string[]>(unit.approvers);
+  const list = [...(people.data?.items ?? [])].sort((a, b) => (a.displayName ?? '').localeCompare(b.displayName ?? ''));
+  const toggle = (arr: string[], set: (x: string[]) => void, id: string, on: boolean) => set(on ? [...arr, id] : arr.filter((x) => x !== id));
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={fill(t.site.peopleOf, { u: unit.name })} description={t.site.peopleHelp} submitLabel={t.common.save} wide
+      onSubmit={async () => { await api('PUT', `/site/projects/${projectId}/units/${unit.id}/members`, { body: { members: [...rep.map((userId) => ({ userId, role: 'reporter' })), ...apr.map((userId) => ({ userId, role: 'approver' }))] } }); invalidate('site'); }}>
+      <div className="max-h-[50vh] overflow-y-auto rounded-md border border-line">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start"><th>{t.site.person}</th><th className="w-24">{t.site.reporter}</th><th className="w-24">{t.site.approver}</th></tr></thead>
+          <tbody className="divide-y divide-line">
+            {list.map((p) => (
+              <tr key={p.userId} className="[&>td]:px-3 [&>td]:py-1">
+                <td>{p.displayName ?? p.userId.slice(0, 8)}</td>
+                <td><Checkbox checked={rep.includes(p.userId)} onCheckedChange={(v) => toggle(rep, setRep, p.userId, v === true)} aria-label={t.site.reporter} /></td>
+                <td><Checkbox checked={apr.includes(p.userId)} onCheckedChange={(v) => toggle(apr, setApr, p.userId, v === true)} aria-label={t.site.approver} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-fg-2">{t.site.selfNote}</p>
+    </FormDialog>
+  );
+}
+
+/* the list of works (legacy CW): number, title, unit, total (empty = lump), schedule activity, weight, report unit */
+function WorkItems({ projectId, o }: { projectId: string; o: SiteOverview }) {
+  const { t, fmt } = useT();
+  const toast = useToast();
+  const acts = useActivities(projectId, o.schedule);
+  const [rows, setRows] = useState<WorkItem[]>(o.items);
+  const [busy, setBusy] = useState(false);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(o.items);
+  const set = (i: number, p: Partial<WorkItem>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const add = () => setRows((r) => [...r, { id: crypto.randomUUID(), number: `CW-${String(r.length + 1).padStart(2, '0')}`, title: '', unit: '', quantity: null, activityId: null, weight: 1, unitId: o.units[0]?.id ?? null, active: true }]);
+  const save = async () => {
+    setBusy(true);
+    try { await api('PUT', `/site/projects/${projectId}/items`, { body: { items: rows.map((r) => ({ ...r, title: r.title.trim(), unit: r.unit.trim() })) } }); invalidate('site'); toast(t.common.saved); }
+    catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } finally { setBusy(false); }
+  };
+  const inp = 'h-7 w-full rounded border border-line-input bg-surface px-1.5 text-xs';
+  const valid = rows.every((r) => r.number.trim() && r.title.trim() && r.unit.trim());
+  return (
+    <Panel title={t.site.works} icon={<Wrench className="size-4" />} flush actions={<div className="flex gap-2">
+      <Button size="sm" variant="ghost" onClick={add}><Plus className="size-3.5" />{t.site.addWork}</Button>
+      <Button size="sm" variant="primary" disabled={!dirty || !valid || busy} onClick={() => void save()}>{busy ? t.common.saving : t.common.save}</Button>
+    </div>}>
+      <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{t.site.worksHelp}</p>
+      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.site.noWorks}</p> : (
+        <div className="overflow-x-auto scroll-thin">
+          <table className="w-full min-w-[980px] text-sm">
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium">
+              <th className="w-24">{t.site.number}</th><th>{t.site.workTitle}</th><th className="w-20">{t.site.measure}</th><th className="w-28">{t.site.total}</th>
+              <th className="w-56">{t.site.activity}</th><th className="w-16">{t.site.weight}</th><th className="w-40">{t.site.unit}</th><th className="w-24">{t.site.left}</th><th className="w-14">{t.site.active}</th>
+            </tr></thead>
+            <tbody className="divide-y divide-line">
+              {rows.map((r, i) => (
+                <tr key={r.id} className={cn('[&>td]:px-2 [&>td]:py-1', !r.active && 'opacity-60')}>
+                  <td><input className={inp} dir="ltr" value={r.number} maxLength={40} onChange={(e) => set(i, { number: e.target.value })} /></td>
+                  <td><input className={inp} value={r.title} maxLength={300} onChange={(e) => set(i, { title: e.target.value })} /></td>
+                  <td><input className={inp} value={r.unit} maxLength={20} onChange={(e) => set(i, { unit: e.target.value })} /></td>
+                  <td><input className={cn(inp, 'num')} type="number" min={0} step="any" dir="ltr" placeholder={t.site.lump} value={r.quantity ?? ''} onChange={(e) => set(i, { quantity: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) || null })} /></td>
+                  <td>{o.schedule ? (
+                    <select className={inp} value={r.activityId ?? ''} onChange={(e) => set(i, { activityId: e.target.value || null })}>
+                      <option value="">—</option>{(acts.data?.items ?? []).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+                    </select>) : <span className="text-2xs text-fg-3">{t.site.noSchedule}</span>}</td>
+                  <td><input className={cn(inp, 'num')} type="number" min={0} step="any" dir="ltr" value={r.weight} onChange={(e) => set(i, { weight: Math.max(0, Number(e.target.value) || 0) })} /></td>
+                  <td><select className={inp} value={r.unitId ?? ''} onChange={(e) => set(i, { unitId: e.target.value || null })}><option value="">—</option>{o.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></td>
+                  <td className="num text-xs">{r.quantity === null ? '—' : fmt.num(o.remaining[r.id] ?? r.quantity)}</td>
+                  <td><Checkbox checked={r.active} onCheckedChange={(v) => set(i, { active: v === true })} aria-label={t.site.active} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+export function useWorkMap(items: WorkItem[]) { return useMemo(() => new Map(items.map((i) => [i.id, i])), [items]); }
+export { Field };

@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
 } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -61,7 +61,7 @@ function useNav() {
   ];
   const project: Item[] = projectId ? [
     { key: 'overview', label: t.shell.projectDashboard, icon: Gauge, path: `/p/${projectId}`, active: tab === 'overview' },
-    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : pg.path === 'cost' ? Coins : pg.path === 'report' ? FileText : pg.path === 'changes' ? GitPullRequestArrow : pg.path === 'lookahead' ? CalendarCheck : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
+    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'daily' ? HardHat : pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : pg.path === 'cost' ? Coins : pg.path === 'report' ? FileText : pg.path === 'changes' ? GitPullRequestArrow : pg.path === 'lookahead' ? CalendarCheck : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
     ...(can('forms.entry.create') ? [{ key: 'forms', label: t.forms.tab, icon: ClipboardList, path: `/p/${projectId}`, query: { tab: 'forms' }, active: tab === 'forms' }] : []),
     { key: 'team', label: t.shell.team, icon: Users, path: `/p/${projectId}`, query: { tab: 'team' }, active: tab === 'team' },
     { key: 'modules', label: t.nav.modules, icon: LayoutGrid, path: `/p/${projectId}`, query: { tab: 'modules' }, active: tab === 'modules' },
