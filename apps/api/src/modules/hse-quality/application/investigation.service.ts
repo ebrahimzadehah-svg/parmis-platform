@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkWorkspace, emptyWorkspace, incidentCategory, investigationBlocks, isHighPotential, needsFormalInvestigation, type InvestigationWorkspace } from '@pax/domain';
+import { checkWorkspace, minimalCutSets, emptyWorkspace, incidentCategory, investigationBlocks, isHighPotential, needsFormalInvestigation, type InvestigationWorkspace } from '@pax/domain';
 import type { RequestContext, WorkspaceBody } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -52,10 +52,13 @@ export class InvestigationService {
     const formal = needsFormalInvestigation(c.on('hse.formal-investigation-team'), isHighPotential(potential) || category === 1, category);
     /* confidential interviews: the safety officers and the leader read them; others see that they exist */
     const interviews = w.interviews.map((i) => (i.confidential && !ro.confidential ? { ...i, person: '', summary: '', fileIds: [] as string[], hidden: true } : { ...i, hidden: false }));
+    /* confidential evidence: the safety officers and the leader read it; others see that it exists */
+    const evidence = w.evidence.map((e) => (e.confidentiality === 'confidential' && !ro.confidential ? { ...e, description: '', location: null, fileIds: [] as string[], custody: [], annotations: [], hidden: true } : { ...e, hidden: false }));
     const files = await this.documents.list(a.db, { module: 'hse-quality', type: 'investigation', id: incidentId }, 'attachment');
-    const hiddenFiles = new Set(w.interviews.filter((i) => i.confidential && !ro.confidential).flatMap((i) => i.fileIds));
+    const hiddenFiles = new Set([...w.interviews.filter((i) => i.confidential && !ro.confidential).flatMap((i) => i.fileIds), ...w.evidence.filter((e) => e.confidentiality === 'confidential' && !ro.confidential).flatMap((e) => e.fileIds)]);
     return {
-      ...w, interviews, version, files: files.filter((f) => !hiddenFiles.has(f.id)), formal, blocks: investigationBlocks(w, formal),
+      ...w, interviews, evidence, version, files: files.filter((f) => !hiddenFiles.has(f.id)), formal, blocks: investigationBlocks(w, formal),
+      cutSets: minimalCutSets(w.faultTree ?? []), integrity: await this.documents.integrityOf(a.db, files.filter((f) => !hiddenFiles.has(f.id)).map((f) => f.id)),
       can: { edit: ro.edit, validate: a.manage && EDITABLE.includes(r.status), submit: (a.manage || ro.leader) && EDITABLE.includes(r.status) && w.report.status === 'draft', withdraw: a.manage && w.report.status === 'submitted' && EDITABLE.includes(r.status) },
       names: await this.hse.names([...w.team, ...w.causes.map((x) => x.validatedBy ?? ''), w.report.submittedBy ?? '', w.report.approvedBy ?? '']),
     };
@@ -76,16 +79,20 @@ export class InvestigationService {
     }
     /* confidential interviews the person cannot read are kept as they were */
     const keepHidden = ro.confidential ? [] : cur.w.interviews.filter((i) => i.confidential);
+    const keepEvidence = ro.confidential ? [] : cur.w.evidence.filter((e) => e.confidentiality === 'confidential');
     const interviews = [...b.interviews.filter((i) => !keepHidden.some((h) => h.id === i.id)), ...keepHidden];
     const w: InvestigationWorkspace = {
       scope: b.scope ?? null, objectives: b.objectives ?? null, termsOfReference: b.termsOfReference ?? null, plan: b.plan ?? null, team: b.team, methods: b.methods,
-      timeline: b.timeline, evidence: b.evidence.map((e) => ({ ...e, location: e.location ?? null, collectedBy: e.collectedBy ?? null, collectedAt: e.collectedAt ?? null })), interviews: interviews.map(({ hidden, ...i }: typeof interviews[number] & { hidden?: boolean }) => { void hidden; return { ...i, role: i.role ?? null, interviewer: i.interviewer ?? null }; }),
+      timeline: b.timeline, evidence: [...b.evidence.filter((e) => !keepEvidence.some((h) => h.id === e.id)).map((e) => ({ ...e, location: e.location ?? null, collectedBy: e.collectedBy ?? null, collectedAt: e.collectedAt ?? null, confidentiality: e.confidentiality ?? 'internal', annotations: e.annotations ?? [] })), ...keepEvidence], interviews: interviews.map(({ hidden, ...i }: typeof interviews[number] & { hidden?: boolean }) => { void hidden; return { ...i, role: i.role ?? null, interviewer: i.interviewer ?? null }; }),
       causes: b.causes.map((c) => { const was = old.get(c.id); const changed = c.status !== 'hypothesis' && c.status !== was?.status;
         return { ...c, parentId: c.parentId ?? null, validatedBy: c.status === 'hypothesis' ? null : changed ? a.me : was?.validatedBy ?? a.me, validatedAt: c.status === 'hypothesis' ? null : changed ? now : was?.validatedAt ?? now }; }),
       barriers: b.barriers.map((x) => ({ ...x, causeId: x.causeId ?? null, note: x.note ?? null })), findings: b.findings,
       recommendations: b.recommendations.map((x) => ({ ...x, causeId: x.causeId ?? null, actionId: x.actionId ?? cur.w.recommendations.find((y) => y.id === x.id)?.actionId ?? null })),
       topEvent: b.topEvent ?? null, threats: b.threats, consequences: b.consequences,
-      report: { ...cur.w.report, summary: b.summary ?? null, conclusions: b.conclusions ?? null },
+      faultTree: b.faultTree ?? cur.w.faultTree ?? [], eightD: b.eightD ?? cur.w.eightD ?? {}, members: b.members ?? cur.w.members ?? [],
+      report: { ...cur.w.report, summary: b.summary ?? null, conclusions: b.conclusions ?? null,
+        /* the preliminary findings are kept apart from the final conclusions, with when they were first written */
+        preliminary: b.preliminary ?? cur.w.report.preliminary ?? null, preliminaryAt: cur.w.report.preliminaryAt ?? (b.preliminary ? new Date().toISOString() : null) },
     };
     const issues = checkWorkspace(w);
     if (issues.length) throw new ProblemException(400, 'validation', 'Check the links of the investigation', {}, issues.map((i) => ({ path: i.path, message: i.code })));
@@ -138,9 +145,31 @@ export class InvestigationService {
     await db.updateTable('hse_investigations').set((eb) => ({ data: JSON.stringify({ ...cur.w, report }), report_status: 'draft', updated_by: toBin(by), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', cur.id as never).execute();
   }
 
+  /* evidence is read with its integrity checked and each reading logged */
   async file(ctx: RequestContext, incidentId: string, fileId: string) {
     const ws = await this.get(ctx, incidentId);
     if (!ws.files.some((f) => f.id === fileId)) throw new ProblemException(404, 'not-found', 'Not found');
-    return this.documents.read(ctx, fileId, { module: 'hse-quality', type: 'investigation', id: incidentId });
+    return this.documents.read(ctx, fileId, { module: 'hse-quality', type: 'investigation', id: incidentId }, { log: true });
+  }
+
+  /* legal hold: the files stay whatever happens to the record (a safety officer, with the reason) */
+  async hold(ctx: RequestContext, incidentId: string, fileIds: string[], hold: boolean, reason: string): Promise<void> {
+    const { r, a } = await this.hse.incidentRow(ctx, incidentId);
+    if (!a.manage) throw denied('A safety officer puts evidence on legal hold');
+    const linked = new Set((await this.documents.list(a.db, { module: 'hse-quality', type: 'investigation', id: incidentId }, 'attachment')).map((f) => f.id));
+    if (fileIds.some((f) => !linked.has(f))) throw new ProblemException(404, 'not-found', 'Not found');
+    await a.db.transaction().execute(async (trx) => {
+      await this.documents.setHold(trx, ctx, fileIds, hold, reason);
+      await this.audit.record(trx, ctx, { action: hold ? 'hse.evidence.held' : 'hse.evidence.released', objectModule: 'hse-quality', objectType: 'incident', objectId: incidentId, projectId: this.hse.pid(r), changes: { files: fileIds, reason } });
+    });
+  }
+
+  /* who read the evidence files, and when (safety officers) */
+  async accessLog(ctx: RequestContext, incidentId: string) {
+    const { a } = await this.hse.incidentRow(ctx, incidentId);
+    if (!a.manage) throw denied('The safety officers read the access history of evidence');
+    const files = await this.documents.list(a.db, { module: 'hse-quality', type: 'investigation', id: incidentId }, 'attachment');
+    const items = await this.documents.accessOf(a.db, files.map((f) => f.id));
+    return { items, names: await this.hse.names(items.map((i) => i.userId)) };
   }
 }

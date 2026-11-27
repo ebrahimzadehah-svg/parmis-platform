@@ -123,23 +123,31 @@ const sid = z.string().min(1).max(40);
 const txt = (n: number) => z.string().trim().max(n);
 export const workspaceBody = z.strictObject({
   scope: text(3000), objectives: text(3000), termsOfReference: text(5000), plan: text(3000),
-  team: z.array(uuid).max(20), methods: z.array(z.enum(['5-why', 'fishbone', 'cause-tree', 'fault-tree', 'barrier', 'bow-tie', 'ecfa', 'human-factors', 'other'])).max(9),
-  timeline: z.array(z.strictObject({ id: sid, at: z.string().min(10).max(16), text: txt(1000).min(1), kind: z.enum(['fact', 'hypothesis']), source: text(200) })).max(200),
+  team: z.array(uuid).max(20), methods: z.array(z.enum(['5-why', 'fishbone', 'cause-tree', 'fault-tree', 'barrier', 'bow-tie', 'ecfa', 'human-factors', '8d', 'pdca', 'qrqc', 'other'])).max(12),
+  timeline: z.array(z.strictObject({ id: sid, at: z.string().min(10).max(16), text: txt(1000).min(1), kind: z.enum(['fact', 'hypothesis', 'condition']), source: text(200), causal: z.boolean().optional() })).max(200),
   evidence: z.array(z.strictObject({
     id: sid, kind: z.enum(['photo', 'document', 'physical', 'record', 'data', 'statement']), description: txt(1000).min(1), location: text(200), collectedBy: text(200), collectedAt: z.string().max(16).nullable().optional(),
     fileIds: z.array(uuid).max(10), custody: z.array(z.strictObject({ at: z.string().max(24), by: txt(200), action: txt(300) })).max(30),
+    confidentiality: z.enum(['internal', 'confidential']).optional(),
+    annotations: z.array(z.strictObject({ id: sid, fileId: uuid.nullable().optional(), at: z.string().max(24), by: txt(200), text: txt(1000).min(1) })).max(50).optional(),
   })).max(150),
   interviews: z.array(z.strictObject({ id: sid, person: txt(200).min(1), role: text(120), date: date, interviewer: text(200), summary: txt(5000).min(1), fileIds: z.array(uuid).max(5), confidential: z.boolean() })).max(60),
   causes: z.array(z.strictObject({
     id: sid, level: z.enum(['direct', 'contributing', 'organizational', 'systemic', 'root']), category: z.enum(['people', 'procedure', 'equipment', 'environment', 'management', 'design']),
     text: txt(1000).min(1), status: z.enum(['hypothesis', 'validated', 'rejected']), parentId: sid.nullable().optional(), evidenceIds: z.array(sid).max(30),
+    hof: z.array(z.enum(['workload', 'competence', 'training', 'communication', 'supervision', 'fatigue', 'work-environment', 'procedure-quality', 'equipment-design', 'organizational-decision', 'production-pressure', 'management-system'])).max(12).optional(),
   })).max(120),
-  barriers: z.array(z.strictObject({ id: sid, name: txt(300).min(1), side: z.enum(['prevention', 'mitigation']), state: z.enum(['effective', 'failed', 'missing', 'not-tested']), causeId: sid.nullable().optional(), note: text(1000) })).max(60),
+  barriers: z.array(z.strictObject({ id: sid, name: txt(300).min(1), side: z.enum(['prevention', 'mitigation']), state: z.enum(['effective', 'degraded', 'bypassed', 'failed', 'missing', 'not-tested']), causeId: sid.nullable().optional(), note: text(1000), owner: text(200), safetyCritical: z.boolean().optional() })).max(60),
+  faultTree: z.array(z.strictObject({ id: sid, kind: z.enum(['top', 'intermediate', 'basic', 'undeveloped']), gate: z.enum(['and', 'or']).nullable().optional(), text: txt(300).min(1), parentId: sid.nullable().optional(), evidenceIds: z.array(sid).max(20).optional(), causeId: sid.nullable().optional() })).max(80).optional(),
+  eightD: z.strictObject({ d1: text(2000), d2: text(2000), d3: text(2000), d4: text(2000), d5: text(2000), d6: text(2000), d7: text(2000), d8: text(2000) }).optional(),
+  members: z.array(z.strictObject({ userId: uuid, role: z.enum(['leader', 'hse', 'operations', 'engineering', 'maintenance', 'quality', 'process-safety', 'contractor', 'independent', 'external']), raci: z.enum(['R', 'A', 'C', 'I']), conflict: text(500) })).max(30).optional(),
   findings: z.array(z.strictObject({ id: sid, text: txt(2000).min(1), status: z.enum(['fact', 'hypothesis', 'approved']), evidenceIds: z.array(sid).max(30) })).max(100),
   recommendations: z.array(z.strictObject({ id: sid, text: txt(1000).min(1), causeId: sid.nullable().optional(), actionId: z.string().max(40).nullable().optional() })).max(100),
   topEvent: text(300), threats: z.array(txt(300)).max(20), consequences: z.array(txt(300)).max(20),
-  summary: text(5000), conclusions: text(5000), expectedVersion: z.number().int(),
+  summary: text(5000), conclusions: text(5000), preliminary: text(5000), expectedVersion: z.number().int(),
 });
+/* evidence put on legal hold (kept whatever happens to the record) or released */
+export const evidenceHoldBody = z.strictObject({ fileIds: z.array(uuid).min(1).max(20), hold: z.boolean(), reason: z.string().trim().min(5).max(500) });
 export const reportStepBody = z.strictObject({ step: z.enum(['submit', 'withdraw']), expectedVersion: z.number().int() });
 export const actionDetailsBody = z.strictObject({
   title: z.string().trim().min(3).max(300), actionType: z.enum(['immediate', 'containment', 'corrective', 'preventive', 'systemic', 'lessons']), priority: z.enum(['low', 'medium', 'high', 'critical']),

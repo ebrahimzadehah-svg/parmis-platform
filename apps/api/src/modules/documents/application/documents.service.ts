@@ -94,6 +94,10 @@ export class DocumentsService {
       await trx.updateTable('doc_files').set({ status: 'active', updated_at: instant(new Date()) }).where('id', 'in', add.map(toBin)).where('status', '=', 'pending').execute();
     }
     const drop = [...haveIds].filter((x) => !want.includes(x));
+    /* a file on legal hold stays linked until the hold is released */
+    if (drop.length && (await trx.selectFrom('doc_files').select('id').where('id', 'in', drop.map(toBin)).where('legal_hold', '=', true).executeTakeFirst())) {
+      throw new ProblemException(409, 'legal-hold', 'A file on legal hold cannot be removed; release the hold first');
+    }
     if (drop.length) {
       await ownerWhere(trx.deleteFrom('doc_links').where('role', '=', role).where('file_id', 'in', drop.map(toBin)), owner).execute();
       /* a file linked nowhere any more is removed by Cron */
@@ -116,13 +120,44 @@ export class DocumentsService {
   }
 
   /* the bytes of a file linked to the record (the owner module has checked the permission on its record) */
-  async read(ctx: RequestContext, fileId: string, owner: Owner): Promise<{ name: string; mime: string; kind: string; bytes: Uint8Array }> {
+  /* the bytes are checked against the SHA-256 taken at upload: a file changed in storage is never served as if it were
+     the original; evidence readings are logged (log), with the result of the check */
+  async read(ctx: RequestContext, fileId: string, owner: Owner, o: { log?: boolean } = {}): Promise<{ name: string; mime: string; kind: string; bytes: Uint8Array }> {
     const db = this.db(ctx);
     const f = await db.selectFrom('doc_files as f').innerJoin('doc_links as l', 'l.file_id', 'f.id')
-      .select(['f.name', 'f.mime', 'f.kind', 'f.storage_key']).where('f.id', '=', toBin(fileId)).where('f.status', '=', 'active')
+      .select(['f.name', 'f.mime', 'f.kind', 'f.storage_key', 'f.sha256']).where('f.id', '=', toBin(fileId)).where('f.status', '=', 'active')
       .where('l.owner_module', '=', owner.module).where('l.owner_type', '=', owner.type).where('l.owner_id', '=', toBin(owner.id)).executeTakeFirst();
     if (!f) throw new ProblemException(404, 'not-found', 'Not found');
-    return { name: f.name, mime: f.mime, kind: f.kind, bytes: await this.storage.get(f.storage_key) };
+    const bytes = await this.storage.get(f.storage_key);
+    const ok = !f.sha256 || createHash('sha256').update(bytes).digest('hex') === f.sha256;
+    if (o.log || !ok) {
+      await db.insertInto('doc_access').values({ id: toBin(uuidv7()), file_id: toBin(fileId), owner_module: owner.module, owner_type: owner.type, owner_id: toBin(owner.id), user_id: ctx.actor.kind === 'user' ? toBin(ctx.actor.userId) : null, integrity: ok ? 'ok' : 'mismatch' }).execute();
+    }
+    if (!ok) {
+      await this.audit.record(db, ctx, { action: 'documents.integrity.failed', objectModule: owner.module, objectType: owner.type, objectId: owner.id, changes: { fileId } });
+      throw new ProblemException(409, 'integrity-failed', 'This file no longer matches what was uploaded; it is not served. Tell your administrator.');
+    }
+    return { name: f.name, mime: f.mime, kind: f.kind, bytes };
+  }
+
+  /* legal hold on files (the owner module has checked who may): kept even when no record links them any more */
+  async setHold(trx: Kysely<any>, ctx: RequestContext, fileIds: string[], hold: boolean, reason: string): Promise<void> {
+    if (!fileIds.length) return;
+    const me = ctx.actor.kind === 'user' ? toBin(ctx.actor.userId) : null;
+    await trx.updateTable('doc_files').set(hold ? { legal_hold: true, hold_reason: reason, hold_by: me, hold_at: instant(new Date()) } : { legal_hold: false, hold_reason: reason, hold_by: me, hold_at: instant(new Date()) }).where('id', 'in', fileIds.map(toBin)).execute();
+    await this.audit.record(trx, ctx, { action: hold ? 'documents.hold.set' : 'documents.hold.released', objectModule: 'documents', objectType: 'file', changes: { files: fileIds, reason } });
+  }
+  /* the fingerprint and hold of files, for the evidence register */
+  async integrityOf(db: Kysely<any>, fileIds: string[]): Promise<Record<string, { sha256: string | null; hold: boolean; holdReason: string | null; holdAt: string | null }>> {
+    if (!fileIds.length) return {};
+    const rows = await db.selectFrom('doc_files').select(['id', 'sha256', 'legal_hold', 'hold_reason', 'hold_at']).where('id', 'in', fileIds.map(toBin)).execute();
+    return Object.fromEntries(rows.map((r) => [fromBin(r.id), { sha256: r.sha256 ?? null, hold: Boolean(r.legal_hold), holdReason: r.legal_hold ? r.hold_reason ?? null : null, holdAt: r.legal_hold ? iso(r.hold_at) : null }]));
+  }
+  /* who read which file, newest first */
+  async accessOf(db: Kysely<any>, fileIds: string[]): Promise<{ fileId: string; userId: string; at: string | null; integrity: 'ok' | 'mismatch' }[]> {
+    if (!fileIds.length) return [];
+    const rows = await db.selectFrom('doc_access').select(['file_id', 'user_id', 'at', 'integrity']).where('file_id', 'in', fileIds.map(toBin)).orderBy('at', 'desc').limit(500).execute();
+    return rows.map((r) => ({ fileId: fromBin(r.file_id), userId: r.user_id ? fromBin(r.user_id) : '', at: iso(r.at), integrity: r.integrity }));
   }
 
   /* the uploader sees his own pending file once (to show it in the form before it is saved) */
@@ -137,7 +172,8 @@ export class DocumentsService {
   async clean(deadline: number): Promise<number> {
     const db = this.database.unscoped();
     const cutoff = instant(new Date(Date.now() - PENDING_MS));
-    const rows = await db.selectFrom('doc_files').select(['tenant_id', 'id', 'storage_key', 'size_bytes', 'status'])
+    /* never a file on legal hold */
+    const rows = await db.selectFrom('doc_files').select(['tenant_id', 'id', 'storage_key', 'size_bytes', 'status']).where('legal_hold', '=', false)
       .where((eb) => eb.or([eb.and([eb('status', '=', 'pending'), eb('created_at', '<', cutoff)]), eb('status', '=', 'deleted')])).limit(200).execute();
     let n = 0;
     for (const r of rows) {

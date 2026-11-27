@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { causeTree, checkExtension, checkWorkspace, dueOf, emptyWorkspace, extensionNeedsApproval, fishbone, investigationBlocks, needsFormalInvestigation, validatedRootCauses, weakControlsOnly, whyChain, type Cause, type InvestigationWorkspace } from '../src';
+import { causeTree, checkExtension, checkWorkspace, dueOf, emptyWorkspace, extensionNeedsApproval, fishbone, investigationBlocks, checkFaultTree, minimalCutSets, needsFormalInvestigation, validatedRootCauses, weakControlsOnly, whyChain, type Cause, type InvestigationWorkspace } from '../src';
 
 const c = (x: Partial<Cause> & { id: string }): Cause => ({ level: 'contributing', category: 'equipment', text: 'x', status: 'hypothesis', evidenceIds: [], ...x });
 const ws = (x: Partial<InvestigationWorkspace>): InvestigationWorkspace => ({ ...emptyWorkspace(), ...x });
@@ -49,5 +49,32 @@ describe('formal investigation', () => {
     expect(needsFormalInvestigation(true, true, 6)).toBe(true);
     expect(needsFormalInvestigation(true, false, 3)).toBe(false);
     expect(needsFormalInvestigation(false, true, 1)).toBe(false);
+  });
+});
+
+describe('fault tree and human factors', () => {
+  const ft = [
+    { id: 'T', kind: 'top' as const, gate: 'and' as const, text: 'Release from flange', parentId: null },
+    { id: 'G1', kind: 'intermediate' as const, gate: 'or' as const, text: 'Line under pressure', parentId: 'T' },
+    { id: 'B1', kind: 'basic' as const, text: 'Isolation valve passing', parentId: 'G1' },
+    { id: 'B2', kind: 'basic' as const, text: 'Line not drained', parentId: 'G1' },
+    { id: 'B3', kind: 'basic' as const, text: 'Flange opened', parentId: 'T' },
+  ];
+  it('gives the minimal cut sets of the top event (boolean logic only)', () => {
+    expect(minimalCutSets(ft)).toEqual([['B1', 'B3'], ['B2', 'B3']]);
+  });
+  it('refuses a tree without a top event, a gate missing, or a basic event with children', () => {
+    expect(checkFaultTree(ft.filter((n) => n.id !== 'T').map((n) => (n.parentId === 'T' ? { ...n, parentId: null } : n))).map((i) => i.code)).toContain('top');
+    expect(checkFaultTree(ft.map((n) => (n.id === 'G1' ? { ...n, gate: null } : n))).map((i) => i.code)).toContain('gate');
+    expect(checkFaultTree([...ft, { id: 'X', kind: 'basic' as const, text: 'x', parentId: 'B1' }]).map((i) => i.code)).toContain('leaf');
+  });
+  it('a root cause about people needs its human and organizational factors (no "human error" alone)', () => {
+    const w = { ...emptyWorkspace(), causes: [{ id: 'c', level: 'root' as const, category: 'people' as const, text: 'Operator opened the flange', status: 'validated' as const, evidenceIds: [] }] };
+    expect(investigationBlocks(w, false)).toContain('human-factors');
+    expect(investigationBlocks({ ...w, causes: [{ ...w.causes[0]!, hof: ['production-pressure' as const, 'procedure-quality' as const] }] }, false)).toEqual([]);
+  });
+  it('the independent reviewer is not the leader', () => {
+    const w = { ...emptyWorkspace(), members: [{ userId: 'u1', role: 'leader' as const, raci: 'A' as const }, { userId: 'u1', role: 'independent' as const, raci: 'C' as const }] };
+    expect(checkWorkspace(w).map((i) => i.code)).toContain('independent-leader');
   });
 });

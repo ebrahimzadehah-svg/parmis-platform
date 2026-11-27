@@ -2,7 +2,7 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  actionDetailsBody, actionEvidenceBody, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
+  actionDetailsBody, actionEvidenceBody, evidenceHoldBody, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
   type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
   type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
 } from '@pax/shared';
@@ -85,6 +85,12 @@ export class HseController {
 
   @Post('incidents/:id/investigation/report') @Authenticated() @HttpCode(204)
   async report2(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(reportStepBody)) b: { step: 'submit' | 'withdraw'; expectedVersion: number }) { await this.inv.reportStep(ctx, iid, b.step, b.expectedVersion); }
+
+  @Post('incidents/:id/investigation/hold') @Authenticated() @HttpCode(204)
+  async evidenceHold(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(evidenceHoldBody)) b: { fileIds: string[]; hold: boolean; reason: string }) { await this.inv.hold(ctx, iid, b.fileIds, b.hold, b.reason); }
+
+  @Get('incidents/:id/investigation/access') @Authenticated()
+  evidenceAccess(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.inv.accessLog(ctx, iid); }
 
   @Get('incidents/:id/investigation/files/:fileId') @Authenticated()
   async evidence(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('fileId', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.inv.file(ctx, iid, fid)); }

@@ -1680,8 +1680,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const ws = async (u: string, id: string, change: (w: Record<string, any>) => void) => {
       const w = await inv.get(ctxOf(u), id) as Record<string, any>;
       change(w);
-      return inv.save(ctxOf(u), id, { scope: w.scope ?? null, objectives: w.objectives ?? null, termsOfReference: w.termsOfReference ?? null, plan: w.plan ?? null, team: w.team, methods: w.methods, timeline: w.timeline, evidence: w.evidence,
-        interviews: w.interviews.filter((i: { hidden?: boolean }) => !i.hidden), causes: w.causes.map(({ validatedBy, validatedAt, ...c }: Record<string, unknown>) => { void validatedBy; void validatedAt; return c; }),
+      return inv.save(ctxOf(u), id, { scope: w.scope ?? null, objectives: w.objectives ?? null, termsOfReference: w.termsOfReference ?? null, plan: w.plan ?? null, team: w.team, methods: w.methods, timeline: w.timeline,
+        evidence: w.evidence.filter((e: { hidden?: boolean }) => !e.hidden).map(({ hidden, ...e }: Record<string, unknown>) => { void hidden; return e; }),
+        faultTree: w.faultTree ?? [], eightD: w.eightD ?? {}, members: w.members ?? [], preliminary: w.report.preliminary ?? null,
+        interviews: w.interviews.filter((i: { hidden?: boolean }) => !i.hidden).map(({ hidden, ...i }: Record<string, unknown>) => { void hidden; return i; }), causes: w.causes.map(({ validatedBy, validatedAt, ...c }: Record<string, unknown>) => { void validatedBy; void validatedAt; return c; }),
         barriers: w.barriers, findings: w.findings, recommendations: w.recommendations, topEvent: w.topEvent ?? null, threats: w.threats ?? [], consequences: w.consequences ?? [], summary: w.report.summary ?? null, conclusions: w.report.conclusions ?? null, expectedVersion: w.version } as never);
     };
     const officer = planner;
@@ -1968,6 +1970,45 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await stages(officer, incF.id, ['contain']);
     await cases.saveRegulatory(ctxOf(officer), incF.id, { reportable: 'no', expectedVersion: await ver(incF.id) } as never);
     record('procedure: then it closes, and its procedure is complete', (await step(officer, incF.id, 'close')).status === 'closed' && (await cases.procedure(ctxOf(officer), incF.id)).timeline!.status === 'completed');
+
+    /* ---------- ADR-047 phase 4b: evidence (confidential, integrity, legal hold, access log) and analysis tools ---------- */
+    const docsSvc = app.get((await import('./modules/documents/public-api')).DocumentsService);
+    const incK = await cases.quickReport(ctxOf(officer), pA, { ...quick, occurredOn: '2026-01-22', title: 'Crane load swung near a worker', eventTypes: ['near-miss'], persons: [], potential: 'high', privacy: false });
+    await step(officer, incK.id, 'assess');
+    await step(officer, incK.id, 'start-investigation', { owner: officer });
+    const evFile = await docsSvc.upload(ctxOf(officer), 'lift-plan.pdf', new TextEncoder().encode('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'));
+    await ws(officer, incK.id, (w) => {
+      w.team = [officer, sup];
+      w.members = [{ userId: officer, role: 'leader', raci: 'A' }, { userId: sup, role: 'operations', raci: 'R', conflict: 'Supervised the lift' }];
+      w.evidence = [{ id: 'e1', kind: 'document', description: 'Signed lift plan', location: 'Site office', collectedBy: 'Officer', collectedAt: '2026-01-22', fileIds: [evFile.id], custody: [], confidentiality: 'confidential', annotations: [{ id: 'n1', fileId: evFile.id, at: '2026-01-22T10:00', by: 'Officer', text: 'Wind limit left blank' }] }];
+      w.timeline = [{ id: 't1', at: '2026-01-22T09:00', text: 'Wind gusts above 15 m/s', kind: 'condition', causal: true, source: 'Anemometer' }];
+      w.faultTree = [
+        { id: 'T', kind: 'top', gate: 'and', text: 'Load swings into the walkway', parentId: null },
+        { id: 'G', kind: 'intermediate', gate: 'or', text: 'Load not controlled', parentId: 'T' },
+        { id: 'B1', kind: 'basic', text: 'No tag line', parentId: 'G' }, { id: 'B2', kind: 'basic', text: 'Wind above the limit', parentId: 'G' },
+        { id: 'B3', kind: 'basic', text: 'Walkway not closed', parentId: 'T' },
+      ];
+    });
+    const supK = await inv.get(ctxOf(sup), incK.id);
+    record('evidence: confidential evidence is hidden from the record viewers (its existence shown), and kept when they save', supK.evidence[0]?.hidden === true && supK.evidence[0]?.description === '' && !supK.files.some((f: { id: string }) => f.id === evFile.id)
+      && (await slug(ws(sup, incK.id, (w) => { w.plan = 'Interview the rigger'; }))) === 'ok' && (await inv.get(ctxOf(officer), incK.id)).evidence[0]?.description === 'Signed lift plan');
+    const offK = await inv.get(ctxOf(officer), incK.id);
+    record('analysis: the fault tree gives its minimal cut sets; a causal condition and the team with its declared conflict are kept',
+      JSON.stringify(offK.cutSets) === JSON.stringify([['B1', 'B3'], ['B2', 'B3']]) && offK.timeline[0]?.causal === true && offK.members?.[1]?.conflict === 'Supervised the lift' && !!offK.integrity[evFile.id]?.sha256, JSON.stringify(offK.cutSets));
+    record('analysis: the independent reviewer cannot be the leader', (await slug(ws(officer, incK.id, (w) => { w.members = [...w.members, { userId: officer, role: 'independent', raci: 'C' }]; }))) === 'validation');
+    await inv.file(ctxOf(officer), incK.id, evFile.id);
+    const acc = await inv.accessLog(ctxOf(officer), incK.id);
+    record('evidence: each reading of an evidence file is logged with its integrity check', acc.items.some((x) => x.fileId === evFile.id && x.userId === officer && x.integrity === 'ok'));
+    await inv.hold(ctxOf(officer), incK.id, [evFile.id], true, 'Labour inspectorate inquiry');
+    record('evidence: a file on legal hold cannot be removed from the investigation', (await slug(ws(officer, incK.id, (w) => { w.evidence[0].fileIds = []; }))) === 'legal-hold' && (await inv.get(ctxOf(officer), incK.id)).integrity[evFile.id]?.hold === true);
+    await tdb.updateTable('doc_files').set({ sha256: '0'.repeat(64) }).where('id', '=', toBin(evFile.id)).execute();
+    record('evidence: a file that no longer matches its fingerprint is not served, and the attempt is logged', (await slug(inv.file(ctxOf(officer), incK.id, evFile.id))) === 'integrity-failed'
+      && (await inv.accessLog(ctxOf(officer), incK.id)).items.some((x) => x.integrity === 'mismatch'));
+    await ws(officer, incK.id, (w) => { w.causes = [{ id: 'c1', level: 'root', category: 'people', text: 'The rigger did not use a tag line', status: 'validated', parentId: null, evidenceIds: ['e1'] }]; });
+    await stages(officer, incK.id, ['contain', 'prelim', 'regulatory']);
+    record('analysis: "human error" alone is not a final root cause: its human and organizational factors are asked', (await slug(step(officer, incK.id, 'complete-investigation'))) === 'investigation-incomplete');
+    await ws(officer, incK.id, (w) => { w.causes[0].hof = ['production-pressure', 'procedure-quality']; });
+    record('analysis: with its factors named, the investigation completes', ['actions', 'review'].includes((await step(officer, incK.id, 'complete-investigation')).status));
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
