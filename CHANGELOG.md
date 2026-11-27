@@ -20,6 +20,17 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phase 4b: evidence and analysis (ADR-047) — 2026-11-28 [1405/09/07]
+- Evidence: every file read is checked against its upload fingerprint (an altered file is not served; the attempt is
+  logged and audited); legal hold with its reason keeps files linked and out of cleanup; who read which evidence file;
+  confidential evidence hidden from record viewers; notes on evidence that never change the file. Migration 0050.
+- Analysis: qualitative fault tree (AND and OR gates, structure checks, minimal cut sets, no probability); conditions
+  and causal factors on the timeline (ECFA); twelve human and organizational factors, and a root cause about people is
+  accepted only with them; barriers degraded or bypassed, with owner and safety-critical flag; 8D, PDCA and QRQC.
+- Team roles with RACI and declared conflicts of interest; the independent reviewer is never the leader; preliminary
+  findings kept apart from the final conclusions.
+- Selftest 468/468.
+
 ### Procedure-driven platform, phase 4a: one action register (ADR-047) — 2026-11-28 [1405/09/07]
 - Corrective and preventive actions of every module live in one register (workflow, migration 0049): safety actions
   and the follow-up items of forms were copied with their ids, files and history; the old tables stay untouched.

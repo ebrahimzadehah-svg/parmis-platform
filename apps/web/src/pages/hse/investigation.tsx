@@ -7,38 +7,42 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Circle, Plus, Save, Send, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, Checkbox, Panel, Segmented, cn, type Tone } from '@pax/ui';
-import { CAUSE_CATEGORIES, CAUSE_LEVELS, METHODS, causeTree, fishbone, whyChain, type Cause, type CauseNode } from '@pax/domain';
+import { CAUSE_CATEGORIES, CAUSE_LEVELS, HOF_FACTORS, METHODS, TEAM_ROLES, causeTree, fishbone, whyChain, type Cause, type CauseNode, type TeamRole } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
-import { Alert, errorText, useToast } from '@/lib/ui';
+import { Alert, FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { NewActionDialog, type HseAction } from './hse';
 
 type Claim = 'hypothesis' | 'validated' | 'rejected';
-interface TimelineEntry { id: string; at: string; text: string; kind: 'fact' | 'hypothesis'; source?: string | null }
-interface Evidence { id: string; kind: 'photo' | 'document' | 'physical' | 'record' | 'data' | 'statement'; description: string; location?: string | null; collectedBy?: string | null; collectedAt?: string | null; fileIds: string[]; custody: { at: string; by: string; action: string }[] }
+interface TimelineEntry { id: string; at: string; text: string; kind: 'fact' | 'hypothesis' | 'condition'; source?: string | null; causal?: boolean }
+interface Evidence { id: string; kind: 'photo' | 'document' | 'physical' | 'record' | 'data' | 'statement'; description: string; location?: string | null; collectedBy?: string | null; collectedAt?: string | null; fileIds: string[]; custody: { at: string; by: string; action: string }[];
+  confidentiality?: 'internal' | 'confidential'; annotations?: { id: string; fileId?: string | null; at: string; by: string; text: string }[]; hidden?: boolean }
 interface Interview { id: string; person: string; role?: string | null; date: string; interviewer?: string | null; summary: string; fileIds: string[]; confidential: boolean; hidden?: boolean }
-interface Barrier { id: string; name: string; side: 'prevention' | 'mitigation'; state: 'effective' | 'failed' | 'missing' | 'not-tested'; causeId?: string | null; note?: string | null }
+interface Barrier { id: string; name: string; side: 'prevention' | 'mitigation'; state: 'effective' | 'degraded' | 'bypassed' | 'failed' | 'missing' | 'not-tested'; causeId?: string | null; note?: string | null; owner?: string | null; safetyCritical?: boolean }
+interface FtNode { id: string; kind: 'top' | 'intermediate' | 'basic' | 'undeveloped'; gate?: 'and' | 'or' | null; text: string; parentId?: string | null }
+interface Member { userId: string; role: TeamRole; raci: 'R' | 'A' | 'C' | 'I'; conflict?: string | null }
 interface Finding { id: string; text: string; status: 'fact' | 'hypothesis' | 'approved'; evidenceIds: string[] }
 interface Recommendation { id: string; text: string; causeId?: string | null; actionId?: string | null }
 interface Workspace {
   scope?: string | null; objectives?: string | null; termsOfReference?: string | null; plan?: string | null; team: string[]; methods: string[];
   timeline: TimelineEntry[]; evidence: Evidence[]; interviews: Interview[]; causes: Cause[]; barriers: Barrier[]; findings: Finding[]; recommendations: Recommendation[];
   topEvent?: string | null; threats?: string[]; consequences?: string[];
-  report: { summary?: string | null; conclusions?: string | null; status: 'draft' | 'submitted' | 'approved'; submittedBy?: string | null; submittedAt?: string | null; approvedBy?: string | null; approvedAt?: string | null };
+  faultTree?: FtNode[]; eightD?: Partial<Record<'d1' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6' | 'd7' | 'd8', string | null>>; members?: Member[];
+  report: { summary?: string | null; conclusions?: string | null; preliminary?: string | null; preliminaryAt?: string | null; status: 'draft' | 'submitted' | 'approved'; submittedBy?: string | null; submittedAt?: string | null; approvedBy?: string | null; approvedAt?: string | null };
 }
-interface Loaded extends Workspace { version: number; files: FileMeta[]; formal: boolean; blocks: string[]; can: { edit: boolean; validate: boolean; submit: boolean; withdraw: boolean }; names: Record<string, string | null> }
+interface Loaded extends Workspace { version: number; files: FileMeta[]; formal: boolean; blocks: string[]; cutSets: string[][]; integrity: Record<string, { sha256: string | null; hold: boolean; holdReason: string | null; holdAt: string | null }>; can: { edit: boolean; validate: boolean; submit: boolean; withdraw: boolean }; names: Record<string, string | null> }
 
-const SECTIONS = ['scope', 'timeline', 'evidence', 'interviews', 'causes', 'barriers', 'findings', 'report'] as const;
+const SECTIONS = ['scope', 'timeline', 'evidence', 'interviews', 'causes', 'ft', 'barriers', 'eightd', 'findings', 'report'] as const;
 type Section = (typeof SECTIONS)[number];
 const newId = () => Math.random().toString(36).slice(2, 10);
 const CLAIM_TONE: Record<Claim, Tone> = { hypothesis: 'warning', validated: 'success', rejected: 'neutral' };
-const BARRIER_TONE: Record<Barrier['state'], Tone> = { effective: 'success', failed: 'danger', missing: 'danger', 'not-tested': 'neutral' };
+const BARRIER_TONE: Record<Barrier['state'], Tone> = { effective: 'success', degraded: 'warning', bypassed: 'danger', failed: 'danger', missing: 'danger', 'not-tested': 'neutral' };
 const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2 disabled:text-fg-2';
 const area = 'w-full rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm disabled:bg-surface-2 disabled:text-fg-2';
 
@@ -57,6 +61,8 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
   const [section, setSection] = useState<Section>('scope');
   const [meta, setMeta] = useState<Record<string, FileMeta>>(() => Object.fromEntries(d.files.map((f) => [f.id, f])));
   const [toAction, setToAction] = useState<Recommendation | null>(null);
+  const [hold, setHold] = useState<{ fileId: string; hold: boolean } | null>(null);
+  const [access, setAccess] = useState(false);
   const ro = !d.can.edit;
   const upd = (f: (x: Workspace) => void) => { setW((x) => { const y = structuredClone(x); f(y); return y; }); setDirty(true); };
   const name = (u?: string | null) => (u ? d.names[u] ?? '—' : '—');
@@ -69,9 +75,10 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
       await api('PUT', `/hse/incidents/${incidentId}/investigation`, { body: {
         scope: w.scope || null, objectives: w.objectives || null, termsOfReference: w.termsOfReference || null, plan: w.plan || null, team: w.team, methods: w.methods,
         timeline: w.timeline.map((x) => ({ ...x, source: x.source || null })),
-        evidence: w.evidence.map((x) => ({ ...x, location: x.location || null, collectedBy: x.collectedBy || null, collectedAt: x.collectedAt || null })),
+        evidence: w.evidence.filter((x) => !x.hidden).map(({ hidden, ...x }) => { void hidden; return { ...x, location: x.location || null, collectedBy: x.collectedBy || null, collectedAt: x.collectedAt || null }; }),
+        faultTree: (w.faultTree ?? []).map((x) => ({ ...x, gate: x.gate || null, parentId: x.parentId || null })), eightD: w.eightD ?? {}, members: w.members ?? [], preliminary: w.report.preliminary || null,
         interviews: w.interviews.filter((i) => !i.hidden).map(({ hidden, ...i }) => { void hidden; return { ...i, role: i.role || null, interviewer: i.interviewer || null }; }),
-        causes: w.causes.map((c) => ({ id: c.id, level: c.level, category: c.category, text: c.text, status: c.status, parentId: c.parentId || null, evidenceIds: c.evidenceIds })),
+        causes: w.causes.map((c) => ({ id: c.id, level: c.level, category: c.category, text: c.text, status: c.status, parentId: c.parentId || null, evidenceIds: c.evidenceIds, hof: c.hof ?? [] })),
         barriers: w.barriers.map((x) => ({ ...x, causeId: x.causeId || null, note: x.note || null })), findings: w.findings,
         recommendations: w.recommendations.map((x) => ({ ...x, causeId: x.causeId || null, actionId: x.actionId ?? null })),
         topEvent: w.topEvent || null, threats: (w.threats ?? []).filter((x) => x.trim()), consequences: (w.consequences ?? []).filter((x) => x.trim()),
@@ -99,7 +106,7 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
       <Checklist d={d} />
       <div className="max-w-full overflow-x-auto scroll-thin">
         <Segmented ariaLabel={t.hse.caseUi.tabs.investigation} value={section} onChange={(x) => setSection(x as Section)}
-          options={SECTIONS.map((s) => ({ value: s, label: `${v.sections[s]}${count[s] ? ` (${fmt.num(count[s]!)})` : ''}` }))} />
+          options={SECTIONS.filter((s) => (s !== 'ft' || w.methods.includes('fault-tree') || (w.faultTree?.length ?? 0) > 0) && (s !== 'eightd' || w.methods.includes('8d'))).map((s) => ({ value: s, label: `${s === 'ft' ? v.sectionsFt : s === 'eightd' ? v.sections8d : v.sections[s]}${count[s] ? ` (${fmt.num(count[s]!)})` : ''}` }))} />
       </div>
 
       {section === 'scope' && <Panel title={v.sections.scope}>
@@ -110,7 +117,10 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
           <Area label={v.plan} value={w.plan} onChange={(x) => upd((y) => { y.plan = x; })} ro={ro} max={3000} rows={4} />
         </div>
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <TeamPick team={w.team} ro={ro} names={d.names} onChange={(team) => upd((y) => { y.team = team; })} />
+          <div className="flex flex-col gap-3">
+            <TeamPick team={w.team} ro={ro} names={d.names} onChange={(team) => upd((y) => { y.team = team; y.members = (y.members ?? []).filter((m) => team.includes(m.userId)); })} />
+            {w.team.length > 0 && <Members w={w} ro={ro} names={d.names} upd={upd} />}
+          </div>
           <fieldset><legend className="mb-1 text-sm font-medium">{v.methods}</legend>
             <div className="flex flex-wrap gap-1.5">{METHODS.map((m) => <Chip key={m} on={w.methods.includes(m)} ro={ro} onClick={() => upd((y) => { y.methods = y.methods.includes(m) ? y.methods.filter((z) => z !== m) : [...y.methods, m]; })}>{v.methodNames[m]}</Chip>)}</div>
           </fieldset>
@@ -120,19 +130,25 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
       {section === 'timeline' && <Panel title={v.sections.timeline} actions={!ro && <AddBtn onClick={() => upd((y) => { y.timeline.push({ id: newId(), at: new Date().toISOString().slice(0, 16), text: '', kind: 'fact', source: null }); })} />}>
         {w.timeline.length === 0 ? <Empty>{v.noTimeline}</Empty> : (
           <ol className="flex flex-col gap-2">{[...w.timeline].map((x, i) => ({ x, i })).sort((a, b) => a.x.at.localeCompare(b.x.at)).map(({ x, i }) => (
-            <li key={x.id} className={cn('grid gap-2 rounded-md border-s-4 bg-surface-2 p-2 sm:grid-cols-[170px_120px_1fr_160px_auto]', x.kind === 'fact' ? 'border-accent' : 'border-warning')}>
+            <li key={x.id} className={cn('grid gap-2 rounded-md border-s-4 bg-surface-2 p-2 sm:grid-cols-[170px_120px_1fr_160px_auto_auto]', x.kind === 'fact' ? 'border-accent' : x.kind === 'condition' ? 'border-line' : 'border-warning')}>
               <input className={inp} type="datetime-local" dir="ltr" aria-label={v.at} disabled={ro} value={x.at} onChange={(e) => upd((y) => { y.timeline[i]!.at = e.target.value; })} />
-              <select className={inp} aria-label={v.kind} disabled={ro} value={x.kind} onChange={(e) => upd((y) => { y.timeline[i]!.kind = e.target.value as TimelineEntry['kind']; })}><option value="fact">{v.fact}</option><option value="hypothesis">{v.hypothesis}</option></select>
+              <select className={inp} aria-label={v.kind} disabled={ro} value={x.kind} onChange={(e) => upd((y) => { y.timeline[i]!.kind = e.target.value as TimelineEntry['kind']; })}><option value="fact">{v.fact}</option><option value="condition">{v.condition}</option><option value="hypothesis">{v.hypothesis}</option></select>
               <input className={inp} aria-label={v.text} placeholder={v.text} maxLength={1000} disabled={ro} value={x.text} onChange={(e) => upd((y) => { y.timeline[i]!.text = e.target.value; })} />
               <input className={inp} aria-label={v.source} placeholder={v.source} maxLength={200} disabled={ro} value={x.source ?? ''} onChange={(e) => upd((y) => { y.timeline[i]!.source = e.target.value; })} />
+              <label className="flex items-center gap-1 text-2xs"><Checkbox disabled={ro} checked={!!x.causal} onCheckedChange={(c) => upd((y) => { y.timeline[i]!.causal = c === true; })} />{v.causal}</label>
               {!ro && <DelBtn onClick={() => upd((y) => { y.timeline.splice(i, 1); })} />}
             </li>))}</ol>)}
       </Panel>}
 
       {section === 'evidence' && <Panel title={v.sections.evidence} actions={!ro && <AddBtn onClick={() => upd((y) => { y.evidence.push({ id: newId(), kind: 'photo', description: '', location: null, collectedBy: null, collectedAt: null, fileIds: [], custody: [] }); })} />}>
-        {w.evidence.length === 0 ? <Empty>{v.noEvidence}</Empty> : <div className="flex flex-col gap-3">{w.evidence.map((x, i) => (
+        {d.can.validate && w.evidence.length > 0 && <div className="mb-2 flex justify-end"><Button size="sm" variant="ghost" onClick={() => setAccess(true)}>{v.accessLog}</Button></div>}
+        {w.evidence.length === 0 ? <Empty>{v.noEvidence}</Empty> : <div className="flex flex-col gap-3">{w.evidence.map((x, i) => x.hidden ? (
+          <p key={x.id} className="rounded-md bg-surface-2 px-3 py-2 text-xs text-fg-2">🔒 E{i + 1} · {v.hiddenEvidence}</p>
+        ) : (
           <div key={x.id} className="flex flex-col gap-2 rounded-lg border border-line p-3">
-            <div className="flex items-center gap-2"><Badge tone="neutral">E{i + 1}</Badge><span className="text-xs text-fg-2">{v.evKinds[x.kind]}</span>{!ro && <DelBtn className="ms-auto" onClick={() => upd((y) => { y.evidence.splice(i, 1); })} />}</div>
+            <div className="flex items-center gap-2"><Badge tone="neutral">E{i + 1}</Badge><span className="text-xs text-fg-2">{v.evKinds[x.kind]}</span>
+              <label className="ms-auto flex items-center gap-1 text-2xs"><Checkbox disabled={ro} checked={x.confidentiality === 'confidential'} onCheckedChange={(c) => upd((y) => { y.evidence[i]!.confidentiality = c === true ? 'confidential' : 'internal'; })} />{v.confidentialEv}</label>
+              {!ro && <DelBtn onClick={() => upd((y) => { y.evidence.splice(i, 1); })} />}</div>
             <div className="grid gap-2 sm:grid-cols-4">
               <select className={inp} aria-label={v.kind} disabled={ro} value={x.kind} onChange={(e) => upd((y) => { y.evidence[i]!.kind = e.target.value as Evidence['kind']; })}>{(Object.keys(v.evKinds) as Evidence['kind'][]).map((k) => <option key={k} value={k}>{v.evKinds[k]}</option>)}</select>
               <input className={cn(inp, 'sm:col-span-3')} aria-label={v.description} placeholder={v.description} maxLength={1000} disabled={ro} value={x.description} onChange={(e) => upd((y) => { y.evidence[i]!.description = e.target.value; })} />
@@ -141,7 +157,12 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
               <input className={inp} type="date" dir="ltr" aria-label={v.collectedAt} disabled={ro} value={x.collectedAt ?? ''} onChange={(e) => upd((y) => { y.evidence[i]!.collectedAt = e.target.value; })} />
             </div>
             {ro ? (x.fileIds.length > 0 && <FileChips ids={x.fileIds} meta={meta} href={fileHref} />) : <div className="text-sm">{v.files}<FilesInput compact value={x.fileIds} onChange={(ids) => upd((y) => { y.evidence[i]!.fileIds = ids; })} meta={meta} onMeta={onMeta} max={10} /></div>}
+            {x.fileIds.length > 0 && <ul className="flex flex-col gap-0.5 text-2xs">{x.fileIds.map((f) => { const g = d.integrity?.[f]; return (
+              <li key={f} className="flex flex-wrap items-center gap-2"><span className="truncate">{meta[f]?.name ?? f.slice(0, 8)}</span>{g?.sha256 && <span className="num text-fg-3" dir="ltr" title={g.sha256}>{v.fingerprint}: {g.sha256.slice(0, 12)}…</span>}
+                {g?.hold ? <Badge tone="warning">{v.holdOn}{g.holdReason ? `: ${g.holdReason}` : ''}</Badge> : null}
+                {d.can.validate && !dirty && <Button size="sm" variant="ghost" onClick={() => setHold({ fileId: f, hold: !g?.hold })}>{g?.hold ? v.release : v.putHold}</Button>}</li>); })}</ul>}
             <Custody e={x} ro={ro} onAdd={(c) => upd((y) => { y.evidence[i]!.custody.push(c); })} />
+            <Notes e={x} ro={ro} onAdd={(n) => upd((y) => { (y.evidence[i]!.annotations ??= []).push(n); })} />
           </div>))}</div>}
       </Panel>}
 
@@ -168,6 +189,12 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
       {section === 'causes' && <Causes w={w} d={d} ro={ro} upd={upd} title={title} name={name} />}
 
       {section === 'barriers' && <Barriers w={w} ro={ro} upd={upd} title={title} />}
+
+      {section === 'ft' && <FaultTree w={w} d={d} ro={ro} upd={upd} title={title} />}
+
+      {section === 'eightd' && <Panel title={v.sections8d}>
+        <div className="grid gap-3 lg:grid-cols-2">{(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8'] as const).map((k) => <Area key={k} label={v.d[k]} value={w.eightD?.[k]} onChange={(x) => upd((y) => { (y.eightD ??= {})[k] = x; })} ro={ro} max={2000} />)}</div>
+      </Panel>}
 
       {section === 'findings' && <div className="grid gap-3 lg:grid-cols-2">
         <Panel title={v.finding} actions={!ro && <AddBtn onClick={() => upd((y) => { y.findings.push({ id: newId(), text: '', status: 'hypothesis', evidenceIds: [] }); })} />}>
@@ -199,6 +226,7 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
       </div>}
 
       {section === 'report' && <Panel title={v.sections.report}>
+        <div className="mb-3"><Area label={v.preliminary} hint={`${v.preliminaryHelp}${w.report.preliminaryAt ? ` · ${fmt.dateTime(w.report.preliminaryAt)}` : ''}`} value={w.report.preliminary} onChange={(x) => upd((y) => { y.report.preliminary = x; })} ro={ro} max={5000} rows={3} /></div>
         <div className="grid gap-3 lg:grid-cols-2">
           <Area label={v.reportSummary} value={w.report.summary} onChange={(x) => upd((y) => { y.report.summary = x; })} ro={ro} max={5000} rows={6} />
           <Area label={v.conclusions} value={w.report.conclusions} onChange={(x) => upd((y) => { y.report.conclusions = x; })} ro={ro} max={5000} rows={6} />
@@ -214,6 +242,8 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
         <p className="mt-2 text-2xs text-fg-2">{v.approvedOnComplete}</p>
       </Panel>}
 
+      {hold && <HoldDialog incidentId={incidentId} fileId={hold.fileId} hold={hold.hold} onClose={() => setHold(null)} />}
+      {access && <AccessDialog incidentId={incidentId} meta={meta} onClose={() => setAccess(false)} />}
       {toAction && <NewActionDialog path={`/hse/incidents/${incidentId}/actions`} causes={w.causes} preset={{ title: toAction.text, causeId: toAction.causeId ?? null, recommendationId: toAction.id }} onClose={() => setToAction(null)} />}
     </div>
   );
@@ -223,7 +253,7 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
 function Checklist({ d }: { d: Loaded }) {
   const { t } = useT();
   const v = t.hse.inv;
-  const items = (d.formal ? ['root-cause', 'terms-of-reference', 'team', 'report'] : ['root-cause']) as (keyof typeof v.blocks)[];
+  const items = [...(d.formal ? ['root-cause', 'terms-of-reference', 'team', 'report'] : ['root-cause']), ...(d.blocks.includes('human-factors') ? ['human-factors'] : [])] as (keyof typeof v.blocks)[];
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
       <span className="font-medium">{v.checklist}</span>
@@ -257,6 +287,8 @@ function Causes({ w, d, ro, upd, title, name }: { w: Workspace; d: Loaded; ro: b
                 <select className={cn(inp, 'h-7 w-auto max-w-[220px]')} disabled={ro} value={c.parentId ?? ''} onChange={(e) => upd((y) => { y.causes[i]!.parentId = e.target.value || null; })}>
                   <option value="">{v.none}</option>{w.causes.filter((x) => x.id !== c.id).map((x) => <option key={x.id} value={x.id}>{x.text.slice(0, 50) || x.id}</option>)}</select></label>
               <EvidencePick all={w.evidence} value={c.evidenceIds} ro={ro} onChange={(ids) => upd((y) => { y.causes[i]!.evidenceIds = ids; })} />
+              {(c.category === 'people' || (c.hof?.length ?? 0) > 0) && <span className="inline-flex flex-wrap items-center gap-1 text-2xs text-fg-2" title={v.hofHelp}>{v.hof}:
+                {HOF_FACTORS.map((k) => <Chip key={k} small ro={ro} on={(c.hof ?? []).includes(k)} onClick={() => upd((y) => { const h = y.causes[i]!.hof ?? []; y.causes[i]!.hof = h.includes(k) ? h.filter((z) => z !== k) : [...h, k]; })}>{v.hofNames[k]}</Chip>)}</span>}
               <Badge tone={CLAIM_TONE[c.status]}>{v.claim[c.status]}</Badge>
               {server?.validatedBy && c.status === server.status && c.status !== 'hypothesis' && <span className="text-2xs text-fg-2">{fill(v.validatedBy, { n: name(server.validatedBy) })}</span>}
               <span className="ms-auto flex gap-1">
@@ -366,11 +398,13 @@ function Barriers({ w, ro, upd, title }: { w: Workspace; ro: boolean; upd: (f: (
           {list('consequences', v.consequences, v.addConsequence)}
         </div>
         {w.barriers.length === 0 ? <Empty>{v.noBarriers}</Empty> : <div className="flex flex-col gap-2">{w.barriers.map((b, i) => (
-          <div key={b.id} className="grid gap-2 rounded-md border border-line p-2 sm:grid-cols-[1fr_170px_140px_180px_auto]">
+          <div key={b.id} className="grid gap-2 rounded-md border border-line p-2 sm:grid-cols-[1fr_170px_140px_180px_140px_auto_auto]">
             <input className={inp} aria-label={v.barrier} placeholder={v.barrier} maxLength={300} disabled={ro} value={b.name} onChange={(e) => upd((y) => { y.barriers[i]!.name = e.target.value; })} />
             <select className={inp} aria-label={v.side} disabled={ro} value={b.side} onChange={(e) => upd((y) => { y.barriers[i]!.side = e.target.value as Barrier['side']; })}>{(['prevention', 'mitigation'] as const).map((k) => <option key={k} value={k}>{v.sides[k]}</option>)}</select>
-            <select className={inp} aria-label={v.state} disabled={ro} value={b.state} onChange={(e) => upd((y) => { y.barriers[i]!.state = e.target.value as Barrier['state']; })}>{(['effective', 'failed', 'missing', 'not-tested'] as const).map((k) => <option key={k} value={k}>{v.states[k]}</option>)}</select>
+            <select className={inp} aria-label={v.state} disabled={ro} value={b.state} onChange={(e) => upd((y) => { y.barriers[i]!.state = e.target.value as Barrier['state']; })}>{(['effective', 'degraded', 'bypassed', 'failed', 'missing', 'not-tested'] as const).map((k) => <option key={k} value={k}>{v.states[k]}</option>)}</select>
             <CausePick causes={w.causes} value={b.causeId ?? ''} ro={ro} onChange={(c) => upd((y) => { y.barriers[i]!.causeId = c || null; })} />
+            <input className={inp} aria-label={v.owner} placeholder={v.owner} maxLength={200} disabled={ro} value={b.owner ?? ''} onChange={(e) => upd((y) => { y.barriers[i]!.owner = e.target.value; })} />
+            <label className="flex items-center gap-1 text-2xs"><Checkbox disabled={ro} checked={!!b.safetyCritical} onCheckedChange={(c) => upd((y) => { y.barriers[i]!.safetyCritical = c === true; })} />{v.safetyCritical}</label>
             {!ro && <DelBtn onClick={() => upd((y) => { y.barriers.splice(i, 1); })} />}
           </div>))}</div>}
       </>}
@@ -447,3 +481,101 @@ function Chip({ on, ro, small, title, onClick, children }: { on: boolean; ro: bo
 function AddBtn({ onClick }: { onClick: () => void }) { const { t } = useT(); return <Button size="sm" variant="secondary" onClick={onClick}><Plus className="size-3.5" />{t.hse.inv.add}</Button>; }
 function DelBtn({ onClick, className }: { onClick: () => void; className?: string }) { const { t } = useT(); return <Button size="icon-sm" variant="ghost" className={className} aria-label={t.hse.inv.remove} onClick={onClick}><Trash2 className="size-3.5" /></Button>; }
 function Empty({ children }: { children: ReactNode }) { return <p className="text-sm text-fg-2">{children}</p>; }
+
+/* notes on a piece of evidence: they never change the file */
+function Notes({ e, ro, onAdd }: { e: Evidence; ro: boolean; onAdd: (n: { id: string; fileId?: string | null; at: string; by: string; text: string }) => void }) {
+  const { t, fmt } = useT();
+  const v = t.hse.inv;
+  const me = useReady().ready.user;
+  const [text, setText] = useState('');
+  return (
+    <div className="rounded-md bg-surface-2 p-2">
+      <p className="text-2xs font-medium">{v.annotations} <span className="font-normal text-fg-2">— {v.annotationsHelp}</span></p>
+      {(e.annotations ?? []).length > 0 && <ol className="mt-1 flex flex-col gap-0.5 text-2xs">{(e.annotations ?? []).map((n) => <li key={n.id}><span className="num text-fg-2">{fmt.dateTime(n.at)}</span> · {n.by} · {n.text}</li>)}</ol>}
+      {!ro && <div className="mt-1.5 flex gap-1"><input className={cn(inp, 'h-7')} aria-label={v.addNote} placeholder={v.addNote} maxLength={1000} value={text} onChange={(x) => setText(x.target.value)} />
+        <Button size="sm" variant="secondary" disabled={!text.trim()} onClick={() => { onAdd({ id: newId(), fileId: e.fileIds[0] ?? null, at: new Date().toISOString(), by: me.displayName || me.email, text: text.trim() }); setText(''); }}>{v.addNote}</Button></div>}
+    </div>
+  );
+}
+
+function HoldDialog({ incidentId, fileId, hold, onClose }: { incidentId: string; fileId: string; hold: boolean; onClose: () => void }) {
+  const { t } = useT();
+  const v = t.hse.inv;
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={hold ? v.putHold : v.release} description={v.holdHelp} submitLabel={hold ? v.putHold : v.release} canSubmit={reason.trim().length >= 5}
+      onSubmit={async () => { try { await api('POST', `/hse/incidents/${incidentId}/investigation/hold`, { body: { fileIds: [fileId], hold, reason: reason.trim() } }); invalidate('hse'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
+      <TextField label={v.holdReason} value={reason} onChange={setReason} maxLength={500} autoFocus />
+    </FormDialog>
+  );
+}
+
+function AccessDialog({ incidentId, meta, onClose }: { incidentId: string; meta: Record<string, FileMeta>; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const v = t.hse.inv;
+  const r = useResource((signal) => api<{ items: { fileId: string; userId: string; at: string | null; integrity: 'ok' | 'mismatch' }[]; names: Record<string, string | null> }>('GET', `/hse/incidents/${incidentId}/investigation/access`, { signal }), [incidentId], ['hse']);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={v.accessLog} submitLabel={t.common.close ?? 'OK'} onSubmit={async () => undefined}>
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="text-sm text-fg-2">—</p> : (
+        <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto text-xs">{d.items.map((x, i) => (
+          <li key={i} className={cn('rounded px-2 py-1', x.integrity === 'ok' ? 'bg-surface-2' : 'bg-danger-soft')}><span className="num text-fg-2">{fmt.dateTime(x.at)}</span> · {d.names[x.userId] ?? '—'} · {meta[x.fileId]?.name ?? x.fileId.slice(0, 8)} · {x.integrity === 'ok' ? v.integrityOk : v.integrityBad}</li>))}</ul>)}</Loaded>
+    </FormDialog>
+  );
+}
+
+/* the roles of the people of the investigation, their part (RACI) and any conflict of interest */
+function Members({ w, ro, names, upd }: { w: Workspace; ro: boolean; names: Record<string, string | null>; upd: (f: (x: Workspace) => void) => void }) {
+  const { t } = useT();
+  const v = t.hse.inv;
+  const people = usePeopleList();
+  const nameOf = (u: string) => names[u] ?? people.data?.items.find((p) => p.userId === u)?.displayName ?? u.slice(0, 8);
+  const of = (u: string): Member => w.members?.find((m) => m.userId === u) ?? { userId: u, role: 'hse', raci: 'R', conflict: null };
+  const set = (u: string, x: Partial<Member>) => upd((y) => { const list = (y.members ??= []); const i = list.findIndex((m) => m.userId === u); const next = { ...of(u), ...x }; if (i >= 0) list[i] = next; else list.push(next); });
+  return (
+    <fieldset><legend className="mb-1 text-sm font-medium">{v.members}</legend>
+      <div className="flex flex-col gap-1.5">{w.team.map((u) => { const m = of(u); return (
+        <div key={u} className="grid items-center gap-1.5 sm:grid-cols-[1fr_150px_70px_1fr]">
+          <span className="truncate text-sm">{nameOf(u)}</span>
+          <select className={inp} aria-label={v.memberRole} disabled={ro} value={m.role} onChange={(e) => set(u, { role: e.target.value as TeamRole })}>{TEAM_ROLES.map((k) => <option key={k} value={k}>{v.roles[k]}</option>)}</select>
+          <select className={inp} aria-label={v.raci} disabled={ro} value={m.raci} onChange={(e) => set(u, { raci: e.target.value as Member['raci'] })}>{(['R', 'A', 'C', 'I'] as const).map((k) => <option key={k} value={k}>{k}</option>)}</select>
+          <input className={inp} aria-label={v.conflict} placeholder={v.conflict} maxLength={500} disabled={ro} value={m.conflict ?? ''} onChange={(e) => set(u, { conflict: e.target.value || null })} />
+        </div>); })}</div></fieldset>
+  );
+}
+
+/* the fault tree: events under AND and OR gates, and its minimal cut sets (computed on the server) */
+function FaultTree({ w, d, ro, upd, title }: { w: Workspace; d: Loaded; ro: boolean; upd: (f: (x: Workspace) => void) => void; title: string }) {
+  const { t } = useT();
+  const v = t.hse.inv;
+  const nodes = w.faultTree ?? [];
+  const label = (id: string) => nodes.find((n) => n.id === id)?.text || id;
+  const kids = (id: string | null) => nodes.filter((n) => (n.parentId ?? null) === id);
+  const Tree = ({ n }: { n: FtNode }): ReactNode => (
+    <li>
+      <div className={cn('inline-flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-1 text-xs', n.kind === 'top' ? 'border-accent bg-accent/10 font-medium' : n.kind === 'basic' ? 'border-line rounded-full' : n.kind === 'undeveloped' ? 'border-dashed border-line' : 'border-line')}>
+        {n.text || '—'}{n.gate && <Badge tone="neutral">{v.gates[n.gate]}</Badge>}
+      </div>
+      {kids(n.id).length > 0 && <ul className="ms-5 mt-1 flex flex-col gap-1 border-s border-line ps-3">{kids(n.id).map((c) => <Tree key={c.id} n={c} />)}</ul>}
+    </li>);
+  return (
+    <Panel title={v.sectionsFt} actions={!ro && <AddBtn onClick={() => upd((y) => { const list = (y.faultTree ??= []); list.push(list.length ? { id: newId(), kind: 'basic', text: '', parentId: list[0]!.id } : { id: newId(), kind: 'top', gate: 'or', text: w.topEvent || title, parentId: null }); })} />}>
+      {nodes.length === 0 ? <Empty>{v.noFt}</Empty> : <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-1.5">{nodes.map((n, i) => (
+          <div key={n.id} className="grid items-center gap-1.5 sm:grid-cols-[130px_1fr_80px_150px_auto]">
+            <select className={inp} aria-label={v.kind} disabled={ro} value={n.kind} onChange={(e) => upd((y) => { y.faultTree![i]!.kind = e.target.value as FtNode['kind']; })}>{(['top', 'intermediate', 'basic', 'undeveloped'] as const).map((k) => <option key={k} value={k}>{v.ftKinds[k]}</option>)}</select>
+            <input className={inp} aria-label={v.text} maxLength={300} disabled={ro} value={n.text} onChange={(e) => upd((y) => { y.faultTree![i]!.text = e.target.value; })} />
+            <select className={inp} aria-label={v.gate} disabled={ro || n.kind === 'basic' || n.kind === 'undeveloped'} value={n.gate ?? ''} onChange={(e) => upd((y) => { y.faultTree![i]!.gate = (e.target.value || null) as FtNode['gate']; })}><option value="">—</option><option value="and">{v.gates.and}</option><option value="or">{v.gates.or}</option></select>
+            <select className={inp} aria-label={v.parent} disabled={ro || n.kind === 'top'} value={n.parentId ?? ''} onChange={(e) => upd((y) => { y.faultTree![i]!.parentId = e.target.value || null; })}><option value="">—</option>{nodes.filter((x) => x.id !== n.id && (x.kind === 'top' || x.kind === 'intermediate')).map((x) => <option key={x.id} value={x.id}>{x.text.slice(0, 40) || x.id}</option>)}</select>
+            {!ro && <DelBtn onClick={() => upd((y) => { y.faultTree!.splice(i, 1); for (const x of y.faultTree!) if (x.parentId === n.id) x.parentId = null; })} />}
+          </div>))}</div>
+        <div>
+          <ul className="flex flex-col gap-1">{kids(null).map((n) => <Tree key={n.id} n={n} />)}</ul>
+          <p className="mt-3 text-xs font-medium">{v.cutSets}</p>
+          <p className="text-2xs text-fg-2">{v.cutSetsHelp}</p>
+          {(d.cutSets ?? []).length > 0 ? <ol className="mt-1 flex flex-col gap-0.5 text-xs">{(d.cutSets ?? []).map((c, i) => <li key={i}>{i + 1}. {c.map(label).join(' + ')}</li>)}</ol> : <p className="text-2xs text-fg-3">—</p>}
+        </div>
+      </div>}
+    </Panel>
+  );
+}

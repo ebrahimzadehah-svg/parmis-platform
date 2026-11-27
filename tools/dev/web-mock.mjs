@@ -23,7 +23,7 @@ const HACT = [
 /* the investigation workspace of A-INC-001 */
 const WS = {
   scope: 'نشت نفتا و آسیب دست هنگام باز کردن فلنج خط ۲۰۰-P-14', objectives: 'یافتن علت ریشه‌ای و جلوگیری از تکرار', termsOfReference: 'تیم تا ۱۰ آذر علت‌ها را با شواهد روشن کند و توصیه بدهد.', plan: null,
-  team: [U1, U2], methods: ['5-why', 'fishbone', 'bow-tie'],
+  team: [U1, U2], methods: ['5-why', 'fishbone', 'bow-tie', 'fault-tree', '8d'],
   timeline: [{ id: 't1', at: '2026-10-24T07:30', text: 'صدور مجوز کار سرد', kind: 'fact', source: 'مجوز PTW-118' }, { id: 't2', at: '2026-10-24T07:55', text: 'خط تخلیه نشده بود', kind: 'hypothesis', source: 'شاهد' }, { id: 't3', at: '2026-10-24T08:00', text: 'نشت و گیر کردن دست', kind: 'fact', source: 'گزارش' }],
   evidence: [{ id: 'e1', kind: 'record', description: 'مجوز کار PTW-118', location: 'دفتر ایمنی', collectedBy: 'سارا احمدی', collectedAt: '2026-10-24', fileIds: [], custody: [{ at: '2026-10-24T09:00:00Z', by: 'سارا احمدی', action: 'برداشته و بایگانی شد' }] }, { id: 'e2', kind: 'physical', description: 'واشر فلنج آسیب‌دیده', location: 'انبار شواهد', collectedBy: null, collectedAt: null, fileIds: [], custody: [] }],
   interviews: [{ id: 'iv1', person: 'سرپرست شیفت', role: 'سرپرست', date: '2026-10-25', interviewer: 'سارا احمدی', summary: 'تخلیه‌ی خط در چک‌لیست نبود.', fileIds: [], confidential: false, hidden: false }, { id: 'iv2', person: '', role: null, date: '2026-10-25', interviewer: null, summary: '', fileIds: [], confidential: true, hidden: true }],
@@ -39,6 +39,8 @@ const WS = {
   recommendations: [{ id: 'r1', text: 'افزودن تأیید صفر بودن فشار به مجوز کار', causeId: 'c2', actionId: 'h1' }, { id: 'r2', text: 'بازنگری روش ایزوله‌سازی پس از هر تغییر فرایند', causeId: 'c3', actionId: null }],
   topEvent: 'نشت نفتا از فلنج', threats: ['فشار باقیمانده در خط', 'واشر فرسوده'], consequences: ['آسیب دست', 'آتش‌سوزی'],
   report: { summary: 'خط پیش از باز کردن تخلیه نشده بود.', conclusions: null, status: 'draft' },
+  faultTree: [{ id: 'T', kind: 'top', gate: 'and', text: 'نشت نفتا از فلنج', parentId: null }, { id: 'G', kind: 'intermediate', gate: 'or', text: 'خط تحت فشار', parentId: 'T' }, { id: 'B1', kind: 'basic', text: 'شیر ایزوله نشتی داشت', parentId: 'G' }, { id: 'B2', kind: 'basic', text: 'خط تخلیه نشده بود', parentId: 'G' }, { id: 'B3', kind: 'basic', text: 'فلنج باز شد', parentId: 'T' }],
+  cutSets: [['B1', 'B3'], ['B2', 'B3']], integrity: {}, members: [{ userId: U1, role: 'leader', raci: 'A' }, { userId: U2, role: 'operations', raci: 'R', conflict: 'سرپرست همان شیفت' }],
   version: 3, files: [], formal: true, blocks: ['root-cause', 'report'], can: { edit: true, validate: true, submit: true, withdraw: false }, names,
 };
 const ACTION = (id) => ({ ...(HACT.find((a) => a.id === id) ?? HACT[0]), riskObjective: 'هیچ بازکردن فلنجی بدون تأیید فشار صفر', responsibleOrg: 'واحد تعمیرات', estimatedCost: 1200, actualCost: null, currency: 'EUR',
