@@ -141,7 +141,7 @@ export class IncidentService {
       steps: a.manage || (own && r.status === 'draft') ? nextSteps(f).filter((x) => a.manage || x.step === 'submit') : [],
       facts: { investigationRequired: f.investigationRequired, reviewRequired: f.reviewRequired, reviewWhy: f.reviewWhy, highPotential: f.hipo, classified: f.classified },
       pseSuggestionFromPersons: pseFromPersons(persons),
-      can: { edit: a.manage || (own && ['draft', 'reported'].includes(r.status)), manage: a.manage, medical: a.manage },
+      can: { edit: a.manage || (own && ['draft', 'reported'].includes(r.status)), manage: a.manage, medical: a.manage, view: a.view },
       controls: { profile: c.profile, ...c.map }, names: await this.hse.names(names),
     };
   }

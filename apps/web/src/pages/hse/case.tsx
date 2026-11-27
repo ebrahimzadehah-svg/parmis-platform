@@ -6,9 +6,9 @@
    actions, process safety (when there is a loss of containment, an Enterprise profile or a high-risk place),
    regulatory and client reporting, history. The reporter sees his report and its progress. */
 import { useState, type ReactNode } from 'react';
-import { ClipboardCheck, FileClock, Flame, Gavel, History, Plus, Search, Trash2, Users, XCircle } from 'lucide-react';
+import { ClipboardCheck, FileClock, Flame, Gavel, History, Plus, Trash2, Users, XCircle } from 'lucide-react';
 import { Badge, Button, Checkbox, Panel, Segmented, cn } from '@pax/ui';
-import { DIMENSIONS, EVENT_TYPES, INJURY_CLASSES, PSE_CONSEQUENCES, ROOT_CAUSES, TIER3_KINDS, suggestTier, type PseConsequence } from '@pax/domain';
+import { DIMENSIONS, EVENT_TYPES, INJURY_CLASSES, PSE_CONSEQUENCES, TIER3_KINDS, suggestTier, type PseConsequence } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -19,23 +19,23 @@ import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
+import { InvestigationWorkspace } from './investigation';
 import { ActionTable, CategoryBadge, INC_TONE, NewActionDialog, PersonPick, SeverityBadge, type HseAction, type IncidentStatus } from './hse';
 
 type Sev = Record<'people' | 'environment' | 'asset' | 'operations', number>;
 interface Person { id: string; seq: number; person: string | null; employer: 'own' | 'subcontractor' | 'third-party'; employerName: string | null; jobTitle?: string | null; injuryClass: string | null; illness?: boolean; permanent?: boolean; bodyPart?: string | null; nature?: string | null; daysAway?: number; daysRestricted?: number; returnToWork?: string | null; hidden?: boolean }
-interface Investigation { method: '5-why' | 'fishbone' | 'other'; whys: string[]; rootCauses: string[]; findings: string | null; team: string[]; by: string; at: string }
 interface Case {
   id: string; projectId: string; number: string; status: IncidentStatus; kind: string; eventTypes: string[]; occurredOn: string; occurredTime: string | null; title: string; location: string | null;
   description: string | null; immediateAction: string | null; privacy: boolean; severity: { actual: Sev; potential: Sev }; actualSeverity: number; potentialSeverity: number; highPotential: boolean; sifPotential: boolean;
   category: 1 | 2 | 3 | 4 | 5 | 6; verified: boolean; assessedBy: string | null; assessedAt: string | null; investigationRequired: boolean; investigationOwner: string | null; investigationDue: string | null; investigationOverdue: boolean;
-  investigation: Investigation | null; reviewedBy: string | null; reviewedAt: string | null;
+  reviewedBy: string | null; reviewedAt: string | null;
   processSafety: null | { lopc: boolean; consequences: PseConsequence[]; tier3?: string | null; material?: string | null; confirmedTier?: number | null; suggestedTier: number; note?: string | null };
   regulatory: null | { reportable: 'yes' | 'no' | 'to-assess'; jurisdiction?: string | null; authority?: string | null; deadline?: string | null; notifiedOn?: string | null; reference?: string | null; clientRequired?: boolean; clientReference?: string | null; clientNotifiedOn?: string | null; insuranceReference?: string | null };
   regulatoryOverdue: boolean; reopened: number; reportedBy: string; reportedAt: string | null; closedAt: string | null; voidReason: string | null; version: number;
   persons: Person[]; cases: { cases: number; recordable: number; lti: number; thirdParty: number }; personsCount: number; actions: HseAction[]; photos: FileMeta[];
   history: { kind: string; from: unknown; to: unknown; note: string | null; by: string; at: string | null }[];
   steps: { step: string; blockedBy: string | null }[]; facts: { investigationRequired: boolean; reviewRequired: boolean; reviewWhy: string | null; highPotential: boolean; classified: boolean };
-  pseSuggestionFromPersons: PseConsequence[]; can: { edit: boolean; manage: boolean; medical: boolean }; controls: Record<string, boolean | string>; names: Record<string, string | null>;
+  pseSuggestionFromPersons: PseConsequence[]; can: { edit: boolean; manage: boolean; medical: boolean; view: boolean }; controls: Record<string, boolean | string>; names: Record<string, string | null>;
 }
 const FLOW: IncidentStatus[] = ['reported', 'assessed', 'investigating', 'review', 'actions', 'closed'];
 
@@ -55,12 +55,12 @@ function CaseView({ d }: { d: Case }) {
   const c = h.caseUi;
   const me = useReady().ready.user.id;
   const [tab, setTab] = useState('overview');
-  const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'investigate' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
+  const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
   const showPse = d.can.manage && (d.eventTypes.includes('loss-of-containment') || !!d.processSafety || d.controls['hse.process-safety-classification'] === true);
   const tabs = [
     { value: 'overview', label: c.tabs.overview }, { value: 'people', label: `${c.tabs.people}${d.personsCount ? ` (${fmt.num(d.personsCount)})` : ''}` },
     ...(d.can.manage || d.verified ? [{ value: 'classification', label: c.tabs.classification }] : []),
-    ...(d.can.manage || d.investigation ? [{ value: 'investigation', label: c.tabs.investigation }] : []),
+    ...(d.can.manage || d.investigationOwner === me || (d.can.view && ['assessed', 'investigating', 'review', 'actions', 'closed', 'archived'].includes(d.status)) ? [{ value: 'investigation', label: c.tabs.investigation }] : []),
     { value: 'actions', label: `${c.tabs.actions}${d.actions.length ? ` (${fmt.num(d.actions.length)})` : ''}` },
     ...(showPse ? [{ value: 'pse', label: c.tabs.pse }] : []),
     ...(d.can.manage ? [{ value: 'regulatory', label: c.tabs.regulatory }, { value: 'history', label: c.tabs.history }] : []),
@@ -140,20 +140,11 @@ function CaseView({ d }: { d: Case }) {
         {d.facts.highPotential && <Alert tone="info">{d.facts.reviewWhy ? c.hipoNote : c.hipoNoteNoReview}</Alert>}
       </Panel>}
 
-      {tab === 'investigation' && <Panel title={h.investigation} icon={<Search className="size-4" />} actions={d.can.manage && ['assessed', 'investigating', 'review'].includes(d.status) && <Button size="sm" variant="secondary" onClick={() => setDlg('investigate')}>{d.investigation ? t.common.edit : h.investigate}</Button>}>
-        {!d.investigation ? <p className="text-sm text-fg-2">{d.facts.investigationRequired ? h.noInvestigation : h.investigationOptional}</p> : (
-          <div className="flex flex-col gap-2 text-sm">
-            <p className="text-xs text-fg-2">{h.methods[d.investigation.method]} · {name(d.investigation.by)} · {fmt.dateTime(d.investigation.at)}</p>
-            {d.investigation.whys.length > 0 && <ol className="list-decimal ps-5">{d.investigation.whys.map((w, i) => <li key={i}>{w}</li>)}</ol>}
-            <div className="flex flex-wrap gap-1">{d.investigation.rootCauses.map((x) => <Badge key={x} tone="warning">{(h.causes as Record<string, string>)[x]}</Badge>)}</div>
-            {d.investigation.findings && <p className="whitespace-pre-wrap">{d.investigation.findings}</p>}
-            {d.investigation.team.length > 0 && <p className="text-xs text-fg-2">{h.team}: {d.investigation.team.map(name).join('، ')}</p>}
-          </div>)}
-        <p className="mt-3 text-xs text-fg-2">{c.phaseC}</p>
-      </Panel>}
+      {tab === 'investigation' && <InvestigationWorkspace incidentId={d.id} title={d.title} actions={d.actions} canAddAction={d.can.manage && open && d.status !== 'draft'} />}
 
       {tab === 'actions' && <Panel title={h.actions} icon={<ClipboardCheck className="size-4" />} flush actions={d.can.manage && open && d.status !== 'draft' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
         {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
+        <p className="border-t border-line px-3 py-2 text-2xs text-fg-2">{h.capa.controlHelp}</p>
       </Panel>}
 
       {tab === 'pse' && <ProcessSafetyPanel d={d} onEdit={() => setDlg('pse')} />}
@@ -181,7 +172,6 @@ function CaseView({ d }: { d: Case }) {
       {dlg === 'details' && <DetailsDialog d={d} onClose={() => setDlg(null)} />}
       {dlg === 'persons' && <PersonsDialog d={d} onClose={() => setDlg(null)} />}
       {dlg === 'classify' && <ClassifyDialog d={d} onClose={() => setDlg(null)} />}
-      {dlg === 'investigate' && <InvestigationDialog d={d} onClose={() => setDlg(null)} />}
       {dlg === 'action' && <NewActionDialog path={`/hse/incidents/${d.id}/actions`} onClose={() => setDlg(null)} />}
       {dlg === 'pse' && <PseDialog d={d} onClose={() => setDlg(null)} />}
       {dlg === 'reg' && <RegulatoryDialog d={d} onClose={() => setDlg(null)} />}
@@ -328,31 +318,6 @@ function ClassifyDialog({ d, onClose }: { d: Case; onClose: () => void }) {
             <td>{k === 'people' ? <span className="text-xs text-fg-2"><SeverityBadge v={actual.people} /> {c.fromPeople}</span> : sel(actual[k], (n) => { setActual((x) => ({ ...x, [k]: n })); setPotential((x) => ({ ...x, [k]: Math.max(x[k], n) })); }, `${c.actual} ${c.dims[k]}`)}</td>
             <td>{sel(potential[k], (n) => setPotential((x) => ({ ...x, [k]: n })), `${c.potential} ${c.dims[k]}`, actual[k])}</td></tr>))}</tbody></table>
       {d.verified && <TextField label={c.justification} value={justification} onChange={setJustification} maxLength={1000} hint={c.justificationHelp} optional />}
-    </FormDialog>
-  );
-}
-
-function InvestigationDialog({ d, onClose }: { d: Case; onClose: () => void }) {
-  const { t } = useT();
-  const h = t.hse;
-  const people = usePeopleList();
-  const inv = d.investigation;
-  const [method, setMethod] = useState<Investigation['method']>(inv?.method ?? '5-why');
-  const [whys, setWhys] = useState<string[]>(inv?.whys.length ? [...inv.whys, ...Array(Math.max(0, 5 - inv.whys.length)).fill('')] : ['', '', '', '', '']);
-  const [causes, setCauses] = useState<string[]>(inv?.rootCauses ?? []);
-  const [findings, setFindings] = useState(inv?.findings ?? '');
-  const [team, setTeam] = useState<string[]>(inv?.team ?? []);
-  return (
-    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.investigation} description={h.investigationHelp} submitLabel={t.common.save} wide canSubmit={causes.length > 0}
-      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/investigation`, { body: { method, whys: whys.map((w) => w.trim()).filter(Boolean), rootCauses: causes, findings: findings.trim() || null, team, expectedVersion: d.version } }); invalidate('hse'); }}>
-      <SelectField label={h.method} value={method} onChange={(v) => setMethod(v as Investigation['method'])} options={(['5-why', 'fishbone', 'other'] as const).map((m) => ({ value: m, label: h.methods[m] }))} />
-      {method === '5-why' && <div className="flex flex-col gap-1.5">{whys.map((w, i) => <input key={i} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" value={w} maxLength={500} placeholder={fill(h.whyN, { n: String(i + 1) })} aria-label={fill(h.whyN, { n: String(i + 1) })} onChange={(e) => setWhys((x) => x.map((y, j) => (j === i ? e.target.value : y)))} />)}</div>}
-      <fieldset className="flex flex-col gap-1"><legend className="mb-1 text-sm font-medium">{h.rootCauses}</legend>
-        <div className="grid grid-cols-2 gap-1">{ROOT_CAUSES.map((x) => <label key={x} className="flex items-center gap-2 text-sm"><Checkbox checked={causes.includes(x)} onCheckedChange={(v) => setCauses((y) => (v === true ? [...y, x] : y.filter((z) => z !== x)))} />{h.causes[x]}</label>)}</div></fieldset>
-      <label className="flex flex-col gap-1 text-sm font-medium">{h.findings}<textarea rows={4} maxLength={5000} value={findings} onChange={(e) => setFindings(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
-      <fieldset className="flex flex-col gap-1"><legend className="mb-1 text-sm font-medium">{h.team}</legend>
-        <div className="max-h-40 overflow-y-auto rounded-md border border-line p-2">{(people.data?.items ?? []).map((p) => <label key={p.userId} className="flex items-center gap-2 py-0.5 text-sm"><Checkbox checked={team.includes(p.userId)} onCheckedChange={(v) => setTeam((x) => (v === true ? (x.length < 20 ? [...x, p.userId] : x) : x.filter((y) => y !== p.userId)))} />{p.displayName}</label>)}</div>
-        <p className="text-xs text-fg-2">{h.teamHelp}</p></fieldset>
     </FormDialog>
   );
 }

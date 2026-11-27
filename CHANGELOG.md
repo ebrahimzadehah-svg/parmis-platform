@@ -20,6 +20,26 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### HSE phase C: investigation workspace and full corrective actions (ADR-046) — 2026-11-27 [1405/09/06]
+- Investigation workspace per incident: scope, objectives, terms of reference, plan, team and methods; timeline of
+  facts and hypotheses with sources; evidence register (E1, E2…) with files and chain of custody; interviews, the
+  confidential ones read by the safety officers and the leader only; causes at five levels and six branches, linked to
+  each other and to their evidence, each a hypothesis until a safety officer validates or rejects it (who and when are
+  kept); views: list, five whys, fishbone, cause tree; barriers (prevention or mitigation, worked, failed, missing) with
+  a bow-tie; findings and recommendations that become actions; report submitted by the leader and approved when the
+  investigation is completed or at the management review.
+- Completing an investigation needs a root cause validated by a person; a formal investigation (Enterprise profile or
+  refinery and process plant, for categories 1 and 2 and high-potential events) also needs terms of reference, a team
+  of two or more and a submitted report.
+- Corrective and preventive actions: numbered (`{PRJ}-CAPA-0001`), with type, priority, level in the hierarchy of
+  controls (warning when a high risk is answered only by procedures or protective equipment), cause, risk objective,
+  responsible organisation, costs, effectiveness criteria and date; requests for more time with reason (high and
+  critical ones decided by another safety officer), original due date kept; evidence of implementation, required for
+  high and critical actions in Professional and above. Action details in a side panel.
+- New controls: root cause validated (mandatory), extension approval for critical actions (mandatory), evidence for
+  high-priority actions (Professional); the formal investigation control is now enforced. Requirements RQ-OHS-08 and
+  RQ-OHS-09 (ISO 45001 8.1.2, 10.2). Migration 0045 carries earlier investigations into workspaces. Selftest 431/431.
+
 ### HSE phase B: professional incident case (ADR-046) — 2026-11-27 [1405/09/06]
 - Quick report for everyone (event types, who was hurt by name only, how bad it could have been, photos, draft) and a
   full-page professional case for the safety officers (at-a-glance facts, lifecycle bar with only the possible steps

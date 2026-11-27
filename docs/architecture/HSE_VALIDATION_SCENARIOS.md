@@ -1,6 +1,6 @@
 # سناریوهای اعتبارسنجی ایمنی (HSE Validation Scenarios)
 
-- **وضعیت:** نسخه‌ی ۱ (ADR-046، ۱۴۰۵/۰۹/۰۶). هر سناریو یا با آزمون خودکار سرور (Selftest روی Staging) بررسی می‌شود یا برای گام بعد باز است.
+- **وضعیت:** نسخه‌ی ۲ (ADR-046، فاز C، ۱۴۰۵/۰۹/۰۶). هر سناریو یا با آزمون خودکار سرور (Selftest روی Staging) بررسی می‌شود یا برای گام بعد باز است.
 
 | سناریو | بررسی | وضعیت |
 |---|---|---|
@@ -16,3 +16,7 @@
 | J — درستی KPI | چند مصدوم در یک حادثه، شخص ثالث، بی شمارش دوباره، نفرساعت دستی جایگزین | آزمون دامنه «an incident with two injured workers counts two recordable cases but one incident» و Selftest «case: one case per person… (scenario J)» |
 | K — حریم خصوصی | بیننده‌ی رکوردها، آمار و فهرست‌ها نام و اطلاعات پزشکی را نمی‌بینند | Selftest «medical details… (scenario K)» و «the statistics carry no name or medical detail (scenario K)» |
 | L — کنترل ایمنی اجباری | Essentials بررسی لازم را حذف نمی‌کند | Selftest «profiles: switching to Essentials cannot close an incident without its investigation (scenario L)» |
+| M — علت فرضی | بررسی با علت ریشه‌ای که هنوز فرضیه است کامل نمی‌شود؛ عضو تیم کار می‌کند ولی تأیید نمی‌کند | Selftest «investigation: a root cause still a hypothesis…» و «a team member works on it but cannot validate a cause» |
+| N — مصاحبه‌ی محرمانه | بیننده‌ی سوابق فقط وجودش را می‌بیند و با ذخیره از بین نمی‌برد | Selftest «investigation: a confidential interview is hidden…» |
+| O — تمدید اقدام بحرانی | درخواست‌کننده تأیید نمی‌کند؛ مسئول ایمنی دیگر؛ مهلت اولیه می‌ماند | Selftest «capa: more time on a critical action…» و «once approved the due date moves…» |
+| P — شواهد اجرا | اقدام با اولویت بالا در پروفایل حرفه‌ای بی شواهد انجام‌شده نمی‌شود | Selftest «capa: a high-priority action is marked done with its evidence» |

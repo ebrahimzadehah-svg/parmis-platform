@@ -17,9 +17,33 @@ const HINC = [
   { id: 'i4', number: 'A-INC-004', kind: 'injury', occurredOn: '2026-11-26', occurredTime: '07:40', title: 'لغزیدن روی پله‌ی خیس', location: 'ورودی کارگاه', potential: 'medium', injuryClass: null, category: 4, daysAway: 0, daysRestricted: 0, status: 'reported', reportedBy: U2, openActions: 0, overdueActions: 0, actualSeverity: 0, potentialSeverity: 2, verified: false, eventTypes: ['injury'] },
 ];
 const HACT = [
-  { id: 'h1', sourceType: 'incident', sourceId: 'i1', sourceNumber: 'A-INC-001', title: 'نصب محافظ مناسب', kind: 'corrective', owner: U2, dueOn: '2026-11-10', status: 'open', history: [], verifiedBy: null, overdue: true },
+  { id: 'h1', reference: 'A-CAPA-0001', sourceType: 'incident', sourceId: 'i1', sourceNumber: 'A-INC-001', title: 'نصب محافظ مناسب', kind: 'corrective', actionType: 'corrective', priority: 'critical', controlLevel: 'engineering', causeId: 'c3', owner: U2, dueOn: '2026-11-10', originalDue: '2026-11-01', extensionPending: true, status: 'open', history: [], verifiedBy: null, overdue: true },
   { id: 'h2', sourceType: 'incident', sourceId: 'i1', sourceNumber: 'A-INC-001', title: 'آموزش کار ایمن با فلنج', kind: 'preventive', owner: U2, dueOn: '2026-12-05', status: 'done', history: [{ at: '2026-11-20T10:00:00Z', by: U2, step: 'done', note: 'دو جلسه برگزار شد' }], verifiedBy: null, overdue: false },
 ];
+/* the investigation workspace of A-INC-001 */
+const WS = {
+  scope: 'نشت نفتا و آسیب دست هنگام باز کردن فلنج خط ۲۰۰-P-14', objectives: 'یافتن علت ریشه‌ای و جلوگیری از تکرار', termsOfReference: 'تیم تا ۱۰ آذر علت‌ها را با شواهد روشن کند و توصیه بدهد.', plan: null,
+  team: [U1, U2], methods: ['5-why', 'fishbone', 'bow-tie'],
+  timeline: [{ id: 't1', at: '2026-10-24T07:30', text: 'صدور مجوز کار سرد', kind: 'fact', source: 'مجوز PTW-118' }, { id: 't2', at: '2026-10-24T07:55', text: 'خط تخلیه نشده بود', kind: 'hypothesis', source: 'شاهد' }, { id: 't3', at: '2026-10-24T08:00', text: 'نشت و گیر کردن دست', kind: 'fact', source: 'گزارش' }],
+  evidence: [{ id: 'e1', kind: 'record', description: 'مجوز کار PTW-118', location: 'دفتر ایمنی', collectedBy: 'سارا احمدی', collectedAt: '2026-10-24', fileIds: [], custody: [{ at: '2026-10-24T09:00:00Z', by: 'سارا احمدی', action: 'برداشته و بایگانی شد' }] }, { id: 'e2', kind: 'physical', description: 'واشر فلنج آسیب‌دیده', location: 'انبار شواهد', collectedBy: null, collectedAt: null, fileIds: [], custody: [] }],
+  interviews: [{ id: 'iv1', person: 'سرپرست شیفت', role: 'سرپرست', date: '2026-10-25', interviewer: 'سارا احمدی', summary: 'تخلیه‌ی خط در چک‌لیست نبود.', fileIds: [], confidential: false, hidden: false }, { id: 'iv2', person: '', role: null, date: '2026-10-25', interviewer: null, summary: '', fileIds: [], confidential: true, hidden: true }],
+  causes: [
+    { id: 'c1', level: 'direct', category: 'equipment', text: 'خط هنگام باز کردن فلنج تحت فشار بود', status: 'validated', parentId: null, evidenceIds: ['e1'], validatedBy: U1, validatedAt: '2026-10-28T10:00:00Z' },
+    { id: 'c2', level: 'contributing', category: 'procedure', text: 'چک‌لیست ایزوله‌سازی تخلیه‌ی خط را نداشت', status: 'validated', parentId: 'c1', evidenceIds: ['e1'], validatedBy: U1, validatedAt: '2026-10-28T10:00:00Z' },
+    { id: 'c3', level: 'root', category: 'management', text: 'بازنگری روش ایزوله‌سازی پس از تغییر فرایند انجام نشد', status: 'hypothesis', parentId: 'c2', evidenceIds: [], validatedBy: null, validatedAt: null },
+    { id: 'c4', level: 'contributing', category: 'people', text: 'آموزش کار با فلنج برای پیمانکار تازه', status: 'hypothesis', parentId: 'c1', evidenceIds: [], validatedBy: null, validatedAt: null },
+    { id: 'c5', level: 'contributing', category: 'environment', text: 'نور کم در محل', status: 'rejected', parentId: null, evidenceIds: [], validatedBy: U1, validatedAt: '2026-10-28T10:00:00Z' },
+  ],
+  barriers: [{ id: 'b1', name: 'ایزوله‌سازی و تخلیه‌ی خط', side: 'prevention', state: 'failed', causeId: 'c2', note: null }, { id: 'b2', name: 'تأیید صفر بودن فشار', side: 'prevention', state: 'missing', causeId: 'c1', note: null }, { id: 'b3', name: 'دستکش و شیلد صورت', side: 'mitigation', state: 'effective', causeId: null, note: null }],
+  findings: [{ id: 'f1', text: 'فشار باقیمانده پیش از کار سنجیده نشد', status: 'fact', evidenceIds: ['e1'] }],
+  recommendations: [{ id: 'r1', text: 'افزودن تأیید صفر بودن فشار به مجوز کار', causeId: 'c2', actionId: 'h1' }, { id: 'r2', text: 'بازنگری روش ایزوله‌سازی پس از هر تغییر فرایند', causeId: 'c3', actionId: null }],
+  topEvent: 'نشت نفتا از فلنج', threats: ['فشار باقیمانده در خط', 'واشر فرسوده'], consequences: ['آسیب دست', 'آتش‌سوزی'],
+  report: { summary: 'خط پیش از باز کردن تخلیه نشده بود.', conclusions: null, status: 'draft' },
+  version: 3, files: [], formal: true, blocks: ['root-cause', 'report'], can: { edit: true, validate: true, submit: true, withdraw: false }, names,
+};
+const ACTION = (id) => ({ ...(HACT.find((a) => a.id === id) ?? HACT[0]), riskObjective: 'هیچ بازکردن فلنجی بدون تأیید فشار صفر', responsibleOrg: 'واحد تعمیرات', estimatedCost: 1200, actualCost: null, currency: 'EUR',
+  effectivenessCriteria: 'سه ماه بدون نشت هنگام باز کردن فلنج', effectivenessDue: '2027-02-01', evidenceNote: null, doneAt: null, verifiedAt: null, files: [], can: { manage: true, owner: false },
+  extensions: [{ id: 'x1', from: '2026-11-01', to: '2026-11-10', reason: 'قطعه از فروشنده نرسید', by: U2, at: '2026-10-30T09:00:00Z', status: 'approved', decidedBy: U1, decidedAt: '2026-10-30T12:00:00Z', note: null }, { id: 'x2', from: '2026-11-10', to: '2026-11-30', reason: 'توقف واحد عقب افتاد', by: U2, at: '2026-11-09T09:00:00Z', status: 'pending' }], names });
 const caseOf = (i) => ({
   ...i, projectId: P1, description: 'هنگام باز کردن فلنج خط نفتا، دست کارگر بین فلنج و آچار گیر کرد و مقداری نفتا نشت کرد.', immediateAction: 'خط ایزوله شد، کمک‌های اولیه و انتقال به درمانگاه.', privacy: true,
   severity: { actual: { people: i.actualSeverity, environment: 1, asset: 1, operations: 2 }, potential: { people: i.potentialSeverity, environment: 2, asset: 2, operations: 3 } }, sifPotential: i.potentialSeverity >= 4,
@@ -33,7 +57,7 @@ const caseOf = (i) => ({
   history: [{ kind: 'status', from: null, to: 'reported', note: null, by: U1, at: '2026-10-24T08:12:00Z' }, { kind: 'status', from: 'reported', to: 'assessed', note: null, by: U1, at: '2026-10-24T10:00:00Z' }, { kind: 'status', from: 'assessed', to: 'investigating', note: null, by: U1, at: '2026-10-24T10:05:00Z' }],
   steps: i.status === 'reported' ? [{ step: 'assess', blockedBy: 'classification' }] : i.status === 'investigating' ? [{ step: 'complete-investigation', blockedBy: null }] : i.status === 'review' ? [{ step: 'approve-review', blockedBy: null }, { step: 'return-review', blockedBy: null }] : i.status === 'closed' ? [{ step: 'reopen', blockedBy: null }, { step: 'archive', blockedBy: null }] : [],
   facts: { investigationRequired: true, reviewRequired: !!i.highPotential, reviewWhy: i.highPotential ? 'high-potential' : null, highPotential: !!i.highPotential, classified: i.status !== 'reported' },
-  pseSuggestionFromPersons: ['workforce-days-away-or-death'], can: { edit: true, manage: true, medical: true }, controls: { profile: 'professional', 'hse.independent-verification': true }, names,
+  pseSuggestionFromPersons: ['workforce-days-away-or-death'], can: { edit: true, manage: true, medical: true, view: true }, controls: { profile: 'professional', 'hse.independent-verification': true }, names,
 });
 const dashboard = (u) => {
   const q = new URL(`http://x${u}`).searchParams; const from = q.get('from'); const to = Date.parse('2026-11-27T12:00:00Z');
@@ -60,6 +84,8 @@ const routes = [
   ['GET', /^\/hse\/projects\/[^/]+\/dashboard/, (u) => [200, dashboard(u)]],
   ['GET', /^\/hse\/projects\/[^/]+\/exposure$/, () => [200, { items: [], can: { manage: true }, site: true }]],
   ['GET', /^\/hse\/projects\/[^/]+\/actions/, () => [200, { items: HACT, can: { manage: true }, controls: { 'hse.independent-verification': true }, me: U1, names }]],
+  ['GET', /^\/hse\/incidents\/[^/]+\/investigation$/, () => [200, WS]],
+  ['GET', /^\/hse\/actions\/[^/]+$/, (u) => [200, ACTION(u.split('/').pop())]],
   ['GET', /^\/hse\/incidents\/[^/]+$/, (u) => [200, caseOf(HINC.find((x) => u.endsWith(`/${x.id}`)) ?? HINC[2])]],
   ['GET', /./, () => [200, { items: [] }]],
   ['POST', /./, () => [200, { ok: true }]], ['PUT', /./, () => [204, null]], ['DELETE', /./, () => [204, null]],
