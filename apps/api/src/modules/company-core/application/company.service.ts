@@ -465,12 +465,51 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     return id;
   }
 
+  /* Project team (binding member-of, PERMISSION_MODEL 4-1): managing it needs company-core.project.manage on THIS project */
+  private async assertManage(ctx: RequestContext, projectId: string) {
+    const p = await this.getProject(ctx, projectId);
+    await this.authz.assert(ctx, 'company-core.project.manage', { projectId, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId });
+    return p;
+  }
+
   async addProjectMember(ctx: RequestContext, projectId: string, membershipId: string, title: string | null) {
     const db = this.db(ctx);
-    await this.getProject(ctx, projectId);
+    await this.assertManage(ctx, projectId);
     await db.transaction().execute(async (trx) => {
-      await trx.insertInto('core_project_members').values({ id: toBin(uuidv7()), project_id: toBin(projectId), membership_id: toBin(membershipId), title, valid_from: instant(new Date()) }).execute();
+      const m = await trx.selectFrom('core_memberships').select(['id', 'status']).where('id', '=', toBin(membershipId)).executeTakeFirst();
+      if (!m) throw notFound();
+      const existing = await trx.selectFrom('core_project_members').select(['id', 'valid_to']).where('project_id', '=', toBin(projectId)).where('membership_id', '=', toBin(membershipId)).executeTakeFirst();
+      if (existing && existing.valid_to === null) throw new ProblemException(409, 'conflict', 'Already in the project team');
+      if (existing) await trx.updateTable('core_project_members').set({ valid_from: instant(new Date()), valid_to: null, title }).where('id', '=', existing.id).execute();
+      else await trx.insertInto('core_project_members').values({ id: toBin(uuidv7()), project_id: toBin(projectId), membership_id: toBin(membershipId), title, valid_from: instant(new Date()) }).execute();
       await AuthzService.bumpMember(trx, membershipId);
+      await this.audit.record(trx, ctx, { action: 'company-core.project-member.added', objectModule: 'company-core', objectType: 'project', objectId: projectId, projectId, changes: { membershipId, title } });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: membershipId, payload: { reason: 'project-team', projectId } });
+    });
+  }
+
+  async endProjectMember(ctx: RequestContext, projectId: string, membershipId: string, reason: string) {
+    if (!reason.trim()) throw invalid('A reason is required');
+    const db = this.db(ctx);
+    await this.assertManage(ctx, projectId);
+    await db.transaction().execute(async (trx) => {
+      const r = await trx.updateTable('core_project_members').set({ valid_to: instant(new Date()) })
+        .where('project_id', '=', toBin(projectId)).where('membership_id', '=', toBin(membershipId)).where('valid_to', 'is', null).executeTakeFirst();
+      if (!Number(r.numUpdatedRows)) throw notFound();
+      await AuthzService.bumpMember(trx, membershipId);
+      await this.audit.record(trx, ctx, { action: 'company-core.project-member.ended', objectModule: 'company-core', objectType: 'project', objectId: projectId, projectId, changes: { membershipId, reason } });
+      await this.outbox.publish(trx, ctx, { type: 'company-core.access.changed', aggregateType: 'membership', aggregateId: membershipId, payload: { reason: 'project-team', projectId } });
+    });
+  }
+
+  async listProjectMembers(ctx: RequestContext, projectId: string) {
+    await this.getProject(ctx, projectId);
+    const rows = await this.db(ctx).selectFrom('core_project_members as pm').innerJoin('core_memberships as m', 'm.id', 'pm.membership_id')
+      .select(['pm.membership_id', 'm.user_id', 'm.status', 'pm.title', 'pm.valid_from', 'pm.valid_to']).where('pm.project_id', '=', toBin(projectId)).orderBy('pm.valid_from').execute();
+    const now = new Date();
+    return rows.map((r) => {
+      const to = r.valid_to ? new Date(`${String(r.valid_to).replace(' ', 'T')}Z`) : null;
+      return { membershipId: fromBin(r.membership_id), userId: fromBin(r.user_id), memberStatus: r.status, title: r.title, validFrom: r.valid_from, validTo: r.valid_to, active: !to || now < to };
     });
   }
 

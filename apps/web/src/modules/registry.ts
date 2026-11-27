@@ -1,0 +1,41 @@
+/* Module registry of the web app (PHASE5_PLAN 5.2; ARCHITECTURE_BLUEPRINT 6). Each business module declares its place in
+   the navigation here: its pages, the permission each page needs and whether it works per company, per project or both
+   (ADR-006). The shell shows a module only when the company is entitled to it (GET me/access modules) AND the user has a
+   permission of it; the API checks both again on every call. Modules of later phases are listed without pages: if a
+   company is entitled to one before its pages exist, its landing page says so instead of an empty screen. */
+import type { LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, Building, Factory, FileSignature, FileText, Gauge, HardHat, Handshake, Landmark, Leaf, Mail, ShieldAlert, ShieldCheck, ShoppingCart, Truck, Users, Wrench } from 'lucide-react';
+
+export type ModuleScope = 'company' | 'project' | 'hybrid';
+export interface ModulePage { path: string; labelKey: string; permission: string; scope: 'company' | 'project' }
+export interface WebModule { key: string; icon: LucideIcon; scope: ModuleScope; pages: ModulePage[] }
+
+export const BUSINESS_MODULES: WebModule[] = [
+  { key: 'project-controls', icon: Gauge, scope: 'project', pages: [] },
+  { key: 'site', icon: HardHat, scope: 'project', pages: [] },
+  { key: 'engineering', icon: FileText, scope: 'hybrid', pages: [] },
+  { key: 'correspondence', icon: Mail, scope: 'hybrid', pages: [] },
+  { key: 'procurement', icon: ShoppingCart, scope: 'hybrid', pages: [] },
+  { key: 'inventory', icon: Boxes, scope: 'hybrid', pages: [] },
+  { key: 'manufacturing', icon: Factory, scope: 'company', pages: [] },
+  { key: 'sales', icon: Handshake, scope: 'company', pages: [] },
+  { key: 'contracts', icon: FileSignature, scope: 'hybrid', pages: [] },
+  { key: 'subcontracts', icon: Truck, scope: 'project', pages: [] },
+  { key: 'finance', icon: Landmark, scope: 'hybrid', pages: [] },
+  { key: 'hr', icon: Users, scope: 'hybrid', pages: [] },
+  { key: 'equipment', icon: Wrench, scope: 'hybrid', pages: [] },
+  { key: 'hse-quality', icon: ShieldCheck, scope: 'hybrid', pages: [] },
+  { key: 'risk', icon: ShieldAlert, scope: 'hybrid', pages: [] },
+  { key: 'energy', icon: Leaf, scope: 'hybrid', pages: [] },
+  { key: 'analytics', icon: BarChart3, scope: 'company', pages: [] },
+  { key: 'company-management', icon: Building, scope: 'company', pages: [] },
+];
+
+export const moduleOf = (key: string) => BUSINESS_MODULES.find((m) => m.key === key);
+
+/* Modules shown to this user: entitled to the company, and either the user holds one of its permissions or the module
+   has no pages yet (then its landing page explains that it is coming). */
+export function visibleModules(entitled: readonly string[], permissions: readonly string[]): WebModule[] {
+  return BUSINESS_MODULES.filter((m) => entitled.includes(m.key) && (m.pages.length === 0 || permissions.some((p) => p.startsWith(`${m.key}.`))));
+}
+

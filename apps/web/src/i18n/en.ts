@@ -87,6 +87,22 @@ export const en = {
     scopes: { company: 'Whole company', 'legal-entity': 'Legal entity', 'org-unit': 'Organisational unit', project: 'Project', own: 'Own records' },
     binding: 'Binding', bindingFixed: 'Fixed', bindingMemberOf: 'Projects the person belongs to', permanent: 'No end date',
   },
+  project: {
+    open: 'Open project workspace', workspace: 'Project workspace', overview: 'Overview', team: 'Team', teamSub: 'People in the team get the access their roles give "in the projects they belong to".',
+    noTeam: 'No one in the team yet.', since: 'since', remove: 'Remove from the team', removeSub: 'Their access through the team ends now; roles given directly stay.',
+    addSub: 'Team members get the project access of their "projects I belong to" roles at once.', notFound: 'This project does not exist, or it is outside your access.',
+    scopeNote: '"Whole company" is a kind of access, not a place: people with company-wide roles see this project too.',
+    find: 'Find a project', none: 'Whole company', empty: 'No project found', hint: 'Projects you can see', choose: 'Choose a project',
+  },
+  modulePage: {
+    notEntitled: 'This module is not part of your company\'s subscription, or your role does not include it.', coming: 'This module is part of your subscription and is being built. Its pages appear here when it is released.',
+    noneInProject: 'No project module is active yet. Site reports, project controls, HSE and other modules arrive in the next phases.',
+  },
+  moduleNames: {
+    'project-controls': 'Project controls', site: 'Site and daily reports', engineering: 'Engineering and documents', correspondence: 'Correspondence', procurement: 'Procurement',
+    inventory: 'Warehouse and inventory', manufacturing: 'Manufacturing', sales: 'CRM and sales', contracts: 'Contracts', subcontracts: 'Subcontracts', finance: 'Finance',
+    hr: 'Human resources', equipment: 'Assets and maintenance', 'hse-quality': 'QHSE', risk: 'Risk and process safety', energy: 'Energy', analytics: 'Analytics', 'company-management': 'Company management',
+  },
   access: {
     open: 'Effective access', title: 'Effective access', sub: 'What this person can do and where, computed by the same engine the server uses. Individual denies win over every role.',
     mine: 'My access', mineSub: 'What you can do in this company, where, and which role gives it.', result: 'Permissions and where they apply',

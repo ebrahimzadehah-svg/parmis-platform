@@ -9,6 +9,7 @@ import type { InboxItem, LegalEntity, Member, Notification, Project } from '@/li
 import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, useNotificationText } from './common';
+import { visibleModules } from '@/modules/registry';
 
 /* Home: what needs the user (approvals, notifications), the company at a glance, and the first set-up steps for an
    administrator. Every block is shown only with its permission. */
@@ -23,6 +24,7 @@ export function HomePage() {
   const members = useResource((signal) => (can('company-core.member.view') ? api<{ items: Member[] }>('GET', '/company-core/members', { signal }) : Promise.resolve({ items: [] })), [], ['members']);
   const entities = useResource((signal) => (can('company-core.legal-entity.view') ? api<{ items: LegalEntity[] }>('GET', '/company-core/legal-entities', { signal }) : Promise.resolve({ items: [] })), [], ['structure']);
   const isAdmin = can('company-core.role.assign');
+  const modules = visibleModules(ready.access.modules, ready.access.permissions);
   const steps = [
     { done: ready.user.mfaEnabled, label: t.home.setupMfa, go: () => navigate('/account', { tab: 'security' }) },
     { done: (entities.data?.items.length ?? 0) > 0, label: t.home.setupStructure, go: () => navigate('/structure') },
@@ -74,7 +76,11 @@ export function HomePage() {
             </Panel>
           )}
           <Panel title={t.home.modulesTitle}>
-            <p className="text-sm text-fg-2">{t.home.modulesNote}</p>
+            {modules.length === 0 ? <p className="text-sm text-fg-2">{t.home.modulesNote}</p> : (
+              <div className="flex flex-col gap-1">{modules.map((m) => (
+                <button key={m.key} type="button" onClick={() => navigate(`/m/${m.key}`)} className="flex items-center gap-2 rounded-md px-1.5 py-1.5 text-start text-sm hover:bg-surface-2"><m.icon className="size-4 text-accent-text" />{(t.moduleNames as Record<string, string>)[m.key] ?? m.key}</button>
+              ))}</div>
+            )}
           </Panel>
         </div>
       </div>

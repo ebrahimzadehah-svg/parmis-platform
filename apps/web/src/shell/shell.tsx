@@ -1,12 +1,14 @@
 /* Application shell (DESIGN.md 5; Option A, ADR-017): sidebar with company switcher, navigation and user menu; top bar
    with breadcrumbs; the mobile top bar and drawer below 768 px. Navigation entries appear only with the permission. */
 import type { ReactNode } from 'react';
-import { Bell, Building2, FolderKanban, Home, Inbox, Languages, LogOut, Moon, Network, PanelLeft, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react';
+import { Bell, Building2, ChevronsUpDown, FolderKanban, Home, Inbox, Languages, LogOut, Moon, Network, PanelLeft, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react';
 import {
   AppShell, Avatar, Breadcrumbs, Button, CompanySwitcher, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, MobileTopBar, NavItem,
-  Sidebar, SidebarSectionLabel, TopBar, Tooltip, cn, useLayout, useShellLayout,
+  ProjectDot, ProjectSwitcher, Sidebar, SidebarSectionLabel, TopBar, Tooltip, cn, useLayout, useShellLayout,
 } from '@pax/ui';
+import { useCurrentProjectId, useProjects } from '@/lib/project';
+import { visibleModules } from '@/modules/registry';
 import { LANG_NAMES, useT } from '@/lib/i18n';
 import { LANGS, usePrefs, type Lang, type ThemePref } from '@/lib/prefs';
 import { navigate, useRoute } from '@/lib/router';
@@ -68,6 +70,31 @@ function CompanyMenu({ collapsed, className }: { collapsed?: boolean; className?
   );
 }
 
+/* Project in context: only when the user can see at least one project (ADR-006); "none" = the company workspace */
+function ProjectMenu({ collapsed }: { collapsed: boolean }) {
+  const { t } = useT();
+  const projects = useProjects();
+  const current = useCurrentProjectId();
+  const shell = useShellLayout();
+  const items = projects.data?.items ?? [];
+  if (!items.length) return null;
+  const cur = items.find((p) => p.id === current);
+  const colour = (i: number) => (['c1', 'c2', 'c3'] as const)[i % 3]!;
+  return (
+    <div className={cn('px-2 pb-2', collapsed && 'flex justify-center')}>
+      <ProjectSwitcher value={current} onValueChange={(id) => { navigate(id ? `/p/${id}` : '/'); shell.afterNavigate(); }}
+        projects={items.map((p, i) => ({ id: p.id, name: p.name, code: p.code, colour: colour(i) }))}
+        labels={{ find: t.project.find, none: t.project.none, empty: t.project.empty, hint: t.project.hint }}
+        trigger={
+          <button type="button" aria-label={t.project.choose} className={cn('flex h-9 w-full items-center gap-2 rounded-md border border-line bg-surface px-2 text-start text-sm outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-focus', collapsed && 'w-9 justify-center px-0')}>
+            {cur ? <ProjectDot colour={colour(items.indexOf(cur))} /> : <FolderKanban className="size-4 text-fg-2" />}
+            {!collapsed && <><span className="min-w-0 flex-1 truncate">{cur ? `${cur.code} — ${cur.name}` : t.project.none}</span><ChevronsUpDown className="size-3.5 text-fg-2" /></>}
+          </button>
+        } />
+    </div>
+  );
+}
+
 function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolean }) {
   const { t, fmt } = useT();
   const { ready, can } = useReady();
@@ -79,6 +106,7 @@ function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolea
   const item = (path: string, icon: ReactNode, label: string, extra: Partial<Parameters<typeof NavItem>[0]> = {}) => (
     <NavItem collapsed={collapsed} icon={icon} label={label} active={`/${top}` === path || (path === '/' && top === '')} onClick={() => go(path)} {...extra} />
   );
+  const modules = visibleModules(ready.access.modules, ready.access.permissions);
   const companyItems = [
     can('company-core.project.view') && item('/projects', <FolderKanban />, t.nav.projects),
     (can('company-core.legal-entity.view') || can('company-core.org-unit.view')) && item('/structure', <Network />, t.nav.structure),
@@ -99,12 +127,19 @@ function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolea
       {collapsed && !inDrawer && (
         <div className="flex justify-center pb-2"><Button variant="ghost" size="icon-sm" aria-label={t.nav.expand} onClick={shell.toggleSidebar}><PanelLeft className="size-4 flip-rtl" /></Button></div>
       )}
+      <ProjectMenu collapsed={collapsed && !inDrawer} />
       <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3 scroll-thin">
         <div className="flex flex-col gap-px">
           {item('/', <Home />, t.nav.home)}
           {item('/inbox', <Inbox />, t.nav.inbox, { count: counts.inbox ? fmt.num(counts.inbox) : undefined, countTone: 'accent' })}
           {item('/notifications', <Bell />, t.nav.notifications, { count: counts.unread ? fmt.num(counts.unread) : undefined })}
         </div>
+        {modules.length > 0 && (
+          <div className="flex flex-col gap-px">
+            {!collapsed && <SidebarSectionLabel>{t.nav.modules}</SidebarSectionLabel>}
+            {modules.map((m) => <NavItem key={m.key} collapsed={collapsed} icon={<m.icon />} label={(t.moduleNames as Record<string, string>)[m.key] ?? m.key} active={top === 'm' && route.segments[1] === m.key} onClick={() => go(`/m/${m.key}`)} />)}
+          </div>
+        )}
         {companyItems.length > 0 && (
           <div className="flex flex-col gap-px">
             {!collapsed && <SidebarSectionLabel>{t.nav.company}</SidebarSectionLabel>}

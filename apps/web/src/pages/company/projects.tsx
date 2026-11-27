@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
-import { Plus } from 'lucide-react';
+import { Plus, FolderOpen } from 'lucide-react';
 import { Button, Code } from '@pax/ui';
 import { DataTable, type FilterField, type SavedView } from '@pax/ui/table';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
+import { navigate } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { useTableSetup } from '@/lib/table';
 import type { LegalEntity, Member, OrgUnit, Project } from '@/lib/types';
@@ -101,9 +102,10 @@ function ProjectDetail({ project, entity, unit }: { project: Project; entity: st
       <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-2 text-sm">
         {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-fg-2">{k}</dt><dd className="min-w-0">{v}</dd></div>)}
       </dl>
-      {can('company-core.project.manage') && can('company-core.member.view') && (
-        <div><Button size="sm" variant="secondary" onClick={() => setAdding(true)}><Plus className="size-3.5" />{t.projects.addMember}</Button></div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" onClick={() => navigate(`/p/${project.id}`)}><FolderOpen className="size-3.5" />{t.project.open}</Button>
+        {can('company-core.project.manage') && can('company-core.member.view') && <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><Plus className="size-3.5" />{t.projects.addMember}</Button>}
+      </div>
       {adding && <AddMemberDialog projectId={project.id} onClose={() => setAdding(false)} onDone={() => toast(t.common.saved)} />}
     </div>
   );
@@ -117,7 +119,7 @@ function AddMemberDialog({ projectId, onClose, onDone }: { projectId: string; on
   const active = (members.data?.items ?? []).filter((m) => m.status === 'active');
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={t.projects.addMember} submitLabel={t.common.save} canSubmit={Boolean(membershipId)}
-      onSubmit={async () => { await api('POST', `/company-core/projects/${projectId}/members`, { body: { membershipId, title: title.trim() || null } }); invalidate('projects'); onDone(); }}>
+      onSubmit={async () => { await api('POST', `/company-core/projects/${projectId}/members`, { body: { membershipId, title: title.trim() || null } }); invalidate('projects', 'team'); onDone(); }}>
       <SelectField label={t.projects.member} value={membershipId} onChange={setM}
         options={[{ value: '', label: '—' }, ...active.map((m) => ({ value: m.id, label: `${m.displayName ?? t.common.unknownPerson} · ${m.email ?? ''}` }))]} />
       <TextField label={t.projects.projectTitle} value={title} onChange={setTitle} optional maxLength={120} />

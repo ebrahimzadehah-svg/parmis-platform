@@ -398,6 +398,45 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('shared: a repeated request with the same Idempotency-Key replays the stored response', first.statusCode === 201 && again.statusCode === 201 && again.headers['idempotency-replayed'] === 'true' && again.json().id === first.json().id);
     record('shared: the same Idempotency-Key with another body is refused (422)', (await idem({ code: 'IDEM2', name: 'Other', legalEntityId: le1 })).statusCode === 422);
 
+    /* Phase 5 (PHASE5_PLAN 5.4): scenarios 7, 8 and the access viewer at API level */
+    for (const code of ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']) await call('POST', '/v1/company-core/projects', { token: a1, body: { code, name: `Project ${code}`, legalEntityId: le1 } });
+    const pC = (await call('GET', '/v1/company-core/projects', { token: a1 })).json().items.find((p: { code: string }) => p.code === 'C').id as string;
+    const only = (await call('GET', '/v1/company-core/projects', { token: m1.token })).json().items as { id: string }[];
+    record('scenario 7: with ten projects the member still lists only project A', only.length === 1 && only[0]!.id === pA);
+    record('scenario 7: the team of a project outside the scope answers 404', (await call('GET', `/v1/company-core/projects/${pB}/members`, { token: m1.token })).statusCode === 404);
+    record('scenario 7: the member cannot change any project team (403)', typeOf(await call('POST', `/v1/company-core/projects/${pA}/members`, { token: m1.token, body: { membershipId: memberRow.id } })) === 'permission-denied');
+    const mine = (await call('GET', '/v1/company-core/me/effective-access', { token: m1.token })).json();
+    record('scenario 7: "My access" shows every grant limited to project A', mine.permissions.length > 0 && mine.permissions.every((p: { grants: { scope: { type: string; id: string } }[] }) => p.grants.every((g) => g.scope.type === 'project' && g.scope.id === pA)));
+    const viewer = (await call('GET', `/v1/company-core/members/${memberRow.id}/effective-access`, { token: a1 })).json();
+    const summary = (await call('GET', '/v1/company-core/me/access', { token: m1.token })).json().permissions as string[];
+    record('T-02: the access viewer gives exactly the engine\'s result', JSON.stringify(viewer.permissions.filter((p: { allowed: boolean }) => p.allowed).map((p: { key: string }) => p.key).sort()) === JSON.stringify([...summary].sort()));
+    /* scenario 8: project member on A and read-only in the whole company; the project role must not widen */
+    const ro = await call('POST', '/v1/company-core/role-assignments', { token: a1, body: { membershipId: memberRow.id, roleKey: 'read-only', scope: { type: 'company', id: null }, reason: 'selftest scenario 8' } });
+    const ex = (perm: string, projectId: string) => call('GET', `/v1/company-core/members/${memberRow.id}/effective-access/explain?permission=${perm}&projectId=${projectId}`, { token: a1 }).then((r) => r.json());
+    const onA = await ex('workflow.general.submit', pA); const onB = await ex('workflow.general.submit', pB);
+    record('scenario 8: a project role stays in its project when a company-wide role is added', ro.statusCode === 201 && onA.allowed === true && onB.allowed === false && onB.reason === 'out-of-scope', `${onA.reason}/${onB.reason}`);
+    record('scenario 8: the company-wide role does give its own permissions everywhere', (await call('GET', `/v1/company-core/projects/${pB}`, { token: m1.token })).statusCode === 200);
+    const deny = await call('POST', `/v1/company-core/members/${memberRow.id}/overrides`, { token: a1, body: { permissionKey: 'company-core.project.view', effect: 'deny', scope: { type: 'project', id: pA }, reason: 'selftest deny wins' } });
+    record('exceptions: an individual deny on project A wins over every role (404 on A, B still visible)', deny.statusCode === 201
+      && (await call('GET', `/v1/company-core/projects/${pA}`, { token: m1.token })).statusCode === 404 && (await call('GET', `/v1/company-core/projects/${pB}`, { token: m1.token })).statusCode === 200);
+    const denyWhy = await ex('company-core.project.view', pA);
+    record('exceptions: the explanation names the individual deny', denyWhy.allowed === false && denyWhy.reason === 'denied-by-override');
+    record('exceptions: an unknown permission is refused', (await call('POST', `/v1/company-core/members/${memberRow.id}/overrides`, { token: a1, body: { permissionKey: 'nothing.at.all', effect: 'allow', scope: { type: 'company', id: null }, reason: 'selftest' } })).statusCode === 400);
+    const ovs = (await call('GET', `/v1/company-core/members/${memberRow.id}/overrides`, { token: a1 })).json().items as { id: string; active: boolean }[];
+    record('exceptions: removing the deny gives project A back at once', (await call('POST', `/v1/company-core/members/${memberRow.id}/overrides/${ovs.find((o) => o.active)!.id}/revoke`, { token: a1, body: { reason: 'selftest done' } })).statusCode === 204
+      && (await call('GET', `/v1/company-core/projects/${pA}`, { token: m1.token })).statusCode === 200);
+    await call('DELETE', `/v1/company-core/role-assignments/${ro.json().id}`, { token: a1 });
+    /* project team (binding member-of): joining project C gives C, leaving takes it away */
+    const team = await call('POST', '/v1/company-core/role-assignments', { token: a1, body: { membershipId: memberRow.id, roleKey: 'project-member', scope: { type: 'project', id: null }, binding: 'member-of', reason: 'selftest team role' } });
+    const joined = await call('POST', `/v1/company-core/projects/${pC}/members`, { token: a1, body: { membershipId: memberRow.id, title: 'Engineer' } });
+    const seesC = ((await call('GET', '/v1/company-core/projects', { token: m1.token })).json().items as { id: string }[]).some((p) => p.id === pC);
+    const teamList = (await call('GET', `/v1/company-core/projects/${pC}/members`, { token: a1 })).json().items as { membershipId: string; active: boolean }[];
+    record('team: joining a project team gives that project through a "projects I belong to" role', team.statusCode === 201 && joined.statusCode === 204 && seesC && teamList.some((m) => m.membershipId === memberRow.id && m.active));
+    record('team: the same person cannot be added twice', (await call('POST', `/v1/company-core/projects/${pC}/members`, { token: a1, body: { membershipId: memberRow.id } })).statusCode === 409);
+    const left = await call('POST', `/v1/company-core/projects/${pC}/members/${memberRow.id}/end`, { token: a1, body: { reason: 'selftest leaves' } });
+    record('team: leaving the team takes the project away on the next request', left.statusCode === 204 && !((await call('GET', '/v1/company-core/projects', { token: m1.token })).json().items as { id: string }[]).some((p) => p.id === pC));
+    await call('DELETE', `/v1/company-core/role-assignments/${team.json().id}`, { token: a1 });
+
     /* Immediate revocation (MP-05) */
     const assignmentId = assign.json().id as string;
     record('company: revoking the assignment succeeds', (await call('DELETE', `/v1/company-core/role-assignments/${assignmentId}`, { token: a1 })).statusCode === 204);

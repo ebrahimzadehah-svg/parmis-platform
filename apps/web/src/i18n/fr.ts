@@ -89,6 +89,22 @@ export const fr: Dict = {
     scopes: { company: 'Toute la société', 'legal-entity': 'Entité juridique', 'org-unit': 'Unité organisationnelle', project: 'Projet', own: 'Ses propres enregistrements' },
     binding: 'Rattachement', bindingFixed: 'Fixe', bindingMemberOf: 'Projets dont la personne est membre', permanent: 'Sans date de fin',
   },
+  project: {
+    open: 'Ouvrir l’espace projet', workspace: 'Espace projet', overview: 'Vue d’ensemble', team: 'Équipe', teamSub: 'Les membres de l’équipe reçoivent l’accès que leurs rôles donnent « dans les projets dont ils font partie ».',
+    noTeam: 'Personne dans l’équipe pour l’instant.', since: 'depuis', remove: 'Retirer de l’équipe', removeSub: 'Son accès via l’équipe prend fin maintenant ; les rôles donnés directement restent.',
+    addSub: 'Le membre reçoit aussitôt l’accès projet de ses rôles « projets dont je fais partie ».', notFound: 'Ce projet n’existe pas, ou il est hors de votre accès.',
+    scopeNote: '« Toute la société » est un type d’accès, pas un lieu : les personnes ayant des rôles au niveau société voient aussi ce projet.',
+    find: 'Chercher un projet', none: 'Toute la société', empty: 'Aucun projet trouvé', hint: 'Projets visibles', choose: 'Choisir un projet',
+  },
+  modulePage: {
+    notEntitled: 'Ce module ne fait pas partie de l’abonnement de votre société, ou votre rôle ne l’inclut pas.', coming: 'Ce module fait partie de votre abonnement et est en construction. Ses pages apparaîtront ici à sa publication.',
+    noneInProject: 'Aucun module projet n’est encore actif. Rapports de chantier, contrôle de projet, QHSE et autres arrivent dans les prochaines phases.',
+  },
+  moduleNames: {
+    'project-controls': 'Contrôle de projet', site: 'Chantier et rapports journaliers', engineering: 'Ingénierie et documents', correspondence: 'Correspondance', procurement: 'Achats',
+    inventory: 'Entrepôts et stocks', manufacturing: 'Production', sales: 'CRM et ventes', contracts: 'Contrats', subcontracts: 'Sous-traitance', finance: 'Finance',
+    hr: 'Ressources humaines', equipment: 'Actifs et maintenance', 'hse-quality': 'QHSE', risk: 'Risques et sécurité des procédés', energy: 'Énergie', analytics: 'Analytique', 'company-management': 'Gestion de la société',
+  },
   access: {
     open: 'Accès effectif', title: 'Accès effectif', sub: 'Ce que cette personne peut faire et où, calculé par le même moteur que le serveur. Les refus individuels priment sur tous les rôles.',
     mine: 'Mes accès', mineSub: 'Ce que vous pouvez faire dans cette société, où, et quel rôle vous le donne.', result: 'Autorisations et périmètres',

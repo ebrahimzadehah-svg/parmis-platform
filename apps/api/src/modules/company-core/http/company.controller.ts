@@ -98,6 +98,18 @@ export class CompanyController {
     return { id: await this.company.createProject(ctx, b, userOf(ctx)) };
   }
 
+  @Get('projects/:id/members') @RequirePermission('company-core.project.view')
+  async projectMembers(@Ctx() ctx: RequestContext, @Param('id', id) projectId: string) {
+    const items = await this.company.listProjectMembers(ctx, projectId);
+    const names = await this.identity.namesOf(items.map((m) => m.userId));
+    return { items: items.map((m) => ({ ...m, displayName: names.get(m.userId)?.displayName ?? null })) };
+  }
+
+  @Post('projects/:id/members/:membershipId/end') @RequirePermission('company-core.project.manage') @HttpCode(204)
+  async endProjectMember(@Ctx() ctx: RequestContext, @Param('id', id) projectId: string, @Param('membershipId', id) membershipId: string, @Body(new ZodPipe(revokeOverrideBody)) b: z.infer<typeof revokeOverrideBody>) {
+    await this.company.endProjectMember(ctx, projectId, membershipId, b.reason);
+  }
+
   @Post('projects/:id/members') @RequirePermission('company-core.project.manage') @HttpCode(204)
   async addProjectMember(@Ctx() ctx: RequestContext, @Param('id', id) projectId: string, @Body(new ZodPipe(addProjectMemberBody)) b: z.infer<typeof addProjectMemberBody>) {
     await this.company.addProjectMember(ctx, projectId, b.membershipId, b.title ?? null);
