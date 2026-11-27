@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -46,6 +46,7 @@ function useNav() {
   const work: Item[] = [
     { key: 'home', label: t.shell.myDay, icon: Home, path: '/', active: first === undefined },
     { key: 'inbox', label: t.nav.inbox, icon: CheckCheck, path: '/inbox', count: counts.inbox || undefined, active: first === 'inbox' || first === 'requests' },
+    { key: 'tasks', label: t.proc.myTasks, icon: ListChecks, path: '/tasks', active: first === 'tasks' },
     { key: 'notifications', label: t.nav.notifications, icon: Bell, path: '/notifications', count: counts.unread || undefined, active: first === 'notifications' },
     ...(can('forms.entry.create') ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' && route.segments[1] !== 'actions' && route.segments[1] !== 'builder' }] : []),
     { key: 'actions', label: t.actions.nav, icon: ListTodo, path: '/forms/actions', query: { mine: '1' }, active: first === 'forms' && route.segments[1] === 'actions' },

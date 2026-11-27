@@ -55,6 +55,9 @@ export class HseController {
   @Put('incidents/:id/regulatory') @Authenticated()
   regulatory(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Body(new ZodPipe(regulatoryBody)) b: RegulatoryBody) { return this.cases.saveRegulatory(ctx, iid, b); }
 
+  @Get('incidents/:id/procedure') @Authenticated()
+  procedure(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.cases.procedure(ctx, iid); }
+
   /* ---------- the investigation workspace (phase C) ---------- */
   @Get('incidents/:id/investigation') @Authenticated()
   workspace(@Ctx() ctx: RequestContext, @Param('id', id) iid: string) { return this.inv.get(ctx, iid); }

@@ -20,6 +20,7 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { InvestigationWorkspace } from './investigation';
+import { ProcedureTimeline, type ProcTimeline } from '../workflow/procedure';
 import { ActionTable, CategoryBadge, INC_TONE, NewActionDialog, PersonPick, SeverityBadge, type HseAction, type IncidentStatus } from './hse';
 
 type Sev = Record<'people' | 'environment' | 'asset' | 'operations', number>;
@@ -56,6 +57,8 @@ function CaseView({ d }: { d: Case }) {
   const me = useReady().ready.user.id;
   const [tab, setTab] = useState('overview');
   const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
+  /* ADR-047: the procedure the case follows, when it has one */
+  const proc = useResource((signal) => (d.can.view ? api<{ timeline: ProcTimeline | null }>('GET', `/hse/incidents/${d.id}/procedure`, { signal }) : Promise.resolve({ timeline: null })), [d.id, d.version], ['hse']);
   const showPse = d.can.manage && (d.eventTypes.includes('loss-of-containment') || !!d.processSafety || d.controls['hse.process-safety-classification'] === true);
   const tabs = [
     { value: 'overview', label: c.tabs.overview }, { value: 'people', label: `${c.tabs.people}${d.personsCount ? ` (${fmt.num(d.personsCount)})` : ''}` },
@@ -64,6 +67,7 @@ function CaseView({ d }: { d: Case }) {
     { value: 'actions', label: `${c.tabs.actions}${d.actions.length ? ` (${fmt.num(d.actions.length)})` : ''}` },
     ...(showPse ? [{ value: 'pse', label: c.tabs.pse }] : []),
     ...(d.can.manage ? [{ value: 'regulatory', label: c.tabs.regulatory }, { value: 'history', label: c.tabs.history }] : []),
+    ...(proc.data?.timeline ? [{ value: 'procedure', label: t.proc.procedure }] : []),
   ];
   const open = !['closed', 'archived', 'void'].includes(d.status);
   const name = (u: string | null) => (u ? d.names[u] ?? '—' : '—');
@@ -146,6 +150,8 @@ function CaseView({ d }: { d: Case }) {
         {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
         <p className="border-t border-line px-3 py-2 text-2xs text-fg-2">{h.capa.controlHelp}</p>
       </Panel>}
+
+      {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline} />}
 
       {tab === 'pse' && <ProcessSafetyPanel d={d} onEdit={() => setDlg('pse')} />}
 

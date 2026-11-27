@@ -420,6 +420,18 @@ export const en = {
     preview: 'Effective profile of a place', pickPlace: 'Choose…', fromDefault: 'nothing set: the default', fromLevel: 'set at: {l}',
     raisedRisk: 'raised to {p}: high-risk activity ({t})', raisedLock: 'raised to {p}: minimum locked at {l}', why: { mandatory: 'always on', 'high-risk': 'high-risk place', profile: 'by profile', off: 'off in this profile' },
   },
+  proc: {
+    myTasks: 'My tasks', myTasksSub: 'Every stage of a procedure waiting for you, across all modules, the most urgent first.', none: 'Nothing is waiting for you.', open: 'Open',
+    procedure: 'Procedure', version: 'version {n}', timeZone: 'Times in {tz}', views: { stages: 'Stages', deadlines: 'Deadlines', history: 'History' },
+    status: { waiting: 'To come', active: 'In progress', done: 'Done', skipped: 'Not needed', rejected: 'Rejected' }, approval: 'awaiting approval', returned: 'returned', round: 'round {n}',
+    responsible: 'Responsible', started: 'Started', finished: 'Finished', due: 'Due', originalDue: 'Original due date', revisedDue: 'Revised due date', deliverables: 'Deliverables',
+    left: '{t} left', overdue: '{t} overdue', metOnTime: 'met on time', metLate: 'met {t} late', breached: 'deadline missed', extended: 'extended', noDeadline: 'no deadline',
+    since: '{t} since it started', hm: '{h} h {m} min', dh: '{d} d {h} h', m: '{m} min',
+    kinds: { internal: 'Internal procedure', statutory: 'Statutory', contractual: 'Contractual', insurance: 'Insurance', investigation: 'Investigation', action: 'Action' },
+    source: 'Source', trigger: 'Starts from', triggers: { occurrence: 'occurrence', discovery: 'discovery', 'employer-awareness': 'employer awareness', submission: 'report', classification: 'classification', assignment: 'assignment', 'stage-start': 'start of the stage', 'previous-stage-done': 'end of the previous stage', 'regulatory-trigger': 'legal trigger', 'capa-approval': 'action plan approval' },
+    events: { started: 'Procedure started', 'stage-activated': 'Stage started', 'stage-done': 'Stage done', 'stage-rejected': 'Stage rejected', 'stage-returned': 'Returned', 'stage-skipped': 'Stage not needed', 'stage-reset': 'Stage to do again', reminder: 'Reminder sent', warning: 'Deadline approaching', breach: 'Deadline missed', escalation: 'Escalated to management', notified: 'Notification', escalated: 'Escalation', 'context-changed': 'Classification changed', 'deadline-added': 'Deadline added', 'deadline-met': 'Deadline met', 'extension-requested': 'More time asked', 'extension-approved': 'More time granted', 'extension-rejected': 'More time refused', completed: 'Procedure completed', cancelled: 'Procedure cancelled' },
+    nowRequired: 'Now required after the reclassification: {s}', parallel: 'in parallel', noRun: 'No procedure runs for this record yet.',
+  },
   hse: {
     categoryL: 'Category', catN: 'Cat. {n}', categoriesTitle: 'Incidents by category', categoriesHelp: 'The category says what actually happened; the potential says what could have happened. Category 1 and 2 incidents are investigated and reported to management at once.',
     cats: { 1: 'Death, amputation or permanent disability', 2: 'Lost time: a day or more away from work', 3: 'Restricted work or medical treatment', 4: 'First aid only', 5: 'Damage to assets or the environment, nobody hurt', 6: 'Near miss: nothing hurt or damaged' },

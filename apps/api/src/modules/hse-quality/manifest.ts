@@ -8,7 +8,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'hse_',
   entitlement: 'hse-quality',
-  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform'], optional: ['site'] },
+  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform', 'workflow'], optional: ['site'] },
   permissions: [
     /* report incidents and record observations; see one's own (its own resource: a create on 'record' would imply seeing every record) */
     'hse-quality.report.create',

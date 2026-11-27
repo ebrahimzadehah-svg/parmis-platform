@@ -28,6 +28,9 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
     ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
     : { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   const rel = new Intl.RelativeTimeFormat(loc, { numeric: 'auto', style: 'short' });
+  /* dates in the time zone of a place (a site in another country): its own formatter, kept */
+  const zoned = new Map<string, Intl.DateTimeFormat>();
+  const inZone = (tz: string) => { let f = zoned.get(tz); if (!f) { try { f = new Intl.DateTimeFormat(cal, { ...(lang === 'fa' ? { year: 'numeric', month: '2-digit', day: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' }), hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz, timeZoneName: 'short' }); } catch { f = dateTime; } zoned.set(tz, f); } return f; };
   const dash = '—';
   return {
     lang,
@@ -43,6 +46,7 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
     pct: (v: number) => p0.format(v),
     date: (v: string | Date | null | undefined) => { const d = toInstant(v); return d ? date.format(d) : dash; },
     dateTime: (v: string | Date | null | undefined) => { const d = toInstant(v); return d ? dateTime.format(d) : dash; },
+    dateTimeIn: (v: string | Date | null | undefined, tz: string) => { const d = toInstant(v); return d ? inZone(tz).format(d) : dash; },
     ago: (v: string | Date | null | undefined) => {
       const d = toInstant(v);
       if (!d) return dash;

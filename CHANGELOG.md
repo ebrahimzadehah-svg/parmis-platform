@@ -20,6 +20,21 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phase 2: shared procedure infrastructure (ADR-047) — 2026-11-27 [1405/09/06]
+- Deadline arithmetic in the time zone of a place: calendar and working hours and days, holidays, daylight-saving
+  changes (tested for Paris, New York, Tehran), statutory rules in calendar time with their own trigger, live clocks.
+- Work calendars for the company and for a site or facility when it differs (time zone, week, hours, holidays).
+- Procedures: graphs checked before use (one start, an end, everyone reachable, someone responsible, limited returns,
+  decisions with a default, parallel split and join, mandatory profile controls kept); runs pinned to a version with
+  parallel stages, conditions judged on the record's data, returns to an earlier stage; three starter incident
+  procedures (Essentials, Professional, Enterprise) whose durations are internal targets.
+- Deadlines as records of their own (internal, statutory, contractual, insurance…) with source, trigger and an original
+  due date never rewritten; ladders of reminders, warning, breach and escalation run as background jobs from Cron
+  without anyone signed in; extensions with a reason, decided by another manager, never for statutory deadlines.
+- Timeline of a run (lifecycle bar with parallel stages side by side, stages with original and revised deadlines,
+  history) and "My tasks" across modules, on the home page and in the menu. Incidents are connected in phase 3.
+- Migrations 0046 and 0047; Selftest 446/446.
+
 ### Procedure-driven platform, phase 1 (ADR-047) — 2026-11-27 [1405/09/06]
 - Owner's amendment on enterprise incident management and procedure automation recorded as ADR-047.
 - Architecture audit and gap analysis: what the workflow, jobs, notification, audit and documents modules already

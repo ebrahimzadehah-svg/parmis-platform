@@ -422,6 +422,18 @@ export const fa: Dict = {
     preview: 'پروفایل مؤثر یک محل', pickPlace: 'انتخاب…', fromDefault: 'تنظیمی نیست: پیش‌فرض', fromLevel: 'تعیین‌شده در: {l}',
     raisedRisk: 'افزایش به {p}: فعالیت پرخطر ({t})', raisedLock: 'افزایش به {p}: حداقل قفل‌شده در {l}', why: { mandatory: 'همیشه روشن', 'high-risk': 'محل پرخطر', profile: 'بر اساس پروفایل', off: 'در این پروفایل خاموش' },
   },
+  proc: {
+    myTasks: 'کارهای من', myTasksSub: 'هر مرحله‌ای از رویه‌ها که منتظر شماست، در همه‌ی ماژول‌ها، فوری‌ترین اول.', none: 'چیزی منتظر شما نیست.', open: 'باز کردن',
+    procedure: 'رویه', version: 'نسخه‌ی {n}', timeZone: 'زمان‌ها به وقت {tz}', views: { stages: 'مرحله‌ها', deadlines: 'مهلت‌ها', history: 'سابقه' },
+    status: { waiting: 'در پیش', active: 'در جریان', done: 'انجام‌شده', skipped: 'لازم نیست', rejected: 'ردشده' }, approval: 'در انتظار تأیید', returned: 'برگشت داده شد', round: 'دور {n}',
+    responsible: 'مسئول', started: 'شروع', finished: 'پایان', due: 'مهلت', originalDue: 'مهلت اولیه', revisedDue: 'مهلت تمدیدشده', deliverables: 'تحویل‌دادنی‌ها',
+    left: '{t} مانده', overdue: '{t} گذشته از مهلت', metOnTime: 'به‌موقع', metLate: '{t} دیرتر از مهلت', breached: 'مهلت گذشت', extended: 'تمدیدشده', noDeadline: 'بی مهلت',
+    since: '{t} از شروع', hm: '{h} ساعت و {m} دقیقه', dh: '{d} روز و {h} ساعت', m: '{m} دقیقه',
+    kinds: { internal: 'رویه‌ی داخلی', statutory: 'قانونی', contractual: 'قراردادی', insurance: 'بیمه', investigation: 'بررسی', action: 'اقدام' },
+    source: 'منبع', trigger: 'شروع از', triggers: { occurrence: 'وقوع', discovery: 'کشف', 'employer-awareness': 'آگاهی کارفرما', submission: 'گزارش', classification: 'طبقه‌بندی', assignment: 'تعیین مسئول', 'stage-start': 'شروع مرحله', 'previous-stage-done': 'پایان مرحله‌ی قبل', 'regulatory-trigger': 'رویداد قانونی', 'capa-approval': 'تأیید برنامه‌ی اقدام' },
+    events: { started: 'شروع رویه', 'stage-activated': 'شروع مرحله', 'stage-done': 'پایان مرحله', 'stage-rejected': 'رد مرحله', 'stage-returned': 'برگشت', 'stage-skipped': 'مرحله لازم نبود', 'stage-reset': 'مرحله باید دوباره انجام شود', reminder: 'یادآوری فرستاده شد', warning: 'نزدیک شدن مهلت', breach: 'مهلت گذشت', escalation: 'ارجاع به مدیریت', notified: 'اعلان', escalated: 'تشدید', 'context-changed': 'تغییر طبقه‌بندی', 'deadline-added': 'افزودن مهلت', 'deadline-met': 'انجام در مهلت', 'extension-requested': 'درخواست مهلت بیشتر', 'extension-approved': 'تمدید پذیرفته شد', 'extension-rejected': 'تمدید رد شد', completed: 'پایان رویه', cancelled: 'لغو رویه' },
+    nowRequired: 'پس از تغییر طبقه‌بندی اکنون لازم است: {s}', parallel: 'هم‌زمان', noRun: 'هنوز رویه‌ای برای این رکورد اجرا نشده.',
+  },
   hse: {
     categoryL: 'رده', catN: 'رده‌ی {n}', categoriesTitle: 'حوادث بر حسب رده', categoriesHelp: 'رده می‌گوید واقعاً چه شد؛ پتانسیل می‌گوید چه می‌توانست بشود. حوادث رده‌ی ۱ و ۲ حتماً بررسی می‌شوند و فوراً به مدیریت گزارش می‌شوند.',
     cats: { 1: 'فوت، قطع عضو یا نقص عضو دائم', 2: 'منجر به غیبت: یک روز یا بیشتر', 3: 'کار محدود یا درمان پزشکی', 4: 'فقط کمک‌های اولیه', 5: 'فقط خسارت به دارایی یا محیط زیست، بی آسیب به فرد', 6: 'شبه‌حادثه: بی آسیب و بی خسارت' },

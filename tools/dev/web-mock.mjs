@@ -44,6 +44,40 @@ const WS = {
 const ACTION = (id) => ({ ...(HACT.find((a) => a.id === id) ?? HACT[0]), riskObjective: 'هیچ بازکردن فلنجی بدون تأیید فشار صفر', responsibleOrg: 'واحد تعمیرات', estimatedCost: 1200, actualCost: null, currency: 'EUR',
   effectivenessCriteria: 'سه ماه بدون نشت هنگام باز کردن فلنج', effectivenessDue: '2027-02-01', evidenceNote: null, doneAt: null, verifiedAt: null, files: [], can: { manage: true, owner: false },
   extensions: [{ id: 'x1', from: '2026-11-01', to: '2026-11-10', reason: 'قطعه از فروشنده نرسید', by: U2, at: '2026-10-30T09:00:00Z', status: 'approved', decidedBy: U1, decidedAt: '2026-10-30T12:00:00Z', note: null }, { id: 'x2', from: '2026-11-10', to: '2026-11-30', reason: 'توقف واحد عقب افتاد', by: U2, at: '2026-11-09T09:00:00Z', status: 'pending' }], names });
+/* a procedure run (ADR-047) for A-INC-001: 30 h after the occurrence, the preliminary investigation is late and extended */
+const H = 3_600_000; const NOW = Date.now(); const OCC = NOW - 30 * H;
+const T = (en, fa, fr) => ({ en, fa, fr });
+const at = (h) => new Date(OCC + h * H).toISOString();
+const dl = (id, node, label, kind, trigger, origH, dueH, extra = {}) => ({ id, nodeId: node, label, kind, source: kind === 'statutory' ? 'Code du travail — rule to verify (synthetic)' : 'procedure hse-quality.incident.enterprise v1', trigger, triggerAt: at(0), originalDue: at(origH), due: at(dueH), status: 'open', metAt: null, breachedAt: null, extended: origH !== dueH, clock: null, evidence: null, extensions: [], ...extra });
+const NODES = [
+  ['start', 'start', T('Incident reported', 'گزارش حادثه', 'Incident signalé'), 'done'], ['flash', 'task', T('Flash report', 'گزارش فوری', 'Rapport flash'), 'done'], ['assess', 'task', T('Initial assessment', 'ارزیابی اولیه', 'Évaluation initiale'), 'done'],
+  ['split', 'parallel', T('In parallel', 'هم‌زمان', 'En parallèle'), 'done'], ['contain', 'verification', T('Containment verified', 'تأیید کنترل‌های فوری', 'Mesures conservatoires vérifiées'), 'done'],
+  ['prelim', 'investigation', T('Preliminary investigation', 'بررسی مقدماتی', 'Analyse préliminaire'), 'active'], ['regulatory', 'data', T('Reporting obligations assessed', 'ارزیابی الزام‌های اعلان', 'Obligations de déclaration évaluées'), 'active'],
+  ['join', 'join', T('Together', 'هم‌گرایی', 'Ensemble'), 'waiting'], ['formal', 'investigation', T('Formal investigation: mandate and team', 'بررسی رسمی: شرح وظایف و تیم', 'Analyse formelle'), 'waiting'],
+  ['rca', 'investigation', T('Root cause analysis', 'تحلیل علت ریشه‌ای', 'Analyse des causes racines'), 'waiting'], ['capa', 'approval', T('Action plan approved', 'تأیید برنامه‌ی اقدام', "Plan d'actions approuvé"), 'waiting'],
+  ['review', 'approval', T('Management review', 'بازبینی مدیریت', 'Revue de direction'), 'waiting'], ['effect', 'verification', T('Effectiveness verified', 'تأیید اثربخشی', 'Efficacité vérifiée'), 'waiting'],
+  ['closure', 'closure', T('Closure', 'بستن پرونده', 'Clôture'), 'waiting'], ['end', 'end', T('Closed', 'بسته', 'Clos'), 'waiting'],
+];
+const D_FLASH = dl('d1', 'flash', 'Flash report', 'internal', 'occurrence', 1, 1, { status: 'met', metAt: at(0.6) });
+const D_ASSESS = dl('d2', 'assess', 'Initial assessment', 'internal', 'occurrence', 4, 4, { status: 'met', metAt: at(5.2), breachedAt: at(4) });
+const D_CONT = dl('d3', 'contain', 'Containment verified', 'internal', 'occurrence', 8, 8, { status: 'met', metAt: at(7) });
+const D_PRE = dl('d4', 'prelim', 'Preliminary investigation', 'internal', 'occurrence', 24, 48, { breachedAt: at(24), extensions: [{ id: 'x1', from: at(24), to: at(48), reason: 'منتظر گزارش بازرسی جرثقیل', by: U2, at: at(23), status: 'approved', decidedBy: U1, decidedAt: at(25), note: null }] });
+const D_REG = dl('d5', 'regulatory', 'Reporting obligations assessed', 'internal', 'occurrence', 24, 24, { breachedAt: at(24) });
+const D_LAW = dl('d6', null, 'Declaration of the work accident', 'statutory', 'employer-awareness', 48, 48);
+const TIMELINE = {
+  runId: 'r1', procedure: { key: 'hse-quality.incident.enterprise', name: T('Incident management (enterprise)', 'مدیریت حادثه (سازمانی)', 'Gestion des incidents (entreprise)'), version: 1 }, status: 'active', timeZone: 'Asia/Tehran', startedAt: at(0.5), closedAt: null, now: new Date(NOW).toISOString(),
+  nodes: NODES.map(([id, kind, name, status]) => ({ id, kind, human: !['start', 'parallel', 'join', 'end'].includes(kind), name, status, round: status === 'waiting' ? 0 : 1, activatedAt: status === 'waiting' ? null : at(id === 'flash' ? 0.5 : id === 'assess' ? 0.6 : 5.2), doneAt: status === 'done' ? at(id === 'flash' ? 0.6 : id === 'assess' ? 5.2 : 7) : null, doneBy: status === 'done' ? U2 : null, outcome: status === 'done' ? 'done' : null,
+    people: status === 'waiting' ? [] : [U2], deliverables: id === 'prelim' ? ['Preliminary findings'] : [], control: null, deadlines: [D_FLASH, D_ASSESS, D_CONT, D_PRE, D_REG].filter((d) => d.nodeId === id) })),
+  edges: [['start', 'flash'], ['flash', 'assess'], ['assess', 'split'], ['split', 'contain'], ['split', 'prelim'], ['split', 'regulatory'], ['contain', 'join'], ['prelim', 'join'], ['regulatory', 'join'], ['join', 'formal'], ['formal', 'rca'], ['rca', 'capa'], ['capa', 'review'], ['review', 'effect'], ['effect', 'closure'], ['closure', 'end']].map(([from, to]) => ({ from, to })),
+  deadlines: [D_FLASH, D_ASSESS, D_CONT, D_PRE, D_REG, D_LAW],
+  events: [['started', null, 0.5, null], ['stage-activated', 'flash', 0.5, null], ['stage-done', 'flash', 0.6, U2], ['stage-activated', 'assess', 0.6, null], ['breach', 'assess', 4, null], ['stage-done', 'assess', 5.2, U1], ['stage-activated', 'prelim', 5.2, null], ['deadline-added', null, 6, U1], ['stage-done', 'contain', 7, U2], ['reminder', 'prelim', 17.2, null], ['extension-requested', 'prelim', 23, U2], ['breach', 'prelim', 24, null], ['breach', 'regulatory', 24, null], ['extension-approved', 'prelim', 25, U1], ['escalation', 'regulatory', 30, null]]
+    .map(([kind, nodeId, h, actor], i) => ({ seq: i + 1, at: at(h), kind, nodeId, actor, data: kind === 'extension-requested' ? { reason: 'منتظر گزارش بازرسی جرثقیل' } : null })),
+  names,
+};
+const MYTASKS = { now: new Date(NOW).toISOString(), items: [
+  { stageId: 's4', runId: 'r1', node: 'regulatory', kind: 'data', name: T('Reporting obligations assessed', 'ارزیابی الزام‌های اعلان', 'Obligations de déclaration évaluées'), round: 1, activatedAt: at(5.2), timeZone: 'Asia/Tehran', subject: { module: 'hse-quality', type: 'incident', id: 'i1', title: 'A-INC-001 — گیر کردن دست هنگام باز کردن فلنج خط نفتا', link: '/hse/inc/i1' }, due: at(24), originalDue: at(24), breached: true, clock: null },
+  { stageId: 's3', runId: 'r1', node: 'prelim', kind: 'investigation', name: T('Preliminary investigation', 'بررسی مقدماتی', 'Analyse préliminaire'), round: 1, activatedAt: at(5.2), timeZone: 'Asia/Tehran', subject: { module: 'hse-quality', type: 'incident', id: 'i1', title: 'A-INC-001 — گیر کردن دست هنگام باز کردن فلنج خط نفتا', link: '/hse/inc/i1' }, due: at(48), originalDue: at(24), breached: true, clock: null },
+] };
 const caseOf = (i) => ({
   ...i, projectId: P1, description: 'هنگام باز کردن فلنج خط نفتا، دست کارگر بین فلنج و آچار گیر کرد و مقداری نفتا نشت کرد.', immediateAction: 'خط ایزوله شد، کمک‌های اولیه و انتقال به درمانگاه.', privacy: true,
   severity: { actual: { people: i.actualSeverity, environment: 1, asset: 1, operations: 2 }, potential: { people: i.potentialSeverity, environment: 2, asset: 2, operations: 3 } }, sifPotential: i.potentialSeverity >= 4,
@@ -85,6 +119,9 @@ const routes = [
   ['GET', /^\/hse\/projects\/[^/]+\/exposure$/, () => [200, { items: [], can: { manage: true }, site: true }]],
   ['GET', /^\/hse\/projects\/[^/]+\/actions/, () => [200, { items: HACT, can: { manage: true }, controls: { 'hse.independent-verification': true }, me: U1, names }]],
   ['GET', /^\/hse\/incidents\/[^/]+\/investigation$/, () => [200, WS]],
+  ['GET', /^\/hse\/incidents\/i1\/procedure$/, () => [200, { timeline: TIMELINE }]],
+  ['GET', /^\/hse\/incidents\/[^/]+\/procedure$/, () => [200, { timeline: null }]],
+  ['GET', /^\/workflow\/my-tasks$/, () => [200, MYTASKS]],
   ['GET', /^\/hse\/actions\/[^/]+$/, (u) => [200, ACTION(u.split('/').pop())]],
   ['GET', /^\/hse\/incidents\/[^/]+$/, (u) => [200, caseOf(HINC.find((x) => u.endsWith(`/${x.id}`)) ?? HINC[2])]],
   ['GET', /./, () => [200, { items: [] }]],

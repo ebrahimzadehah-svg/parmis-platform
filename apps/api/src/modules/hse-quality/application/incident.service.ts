@@ -20,6 +20,7 @@ import { DocumentsService } from '../../documents/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { HseService } from './hse.service';
 import { InvestigationService } from './investigation.service';
+import { ProcedureService } from '../../workflow/public-api';
 
 type Row = Record<string, any>;
 type Access = Awaited<ReturnType<HseService['access']>>;
@@ -43,6 +44,7 @@ export class IncidentService {
   constructor(
     @Inject(HseService) private readonly hse: HseService,
     @Inject(InvestigationService) private readonly investigations: InvestigationService,
+    @Inject(ProcedureService) private readonly procedures: ProcedureService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
@@ -307,6 +309,14 @@ export class IncidentService {
       await this.audit.record(trx, ctx, { action: 'hse.incident.regulatory', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: fromBin(r.project_id), changes: { reportable: reg.reportable, deadline: reg.deadline ?? null, notifiedOn: reg.notifiedOn ?? null } });
     });
     return { version: Number(r.version) + 1 };
+  }
+
+  /* the procedure the case follows (ADR-047): its stages, deadlines and history; null before it has one; medical
+     details never appear in it */
+  async procedure(ctx: RequestContext, id: string) {
+    const { a } = await this.row(ctx, id);
+    if (!a.view) throw denied('The procedure is read by those who see the safety records');
+    return { timeline: await this.procedures.timeline(a.db, { module: 'hse-quality', type: 'incident', id }) };
   }
 
   /* ---------------------------------------------------------------- lifecycle */

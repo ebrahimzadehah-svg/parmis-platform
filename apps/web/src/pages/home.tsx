@@ -1,7 +1,7 @@
 /* My day (design B, ADR-033; docs/design/COMPANY_WORKSPACE_UX.md): a task feed first (what waits for me, with due
    state), my requests, the projects I can see with their real schedule figures, then notifications, set-up steps and
    modules. Only real data: nothing is shown for a module the company does not have, and no figure is invented. */
-import { ArrowUpRight, Bell, CalendarRange, CheckCheck, CheckCircle2, Circle, Clock, FilePlus2, FolderKanban, Hourglass, LayoutGrid, Plus, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, Bell, CalendarRange, CheckCheck, CheckCircle2, Circle, Clock, FilePlus2, FolderKanban, Hourglass, LayoutGrid, Plus, TriangleAlert, ListChecks } from 'lucide-react';
 import { Button, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
@@ -11,6 +11,7 @@ import { useReady } from '@/lib/session';
 import type { InboxItem, LegalEntity, Member, MyRequest, Notification, Project } from '@/lib/types';
 import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
+import { TaskRows, useMyTasks } from './workflow/procedure';
 import { Loaded, StatusBadge, useNotificationText, useWorkflowNames } from './common';
 import { visibleModules } from '@/modules/registry';
 
@@ -54,6 +55,7 @@ export function HomePage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-4">
+          <MyTasksCard />
           <Card title={t.home.openApprovals} icon={<CheckCheck />} flush actions={<Button variant="link" size="sm" onClick={() => navigate('/inbox')}>{t.common.viewAll}</Button>}>
             <Loaded r={inbox}>{(d) => d.items.length === 0 ? <EmptyLine icon={<CheckCircle2 />} text={t.home.inboxEmpty} /> : <WaitingList items={d.items} />}</Loaded>
           </Card>
@@ -226,6 +228,18 @@ function Modules() {
           </button>
         ))}</div>
       )}
+    </Card>
+  );
+}
+
+/* ADR-047: procedure stages waiting for me (shown only when there are some) */
+function MyTasksCard() {
+  const { t } = useT();
+  const r = useMyTasks();
+  if (!r.data?.items.length) return null;
+  return (
+    <Card title={t.proc.myTasks} icon={<ListChecks />} flush actions={<Button variant="link" size="sm" onClick={() => navigate('/tasks')}>{t.common.viewAll}</Button>}>
+      <TaskRows items={r.data.items} now={r.data.now} limit={6} />
     </Card>
   );
 }

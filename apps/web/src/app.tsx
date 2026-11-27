@@ -20,6 +20,7 @@ import { Loading } from '@/pages/common';
 import { CompanyProfilePage } from '@/pages/company/profile';
 import { ProfilesPage } from '@/pages/company/profiles';
 import { MembersPage } from '@/pages/company/members';
+import { MyTasksPage } from '@/pages/workflow/procedure';
 import { MemberAccessPage, MyAccessPage } from '@/pages/company/access';
 import { ProjectsPage } from '@/pages/company/projects';
 import { RolesPage } from '@/pages/company/roles';
@@ -85,6 +86,7 @@ function Router() {
         switch (first) {
           case undefined: return <HomePage />;
           case 'inbox': return <InboxPage />;
+          case 'tasks': return <MyTasksPage />;
           case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
           case 'forms':
             if (second === 'actions') return <ActionsPage />;

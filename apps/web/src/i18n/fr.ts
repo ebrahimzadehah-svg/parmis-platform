@@ -422,6 +422,18 @@ export const fr: Dict = {
     preview: 'Profil effectif d\'un lieu', pickPlace: 'Choisir…', fromDefault: 'rien de fixé : par défaut', fromLevel: 'fixé au niveau : {l}',
     raisedRisk: 'relevé à {p} : activité à haut risque ({t})', raisedLock: 'relevé à {p} : minimum verrouillé au niveau {l}', why: { mandatory: 'toujours actif', 'high-risk': 'lieu à haut risque', profile: 'selon le profil', off: 'inactif dans ce profil' },
   },
+  proc: {
+    myTasks: 'Mes tâches', myTasksSub: 'Chaque étape de procédure qui vous attend, dans tous les modules, la plus urgente d\'abord.', none: 'Rien ne vous attend.', open: 'Ouvrir',
+    procedure: 'Procédure', version: 'version {n}', timeZone: 'Heures de {tz}', views: { stages: 'Étapes', deadlines: 'Échéances', history: 'Historique' },
+    status: { waiting: 'À venir', active: 'En cours', done: 'Fait', skipped: 'Non requis', rejected: 'Rejeté' }, approval: 'en attente d\'approbation', returned: 'renvoyé', round: 'tour {n}',
+    responsible: 'Responsable', started: 'Début', finished: 'Fin', due: 'Échéance', originalDue: 'Échéance initiale', revisedDue: 'Échéance révisée', deliverables: 'Livrables',
+    left: 'reste {t}', overdue: '{t} de retard', metOnTime: 'dans les délais', metLate: 'fait avec {t} de retard', breached: 'échéance dépassée', extended: 'prolongé', noDeadline: 'sans échéance',
+    since: '{t} depuis le début', hm: '{h} h {m} min', dh: '{d} j {h} h', m: '{m} min',
+    kinds: { internal: 'Procédure interne', statutory: 'Légale', contractual: 'Contractuelle', insurance: 'Assurance', investigation: 'Analyse', action: 'Action' },
+    source: 'Source', trigger: 'À partir de', triggers: { occurrence: 'la survenance', discovery: 'la découverte', 'employer-awareness': 'la connaissance par l\'employeur', submission: 'le signalement', classification: 'la classification', assignment: 'la désignation', 'stage-start': 'le début de l\'étape', 'previous-stage-done': 'la fin de l\'étape précédente', 'regulatory-trigger': 'le fait générateur légal', 'capa-approval': 'l\'approbation du plan d\'actions' },
+    events: { started: 'Procédure démarrée', 'stage-activated': 'Étape démarrée', 'stage-done': 'Étape terminée', 'stage-rejected': 'Étape rejetée', 'stage-returned': 'Renvoyé', 'stage-skipped': 'Étape non requise', 'stage-reset': 'Étape à refaire', reminder: 'Rappel envoyé', warning: 'Échéance proche', breach: 'Échéance dépassée', escalation: 'Escalade à la direction', notified: 'Notification', escalated: 'Escalade', 'context-changed': 'Classification modifiée', 'deadline-added': 'Échéance ajoutée', 'deadline-met': 'Échéance tenue', 'extension-requested': 'Délai demandé', 'extension-approved': 'Délai accordé', 'extension-rejected': 'Délai refusé', completed: 'Procédure terminée', cancelled: 'Procédure annulée' },
+    nowRequired: 'Requis après la reclassification : {s}', parallel: 'en parallèle', noRun: 'Aucune procédure en cours pour cet enregistrement.',
+  },
   hse: {
     categoryL: 'Catégorie', catN: 'Cat. {n}', categoriesTitle: 'Incidents par catégorie', categoriesHelp: 'La catégorie dit ce qui s\'est réellement passé ; le potentiel, ce qui aurait pu se passer. Les incidents de catégorie 1 et 2 sont analysés et signalés aussitôt à la direction.',
     cats: { 1: 'Décès, amputation ou invalidité permanente', 2: 'Arrêt de travail : un jour ou plus', 3: 'Travail aménagé ou soins médicaux', 4: 'Premiers soins seulement', 5: 'Dommages aux biens ou à l\'environnement, sans blessé', 6: 'Presque-accident : ni blessé ni dommage' },
