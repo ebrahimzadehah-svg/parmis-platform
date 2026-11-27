@@ -864,6 +864,27 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     await sql`UPDATE plat_staff_users SET role = 'owner' WHERE id = ${toBin(staffId)}`.execute(mig);
     record('console: every console change is in the staff event log', Number((await sql<{ n: number }>`SELECT COUNT(*) AS n FROM plat_staff_events WHERE staff_id = ${toBin(staffId)} AND kind IN ('company-setup-done', 'company-locked', 'company-activated')`.execute(mig)).rows[0]?.n) >= 3);
 
+    /* system health, usage, releases and module readiness (ADR-043 console): figures only, never a record */
+    const { PlatformService: PS } = await import('./modules/platform/public-api');
+    await app.get(PS).recordBoot('selftest', 'console', process.version, ['platform@x']);
+    const hl = await call('GET', '/v1/console/system/health', { token: ok });
+    const h = hl.json();
+    record('system: the health page reads the queue, event delivery, sign-in figures and the AI state', hl.statusCode === 200 && typeof h.queue?.due === 'number' && typeof h.outbox?.pending === 'number'
+      && h.security?.daily?.length === 14 && typeof h.security.users === 'object' && Array.isArray(h.ai?.providers) && h.ai.providers.length === 0, `${hl.statusCode} ${hl.body.slice(0, 160)}`);
+    record('system: no e-mail address, IP address or payload is in the health answer', !/@example\.invalid|"ip"|"payload"|"last_error"|"email"/.test(hl.body));
+    const us = (await call('GET', '/v1/console/system/usage', { token: ok })).json();
+    record('system: usage lists the new company with its limits', us.items?.some((u: { tenantId: string; limits: unknown[] }) => u.tenantId === run.tenantId && Array.isArray(u.limits)));
+    const rl = (await call('GET', '/v1/console/system/releases', { token: ok })).json();
+    record('system: the release history has the recorded boot', rl.current?.release === 'selftest' && rl.items?.some((r: { release: string; app: string }) => r.release === 'selftest' && r.app === 'console'));
+    const md = (await call('GET', '/v1/console/system/modules', { token: ok })).json();
+    record('system: module readiness counts the companies that have each module', Object.values(md.adoption ?? {}).some((a) => (a as { enabled: number }).enabled >= 1) && md.running?.length > 5, JSON.stringify(md.adoption ?? {}).slice(0, 160));
+    const ac = await call('POST', '/v1/console/system/audit-check', { token: ok });
+    record('system: the audit chain check answers yes or no per company and returns no audit event', ac.statusCode === 200 && ac.json().items?.length >= 1 && ac.json().items.every((i: Record<string, unknown>) => typeof i.ok === 'boolean' && !('events' in i)), `${ac.statusCode} ${ac.body.slice(0, 160)}`);
+    await sql`UPDATE plat_staff_users SET role = 'viewer' WHERE id = ${toBin(staffId)}`.execute(mig);
+    record('system: a viewer reads the health page', (await call('GET', '/v1/console/system/health', { token: ok })).statusCode === 200);
+    await sql`UPDATE plat_staff_users SET role = 'owner' WHERE id = ${toBin(staffId)}`.execute(mig);
+    await sql`DELETE FROM plat_releases WHERE release_id = 'selftest'`.execute(mig);
+
     const bad: number[] = [];
     for (let i = 0; i < 6; i++) bad.push((await call('POST', '/v1/console/auth/sessions', { body: { email, password: 'wrong password here' } })).statusCode);
     record('console: repeated wrong passwords are throttled', bad.includes(429), bad.join(','));

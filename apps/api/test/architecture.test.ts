@@ -89,14 +89,18 @@ describe('architecture rules', () => {
     expect(bad).toEqual([]);
   });
 
-  /* PHASE4_PLAN 4.5 / TENANCY_MODEL 5: the console reads control-plane data only. It reaches other modules through three
-     public APIs, never a database handle, and of company-core and identity it may only set up a new company and its
-     administrator (writes on the company's own setup, never reads of its operational records). */
+  /* PHASE4_PLAN 4.5 / TENANCY_MODEL 5: the console reads control-plane data only. It reaches other modules through public
+     APIs, never a database handle. Of company-core and identity it may only set up a new company and its administrator
+     (writes on the company's own setup, never reads of its operational records) and read aggregate sign-in counts; of
+     jobs and audit only the health counts and the yes/no integrity of the audit chains (ADR-043 console). */
   it('the console reads no customer operational data', () => {
     const consoleFiles = moduleFiles.filter((f) => moduleOf(f) === 'console');
     const bad: string[] = [];
-    const ALLOWED_MODULES = new Set(['platform', 'identity', 'company-core', 'console']);
-    const ALLOWED_CALLS: Record<string, RegExp> = { company: /^setupCompany$/, identity: /^(ensureAdminAccount|sendAdminWelcome|redeemPasswordReset|signIn)$/ };
+    const ALLOWED_MODULES = new Set(['platform', 'identity', 'company-core', 'console', 'jobs', 'audit']);
+    const ALLOWED_CALLS: Record<string, RegExp> = {
+      company: /^setupCompany$/, identity: /^(ensureAdminAccount|sendAdminWelcome|redeemPasswordReset|signIn|securityStats)$/,
+      queue: /^health$/, outbox: /^health$/, audit: /^verify$/,
+    };
     for (const f of consoleFiles) {
       const text = readFileSync(f, 'utf8');
       for (const spec of importsOf(f)) {

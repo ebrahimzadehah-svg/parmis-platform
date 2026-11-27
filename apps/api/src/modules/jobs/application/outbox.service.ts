@@ -62,4 +62,24 @@ export class OutboxService {
     }
     return stats;
   }
+
+  /* Console health: pending events, delivery lag and dead letters, by event type only (no tenant, payload or error text) */
+  async health(now = new Date()): Promise<OutboxHealth> {
+    const db = this.database.unscoped();
+    const since = instant(new Date(now.getTime() - 86_400_000));
+    const pending = await db.selectFrom('sys_outbox').select([(eb) => eb.fn.countAll<string>().as('n'), (eb) => eb.fn.min<string>('occurred_at').as('oldest')])
+      .where('published_at', 'is', null).where('attempts', '<', MAX_ATTEMPTS).executeTakeFirst();
+    const failing = await db.selectFrom('sys_outbox').select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('published_at', 'is', null).where('attempts', '>', 0).where('attempts', '<', MAX_ATTEMPTS).executeTakeFirst();
+    const dead = await db.selectFrom('sys_outbox').select(['event_type', (eb) => eb.fn.countAll<string>().as('n')])
+      .where('published_at', 'is', null).where('attempts', '>=', MAX_ATTEMPTS).groupBy('event_type').orderBy('event_type').execute();
+    const published = await db.selectFrom('sys_outbox').select((eb) => eb.fn.countAll<string>().as('n')).where('published_at', '>=', since).executeTakeFirst();
+    return {
+      pending: Number(pending?.n ?? 0), oldestPendingAt: pending?.oldest ? `${String(pending.oldest).replace(' ', 'T')}Z` : null,
+      failing: Number(failing?.n ?? 0), published24h: Number(published?.n ?? 0),
+      deadLetters: dead.map((r) => ({ type: r.event_type, count: Number(r.n) })),
+    };
+  }
 }
+
+export interface OutboxHealth { pending: number; oldestPendingAt: string | null; failing: number; published24h: number; deadLetters: { type: string; count: number }[] }

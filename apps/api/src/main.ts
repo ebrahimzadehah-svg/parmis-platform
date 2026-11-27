@@ -6,6 +6,8 @@ import { envHome, loadEnv, releaseId } from './kernel/env';
 import { createLogger, DailyFileStream } from './kernel/logger';
 import { CONSOLE_MODULES } from './console-modules';
 import { MODULES } from './modules';
+import { BOOT_INFO, type BootInfo } from './kernel/boot-info';
+import { PlatformService } from './modules/platform/public-api';
 
 loadEnv();
 /* On shared hosting the Passenger log is not readable by the account: our own folder; locally also stderr */
@@ -28,6 +30,10 @@ async function bootstrap() {
     await app.listen(Number(process.env.PORT) || 3000, process.env.HOST || '127.0.0.1');
   }
   log.info({ passenger }, 'started');
+  /* Release history for the owner console (ADR-043): best effort, never blocks or stops the process */
+  const boot = app.get<BootInfo>(BOOT_INFO);
+  app.get(PlatformService).recordBoot(boot.release, process.env.PAX_APP === 'console' ? 'console' : 'api', process.version, boot.modules)
+    .catch((e: unknown) => log.warn({ err: e }, 'release not recorded'));
 }
 
 bootstrap().catch((e) => { log.fatal({ err: e }, 'start failed'); process.exit(1); });

@@ -68,4 +68,32 @@ export class QueueService {
     }
     return stats;
   }
+
+  /* Console health (PHASE6 console): counts by status and kind only. No tenant, payload or error text leaves this method,
+     so the console sees how the machinery runs, never what it carries. */
+  async health(now = new Date()): Promise<QueueHealth> {
+    const db = this.database.unscoped();
+    const since = instant(new Date(now.getTime() - 86_400_000));
+    const at = instant(now);
+    const byStatus = await db.selectFrom('job_tasks').select(['status', (eb) => eb.fn.countAll<string>().as('n')]).groupBy('status').execute();
+    const due = await db.selectFrom('job_tasks').select([(eb) => eb.fn.countAll<string>().as('n'), (eb) => eb.fn.min<string>('run_at').as('oldest')])
+      .where('status', '=', 'queued').where('run_at', '<=', at).executeTakeFirst();
+    const retrying = await db.selectFrom('job_tasks').select((eb) => eb.fn.countAll<string>().as('n')).where('status', '=', 'queued').where('attempts', '>', 0).executeTakeFirst();
+    const stuck = await db.selectFrom('job_tasks').select((eb) => eb.fn.countAll<string>().as('n')).where('status', '=', 'running').where('locked_until', '<', at).executeTakeFirst();
+    const failedByKind = await db.selectFrom('job_tasks').select(['kind', (eb) => eb.fn.countAll<string>().as('n'), (eb) => eb.fn.max<string>('finished_at').as('last')])
+      .where('status', '=', 'failed').where('finished_at', '>=', since).groupBy('kind').orderBy('kind').execute();
+    const done = await db.selectFrom('job_tasks').select((eb) => eb.fn.countAll<string>().as('n')).where('status', '=', 'succeeded').where('finished_at', '>=', since).executeTakeFirst();
+    return {
+      byStatus: Object.fromEntries(byStatus.map((r) => [r.status, Number(r.n)])),
+      due: Number(due?.n ?? 0), oldestDueAt: iso(due?.oldest), retrying: Number(retrying?.n ?? 0), stuck: Number(stuck?.n ?? 0),
+      succeeded24h: Number(done?.n ?? 0),
+      failed24h: failedByKind.map((r) => ({ kind: r.kind, count: Number(r.n), lastAt: iso(r.last) })),
+    };
+  }
+}
+
+const iso = (v: string | null | undefined) => (v ? `${String(v).replace(' ', 'T')}Z` : null);
+export interface QueueHealth {
+  byStatus: Record<string, number>; due: number; oldestDueAt: string | null; retrying: number; stuck: number; succeeded24h: number;
+  failed24h: { kind: string; count: number; lastAt: string | null }[];
 }

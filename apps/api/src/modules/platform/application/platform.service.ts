@@ -386,4 +386,59 @@ export class PlatformService {
       id: toBin(uuidv7()), tenant_id: toBin(tenantId), from_status: from, to_status: to, reason, actor_id: actorId && toBin(actorId),
     }).execute();
   }
+
+  /* ---------- owner console: control-plane figures (no operational record of any company) ---------- */
+
+  /* Called once by each HTTP process at start (main.ts); a failure never stops the process */
+  async recordBoot(release: string, app: 'api' | 'console', node: string, modules: readonly string[], at = new Date()): Promise<void> {
+    await this.pdb.insertInto('plat_releases').values({ release_id: release.slice(0, 80), app, node: node.slice(0, 20), modules: JSON.stringify(modules), first_boot_at: instant(at), last_boot_at: instant(at), boots: 1 })
+      .onDuplicateKeyUpdate((eb) => ({ last_boot_at: instant(at), boots: eb('boots', '+', 1), node: node.slice(0, 20), modules: JSON.stringify(modules) })).execute();
+  }
+
+  async releases(limit = 40) {
+    const rows = await this.pdb.selectFrom('plat_releases').selectAll().orderBy('first_boot_at', 'desc').limit(limit).execute();
+    return rows.map((r) => ({
+      release: r.release_id as string, app: r.app as 'api' | 'console', node: r.node as string, modules: parseJson<string[]>(r.modules),
+      firstBootAt: parseInstant(r.first_boot_at)!.toISOString(), lastBootAt: parseInstant(r.last_boot_at)!.toISOString(), boots: Number(r.boots),
+    }));
+  }
+
+  /* Usage against limits for every company, from the counters and the current snapshot (seats, storage, ...) */
+  async usage() {
+    const tenants = await this.pdb.selectFrom('plat_tenants').select(['id', 'display_name', 'slug', 'status', 'kind']).where('status', '!=', 'deleted').execute();
+    const counters = await this.pdb.selectFrom('plat_usage_counters').select(['tenant_id', 'limit_key', 'used']).execute();
+    const snaps = await this.pdb.selectFrom('plat_entitlement_snapshots').select(['tenant_id', 'content']).where('is_current', '=', true).execute();
+    const snapOf = new Map(snaps.map((s) => [fromBin(s.tenant_id), parseJson<EntitlementSnapshot>(s.content)]));
+    return tenants.map((t) => {
+      const id = fromBin(t.id);
+      const snap = snapOf.get(id);
+      const used = counters.filter((c) => fromBin(c.tenant_id) === id);
+      const keys = [...new Set([...used.map((c) => c.limit_key as string), ...Object.keys(snap?.limits ?? {})])].sort();
+      return {
+        tenantId: id, name: t.display_name as string, slug: t.slug as string, status: t.status as string, kind: t.kind as string,
+        accessMode: snap?.accessMode ?? 'none',
+        limits: keys.map((k) => ({ key: k, used: Number(used.find((c) => c.limit_key === k)?.used ?? 0), limit: snap ? limitOf(snap, k) : 0 })),
+      };
+    });
+  }
+
+  /* Which companies have each module, from the current snapshots: enabled, read-only, or blocked by a dependency */
+  async moduleAdoption(): Promise<Record<string, { enabled: number; readOnly: number; blocked: number }>> {
+    const snaps = await this.pdb.selectFrom('plat_entitlement_snapshots as s').innerJoin('plat_tenants as t', 't.id', 's.tenant_id')
+      .select(['s.content']).where('s.is_current', '=', true).where('t.status', 'in', ['active', 'locked', 'offboarding']).execute();
+    const out: Record<string, { enabled: number; readOnly: number; blocked: number }> = {};
+    for (const s of snaps) {
+      for (const [key, m] of Object.entries(parseJson<EntitlementSnapshot>(s.content).modules ?? {})) {
+        const o = (out[key] ??= { enabled: 0, readOnly: 0, blocked: 0 });
+        if (m.state === 'enabled') o.enabled++; else if (m.state === 'read_only') o.readOnly++; else if (m.state === 'blocked_dependency') o.blocked++;
+      }
+    }
+    return out;
+  }
+
+  /* How many companies have a flag on in their current snapshot (e.g. the PAX Intelligence switch ai.enabled) */
+  async flagOnCount(flag: string): Promise<number> {
+    const snaps = await this.pdb.selectFrom('plat_entitlement_snapshots').select('content').where('is_current', '=', true).execute();
+    return snaps.filter((s) => (parseJson<EntitlementSnapshot>(s.content).flags ?? []).includes(flag)).length;
+  }
 }

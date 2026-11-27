@@ -493,4 +493,49 @@ export class IdentityService implements SessionResolver {
     await this.pdb.updateTable('idn_invitations').set({ accepted_at: instant(new Date()), accepted_user_id: toBin(userId) }).where('id', '=', inv.id).execute();
     return { userId, tenantId: fromBin(inv.tenant_id) };
   }
+
+  /* ---------- console health (aggregate counts only: no e-mail, IP, name or user id leaves this method) ---------- */
+
+  async securityStats(now = new Date()): Promise<SecurityStats> {
+    const db = this.pdb;
+    const at = instant(now);
+    const ago = (d: number) => instant(new Date(now.getTime() - d * 86_400_000));
+    const users = await db.selectFrom('idn_users').select(['status', (eb) => eb.fn.countAll<string>().as('n')]).groupBy('status').execute();
+    const lockedNow = await db.selectFrom('idn_users').select((eb) => eb.fn.countAll<string>().as('n')).where('locked_until', '>', at).executeTakeFirst();
+    const withMfa = await db.selectFrom('idn_users as u').innerJoin('idn_mfa_methods as m', 'm.user_id', 'u.id')
+      .select((eb) => eb.fn.count<string>('u.id').distinct().as('n'))
+      .where('u.status', '=', 'active').where('m.confirmed_at', 'is not', null).where('m.disabled_at', 'is', null).executeTakeFirst();
+    const sessions = await db.selectFrom('idn_sessions').select(['aal', (eb) => eb.fn.countAll<string>().as('n')])
+      .where('revoked_at', 'is', null).where('expires_at', '>', at).groupBy('aal').execute();
+    const attempts = await db.selectFrom('idn_login_attempts').select(['kind', 'succeeded', (eb) => eb.fn.countAll<string>().as('n')])
+      .where('at', '>=', ago(7)).groupBy(['kind', 'succeeded']).execute();
+    const reasons = await db.selectFrom('idn_login_attempts').select(['failure_reason', (eb) => eb.fn.countAll<string>().as('n')])
+      .where('at', '>=', ago(7)).where('succeeded', '=', false).groupBy('failure_reason').execute();
+    const daily = await db.selectFrom('idn_login_attempts')
+      .select([(eb) => eb.fn<string>('DATE', ['at']).as('day'), 'succeeded', (eb) => eb.fn.countAll<string>().as('n')])
+      .where('at', '>=', ago(13)).where('kind', 'in', ['password', 'totp', 'recovery']).groupBy([(eb) => eb.fn('DATE', ['at']), 'succeeded']).execute();
+    /* sources that failed five times or more in a day: a count, never the addresses */
+    const noisy = await db.selectFrom((qb) => qb.selectFrom('idn_login_attempts').select('ip').where('at', '>=', ago(1)).where('succeeded', '=', false)
+      .where('ip', 'is not', null).groupBy('ip').having((eb) => eb.fn.countAll(), '>=', 5).as('x')).select((eb) => eb.fn.countAll<string>().as('n')).executeTakeFirst();
+    const days: { day: string; ok: number; failed: number }[] = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 86_400_000).toISOString().slice(0, 10);
+      const of = (ok: boolean) => Number(daily.find((r) => String(r.day).slice(0, 10) === d && Boolean(Number(r.succeeded)) === ok)?.n ?? 0);
+      days.push({ day: d, ok: of(true), failed: of(false) });
+    }
+    const usersBy = Object.fromEntries(users.map((r) => [r.status, Number(r.n)]));
+    return {
+      users: usersBy, lockedNow: Number(lockedNow?.n ?? 0), activeWithMfa: Number(withMfa?.n ?? 0),
+      sessions: { total: sessions.reduce((a, r) => a + Number(r.n), 0), mfa: sessions.filter((r) => Number(r.aal) >= 2).reduce((a, r) => a + Number(r.n), 0) },
+      attempts7d: attempts.map((r) => ({ kind: r.kind, succeeded: Boolean(Number(r.succeeded)), count: Number(r.n) })),
+      failureReasons7d: reasons.map((r) => ({ reason: r.failure_reason ?? 'other', count: Number(r.n) })),
+      noisySources24h: Number(noisy?.n ?? 0), daily: days,
+    };
+  }
+}
+
+export interface SecurityStats {
+  users: Record<string, number>; lockedNow: number; activeWithMfa: number; sessions: { total: number; mfa: number };
+  attempts7d: { kind: string; succeeded: boolean; count: number }[]; failureReasons7d: { reason: string; count: number }[];
+  noisySources24h: number; daily: { day: string; ok: number; failed: number }[];
 }

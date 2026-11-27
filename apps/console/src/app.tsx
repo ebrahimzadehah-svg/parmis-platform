@@ -16,6 +16,8 @@ import { CompanyPage } from '@/pages/company';
 import { FlagsPage } from '@/pages/flags';
 import { OverviewPage } from '@/pages/overview';
 import { StaffPage } from '@/pages/staff';
+import { SystemPage } from '@/pages/system';
+import { ReadinessPage } from '@/pages/readiness';
 import { Shell } from '@/shell';
 
 function NotFound() {
@@ -40,6 +42,8 @@ function Router() {
     case 'catalogue': return second === 'items' && third ? <ItemPage code={third} /> : <CataloguePage />;
     case 'flags': return <FlagsPage />;
     case 'industries': return <IndustriesPage />;
+    case 'system': return <SystemPage />;
+    case 'readiness': return <ReadinessPage />;
     case 'activity': return <ActivityPage />;
     case 'staff': return state.staff.role === 'owner' ? <StaffPage /> : <NotFound />;
     default: return <NotFound />;
