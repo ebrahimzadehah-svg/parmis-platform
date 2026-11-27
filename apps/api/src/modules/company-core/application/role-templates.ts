@@ -57,9 +57,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     ['document-controller', { fa: 'کنترل مدارک', en: 'Document controller', fr: 'Gestionnaire documentaire' }, ['forms.submission.view', 'forms.client.respond']],
     ['engineering-lead', { fa: 'سرپرست مهندسی', en: 'Engineering lead', fr: "Responsable d'ingénierie" }, ['project-controls.schedule.view', 'forms.submission.view']],
   ] as const).map(([key, name, extra]): RoleTemplate => ({
-    /* v2: the forms permissions renamed (no implied view of others' forms) */
-    key, version: 2, maxScope: 'company', locked: false, assignableToExternal: false, name,
-    permissions: (all) => ['company-core.project.view', 'forms.entry.create', 'forms.approval.decide', ...extra].filter((p) => all.includes(p)),
+    /* v2: the forms permissions renamed (no implied view of others' forms); v3: see the operational units they work in (ADR-043) */
+    key, version: 3, maxScope: 'company', locked: false, assignableToExternal: false, name,
+    permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', ...extra].filter((p) => all.includes(p)),
   })),
   {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */

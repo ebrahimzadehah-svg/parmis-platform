@@ -169,7 +169,7 @@ export class FormsService {
     const db = this.db(ctx);
     let scope: Scope | null = null;
     if (q.projectId) { const p = await this.company.getProject(ctx, q.projectId); scope = { projectId: p.id, operationalUnitId: null, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId }; }
-    else if (q.operationalUnitId) { const u = await this.structure.unitRecord(ctx, q.operationalUnitId); scope = { projectId: null, operationalUnitId: u.id, legalEntityId: u.legalEntityId, orgUnitId: u.orgUnitId }; }
+    else if (q.operationalUnitId) { const u = await this.structure.unitRecord(ctx, q.operationalUnitId, 'forms.entry.create'); scope = { projectId: null, operationalUnitId: u.id, legalEntityId: u.legalEntityId, orgUnitId: u.orgUnitId }; }
     const narrow = <Q extends { where: (...a: any[]) => Q }>(qb: Q): Q => {
       let x = qb;
       if (q.projectId) x = x.where('project_id', '=', toBin(q.projectId));
@@ -242,7 +242,7 @@ export class FormsService {
       return { projectId: p.id, operationalUnitId: null, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId };
     }
     if (unitId) {
-      const u = await this.structure.unitRecord(ctx, unitId);
+      const u = await this.structure.unitRecord(ctx, unitId, 'forms.entry.create');
       return { projectId: null, operationalUnitId: u.id, legalEntityId: u.legalEntityId, orgUnitId: u.orgUnitId };
     }
     if (t.scope === 'project') throw new ProblemException(400, 'project-required', 'Choose the project or unit this form is about');
@@ -332,7 +332,7 @@ export class FormsService {
     let number: string | null = r.number ?? null;
     if (!number) {
       const project = scope.projectId ? await this.company.getProject(ctx, scope.projectId) : null;
-      const unit = !project && scope.operationalUnitId ? await this.structure.unitRecord(ctx, scope.operationalUnitId) : null;
+      const unit = !project && scope.operationalUnitId ? await this.structure.unitRecord(ctx, scope.operationalUnitId, 'forms.entry.create') : null;
       number = await this.numbering.next(trx, {
         documentType: `forms.${t.key}`, scope, date: today(), vars: { CODE: t.code, PRJ: project?.code ?? unit?.code ?? '' }, owner: { module: 'forms', type: 'submission', id },
         fallback: project
