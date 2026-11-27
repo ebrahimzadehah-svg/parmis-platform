@@ -1,0 +1,525 @@
+/* Daily site reports, step S-1 (docs/modules/site.md; legacy dr.js, LEGACY_SITE_INVENTORY). A report belongs to a report
+   unit of a project (phase × discipline). Its reporters write and send it; its approvers decide on the workflow engine
+   (request type site.daily-report, route "the approvers of the unit"), nobody on his own report. The number is given
+   on the first sending and never changes (inventory weakness 1). A sent report is locked until its writer takes it back
+   (weakness 4). What is left of each work counts the reports waiting for approval too (weakness 5). Nothing is written,
+   sent, approved or removed inside the schedule's closed period. Approved reports drive the schedule's progress through
+   the event site.progress.reported (legacy drApply, one combination rule in @pax/domain). */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import {
+  DEFAULT_SECTIONS, checkReport, emptyReport, progressFromReports, pruneReport, reportSummary,
+  type DailyReportContent, type SitePhase, type SiteWorkItem,
+} from '@pax/domain';
+import { hasEntitlement, type CreateReportBody, type ReportQuery, type ReportStatus, type RequestContext, type UnitBody, type WorkItemsBody } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { DocumentsService } from '../../documents/public-api';
+import { IdentityService } from '../../identity/public-api';
+import { OutboxService } from '../../jobs/public-api';
+import { NumberingService } from '../../numbering/public-api';
+import { PlatformService } from '../../platform/public-api';
+import { ScheduleService } from '../../project-controls/public-api';
+import { WorkflowService } from '../../workflow/public-api';
+
+type Row = Record<string, any>;
+const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
+const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
+const iso = (v: unknown) => (v ? `${String(v).replace(' ', 'T')}Z` : null);
+const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) as T;
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+/* the company's day may run ahead of UTC (Tehran +3:30): one day of tolerance; the browser sends its own date */
+const latestDate = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const periodClosed = (lock: string) => new ProblemException(409, 'period-closed', `The period up to ${lock} is closed`, { lock });
+
+@Injectable()
+export class SiteService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(NumberingService) private readonly numbering: NumberingService,
+    @Inject(WorkflowService) private readonly workflow: WorkflowService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(PlatformService) private readonly platform: PlatformService,
+    @Inject(ScheduleService) private readonly schedule: ScheduleService,
+  ) {}
+
+  private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+  private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw new ProblemException(403, 'permission-denied', 'Reports are written by people'); return ctx.actor.userId; }
+  private owner(id: string) { return { module: 'site', type: 'daily-report', id }; }
+
+  /* the project, read with the person's project access; the scope of its records */
+  private async project(ctx: RequestContext, projectId: string) {
+    const p = await this.company.getProject(ctx, projectId);
+    return { p, scope: { projectId: p.id, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId } };
+  }
+  private async can(ctx: RequestContext, permission: string, scope: { projectId: string | null; legalEntityId: string | null; orgUnitId: string | null }) { return (await this.authz.check(ctx, permission, scope)).allowed; }
+  private async withSchedule(ctx: RequestContext): Promise<boolean> {
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    return !!snap && hasEntitlement(snap, 'project-controls');
+  }
+  private async lock(ctx: RequestContext, projectId: string): Promise<string | null> { return (await this.withSchedule(ctx)) ? this.schedule.lockFor(ctx, projectId) : null; }
+
+  /* ---------- settings: units, members, works ---------- */
+
+  private unitView(u: Row, members: Row[]) {
+    return {
+      id: fromBin(u.id), key: u.unit_key, name: u.name, phase: u.phase as SitePhase, discipline: u.discipline ?? null, active: Boolean(u.active),
+      sections: u.sections ? json<string[]>(u.sections) : DEFAULT_SECTIONS[u.phase as SitePhase],
+      reporters: members.filter((m) => m.role === 'reporter' && fromBin(m.unit_id) === fromBin(u.id)).map((m) => fromBin(m.user_id)),
+      approvers: members.filter((m) => m.role === 'approver' && fromBin(m.unit_id) === fromBin(u.id)).map((m) => fromBin(m.user_id)),
+    };
+  }
+  private async items(db: Kysely<any>, projectId: string): Promise<(SiteWorkItem & { unitId: string | null; active: boolean })[]> {
+    const rows = await db.selectFrom('site_work_items').selectAll().where('project_id', '=', toBin(projectId)).orderBy('number').execute();
+    return rows.map((r) => ({ id: fromBin(r.id), number: r.number, title: r.title, unit: r.measure_unit, quantity: r.quantity === null ? null : Number(r.quantity), activityId: r.activity_id ? fromBin(r.activity_id) : null, weight: Number(r.weight), unitId: r.unit_id ? fromBin(r.unit_id) : null, active: Boolean(r.active) }));
+  }
+
+  /* everything the site pages need about a project: units, my roles, works, what is left of each, the schedule link */
+  async overview(ctx: RequestContext, projectId: string) {
+    const me = this.me(ctx);
+    const { p, scope } = await this.project(ctx, projectId);
+    const db = this.db(ctx);
+    const units = await db.selectFrom('site_report_units').selectAll().where('project_id', '=', toBin(projectId)).orderBy('unit_key').execute();
+    const members = await db.selectFrom('site_unit_members').selectAll().where('project_id', '=', toBin(projectId)).execute();
+    const manage = await this.can(ctx, 'site.settings.manage', scope);
+    const view = manage || (await this.can(ctx, 'site.report.view', scope));
+    const create = await this.can(ctx, 'site.report.create', scope);
+    const withSchedule = await this.withSchedule(ctx);
+    const names = await this.identity.namesOf([...new Set(members.map((m) => fromBin(m.user_id)))]);
+    return {
+      project: { id: p.id, code: p.code, name: p.name },
+      units: units.map((u) => this.unitView(u, members)),
+      items: await this.items(db, projectId), remaining: Object.fromEntries(await this.remaining(db, projectId)),
+      mine: { report: units.filter((u) => manage || (create && members.some((m) => m.role === 'reporter' && fromBin(m.unit_id) === fromBin(u.id) && fromBin(m.user_id) === me))).map((u) => fromBin(u.id)),
+        approve: units.filter((u) => members.some((m) => m.role === 'approver' && fromBin(m.unit_id) === fromBin(u.id) && fromBin(m.user_id) === me)).map((u) => fromBin(u.id)) },
+      can: { manage, view, create }, schedule: withSchedule, lock: withSchedule ? await this.schedule.lockFor(ctx, projectId) : null,
+      names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
+    };
+  }
+
+  async activities(ctx: RequestContext, projectId: string) {
+    await this.project(ctx, projectId);
+    return { items: (await this.withSchedule(ctx)) ? await this.schedule.siteActivities(ctx, projectId) : [] };
+  }
+
+  async saveUnit(ctx: RequestContext, projectId: string, b: UnitBody): Promise<{ id: string }> {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.settings.manage', scope);
+    const db = this.db(ctx);
+    const existing = await db.selectFrom('site_report_units').select('id').where('project_id', '=', toBin(projectId)).where('unit_key', '=', b.key).executeTakeFirst();
+    const values = { name: b.name, phase: b.phase, discipline: b.discipline ?? null, sections: b.sections ? JSON.stringify(b.sections) : null, active: b.active ?? true, updated_by: toBin(me), updated_at: instant(new Date()) };
+    let id: string;
+    if (existing) { id = fromBin(existing.id); await db.updateTable('site_report_units').set((eb) => ({ ...values, version: eb('version', '+', 1) })).where('id', '=', existing.id).execute(); }
+    else { id = uuidv7(); await db.insertInto('site_report_units').values({ id: toBin(id), project_id: toBin(projectId), unit_key: b.key, ...values, created_by: toBin(me) }).execute(); }
+    await this.audit.record(db, ctx, { action: 'site.unit.saved', objectModule: 'site', objectType: 'report-unit', objectId: id, projectId, changes: { key: b.key, name: b.name, active: values.active } });
+    return { id };
+  }
+
+  async setMembers(ctx: RequestContext, projectId: string, unitId: string, members: { userId: string; role: 'reporter' | 'approver' }[]): Promise<void> {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.settings.manage', scope);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const u = await trx.selectFrom('site_report_units').select('id').where('id', '=', toBin(unitId)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+      if (!u) throw notFound();
+      await trx.deleteFrom('site_unit_members').where('unit_id', '=', u.id).execute();
+      const seen = new Set<string>();
+      for (const m of members) {
+        const k = `${m.userId}|${m.role}`; if (seen.has(k)) continue; seen.add(k);
+        await trx.insertInto('site_unit_members').values({ id: toBin(uuidv7()), unit_id: u.id, project_id: toBin(projectId), user_id: toBin(m.userId), role: m.role, created_by: toBin(me), updated_by: toBin(me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'site.unit.members', objectModule: 'site', objectType: 'report-unit', objectId: unitId, projectId, changes: { members } });
+    });
+  }
+
+  /* the list of works, saved as a whole; a work already reported cannot be dropped (deactivate it instead) */
+  async saveItems(ctx: RequestContext, projectId: string, b: WorkItemsBody): Promise<void> {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.settings.manage', scope);
+    const numbers = new Set<string>();
+    for (const it of b.items) { const n = it.number.toLowerCase(); if (numbers.has(n)) throw new ProblemException(422, 'duplicate-code', `The number ${it.number} is used twice`, {}, [{ path: 'items', message: it.number }]); numbers.add(n); }
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const old = await trx.selectFrom('site_work_items').select(['id']).where('project_id', '=', toBin(projectId)).execute();
+      const keep = new Set(b.items.map((i) => i.id.toLowerCase()));
+      const dropped = old.map((o) => fromBin(o.id)).filter((id) => !keep.has(id));
+      if (dropped.length) {
+        const used = await trx.selectFrom('site_report_quantities').select('work_item_id').where('work_item_id', 'in', dropped.map(toBin)).where('status', '!=', 'cancelled').limit(1).executeTakeFirst();
+        if (used) throw new ProblemException(409, 'in-use', 'A work already reported cannot be removed; mark it inactive', {}, [{ path: 'items', message: fromBin(used.work_item_id) }]);
+        await trx.deleteFrom('site_work_items').where('id', 'in', dropped.map(toBin)).execute();
+      }
+      for (const it of b.items) {
+        const v = { project_id: toBin(projectId), unit_id: it.unitId && toBin(it.unitId), number: it.number, title: it.title, measure_unit: it.unit, quantity: it.quantity, activity_id: it.activityId && toBin(it.activityId), weight: it.weight, active: it.active, updated_by: toBin(me), updated_at: instant(new Date()) };
+        const r = await trx.updateTable('site_work_items').set(v).where('id', '=', toBin(it.id)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+        if (Number(r.numUpdatedRows) === 0) await trx.insertInto('site_work_items').values({ id: toBin(it.id), ...v, created_by: toBin(me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'site.items.saved', objectModule: 'site', objectType: 'work-items', objectId: projectId, projectId, changes: { count: b.items.length, removed: dropped.length } });
+    });
+  }
+
+  /* what is left of each measured work: total − approved − waiting for approval (optionally not counting one report) */
+  private async remaining(db: Kysely<any>, projectId: string, exceptReport?: Buffer): Promise<Map<string, number>> {
+    const items = await db.selectFrom('site_work_items').select(['id', 'quantity']).where('project_id', '=', toBin(projectId)).where('quantity', 'is not', null).execute();
+    let q = db.selectFrom('site_report_quantities').select(['work_item_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('status', 'in', ['submitted', 'approved']);
+    if (exceptReport) q = q.where('report_id', '!=', exceptReport);
+    const used = await q.groupBy('work_item_id').execute();
+    const u = new Map(used.map((x) => [fromBin(x.work_item_id), Number(x.q)]));
+    return new Map(items.map((i) => [fromBin(i.id), Math.max(0, Number(i.quantity) - (u.get(fromBin(i.id)) ?? 0))]));
+  }
+
+  /* ---------- reports ---------- */
+
+  private async load(db: Kysely<any>, id: string, lock = false): Promise<Row> {
+    let q = db.selectFrom('site_daily_reports as r').innerJoin('site_report_units as u', 'u.id', 'r.unit_id').selectAll('r').select(['u.unit_key', 'u.name as unit_name', 'u.phase']).where('r.id', '=', toBin(id));
+    if (lock) q = q.forUpdate();
+    const r = await q.executeTakeFirst();
+    if (!r) throw notFound();
+    return r;
+  }
+  private scopeOf(r: Row) { return { projectId: fromBin(r.project_id), legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null }; }
+  private async isMember(db: Kysely<any>, unitId: Buffer, me: string, role: 'reporter' | 'approver') {
+    return !!(await db.selectFrom('site_unit_members').select('id').where('unit_id', '=', unitId).where('user_id', '=', toBin(me)).where('role', '=', role).executeTakeFirst());
+  }
+  private async mayRead(ctx: RequestContext, db: Kysely<any>, r: Row, me: string): Promise<boolean> {
+    if (fromBin(r.author_user_id) === me) return true;
+    if (await this.can(ctx, 'site.report.view', this.scopeOf(r))) return true;
+    if (await this.isMember(db, r.unit_id, me, 'approver')) return true;
+    return !!r.request_id && this.workflow.isParticipant(db, [fromBin(r.request_id)], me);
+  }
+
+  private summary(r: Row) {
+    return {
+      id: fromBin(r.id), projectId: fromBin(r.project_id), unitId: fromBin(r.unit_id), unitKey: r.unit_key, unitName: r.unit_name, date: day(r.report_date)!, seq: Number(r.seq),
+      number: r.number ?? null, status: r.status as ReportStatus, revision: Number(r.revision), author: fromBin(r.author_user_id),
+      people: Number(r.people), manHours: Number(r.man_hours), stoppageHours: Number(r.stoppage_hours),
+      submittedAt: iso(r.submitted_at), approvedAt: iso(r.approved_at), returnReason: r.return_reason ?? null, version: Number(r.version),
+    };
+  }
+
+  /* the approval engine decides; the report follows (also run by the workflow event handlers) */
+  private async follow(ctx: RequestContext, db: Kysely<any>, rows: Row[]): Promise<void> {
+    const open = rows.filter((r) => r.status === 'submitted' && r.request_id);
+    if (!open.length) return;
+    const st = await this.workflow.statuses(db, open.map((r) => fromBin(r.request_id)));
+    for (const r of open) {
+      const s = st.get(fromBin(r.request_id));
+      if (!s || s.status === 'in_progress') continue;
+      const next: ReportStatus | null = s.status === 'approved' ? 'approved' : s.status === 'returned' || s.status === 'rejected' ? 'returned' : s.status === 'withdrawn' ? 'draft' : null;
+      if (!next) continue;
+      const ret = next === 'returned' ? await this.workflow.lastReturn(db, fromBin(r.request_id)) : null;
+      const set = { status: next, approved_at: next === 'approved' ? (s.closedAt ?? instant(new Date())) : null, return_reason: next === 'returned' ? (ret?.reason ?? null) : null };
+      const u = await db.updateTable('site_daily_reports').set(set).where('id', '=', r.id).where('status', '=', 'submitted').executeTakeFirst();
+      if (Number(u.numUpdatedRows) !== 1) continue;
+      Object.assign(r, set);
+      await db.updateTable('site_report_quantities').set({ status: next }).where('report_id', '=', r.id).execute();
+      if (next === 'approved') {
+        await this.outbox.publish(db, ctx, { type: 'site.report.approved', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), date: day(r.report_date), number: r.number } });
+        await this.publishProgress(ctx, db, r, ret?.actor ?? fromBin(r.author_user_id));
+      } else if (next === 'returned') {
+        await this.outbox.publish(db, ctx, { type: 'site.report.returned', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), number: r.number, reason: set.return_reason } });
+      }
+    }
+  }
+
+  /* the activities this report touches get their progress recomputed from every approved report of the project */
+  private async publishProgress(ctx: RequestContext, db: Kysely<any>, r: Row, actorId: string): Promise<void> {
+    const projectId = fromBin(r.project_id);
+    const content = json<DailyReportContent>(r.content);
+    const items = await this.items(db, projectId);
+    const touched = new Set<string>([...content.completed, ...content.work.map((w) => (w.workItemId ? items.find((i) => i.id === w.workItemId)?.activityId : w.free?.activityId) ?? '').filter(Boolean)]);
+    if (!touched.size) return;
+    const approved = await db.selectFrom('site_daily_reports').select(['report_date', 'content']).where('project_id', '=', toBin(projectId)).where('status', '=', 'approved').execute();
+    const progress = progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content) })), items);
+    const out = [...touched].map((aid) => progress.find((p) => p.activityId === aid) ?? { activityId: aid, percent: 0, actualStart: null, actualFinish: null });
+    await this.outbox.publish(db, ctx, { type: 'site.progress.reported', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId, reportDate: day(r.report_date), items: out, actorId } });
+  }
+
+  async onRequestClosed(ctx: RequestContext, subject: { module: string; type: string; id: string }): Promise<void> {
+    if (subject.module !== 'site' || subject.type !== 'daily-report' || !UUID_RE.test(subject.id)) return;
+    const db = this.db(ctx);
+    const rows = await db.selectFrom('site_daily_reports').selectAll().where('id', '=', toBin(subject.id)).execute();
+    await this.follow(ctx, db, rows);
+  }
+
+  async list(ctx: RequestContext, projectId: string, q: ReportQuery) {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    const db = this.db(ctx);
+    const view = await this.can(ctx, 'site.report.view', scope);
+    let base = db.selectFrom('site_daily_reports as r').innerJoin('site_report_units as u', 'u.id', 'r.unit_id').selectAll('r').select(['u.unit_key', 'u.name as unit_name', 'u.phase']).where('r.project_id', '=', toBin(projectId));
+    if (q.from) base = base.where('r.report_date', '>=', q.from);
+    if (q.to) base = base.where('r.report_date', '<=', q.to);
+    if (q.unitId) base = base.where('r.unit_id', '=', toBin(q.unitId));
+    if (q.status) base = base.where('r.status', '=', q.status);
+    if (q.mine || !view) {
+      const approverOf = (await db.selectFrom('site_unit_members').select('unit_id').where('project_id', '=', toBin(projectId)).where('user_id', '=', toBin(me)).where('role', '=', 'approver').execute()).map((m) => m.unit_id);
+      base = base.where((eb) => eb.or([eb('r.author_user_id', '=', toBin(me)), ...(!q.mine && approverOf.length ? [eb.and([eb('r.unit_id', 'in', approverOf), eb('r.status', '!=', 'draft')])] : [])]));
+    } else base = base.where((eb) => eb.or([eb('r.status', '!=', 'draft'), eb('r.author_user_id', '=', toBin(me))]));
+    const rows = await base.orderBy('r.report_date', 'desc').orderBy('u.unit_key').orderBy('r.seq').limit(500).execute();
+    await this.follow(ctx, db, rows);
+    const names = await this.identity.namesOf([...new Set(rows.map((r) => fromBin(r.author_user_id)))]);
+    return { items: rows.map((r) => this.summary(r)), names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])) };
+  }
+
+  async get(ctx: RequestContext, id: string) {
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    const r = await this.load(db, id);
+    if (!(await this.mayRead(ctx, db, r, me))) throw notFound();
+    await this.follow(ctx, db, [r]);
+    const scope = this.scopeOf(r);
+    const own = fromBin(r.author_user_id) === me;
+    const approver = await this.isMember(db, r.unit_id, me, 'approver');
+    const manage = await this.can(ctx, 'site.settings.manage', scope);
+    const trail = r.request_id ? await this.workflow.trail(db, fromBin(r.request_id)) : null;
+    const photos = await this.documents.list(db, this.owner(id), 'photo');
+    const people = new Set<string>([fromBin(r.author_user_id), ...(trail ? [...trail.history.map((h) => h.actor), ...trail.route.flatMap((x) => x.groups.flatMap((g) => g.members))] : [])]);
+    const content = json<DailyReportContent>(r.content);
+    for (const w of content.work) { for (const p of [w.foreman, ...(w.helpers ?? [])]) if (p && UUID_RE.test(p)) people.add(p); }
+    for (const a of [...content.attendance, ...content.office]) if (UUID_RE.test(a.person)) people.add(a.person);
+    const names = await this.identity.namesOf([...people]);
+    const lock = await this.lock(ctx, scope.projectId);
+    const locked = !!lock && day(r.report_date)! <= lock;
+    const editable = own && (r.status === 'draft' || r.status === 'returned') && !locked;
+    return {
+      ...this.summary(r), unitName: r.unit_name, phase: r.phase, content, photos, lock, cancelReason: r.cancel_reason ?? null,
+      remaining: Object.fromEntries(await this.remaining(db, scope.projectId, r.id)),
+      request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
+      names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
+      can: {
+        edit: editable, submit: editable,
+        withdraw: own && r.status === 'submitted' && !!trail && !trail.history.some((h) => h.round === trail.round && h.action === 'approve'),
+        remove: own && r.status === 'draft' && !r.number && !locked,
+        cancel: !!r.number && r.status !== 'approved' && r.status !== 'cancelled' && (own || manage) && !locked,
+        unapprove: r.status === 'approved' && (approver || manage) && fromBin(r.author_user_id) !== me && !locked,
+        redate: own && (r.status === 'draft' || r.status === 'returned') && !locked,
+      },
+    };
+  }
+
+  async create(ctx: RequestContext, projectId: string, b: CreateReportBody): Promise<{ id: string }> {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.report.create', scope);
+    if (b.date > latestDate()) throw new ProblemException(400, 'validation', 'A report cannot be written for a day that has not come', {}, [{ path: 'date', message: 'future' }]);
+    const lock = await this.lock(ctx, projectId);
+    if (lock && b.date <= lock) throw periodClosed(lock);
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const u = await trx.selectFrom('site_report_units').selectAll().where('id', '=', toBin(b.unitId)).where('project_id', '=', toBin(projectId)).where('active', '=', true).forUpdate().executeTakeFirst();
+      if (!u) throw notFound();
+      if (!(await this.isMember(trx, u.id, me, 'reporter')) && !(await this.can(ctx, 'site.settings.manage', scope))) throw new ProblemException(403, 'permission-denied', 'You do not report for this unit');
+      const last = await trx.selectFrom('site_daily_reports').select((eb) => eb.fn.max('seq').as('n')).where('unit_id', '=', u.id).where('report_date', '=', b.date).executeTakeFirst();
+      let content = emptyReport();
+      if (b.copyPrevious) {
+        /* the latest report of the unit before this day: its crews, people and machines, never its quantities (weakness 20) */
+        const prev = await trx.selectFrom('site_daily_reports').select('content').where('unit_id', '=', u.id).where('report_date', '<', b.date).where('status', '!=', 'cancelled').orderBy('report_date', 'desc').orderBy('seq', 'desc').executeTakeFirst();
+        if (prev) {
+          const c = json<DailyReportContent>(prev.content);
+          content = { ...emptyReport(),
+            work: c.work.map((w) => ({ id: uuidv7().slice(-12), kind: w.kind, workItemId: w.workItemId ?? null, free: w.free ?? null, foreman: w.foreman ?? null, helpers: w.helpers ?? [], subcontractor: w.subcontractor ?? null, people: w.people ?? null, location: w.location ?? null })),
+            attendance: c.attendance.map((a) => ({ person: a.person, role: a.role ?? null })), office: c.office.map((o) => ({ person: o.person, status: 'P' as const })),
+            equipment: c.equipment.map((e) => ({ name: e.name, count: e.count })) };
+        }
+      }
+      const id = uuidv7();
+      await trx.insertInto('site_daily_reports').values({
+        id: toBin(id), project_id: toBin(projectId), legal_entity_id: scope.legalEntityId && toBin(scope.legalEntityId), org_unit_id: scope.orgUnitId && toBin(scope.orgUnitId),
+        unit_id: u.id, report_date: b.date, seq: Number(last?.n ?? 0) + 1, status: 'draft', author_user_id: toBin(me), content: JSON.stringify(content), created_by: toBin(me), updated_by: toBin(me),
+      }).execute();
+      await this.audit.record(trx, ctx, { action: 'site.report.created', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId, changes: { unit: u.unit_key, date: b.date } });
+      return { id };
+    });
+  }
+
+  private async writable(ctx: RequestContext, trx: Kysely<any>, id: string, expectedVersion: number, me: string) {
+    const r = await this.load(trx, id, true);
+    if (fromBin(r.author_user_id) !== me) { if (!(await this.mayRead(ctx, trx, r, me))) throw notFound(); throw new ProblemException(403, 'permission-denied', 'Only the writer of the report changes it'); }
+    if (r.status !== 'draft' && r.status !== 'returned') throw new ProblemException(409, 'invalid-state', r.status === 'submitted' ? 'The report was sent: take it back first' : 'The report can no longer be changed');
+    if (Number(r.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The report was changed meanwhile; reload');
+    const lock = await this.lock(ctx, fromBin(r.project_id));
+    if (lock && day(r.report_date)! <= lock) throw periodClosed(lock);
+    return r;
+  }
+
+  private async store(ctx: RequestContext, trx: Kysely<any>, r: Row, content: DailyReportContent, me: string, status: ReportStatus) {
+    const s = reportSummary(content);
+    await trx.updateTable('site_daily_reports').set((eb) => ({ content: JSON.stringify(content), people: s.people, man_hours: s.manHours, stoppage_hours: s.stoppageHours, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+    await trx.deleteFrom('site_report_quantities').where('report_id', '=', r.id).execute();
+    for (const w of content.work) {
+      if (!w.workItemId || !(Number(w.quantity) > 0 || w.done)) continue;
+      await trx.insertInto('site_report_quantities').values({ id: toBin(uuidv7()), report_id: r.id, project_id: r.project_id, work_item_id: toBin(w.workItemId), quantity: Number(w.quantity) || 0, done: !!w.done, report_date: day(r.report_date), status }).execute();
+    }
+    await this.documents.sync(trx, ctx, this.owner(fromBin(r.id)), 'photo', content.photos);
+  }
+
+  async update(ctx: RequestContext, id: string, content: DailyReportContent, expectedVersion: number): Promise<{ version: number }> {
+    const me = this.me(ctx);
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.writable(ctx, trx, id, expectedVersion, me);
+      const items = new Map((await this.items(trx, fromBin(r.project_id))).map((i) => [i.id, i]));
+      for (const w of content.work) if (w.workItemId && !items.has(w.workItemId)) throw new ProblemException(400, 'validation', 'A work is not in the list of this project', {}, [{ path: 'work', message: w.workItemId }]);
+      await this.store(ctx, trx, r, pruneReport(content), me, 'draft');
+      return { version: expectedVersion + 1 };
+    });
+  }
+
+  async submit(ctx: RequestContext, id: string, expectedVersion: number) {
+    const me = this.me(ctx);
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.writable(ctx, trx, id, expectedVersion, me);
+      const scope = this.scopeOf(r);
+      await this.authz.assert(ctx, 'site.report.create', scope);
+      const content = pruneReport(json<DailyReportContent>(r.content));
+      const items = new Map((await this.items(trx, scope.projectId)).map((i) => [i.id, i]));
+      const issues = checkReport(content, items, await this.remaining(trx, scope.projectId, r.id));
+      if (issues.length) throw new ProblemException(400, 'validation', 'Some parts of the report need attention', {}, issues.map((i) => ({ path: i.path, message: i.code })));
+      let number: string | null = r.number ?? null;
+      if (!number) {
+        const p = await this.company.getProject(ctx, scope.projectId);
+        const unitCode = String(r.unit_key).replace('.', '-');
+        number = await this.numbering.next(trx, {
+          documentType: `site.dr.${r.unit_key}`, scope: { ...scope, operationalUnitId: null }, date: day(r.report_date)!, vars: { PRJ: p.code, UNIT: unitCode }, owner: { module: 'site', type: 'daily-report', id },
+          fallback: { scope: { type: 'project', id: scope.projectId }, pattern: '{PRJ}-DR-{UNIT}-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
+        });
+      }
+      const approvers = (await trx.selectFrom('site_unit_members').select('user_id').where('unit_id', '=', r.unit_id).where('role', '=', 'approver').execute()).map((m) => fromBin(m.user_id));
+      const started = await this.workflow.startRequest(trx, ctx, {
+        requestType: 'site.daily-report', subject: { module: 'site', type: 'daily-report', id, title: `${number} — ${r.unit_name} — ${day(r.report_date)}` },
+        context: { ...scope, operationalUnitId: null, amount: null, currency: null, fields: { approvers: approvers.join(','), unit: r.unit_key } },
+      });
+      const status: ReportStatus = started.state.status === 'approved' ? 'approved' : 'submitted';
+      const now = instant(new Date());
+      await this.store(ctx, trx, r, content, me, status);
+      await trx.updateTable('site_daily_reports').set((eb) => ({ status, number, request_id: toBin(started.requestId), submitted_at: now, approved_at: status === 'approved' ? now : null, return_reason: null, revision: eb('revision', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'site.report.submitted', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: scope.projectId, changes: { number, status, revision: Number(r.revision) + 1 } });
+      await this.outbox.publish(trx, ctx, { type: 'site.report.submitted', aggregateType: 'daily-report', aggregateId: id, payload: { projectId: scope.projectId, number, date: day(r.report_date) } });
+      if (status === 'approved') { const fresh = await this.load(trx, id); await this.publishProgress(ctx, trx, fresh, me); }
+      return { id, status, number };
+    });
+  }
+
+  async withdraw(ctx: RequestContext, id: string): Promise<void> {
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    const r = await this.load(db, id);
+    if (fromBin(r.author_user_id) !== me || r.status !== 'submitted' || !r.request_id) { if (!(await this.mayRead(ctx, db, r, me))) throw notFound(); throw new ProblemException(409, 'invalid-state', 'Only the writer takes back a report waiting for approval'); }
+    await this.workflow.withdraw(ctx, fromBin(r.request_id), 'taken back to change it');
+    await this.follow(ctx, db, [r]);
+  }
+
+  /* an approver (or the site manager) takes the approval back with a reason: the report goes back to its writer and the
+     schedule's progress is recomputed without it */
+  async unapprove(ctx: RequestContext, id: string, reason: string): Promise<void> {
+    const me = this.me(ctx);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.load(trx, id, true);
+      if (!(await this.mayRead(ctx, trx, r, me))) throw notFound();
+      if (r.status !== 'approved') throw new ProblemException(409, 'invalid-state', 'Only an approved report has an approval to take back');
+      if (fromBin(r.author_user_id) === me) throw new ProblemException(403, 'permission-denied', 'Nobody decides on his own report');
+      if (!(await this.isMember(trx, r.unit_id, me, 'approver')) && !(await this.can(ctx, 'site.settings.manage', this.scopeOf(r)))) throw new ProblemException(403, 'permission-denied', 'Only an approver of the unit takes an approval back');
+      const lock = await this.lock(ctx, fromBin(r.project_id));
+      if (lock && day(r.report_date)! <= lock) throw periodClosed(lock);
+      await trx.updateTable('site_daily_reports').set((eb) => ({ status: 'returned', approved_at: null, return_reason: reason, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await trx.updateTable('site_report_quantities').set({ status: 'returned' }).where('report_id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'site.report.unapproved', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { reason } });
+      await this.publishProgress(ctx, trx, { ...r, status: 'returned' }, me);
+    });
+  }
+
+  /* a numbered report is never deleted: it is cancelled with a reason and keeps its number */
+  async cancel(ctx: RequestContext, id: string, reason: string, expectedVersion: number): Promise<void> {
+    const me = this.me(ctx);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.load(trx, id, true);
+      if (!(await this.mayRead(ctx, trx, r, me))) throw notFound();
+      const own = fromBin(r.author_user_id) === me;
+      if (!own && !(await this.can(ctx, 'site.settings.manage', this.scopeOf(r)))) throw new ProblemException(403, 'permission-denied', 'Only the writer or the site manager cancels a report');
+      if (!r.number || r.status === 'approved' || r.status === 'cancelled') throw new ProblemException(409, 'invalid-state', r.status === 'approved' ? 'Take the approval back first' : 'Delete the draft instead');
+      if (Number(r.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The report was changed meanwhile; reload');
+      const lock = await this.lock(ctx, fromBin(r.project_id));
+      if (lock && day(r.report_date)! <= lock) throw periodClosed(lock);
+      if (r.status === 'submitted' && r.request_id) await this.workflow.cancelRequest(trx, ctx, fromBin(r.request_id), reason);
+      await trx.updateTable('site_daily_reports').set((eb) => ({ status: 'cancelled', cancel_reason: reason, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await trx.updateTable('site_report_quantities').set({ status: 'cancelled' }).where('report_id', '=', r.id).execute();
+      await this.numbering.void(trx, 'site', id);
+      await this.audit.record(trx, ctx, { action: 'site.report.cancelled', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { reason, number: r.number } });
+    });
+  }
+
+  async remove(ctx: RequestContext, id: string): Promise<void> {
+    const me = this.me(ctx);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.load(trx, id, true);
+      if (fromBin(r.author_user_id) !== me) { if (!(await this.mayRead(ctx, trx, r, me))) throw notFound(); throw new ProblemException(403, 'permission-denied', 'Only the writer deletes a draft'); }
+      if (r.status !== 'draft' || r.number) throw new ProblemException(409, 'invalid-state', 'A numbered report is cancelled, not deleted');
+      await this.documents.sync(trx, ctx, this.owner(id), 'photo', []);
+      await trx.deleteFrom('site_report_quantities').where('report_id', '=', r.id).execute();
+      await trx.deleteFrom('site_daily_reports').where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'site.report.deleted', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { date: day(r.report_date) } });
+    });
+  }
+
+  async redate(ctx: RequestContext, id: string, date: string, expectedVersion: number): Promise<{ version: number }> {
+    const me = this.me(ctx);
+    if (date > latestDate()) throw new ProblemException(400, 'validation', 'A report cannot be moved to a day that has not come', {}, [{ path: 'date', message: 'future' }]);
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.writable(ctx, trx, id, expectedVersion, me);
+      const lock = await this.lock(ctx, fromBin(r.project_id));
+      if (lock && date <= lock) throw periodClosed(lock);
+      const last = await trx.selectFrom('site_daily_reports').select((eb) => eb.fn.max('seq').as('n')).where('unit_id', '=', r.unit_id).where('report_date', '=', date).executeTakeFirst();
+      await trx.updateTable('site_daily_reports').set((eb) => ({ report_date: date, seq: Number(last?.n ?? 0) + 1, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await trx.updateTable('site_report_quantities').set({ report_date: date }).where('report_id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'site.report.redated', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { from: day(r.report_date), to: date } });
+      return { version: expectedVersion + 1 };
+    });
+  }
+
+  async photo(ctx: RequestContext, id: string, fileId: string) {
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    const r = await this.load(db, id);
+    if (!(await this.mayRead(ctx, db, r, me))) throw notFound();
+    return this.documents.read(ctx, fileId, this.owner(id));
+  }
+
+  /* the day of the project: every unit, its reporters, its reports of the day and the totals (legacy drDay, drDayHtml) */
+  async day(ctx: RequestContext, projectId: string, date: string) {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    const view = await this.can(ctx, 'site.report.view', scope);
+    const db = this.db(ctx);
+    const units = await db.selectFrom('site_report_units').selectAll().where('project_id', '=', toBin(projectId)).where('active', '=', true).orderBy('unit_key').execute();
+    const members = await db.selectFrom('site_unit_members').selectAll().where('project_id', '=', toBin(projectId)).execute();
+    const rows = await db.selectFrom('site_daily_reports as r').innerJoin('site_report_units as u', 'u.id', 'r.unit_id').selectAll('r').select(['u.unit_key', 'u.name as unit_name', 'u.phase'])
+      .where('r.project_id', '=', toBin(projectId)).where('r.report_date', '=', date).where('r.status', '!=', 'cancelled').execute();
+    await this.follow(ctx, db, rows);
+    const visible = view ? rows.filter((r) => r.status !== 'draft' || fromBin(r.author_user_id) === me) : rows.filter((r) => fromBin(r.author_user_id) === me);
+    const sent = visible.filter((r) => r.status === 'submitted' || r.status === 'approved');
+    const contents = sent.map((r) => json<DailyReportContent>(r.content));
+    const weather = contents.map((c) => c.conditions.weather).find(Boolean) ?? null;
+    const names = await this.identity.namesOf([...new Set([...members.map((m) => fromBin(m.user_id)), ...visible.map((r) => fromBin(r.author_user_id))])]);
+    return {
+      date, units: units.map((u) => ({ ...this.unitView(u, members), reports: visible.filter((r) => fromBin(r.unit_id) === fromBin(u.id)).map((r) => this.summary(r)) })),
+      totals: {
+        units: units.length, approved: units.filter((u) => visible.some((r) => fromBin(r.unit_id) === fromBin(u.id) && r.status === 'approved')).length,
+        waiting: units.filter((u) => visible.some((r) => fromBin(r.unit_id) === fromBin(u.id) && r.status === 'submitted')).length,
+        missing: units.filter((u) => !visible.some((r) => fromBin(r.unit_id) === fromBin(u.id) && (r.status === 'submitted' || r.status === 'approved'))).length,
+        people: sent.reduce((x, r) => x + Number(r.people), 0), manHours: Math.round(sent.reduce((x, r) => x + Number(r.man_hours), 0) * 100) / 100,
+        stoppageHours: Math.round(sent.reduce((x, r) => x + Number(r.stoppage_hours), 0) * 100) / 100,
+        equipment: contents.reduce((x, c) => x + c.equipment.reduce((y, e) => y + (e.count || 0), 0), 0),
+        incidents: contents.reduce((x, c) => x + (c.conditions.incidents ?? 0), 0), nearMiss: contents.reduce((x, c) => x + (c.conditions.nearMiss ?? 0), 0), weather,
+      },
+      names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
+    };
+  }
+}

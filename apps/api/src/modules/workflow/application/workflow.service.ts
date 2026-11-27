@@ -142,10 +142,12 @@ export class WorkflowService {
       else if (r.startsWith('user:')) members.set(r, [r.slice(5)]);
       /* field:<key>: the active member a form field names (the replacement in a shift swap, forms 6.2) */
       else if (r.startsWith('field:')) {
+        /* one id, or several separated by commas (the approvers of a site report unit, 6.3); only active members */
         const v = input.context.fields?.[r.slice(6)];
-        const ok = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v)
-          && await db.selectFrom('core_memberships').select('id').where('user_id', '=', toBin(v)).where('status', '=', 'active').executeTakeFirst();
-        members.set(r, ok ? [v as string] : []);
+        const ids = typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50) : [];
+        const active = ids.length ? await db.selectFrom('core_memberships').select('user_id').where('user_id', 'in', ids.map(toBin)).where('status', '=', 'active').execute() : [];
+        const ok = new Set(active.map((m) => fromBin(m.user_id)));
+        members.set(r, ids.filter((x) => ok.has(x.toLowerCase()) || ok.has(x)));
       }
       else members.set(r, []);
     }

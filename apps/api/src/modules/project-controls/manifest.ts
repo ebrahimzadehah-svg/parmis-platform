@@ -21,5 +21,5 @@ export const manifest = defineManifest({
     'project-controls.change.manage'],
   /* setting the baseline changes what every delay is measured against (docs/modules/project-controls.md 3) */
   sensitivePermissions: ['project-controls.baseline.manage', 'project-controls.period.close'],
-  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set', 'project-controls.cost.recorded', 'project-controls.period.closed', 'project-controls.change.decided', 'project-controls.change.implemented'] },
+  events: { emits: ['project-controls.schedule.calculated', 'project-controls.progress.recorded', 'project-controls.baseline.set', 'project-controls.cost.recorded', 'project-controls.period.closed', 'project-controls.change.decided', 'project-controls.change.implemented'], consumes: ['site.progress.reported'] },
 });

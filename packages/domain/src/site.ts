@@ -1,0 +1,161 @@
+/* The daily site report (PHASE6_PLAN 6.3; docs/modules/site.md; legacy dr.js, LEGACY_SITE_INVENTORY). Plain data and pure
+   functions shared by the browser and the server: the content of a report, its checks before sending (legacy drValidate,
+   with the fixes of the inventory), the people and man-hours of the day (drHeads, one rule for everyone), and the
+   progress a schedule activity gets from the approved reports (drApply, one combination rule). */
+
+export const SITE_PHASES = ['O', 'G', 'E', 'P', 'C'] as const;
+export type SitePhase = (typeof SITE_PHASES)[number];
+export const WEATHER = ['clear', 'cloudy', 'rain', 'heavy-rain', 'snow', 'wind', 'dust', 'heat'] as const;
+export const STOPPAGE_CAUSES = ['client', 'consultant', 'supplier', 'permits', 'force-majeure', 'contractor', 'other'] as const;
+export const OFFICE_STATUS = ['P', 'A', 'L', 'M'] as const;
+/* the parts of the form; a unit shows the ones of its phase (legacy DR_FS, DR_NAT) */
+export const SITE_SECTIONS = ['work', 'completed', 'attendance', 'office', 'equipment', 'conditions', 'stoppages', 'notes', 'photos'] as const;
+export type SiteSection = (typeof SITE_SECTIONS)[number];
+export const DEFAULT_SECTIONS: Record<SitePhase, SiteSection[]> = {
+  C: ['work', 'completed', 'attendance', 'equipment', 'conditions', 'stoppages', 'notes', 'photos'],
+  O: ['office', 'stoppages', 'notes', 'photos'],
+  E: ['work', 'completed', 'office', 'stoppages', 'notes', 'photos'],
+  P: ['completed', 'stoppages', 'notes', 'photos'],
+  G: ['completed', 'stoppages', 'notes', 'photos'],
+};
+
+/* a person: a member of the company (user id) or a name of someone outside it */
+export type PersonRef = string;
+export interface WorkLine {
+  id: string;
+  kind: 'crew' | 'subcontract' | 'staff';
+  /* from the list of works, or a work outside it (title and unit, flagged for pricing) */
+  workItemId?: string | null; free?: { title: string; unit: string; activityId?: string | null } | null;
+  quantity?: number | null; done?: boolean;
+  hours?: number | null; location?: string | null; note?: string | null;
+  foreman?: PersonRef | null; helpers?: PersonRef[]; subcontractor?: string | null; people?: number | null;
+}
+export interface DailyReportContent {
+  work: WorkLine[];
+  completed: string[];
+  attendance: { person: PersonRef; role?: string | null; hours?: number | null }[];
+  office: { person: PersonRef; status: (typeof OFFICE_STATUS)[number]; hours?: number | null; tasks?: string | null; issues?: string | null }[];
+  equipment: { name: string; count: number; hours?: number | null; idle?: number | null }[];
+  conditions: {
+    weather?: (typeof WEATHER)[number] | null; tMax?: number | null; tMin?: number | null;
+    incidents?: number | null; nearMiss?: number | null; lti?: number | null; toolbox?: boolean; toolboxPeople?: number | null;
+    inspections?: number | null; unsafeSeen?: number | null; unsafeFixed?: number | null; trainingHours?: number | null; note?: string | null;
+  };
+  stoppages: { cause: (typeof STOPPAGE_CAUSES)[number]; hours: number; activityId?: string | null; note?: string | null }[];
+  notes: { summary?: string | null; problems?: string | null; problemsOwner?: string | null; tomorrow?: string | null };
+  photos: string[];
+}
+export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
+
+export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number }
+export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const txt = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+/* rows left completely empty are dropped before saving (a row with only a note is kept: legacy drPrune lost them) */
+export function pruneReport(c: DailyReportContent): DailyReportContent {
+  const hasWork = (w: WorkLine) => !!(w.workItemId || txt(w.free?.title) || num(w.quantity) || w.done || txt(w.note) || w.foreman || (w.helpers ?? []).length || txt(w.subcontractor));
+  return {
+    ...c,
+    work: c.work.filter(hasWork),
+    attendance: c.attendance.filter((a) => txt(a.person)),
+    office: c.office.filter((o) => txt(o.person)),
+    equipment: c.equipment.filter((e) => txt(e.name)),
+    stoppages: c.stoppages.filter((s) => num(s.hours) || txt(s.note) || s.activityId),
+    completed: [...new Set(c.completed)],
+    photos: [...new Set(c.photos)],
+  };
+}
+
+/* the checks before sending (legacy drValidate). remaining: what is left of each work item after the approved reports
+   and the other reports waiting for approval (fix of inventory weakness 5) */
+export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, SiteWorkItem>, remaining: ReadonlyMap<string, number>): ReportIssue[] {
+  const out: ReportIssue[] = [];
+  const used = new Map<string, number>();
+  c.work.forEach((w, i) => {
+    const p = `work.${i}`;
+    const item = w.workItemId ? items.get(w.workItemId) : null;
+    if (w.workItemId && !item) out.push({ path: p, code: 'unknown-work' });
+    if (!item && !txt(w.free?.title)) out.push({ path: `${p}.title`, code: 'required' });
+    if (!item && txt(w.free?.title) && !txt(w.free?.unit)) out.push({ path: `${p}.unit`, code: 'unit' });
+    const lump = item ? item.quantity === null : false;
+    if (lump) { if (!w.done) out.push({ path: `${p}.quantity`, code: 'positive' }); }
+    else if (!(num(w.quantity) && w.quantity > 0)) out.push({ path: `${p}.quantity`, code: 'positive' });
+    if (w.kind === 'crew' && !w.foreman && !(w.helpers ?? []).length) out.push({ path: `${p}.who`, code: 'who' });
+    if (w.kind === 'subcontract' && !txt(w.subcontractor)) out.push({ path: `${p}.who`, code: 'who' });
+    if (num(w.hours) && (w.hours < 0 || w.hours > 24)) out.push({ path: `${p}.hours`, code: 'hours' });
+    if (item && item.quantity !== null && num(w.quantity)) used.set(item.id, (used.get(item.id) ?? 0) + w.quantity);
+  });
+  for (const [id, q] of used) { const left = remaining.get(id); if (left !== undefined && q > left + 1e-9) out.push({ path: `work.${c.work.findIndex((w) => w.workItemId === id)}.quantity`, code: 'over-remaining' }); }
+  c.stoppages.forEach((s, i) => {
+    if (!s.cause) out.push({ path: `stoppages.${i}.cause`, code: 'cause' });
+    if (!(num(s.hours) && s.hours > 0 && s.hours <= 24)) out.push({ path: `stoppages.${i}.hours`, code: 'hours' });
+  });
+  c.attendance.forEach((a, i) => { if (num(a.hours) && (a.hours < 0 || a.hours > 24)) out.push({ path: `attendance.${i}.hours`, code: 'hours' }); });
+  c.office.forEach((o, i) => { if (num(o.hours) && (o.hours < 0 || o.hours > 24)) out.push({ path: `office.${i}.hours`, code: 'hours' }); });
+  c.equipment.forEach((e, i) => { if (!(num(e.count) && e.count >= 1)) out.push({ path: `equipment.${i}.count`, code: 'positive' }); if (num(e.hours) && (e.hours < 0 || e.hours > 24)) out.push({ path: `equipment.${i}.hours`, code: 'hours' }); });
+  const t = c.conditions;
+  if (num(t.tMax) && num(t.tMin) && t.tMin > t.tMax) out.push({ path: 'conditions.tMin', code: 'range' });
+  if (num(t.unsafeFixed) && num(t.unsafeSeen) && t.unsafeFixed > t.unsafeSeen) out.push({ path: 'conditions.unsafeFixed', code: 'range' });
+  if (c.photos.length > 12) out.push({ path: 'photos', code: 'too-many' });
+  return out;
+}
+
+/* who was on site and the man-hours (legacy drHeads, one rule: each person once; a row without hours counts the
+   standard day, so man-hours are never silently zero: inventory weakness 9) */
+export function reportSummary(c: DailyReportContent, standardHours = 8): { people: number; manHours: number; contractorPeople: number; stoppageHours: number } {
+  const seen = new Map<string, number>();
+  const add = (p: PersonRef | null | undefined, h: number | null | undefined) => { const k = txt(p); if (!k) return; seen.set(k, Math.max(seen.get(k) ?? 0, num(h) ? h : standardHours)); };
+  let contractorPeople = 0; let contractorHours = 0;
+  for (const w of c.work) {
+    if (w.kind === 'subcontract') { const n = num(w.people) ? w.people : 0; contractorPeople += n; contractorHours += n * (num(w.hours) ? w.hours : standardHours); continue; }
+    add(w.foreman, w.hours); for (const h of w.helpers ?? []) add(h, w.hours);
+  }
+  for (const a of c.attendance) add(a.person, a.hours);
+  for (const o of c.office) if (o.status === 'P') add(o.person, o.hours);
+  const own = [...seen.values()];
+  return {
+    people: own.length + contractorPeople, contractorPeople,
+    manHours: Math.round((own.reduce((x, h) => x + h, 0) + contractorHours) * 100) / 100,
+    stoppageHours: Math.round(c.stoppages.reduce((x, s) => x + (num(s.hours) ? s.hours : 0), 0) * 100) / 100,
+  };
+}
+
+/* The progress of schedule activities from approved reports (legacy drApply, one combination rule: inventory
+   weaknesses 6 and 19). An activity's percent is the weighted mean of its works' done fractions (approved quantity ÷
+   total, capped at 1; a lump work counts only when done); "completed" in a report makes it 100. The actual start is the
+   first approved report that reports it; the finish, the report that brings it to 100. */
+export interface ApprovedReport { date: string; content: Pick<DailyReportContent, 'work' | 'completed'> }
+export interface ActivityProgress { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }
+export function progressFromReports(reports: readonly ApprovedReport[], items: readonly SiteWorkItem[]): ActivityProgress[] {
+  const byActivity = new Map<string, SiteWorkItem[]>();
+  for (const it of items) if (it.activityId) byActivity.set(it.activityId, [...(byActivity.get(it.activityId) ?? []), it]);
+  const sorted = [...reports].sort((a, b) => a.date.localeCompare(b.date));
+  const qty = new Map<string, number>(); const lumpDone = new Set<string>();
+  const start = new Map<string, string>(); const finish = new Map<string, string>(); const forced = new Map<string, string>();
+  const freeStart = (aid: string, d: string) => { if (!start.has(aid)) start.set(aid, d); };
+  const pct = (aid: string) => {
+    if (forced.has(aid)) return 100;
+    const list = byActivity.get(aid) ?? [];
+    const w = list.reduce((x, i) => x + (i.weight > 0 ? i.weight : 1), 0);
+    if (!list.length || !w) return 0;
+    const done = list.reduce((x, i) => x + (i.weight > 0 ? i.weight : 1) * (i.quantity === null ? (lumpDone.has(i.id) ? 1 : 0) : Math.min(1, (qty.get(i.id) ?? 0) / (i.quantity || 1))), 0);
+    return Math.round((done / w) * 10000) / 100;
+  };
+  for (const r of sorted) {
+    const touched = new Set<string>();
+    for (const w of r.content.work) {
+      const it = w.workItemId ? items.find((x) => x.id === w.workItemId) : null;
+      if (it) {
+        if (it.quantity === null) { if (w.done) lumpDone.add(it.id); } else qty.set(it.id, (qty.get(it.id) ?? 0) + (num(w.quantity) ? w.quantity : 0));
+        if (it.activityId) touched.add(it.activityId);
+      } else if (w.free?.activityId && UUID.test(w.free.activityId)) freeStart(w.free.activityId, r.date);
+    }
+    for (const aid of r.content.completed) { forced.set(aid, r.date); touched.add(aid); }
+    for (const aid of touched) { freeStart(aid, r.date); if (!finish.has(aid) && pct(aid) >= 100) finish.set(aid, r.date); }
+  }
+  const ids = new Set([...byActivity.keys(), ...forced.keys(), ...start.keys()]);
+  return [...ids].filter((aid) => start.has(aid)).map((aid) => ({ activityId: aid, percent: pct(aid), actualStart: start.get(aid) ?? null, actualFinish: finish.get(aid) ?? null }));
+}

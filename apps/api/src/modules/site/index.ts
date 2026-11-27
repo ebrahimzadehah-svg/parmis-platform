@@ -1,0 +1,31 @@
+import type { EventHandler, PaxModule } from '../../kernel/module';
+import { SiteService } from './application/site.service';
+import { SiteController } from './http/site.controller';
+import { manifest } from './manifest';
+import { siteCore } from './migrations/0039_site_core';
+
+/* the report follows its approval request */
+const follow: EventHandler = async (e, c) => {
+  const p = e.payload as { subject?: { module: string; type: string; id: string } };
+  if (p.subject) await c.get<SiteService>(SiteService).onRequestClosed(c.ctx, p.subject);
+};
+
+export const siteModule: PaxModule = {
+  manifest,
+  controllers: [SiteController],
+  providers: [SiteService],
+  migrations: { '0039_site_core': siteCore },
+  /* the approvers of the report's unit decide (one of them is enough); the company may change the route */
+  requestTypes: [{
+    key: 'site.daily-report', money: false, approvePermission: 'site.report.approve',
+    template: { name: 'Daily site report', version: { thresholds: {}, options: { merge: true, same: true, allowSelfWhenNoOther: false }, stages: [
+      { key: 'approver', name: 'Approver of the unit', kind: 'approve', completion: 'one', groups: [{ label: 'Approvers of the unit', resolver: 'field:approvers' }], slaDays: 1 },
+    ] } },
+  }],
+  eventHandlers: {
+    'workflow.request.decided': { follow },
+    'workflow.request.returned': { follow },
+    'workflow.request.withdrawn': { follow },
+    'workflow.request.cancelled': { follow },
+  },
+};

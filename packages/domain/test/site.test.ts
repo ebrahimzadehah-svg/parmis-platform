@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { checkReport, emptyReport, progressFromReports, pruneReport, reportSummary, type SiteWorkItem } from '../src/site';
+
+const A1 = '01a21e0e-0000-7000-8000-000000000a01'; const A2 = '01a21e0e-0000-7000-8000-000000000a02';
+const items: SiteWorkItem[] = [
+  { id: 'w1', number: 'CW-1', title: 'Concrete C30', unit: 'm3', quantity: 100, activityId: A1, weight: 3 },
+  { id: 'w2', number: 'CW-2', title: 'Rebar', unit: 't', quantity: 10, activityId: A1, weight: 1 },
+  { id: 'w3', number: 'CW-3', title: 'Mobilisation', unit: 'LS', quantity: null, activityId: A2, weight: 1 },
+];
+const map = new Map(items.map((i) => [i.id, i]));
+
+describe('daily report checks (legacy drValidate, with fixes)', () => {
+  it('asks for a work, a positive quantity and who did it', () => {
+    const c = { ...emptyReport(), work: [
+      { id: 'a', kind: 'crew' as const, workItemId: 'w1', quantity: 0 },
+      { id: 'b', kind: 'subcontract' as const, free: { title: 'Fence', unit: '' }, quantity: 5 },
+      { id: 'c', kind: 'crew' as const, workItemId: 'w3', done: false, foreman: 'Ali' },
+    ] };
+    const codes = checkReport(c, map, new Map()).map((x) => `${x.path}:${x.code}`);
+    expect(codes).toEqual(['work.0.quantity:positive', 'work.0.who:who', 'work.1.unit:unit', 'work.1.who:who', 'work.2.quantity:positive']);
+  });
+
+  it('refuses more than what is left once the reports waiting for approval are counted too', () => {
+    const c = { ...emptyReport(), work: [{ id: 'a', kind: 'crew' as const, workItemId: 'w1', quantity: 30, foreman: 'Ali' }, { id: 'b', kind: 'crew' as const, workItemId: 'w1', quantity: 15, foreman: 'Reza' }] };
+    expect(checkReport(c, map, new Map([['w1', 40]])).map((x) => x.code)).toEqual(['over-remaining']);
+    expect(checkReport(c, map, new Map([['w1', 45]]))).toEqual([]);
+  });
+
+  it('needs a cause and hours for each stoppage, and sane temperatures', () => {
+    const c = { ...emptyReport(), stoppages: [{ cause: 'client' as const, hours: 0 }], conditions: { tMax: 10, tMin: 20 } };
+    expect(checkReport(c, map, new Map()).map((x) => x.code)).toEqual(['hours', 'range']);
+  });
+});
+
+describe('people and man-hours (legacy drHeads, one rule)', () => {
+  it('counts each person once, the standard day when hours are missing, contractors by number', () => {
+    const c = { ...emptyReport(),
+      work: [{ id: 'a', kind: 'crew' as const, foreman: 'Ali', helpers: ['Reza', 'Ali'], hours: 10 }, { id: 'b', kind: 'subcontract' as const, subcontractor: 'Sub A', people: 4 }],
+      attendance: [{ person: 'Driver' }], office: [{ person: 'Eng', status: 'P' as const, hours: 6 }, { person: 'Away', status: 'L' as const }],
+      stoppages: [{ cause: 'client' as const, hours: 2.5 }] };
+    expect(reportSummary(c)).toEqual({ people: 8, contractorPeople: 4, manHours: 10 + 10 + 8 + 6 + 32, stoppageHours: 2.5 });
+  });
+
+  it('drops rows left empty but keeps a row that only has a note', () => {
+    const c = { ...emptyReport(), work: [{ id: 'a', kind: 'crew' as const }, { id: 'b', kind: 'crew' as const, note: 'waiting for the crane' }], attendance: [{ person: ' ' }] };
+    const p = pruneReport(c);
+    expect(p.work.map((w) => w.id)).toEqual(['b']);
+    expect(p.attendance).toEqual([]);
+  });
+});
+
+describe('progress from approved reports (legacy drApply, one combination rule)', () => {
+  it('weights the works of an activity, dates the start and the finish, and completes an activity on request', () => {
+    const r = progressFromReports([
+      { date: '2026-02-02', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'w1', quantity: 50 }], completed: [] } },
+      { date: '2026-02-01', content: { work: [{ id: 'b', kind: 'crew', workItemId: 'w2', quantity: 10 }], completed: [] } },
+      { date: '2026-02-05', content: { work: [{ id: 'c', kind: 'crew', workItemId: 'w3', done: true }], completed: [] } },
+    ], items);
+    const a1 = r.find((x) => x.activityId === A1)!; const a2 = r.find((x) => x.activityId === A2)!;
+    expect(a1).toEqual({ activityId: A1, percent: 62.5, actualStart: '2026-02-01', actualFinish: null });
+    expect(a2).toEqual({ activityId: A2, percent: 100, actualStart: '2026-02-05', actualFinish: '2026-02-05' });
+    const done = progressFromReports([{ date: '2026-03-01', content: { work: [], completed: [A1] } }], items);
+    expect(done).toEqual([{ activityId: A1, percent: 100, actualStart: '2026-03-01', actualFinish: '2026-03-01' }]);
+  });
+
+  it('never goes past 100 and a partial lump work is not finished (legacy weakness 19)', () => {
+    const r = progressFromReports([{ date: '2026-02-01', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'w1', quantity: 500 }, { id: 'b', kind: 'crew', workItemId: 'w3', done: false }], completed: [] } }], items);
+    expect(r.find((x) => x.activityId === A1)!.percent).toBe(75);
+    expect(r.find((x) => x.activityId === A2)).toEqual({ activityId: A2, percent: 0, actualStart: '2026-02-01', actualFinish: null });
+  });
+});

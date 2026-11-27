@@ -163,6 +163,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 13. Operational structure and portfolios (ADR-043) */
     await structureSelftest(app, selftestEmails, selftestTenants);
+
+    /* 14. Site and daily reports (PHASE6_PLAN 6.3) */
+    await siteSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -1513,5 +1516,114 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
   } finally {
     await app.close();
     if (flip && prev) await mig.updateTable('plat_modules').set({ availability: prev }).where('key', '=', 'project-controls').execute();
+  }
+}
+
+/* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
+   waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
+async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['site', 'project-controls'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
+    const { SiteService } = await import('./modules/site/public-api');
+    const { ScheduleService } = await import('./modules/project-controls/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const wf = app.get(WorkflowService); const site = app.get(SiteService); const schedule = app.get(ScheduleService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-site-${stamp}`, displayName: 'Selftest site', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+site${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `SITE ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, pm, rep, rep2, sup, planner, outsider] = [await user('admin'), await user('pm'), await user('rep'), await user('rep2'), await user('sup'), await user('plan'), await user('out')];
+    await company.setupCompany(tid, { name: 'Selftest SITE', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-site'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [pm, rep, rep2, sup, planner, outsider]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-site'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'SP', name: 'Site project', legalEntityId: le }, admin);
+    const pB = await company.createProject(ctxOf(admin), { code: 'SQ', name: 'Other', legalEntityId: le }, admin);
+    const grant = (u: string, role: string, project: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'project', id: project }, reason: 'selftest' }, admin);
+    await grant(pm, 'project-manager', pA); await grant(rep, 'project-member', pA); await grant(rep2, 'project-member', pA); await grant(sup, 'site-supervisor', pA);
+    await grant(planner, 'project-controller', pA); await grant(outsider, 'project-member', pB);
+    const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message).slice(0, 80); } };
+
+    /* the schedule the reports feed */
+    const a1 = uuidv7(); const a2 = uuidv7();
+    await schedule.save(ctxOf(planner), pA, { version: null, startDate: '2026-01-05', calendar: 'all', holidays: [], deadline: null, dataDate: null, activities: [
+      { id: a1, parentId: null, code: 'A1', name: 'Foundations', durationDays: 20, milestone: false, predecessors: [] },
+      { id: a2, parentId: null, code: 'A2', name: 'Mobilisation', durationDays: 5, milestone: false, predecessors: [] },
+    ] } as never, planner);
+
+    record('site: only the site manager sets up report units (403)', (await slug(site.saveUnit(ctxOf(rep), pA, { key: 'C.CV', name: 'Civil', phase: 'C' }))) === 'permission-denied');
+    const unit = (await site.saveUnit(ctxOf(pm), pA, { key: 'C.CV', name: 'Civil works', phase: 'C' })).id;
+    await site.setMembers(ctxOf(pm), pA, unit, [{ userId: rep, role: 'reporter' }, { userId: sup, role: 'approver' }]);
+    const w1 = uuidv7(); const w2 = uuidv7();
+    await site.saveItems(ctxOf(pm), pA, { items: [
+      { id: w1, number: 'CW-01', title: 'Concrete C30', unit: 'm3', quantity: 100, activityId: a1, weight: 1, unitId: unit, active: true },
+      { id: w2, number: 'CW-02', title: 'Mobilisation', unit: 'LS', quantity: null, activityId: a2, weight: 1, unitId: unit, active: true },
+    ] });
+    const ov = await site.overview(ctxOf(rep), pA);
+    record('site: the reporter sees his unit, the works and the schedule link', ov.mine.report.includes(unit) && ov.items.length === 2 && ov.remaining[w1] === 100 && ov.schedule === true && (await site.activities(ctxOf(rep), pA)).items.length === 2);
+    record('site: someone who does not report for the unit cannot write its report (403)', (await slug(site.create(ctxOf(rep2), pA, { unitId: unit, date: '2026-01-10' }))) === 'permission-denied');
+    record('site: no report for a day that has not come', (await slug(site.create(ctxOf(rep), pA, { unitId: unit, date: '2099-01-01' }))) === 'validation');
+
+    const r1 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-10' })).id;
+    const g1 = await site.get(ctxOf(rep), r1);
+    const content = { work: [{ id: 'l1', kind: 'crew', workItemId: w1, quantity: 60, hours: 9, foreman: rep, helpers: ['Worker A', 'Worker B'] }, { id: 'l2', kind: 'crew', workItemId: w2, done: true, foreman: 'Ali' }],
+      completed: [], attendance: [{ person: 'Driver' }], office: [], equipment: [{ name: 'Excavator', count: 2, hours: 8 }],
+      conditions: { weather: 'clear', tMax: 18, tMin: 6, incidents: 0, nearMiss: 1 }, stoppages: [{ cause: 'client', hours: 2, activityId: a1, note: 'waiting for drawings' }],
+      notes: { summary: 'Pouring of block A', tomorrow: 'Block B' }, photos: [] };
+    const u1 = await site.update(ctxOf(rep), r1, content as never, g1.version);
+    const s1 = await site.submit(ctxOf(rep), r1, u1.version);
+    const d1 = await site.get(ctxOf(rep), r1);
+    record('site: sending gives a number that never changes, and counts people and man-hours', s1.status === 'submitted' && s1.number === 'SP-DR-C-CV-0001' && d1.people === 5 && d1.manHours === 9 * 3 + 8 + 8, JSON.stringify({ n: s1.number, p: d1.people, h: d1.manHours }));
+    record('site: the report goes to the approvers of its unit only', (await wf.inbox(ctxOf(sup), sup)).some((x) => x.title.startsWith('SP-DR-C-CV-0001')) && !(await wf.inbox(ctxOf(pm), pm)).some((x) => x.title.startsWith('SP-DR-C-CV-0001')));
+    record('site: a sent report is locked until its writer takes it back', (await slug(site.update(ctxOf(rep), r1, content as never, d1.version))) === 'invalid-state');
+    record('site: a member of another project does not see the report (404)', (await slug(site.get(ctxOf(outsider), r1))) === 'not-found');
+
+    const r2 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-10' })).id;
+    const g2 = await site.get(ctxOf(rep), r2);
+    const u2 = await site.update(ctxOf(rep), r2, { ...content, work: [{ id: 'x', kind: 'crew', workItemId: w1, quantity: 50, foreman: rep }], stoppages: [] } as never, g2.version);
+    record('site: a second report of the day cannot report more than is left once the first, still waiting, is counted', g2.seq === 2 && (await slug(site.submit(ctxOf(rep), r2, u2.version))) === 'validation' && g2.remaining[w1] === 40);
+
+    const act = async (u: string, rid: string, action: 'approve' | 'return' = 'approve', reason?: string) => { const d = await site.get(ctxOf(u), rid); return wf.act(ctxOf(u), { requestId: d.request!.id, expectedRound: d.request!.round, stage: d.request!.currentStage!, action, reason }); };
+    await act(sup, r1);
+    const d1b = await site.get(ctxOf(rep), r1);
+    const tdb = database.tenant(sys);
+    const ev = await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'site.progress.reported').orderBy('occurred_at', 'desc').executeTakeFirst();
+    const payload = ev ? (typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload) : null;
+    record('site: once approved, the report sends the progress of its activities', d1b.status === 'approved' && !!payload && payload.items.some((i: { activityId: string; percent: number; actualStart: string }) => i.activityId === a1 && i.percent === 60 && i.actualStart === '2026-01-10')
+      && payload.items.some((i: { activityId: string; percent: number }) => i.activityId === a2 && i.percent === 100), JSON.stringify(payload?.items ?? null).slice(0, 200));
+    const applied = payload ? await schedule.applyReportedProgress(sys, pA, payload.reportDate, payload.items, sup) : 'none';
+    const acts = await schedule.siteActivities(sys, pA);
+    record('site: the schedule takes the reported progress and actual dates', applied === 'applied' && acts.find((a) => a.id === a1)?.progress === 60 && acts.find((a) => a.id === a2)?.progress === 100, `${applied} ${JSON.stringify(acts.map((a) => a.progress))}`);
+    record('site: the writer cannot take back the approval of his own report', (await slug(site.unapprove(ctxOf(rep), r1, 'my mistake'))) !== 'ok');
+    await site.unapprove(ctxOf(sup), r1, 'quantity to check');
+    const d1c = await site.get(ctxOf(rep), r1);
+    const ev2 = await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'site.progress.reported').orderBy('occurred_at', 'desc').executeTakeFirst();
+    const p2 = ev2 ? (typeof ev2.payload === 'string' ? JSON.parse(ev2.payload) : ev2.payload) : null;
+    record('site: taking the approval back returns the report with its reason and resets the progress', d1c.status === 'returned' && d1c.returnReason === 'quantity to check' && d1c.can.edit && !!p2 && p2.items.find((i: { activityId: string }) => i.activityId === a1)?.percent === 0);
+
+    const r3 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-11', copyPrevious: true })).id;
+    const g3 = await site.get(ctxOf(rep), r3);
+    record('site: copying the previous report brings the crews and machines, never the quantities', g3.content.work.length === 1 && g3.content.work[0]!.workItemId === w1 && g3.content.work[0]!.quantity === undefined && g3.content.equipment[0]?.name === 'Excavator');
+    record('site: a draft never sent is deleted', (await slug(site.remove(ctxOf(rep), r3))) === 'ok' && (await slug(site.get(ctxOf(rep), r3))) === 'not-found');
+    record('site: a numbered report is cancelled with a reason, never deleted', (await slug(site.remove(ctxOf(rep), r1))) === 'invalid-state'
+      && (await slug(site.cancel(ctxOf(rep), r1, 'wrong unit', d1c.version))) === 'ok' && (await site.get(ctxOf(rep), r1)).status === 'cancelled');
+    const day = await site.day(ctxOf(pm), pA, '2026-01-10');
+    record('site: the day of the project shows each unit and its reports', day.units.length === 1 && day.totals.units === 1 && day.units[0]!.reports.some((x) => x.id === r2));
+    record('site: a work already reported cannot be removed from the list', (await slug(site.saveItems(ctxOf(pm), pA, { items: [] }))) === 'in-use');
+  } finally {
+    await app.close();
+    for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
   }
 }

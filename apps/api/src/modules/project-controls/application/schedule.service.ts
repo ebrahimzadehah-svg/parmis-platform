@@ -540,4 +540,65 @@ export class ScheduleService {
     if (existing) await trx.updateTable('pc_progress_points').set(v).where('id', '=', existing.id).execute();
     else await trx.insertInto('pc_progress_points').values({ id: toBin(uuidv7()), schedule_id: scheduleId, data_date: dataDate, ...v }).execute();
   }
+
+  /* ---------- for the site module (6.3; docs/modules/site.md): no permission of this module is asked, the site module
+     has checked its own on the project ---------- */
+
+  /* the leaf activities a daily report may name (code, name, planned dates, progress) */
+  async siteActivities(ctx: RequestContext, projectId: string): Promise<{ id: string; code: string; name: string; start: string | null; finish: string | null; progress: number }[]> {
+    const db = this.db(ctx);
+    const s = await db.selectFrom('pc_schedules').select(['id', 'calc_result']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (!s) return [];
+    const acts = await this.load(db, s.id);
+    const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
+    const calc = s.calc_result ? json<{ activities: { id: string; earlyStart?: string; earlyFinish?: string; start?: string; finish?: string }[] }>(s.calc_result).activities ?? [] : [];
+    const dates = new Map(calc.map((c) => [c.id, c]));
+    return acts.filter((a) => !parents.has(a.id)).map((a) => { const c = dates.get(a.id); return { id: a.id, code: a.code, name: a.name, start: c?.earlyStart ?? c?.start ?? null, finish: c?.earlyFinish ?? c?.finish ?? null, progress: a.progress }; });
+  }
+
+  async lockFor(ctx: RequestContext, projectId: string): Promise<string | null> { return this.periods.lockOf(this.db(ctx), projectId); }
+
+  /* Progress reported by approved daily reports (event site.progress.reported): the activities named get their percent and
+     actual dates, the schedule is recalculated and a progress point is recorded at the report's date (never moving the data
+     date back). Nothing changes inside the closed period. Activities that are not leaves or no longer exist are skipped. */
+  async applyReportedProgress(ctx: RequestContext, projectId: string, reportDate: string, items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[], actorUserId: string): Promise<'applied' | 'no-schedule' | 'locked' | 'nothing'> {
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+      if (!s) return 'no-schedule';
+      const lock = await this.periods.lockOf(trx, projectId);
+      const stored = day(s.data_date);
+      const dataDate = stored && stored > reportDate ? stored : reportDate;
+      if (lock && (reportDate <= lock || dataDate <= lock)) return 'locked';
+      const acts = await this.load(trx, s.id);
+      const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
+      const byId = new Map(acts.map((a) => [a.id, a]));
+      const touched: Act[] = [];
+      for (const it of items) {
+        const a = byId.get(it.activityId);
+        if (!a || parents.has(a.id)) continue;
+        const pct = Math.max(0, Math.min(100, Math.round(it.percent * 100) / 100));
+        a.progress = pct; a.actualStart = pct > 0 || it.actualStart ? (it.actualStart ?? a.actualStart) : null; a.actualFinish = pct >= 100 ? (it.actualFinish ?? reportDate) : null;
+        if (a.actualStart && a.actualStart > dataDate) a.actualStart = dataDate;
+        if (a.actualFinish && a.actualFinish > dataDate) a.actualFinish = dataDate;
+        touched.push(a);
+      }
+      if (!touched.length) return 'nothing';
+      const settings = await this.settingsOf(trx, s, dataDate);
+      const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null, await this.weightsFor(trx, projectId, settings, acts)));
+      if (!result.ok) return 'nothing';
+      const now = new Date(); const version = Number(s.version) + 1;
+      await trx.updateTable('pc_schedules').set({
+        data_date: dataDate, calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish,
+        calc_result: JSON.stringify({ activities: result.activities, totals: result.totals }), updated_at: instant(now), updated_by: toBin(actorUserId), version,
+      }).where('id', '=', s.id).execute();
+      for (const a of touched) {
+        await trx.updateTable('pc_activities').set({ progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish, updated_at: instant(now), updated_by: toBin(actorUserId) })
+          .where('id', '=', toBin(a.id)).where('schedule_id', '=', s.id).execute();
+      }
+      await this.point(trx, s.id, dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));
+      await this.audit.record(trx, ctx, { action: 'project-controls.progress.recorded', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(s.id), projectId, changes: { version, dataDate, items: touched.length, source: 'site' } });
+      await this.outbox.publish(trx, ctx, { type: 'project-controls.progress.recorded', aggregateType: 'schedule', aggregateId: fromBin(s.id), payload: { projectId, version, dataDate, actual: result.totals.actualPct, planned: result.totals.plannedPct, forecastFinish: result.totals.forecastFinish, source: 'site' } });
+      return 'applied';
+    });
+  }
 }
