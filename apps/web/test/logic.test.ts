@@ -57,9 +57,9 @@ describe('dates', () => {
 
 describe('preferences', () => {
   it('defaults to Persian and light, rejects unknown values', () => {
-    expect(loadPrefs(null)).toEqual({ lang: 'fa', theme: 'light', collapsed: false });
-    expect(loadPrefs({ getItem: () => '{"lang":"xx","theme":"neon","collapsed":true}' })).toEqual({ lang: 'fa', theme: 'light', collapsed: true });
-    expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"system"}' })).toEqual({ lang: 'fr', theme: 'system', collapsed: false });
+    expect(loadPrefs(null)).toEqual({ lang: 'fa', theme: 'light', collapsed: false, density: 'compact' });
+    expect(loadPrefs({ getItem: () => '{"lang":"xx","theme":"neon","collapsed":true}' })).toEqual({ lang: 'fa', theme: 'light', collapsed: true, density: 'compact' });
+    expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"system"}' })).toEqual({ lang: 'fr', theme: 'system', collapsed: false, density: 'compact' });
     expect(loadPrefs({ getItem: () => 'not json' }).lang).toBe('fa');
   });
   it('the language passed by the website link wins (/app/?lang=en)', () => {

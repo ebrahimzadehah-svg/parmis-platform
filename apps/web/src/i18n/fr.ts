@@ -62,7 +62,15 @@ export const fr: Dict = {
     collapse: 'Réduire la barre latérale', expand: 'Déplier la barre latérale', switchCompany: 'Changer de société', companies: 'Sociétés', legalEntities: 'Entités juridiques',
     settings: 'Paramètres de la société', language: 'Langue', theme: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Système', modules: 'Modules',
   },
+  shell: {
+    myWork: 'Mon travail', myDay: 'Ma journée', search: 'Rechercher ou aller à', searchLong: 'Rechercher projets, pages et actions…', quickCreate: 'Création rapide',
+    allProjects: 'Tous les projets', recentProjects: 'Projets', projectDashboard: 'Tableau de bord', team: 'Équipe', companyWork: 'Entreprise',
+    adminOnly: 'Administrateurs', help: 'Guide utilisateur', myAccess: 'Mes accès', density: 'Densité', compact: 'Compacte', comfortable: 'Confortable',
+    goTo: 'Aller à', create: 'Créer', noResults: 'Aucun résultat', newRequest: 'Nouvelle demande d’approbation', newProject: 'Nouveau projet', palette: 'Recherche et commandes',
+    today: 'Aujourd’hui', more: 'Plus', projectsNav: 'Projets', close: 'Fermer',
+  },
   home: {
+    today: 'Ma journée', summary: '{n} en attente · {o} en retard', summaryNone: 'Rien ne vous attend aujourd’hui.', overdue: '{n} j de retard', dueToday: 'Échéance aujourd’hui', dueIn: 'dans {n} j', noDue: 'Sans échéance', open: 'Ouvrir', myRequests: 'Mes demandes', noRequests: 'Aucune demande ouverte.', projectsTitle: 'Projets', allProjects: 'Tous les projets', noSchedule: 'Pas encore de planning', finish: 'Fin calculée', critical: '{n} critiques', timeline: 'Temps écoulé', noProjects: 'Aucun projet.', noProjectsHint: 'Les projets visibles apparaissent ici avec leur planning.', newProject: 'Nouveau projet', status: { active: 'Actif', planned: 'Planifié', 'on-hold': 'Suspendu', closed: 'Clôturé', archived: 'Archivé' },
     greeting: 'Bonjour, {name}', sub: 'Ce qui demande votre attention chez {company}.', openApprovals: 'En attente de vous', unread: 'Notifications non lues',
     projects: 'Projets visibles', members: 'Membres', inboxEmpty: 'Rien n\'attend votre décision.', recent: 'Dernières notifications',
     noNotifications: 'Pas encore de notification.', modulesTitle: 'Modules de votre abonnement', modulesNote: 'Les modules métier (chantier, HSE, risques, contrats…) arrivent dans les prochaines phases.',
@@ -90,6 +98,7 @@ export const fr: Dict = {
     binding: 'Rattachement', bindingFixed: 'Fixe', bindingMemberOf: 'Projets dont la personne est membre', permanent: 'Sans date de fin',
   },
   project: {
+    kpiFinish: 'Fin calculée', kpiPlanned: 'Fin prévue', kpiCritical: 'Activités critiques', kpiActivities: 'Activités', kpiTeam: 'Équipe', kpiElapsed: 'Temps écoulé', milestonesTitle: 'Prochains jalons', criticalTitle: 'Activités critiques', openSchedule: 'Ouvrir le planning', noScheduleYet: 'Ce projet n’a pas encore de planning.', createSchedule: 'Construire le planning', noMilestones: 'Aucun jalon à venir.', noCritical: 'Aucune activité critique.', after: '{n} j après la fin prévue', before: 'dans les délais', datesTitle: 'Dates clés', scheduleOff: 'Le contrôle de projet ne fait pas partie de l’abonnement.',
     open: 'Ouvrir l’espace projet', workspace: 'Espace projet', overview: 'Vue d’ensemble', team: 'Équipe', teamSub: 'Les membres de l’équipe reçoivent l’accès que leurs rôles donnent « dans les projets dont ils font partie ».',
     noTeam: 'Personne dans l’équipe pour l’instant.', since: 'depuis', remove: 'Retirer de l’équipe', removeSub: 'Son accès via l’équipe prend fin maintenant ; les rôles donnés directement restent.',
     addSub: 'Le membre reçoit aussitôt l’accès projet de ses rôles « projets dont je fais partie ».', notFound: 'Ce projet n’existe pas, ou il est hors de votre accès.',
@@ -97,6 +106,20 @@ export const fr: Dict = {
     find: 'Chercher un projet', none: 'Toute la société', empty: 'Aucun projet trouvé', hint: 'Projets visibles', choose: 'Choisir un projet',
   },
   schedule: {
+    ws: {
+      settings: 'Paramètres du planning', live: 'Calcul en direct, moteur du serveur', readOnly: 'Lecture seule : votre rôle permet de voir ce planning, pas de le modifier.',
+      all: 'Toutes les activités', critical: 'Critiques', near: 'Quasi critiques (≤10 j)', milestones: 'Jalons', columns: 'Colonnes', zoom: 'Échelle', day: 'Jour', week: 'Semaine', month: 'Mois',
+      criticalPath: 'Chemin critique', links: 'Liens', dataDate: 'Date d’état', undo: 'Annuler (⌘Z)', redo: 'Rétablir (⌘⇧Z)', addActivity: 'Activité', addMilestone: 'Jalon', addSummary: 'Récapitulatif',
+      delete: 'Supprimer', health: 'Qualité du planning', healthGood: 'bonne', issuesN: '{n} points', noPred: 'Sans prédécesseur', noSucc: 'Sans successeur', negFloat: 'Marge négative', hardC: 'Contraintes fortes',
+      general: 'Général', relationships: 'Relations', predecessors: 'Prédécesseurs', successors: 'Successeurs', addPred: 'Ajouter un prédécesseur…', none: 'Aucun', goTo: 'Cliquez un code pour y aller.',
+      lateStart: 'Début au plus tard', lateFinish: 'Fin au plus tard', floats: 'Marge totale / libre', wbs: 'WBS', constraint: 'Contrainte', removeConstraint: 'Retirer', durationWd: 'Durée (jours ouvrés)',
+      moved: 'Début au plus tôt le {date} défini', resized: 'Durée : {n} jours ouvrés', deleted: '« {name} » supprimée ; ses liens ont été retirés.', summaryDelete: 'Supprimez d’abord les activités de ce récapitulatif.',
+      loop: 'Cette modification crée une boucle et est refusée : ', invalidNow: 'Planning non valide : ', saveNow: 'Enregistrer', saving: 'Enregistrement…', unsavedN: 'Modifications non enregistrées', calcMs: '{ms} ms',
+      emptyTitle: 'Construisez le planning', emptyBody: 'Ajoutez des activités, indentez-les sous des récapitulatifs pour former l’OTP et liez-les. Dates et chemin critique se calculent pendant la saisie.',
+      importSoon: 'L’import P6 (XER), MS Project et Excel arrive à l’étape suivante.', newName: 'Nouvelle activité', newMilestone: 'Nouveau jalon', newSummary: 'Nouveau récapitulatif',
+      settingsSaveHint: 'Les paramètres sont enregistrés avec le planning.', search: 'Code ou nom', details: 'Détail', hideDetails: 'Masquer le détail', showDetails: 'Afficher le détail', expandAll: 'Tout déplier', collapseAll: 'Tout replier',
+      keyboard: 'Clavier : ↑↓ déplacer · Entrée durée · F2 renommer · Insert ajouter · Alt+→/← indenter · ⌘Z annuler · ⌘S enregistrer',
+    },
     tab: 'Planning', title: 'Planning', none: 'Pas encore de planning', calculated: 'Calculé {at} · version {v}', save: 'Enregistrer et calculer', discard: 'Annuler les modifications', saved: 'Planning enregistré et calculé.',
     start: 'Début du projet', calendar: 'Semaine de travail', deadline: 'Date limite', holidays: 'Jours fériés', holidaysHint: 'Dates au format 2026-03-21, séparées par des virgules.',
     calendars: { all: 'Tous les jours travaillés', fri: 'Vendredi chômé', thufri: 'Jeudi et vendredi chômés' },
@@ -117,6 +140,7 @@ export const fr: Dict = {
     },
   },
   modulePage: {
+    launcherTitle: 'Modules', launcherSub: 'Ce que votre entreprise utilise et ce qu’elle peut ajouter.', active: 'Utilisés', available: 'Hors abonnement', availableHint: 'Demandez à l’administrateur si vous en avez besoin.', open: 'Ouvrir',
     chooseProject: 'Ce module fonctionne dans un projet. Ouvrez-en un :', noProject: 'Vous ne voyez encore aucun projet.',
     notEntitled: 'Ce module ne fait pas partie de l’abonnement de votre société, ou votre rôle ne l’inclut pas.', coming: 'Ce module fait partie de votre abonnement et est en construction. Ses pages apparaîtront ici à sa publication.',
     noneInProject: 'Aucun module projet n’est encore actif. Rapports de chantier, contrôle de projet, QHSE et autres arrivent dans les prochaines phases.',

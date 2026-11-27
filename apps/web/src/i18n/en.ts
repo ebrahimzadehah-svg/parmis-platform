@@ -60,7 +60,15 @@ export const en = {
     collapse: 'Collapse sidebar', expand: 'Expand sidebar', switchCompany: 'Switch company', companies: 'Companies', legalEntities: 'Legal entities',
     settings: 'Company settings', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', modules: 'Modules',
   },
+  shell: {
+    myWork: 'My work', myDay: 'My day', search: 'Search or jump to', searchLong: 'Search projects, pages and actions…', quickCreate: 'Quick create',
+    allProjects: 'All projects', recentProjects: 'Projects', projectDashboard: 'Project dashboard', team: 'Team', companyWork: 'Company',
+    adminOnly: 'Administrators', help: 'User guide', myAccess: 'My access', density: 'Density', compact: 'Compact', comfortable: 'Comfortable',
+    goTo: 'Go to', create: 'Create', noResults: 'Nothing found', newRequest: 'New approval request', newProject: 'New project', palette: 'Search and commands',
+    today: 'Today', more: 'More', projectsNav: 'Projects', close: 'Close',
+  },
   home: {
+    today: 'My day', summary: '{n} waiting for you · {o} overdue', summaryNone: 'Nothing is waiting for you today.', overdue: '{n} d overdue', dueToday: 'Due today', dueIn: 'in {n} d', noDue: 'No deadline', open: 'Open', myRequests: 'My requests', noRequests: 'You have no open requests.', projectsTitle: 'Projects', allProjects: 'All projects', noSchedule: 'No schedule yet', finish: 'Calculated finish', critical: '{n} critical', timeline: 'Time elapsed', noProjects: 'No project yet.', noProjectsHint: 'Projects you can see appear here with their schedule.', newProject: 'New project', status: { active: 'Active', planned: 'Planned', 'on-hold': 'On hold', closed: 'Closed', archived: 'Archived' },
     greeting: 'Hello, {name}', sub: 'What needs your attention in {company}.', openApprovals: 'Waiting for you', unread: 'Unread notifications',
     projects: 'Projects you can see', members: 'Members', inboxEmpty: 'Nothing is waiting for your decision.', recent: 'Latest notifications',
     noNotifications: 'No notifications yet.', modulesTitle: 'Modules in your subscription', modulesNote: 'Business modules (site, HSE, risk, contracts…) arrive in the next phases.',
@@ -88,6 +96,7 @@ export const en = {
     binding: 'Binding', bindingFixed: 'Fixed', bindingMemberOf: 'Projects the person belongs to', permanent: 'No end date',
   },
   project: {
+    kpiFinish: 'Calculated finish', kpiPlanned: 'Planned end', kpiCritical: 'Critical activities', kpiActivities: 'Activities', kpiTeam: 'Team', kpiElapsed: 'Time elapsed', milestonesTitle: 'Next milestones', criticalTitle: 'Critical activities', openSchedule: 'Open schedule', noScheduleYet: 'This project has no schedule yet.', createSchedule: 'Build the schedule', noMilestones: 'No upcoming milestone.', noCritical: 'No critical activity.', after: '{n} d after the planned end', before: 'on time', datesTitle: 'Key dates', scheduleOff: 'Project controls is not part of your company’s subscription.',
     open: 'Open project workspace', workspace: 'Project workspace', overview: 'Overview', team: 'Team', teamSub: 'People in the team get the access their roles give "in the projects they belong to".',
     noTeam: 'No one in the team yet.', since: 'since', remove: 'Remove from the team', removeSub: 'Their access through the team ends now; roles given directly stay.',
     addSub: 'Team members get the project access of their "projects I belong to" roles at once.', notFound: 'This project does not exist, or it is outside your access.',
@@ -95,6 +104,20 @@ export const en = {
     find: 'Find a project', none: 'Whole company', empty: 'No project found', hint: 'Projects you can see', choose: 'Choose a project',
   },
   schedule: {
+    ws: {
+      settings: 'Schedule settings', live: 'Live calculation with the server engine', readOnly: 'Read only: your role can view this schedule but not change it.',
+      all: 'All activities', critical: 'Critical', near: 'Near-critical (≤10 d)', milestones: 'Milestones', columns: 'Columns', zoom: 'Zoom', day: 'Day', week: 'Week', month: 'Month',
+      criticalPath: 'Critical path', links: 'Relationships', dataDate: 'Data date', undo: 'Undo (⌘Z)', redo: 'Redo (⌘⇧Z)', addActivity: 'Activity', addMilestone: 'Milestone', addSummary: 'Summary',
+      delete: 'Delete', health: 'Schedule health', healthGood: 'good', issuesN: '{n} issues', noPred: 'No predecessor', noSucc: 'No successor', negFloat: 'Negative float', hardC: 'Hard constraints',
+      general: 'General', relationships: 'Relationships', predecessors: 'Predecessors', successors: 'Successors', addPred: 'Add predecessor…', none: 'None', goTo: 'Click a code to go to that activity.',
+      lateStart: 'Late start', lateFinish: 'Late finish', floats: 'Total / free float', wbs: 'WBS', constraint: 'Constraint', removeConstraint: 'Remove', durationWd: 'Duration (working days)',
+      moved: 'Start-no-earlier-than {date} set', resized: 'Duration set to {n} working days', deleted: '“{name}” deleted; its relationships were removed.', summaryDelete: 'Delete the activities under this summary first.',
+      loop: 'This change creates a loop and is refused: ', invalidNow: 'The schedule is not valid: ', saveNow: 'Save', saving: 'Saving…', unsavedN: 'Unsaved changes', calcMs: '{ms} ms',
+      emptyTitle: 'Build the schedule', emptyBody: 'Add activities, indent them under summaries to form the WBS, and link them. Dates and the critical path are calculated as you type.',
+      importSoon: 'Import from P6 (XER), MS Project and Excel arrives in the next step.', newName: 'New activity', newMilestone: 'New milestone', newSummary: 'New summary',
+      settingsSaveHint: 'Settings are saved with the schedule.', search: 'Code or name', details: 'Details', hideDetails: 'Hide details', showDetails: 'Show details', expandAll: 'Expand all', collapseAll: 'Collapse all',
+      keyboard: 'Keyboard: ↑↓ move · Enter edit duration · F2 rename · Insert add · Alt+→/← indent · ⌘Z undo · ⌘S save',
+    },
     tab: 'Schedule', title: 'Schedule', none: 'No schedule yet', calculated: 'Calculated {at} · version {v}', save: 'Save and calculate', discard: 'Discard changes', saved: 'Schedule saved and calculated.',
     start: 'Project start', calendar: 'Working week', deadline: 'Deadline', holidays: 'Holidays', holidaysHint: 'Dates as 2026-03-21, separated by commas.',
     calendars: { all: 'Every day is a working day', fri: 'Friday off', thufri: 'Thursday and Friday off' },
@@ -115,6 +138,7 @@ export const en = {
     },
   },
   modulePage: {
+    launcherTitle: 'Modules', launcherSub: 'What your company uses, and what it can add.', active: 'In use', available: 'Not in your subscription', availableHint: 'Ask your company administrator if you need it.', open: 'Open',
     chooseProject: 'This module works inside a project. Open one:', noProject: 'You do not see any project yet.',
     notEntitled: 'This module is not part of your company\'s subscription, or your role does not include it.', coming: 'This module is part of your subscription and is being built. Its pages appear here when it is released.',
     noneInProject: 'No project module is active yet. Site reports, project controls, HSE and other modules arrive in the next phases.',

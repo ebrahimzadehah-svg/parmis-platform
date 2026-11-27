@@ -33,7 +33,8 @@ export function ProjectsPage() {
     ]);
     return { projects: p.items, entities: le.items, units: ou.items };
   }, [], ['projects', 'structure']);
-  const [creating, setCreating] = useState(false);
+  /* ?new=1 (quick create, palette) opens the form at once */
+  const [creating, setCreating] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('new') === '1' && can('company-core.project.create'));
   return (
     <Shell crumbs={[{ label: t.nav.projects }]}>
       <PageHeader title={t.projects.title}>

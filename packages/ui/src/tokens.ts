@@ -201,3 +201,11 @@ export const BREAKPOINTS = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 }
 
 /** Motion: short and functional only. */
 export const MOTION = { fast: '120ms', base: '140ms', sheet: '180ms', ease: 'cubic-bezier(.2,.8,.2,1)' } as const;
+
+/** Navigation surfaces of the application shell (ADR-033, alternative B "Premium Hybrid"): a graphite sidebar beside a
+    light workspace. Independent of the content tokens so the workspace keeps its light surfaces. */
+export const NAV = {
+  light: { bg: '#15171C', fg: '#E7E8EA', fg2: '#9A9CA3', hover: '#1F2228', active: '#262A31', activeFg: '#FFFFFF', line: '#262931', tile: '#22A690' },
+  dark: { bg: '#0A0B0D', fg: '#E7E8EA', fg2: '#9A9CA3', hover: '#18181B', active: '#1D2026', activeFg: '#FFFFFF', line: '#1F1F23', tile: '#22A690' },
+} as const;
+export const NAV_VAR = { bg: '--nav-bg', fg: '--nav-fg', fg2: '--nav-fg-2', hover: '--nav-hover', active: '--nav-active', activeFg: '--nav-active-fg', line: '--nav-line', tile: '--nav-tile' } as const;

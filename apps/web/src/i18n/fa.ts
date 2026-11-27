@@ -62,7 +62,15 @@ export const fa: Dict = {
     collapse: 'جمع کردن نوار کناری', expand: 'باز کردن نوار کناری', switchCompany: 'تغییر شرکت', companies: 'شرکت‌ها', legalEntities: 'اشخاص حقوقی',
     settings: 'تنظیمات شرکت', language: 'زبان', theme: 'پوسته', light: 'روشن', dark: 'تیره', system: 'سیستم', modules: 'ماژول‌ها',
   },
+  shell: {
+    myWork: 'کار من', myDay: 'امروز من', search: 'جست‌وجو یا رفتن به…', searchLong: 'جست‌وجوی پروژه، صفحه و کار…', quickCreate: 'ایجاد سریع',
+    allProjects: 'همه‌ی پروژه‌ها', recentProjects: 'پروژه‌ها', projectDashboard: 'داشبورد پروژه', team: 'تیم', companyWork: 'شرکت',
+    adminOnly: 'مدیران', help: 'راهنمای کاربر', myAccess: 'دسترسی من', density: 'تراکم', compact: 'فشرده', comfortable: 'راحت',
+    goTo: 'برو به', create: 'ایجاد', noResults: 'چیزی پیدا نشد', newRequest: 'درخواست تأیید تازه', newProject: 'پروژه‌ی تازه', palette: 'جست‌وجو و فرمان',
+    today: 'امروز', more: 'بیشتر', projectsNav: 'پروژه‌ها', close: 'بستن',
+  },
   home: {
+    today: 'امروز من', summary: '{n} کار منتظر شماست · {o} مورد گذشته از مهلت', summaryNone: 'امروز چیزی منتظر شما نیست.', overdue: '{n} روز گذشته', dueToday: 'مهلت امروز', dueIn: '{n} روز دیگر', noDue: 'بدون مهلت', open: 'باز کردن', myRequests: 'درخواست‌های من', noRequests: 'درخواست بازی ندارید.', projectsTitle: 'پروژه‌ها', allProjects: 'همه‌ی پروژه‌ها', noSchedule: 'هنوز برنامه‌ی زمانی ندارد', finish: 'پایان محاسبه‌شده', critical: '{n} فعالیت بحرانی', timeline: 'زمان سپری‌شده', noProjects: 'هنوز پروژه‌ای نیست.', noProjectsHint: 'پروژه‌هایی که می‌بینید با برنامه‌ی زمانی‌شان این‌جا می‌آیند.', newProject: 'پروژه‌ی تازه', status: { active: 'فعال', planned: 'برنامه‌ریزی‌شده', 'on-hold': 'متوقف', closed: 'بسته', archived: 'بایگانی' },
     greeting: '{name}، سلام', sub: 'آنچه در {company} به توجه شما نیاز دارد.', openApprovals: 'در انتظار شما', unread: 'اعلان‌های خوانده‌نشده',
     projects: 'پروژه‌های قابل مشاهده', members: 'اعضا', inboxEmpty: 'چیزی در انتظار تصمیم شما نیست.', recent: 'تازه‌ترین اعلان‌ها',
     noNotifications: 'هنوز اعلانی نیست.', modulesTitle: 'ماژول‌های اشتراک شما', modulesNote: 'ماژول‌های کسب‌وکار (کارگاه، HSE، ریسک، قراردادها…) در فازهای بعد می‌آیند.',
@@ -90,6 +98,7 @@ export const fa: Dict = {
     binding: 'پیوند', bindingFixed: 'ثابت', bindingMemberOf: 'پروژه‌هایی که شخص عضو آن است', permanent: 'بدون تاریخ پایان',
   },
   project: {
+    kpiFinish: 'پایان محاسبه‌شده', kpiPlanned: 'پایان برنامه‌ریزی‌شده', kpiCritical: 'فعالیت بحرانی', kpiActivities: 'فعالیت‌ها', kpiTeam: 'تیم', kpiElapsed: 'زمان سپری‌شده', milestonesTitle: 'نقاط عطف پیش رو', criticalTitle: 'فعالیت‌های بحرانی', openSchedule: 'باز کردن برنامه', noScheduleYet: 'این پروژه هنوز برنامه‌ی زمانی ندارد.', createSchedule: 'ساختن برنامه', noMilestones: 'نقطه‌ی عطف پیش رویی نیست.', noCritical: 'فعالیت بحرانی‌ای نیست.', after: '{n} روز بعد از پایان برنامه‌ریزی‌شده', before: 'در مهلت', datesTitle: 'تاریخ‌های کلیدی', scheduleOff: 'ماژول کنترل پروژه در اشتراک شرکت شما نیست.',
     open: 'باز کردن فضای پروژه', workspace: 'فضای کاری پروژه', overview: 'نمای کلی', team: 'تیم', teamSub: 'اعضای تیم دسترسی‌ای را می‌گیرند که نقش‌هایشان «در پروژه‌هایی که عضو آن‌اند» می‌دهد.',
     noTeam: 'هنوز کسی در تیم نیست.', since: 'از', remove: 'برداشتن از تیم', removeSub: 'دسترسی او از راه تیم همین حالا پایان می‌یابد؛ نقش‌هایی که مستقیم داده شده می‌مانند.',
     addSub: 'عضو تیم فوراً دسترسی پروژه‌ای نقش‌های «پروژه‌هایی که عضو آن‌ام» را می‌گیرد.', notFound: 'این پروژه وجود ندارد یا بیرون از دسترسی شماست.',
@@ -97,6 +106,20 @@ export const fa: Dict = {
     find: 'جست‌وجوی پروژه', none: 'کل شرکت', empty: 'پروژه‌ای پیدا نشد', hint: 'پروژه‌هایی که می‌بینید', choose: 'انتخاب پروژه',
   },
   schedule: {
+    ws: {
+      settings: 'تنظیمات برنامه', live: 'محاسبه‌ی زنده با موتور سرور', readOnly: 'فقط خواندنی: نقش شما اجازه‌ی دیدن این برنامه را می‌دهد، نه تغییر آن.',
+      all: 'همه‌ی فعالیت‌ها', critical: 'بحرانی', near: 'نزدیک بحرانی (≤۱۰ روز)', milestones: 'نقاط عطف', columns: 'ستون‌ها', zoom: 'مقیاس', day: 'روز', week: 'هفته', month: 'ماه',
+      criticalPath: 'مسیر بحرانی', links: 'رابطه‌ها', dataDate: 'تاریخ وضعیت', undo: 'برگرداندن (⌘Z)', redo: 'دوباره (⌘⇧Z)', addActivity: 'فعالیت', addMilestone: 'نقطه‌ی عطف', addSummary: 'سرگروه',
+      delete: 'حذف', health: 'کیفیت برنامه', healthGood: 'خوب', issuesN: '{n} مورد', noPred: 'بی‌پیش‌نیاز', noSucc: 'بی‌پسین', negFloat: 'شناوری منفی', hardC: 'قید سخت',
+      general: 'عمومی', relationships: 'رابطه‌ها', predecessors: 'پیش‌نیازها', successors: 'پسین‌ها', addPred: 'افزودن پیش‌نیاز…', none: 'هیچ', goTo: 'روی کد بزنید تا به آن فعالیت بروید.',
+      lateStart: 'شروع دیر', lateFinish: 'پایان دیر', floats: 'شناوری کل / آزاد', wbs: 'WBS', constraint: 'قید', removeConstraint: 'برداشتن', durationWd: 'مدت (روز کاری)',
+      moved: 'قید «شروع نه زودتر از {date}» ثبت شد', resized: 'مدت به {n} روز کاری تغییر کرد', deleted: '«{name}» حذف شد؛ رابطه‌هایش برداشته شد.', summaryDelete: 'اول فعالیت‌های زیر این سرگروه را حذف کنید.',
+      loop: 'این تغییر حلقه می‌سازد و پذیرفته نمی‌شود: ', invalidNow: 'برنامه معتبر نیست: ', saveNow: 'ذخیره', saving: 'در حال ذخیره…', unsavedN: 'تغییرهای ذخیره‌نشده', calcMs: '{ms} میلی‌ثانیه',
+      emptyTitle: 'برنامه را بسازید', emptyBody: 'فعالیت اضافه کنید، آن‌ها را زیر سرگروه‌ها تورفتگی بدهید تا WBS ساخته شود و به هم پیوند بدهید. تاریخ‌ها و مسیر بحرانی همان لحظه حساب می‌شود.',
+      importSoon: 'ورود از P6 (XER)، MS Project و اکسل در گام بعد می‌آید.', newName: 'فعالیت تازه', newMilestone: 'نقطه‌ی عطف تازه', newSummary: 'سرگروه تازه',
+      settingsSaveHint: 'تنظیمات همراه برنامه ذخیره می‌شود.', search: 'کد یا نام', details: 'جزئیات', hideDetails: 'بستن جزئیات', showDetails: 'نمایش جزئیات', expandAll: 'باز کردن همه', collapseAll: 'بستن همه',
+      keyboard: 'کیبورد: ↑↓ حرکت · Enter ویرایش مدت · F2 تغییر نام · Insert افزودن · Alt+→/← تورفتگی · ⌘Z برگرداندن · ⌘S ذخیره',
+    },
     tab: 'برنامه‌ی زمانی', title: 'برنامه‌ی زمانی', none: 'هنوز برنامه‌ای ثبت نشده', calculated: 'محاسبه: {at} · نسخه‌ی {v}', save: 'ذخیره و محاسبه', discard: 'کنار گذاشتن تغییرها', saved: 'برنامه ذخیره و محاسبه شد.',
     start: 'شروع پروژه', calendar: 'هفته‌ی کاری', deadline: 'مهلت پایان', holidays: 'تعطیلات', holidaysHint: 'تاریخ‌ها به شکل 2026-03-21، جداشده با ویرگول.',
     calendars: { all: 'همه‌ی روزها کاری', fri: 'جمعه تعطیل', thufri: 'پنجشنبه و جمعه تعطیل' },
@@ -117,6 +140,7 @@ export const fa: Dict = {
     },
   },
   modulePage: {
+    launcherTitle: 'ماژول‌ها', launcherSub: 'آنچه شرکت شما استفاده می‌کند و آنچه می‌تواند اضافه کند.', active: 'در حال استفاده', available: 'در اشتراک شما نیست', availableHint: 'اگر لازم دارید، به مدیر شرکت بگویید.', open: 'باز کردن',
     chooseProject: 'این ماژول درون پروژه کار می‌کند. یک پروژه را باز کنید:', noProject: 'هنوز پروژه‌ای برای شما قابل دیدن نیست.',
     notEntitled: 'این ماژول در اشتراک شرکت شما نیست، یا نقش شما شامل آن نمی‌شود.', coming: 'این ماژول در اشتراک شماست و در حال ساخت است. وقتی منتشر شود، صفحه‌هایش این‌جا می‌آید.',
     noneInProject: 'هنوز هیچ ماژول پروژه‌ای فعال نیست. گزارش کارگاه، کنترل پروژه، HSE و ماژول‌های دیگر در فازهای بعد می‌آیند.',

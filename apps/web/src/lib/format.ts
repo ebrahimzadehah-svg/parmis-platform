@@ -17,6 +17,7 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   const loc = LOCALE[lang];
   const cal = lang === 'fa' ? 'fa-IR-u-ca-persian' : loc;
   const n0 = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 });
+  const p0 = new Intl.NumberFormat(loc, { style: 'percent', maximumFractionDigits: 0 });
   const date = new Intl.DateTimeFormat(cal, lang === 'fa' ? { year: 'numeric', month: '2-digit', day: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' });
   const dateTime = new Intl.DateTimeFormat(cal, lang === 'fa'
     ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
@@ -26,6 +27,8 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   return {
     lang,
     num: (v: number) => n0.format(v),
+    /* 0..1 as a percentage in the reader's convention (Persian: ۶۰٪) */
+    pct: (v: number) => p0.format(v),
     date: (v: string | Date | null | undefined) => { const d = toInstant(v); return d ? date.format(d) : dash; },
     dateTime: (v: string | Date | null | undefined) => { const d = toInstant(v); return d ? dateTime.format(d) : dash; },
     ago: (v: string | Date | null | undefined) => {

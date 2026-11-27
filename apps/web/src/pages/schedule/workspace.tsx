@@ -1,0 +1,648 @@
+/* Schedule workspace of project controls (design B, ADR-033; PHASE6_PLAN 6.1 step PC-1; legacy inventory:
+   docs/modules/LEGACY_PROJECT_CONTROLS_INVENTORY.md). Full width: WBS grid synced with an interactive Gantt, a tabbed
+   details panel below. Every edit is calculated at once in the browser with the SAME engine as the server
+   (@pax/domain calculateSchedule: D-01 cycles and D-02 zero durations refused); Save sends the whole schedule and the
+   server calculates again and is the authority (PUT /project-controls/projects/:id/schedule, version guarded).
+   Only real data: no progress, baseline or resource figures are shown until those steps exist. */
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import {
+  AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, CalendarClock, ChevronDown, ChevronRight, Columns3, Diamond, Filter, FolderTree, GitBranch, IndentDecrease,
+  IndentIncrease, Link2, Minus, PanelBottomClose, PanelBottomOpen, Plus, Redo2, Save, Search, Settings2, ShieldCheck, Trash2, Undo2, Upload, Zap,
+} from 'lucide-react';
+import {
+  Button, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
+  Tabs, TabsContent, TabsList, TabsTrigger, Tooltip,
+} from '@pax/ui';
+import { calculateSchedule, type ScheduledActivity } from '@pax/domain';
+import { api, ApiError } from '@/lib/api';
+import { invalidate } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { usePrefs } from '@/lib/prefs';
+import { errorText, SelectField, TextField, useToast } from '@/lib/ui';
+
+type Rel = 'FS' | 'SS' | 'FF' | 'SF' | 'FSM';
+type Cal = 'all' | 'fri' | 'thufri';
+type Zoom = 'day' | 'week' | 'month';
+type FilterKey = 'all' | 'critical' | 'near' | 'milestones';
+interface Row {
+  id: string; parentId: string | null; code: string; name: string; dur: number; milestone: boolean; kind: 'start' | 'finish' | null;
+  preds: { id: string; type: Rel; lag: number }[]; constraint: { type: string; date: string | null } | null;
+}
+interface Settings { startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null }
+export interface ScheduleData {
+  schedule: null | { version: number; startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null; calculatedAt: string | null; finish: string | null };
+  activities: { id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null; constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: Rel; lagDays: number }[]; result?: ScheduledActivity | null }[];
+  canManage: boolean;
+}
+interface Model { rows: Row[]; settings: Settings }
+
+const PPD: Record<Zoom, number> = { day: 22, week: 7, month: 2.4 };
+const DAY = 86_400_000;
+const dn = (iso: string) => Math.round(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / DAY);
+const iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+const today = () => new Date().toISOString().slice(0, 10);
+
+function fromApi(d: ScheduleData): Model {
+  return {
+    rows: d.activities.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code, name: a.name, dur: a.durationDays, milestone: a.milestone, kind: a.milestoneKind, preds: a.predecessors.map((p) => ({ id: p.id, type: p.type, lag: p.lagDays })), constraint: a.constraint })),
+    settings: d.schedule ? { startDate: d.schedule.startDate, calendar: d.schedule.calendar, holidays: d.schedule.holidays, deadline: d.schedule.deadline, dataDate: d.schedule.dataDate } : { startDate: today(), calendar: 'fri', holidays: [], deadline: null, dataDate: null },
+  };
+}
+
+interface Ok { ok: true; finish: string; rows: Map<string, ScheduledActivity>; ms: number }
+interface Bad { ok: false; issues: { code: string; activityIds: string[] }[]; ms: number }
+function calc(m: Model, kids: Map<string, string[]>): Ok | Bad {
+  const t0 = performance.now();
+  if (!m.rows.length) return { ok: true, finish: m.settings.startDate, rows: new Map(), ms: 0 };
+  const r = calculateSchedule({
+    start: m.settings.startDate, calendar: { mode: m.settings.calendar, holidays: m.settings.holidays }, deadline: m.settings.deadline,
+    activities: m.rows.map((a) => ({
+      id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.kind ?? undefined,
+      predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })), constraint: a.constraint ? { type: a.constraint.type as never, date: a.constraint.date } : null,
+    })),
+  });
+  const ms = performance.now() - t0;
+  return r.ok ? { ok: true, finish: r.projectFinish, rows: new Map(r.activities.map((x) => [x.id, x])), ms } : { ok: false, issues: r.issues, ms };
+}
+
+export function ScheduleWorkspace({ projectId, data }: { projectId: string; data: ScheduleData }) {
+  const { t, fmt } = useT();
+  const s = t.schedule; const w = t.schedule.ws;
+  const toast = useToast();
+  const { density, dir } = usePrefs();
+  const rtl = dir === 'rtl';
+  const rowH = density === 'compact' ? 28 : 34;
+  const edit = data.canManage;
+
+  /* model with undo/redo; `saved` is what the server holds */
+  const saved = useMemo(() => fromApi(data), [data]);
+  const [hist, setHist] = useState<{ past: Model[]; now: Model; future: Model[] }>(() => ({ past: [], now: saved, future: [] }));
+  const m = hist.now;
+  const commit = useCallback((next: Model) => setHist((h) => ({ past: [...h.past.slice(-79), h.now], now: next, future: [] })), []);
+  const undo = () => setHist((h) => (h.past.length ? { past: h.past.slice(0, -1), now: h.past[h.past.length - 1]!, future: [h.now, ...h.future] } : h));
+  const redo = () => setHist((h) => (h.future.length ? { past: [...h.past, h.now], now: h.future[0]!, future: h.future.slice(1) } : h));
+  const dirty = m !== saved && JSON.stringify(m) !== JSON.stringify(saved);
+  useEffect(() => { if (!dirty) return; const h = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h); }, [dirty]);
+
+  const byId = useMemo(() => new Map(m.rows.map((a) => [a.id, a])), [m.rows]);
+  const kids = useMemo(() => { const k = new Map<string, string[]>(); for (const a of m.rows) if (a.parentId) k.set(a.parentId, [...(k.get(a.parentId) ?? []), a.id]); return k; }, [m.rows]);
+  const level = useMemo(() => { const l = new Map<string, number>(); for (const a of m.rows) l.set(a.id, a.parentId ? (l.get(a.parentId) ?? 0) + 1 : 0); return l; }, [m.rows]);
+  const succs = useMemo(() => { const k = new Map<string, { id: string; type: Rel; lag: number }[]>(); for (const a of m.rows) for (const p of a.preds) k.set(p.id, [...(k.get(p.id) ?? []), { id: a.id, type: p.type, lag: p.lag }]); return k; }, [m.rows]);
+  const result = useMemo(() => calc(m, kids), [m, kids]);
+  const [lastGood, setLastGood] = useState<Ok | null>(null);
+  useEffect(() => { if (result.ok) setLastGood(result); }, [result]);
+  const cur: Ok | null = result.ok ? result : lastGood;
+  const bad = new Set(result.ok ? [] : result.issues.flatMap((i) => i.activityIds));
+
+  const [sel, setSel] = useState<string | null>(m.rows[0]?.id ?? null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [zoom, setZoom] = useState<Zoom>('week');
+  const [filter, setFilter] = useState<FilterKey>('all');
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState({ critical: true, links: true, dataDate: true });
+  const [cols, setCols] = useState({ start: true, finish: true, float: true, ffloat: false, ls: false, lf: false, preds: false });
+  const [panel, setPanel] = useState(() => window.innerWidth >= 768);
+  const [leftW, setLeftW] = useState(() => (window.innerWidth < 768 ? 230 : 560));
+  const [editing, setEditing] = useState<{ id: string; field: 'dur' | 'name' | 'code' } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [serverIssues, setServerIssues] = useState<Set<string>>(new Set());
+
+  /* calendar of this schedule, for converting drags into working days */
+  const working = useCallback((d: number) => {
+    const wd = new Date(d * DAY).getUTCDay();
+    if (m.settings.calendar === 'fri' && wd === 5) return false;
+    if (m.settings.calendar === 'thufri' && (wd === 4 || wd === 5)) return false;
+    return !m.settings.holidays.includes(iso(d));
+  }, [m.settings]);
+  const workDays = (from: number, to: number) => { let c = 0; for (let d = from; d <= to; d++) if (working(d)) c++; return c; };
+
+  /* visible rows */
+  const rows = useMemo(() => {
+    const ql = q.trim().toLowerCase();
+    const match = (a: Row) => {
+      if (kids.has(a.id)) return false;
+      if (ql && !(a.code.toLowerCase().includes(ql) || a.name.toLowerCase().includes(ql))) return false;
+      const r = cur?.rows.get(a.id);
+      if (filter === 'critical') return Boolean(r?.critical);
+      if (filter === 'near') return r ? (r.totalFloat ?? 99) <= 10 : false;
+      if (filter === 'milestones') return a.milestone;
+      return true;
+    };
+    const filtered = filter !== 'all' || Boolean(ql);
+    const keep = new Set<string>();
+    if (filtered) for (const a of m.rows) if (match(a)) { let x: Row | undefined = a; while (x) { keep.add(x.id); x = x.parentId ? byId.get(x.parentId) : undefined; } }
+    const hidden = (a: Row) => { let x = a.parentId ? byId.get(a.parentId) : undefined; while (x) { if (collapsed.has(x.id)) return true; x = x.parentId ? byId.get(x.parentId) : undefined; } return false; };
+    return m.rows.filter((a) => (filtered ? keep.has(a.id) : !hidden(a)));
+  }, [m.rows, collapsed, filter, q, cur, kids, byId]);
+
+  /* timeline */
+  const [t0, t1] = useMemo(() => {
+    let lo = dn(m.settings.startDate); let hi = lo + 120;
+    if (cur) for (const r of cur.rows.values()) { lo = Math.min(lo, dn(r.earlyStart)); hi = Math.max(hi, dn(r.earlyFinish)); }
+    return [lo - 7, hi + 30];
+  }, [cur, m.settings.startDate]);
+  const ppd = PPD[zoom];
+  const W = (t1 - t0) * ppd;
+  const X = (d: number, wid = 0) => (rtl ? W - (d - t0) * ppd - wid : (d - t0) * ppd);
+
+  /* ---------- structure editing ---------- */
+  const setRow = (id: string, patch: Partial<Row>) => commit({ ...m, rows: m.rows.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
+  const subtreeEnd = (rs: Row[], idx: number) => { const id = rs[idx]!.id; let e = idx; const inSub = (r: Row) => { let p = r.parentId; while (p) { if (p === id) return true; p = rs.find((x) => x.id === p)?.parentId ?? null; } return false; }; while (e + 1 < rs.length && inSub(rs[e + 1]!)) e++; return e; };
+  const nextCode = (prefix: string) => { let n = (m.rows.length + 1) * 10; const used = new Set(m.rows.map((r) => r.code.toLowerCase())); while (used.has(`${prefix}${n}`.toLowerCase())) n += 10; return `${prefix}${n}`; };
+  const add = (kind: 'activity' | 'milestone' | 'summary') => {
+    const id = crypto.randomUUID();
+    const s0 = sel ? byId.get(sel) : undefined;
+    const parent = s0 ? (kids.has(s0.id) ? s0.id : s0.parentId) : null;
+    const row: Row = {
+      id, parentId: parent, code: nextCode(kind === 'milestone' ? 'M' : kind === 'summary' ? 'W' : 'A'),
+      name: kind === 'milestone' ? w.newMilestone : kind === 'summary' ? w.newSummary : w.newName, dur: kind === 'activity' ? 5 : 0,
+      milestone: kind === 'milestone', kind: kind === 'milestone' ? 'finish' : null,
+      preds: s0 && !kids.has(s0.id) && kind !== 'summary' ? [{ id: s0.id, type: 'FS', lag: 0 }] : [], constraint: null,
+    };
+    let rs = [...m.rows];
+    const idx = s0 ? rs.findIndex((r) => r.id === s0.id) : rs.length - 1;
+    const at = idx < 0 ? rs.length : (kids.has(s0!.id) ? subtreeEnd(rs, idx) : subtreeEnd(rs, idx)) + 1;
+    rs = [...rs.slice(0, at), row, ...rs.slice(at)];
+    if (kind === 'summary') { const child: Row = { id: crypto.randomUUID(), parentId: id, code: nextCode('A'), name: w.newName, dur: 5, milestone: false, kind: null, preds: [], constraint: null }; rs = [...rs.slice(0, at + 1), child, ...rs.slice(at + 1)]; }
+    commit({ ...m, rows: rs }); setSel(id); setEditing({ id, field: 'name' });
+  };
+  const remove = () => {
+    const a = sel ? byId.get(sel) : undefined; if (!a) return;
+    if (kids.has(a.id)) { toast(w.summaryDelete, 'danger'); return; }
+    const i = m.rows.findIndex((r) => r.id === a.id);
+    commit({ ...m, rows: m.rows.filter((r) => r.id !== a.id).map((r) => ({ ...r, preds: r.preds.filter((p) => p.id !== a.id) })) });
+    setSel(m.rows[i + 1]?.id ?? m.rows[i - 1]?.id ?? null);
+    toast(fill(w.deleted, { name: a.name }));
+  };
+  const indent = () => {
+    const a = sel ? byId.get(sel) : undefined; if (!a) return;
+    const i = m.rows.findIndex((r) => r.id === a.id);
+    const prevSibling = [...m.rows.slice(0, i)].reverse().find((r) => r.parentId === a.parentId);
+    if (!prevSibling || prevSibling.milestone) return;
+    commit({ ...m, rows: m.rows.map((r) => (r.id === a.id ? { ...r, parentId: prevSibling.id } : r.id === prevSibling.id ? { ...r, preds: [] } : r)) });
+  };
+  const outdent = () => {
+    const a = sel ? byId.get(sel) : undefined; if (!a || !a.parentId) return;
+    const parent = byId.get(a.parentId)!;
+    let rs = [...m.rows]; const i = rs.findIndex((r) => r.id === a.id); const e = subtreeEnd(rs, i);
+    const block = rs.slice(i, e + 1); rs = [...rs.slice(0, i), ...rs.slice(e + 1)];
+    const pi = rs.findIndex((r) => r.id === parent.id); const pe = subtreeEnd(rs, pi);
+    block[0] = { ...block[0]!, parentId: parent.parentId };
+    rs = [...rs.slice(0, pe + 1), ...block, ...rs.slice(pe + 1)];
+    commit({ ...m, rows: rs });
+  };
+  const move = (dirn: -1 | 1) => {
+    const a = sel ? byId.get(sel) : undefined; if (!a) return;
+    let rs = [...m.rows]; const i = rs.findIndex((r) => r.id === a.id); const e = subtreeEnd(rs, i);
+    const sibs = rs.map((r, k) => ({ r, k })).filter(({ r }) => r.parentId === a.parentId);
+    const pos = sibs.findIndex(({ r }) => r.id === a.id); const other = sibs[pos + dirn]; if (!other) return;
+    const block = rs.slice(i, e + 1);
+    if (dirn < 0) { const oi = other.k; rs = [...rs.slice(0, oi), ...block, ...rs.slice(oi, i), ...rs.slice(e + 1)]; }
+    else { const oe = subtreeEnd(rs, other.k); rs = [...rs.slice(0, i), ...rs.slice(e + 1, oe + 1), ...block, ...rs.slice(oe + 1)]; }
+    commit({ ...m, rows: rs });
+  };
+
+  /* ---------- save ---------- */
+  const save = async () => {
+    if (!result.ok) { toast(w.invalidNow + result.issues.flatMap((i) => i.activityIds.map((id) => byId.get(id)?.code ?? id)).join(', '), 'danger'); return; }
+    setSaving(true);
+    try {
+      await api('PUT', `/project-controls/projects/${projectId}/schedule`, { body: {
+        version: data.schedule?.version ?? null, startDate: m.settings.startDate, calendar: m.settings.calendar, holidays: m.settings.holidays, deadline: m.settings.deadline, dataDate: m.settings.dataDate,
+        activities: m.rows.map((a) => ({ id: a.id, parentId: a.parentId, code: a.code.trim(), name: a.name.trim() || a.code, durationDays: a.milestone || kids.has(a.id) ? 0 : a.dur, milestone: a.milestone && !kids.has(a.id), milestoneKind: a.milestone ? a.kind ?? 'finish' : null, constraint: a.constraint, predecessors: kids.has(a.id) ? [] : a.preds.map((p) => ({ id: p.id, type: p.type, lagDays: p.lag })) })),
+      } });
+      toast(s.saved); setServerIssues(new Set()); invalidate('schedule');
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'schedule-invalid') { setServerIssues(new Set(e.errors.flatMap((x) => x.message.split(',')))); toast(s.invalid, 'danger'); }
+      else if (e instanceof ApiError && e.code === 'conflict') toast(s.conflict, 'danger');
+      else toast(errorText(t, e), 'danger');
+    } finally { setSaving(false); }
+  };
+
+  /* ---------- keyboard ---------- */
+  const onKey = (e: React.KeyboardEvent) => {
+    if (editing) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (edit && dirty) void save(); return; }
+    const i = rows.findIndex((r) => r.id === sel);
+    if (e.key === 'ArrowDown' && !e.altKey) { e.preventDefault(); if (i < rows.length - 1) setSel(rows[i + 1]!.id); }
+    else if (e.key === 'ArrowUp' && !e.altKey) { e.preventDefault(); if (i > 0) setSel(rows[i - 1]!.id); }
+    else if (!edit) return;
+    else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); if ((e.key === 'ArrowLeft') === rtl) indent(); else outdent(); }
+    else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'Enter' && sel && !kids.has(sel) && !byId.get(sel)?.milestone) { e.preventDefault(); setEditing({ id: sel, field: 'dur' }); }
+    else if (e.key === 'F2' && sel) { e.preventDefault(); setEditing({ id: sel, field: 'name' }); }
+    else if (e.key === 'Insert') { e.preventDefault(); add('activity'); }
+    else if (e.key === 'Delete') { e.preventDefault(); remove(); }
+    else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  };
+
+  /* ---------- health (live subset of DCMA-14) ---------- */
+  const health = useMemo(() => {
+    const leaves = m.rows.filter((a) => !kids.has(a.id));
+    const noPred = leaves.filter((a) => a.preds.length === 0 && !(a.milestone && a.kind === 'start')).length;
+    const lastId = cur ? [...cur.rows.values()].filter((r) => !r.summary).sort((a, b) => b.earlyFinish.localeCompare(a.earlyFinish))[0]?.id : undefined;
+    const noSucc = leaves.filter((a) => !(succs.get(a.id)?.length) && a.id !== lastId).length;
+    const neg = cur ? [...cur.rows.values()].filter((r) => (r.totalFloat ?? 0) < 0).length : 0;
+    const hard = m.rows.filter((a) => a.constraint && !['SNET', 'FNET'].includes(a.constraint.type)).length;
+    return { noPred, noSucc, neg, hard, n: noPred + noSucc + neg };
+  }, [m.rows, kids, succs, cur]);
+
+  const a = sel ? byId.get(sel) : undefined;
+  const crit = cur ? [...cur.rows.values()].filter((r) => r.critical && !r.summary).length : 0;
+  const late = cur && m.settings.deadline ? cur.finish > m.settings.deadline : false;
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* header strip */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-4 py-2">
+        <Stat label={s.finish} value={cur && m.rows.length ? <span className={late ? 'text-danger' : undefined}>{fmt.date(cur.finish)}</span> : '—'} />
+        {m.settings.deadline && <Stat label={s.deadline} value={fmt.date(m.settings.deadline)} />}
+        <Stat label={w.critical} value={fmt.num(crit)} />
+        <Stat label={s.calendar} value={s.calendars[m.settings.calendar]} />
+        {m.rows.length > 0 && (
+          <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)} · ${w.noSucc} ${fmt.num(health.noSucc)} · ${w.negFloat} ${fmt.num(health.neg)} · ${w.hardC} ${fmt.num(health.hard)}`}>
+            <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium', health.n === 0 ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
+              {health.n === 0 ? <ShieldCheck className="size-3.5" /> : <AlertTriangle className="size-3.5" />}{w.health}: {health.n === 0 ? w.healthGood : fill(w.issuesN, { n: fmt.num(health.n) })}
+            </span>
+          </Tooltip>
+        )}
+        <span className="ms-auto inline-flex items-center gap-1 text-2xs text-fg-2"><Zap className="size-3 text-accent" />{w.live} · <span className="num" dir="ltr">{result.ms.toFixed(1)} ms</span></span>
+        {data.schedule && <span className="text-2xs text-fg-2">{fill(s.calculated, { at: fmt.dateTime(data.schedule.calculatedAt), v: fmt.num(data.schedule.version) })}</span>}
+      </div>
+
+      {/* toolbar */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface px-3 py-1.5">
+        {edit && <>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="sm" variant="primary"><Plus className="size-3.5" />{w.addActivity}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => add('activity')}><Plus className="size-4" />{w.addActivity}<span className="ms-auto text-2xs text-fg-2" dir="ltr">Insert</span></DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => add('milestone')}><Diamond className="size-4" />{w.addMilestone}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => add('summary')}><FolderTree className="size-4" />{w.addSummary}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IconBtn label={w.delete} onClick={remove} disabled={!a}><Trash2 /></IconBtn>
+          <IconBtn label={s.outdent} onClick={outdent} disabled={!a?.parentId}><IndentDecrease className="flip-rtl" /></IconBtn>
+          <IconBtn label={s.indent} onClick={indent} disabled={!a}><IndentIncrease className="flip-rtl" /></IconBtn>
+          <IconBtn label={s.up} onClick={() => move(-1)} disabled={!a}><ArrowUp /></IconBtn>
+          <IconBtn label={s.down} onClick={() => move(1)} disabled={!a}><ArrowDown /></IconBtn>
+          <span className="mx-1 h-5 w-px bg-line" />
+          <IconBtn label={w.undo} onClick={undo} disabled={!hist.past.length}><Undo2 /></IconBtn>
+          <IconBtn label={w.redo} onClick={redo} disabled={!hist.future.length}><Redo2 /></IconBtn>
+          <span className="mx-1 h-5 w-px bg-line" />
+        </>}
+        <div className="relative">
+          <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-2" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={w.search} aria-label={w.search} className="h-7 w-44 rounded-md border border-line bg-surface-2 ps-7 pe-2 text-xs outline-none focus:border-accent" />
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="sm" variant={filter === 'all' ? 'secondary' : 'subtle'}><Filter className="size-3.5" />{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones } as Record<FilterKey, string>)[filter]}<ChevronDown className="size-3" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start">{(['all', 'critical', 'near', 'milestones'] as FilterKey[]).map((f) => <DropdownMenuItem key={f} onSelect={() => setFilter(f)}>{({ all: w.all, critical: w.critical, near: w.near, milestones: w.milestones } as Record<FilterKey, string>)[f]}</DropdownMenuItem>)}</DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="sm" variant="secondary"><Columns3 className="size-3.5" />{w.columns}</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuLabel>{w.columns}</DropdownMenuLabel>
+            {([['start', s.es], ['finish', s.ef], ['float', s.tf], ['ffloat', w.floats], ['ls', w.lateStart], ['lf', w.lateFinish], ['preds', s.predecessors]] as [keyof typeof cols, string][]).map(([k, l]) => (
+              <DropdownMenuCheckboxItem key={k} checked={cols[k]} onCheckedChange={(v) => setCols((c) => ({ ...c, [k]: v === true }))} onSelect={(e) => e.preventDefault()}>{l}</DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <IconBtn label={collapsed.size ? w.expandAll : w.collapseAll} onClick={() => setCollapsed((c) => (c.size ? new Set() : new Set(kids.keys())))}><FolderTree /></IconBtn>
+        <span className="mx-1 h-5 w-px bg-line" />
+        <div role="radiogroup" aria-label={w.zoom} className="inline-flex h-7 items-center rounded-md border border-line bg-surface-2 p-0.5">
+          {(['day', 'week', 'month'] as Zoom[]).map((z) => <button key={z} type="button" role="radio" aria-checked={zoom === z} onClick={() => setZoom(z)} className={cn('h-full rounded px-2 text-xs font-medium', zoom === z ? 'bg-surface text-fg shadow-sm' : 'text-fg-2 hover:text-fg')}>{w[z]}</button>)}
+        </div>
+        <Toggle on={show.critical} onClick={() => setShow((x) => ({ ...x, critical: !x.critical }))} icon={<GitBranch />} label={w.criticalPath} />
+        <Toggle on={show.links} onClick={() => setShow((x) => ({ ...x, links: !x.links }))} icon={<Link2 />} label={w.links} />
+        {m.settings.dataDate && <Toggle on={show.dataDate} onClick={() => setShow((x) => ({ ...x, dataDate: !x.dataDate }))} icon={<CalendarClock />} label={w.dataDate} />}
+        <div className="ms-auto flex items-center gap-1">
+          <Tooltip content={w.importSoon}><span><Button size="sm" variant="ghost" disabled><Upload className="size-3.5" />XER / Excel</Button></span></Tooltip>
+          <IconBtn label={w.settings} onClick={() => setSettingsOpen(true)}><Settings2 /></IconBtn>
+          <IconBtn label={panel ? w.hideDetails : w.showDetails} onClick={() => setPanel((v) => !v)}>{panel ? <PanelBottomClose /> : <PanelBottomOpen />}</IconBtn>
+          {edit && <Button size="sm" variant={dirty ? 'primary' : 'secondary'} onClick={() => void save()} disabled={!dirty || saving}><Save className="size-3.5" />{saving ? w.saving : w.saveNow}{dirty && <span className="ms-1 size-1.5 rounded-full bg-on-accent" aria-label={w.unsavedN} />}</Button>}
+        </div>
+      </div>
+
+      {!edit && <div className="border-b border-line bg-info-soft px-4 py-1.5 text-xs text-info">{w.readOnly}</div>}
+      {!result.ok && (
+        <div className="flex items-center gap-2 border-b border-line bg-danger-soft px-4 py-2 text-sm text-danger">
+          <AlertTriangle className="size-4 shrink-0" />
+          <span className="flex-1">{result.issues[0]?.code === 'cycle' ? w.loop : w.invalidNow}<span dir="ltr">{result.issues.flatMap((i) => i.activityIds.map((id) => byId.get(id)?.code ?? id)).join(' → ')}</span> · {(s.issues as Record<string, string>)[result.issues[0]?.code ?? ''] ?? ''}</span>
+          <Button size="sm" variant="secondary" onClick={undo} disabled={!hist.past.length}><Undo2 className="size-3.5" />{w.undo.split(' ')[0]}</Button>
+        </div>
+      )}
+
+      {m.rows.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <span className="flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-text"><FolderTree className="size-6" /></span>
+          <p className="text-base font-semibold">{w.emptyTitle}</p><p className="max-w-md text-sm text-fg-2">{edit ? w.emptyBody : s.empty}</p>
+          {edit && <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => add('summary')}><FolderTree className="size-4" />{w.addSummary}</Button><Button variant="secondary" onClick={() => add('activity')}><Plus className="size-4" />{w.addActivity}</Button><Button variant="ghost" onClick={() => setSettingsOpen(true)}><Settings2 className="size-4" />{w.settings}</Button></div>}
+          <p className="text-xs text-fg-3">{w.importSoon}</p>
+        </div>
+      ) : (
+        <div ref={gridRef} tabIndex={0} onKeyDown={onKey} aria-label={s.activities} className="relative min-h-0 flex-1 overflow-auto bg-surface outline-none scroll-thin focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
+          <div className="flex min-w-max">
+            {/* grid */}
+            <div className="sticky start-0 z-20 shrink-0 border-e border-line bg-surface" style={{ width: leftW }}>
+              <div className="sticky top-0 z-10 flex h-[46px] items-end border-b border-line bg-surface-2 text-2xs font-medium text-fg-2">
+                <GridRow h={45} cols={cols} head>
+                  <span>{s.code}</span><span>{s.name}</span><span className="text-end">{s.duration}</span>
+                  {cols.start && <span>{s.es}</span>}{cols.finish && <span>{s.ef}</span>}{cols.ls && <span>{w.lateStart}</span>}{cols.lf && <span>{w.lateFinish}</span>}
+                  {cols.float && <span className="text-end">{s.tf}</span>}{cols.ffloat && <span className="text-end">FF</span>}{cols.preds && <span>{s.predecessors}</span>}
+                </GridRow>
+              </div>
+              {rows.map((r) => {
+                const res = cur?.rows.get(r.id); const sum = kids.has(r.id); const lv = level.get(r.id) ?? 0; const isSel = r.id === sel;
+                return (
+                  <div key={r.id} onClick={() => { setSel(r.id); gridRef.current?.focus({ preventScroll: true }); }} onDoubleClick={() => edit && !sum && !r.milestone && setEditing({ id: r.id, field: 'dur' })} aria-selected={isSel}
+                    className={cn('border-b border-line/70 text-[12.5px]', isSel ? 'bg-accent-soft' : sum ? 'bg-surface-2/70' : 'hover:bg-surface-2/60', (bad.has(r.id) || serverIssues.has(r.id)) && 'bg-danger-soft')}>
+                    <GridRow h={rowH} cols={cols}>
+                      <span className="truncate text-2xs text-fg-2" dir="ltr" onDoubleClick={(e) => { if (edit) { e.stopPropagation(); setEditing({ id: r.id, field: 'code' }); } }}>
+                        {editing?.id === r.id && editing.field === 'code' ? <CellInput value={r.code} onDone={(v) => { setEditing(null); if (v?.trim() && !m.rows.some((x) => x.id !== r.id && x.code.toLowerCase() === v.trim().toLowerCase())) setRow(r.id, { code: v.trim() }); }} /> : r.code}
+                      </span>
+                      <span className="flex min-w-0 items-center gap-1" style={{ paddingInlineStart: lv * 14 }}>
+                        {sum ? (
+                          <button type="button" aria-label={collapsed.has(r.id) ? w.expandAll : w.collapseAll} onClick={(e) => { e.stopPropagation(); setCollapsed((c) => { const n = new Set(c); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; }); }} className="rounded p-0.5 hover:bg-surface-3">
+                            {collapsed.has(r.id) ? <ChevronRight className="size-3.5 flip-rtl" /> : <ChevronDown className="size-3.5" />}
+                          </button>
+                        ) : r.milestone ? <Diamond className="size-3 shrink-0 text-accent" /> : <span className="w-[18px] shrink-0" />}
+                        {editing?.id === r.id && editing.field === 'name'
+                          ? <CellInput value={r.name} onDone={(v) => { setEditing(null); if (v !== null && v.trim()) setRow(r.id, { name: v.trim() }); }} />
+                          : <span className={cn('truncate', sum && 'font-semibold', res?.critical && show.critical && !sum && 'text-danger')} onDoubleClick={(e) => { if (edit) { e.stopPropagation(); setEditing({ id: r.id, field: 'name' }); } }}>{r.name}</span>}
+                      </span>
+                      <span className="num text-end">
+                        {editing?.id === r.id && editing.field === 'dur'
+                          ? <CellInput num value={String(r.dur)} onDone={(v) => { setEditing(null); if (v !== null && Number(v) >= 1) setRow(r.id, { dur: Math.round(Number(v)) }); }} />
+                          : r.milestone ? '—' : fmt.num(res && sum ? res.durationDays : r.dur)}
+                      </span>
+                      {cols.start && <span className="num truncate">{res ? fmt.date(res.earlyStart) : '—'}</span>}
+                      {cols.finish && <span className="num truncate">{res ? fmt.date(res.earlyFinish) : '—'}</span>}
+                      {cols.ls && <span className="num truncate text-fg-2">{fmt.date(res?.lateStart ?? null)}</span>}
+                      {cols.lf && <span className="num truncate text-fg-2">{fmt.date(res?.lateFinish ?? null)}</span>}
+                      {cols.float && <span className={cn('num text-end', res && !sum && (res.totalFloat ?? 0) <= 0 && 'font-semibold text-danger')}>{res && res.totalFloat !== null ? fmt.num(res.totalFloat) : '—'}</span>}
+                      {cols.ffloat && <span className="num text-end text-fg-2">{res && res.freeFloat !== null ? fmt.num(res.freeFloat) : '—'}</span>}
+                      {cols.preds && <span className="truncate text-2xs text-fg-2" dir="ltr">{r.preds.map((p) => `${byId.get(p.id)?.code ?? '?'}${p.type === 'FS' ? '' : p.type}${p.lag ? (p.lag > 0 ? '+' : '') + p.lag : ''}`).join(', ')}</span>}
+                    </GridRow>
+                  </div>
+                );
+              })}
+              <Resizer onResize={(dx) => setLeftW((v) => Math.min(1000, Math.max(220, v + (rtl ? -dx : dx))))} />
+            </div>
+
+            <Gantt rows={rows} rowH={rowH} cur={cur} W={W} t0={t0} t1={t1} ppd={ppd} X={X} zoom={zoom} rtl={rtl} show={show} kids={kids} sel={sel} setSel={setSel} edit={edit}
+              dataDate={m.settings.dataDate} byId={byId} working={working}
+              onResize={(id, newEf) => { const r = cur?.rows.get(id); if (!r) return; const n = Math.max(1, workDays(dn(r.earlyStart), newEf)); setRow(id, { dur: n }); toast(fill(w.resized, { n: fmt.num(n) })); }}
+              onMove={(id, newEs) => { setRow(id, { constraint: { type: 'SNET', date: iso(newEs) } }); toast(fill(w.moved, { date: fmt.date(iso(newEs)) })); }} />
+          </div>
+        </div>
+      )}
+
+      {panel && a && m.rows.length > 0 && (
+        <Details a={a} r={cur?.rows.get(a.id)} sum={kids.has(a.id)} succs={succs.get(a.id) ?? []} byId={byId} rows={m.rows} kids={kids} edit={edit}
+          onChange={(patch) => setRow(a.id, patch)} onGo={(id) => setSel(id)} />
+      )}
+      {m.rows.length > 0 && <p className="hidden border-t border-line bg-surface px-4 py-1 text-2xs text-fg-3 lg:block">{w.keyboard}</p>}
+
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={m.settings} edit={edit} onSave={(st) => commit({ ...m, settings: st })} />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- small parts */
+
+function Stat({ label, value }: { label: string; value: ReactNode }) {
+  return <div className="leading-tight"><div className="text-2xs text-fg-2">{label}</div><div className="num text-sm font-semibold">{value}</div></div>;
+}
+function IconBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return <Tooltip content={label}><button type="button" aria-label={label} onClick={onClick} disabled={disabled} className="inline-flex size-7 items-center justify-center rounded-md text-fg-2 hover:bg-surface-2 hover:text-fg disabled:opacity-40 [&_svg]:size-4">{children}</button></Tooltip>;
+}
+function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void; icon: ReactNode; label: string }) {
+  return <Tooltip content={label}><button type="button" aria-pressed={on} aria-label={label} onClick={onClick} className={cn('inline-flex size-7 items-center justify-center rounded-md [&_svg]:size-4', on ? 'bg-accent-soft text-accent-text' : 'text-fg-2 hover:bg-surface-2')}>{icon}</button></Tooltip>;
+}
+function GridRow({ children, h, cols, head }: { children: ReactNode; h: number; cols: Record<string, boolean>; head?: boolean }) {
+  const tpl = ['68px', 'minmax(170px,1fr)', '46px', cols.start && '80px', cols.finish && '80px', cols.ls && '80px', cols.lf && '80px', cols.float && '40px', cols.ffloat && '40px', cols.preds && '110px'].filter(Boolean).join(' ');
+  return <div className={cn('grid items-center gap-2 px-2', head && 'pb-1.5')} style={{ gridTemplateColumns: tpl, height: h }}>{children}</div>;
+}
+function CellInput({ value, onDone, num }: { value: string; onDone: (v: string | null) => void; num?: boolean }) {
+  const [v, setV] = useState(value);
+  return (
+    <input autoFocus value={v} inputMode={num ? 'numeric' : undefined} onChange={(e) => setV(e.target.value)} onBlur={() => onDone(v)} onClick={(e) => e.stopPropagation()} onFocus={(e) => e.target.select()}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onDone(v); if (e.key === 'Escape') onDone(null); }}
+      className={cn('h-6 w-full rounded border border-accent bg-surface px-1 text-[12.5px] outline-none', num && 'num text-end')} />
+  );
+}
+function Resizer({ onResize }: { onResize: (dx: number) => void }) {
+  const start = useRef<number | null>(null);
+  return (
+    <div role="separator" aria-orientation="vertical" className="absolute inset-y-0 end-[-3px] z-30 w-1.5 cursor-col-resize hover:bg-accent/40"
+      onPointerDown={(e) => { start.current = e.clientX; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { if (start.current === null) return; onResize(e.clientX - start.current); start.current = e.clientX; }}
+      onPointerUp={() => { start.current = null; }} />
+  );
+}
+
+/* ---------------------------------------------------------------- Gantt */
+
+function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel, setSel, edit, dataDate, byId, working, onResize, onMove }: {
+  rows: Row[]; rowH: number; cur: Ok | null; W: number; t0: number; t1: number; ppd: number; X: (d: number, w?: number) => number; zoom: Zoom; rtl: boolean;
+  show: { critical: boolean; links: boolean; dataDate: boolean }; kids: Map<string, string[]>; sel: string | null; setSel: (id: string) => void; edit: boolean;
+  dataDate: string | null; byId: Map<string, Row>; working: (d: number) => boolean; onResize: (id: string, newEf: number) => void; onMove: (id: string, newEs: number) => void;
+}) {
+  const { t, fmt } = useT();
+  const { lang } = usePrefs();
+  const ticks = useMemo(() => {
+    const cal = lang === 'fa' ? 'fa-IR-u-ca-persian' : lang === 'fr' ? 'fr-FR' : 'en-GB';
+    const mf = new Intl.DateTimeFormat(cal, { month: 'short', year: '2-digit', timeZone: 'UTC' });
+    const df = new Intl.DateTimeFormat(cal, { day: 'numeric', timeZone: 'UTC' });
+    const months: { d: number; label: string }[] = []; const minor: { d: number; label: string }[] = [];
+    let prev = '';
+    for (let d = t0; d <= t1; d++) {
+      const date = new Date(d * DAY); const mo = mf.format(date);
+      if (mo !== prev) { months.push({ d, label: mo }); prev = mo; }
+      if (zoom === 'day' || (zoom === 'week' && date.getUTCDay() === 6)) minor.push({ d, label: df.format(date) });
+    }
+    return { months, minor };
+  }, [t0, t1, zoom, lang]);
+  const yOf = new Map(rows.map((a, i) => [a.id, i * rowH + rowH / 2]));
+  const H = rows.length * rowH;
+  const [drag, setDrag] = useState<{ id: string; mode: 'end' | 'move'; x0: number; dx: number } | null>(null);
+  const days = (dx: number) => Math.round((rtl ? -dx : dx) / ppd);
+  const pointer = (id: string, mode: 'end' | 'move') => (edit ? {
+    onPointerDown: (e: RPointerEvent) => { e.stopPropagation(); setSel(id); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); setDrag({ id, mode, x0: e.clientX, dx: 0 }); },
+    onPointerMove: (e: RPointerEvent) => { if (drag && drag.id === id) setDrag({ ...drag, dx: e.clientX - drag.x0 }); },
+    onPointerUp: () => { if (drag && drag.id === id) { const r = cur?.rows.get(id); const n = days(drag.dx); if (r && n !== 0) { if (drag.mode === 'end') onResize(id, dn(r.earlyFinish) + n); else onMove(id, dn(r.earlyStart) + n); } } setDrag(null); },
+  } : { onPointerDown: () => setSel(id) });
+  return (
+    <div className="relative shrink-0" style={{ width: W }}>
+      <div className="sticky top-0 z-10 h-[46px] border-b border-line bg-surface-2" style={{ width: W }}>
+        {ticks.months.map((mo) => <span key={mo.d} className="absolute top-0 h-6 border-s border-line px-1.5 pt-1 text-2xs font-medium text-fg-2" style={{ insetInlineStart: (mo.d - t0) * ppd }}>{mo.label}</span>)}
+        {ticks.minor.map((mo) => <span key={mo.d} className="num absolute bottom-0 h-5 border-s border-line/60 px-1 text-[10px] text-fg-3" style={{ insetInlineStart: (mo.d - t0) * ppd }}>{mo.label}</span>)}
+      </div>
+      <div className="relative" style={{ height: H, width: W }}>
+        {zoom === 'day' && Array.from({ length: t1 - t0 }, (_, i) => t0 + i).filter((d) => !working(d)).map((d) => <span key={d} className="absolute inset-y-0 bg-surface-2" style={{ insetInlineStart: (d - t0) * ppd, width: ppd }} />)}
+        {ticks.months.map((mo) => <span key={mo.d} className="absolute inset-y-0 w-px bg-line/60" style={{ insetInlineStart: (mo.d - t0) * ppd }} />)}
+        {rows.map((r, i) => <div key={r.id} onClick={() => setSel(r.id)} className={cn('absolute inset-x-0 border-b border-line/50', r.id === sel && 'bg-accent-soft/60')} style={{ top: i * rowH, height: rowH }} />)}
+        {show.dataDate && dataDate && <span className="absolute inset-y-0 z-[5] border-s-2 border-dashed border-info" style={{ insetInlineStart: (dn(dataDate) - t0) * ppd }}><span className="absolute top-1 ms-1 whitespace-nowrap rounded bg-info px-1 text-[10px] text-white">{t.schedule.ws.dataDate}</span></span>}
+        {show.links && cur && (
+          <svg className="pointer-events-none absolute inset-0 z-[6] overflow-visible" width={W} height={H} aria-hidden>
+            <defs><marker id="pax-arr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L6,3 L0,6 z" fill="var(--fg-2)" /></marker></defs>
+            {rows.flatMap((r) => r.preds.map((p) => {
+              const ya = yOf.get(r.id); const yp = yOf.get(p.id); const ra = cur.rows.get(r.id); const rp = cur.rows.get(p.id);
+              if (ya === undefined || yp === undefined || !ra || !rp) return null;
+              const fromEnd = p.type === 'FS' || p.type === 'FF' || p.type === 'FSM'; const toEnd = p.type === 'FF' || p.type === 'SF';
+              const xf = fromEnd ? X(dn(rp.earlyFinish) + 1) : X(dn(rp.earlyStart));
+              const xt = toEnd ? X(dn(ra.earlyFinish) + 1) : X(dn(ra.earlyStart));
+              const d = rtl ? -1 : 1; const c = show.critical && ra.critical && rp.critical;
+              return <path key={`${p.id}-${r.id}`} d={`M${xf},${yp} H${xf + d * 6} V${ya} H${xt - d * 2}`} fill="none" stroke={c ? 'var(--danger)' : 'var(--line-strong)'} strokeWidth={c ? 1.4 : 1} markerEnd="url(#pax-arr)" />;
+            }))}
+          </svg>
+        )}
+        {cur && rows.map((r, i) => {
+          const res = cur.rows.get(r.id); if (!res) return null;
+          const sum = kids.has(r.id); let es = dn(res.earlyStart); let ef = dn(res.earlyFinish);
+          if (drag?.id === r.id) { const n = days(drag.dx); if (drag.mode === 'end') ef = Math.max(es, ef + n); else { es += n; ef += n; } }
+          const wid = Math.max(ppd, (ef - es + 1) * ppd); const x = X(es, wid);
+          const crit = show.critical && res.critical && !sum;
+          return (
+            <div key={r.id} className="absolute z-[7]" style={{ top: i * rowH, height: rowH, insetInlineStart: 0, width: W }}>
+              {r.milestone && !sum ? (
+                <span className="absolute size-3 rotate-45 border border-surface" style={{ left: X(es) - 6, top: rowH / 2 - 7, background: crit ? 'var(--danger)' : 'var(--fg)' }} title={`${r.name} · ${fmt.date(res.earlyFinish)}`} />
+              ) : sum ? (
+                <span className="absolute h-2 rounded-sm bg-fg/80" style={{ left: x, width: wid, top: rowH / 2 - 5 }} title={`${r.name} · ${fmt.date(res.earlyStart)} → ${fmt.date(res.earlyFinish)}`} />
+              ) : (
+                <span {...pointer(r.id, 'move')} title={`${r.code} · ${r.name} · ${fmt.date(iso(es))} → ${fmt.date(iso(ef))}${byId.get(r.id)?.constraint ? ` · ${byId.get(r.id)!.constraint!.type}` : ''}`}
+                  className={cn('group absolute touch-none overflow-hidden rounded-[4px] shadow-sm', edit ? 'cursor-grab active:cursor-grabbing' : 'cursor-default', r.id === sel && 'ring-2 ring-accent ring-offset-1 ring-offset-surface')}
+                  style={{ left: x, width: wid, top: rowH / 2 - 7, height: 14, background: crit ? 'var(--danger)' : 'var(--accent)' }}>
+                  {edit && <span {...pointer(r.id, 'end')} className="absolute inset-y-0 end-0 w-2 cursor-ew-resize bg-black/20 opacity-0 group-hover:opacity-100" />}
+                </span>
+              )}
+              {!sum && zoom !== 'month' && <span className="pointer-events-none absolute whitespace-nowrap text-[10.5px] text-fg-2" style={{ left: rtl ? undefined : x + wid + 6, right: rtl ? W - x + 6 : undefined, top: rowH / 2 - 8 }}>{r.milestone ? fmt.date(res.earlyFinish) : r.name}</span>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- details panel */
+
+function Details({ a, r, sum, succs, byId, rows, kids, edit, onChange, onGo }: {
+  a: Row; r?: ScheduledActivity; sum: boolean; succs: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; rows: Row[]; kids: Map<string, string[]>; edit: boolean;
+  onChange: (p: Partial<Row>) => void; onGo: (id: string) => void;
+}) {
+  const { t, fmt } = useT();
+  const s = t.schedule; const w = t.schedule.ws;
+  const [newPred, setNewPred] = useState('');
+  const field = (label: string, value: ReactNode) => <div className="min-w-0"><dt className="text-2xs text-fg-2">{label}</dt><dd className="num truncate text-sm">{value}</dd></div>;
+  return (
+    <div className="h-[240px] shrink-0 border-t border-line bg-surface">
+      <Tabs defaultValue="general" className="flex h-full flex-col">
+        <div className="flex items-center gap-3 border-b border-line px-3">
+          <div className="flex min-w-0 items-center gap-2 py-1.5"><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="truncate text-sm font-semibold">{a.name}</span>
+            {r?.critical && !sum && <span className="rounded-full bg-danger-soft px-2 text-2xs font-medium text-danger">{w.critical}</span>}
+            {a.milestone && <span className="rounded-full bg-accent-soft px-2 text-2xs font-medium text-accent-text">{s.milestone}</span>}</div>
+          <TabsList className="ms-auto">
+            <TabsTrigger value="general">{w.general}</TabsTrigger>
+            {!sum && <TabsTrigger value="rel" count={a.preds.length + succs.length}>{w.relationships}</TabsTrigger>}
+          </TabsList>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 scroll-thin">
+          <TabsContent value="general">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">
+              <div><dt className="text-2xs text-fg-2">{w.durationWd}</dt><dd>{sum || a.milestone || !edit ? <span className="num text-sm">{r ? fmt.num(sum ? r.durationDays : a.dur) : '—'}</span> : <input type="number" min={1} value={a.dur} onChange={(e) => onChange({ dur: Math.max(1, Number(e.target.value) || 1) })} className="num h-7 w-20 rounded-md border border-line-input bg-surface px-2 text-sm" />}</dd></div>
+              {field(s.es, r ? fmt.date(r.earlyStart) : '—')}
+              {field(s.ef, r ? fmt.date(r.earlyFinish) : '—')}
+              {field(w.lateStart, fmt.date(r?.lateStart ?? null))}
+              {field(w.lateFinish, fmt.date(r?.lateFinish ?? null))}
+              {field(w.floats, r ? `${r.totalFloat === null ? '—' : fmt.num(r.totalFloat)} / ${r.freeFloat === null ? '—' : fmt.num(r.freeFloat)}` : '—')}
+              {field(w.wbs, <span dir="ltr">{r?.wbs ?? '—'}</span>)}
+              <div><dt className="text-2xs text-fg-2">{w.constraint}</dt><dd className="flex items-center gap-1 text-sm">{a.constraint ? <><span dir="ltr">{a.constraint.type}</span> {fmt.date(a.constraint.date)} {edit && <button type="button" className="text-xs text-accent-text" onClick={() => onChange({ constraint: null })}>{w.removeConstraint}</button>}</> : '—'}</dd></div>
+              {!sum && edit && <div><dt className="text-2xs text-fg-2">{s.milestone}</dt><dd><label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={a.milestone} onChange={(e) => onChange({ milestone: e.target.checked, kind: e.target.checked ? 'finish' : null, dur: e.target.checked ? 0 : Math.max(1, a.dur || 1) })} />{s.milestone}</label></dd></div>}
+            </dl>
+          </TabsContent>
+          {!sum && (
+            <TabsContent value="rel">
+              <div className="grid gap-4 md:grid-cols-2">
+                <RelList title={w.predecessors} items={a.preds} byId={byId} onGo={onGo}
+                  onType={edit ? (id, type) => onChange({ preds: a.preds.map((p) => (p.id === id ? { ...p, type } : p)) }) : undefined}
+                  onLag={edit ? (id, lag) => onChange({ preds: a.preds.map((p) => (p.id === id ? { ...p, lag } : p)) }) : undefined}
+                  onRemove={edit ? (id) => onChange({ preds: a.preds.filter((p) => p.id !== id) }) : undefined}
+                  add={edit && (
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <select value={newPred} onChange={(e) => setNewPred(e.target.value)} aria-label={w.addPred} className="h-7 flex-1 rounded-md border border-line-input bg-surface px-1.5 text-xs">
+                        <option value="">{w.addPred}</option>
+                        {rows.filter((x) => !kids.has(x.id) && x.id !== a.id && !a.preds.some((p) => p.id === x.id)).map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                      </select>
+                      <Button size="sm" variant="secondary" disabled={!newPred} onClick={() => { onChange({ preds: [...a.preds, { id: newPred, type: 'FS', lag: 0 }] }); setNewPred(''); }}><Plus className="size-3.5" /></Button>
+                    </div>
+                  )} />
+                <RelList title={w.successors} items={succs} byId={byId} onGo={onGo} />
+              </div>
+            </TabsContent>
+          )}
+        </div>
+      </Tabs>
+    </div>
+  );
+}
+
+function RelList({ title, items, byId, onGo, onType, onLag, onRemove, add }: {
+  title: string; items: { id: string; type: Rel; lag: number }[]; byId: Map<string, Row>; onGo: (id: string) => void;
+  onType?: (id: string, t: Rel) => void; onLag?: (id: string, l: number) => void; onRemove?: (id: string) => void; add?: ReactNode;
+}) {
+  const { t } = useT();
+  const w = t.schedule.ws;
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold"><ArrowRightLeft className="size-3.5 text-fg-2" />{title}</div>
+      {items.length === 0 ? <p className="text-xs text-fg-2">{w.none}</p> : (
+        <ul className="divide-y divide-line rounded-md border border-line">
+          {items.map((p) => (
+            <li key={p.id} className="flex items-center gap-2 px-2 py-1 text-xs">
+              <button type="button" onClick={() => onGo(p.id)} className="w-16 shrink-0 text-start text-accent-text hover:underline" dir="ltr">{byId.get(p.id)?.code ?? '?'}</button>
+              <span className="min-w-0 flex-1 truncate">{byId.get(p.id)?.name ?? '?'}</span>
+              {onType ? <select value={p.type} onChange={(e) => onType(p.id, e.target.value as Rel)} aria-label="type" className="h-6 rounded border border-line-input bg-surface px-1">{(['FS', 'SS', 'FF', 'SF', 'FSM'] as Rel[]).map((x) => <option key={x}>{x}</option>)}</select> : <span dir="ltr">{p.type}</span>}
+              {onLag ? <input type="number" value={p.lag} onChange={(e) => onLag(p.id, Number(e.target.value) || 0)} aria-label="lag" className="num h-6 w-12 rounded border border-line-input bg-surface px-1 text-end" /> : <span className="num w-8 text-end">{p.lag ? (p.lag > 0 ? '+' : '') + p.lag : ''}</span>}
+              {onRemove && <button type="button" onClick={() => onRemove(p.id)} aria-label={w.delete} className="rounded p-0.5 text-fg-2 hover:text-danger"><Minus className="size-3.5" /></button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {add}
+    </div>
+  );
+}
+
+function SettingsDialog({ open, onOpenChange, value, edit, onSave }: { open: boolean; onOpenChange: (o: boolean) => void; value: Settings; edit: boolean; onSave: (s: Settings) => void }) {
+  const { t } = useT();
+  const s = t.schedule; const w = t.schedule.ws;
+  const [v, setV] = useState(value);
+  const [hol, setHol] = useState(value.holidays.join(', '));
+  useEffect(() => { if (open) { setV(value); setHol(value.holidays.join(', ')); } }, [open, value]);
+  const hs = hol.split(/[,;\s]+/).filter(Boolean);
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(v.startDate) && hs.every((h) => /^\d{4}-\d{2}-\d{2}$/.test(h));
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent title={w.settings} description={w.settingsSaveHint} closeLabel={t.shell.close}>
+        <div className="grid gap-3 p-4 sm:grid-cols-2">
+          <TextField label={s.start} type="date" value={v.startDate} onChange={(x) => setV({ ...v, startDate: x })} dir="ltr" />
+          <SelectField label={s.calendar} value={v.calendar} onChange={(x) => setV({ ...v, calendar: x as Cal })} options={(['all', 'fri', 'thufri'] as Cal[]).map((c) => ({ value: c, label: s.calendars[c] }))} />
+          <TextField label={s.deadline} type="date" value={v.deadline ?? ''} onChange={(x) => setV({ ...v, deadline: x || null })} optional dir="ltr" />
+          <TextField label={w.dataDate} type="date" value={v.dataDate ?? ''} onChange={(x) => setV({ ...v, dataDate: x || null })} optional dir="ltr" />
+          <div className="sm:col-span-2"><TextField label={s.holidays} value={hol} onChange={setHol} optional dir="ltr" placeholder="2026-03-21, 2026-03-22" hint={s.holidaysHint} error={ok ? undefined : s.badHolidays} /></div>
+        </div>
+        <div className="flex justify-end gap-2 border-t border-line p-3">
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>{t.common.cancel}</Button>
+          {edit && <Button variant="primary" disabled={!ok} onClick={() => { onSave({ ...v, holidays: hs }); onOpenChange(false); }}>{t.common.save}</Button>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

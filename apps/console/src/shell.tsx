@@ -51,7 +51,6 @@ function StaffMenu({ trigger, side }: { trigger: ReactNode; side?: 'top' | 'righ
 
 function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolean }) {
   const { t } = useT();
-  const prefs = usePrefs();
   const { staff, can } = useStaff();
   const shell = useShellLayout();
   const route = useRoute();
@@ -62,7 +61,7 @@ function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolea
   return (
     <Sidebar label={t.nav.main} collapsed={collapsed} fluid={inDrawer}>
       <div className={cn('flex h-12 items-center gap-2 px-3', collapsed && 'justify-center px-1')}>
-        {!collapsed && <span className="flex min-w-0 flex-1 items-center gap-2"><Logo height={18} scheme={prefs.dark ? 'dark' : 'light'} /><Badge tone="accent">{t.nav.console}</Badge></span>}
+        {!collapsed && <span className="flex min-w-0 flex-1 items-center gap-2"><Logo height={18} scheme="dark" /><Badge tone="accent">{t.nav.console}</Badge></span>}
         {inDrawer ? (
           <Button variant="ghost" size="icon-lg" aria-label={t.common.close} onClick={shell.closeDrawer}><X className="size-5" /></Button>
         ) : (

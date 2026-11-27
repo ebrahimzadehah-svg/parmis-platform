@@ -24,7 +24,7 @@ import { ProjectsPage } from '@/pages/company/projects';
 import { RolesPage } from '@/pages/company/roles';
 import { StructurePage } from '@/pages/company/structure';
 import { HomePage } from '@/pages/home';
-import { ModulePage } from '@/pages/module';
+import { ModulePage, ModulesPage } from '@/pages/module';
 import { ProjectPage } from '@/pages/project';
 import { NotificationsPage } from '@/pages/notifications';
 import { InboxPage } from '@/pages/workflow/inbox';
@@ -77,7 +77,7 @@ function Router() {
           case 'projects': return <ProjectsPage />;
           case 'structure': return <StructurePage />;
           case 'p': return second ? <ProjectPage key={second} id={second} /> : <ProjectsPage />;
-          case 'm': return second ? <ModulePage key={second} moduleKey={second} /> : <HomePage />;
+          case 'm': return second ? <ModulePage key={second} moduleKey={second} /> : <ModulesPage />;
           case 'members': return second ? <MemberAccessPage key={second} membershipId={second} /> : <MembersPage />;
           case 'roles': return <RolesPage />;
           case 'company': return <CompanyProfilePage />;

@@ -1,16 +1,21 @@
-/* Application shell (DESIGN.md 5; Option A, ADR-017): sidebar with company switcher, navigation and user menu; top bar
-   with breadcrumbs; the mobile top bar and drawer below 768 px. Navigation entries appear only with the permission. */
-import type { ReactNode } from 'react';
-import { Bell, Building2, ChevronsUpDown, FolderKanban, Home, Inbox, Languages, LogOut, Moon, Network, PanelLeft, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react';
+/* Application shell, design B "Premium Hybrid" (ADR-033; docs/design/APPLICATION_SHELL_ARCHITECTURE.md): graphite
+   sidebar beside a light workspace, two contexts (company and project: the sidebar changes inside a project), compact
+   rail, mobile drawer and bottom bar, command palette (⌘K). Everything shown comes from the session: entries appear only
+   with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
+import { useEffect, useState, type ReactNode } from 'react';
 import {
-  AppShell, Avatar, Breadcrumbs, Button, CompanySwitcher, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
-  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, MobileTopBar, NavItem,
-  ProjectDot, ProjectSwitcher, Sidebar, SidebarSectionLabel, TopBar, Tooltip, cn, useLayout, useShellLayout,
+  ArrowLeft, Bell, BookOpen, Building2, CalendarRange, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
+  KeyRound, Languages, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X,
+} from 'lucide-react';
+import {
+  Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
+  PopoverTrigger, Tooltip,
 } from '@pax/ui';
 import { useCurrentProjectId, useProjects } from '@/lib/project';
-import { visibleModules } from '@/modules/registry';
+import { projectPages, visibleModules } from '@/modules/registry';
 import { LANG_NAMES, useT } from '@/lib/i18n';
-import { LANGS, usePrefs, type Lang, type ThemePref } from '@/lib/prefs';
+import { LANGS, usePrefs, type Density, type Lang, type ThemePref } from '@/lib/prefs';
 import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { useToast, errorText } from '@/lib/ui';
@@ -19,15 +24,278 @@ import { avatarName } from '@/pages/common';
 
 export interface Crumb { label: string; path?: string }
 
-function UserMenu({ trigger, side }: { trigger: ReactNode; side?: 'top' | 'bottom' | 'right' | 'left' }) {
+interface Item { key: string; label: string; icon: typeof Home; path: string; query?: Record<string, string | undefined>; count?: number; active: boolean }
+
+/* ---------------------------------------------------------------- navigation model */
+
+function useNav() {
   const { t } = useT();
+  const { ready, can } = useReady();
+  const counts = useCounts();
+  const route = useRoute();
+  const projectId = useCurrentProjectId();
+  const [first] = route.segments;
+  const tab = route.query.get('tab') ?? 'overview';
+  const modules = visibleModules(ready.access.modules, ready.access.permissions);
+  const pages = projectPages(ready.access.modules, ready.access.permissions);
+
+  const work: Item[] = [
+    { key: 'home', label: t.shell.myDay, icon: Home, path: '/', active: first === undefined },
+    { key: 'inbox', label: t.nav.inbox, icon: CheckCheck, path: '/inbox', count: counts.inbox || undefined, active: first === 'inbox' || first === 'requests' },
+    { key: 'notifications', label: t.nav.notifications, icon: Bell, path: '/notifications', count: counts.unread || undefined, active: first === 'notifications' },
+  ];
+  const company: Item[] = [
+    ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
+    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: `/m/${m.key}`, active: first === 'm' && route.segments[1] === m.key })),
+    ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),
+  ];
+  const project: Item[] = projectId ? [
+    { key: 'overview', label: t.shell.projectDashboard, icon: Gauge, path: `/p/${projectId}`, active: tab === 'overview' },
+    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'schedule' ? CalendarRange : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
+    { key: 'team', label: t.shell.team, icon: Users, path: `/p/${projectId}`, query: { tab: 'team' }, active: tab === 'team' },
+    { key: 'modules', label: t.nav.modules, icon: LayoutGrid, path: `/p/${projectId}`, query: { tab: 'modules' }, active: tab === 'modules' },
+  ] : [];
+  const admin: Item[] = [
+    ...(can('company-core.member.view') ? [{ key: 'members', label: t.nav.members, icon: Users, path: '/members', active: first === 'members' }] : []),
+    ...(can('company-core.role.view') ? [{ key: 'roles', label: t.nav.roles, icon: KeyRound, path: '/roles', active: first === 'roles' }] : []),
+    ...((can('company-core.legal-entity.view') || can('company-core.org-unit.view')) ? [{ key: 'structure', label: t.nav.structure, icon: Network, path: '/structure', active: first === 'structure' }] : []),
+    ...(can('company-core.profile.view') ? [{ key: 'company', label: t.nav.profile, icon: Building2, path: '/company', active: first === 'company' }] : []),
+  ];
+  return { work, company, project, admin, projectId };
+}
+
+/* ---------------------------------------------------------------- shell */
+
+export function Shell({ crumbs, actions, children, full }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode; full?: boolean }) {
   const prefs = usePrefs();
-  const { signOut } = useReady();
+  const [drawer, setDrawer] = useState(false);
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); } };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+  const rail = prefs.collapsed;
+  return (
+    <div className="flex h-dvh overflow-hidden bg-canvas">
+      <aside className={cn('hidden shrink-0 border-e border-[var(--nav-line)] bg-[var(--nav-bg)] text-[var(--nav-fg)] md:flex', rail ? 'w-[60px]' : 'w-[248px]')}>
+        <SideNav rail={rail} onToggle={() => prefs.set({ collapsed: !rail })} onSearch={() => setPalette(true)} />
+      </aside>
+      {drawer && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button type="button" aria-label="close" className="absolute inset-0 bg-[var(--overlay)]" onClick={() => setDrawer(false)} />
+          <aside className="absolute inset-y-0 start-0 flex w-[280px] bg-[var(--nav-bg)] text-[var(--nav-fg)] shadow-xl animate-drawer-in">
+            <SideNav rail={false} onNavigate={() => setDrawer(false)} onSearch={() => { setDrawer(false); setPalette(true); }} />
+          </aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar crumbs={crumbs} actions={actions} onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
+        <main className={cn('min-h-0 flex-1', full ? 'flex flex-col overflow-hidden' : 'overflow-y-auto scroll-thin pb-20 md:pb-0')}>
+          {full ? children : <div className="mx-auto w-full max-w-[1480px] px-4 py-5 md:px-[var(--page-pad)]">{children}</div>}
+        </main>
+        <MobileBar onSearch={() => setPalette(true)} />
+      </div>
+      <Palette open={palette} onOpenChange={setPalette} />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- sidebar */
+
+function SideNav({ rail, onToggle, onNavigate, onSearch }: { rail: boolean; onToggle?: () => void; onNavigate?: () => void; onSearch: () => void }) {
+  const { t } = useT();
+  const nav = useNav();
+  const projects = useProjects();
+  const go = (i: Item) => { navigate(i.path, i.query); onNavigate?.(); };
+  const items = projects.data?.items ?? [];
+  return (
+    <div className="flex min-h-0 w-full flex-col">
+      <div className={cn('flex h-14 shrink-0 items-center gap-1 px-3', rail && 'justify-center px-0')}>
+        <CompanyMenu rail={rail} />
+        {!rail && onToggle && (
+          <Tooltip content={t.nav.collapse}><button type="button" onClick={onToggle} aria-label={t.nav.collapse} className="ms-auto rounded-md p-1.5 text-[var(--nav-fg-2)] hover:bg-[var(--nav-hover)]"><PanelLeft className="size-4 flip-rtl" /></button></Tooltip>
+        )}
+      </div>
+      {rail && onToggle && <button type="button" onClick={onToggle} aria-label={t.nav.expand} className="mx-auto mb-2 rounded-md p-1.5 text-[var(--nav-fg-2)] hover:bg-[var(--nav-hover)]"><PanelLeft className="size-4 ltr:-scale-x-100" /></button>}
+
+      {!rail && (
+        <div className="flex gap-1.5 px-3 pb-3">
+          <button type="button" onClick={onSearch} className="flex h-8 flex-1 items-center gap-2 rounded-md border border-[var(--nav-line)] px-2 text-xs text-[var(--nav-fg-2)] hover:bg-[var(--nav-hover)]">
+            <Search className="size-3.5" /><span className="flex-1 text-start">{t.shell.search}</span><kbd className="rounded border border-[var(--nav-line)] px-1 text-2xs" dir="ltr">⌘K</kbd>
+          </button>
+          <QuickCreate />
+        </div>
+      )}
+
+      {nav.projectId && !rail && (
+        <div className="mx-3 mb-3 rounded-lg border border-[var(--nav-line)] p-2">
+          <button type="button" onClick={() => { navigate('/projects'); onNavigate?.(); }} className="mb-1.5 flex items-center gap-1 text-2xs text-[var(--nav-fg-2)] hover:text-[var(--nav-fg)]"><ArrowLeft className="size-3 flip-rtl" />{t.shell.allProjects}</button>
+          <ProjectSwitcher current={nav.projectId} onNavigate={onNavigate} />
+        </div>
+      )}
+
+      <nav aria-label={t.nav.main} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3 scroll-thin">
+        {nav.projectId ? (
+          <Section rail={rail}>{nav.project.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={() => go(i)} />)}</Section>
+        ) : (
+          <>
+            <Section rail={rail}>{nav.work.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={() => go(i)} />)}</Section>
+            {nav.company.length > 0 && <Section label={t.shell.companyWork} rail={rail}>{nav.company.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={() => go(i)} />)}</Section>}
+            {items.length > 0 && !rail && (
+              <Section label={t.shell.recentProjects} rail={rail}>
+                {items.slice(0, 6).map((p) => (
+                  <button key={p.id} type="button" onClick={() => { navigate(`/p/${p.id}`); onNavigate?.(); }} className="flex h-8 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-[var(--nav-hover)]">
+                    <span className="size-1.5 shrink-0 rounded-full bg-[var(--nav-tile)]" aria-hidden /><span className="shrink-0 text-2xs text-[var(--nav-fg-2)]" dir="ltr">{p.code}</span><span className="truncate">{p.name}</span>
+                  </button>
+                ))}
+              </Section>
+            )}
+          </>
+        )}
+      </nav>
+
+      <div className="flex flex-col gap-px border-t border-[var(--nav-line)] p-2">
+        {nav.projectId && <SideItem rail={rail} item={{ key: 'back', label: t.shell.myDay, icon: Home, path: '/', active: false }} onClick={() => { navigate('/'); onNavigate?.(); }} />}
+        {nav.admin.length > 0 && <AdminMenu items={nav.admin} rail={rail} onNavigate={onNavigate} />}
+        <UserMenu rail={rail} />
+      </div>
+    </div>
+  );
+}
+
+function Section({ label, rail, children }: { label?: string; rail: boolean; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-px">
+      {label && !rail && <div className="px-2 pb-1 text-2xs font-medium text-[var(--nav-fg-2)]">{label}</div>}
+      {children}
+    </div>
+  );
+}
+
+function SideItem({ item, rail, onClick }: { item: Item; rail: boolean; onClick: () => void }) {
+  const Icon = item.icon;
+  const body = (
+    <button type="button" onClick={onClick} aria-current={item.active ? 'page' : undefined}
+      className={cn('relative flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-[var(--nav-tile)]',
+        item.active ? 'bg-[var(--nav-active)] font-medium text-[var(--nav-active-fg)]' : 'text-[var(--nav-fg)] hover:bg-[var(--nav-hover)]', rail && 'justify-center px-0')}>
+      {item.active && <span aria-hidden className="absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-[var(--nav-tile)]" />}
+      <Icon className={cn('size-4 shrink-0', item.active ? 'text-[var(--nav-active-fg)]' : 'text-[var(--nav-fg-2)]')} />
+      {!rail && <span className="flex-1 truncate text-start">{item.label}</span>}
+      {!rail && item.count !== undefined && <span className="num rounded-full bg-[var(--nav-tile)] px-1.5 text-2xs font-semibold leading-4 text-white">{item.count}</span>}
+      {rail && item.count !== undefined && <span aria-hidden className="absolute end-2 top-1.5 size-1.5 rounded-full bg-[var(--nav-tile)]" />}
+    </button>
+  );
+  return rail ? <Tooltip content={item.label} side="right">{body}</Tooltip> : body;
+}
+
+function CompanyMenu({ rail }: { rail: boolean }) {
+  const { t } = useT();
+  const { ready, switchCompany } = useReady();
+  const toast = useToast();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent side={side} align="start" className="w-56">
-        <DropdownMenuItem onSelect={() => navigate('/account')}><UserRound />{t.nav.account}</DropdownMenuItem>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label={t.nav.switchCompany} className={cn('flex min-w-0 items-center gap-2 rounded-md p-1 outline-none hover:bg-[var(--nav-hover)] focus-visible:outline-2 focus-visible:outline-[var(--nav-tile)]', !rail && 'flex-1')}>
+          <span className="shrink-0 overflow-hidden rounded-md"><PaxMonogram size={28} tile="var(--nav-tile)" /></span>
+          {!rail && <span className="min-w-0 flex-1 truncate text-start text-[13px] font-semibold">{ready.company.name}</span>}
+          {!rail && <ChevronsUpDown className="size-3.5 shrink-0 text-[var(--nav-fg-2)]" />}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel>{t.nav.companies}</DropdownMenuLabel>
+        {ready.companies.map((c) => (
+          <DropdownMenuItem key={c.tenantId} onSelect={() => { if (c.tenantId !== ready.company.tenantId) switchCompany(c.tenantId).then(() => navigate('/'), (e: unknown) => toast(errorText(t, e), 'danger')); }}>
+            <Check className={cn('size-4', c.tenantId !== ready.company.tenantId && 'invisible')} />{c.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ProjectSwitcher({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
+  const { t } = useT();
+  const projects = useProjects();
+  const [q, setQ] = useState('');
+  const items = projects.data?.items ?? [];
+  const p = items.find((x) => x.id === current);
+  const ql = q.trim().toLowerCase();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={t.project.choose} className="flex w-full items-center gap-2 rounded-md p-1 text-start hover:bg-[var(--nav-hover)]">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--nav-hover)]"><FolderKanban className="size-4" /></span>
+          <span className="min-w-0 flex-1 leading-tight"><span className="block text-2xs text-[var(--nav-fg-2)]" dir="ltr">{p?.code ?? '…'}</span><span className="block truncate text-[13px] font-semibold">{p?.name ?? ''}</span></span>
+          <ChevronDown className="size-3.5 text-[var(--nav-fg-2)]" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 p-1">
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.project.find} className="mb-1 h-8 w-full rounded-md border border-line bg-surface-2 px-2 text-sm outline-none focus:border-accent" />
+        <div className="px-2 py-1 text-xs text-fg-2">{t.project.hint}</div>
+        <div className="max-h-72 overflow-y-auto">
+          {items.filter((x) => !ql || x.code.toLowerCase().includes(ql) || x.name.toLowerCase().includes(ql)).map((x) => (
+            <button key={x.id} type="button" onClick={() => { navigate(`/p/${x.id}`); onNavigate?.(); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-surface-2">
+              <span className="w-20 shrink-0 text-xs text-fg-2" dir="ltr">{x.code}</span><span className="flex-1 truncate">{x.name}</span>{x.id === current && <Check className="size-4 text-accent" />}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function QuickCreate() {
+  const { t } = useT();
+  const { can } = useReady();
+  const items = [
+    ...(can('workflow.general.submit') ? [{ label: t.shell.newRequest, run: () => navigate('/inbox', { new: '1' }) }] : []),
+    ...(can('company-core.project.create') ? [{ label: t.shell.newProject, run: () => navigate('/projects', { new: '1' }) }] : []),
+  ];
+  if (!items.length) return null;
+  return (
+    <DropdownMenu>
+      <Tooltip content={t.shell.quickCreate}>
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label={t.shell.quickCreate} className="flex size-8 items-center justify-center rounded-md bg-[var(--nav-tile)] text-white hover:opacity-90"><Plus className="size-4" /></button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="start">{items.map((i) => <DropdownMenuItem key={i.label} onSelect={i.run}>{i.label}</DropdownMenuItem>)}</DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AdminMenu({ items, rail, onNavigate }: { items: Item[]; rail: boolean; onNavigate?: () => void }) {
+  const { t } = useT();
+  const active = items.some((i) => i.active);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <div><SideItem rail={rail} item={{ key: 'settings', label: t.nav.settings, icon: ShieldCheck, path: '', active }} onClick={() => undefined} /></div>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-56">
+        <DropdownMenuLabel>{t.shell.adminOnly}</DropdownMenuLabel>
+        {items.map((i) => <DropdownMenuItem key={i.key} onSelect={() => { navigate(i.path); onNavigate?.(); }}><i.icon className="size-4" />{i.label}</DropdownMenuItem>)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function UserMenu({ rail }: { rail: boolean }) {
+  const { t } = useT();
+  const prefs = usePrefs();
+  const { ready, signOut } = useReady();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label={t.nav.account} className={cn('flex h-10 items-center gap-2 rounded-md px-2 text-start outline-none hover:bg-[var(--nav-hover)] focus-visible:outline-2 focus-visible:outline-[var(--nav-tile)]', rail && 'justify-center px-0')}>
+          <Avatar name={avatarName(ready.user.displayName)} seed={ready.user.id} size={24} />
+          {!rail && <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[13px] font-medium">{ready.user.displayName}</span><span className="block truncate text-2xs text-[var(--nav-fg-2)]" dir="ltr">{ready.user.email}</span></span>}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-60">
+        <DropdownMenuItem onSelect={() => navigate('/account')}><UserRound className="size-4" />{t.nav.account}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigate('/account/access')}><KeyRound className="size-4" />{t.shell.myAccess}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuSub>
           <DropdownMenuSubTrigger><Languages className="size-4" />{t.nav.language}</DropdownMenuSubTrigger>
@@ -47,145 +315,123 @@ function UserMenu({ trigger, side }: { trigger: ReactNode; side?: 'top' | 'botto
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger><Rows3 className="size-4" />{t.shell.density}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={prefs.density} onValueChange={(v) => prefs.set({ density: v as Density })}>
+              <DropdownMenuRadioItem value="compact">{t.shell.compact}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="comfortable">{t.shell.comfortable}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut()}><LogOut />{t.auth.signOut}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOut()}><LogOut className="size-4" />{t.auth.signOut}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function CompanyMenu({ collapsed, className }: { collapsed?: boolean; className?: string }) {
-  const { t } = useT();
-  const { ready, switchCompany, can } = useReady();
-  const toast = useToast();
-  return (
-    <CompanySwitcher collapsed={collapsed} className={className}
-      companies={ready.companies.map((c) => ({ id: c.tenantId, name: c.name }))} value={ready.company.tenantId}
-      onValueChange={(id) => {
-        if (id === ready.company.tenantId) return;
-        switchCompany(id).then(() => navigate('/'), (e: unknown) => toast(errorText(t, e), 'danger'));
-      }}
-      onSettings={can('company-core.profile.view') ? () => navigate('/company') : undefined}
-      labels={{ switchCompany: t.nav.switchCompany, companies: t.nav.companies, legalEntities: t.nav.legalEntities, settings: t.nav.settings }} />
-  );
-}
+/* ---------------------------------------------------------------- top bar and mobile bar */
 
-/* Project in context: only when the user can see at least one project (ADR-006); "none" = the company workspace */
-function ProjectMenu({ collapsed }: { collapsed: boolean }) {
+function TopBar({ crumbs, actions, onMenu, onSearch }: { crumbs: Crumb[]; actions?: ReactNode; onMenu: () => void; onSearch: () => void }) {
   const { t } = useT();
-  const projects = useProjects();
-  const current = useCurrentProjectId();
-  const shell = useShellLayout();
-  const items = projects.data?.items ?? [];
-  if (!items.length) return null;
-  const cur = items.find((p) => p.id === current);
-  const colour = (i: number) => (['c1', 'c2', 'c3'] as const)[i % 3]!;
-  return (
-    <div className={cn('px-2 pb-2', collapsed && 'flex justify-center')}>
-      <ProjectSwitcher value={current} onValueChange={(id) => { navigate(id ? `/p/${id}` : '/'); shell.afterNavigate(); }}
-        projects={items.map((p, i) => ({ id: p.id, name: p.name, code: p.code, colour: colour(i) }))}
-        labels={{ find: t.project.find, none: t.project.none, empty: t.project.empty, hint: t.project.hint }}
-        trigger={
-          <button type="button" aria-label={t.project.choose} className={cn('flex h-9 w-full items-center gap-2 rounded-md border border-line bg-surface px-2 text-start text-sm outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-focus', collapsed && 'w-9 justify-center px-0')}>
-            {cur ? <ProjectDot colour={colour(items.indexOf(cur))} /> : <FolderKanban className="size-4 text-fg-2" />}
-            {!collapsed && <><span className="min-w-0 flex-1 truncate">{cur ? `${cur.code} — ${cur.name}` : t.project.none}</span><ChevronsUpDown className="size-3.5 text-fg-2" /></>}
-          </button>
-        } />
-    </div>
-  );
-}
-
-function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolean }) {
-  const { t, fmt } = useT();
-  const { ready, can } = useReady();
-  const shell = useShellLayout();
-  const counts = useCounts();
-  const route = useRoute();
-  const top = route.segments[0] ?? '';
-  const go = (path: string) => { navigate(path); shell.afterNavigate(); };
-  const item = (path: string, icon: ReactNode, label: string, extra: Partial<Parameters<typeof NavItem>[0]> = {}) => (
-    <NavItem key={path} collapsed={collapsed} icon={icon} label={label} active={`/${top}` === path || (path === '/' && top === '')} onClick={() => go(path)} {...extra} />
-  );
-  const modules = visibleModules(ready.access.modules, ready.access.permissions);
-  const companyItems = [
-    can('company-core.project.view') && item('/projects', <FolderKanban />, t.nav.projects),
-    (can('company-core.legal-entity.view') || can('company-core.org-unit.view')) && item('/structure', <Network />, t.nav.structure),
-    can('company-core.member.view') && item('/members', <Users />, t.nav.members),
-    can('company-core.role.view') && item('/roles', <ShieldCheck />, t.nav.roles),
-    can('company-core.profile.view') && item('/company', <Building2 />, t.nav.profile),
-  ].filter(Boolean);
-  return (
-    <Sidebar label={t.nav.main} collapsed={collapsed} fluid={inDrawer}>
-      <div className={cn('flex h-12 items-center gap-1 px-2', collapsed && 'justify-center')}>
-        <CompanyMenu collapsed={collapsed} />
-        {inDrawer ? (
-          <Button variant="ghost" size="icon-lg" aria-label={t.common.close} onClick={shell.closeDrawer}><X className="size-5" /></Button>
-        ) : !collapsed && (
-          <Tooltip content={t.nav.collapse}><Button variant="ghost" size="icon-sm" aria-label={t.nav.collapse} onClick={shell.toggleSidebar}><PanelLeft className="size-4 flip-rtl" /></Button></Tooltip>
-        )}
-      </div>
-      {collapsed && !inDrawer && (
-        <div className="flex justify-center pb-2"><Button variant="ghost" size="icon-sm" aria-label={t.nav.expand} onClick={shell.toggleSidebar}><PanelLeft className="size-4 flip-rtl" /></Button></div>
-      )}
-      <ProjectMenu collapsed={collapsed && !inDrawer} />
-      <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3 scroll-thin">
-        <div className="flex flex-col gap-px">
-          {item('/', <Home />, t.nav.home)}
-          {item('/inbox', <Inbox />, t.nav.inbox, { count: counts.inbox ? fmt.num(counts.inbox) : undefined, countTone: 'accent' })}
-          {item('/notifications', <Bell />, t.nav.notifications, { count: counts.unread ? fmt.num(counts.unread) : undefined })}
-        </div>
-        {modules.length > 0 && (
-          <div className="flex flex-col gap-px">
-            {!collapsed && <SidebarSectionLabel>{t.nav.modules}</SidebarSectionLabel>}
-            {modules.map((m) => <NavItem key={m.key} collapsed={collapsed} icon={<m.icon />} label={(t.moduleNames as Record<string, string>)[m.key] ?? m.key} active={top === 'm' && route.segments[1] === m.key} onClick={() => go(`/m/${m.key}`)} />)}
-          </div>
-        )}
-        {companyItems.length > 0 && (
-          <div className="flex flex-col gap-px">
-            {!collapsed && <SidebarSectionLabel>{t.nav.company}</SidebarSectionLabel>}
-            {companyItems}
-          </div>
-        )}
-      </nav>
-      <div className="flex flex-col gap-px border-t border-line p-2">
-        <UserMenu side={collapsed ? 'right' : 'top'} trigger={
-          <button type="button" aria-label={t.nav.account} className={cn('flex h-9 items-center gap-2 rounded-md text-start outline-none hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-focus', collapsed ? 'justify-center' : 'px-2')}>
-            <Avatar name={avatarName(ready.user.displayName)} seed={ready.user.id} size={22} />
-            {!collapsed && <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{ready.user.displayName}</span><span className="block truncate text-xs text-fg-2s" dir="ltr">{ready.user.email}</span></span>}
-          </button>
-        } />
-      </div>
-    </Sidebar>
-  );
-}
-
-export function Shell({ crumbs, actions, children }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode }) {
-  const { t } = useT();
-  const prefs = usePrefs();
-  const layout = useLayout();
   const { ready } = useReady();
   const counts = useCounts();
-  const bar = layout === 'mobile' ? (
-    <MobileTopBar menuLabel={t.nav.openMenu} title={<span className="truncate text-sm font-semibold">{crumbs[crumbs.length - 1]?.label ?? ready.company.name}</span>}
-      actions={<>
-        {actions}
-        <Button variant="ghost" size="icon-lg" aria-label={t.nav.inbox} className="relative" onClick={() => navigate('/inbox')}>
-          <Inbox className="size-5" />
-          {counts.inbox > 0 && <span aria-hidden className="num absolute end-1 top-1 min-w-4 rounded-full bg-accent px-1 text-center text-2xs leading-4 text-on-accent">{counts.inbox}</span>}
-        </Button>
-      </>} />
-  ) : (
-    <TopBar end={actions}>
-      <Breadcrumbs label={t.nav.main} items={[{ label: ready.company.name, onClick: () => navigate('/') }, ...crumbs.map((c, i) => ({ label: c.label, onClick: c.path && i < crumbs.length - 1 ? () => navigate(c.path!) : undefined }))]} />
-    </TopBar>
-  );
+  const all: Crumb[] = [{ label: ready.company.name, path: '/' }, ...crumbs];
   return (
-    <AppShell collapsed={prefs.collapsed} onToggleCollapsed={() => prefs.set({ collapsed: !prefs.collapsed })} navLabel={t.nav.main}
-      sidebar={({ collapsed, inDrawer }) => <SideNav collapsed={collapsed} inDrawer={inDrawer} />}>
-      {bar}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1280px] px-4 pb-10 md:px-6">{children}</div>
-      </div>
-    </AppShell>
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 md:px-4">
+      <button type="button" onClick={onMenu} className="rounded-md p-1.5 hover:bg-surface-2 md:hidden" aria-label={t.nav.openMenu}><Menu className="size-5" /></button>
+      <nav aria-label={t.nav.main} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+        {all.map((c, i) => (
+          <span key={i} className={cn('flex min-w-0 items-center gap-1.5', i < all.length - 1 && 'hidden sm:flex')}>
+            {i > 0 && <span className="text-fg-3" aria-hidden>/</span>}
+            {c.path && i < all.length - 1
+              ? <button type="button" onClick={() => navigate(c.path!)} className="truncate text-fg-2 hover:text-fg">{c.label}</button>
+              : <span className={cn('truncate', i === all.length - 1 ? 'font-medium text-fg' : 'text-fg-2')}>{c.label}</span>}
+          </span>
+        ))}
+      </nav>
+      {actions}
+      <button type="button" onClick={onSearch} className="hidden h-8 w-64 items-center gap-2 rounded-md border border-line bg-surface-2 px-2.5 text-xs text-fg-2 hover:border-line-strong lg:flex">
+        <Search className="size-3.5" /><span className="flex-1 text-start">{t.shell.searchLong}</span><kbd className="rounded border border-line px-1 text-2xs" dir="ltr">⌘K</kbd>
+      </button>
+      <button type="button" onClick={onSearch} className="rounded-md p-1.5 hover:bg-surface-2 lg:hidden" aria-label={t.shell.search}><Search className="size-4" /></button>
+      <Tooltip content={t.nav.inbox}>
+        <button type="button" onClick={() => navigate('/inbox')} className="relative rounded-md p-1.5 hover:bg-surface-2" aria-label={t.nav.inbox}>
+          <CheckCheck className="size-4" />{counts.inbox > 0 && <span className="num absolute -top-0.5 end-0 rounded-full bg-danger px-1 text-[9px] font-bold leading-[14px] text-white">{counts.inbox}</span>}
+        </button>
+      </Tooltip>
+      <Tooltip content={t.nav.notifications}>
+        <button type="button" onClick={() => navigate('/notifications')} className="relative rounded-md p-1.5 hover:bg-surface-2" aria-label={t.nav.notifications}>
+          <Bell className="size-4" />{counts.unread > 0 && <span className="absolute end-1 top-1 size-2 rounded-full bg-accent ring-2 ring-surface" />}
+        </button>
+      </Tooltip>
+    </header>
+  );
+}
+
+function MobileBar({ onSearch }: { onSearch: () => void }) {
+  const { t } = useT();
+  const route = useRoute();
+  const counts = useCounts();
+  const first = route.segments[0];
+  const items = [
+    { k: 'home', icon: Home, l: t.shell.today, on: () => navigate('/'), active: first === undefined, count: 0 },
+    { k: 'inbox', icon: CheckCheck, l: t.nav.inbox, on: () => navigate('/inbox'), active: first === 'inbox', count: counts.inbox },
+    { k: 'projects', icon: FolderKanban, l: t.shell.projectsNav, on: () => navigate('/projects'), active: first === 'projects' || first === 'p', count: 0 },
+    { k: 'search', icon: Search, l: t.shell.search.split(' ')[0]!, on: onSearch, active: false, count: 0 },
+  ];
+  return (
+    <nav aria-label={t.nav.main} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface pb-safe md:hidden">
+      {items.map((i) => (
+        <button key={i.k} type="button" onClick={i.on} className={cn('relative flex flex-col items-center gap-0.5 py-2 text-2xs', i.active ? 'text-accent-text' : 'text-fg-2')}>
+          <i.icon className="size-5" />{i.l}{i.count > 0 && <span className="num absolute top-1 ms-6 rounded-full bg-danger px-1 text-[9px] font-bold leading-[14px] text-white">{i.count}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/* ---------------------------------------------------------------- command palette */
+
+function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { t } = useT();
+  const nav = useNav();
+  const projects = useProjects();
+  const { can } = useReady();
+  const [q, setQ] = useState('');
+  const [i, setI] = useState(0);
+  const ql = q.trim().toLowerCase();
+  const groups: { label: string; items: { label: string; run: () => void }[] }[] = [
+    { label: t.shell.goTo, items: [...nav.work, ...nav.company, ...nav.admin].map((x) => ({ label: x.label, run: () => navigate(x.path, x.query) })) },
+    { label: t.nav.projects, items: (projects.data?.items ?? []).map((p) => ({ label: `${p.code} · ${p.name}`, run: () => navigate(`/p/${p.id}`) })) },
+    { label: t.shell.create, items: [
+      ...(can('workflow.general.submit') ? [{ label: t.shell.newRequest, run: () => navigate('/inbox', { new: '1' }) }] : []),
+      ...(can('company-core.project.create') ? [{ label: t.shell.newProject, run: () => navigate('/projects', { new: '1' }) }] : []),
+    ] },
+  ];
+  const flat = groups.flatMap((g) => g.items.filter((x) => !ql || x.label.toLowerCase().includes(ql)).map((x) => ({ ...x, group: g.label })));
+  const run = (k: number) => { const x = flat[k]; if (x) { x.run(); onOpenChange(false); setQ(''); } };
+  return (
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setQ(''); setI(0); } }}>
+      <DialogContent hideTitle title={t.shell.palette} closeLabel={t.shell.close} className="w-[min(640px,calc(100vw-32px))]">
+        <div className="flex items-center gap-2 border-b border-line px-3">
+          <Command className="size-4 text-fg-2" />
+          <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setI(0); }} placeholder={t.shell.searchLong} className="h-12 flex-1 bg-transparent text-sm outline-none"
+            onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setI((v) => Math.min(flat.length - 1, v + 1)); } if (e.key === 'ArrowUp') { e.preventDefault(); setI((v) => Math.max(0, v - 1)); } if (e.key === 'Enter') run(i); }} />
+          <button type="button" onClick={() => onOpenChange(false)} aria-label={t.shell.close}><X className="size-4 text-fg-2" /></button>
+        </div>
+        <div className="max-h-[50vh] overflow-y-auto p-1">
+          {flat.length === 0 && <p className="p-4 text-sm text-fg-2">{t.shell.noResults}</p>}
+          {flat.map((x, k) => (
+            <div key={`${x.group}:${x.label}`}>
+              {(k === 0 || flat[k - 1]!.group !== x.group) && <div className="px-2 pb-1 pt-2 text-2xs font-medium text-fg-2">{x.group}</div>}
+              <button type="button" onMouseEnter={() => setI(k)} onClick={() => run(k)} className={cn('flex w-full items-center rounded-md px-2 py-1.5 text-start text-sm', k === i ? 'bg-accent-soft text-accent-text' : 'hover:bg-surface-2')}>{x.label}</button>
+            </div>
+          ))}
+        </div>
+        <p className="flex items-center gap-1 border-t border-line px-3 py-1.5 text-2xs text-fg-2"><BookOpen className="size-3" />↑↓ Enter · Esc</p>
+      </DialogContent>
+    </Dialog>
   );
 }

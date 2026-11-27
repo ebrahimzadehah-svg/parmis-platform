@@ -2,16 +2,16 @@
    A project outside the user's scope answers 404 from the API, so a typed address shows "not found" (scenario 7). */
 import { useState } from 'react';
 import { CalendarDays, FolderKanban, Plus, UserMinus } from 'lucide-react';
-import { Badge, Button, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Badge, Button, cn, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
-import { useT } from '@/lib/i18n';
+import { fill, useT } from '@/lib/i18n';
 import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import type { Member, Project } from '@/lib/types';
 import { Alert, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { projectPages, visibleModules } from '@/modules/registry';
-import { ScheduleTab } from './project-schedule';
+import { ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
 import { Avatar } from '@pax/ui';
@@ -25,6 +25,7 @@ export function ProjectPage({ id }: { id: string }) {
   const { ready } = useReady();
   const pages = projectPages(ready.access.modules, ready.access.permissions);
   const tab = route.query.get('tab') ?? 'overview';
+  if (tab === 'schedule' && pages.some((pg) => pg.path === 'schedule')) return <ScheduleRoute id={id} />;
   if (r.error && r.error instanceof ApiError && (r.error.status === 404 || r.error.status === 403)) {
     return <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }]}><div className="py-8"><Alert>{t.project.notFound}</Alert><Button className="mt-3" onClick={() => navigate('/')}>{t.nav.home}</Button></div></Shell>;
   }
@@ -42,7 +43,6 @@ export function ProjectPage({ id }: { id: string }) {
           <div className="pt-4">
             <TabsContent value="overview"><Overview p={p} /></TabsContent>
             <TabsContent value="team"><Team id={id} /></TabsContent>
-            {pages.some((pg) => pg.path === 'schedule') && <TabsContent value="schedule"><ScheduleTab projectId={id} /></TabsContent>}
             <TabsContent value="modules"><ProjectModules id={id} /></TabsContent>
           </div>
         </Tabs>
@@ -51,17 +51,62 @@ export function ProjectPage({ id }: { id: string }) {
   );
 }
 
+/* Project dashboard: real figures only (project dates, the calculated schedule, the team); nothing for modules the
+   company does not have. */
 function Overview({ p }: { p: Project }) {
   const { t, fmt } = useT();
+  const { ready } = useReady();
+  const schedOn = ready.access.modules.includes('project-controls') && ready.access.permissions.includes('project-controls.schedule.view');
+  const sched = useResource((signal) => (schedOn ? api<ScheduleData>('GET', `/project-controls/projects/${p.id}/schedule`, { signal, quiet: true }).catch(() => null) : Promise.resolve(null)), [p.id, schedOn], ['schedule']);
+  const team = useResource((signal) => api<{ items: { active: boolean }[] }>('GET', `/company-core/projects/${p.id}/members`, { signal, quiet: true }).catch(() => ({ items: [] })), [p.id], ['team']);
+  const d = sched.data;
+  const acts = d?.activities ?? [];
+  const leaves = acts.filter((a) => a.result && !a.result.summary);
+  const crit = leaves.filter((a) => a.result!.critical);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcoming = acts.filter((a) => a.milestone && a.result && a.result.earlyFinish >= todayIso).sort((a, b) => a.result!.earlyFinish.localeCompare(b.result!.earlyFinish)).slice(0, 6);
+  const finish = d?.schedule?.finish ?? null;
+  const overrun = finish && p.endDate ? Math.round((Date.parse(finish) - Date.parse(p.endDate)) / 86_400_000) : null;
+  const start = p.startDate ? Date.parse(p.startDate) : null; const end = p.endDate ? Date.parse(p.endDate) : null;
+  const elapsed = start && end && end > start ? Math.min(1, Math.max(0, (Date.now() - start) / (end - start))) : null;
+  const kpi = (label: string, value: React.ReactNode, sub?: React.ReactNode, tone?: 'danger' | 'success') => (
+    <div className="rounded-[var(--radius-card)] border border-line bg-surface p-3">
+      <div className="text-2xs font-medium text-fg-2">{label}</div>
+      <div className={cn('num mt-1 text-xl font-semibold', tone === 'danger' && 'text-danger')}>{value}</div>
+      {sub && <div className={cn('mt-0.5 text-2xs', tone === 'danger' ? 'text-danger' : tone === 'success' ? 'text-success' : 'text-fg-2')}>{sub}</div>}
+    </div>
+  );
   return (
-    <Panel title={t.project.overview} icon={<CalendarDays className="size-4" />}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-        <dt className="text-fg-2">{t.common.status}</dt><dd><StatusBadge status={p.status} /></dd>
-        <dt className="text-fg-2">{t.projects.startDate}</dt><dd>{fmt.date(p.startDate ?? null)}</dd>
-        <dt className="text-fg-2">{t.projects.endDate}</dt><dd>{fmt.date(p.endDate ?? null)}</dd>
-      </dl>
-      <p className="mt-3 text-xs text-fg-2">{t.project.scopeNote}</p>
-    </Panel>
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {kpi(t.project.kpiPlanned, fmt.date(p.endDate ?? null), p.startDate ? `${t.projects.startDate}: ${fmt.date(p.startDate)}` : undefined)}
+        {schedOn && kpi(t.project.kpiFinish, finish ? fmt.date(finish) : '—', overrun === null ? undefined : overrun > 0 ? fill(t.project.after, { n: fmt.num(overrun) }) : t.project.before, overrun !== null ? (overrun > 0 ? 'danger' : 'success') : undefined)}
+        {schedOn && kpi(t.project.kpiCritical, fmt.num(crit.length), undefined, crit.length ? 'danger' : undefined)}
+        {schedOn && kpi(t.project.kpiActivities, fmt.num(leaves.length))}
+        {kpi(t.project.kpiTeam, fmt.num(team.data?.items.filter((m) => m.active).length ?? 0))}
+        {elapsed !== null && kpi(t.project.kpiElapsed, fmt.pct(elapsed), <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface-3"><span className="block h-full rounded-full bg-accent" style={{ width: `${elapsed * 100}%` }} /></span>)}
+      </div>
+      {schedOn ? (
+        d && !d.schedule ? (
+          <Panel><div className="flex flex-wrap items-center gap-3"><CalendarDays className="size-5 text-accent-text" /><span className="flex-1 text-sm">{t.project.noScheduleYet}</span><Button variant="primary" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.createSchedule}</Button></div></Panel>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title={t.project.milestonesTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.openSchedule}</Button>}>
+              {upcoming.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noMilestones}</p> : (
+                <ul className="divide-y divide-line">{upcoming.map((a) => <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm"><span className="size-2.5 rotate-45 bg-accent" aria-hidden /><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="min-w-0 flex-1 truncate">{a.name}</span><span className="num text-xs">{fmt.date(a.result!.earlyFinish)}</span></li>)}</ul>
+              )}
+            </Panel>
+            <Panel title={t.project.criticalTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.openSchedule}</Button>}>
+              {crit.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noCritical}</p> : (
+                <ul className="divide-y divide-line">{crit.slice(0, 8).map((a) => <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm"><span className="size-2 rounded-full bg-danger" aria-hidden /><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="min-w-0 flex-1 truncate">{a.name}</span><span className="num text-xs text-fg-2">{fmt.date(a.result!.earlyStart)} → {fmt.date(a.result!.earlyFinish)}</span></li>)}</ul>
+              )}
+            </Panel>
+          </div>
+        )
+      ) : (
+        <p className="text-xs text-fg-2">{t.project.scheduleOff}</p>
+      )}
+    </div>
   );
 }
 
@@ -124,5 +169,21 @@ function ProjectModules({ id }: { id: string }) {
         </div>
       )}
     </Panel>
+  );
+}
+
+/* Schedule workspace: full width (specialist workspace template, docs/design/SPECIALIST_WORKSPACE_PATTERNS.md) */
+function ScheduleRoute({ id }: { id: string }) {
+  const { t } = useT();
+  const p = useResource((signal) => api<Project>('GET', `/company-core/projects/${id}`, { signal }), [id], ['projects']);
+  const r = useResource((signal) => api<ScheduleData>('GET', `/project-controls/projects/${id}/schedule`, { signal }), [id], ['schedule']);
+  const crumbs = [{ label: t.nav.projects, path: '/projects' }, { label: p.data ? `${p.data.code} — ${p.data.name}` : '…', path: `/p/${id}` }, { label: t.schedule.title }];
+  if (r.error instanceof ApiError && (r.error.status === 404 || r.error.status === 403)) {
+    return <Shell crumbs={crumbs}><div className="py-8"><Alert tone="info">{t.schedule.noAccess}</Alert><Button className="mt-3" onClick={() => navigate(`/p/${id}`)}>{t.shell.projectDashboard}</Button></div></Shell>;
+  }
+  return (
+    <Shell full crumbs={crumbs}>
+      <Loaded r={r}>{(d) => <ScheduleWorkspace key={`${id}:${d.schedule?.version ?? 0}`} projectId={id} data={d} />}</Loaded>
+    </Shell>
   );
 }

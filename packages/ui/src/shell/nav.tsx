@@ -11,12 +11,13 @@ export function useInward(): 'left' | 'right' {
   return useDirection() === 'rtl' ? 'left' : 'right';
 }
 
-/** `fluid`: fills its container (inside the mobile drawer) instead of the 240 / 52-px widths. */
-export function Sidebar({ collapsed, label, children, className, fluid }: { collapsed?: boolean; label: string; children: ReactNode; className?: string; fluid?: boolean }) {
+/** `fluid`: fills its container (inside the mobile drawer) instead of the 240 / 52-px widths. `tone`: graphite navigation
+    (ADR-033, default) or the earlier light sidebar. */
+export function Sidebar({ collapsed, label, children, className, fluid, tone = 'dark' }: { collapsed?: boolean; label: string; children: ReactNode; className?: string; fluid?: boolean; tone?: 'dark' | 'light' }) {
   return (
     <aside
       aria-label={label}
-      className={cn('flex h-full shrink-0 flex-col bg-sidebar', fluid ? 'w-full' : cn('border-e border-line transition-[width] duration-150', collapsed ? 'w-[52px]' : 'w-60'), className)}
+      className={cn('flex h-full shrink-0 flex-col bg-sidebar', tone === 'dark' && 'nav-dark', fluid ? 'w-full' : cn('border-e border-line transition-[width] duration-150', collapsed ? 'w-[52px]' : 'w-60'), className)}
     >
       {children}
     </aside>

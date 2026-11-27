@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  CHART, CSS_VAR, DARK, DEFAULT_BRAND, DENSITY, LIGHT, LOGO_COLORS, NON_TEXT_PAIRS, OWNER_PALETTE, RADIUS, SPACE, TEXT_PAIRS, contrast,
+  CHART, CSS_VAR, DARK, DEFAULT_BRAND, DENSITY, LIGHT, LOGO_COLORS, NAV, NAV_VAR, NON_TEXT_PAIRS, OWNER_PALETTE, RADIUS, SPACE, TEXT_PAIRS, contrast,
   type ThemeTokens,
 } from '../src';
 
@@ -104,5 +104,19 @@ describe('scales and brand', () => {
     expect(DEFAULT_BRAND.slogan.en).toBe('From Strategy to Execution.');
     const other = { ...DEFAULT_BRAND, productName: { fa: 'سازه‌یار', en: 'Sazeyar' } };
     expect(other.descriptor).toBe(DEFAULT_BRAND.descriptor);
+  });
+});
+
+describe('navigation surfaces (ADR-033)', () => {
+  it.each(['light', 'dark'] as const)('%s: stylesheet equals NAV and text reaches AA on every navigation surface', (mode) => {
+    const n = NAV[mode];
+    for (const [k, v] of Object.entries(NAV_VAR) as Array<[keyof typeof NAV_VAR, string]>) {
+      expect(cssVars[mode][v], `${k} (${v})`).toBe(n[k]);
+    }
+    for (const bg of [n.bg, n.hover, n.active]) {
+      expect(contrast(n.fg, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(n.fg2, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(n.activeFg, n.active)).toBeGreaterThanOrEqual(4.5);
   });
 });

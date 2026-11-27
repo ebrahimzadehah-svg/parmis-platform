@@ -19,7 +19,8 @@ export function InboxPage() {
   const { t } = useT();
   const route = useRoute();
   const tab = route.query.get('tab') === 'mine' ? 'mine' : 'waiting';
-  const [creating, setCreating] = useState(false);
+  /* ?new=1 (quick create, palette) opens the form at once */
+  const [creating, setCreating] = useState(() => route.query.get('new') === '1');
   return (
     <Shell crumbs={[{ label: t.nav.inbox }]}>
       <PageHeader title={t.inbox.title}>

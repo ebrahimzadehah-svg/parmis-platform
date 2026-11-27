@@ -72,6 +72,20 @@
   --fs-body: 14px;
   --fs-table: 13px;
 
+  /* navigation surfaces (ADR-033, alternative B: graphite sidebar, light workspace) = NAV in tokens.ts */
+  --nav-bg: #15171c;
+  --nav-fg: #e7e8ea;
+  --nav-fg-2: #9a9ca3;
+  --nav-hover: #1f2228;
+  --nav-active: #262a31;
+  --nav-active-fg: #ffffff;
+  --nav-line: #262931;
+  --nav-tile: #22a690;
+  /* shape and rhythm (ADR-033) */
+  --radius-card: 8px;
+  --page-pad: 20px;
+  --h1: 19px;
+
   color-scheme: light;
 }
 
@@ -117,6 +131,11 @@
   --chart-1: #22a690;
   --chart-2: #5b8def;
   --chart-3: #d4742a;
+
+  --nav-bg: #0a0b0d;
+  --nav-hover: #18181b;
+  --nav-active: #1d2026;
+  --nav-line: #1f1f23;
   color-scheme: dark;
 }
 
@@ -253,6 +272,25 @@
   input::placeholder, textarea::placeholder { color: var(--fg-2); opacity: 1; }
   /* Lucide icons: outline, 1.75 stroke (DESIGN.md §3.3); CSS overrides the SVG attribute */
   svg.lucide { stroke-width: 1.75; }
+}
+
+/* Graphite navigation surface (ADR-033): components inside a .nav-dark container (the sidebar) read the navigation
+   tokens through the usual names, so NavItem, labels and switchers need no second variant. Portalled menus and
+   popovers render outside it and keep the light surfaces. */
+.nav-dark {
+  --sidebar: var(--nav-bg);
+  --sidebar-hover: var(--nav-hover);
+  --sidebar-active: var(--nav-active);
+  --surface: var(--nav-active);
+  --surface-2: var(--nav-hover);
+  --line: var(--nav-line);
+  --line-strong: var(--nav-line);
+  --fg: var(--nav-fg);
+  --fg-2: var(--nav-fg-2);
+  --fg-2-sidebar: var(--nav-fg-2);
+  --accent-soft: var(--nav-active);
+  --accent-text: var(--nav-active-fg);
+  color: var(--nav-fg);
 }
 
 @layer utilities {

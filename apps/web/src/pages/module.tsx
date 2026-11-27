@@ -5,7 +5,7 @@ import { useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { Alert } from '@/lib/ui';
-import { moduleOf, visibleModules } from '@/modules/registry';
+import { BUSINESS_MODULES, moduleOf, visibleModules } from '@/modules/registry';
 import { useProjects } from '@/lib/project';
 import { Shell } from '@/shell/shell';
 import { PageHeader } from './common';
@@ -45,5 +45,31 @@ function ProjectChooser({ tab }: { tab: string }) {
         ))}
       </div>
     </Panel>
+  );
+}
+
+/* All modules (#/m): the ones the company uses (entitled and permitted) and the rest, honestly marked as not in the
+   subscription; no activity or figures for those (ADR-029, docs/design/COMPANY_WORKSPACE_UX.md). */
+export function ModulesPage() {
+  const { t } = useT();
+  const { ready } = useReady();
+  const mine = visibleModules(ready.access.modules, ready.access.permissions);
+  const others = BUSINESS_MODULES.filter((m) => !mine.some((x) => x.key === m.key));
+  const name = (k: string) => (t.moduleNames as Record<string, string>)[k] ?? k;
+  const tile = (m: (typeof BUSINESS_MODULES)[number], on: boolean) => (
+    <button key={m.key} type="button" disabled={!on} onClick={() => navigate(`/m/${m.key}`)}
+      className="flex items-center gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-3 text-start text-sm transition-colors enabled:hover:border-line-strong disabled:opacity-60">
+      <span className={on ? 'flex size-9 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-text' : 'flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-2 text-fg-3'}><m.icon className="size-5" /></span>
+      <span className="min-w-0 flex-1"><span className="block truncate font-medium">{name(m.key)}</span><span className="block truncate text-xs text-fg-2">{on ? t.modulePage.active : t.modulePage.available}</span></span>
+    </button>
+  );
+  return (
+    <Shell crumbs={[{ label: t.modulePage.launcherTitle }]}>
+      <PageHeader title={t.modulePage.launcherTitle} sub={t.modulePage.launcherSub} />
+      {mine.length > 0 && <><h2 className="mb-2 text-sm font-semibold">{t.modulePage.active}</h2><div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{mine.map((m) => tile(m, true))}</div></>}
+      <h2 className="mb-1 text-sm font-semibold">{t.modulePage.available}</h2>
+      <p className="mb-2 text-xs text-fg-2">{t.modulePage.availableHint}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{others.map((m) => tile(m, false))}</div>
+    </Shell>
   );
 }
