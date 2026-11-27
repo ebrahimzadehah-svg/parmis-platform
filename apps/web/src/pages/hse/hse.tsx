@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ClipboardCheck, Download, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, ordinal, type Tone } from '@pax/ui';
 import {
-  INCIDENT_CATEGORIES, INCIDENT_KINDS, incidentCategory, INJURY_CLASSES, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, checkIncident, hseStats, toCsv,
+  EVENT_TYPES, INCIDENT_CATEGORIES, INCIDENT_KINDS, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, hseStats, toCsv,
   type HseStats, type IncidentCategory, type IncidentKind, type InjuryClass, type Potential,
 } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -19,8 +19,11 @@ import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FilesInput } from '../forms/files';
 
-export type IncidentStatus = 'reported' | 'investigating' | 'closed' | 'void';
-export const INC_TONE: Record<IncidentStatus, Tone> = { reported: 'warning', investigating: 'info', closed: 'success', void: 'neutral' };
+export type IncidentStatus = 'draft' | 'reported' | 'assessed' | 'investigating' | 'review' | 'actions' | 'closed' | 'archived' | 'void';
+export const INC_TONE: Record<IncidentStatus, Tone> = { draft: 'neutral', reported: 'warning', assessed: 'info', investigating: 'info', review: 'warning', actions: 'info', closed: 'success', archived: 'neutral', void: 'neutral' };
+/* 0 none … 5 catastrophic */
+export const SEV_TONE: Tone[] = ['neutral', 'neutral', 'info', 'warning', 'danger', 'danger'];
+export function SeverityBadge({ v, label }: { v: number; label?: string }) { const { t } = useT(); return <span title={t.hse.sevScale[v as 0]}><Badge tone={SEV_TONE[v] ?? 'neutral'}>{label ? `${label} ${v}` : String(v)}</Badge></span>; }
 export const POT_TONE: Record<Potential, Tone> = { low: 'neutral', medium: 'info', high: 'warning', critical: 'danger' };
 export const RISK_TONE: Record<string, Tone> = { low: 'neutral', medium: 'warning', high: 'danger' };
 /* category 1 is the gravest */
@@ -30,6 +33,7 @@ export const ACT_TONE: Record<string, Tone> = { open: 'warning', done: 'info', v
 export interface Incident {
   id: string; number: string; kind: IncidentKind; occurredOn: string; occurredTime: string | null; title: string; location: string | null; potential: Potential; injuryClass: InjuryClass | null;
   daysAway: number; daysRestricted: number; status: IncidentStatus; reportedBy: string; openActions?: number; overdueActions?: number; permanent?: boolean; category: IncidentCategory;
+  actualSeverity?: number; potentialSeverity?: number; highPotential?: boolean; verified?: boolean; regulatoryOverdue?: boolean; investigationOverdue?: boolean; pseTier?: number | null; eventTypes?: string[];
 }
 export interface Observation {
   id: string; number: string; kind: string; category: string; observedOn: string; location: string | null; description: string; risk: string; stopWork: boolean;
@@ -80,7 +84,7 @@ export function HsePage({ projectId, projectCode }: { projectId: string; project
           </div>
           {v === 'incidents' ? <Incidents projectId={projectId} code={projectCode} /> : v === 'observations' ? <Observations projectId={projectId} code={projectCode} />
             : v === 'actions' ? <Actions projectId={projectId} /> : <Dashboard projectId={projectId} manage={d.can.manage} />}
-          {dlg === 'incident' && <IncidentDialog projectId={projectId} onClose={() => setDlg(null)} />}
+          {dlg === 'incident' && <QuickReport projectId={projectId} onClose={() => setDlg(null)} />}
           {dlg === 'observation' && <ObservationDialog projectId={projectId} onClose={() => setDlg(null)} />}
         </div>
       );
@@ -118,9 +122,11 @@ function Dashboard({ projectId, manage }: { projectId: string; manage: boolean }
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
               <KpiTile label={h.kpi.daysWithoutLti} value={s.daysWithoutLti === null ? '—' : fmt.num(s.daysWithoutLti)} tone={s.lti ? 'warning' : 'success'} sub={s.lastLti ? fill(h.kpi.lastLti, { d: fmt.date(s.lastLti) }) : undefined} />
               <KpiTile label={h.kpi.manHours} value={fmt.compact(s.manHours)} sub={d.site ? h.kpi.fromReports : h.kpi.manualOnly} />
-              <KpiTile label="TRIR" value={rate(s.trir)} sub={fill(h.kpi.recordable, { n: fmt.num(s.recordable) })} tone={s.recordable ? 'warning' : undefined} />
-              <KpiTile label="LTIFR" value={rate(s.ltifr)} sub={fill(h.kpi.lti, { n: fmt.num(s.lti) })} tone={s.lti ? 'danger' : undefined} />
-              <KpiTile label="DART" value={rate(s.dart)} sub={fill(h.kpi.severity, { n: rate(s.severity) })} />
+              <KpiTile label={h.kpi.trirL} value={rate(s.trir)} sub={fill(h.kpi.recordableCases, { n: fmt.num(s.recordable), c: fmt.num(s.cases) })} tone={s.recordable ? 'warning' : undefined} />
+              <KpiTile label={h.kpi.ltifrL} value={rate(s.ltifr)} sub={fill(h.kpi.lti, { n: fmt.num(s.lti) })} tone={s.lti ? 'danger' : undefined} />
+              <KpiTile label={h.kpi.dartL} value={rate(s.dart)} sub={fill(h.kpi.severity, { n: rate(s.severity) })} />
+              <KpiTile label={h.kpi.hipo} value={fmt.num(s.highPotential)} sub={h.kpi.hipoHelp} tone={s.highPotential ? 'danger' : undefined} />
+              {(s.pse.tier1 > 0 || s.pse.tier2 > 0 || s.pse.tier3 > 0) && <KpiTile label={h.kpi.pse} value={`${fmt.num(s.pse.tier1)} / ${fmt.num(s.pse.tier2)}`} sub={fill(h.kpi.pseRate, { a: rate(s.pse.rate1), b: rate(s.pse.rate2) })} tone={s.pse.tier1 ? 'danger' : 'warning'} />}
               <KpiTile label={h.kpi.nearMisses} value={fmt.num(s.nearMisses)} sub={fill(h.kpi.serious, { n: fmt.num(s.seriousNearMisses) })} tone={s.seriousNearMisses ? 'warning' : undefined} />
               <KpiTile label={h.kpi.observations} value={fmt.num(s.observations)} sub={s.closeRate === null ? '—' : fill(h.kpi.closeRate, { n: fmt.num(s.closeRate) })} />
               <KpiTile label={h.kpi.actions} value={fmt.num(s.openActions)} sub={fill(h.kpi.overdue, { n: fmt.num(s.overdueActions) })} tone={s.overdueActions ? 'danger' : undefined} />
@@ -281,7 +287,7 @@ function Incidents({ projectId, code }: { projectId: string; code: string }) {
   return (
     <Panel flush>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-        <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)} aria-label={h.status}><option value="">{h.allStatuses}</option>{(Object.keys(h.statuses) as IncidentStatus[]).map((s) => <option key={s} value={s}>{h.statuses[s]}</option>)}</select>
+        <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)} aria-label={h.status}><option value="">{h.allStatuses}</option><option value="open">{h.openCases}</option>{(Object.keys(h.statuses) as IncidentStatus[]).map((s) => <option key={s} value={s}>{h.statuses[s]}</option>)}</select>
         <select className={sel} value={kind} onChange={(e) => setKind(e.target.value)} aria-label={h.kind}><option value="">{h.allKinds}</option>{INCIDENT_KINDS.map((k) => <option key={k} value={k}>{h.kinds[k]}</option>)}</select>
         <Button size="sm" variant="secondary" className="ms-auto" disabled={!r.data?.items.length} onClick={() => r.data && downloadCsv([[h.number, h.date, h.categoryL, h.kind, h.injuryClass, h.potential, h.title, h.status, h.daysAwayL],
           ...r.data.items.map((i) => [i.number, i.occurredOn, i.category, h.kinds[i.kind], i.injuryClass ? h.classes[i.injuryClass] : '', h.potentials[i.potential], i.title, h.statuses[i.status], i.daysAway])], `${code}-incidents-${todayIso()}.csv`)}><Download className="size-3.5" />CSV</Button>
@@ -289,18 +295,19 @@ function Incidents({ projectId, code }: { projectId: string; code: string }) {
       <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{h.noIncidents}</p> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[820px] text-sm">
-            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{h.number}</th><th>{h.date}</th><th>{h.title}</th><th>{h.categoryL}</th><th>{h.kind}</th><th>{h.potential}</th><th>{h.actions}</th><th>{h.status}</th></tr></thead>
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{h.number}</th><th>{h.date}</th><th>{h.title}</th><th>{h.categoryL}</th><th>{h.actualL}</th><th>{h.potentialL}</th><th>{h.actions}</th><th>{h.status}</th></tr></thead>
             <tbody className="divide-y divide-line">
               {d.items.map((i) => (
                 <tr key={i.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-2 [&>td]:py-1.5" onClick={() => navigate(`/hse/inc/${i.id}`)}>
                   <td className="num whitespace-nowrap text-xs" dir="ltr">{i.number}</td>
                   <td className="num whitespace-nowrap text-xs">{fmt.date(i.occurredOn)}</td>
-                  <td className="text-xs">{i.title}</td>
+                  <td className="text-xs">{i.title}{i.highPotential && <Badge className="ms-2" tone="danger">{h.hipoShort}</Badge>}{i.regulatoryOverdue && <Badge className="ms-2" tone="danger">{h.regOverdue}</Badge>}
+                    {i.eventTypes && i.eventTypes.length > 0 && <p className="text-2xs text-fg-2">{i.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join('، ')}</p>}</td>
                   <td><CategoryBadge c={i.category} /></td>
-                  <td className="text-xs">{h.kinds[i.kind]}{i.injuryClass && <span className="text-fg-2"> · {h.classes[i.injuryClass]}</span>}</td>
-                  <td><Badge tone={POT_TONE[i.potential]}>{h.potentials[i.potential]}</Badge></td>
+                  <td><SeverityBadge v={i.actualSeverity ?? 0} /></td>
+                  <td><SeverityBadge v={i.potentialSeverity ?? 0} /></td>
                   <td className="num text-xs">{i.openActions ? <span className={cn(i.overdueActions && 'text-danger')}>{fmt.num(i.openActions)}</span> : '—'}</td>
-                  <td><Badge tone={INC_TONE[i.status]}>{h.statuses[i.status]}</Badge></td>
+                  <td><Badge tone={INC_TONE[i.status]}>{h.statuses[i.status]}</Badge>{i.verified === false && i.status !== 'void' && <p className="text-2xs text-fg-2">{h.preliminary}</p>}</td>
                 </tr>
               ))}
             </tbody>
@@ -329,74 +336,64 @@ export function PersonPick({ value, onChange }: { value: string; onChange: (v: s
   );
 }
 
-export interface IncidentForm {
-  kind: IncidentKind; occurredOn: string; occurredTime: string; title: string; location: string; description: string; immediateAction: string; potential: Potential;
-  injuryClass: InjuryClass | ''; daysAway: string; daysRestricted: string; permanent: boolean; person: string; employer: 'own' | 'subcontractor'; employerName: string; jobTitle: string; bodyPart: string; nature: string; privacy: boolean; photos: string[];
-}
-export const emptyIncident = (): IncidentForm => ({ kind: 'near-miss', occurredOn: todayIso(), occurredTime: '', title: '', location: '', description: '', immediateAction: '', potential: 'medium', injuryClass: '', daysAway: '0', daysRestricted: '0', permanent: false, person: '', employer: 'own', employerName: '', jobTitle: '', bodyPart: '', nature: '', privacy: false, photos: [] });
-export const incidentBody = (f: IncidentForm) => {
-  const injury = f.kind === 'injury';
-  return {
-    kind: f.kind, occurredOn: f.occurredOn, occurredTime: f.occurredTime || null, title: f.title.trim(), location: f.location.trim() || null, description: f.description.trim() || null, immediateAction: f.immediateAction.trim() || null,
-    potential: f.potential, injuryClass: injury ? f.injuryClass || null : null, daysAway: injury ? Math.round(Number(f.daysAway) || 0) : 0, daysRestricted: injury ? Math.round(Number(f.daysRestricted) || 0) : 0,
-    person: injury ? f.person.trim() || null : null, employer: injury ? f.employer : null, employerName: injury && f.employer === 'subcontractor' ? f.employerName.trim() || null : null,
-    jobTitle: injury ? f.jobTitle.trim() || null : null, bodyPart: injury ? f.bodyPart.trim() || null : null, nature: injury ? f.nature.trim() || null : null, privacy: injury && f.privacy, permanent: injury && f.permanent, photos: f.photos,
-  };
-};
-
-export function IncidentFields({ f, set, meta, onMeta }: { f: IncidentForm; set: (p: Partial<IncidentForm>) => void; meta: Record<string, FileMeta>; onMeta: (m: FileMeta) => void }) {
-  const { t } = useT();
-  const h = t.hse;
-  const issues = checkIncident({ ...incidentBody(f), title: f.title || ' ' }, todayIso());
-  const at = (p: string) => issues.filter((i) => i.path === p).map((i) => h.issues[i.code]).join(' · ') || undefined;
-  const injury = f.kind === 'injury';
-  return (
-    <>
-      <Segmented ariaLabel={h.kind} value={f.kind} onChange={(kind) => set({ kind })} options={INCIDENT_KINDS.map((k) => ({ value: k, label: h.kinds[k] }))} />
-      <p className="flex items-center gap-2 text-xs text-fg-2"><CategoryBadge c={incidentCategory({ kind: f.kind, injuryClass: f.injuryClass || null, permanent: f.permanent })} />{h.cats[incidentCategory({ kind: f.kind, injuryClass: f.injuryClass || null, permanent: f.permanent })]}</p>
-      <TextField label={h.title} value={f.title} onChange={(title) => set({ title })} maxLength={300} autoFocus />
-      <div className="grid gap-3 sm:grid-cols-3">
-        <TextField label={h.date} type="date" dir="ltr" value={f.occurredOn} onChange={(occurredOn) => set({ occurredOn })} error={at('occurredOn')} />
-        <TextField label={h.time} type="time" dir="ltr" value={f.occurredTime} onChange={(occurredTime) => set({ occurredTime })} optional />
-        <TextField label={h.location} value={f.location} onChange={(location) => set({ location })} maxLength={200} optional />
-      </div>
-      <SelectField label={h.potential} value={f.potential} onChange={(v) => set({ potential: v as Potential })} options={POTENTIALS.map((p) => ({ value: p, label: `${h.potentials[p]} — ${h.potentialHelp[p]}` }))} />
-      {injury && <div className="flex flex-col gap-3 rounded-lg border border-line p-3">
-        <SelectField label={h.injuryClass} value={f.injuryClass} onChange={(v) => set({ injuryClass: v as InjuryClass, ...(v !== 'lost-time' ? { daysAway: '0' } : {}), ...(v === 'first-aid' || v === 'medical' ? { daysRestricted: '0' } : {}) })}
-          options={[{ value: '', label: '—' }, ...INJURY_CLASSES.map((c) => ({ value: c, label: `${h.classes[c]} — ${h.classHelp[c]}` }))]} />
-        {f.injuryClass === 'lost-time' && <TextField label={h.daysAwayL} type="number" dir="ltr" value={f.daysAway} onChange={(daysAway) => set({ daysAway })} error={at('daysAway')} hint={h.daysHint} />}
-        {(f.injuryClass === 'restricted' || f.injuryClass === 'lost-time') && <TextField label={h.daysRestrictedL} type="number" dir="ltr" value={f.daysRestricted} onChange={(daysRestricted) => set({ daysRestricted })} error={at('daysRestricted')} />}
-        <label className="flex items-start gap-2 text-sm"><Checkbox checked={f.permanent} onCheckedChange={(v) => set({ permanent: v === true })} /><span>{h.permanent}<span className="block text-xs text-fg-2">{h.permanentHelp}</span></span></label>
-        <label className="flex flex-col gap-1 text-sm font-medium">{h.person}<PersonPick value={f.person} onChange={(person) => set({ person })} /></label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <SelectField label={h.employer} value={f.employer} onChange={(v) => set({ employer: v as 'own' | 'subcontractor' })} options={[{ value: 'own', label: h.employers.own }, { value: 'subcontractor', label: h.employers.subcontractor }]} />
-          {f.employer === 'subcontractor' && <TextField label={h.employerName} value={f.employerName} onChange={(employerName) => set({ employerName })} maxLength={200} />}
-          <TextField label={h.jobTitle} value={f.jobTitle} onChange={(jobTitle) => set({ jobTitle })} maxLength={120} optional />
-          <TextField label={h.bodyPart} value={f.bodyPart} onChange={(bodyPart) => set({ bodyPart })} maxLength={120} optional />
-          <TextField label={h.nature} value={f.nature} onChange={(nature) => set({ nature })} maxLength={200} optional />
-        </div>
-        <label className="flex items-start gap-2 text-sm"><Checkbox checked={f.privacy} onCheckedChange={(v) => set({ privacy: v === true })} /><span>{h.privacy}<span className="block text-xs text-fg-2">{h.privacyHelp}</span></span></label>
-      </div>}
-      <label className="flex flex-col gap-1 text-sm font-medium">{h.description}
-        <textarea rows={3} maxLength={5000} value={f.description} onChange={(e) => set({ description: e.target.value })} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
-      <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}
-        <textarea rows={2} maxLength={3000} value={f.immediateAction} onChange={(e) => set({ immediateAction: e.target.value })} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
-      <div className="flex flex-col gap-1 text-sm font-medium">{h.photos}<FilesInput value={f.photos} onChange={(photos) => set({ photos })} meta={meta} onMeta={onMeta} max={8} /></div>
-    </>
-  );
-}
-
-function IncidentDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+/* the quick report: what anyone can say in a minute, on a phone too; the safety officer classifies it afterwards */
+export function QuickReport({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const { t } = useT();
   const h = t.hse;
   const toast = useToast();
-  const [f, setF] = useState<IncidentForm>(emptyIncident);
+  const [types, setTypes] = useState<string[]>(['near-miss']);
+  const [title, setTitle] = useState('');
+  const [occurredOn, setOccurredOn] = useState(todayIso());
+  const [occurredTime, setOccurredTime] = useState('');
+  const [location, setLocation] = useState('');
+  const [description, setDescription] = useState('');
+  const [immediateAction, setImmediateAction] = useState('');
+  const [hurt, setHurt] = useState(false);
+  const [people, setPeople] = useState<{ person: string; employer: 'own' | 'subcontractor' | 'third-party'; employerName: string }[]>([]);
+  const [potential, setPotential] = useState<Potential>('medium');
+  const [privacy, setPrivacy] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
   const [meta, setMeta] = useState<Record<string, FileMeta>>({});
-  const ok = checkIncident(incidentBody(f), todayIso()).length === 0 && f.title.trim().length >= 3;
+  const toggle = (k: string) => setTypes((x) => (x.includes(k) ? x.filter((y) => y !== k) : x.length < 8 ? [...x, k] : x));
+  const ok = title.trim().length >= 3 && types.length > 0 && occurredOn <= todayIso() && (!hurt || (people.length > 0 && people.every((p) => p.person.trim())));
+  const send = async (draft: boolean) => {
+    const x = await api<{ id: string; number: string }>('POST', `/hse/projects/${projectId}/incidents`, { body: {
+      occurredOn, occurredTime: occurredTime || null, title: title.trim(), location: location.trim() || null, description: description.trim() || null, immediateAction: immediateAction.trim() || null,
+      eventTypes: types, persons: hurt ? people.map((p) => ({ person: p.person.trim(), employer: p.employer, employerName: p.employerName.trim() || null })) : [], potential, photos, privacy: hurt && privacy, draft,
+    } });
+    invalidate('hse'); toast(fill(h.reported, { n: x.number })); navigate(`/hse/inc/${x.id}`);
+  };
   return (
-    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.newIncident} description={h.newIncidentHelp} submitLabel={h.report} wide canSubmit={ok}
-      onSubmit={async () => { const x = await api<{ id: string; number: string }>('POST', `/hse/projects/${projectId}/incidents`, { body: incidentBody(f) }); invalidate('hse'); toast(fill(h.reported, { n: x.number })); navigate(`/hse/inc/${x.id}`); }}>
-      <IncidentFields f={f} set={(p) => setF((x) => ({ ...x, ...p }))} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} />
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.newIncident} description={h.quickHelp} submitLabel={h.report} canSubmit={ok} onSubmit={() => send(false)}>
+      <div className="flex flex-col gap-1.5"><span className="text-sm font-medium">{h.whatKind}</span>
+        <div className="flex flex-wrap gap-1.5">{EVENT_TYPES.map((k) => (
+          <button key={k} type="button" onClick={() => toggle(k)} aria-pressed={types.includes(k)} className={cn('rounded-full border px-2.5 py-1 text-xs', types.includes(k) ? 'border-accent bg-accent/10 text-fg' : 'border-line text-fg-2')}>{h.eventTypes[k]}</button>))}</div></div>
+      <TextField label={h.title} value={title} onChange={setTitle} maxLength={300} autoFocus />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label={h.date} type="date" dir="ltr" value={occurredOn} onChange={setOccurredOn} />
+        <TextField label={h.time} type="time" dir="ltr" value={occurredTime} onChange={setOccurredTime} optional />
+        <TextField label={h.location} value={location} onChange={setLocation} maxLength={200} optional />
+      </div>
+      <label className="flex items-start gap-2 text-sm"><Checkbox checked={hurt} onCheckedChange={(v) => { setHurt(v === true); if (v === true && !people.length) setPeople([{ person: '', employer: 'own', employerName: '' }]); }} /><span>{h.anyoneHurt}<span className="block text-xs text-fg-2">{h.anyoneHurtHelp}</span></span></label>
+      {hurt && <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
+        {people.map((p, i) => (
+          <div key={i} className="grid gap-2 sm:grid-cols-[1fr_150px_1fr_auto]">
+            <PersonPick value={p.person} onChange={(person) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, person } : y)))} />
+            <select className="h-9 rounded-md border border-line-input bg-surface px-2 text-sm" value={p.employer} aria-label={h.employer} onChange={(e) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, employer: e.target.value as typeof p.employer } : y)))}>
+              {(['own', 'subcontractor', 'third-party'] as const).map((k) => <option key={k} value={k}>{h.employers[k]}</option>)}</select>
+            {p.employer !== 'own' ? <input className="h-9 rounded-md border border-line-input bg-surface px-2 text-sm" placeholder={h.employerName} aria-label={h.employerName} value={p.employerName} maxLength={200} onChange={(e) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, employerName: e.target.value } : y)))} /> : <span />}
+            <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setPeople((x) => x.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>
+          </div>))}
+        {people.length < 50 && <Button size="sm" variant="ghost" className="self-start" onClick={() => setPeople((x) => [...x, { person: '', employer: 'own', employerName: '' }])}><Plus className="size-3.5" />{h.addPersonQ}</Button>}
+        <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} /><span>{h.privacy}<span className="block text-xs text-fg-2">{h.privacyHelp}</span></span></label>
+      </div>}
+      <SelectField label={h.couldBe} value={potential} onChange={(v) => setPotential(v as Potential)} options={POTENTIALS.map((p) => ({ value: p, label: `${h.potentials[p]} — ${h.potentialHelp[p]}` }))} />
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.description}
+        <textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}
+        <textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <div className="flex flex-col gap-1 text-sm font-medium">{h.photos}<FilesInput value={photos} onChange={setPhotos} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={8} /></div>
+      <Button variant="ghost" size="sm" className="self-start" disabled={!ok} onClick={() => void send(true)}>{h.saveDraft}</Button>
     </FormDialog>
   );
 }

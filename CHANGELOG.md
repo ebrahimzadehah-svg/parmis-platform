@@ -20,6 +20,24 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### HSE phase B: professional incident case (ADR-046) — 2026-11-27 [1405/09/06]
+- Quick report for everyone (event types, who was hurt by name only, how bad it could have been, photos, draft) and a
+  full-page professional case for the safety officers (at-a-glance facts, lifecycle bar with only the possible steps
+  and what blocks them; tabs for people affected, classification, investigation, actions, process safety, reporting,
+  history).
+- Lifecycle: draft, reported (preliminary), assessed (verified; investigation requirement fixed), investigating
+  (leader, due date), management review (for high-potential or category 1 events always, by profile otherwise; never by
+  the investigation leader), actions, closed, reopened with a reason, archived, void.
+- Classification on separate axes: event types; actual and potential severity 0-5 in four dimensions (people derived
+  from the people affected); each person's outcome; category; process-safety tier suggested from the consequences
+  (structure of API RP 754 / IOGP 456 from public API material the owner provided) and confirmed by a person, release
+  and cost thresholds from the company's licensed copy. Lowering any classification after the assessment needs a
+  written reason; every change is kept in the case history.
+- People affected in their own table; medical details shown to safety officers only; statistics count one case per
+  person and one incident per event, third parties apart; high-potential count and PSE rates per 200,000 hours.
+- Regulatory and client notification record with deadline and overdue flag. Migration 0044 (H-1 data carried over).
+- Docs: HSE gap analysis, incident management architecture, classification model, validation scenarios A-L.
+
 ### Enterprise foundation, phase A (ADR-046) — 2026-11-27 [1405/09/06]
 - Management profiles (Essentials, Professional, Enterprise & High-Risk) per module and per level (company, legal
   entity, operational unit, project): most specific setting wins, never below a minimum locked above or the risk floor

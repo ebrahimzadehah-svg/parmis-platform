@@ -1,0 +1,449 @@
+/* The professional incident case (ADR-046 phase B; docs/architecture/INCIDENT_MANAGEMENT_ARCHITECTURE.md). A full page
+   for the safety officers: the header says what matters (reference, actual and potential severity, status, whether the
+   information is still preliminary, the investigation leader and deadlines, overdue actions and notifications), the
+   lifecycle bar offers only the steps the case allows and says what blocks the others, and the tabs follow the case:
+   people affected (medical details for the safety officers only), classification with its history, investigation,
+   actions, process safety (when there is a loss of containment, an Enterprise profile or a high-risk place),
+   regulatory and client reporting, history. The reporter sees his report and its progress. */
+import { useState, type ReactNode } from 'react';
+import { ClipboardCheck, FileClock, Flame, Gavel, History, Plus, Search, Trash2, Users, XCircle } from 'lucide-react';
+import { Badge, Button, Checkbox, Panel, Segmented, cn } from '@pax/ui';
+import { DIMENSIONS, EVENT_TYPES, INJURY_CLASSES, PSE_CONSEQUENCES, ROOT_CAUSES, TIER3_KINDS, suggestTier, type PseConsequence } from '@pax/domain';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import type { FileMeta } from '@/lib/files';
+import { fill, useT } from '@/lib/i18n';
+import { useReady } from '@/lib/session';
+import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
+import { Shell } from '@/shell/shell';
+import { Loaded, PageHeader } from '../common';
+import { usePeopleList } from '../forms/fields';
+import { FileChips, FilesInput } from '../forms/files';
+import { ActionTable, CategoryBadge, INC_TONE, NewActionDialog, PersonPick, SeverityBadge, type HseAction, type IncidentStatus } from './hse';
+
+type Sev = Record<'people' | 'environment' | 'asset' | 'operations', number>;
+interface Person { id: string; seq: number; person: string | null; employer: 'own' | 'subcontractor' | 'third-party'; employerName: string | null; jobTitle?: string | null; injuryClass: string | null; illness?: boolean; permanent?: boolean; bodyPart?: string | null; nature?: string | null; daysAway?: number; daysRestricted?: number; returnToWork?: string | null; hidden?: boolean }
+interface Investigation { method: '5-why' | 'fishbone' | 'other'; whys: string[]; rootCauses: string[]; findings: string | null; team: string[]; by: string; at: string }
+interface Case {
+  id: string; projectId: string; number: string; status: IncidentStatus; kind: string; eventTypes: string[]; occurredOn: string; occurredTime: string | null; title: string; location: string | null;
+  description: string | null; immediateAction: string | null; privacy: boolean; severity: { actual: Sev; potential: Sev }; actualSeverity: number; potentialSeverity: number; highPotential: boolean; sifPotential: boolean;
+  category: 1 | 2 | 3 | 4 | 5 | 6; verified: boolean; assessedBy: string | null; assessedAt: string | null; investigationRequired: boolean; investigationOwner: string | null; investigationDue: string | null; investigationOverdue: boolean;
+  investigation: Investigation | null; reviewedBy: string | null; reviewedAt: string | null;
+  processSafety: null | { lopc: boolean; consequences: PseConsequence[]; tier3?: string | null; material?: string | null; confirmedTier?: number | null; suggestedTier: number; note?: string | null };
+  regulatory: null | { reportable: 'yes' | 'no' | 'to-assess'; jurisdiction?: string | null; authority?: string | null; deadline?: string | null; notifiedOn?: string | null; reference?: string | null; clientRequired?: boolean; clientReference?: string | null; clientNotifiedOn?: string | null; insuranceReference?: string | null };
+  regulatoryOverdue: boolean; reopened: number; reportedBy: string; reportedAt: string | null; closedAt: string | null; voidReason: string | null; version: number;
+  persons: Person[]; cases: { cases: number; recordable: number; lti: number; thirdParty: number }; personsCount: number; actions: HseAction[]; photos: FileMeta[];
+  history: { kind: string; from: unknown; to: unknown; note: string | null; by: string; at: string | null }[];
+  steps: { step: string; blockedBy: string | null }[]; facts: { investigationRequired: boolean; reviewRequired: boolean; reviewWhy: string | null; highPotential: boolean; classified: boolean };
+  pseSuggestionFromPersons: PseConsequence[]; can: { edit: boolean; manage: boolean; medical: boolean }; controls: Record<string, boolean | string>; names: Record<string, string | null>;
+}
+const FLOW: IncidentStatus[] = ['reported', 'assessed', 'investigating', 'review', 'actions', 'closed'];
+
+export function IncidentPage({ id }: { id: string }) {
+  const { t } = useT();
+  const r = useResource((signal) => api<Case>('GET', `/hse/incidents/${id}`, { signal }), [id], ['hse']);
+  return (
+    <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, ...(r.data ? [{ label: t.hse.tab, path: `/p/${r.data.projectId}?tab=hse&view=incidents` }] : []), { label: r.data?.number ?? '…' }]}>
+      <Loaded r={r}>{(d) => <CaseView key={`${d.id}-${d.version}`} d={d} />}</Loaded>
+    </Shell>
+  );
+}
+
+function CaseView({ d }: { d: Case }) {
+  const { t, fmt } = useT();
+  const h = t.hse;
+  const c = h.caseUi;
+  const me = useReady().ready.user.id;
+  const [tab, setTab] = useState('overview');
+  const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'investigate' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
+  const showPse = d.can.manage && (d.eventTypes.includes('loss-of-containment') || !!d.processSafety || d.controls['hse.process-safety-classification'] === true);
+  const tabs = [
+    { value: 'overview', label: c.tabs.overview }, { value: 'people', label: `${c.tabs.people}${d.personsCount ? ` (${fmt.num(d.personsCount)})` : ''}` },
+    ...(d.can.manage || d.verified ? [{ value: 'classification', label: c.tabs.classification }] : []),
+    ...(d.can.manage || d.investigation ? [{ value: 'investigation', label: c.tabs.investigation }] : []),
+    { value: 'actions', label: `${c.tabs.actions}${d.actions.length ? ` (${fmt.num(d.actions.length)})` : ''}` },
+    ...(showPse ? [{ value: 'pse', label: c.tabs.pse }] : []),
+    ...(d.can.manage ? [{ value: 'regulatory', label: c.tabs.regulatory }, { value: 'history', label: c.tabs.history }] : []),
+  ];
+  const open = !['closed', 'archived', 'void'].includes(d.status);
+  const name = (u: string | null) => (u ? d.names[u] ?? '—' : '—');
+  return (
+    <>
+      <PageHeader title={`${d.number} — ${d.title}`} sub={<span className="inline-flex flex-wrap items-center gap-2">
+        <span>{d.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join('، ')}</span><span>{fmt.date(d.occurredOn)}{d.occurredTime && ` ${d.occurredTime}`}</span><span>{h.reportedBy}: {name(d.reportedBy)}</span></span>}>
+        <CategoryBadge c={d.category} />
+        {d.highPotential && <Badge tone="danger">{d.sifPotential ? c.sif : h.hipoShort}</Badge>}
+        <Badge tone={INC_TONE[d.status]}>{h.statuses[d.status]}</Badge>
+        {d.can.edit && open && <Button variant="secondary" onClick={() => setDlg('details')}>{t.common.edit}</Button>}
+      </PageHeader>
+      {d.status === 'void' && <div className="mb-3"><Alert>{fill(h.voidedBecause, { r: d.voidReason ?? '' })}</Alert></div>}
+      {!d.verified && open && <div className="mb-3"><Alert tone="info">{d.can.manage ? c.preliminaryManage : c.preliminary}</Alert></div>}
+
+      {/* what matters at a glance */}
+      <div className="mb-4 flex flex-wrap overflow-hidden rounded-lg border border-line bg-surface">
+        <Fact label={c.actual}><SeverityBadge v={d.actualSeverity} /></Fact>
+        <Fact label={c.potential}><SeverityBadge v={d.potentialSeverity} /></Fact>
+        <Fact label={c.people}>{fmt.num(d.personsCount)}{d.cases.recordable ? <span className="ms-1 text-2xs text-fg-2">({fill(c.recordableN, { n: fmt.num(d.cases.recordable) })})</span> : null}</Fact>
+        <Fact label={c.leader}>{name(d.investigationOwner)}</Fact>
+        <Fact label={c.due} warn={d.investigationOverdue}>{d.investigationDue ? fmt.date(d.investigationDue) : '—'}</Fact>
+        <Fact label={c.actionsOpen} warn={d.actions.some((a) => a.overdue)}>{fmt.num(d.actions.filter((a) => a.status === 'open' || a.status === 'done').length)}</Fact>
+        <Fact label={c.reporting} warn={d.regulatoryOverdue}>{d.regulatory ? (h.reportable as Record<string, string>)[d.regulatory.reportable] : '—'}</Fact>
+      </div>
+
+      <Lifecycle d={d} onStep={(step) => setDlg({ step })} />
+
+      <div className="mb-4 max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
+
+      {tab === 'overview' && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <Panel title={h.details}>
+          <dl className="grid grid-cols-[minmax(120px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-fg-2">{h.location}</dt><dd>{d.location ?? '—'}</dd>
+            <dt className="text-fg-2">{h.categoryL}</dt><dd className="flex items-center gap-2"><CategoryBadge c={d.category} /><span className="text-xs text-fg-2">{h.cats[d.category]}</span></dd>
+          </dl>
+          {d.description && <p className="mt-3 whitespace-pre-wrap text-sm"><b className="text-fg-2">{h.description}: </b>{d.description}</p>}
+          {d.immediateAction && <p className="mt-2 whitespace-pre-wrap text-sm"><b className="text-fg-2">{h.immediateAction}: </b>{d.immediateAction}</p>}
+          {d.photos.length > 0 && <div className="mt-3"><FileChips ids={d.photos.map((p) => p.id)} meta={Object.fromEntries(d.photos.map((p) => [p.id, p]))} href={(f) => `/api/v1/hse/incidents/${d.id}/photos/${f}`} /></div>}
+        </Panel>
+        <Panel title={h.summary}>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-fg-2">{h.reportedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.reportedAt)}</dd>
+            <dt className="text-fg-2">{c.assessedAt}</dt><dd className="num text-xs">{d.assessedAt ? `${fmt.dateTime(d.assessedAt)} · ${name(d.assessedBy)}` : '—'}</dd>
+            {d.reviewedAt && <><dt className="text-fg-2">{c.reviewedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.reviewedAt)} · {name(d.reviewedBy)}</dd></>}
+            {d.closedAt && <><dt className="text-fg-2">{h.closedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.closedAt)}</dd></>}
+            {d.reopened > 0 && <><dt className="text-fg-2">{c.reopened}</dt><dd className="num">{fmt.num(d.reopened)}</dd></>}
+          </dl>
+          {d.can.manage && d.status !== 'void' && <Button size="sm" variant="ghost" className="mt-3" onClick={() => setDlg('void')}><XCircle className="size-3.5" />{h.void}</Button>}
+        </Panel>
+      </div>}
+
+      {tab === 'people' && <Panel title={c.tabs.people} icon={<Users className="size-4" />} flush actions={d.can.manage && open && <Button size="sm" variant="secondary" onClick={() => setDlg('persons')}>{t.common.edit}</Button>}>
+        {d.persons.length === 0 ? <p className="p-3 text-sm text-fg-2">{c.noPeople}</p> : (
+          <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[720px] text-sm">
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{h.person}</th><th>{h.employer}</th><th>{h.injuryClass}</th><th>{c.days}</th>{d.can.medical && <><th>{h.bodyPart}</th><th>{h.nature}</th><th>{c.rtw}</th></>}</tr></thead>
+            <tbody className="divide-y divide-line">{d.persons.map((p) => (
+              <tr key={p.id} className="[&>td]:px-3 [&>td]:py-1.5 [&>td]:text-xs">
+                <td>{p.hidden ? <span className="text-fg-3">{h.hidden}</span> : p.person ? (/^[0-9a-f-]{36}$/i.test(p.person) ? name(p.person) : p.person) : '—'}{p.jobTitle && <span className="text-fg-2"> · {p.jobTitle}</span>}</td>
+                <td>{h.employers[p.employer]}{p.employerName && ` — ${p.employerName}`}</td>
+                <td>{p.injuryClass ? <>{(h.classes as Record<string, string>)[p.injuryClass]}{p.permanent && <Badge className="ms-1" tone="danger">{c.permanentShort}</Badge>}</> : <span className="text-warning">{c.toClassify}</span>}</td>
+                <td className="num">{fmt.num(p.daysAway ?? 0)} / {fmt.num(p.daysRestricted ?? 0)}</td>
+                {d.can.medical && <><td>{p.bodyPart ?? '—'}</td><td>{p.nature ?? '—'}{p.illness && ` · ${c.illness}`}</td><td>{p.returnToWork ? (c.rtwStates as Record<string, string>)[p.returnToWork] : '—'}</td></>}
+              </tr>))}</tbody>
+          </table></div>)}
+        {!d.can.medical && <p className="border-t border-line px-3 py-2 text-xs text-fg-2">{c.medicalNote}</p>}
+      </Panel>}
+
+      {tab === 'classification' && <Panel title={c.tabs.classification} icon={<Gavel className="size-4" />} actions={d.can.manage && open && <Button size="sm" variant="secondary" onClick={() => setDlg('classify')}>{t.common.edit}</Button>}>
+        <table className="w-full max-w-xl text-sm"><thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:text-start"><th>{c.dimension}</th><th>{c.actual}</th><th>{c.potential}</th></tr></thead>
+          <tbody>{DIMENSIONS.map((k) => <tr key={k} className="[&>td]:py-1"><td>{c.dims[k]}</td><td><SeverityBadge v={d.severity.actual[k]} /></td><td><SeverityBadge v={d.severity.potential[k]} /></td></tr>)}</tbody></table>
+        <p className="mt-3 text-xs text-fg-2">{c.scaleHelp}</p>
+        <ul className="mt-2 grid gap-1 text-2xs text-fg-2 sm:grid-cols-2">{[0, 1, 2, 3, 4, 5].map((v) => <li key={v}><SeverityBadge v={v} /> {h.sevScale[v as 0]}</li>)}</ul>
+        {d.facts.highPotential && <Alert tone="info">{d.facts.reviewWhy ? c.hipoNote : c.hipoNoteNoReview}</Alert>}
+      </Panel>}
+
+      {tab === 'investigation' && <Panel title={h.investigation} icon={<Search className="size-4" />} actions={d.can.manage && ['assessed', 'investigating', 'review'].includes(d.status) && <Button size="sm" variant="secondary" onClick={() => setDlg('investigate')}>{d.investigation ? t.common.edit : h.investigate}</Button>}>
+        {!d.investigation ? <p className="text-sm text-fg-2">{d.facts.investigationRequired ? h.noInvestigation : h.investigationOptional}</p> : (
+          <div className="flex flex-col gap-2 text-sm">
+            <p className="text-xs text-fg-2">{h.methods[d.investigation.method]} · {name(d.investigation.by)} · {fmt.dateTime(d.investigation.at)}</p>
+            {d.investigation.whys.length > 0 && <ol className="list-decimal ps-5">{d.investigation.whys.map((w, i) => <li key={i}>{w}</li>)}</ol>}
+            <div className="flex flex-wrap gap-1">{d.investigation.rootCauses.map((x) => <Badge key={x} tone="warning">{(h.causes as Record<string, string>)[x]}</Badge>)}</div>
+            {d.investigation.findings && <p className="whitespace-pre-wrap">{d.investigation.findings}</p>}
+            {d.investigation.team.length > 0 && <p className="text-xs text-fg-2">{h.team}: {d.investigation.team.map(name).join('، ')}</p>}
+          </div>)}
+        <p className="mt-3 text-xs text-fg-2">{c.phaseC}</p>
+      </Panel>}
+
+      {tab === 'actions' && <Panel title={h.actions} icon={<ClipboardCheck className="size-4" />} flush actions={d.can.manage && open && d.status !== 'draft' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
+        {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
+      </Panel>}
+
+      {tab === 'pse' && <ProcessSafetyPanel d={d} onEdit={() => setDlg('pse')} />}
+
+      {tab === 'regulatory' && <Panel title={c.tabs.regulatory} icon={<FileClock className="size-4" />} actions={d.can.manage && d.status !== 'void' && <Button size="sm" variant="secondary" onClick={() => setDlg('reg')}>{t.common.edit}</Button>}>
+        {!d.regulatory ? <p className="text-sm text-fg-2">{c.noRegulatory}</p> : (
+          <dl className="grid grid-cols-[minmax(160px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-fg-2">{c.reportableQ}</dt><dd>{(h.reportable as Record<string, string>)[d.regulatory.reportable]}{d.regulatoryOverdue && <Badge className="ms-2" tone="danger">{h.regOverdue}</Badge>}</dd>
+            <dt className="text-fg-2">{c.authority}</dt><dd>{[d.regulatory.jurisdiction, d.regulatory.authority].filter(Boolean).join(' · ') || '—'}</dd>
+            <dt className="text-fg-2">{c.deadline}</dt><dd>{d.regulatory.deadline ? fmt.date(d.regulatory.deadline) : '—'}</dd>
+            <dt className="text-fg-2">{c.notifiedOn}</dt><dd>{d.regulatory.notifiedOn ? `${fmt.date(d.regulatory.notifiedOn)}${d.regulatory.reference ? ` · ${d.regulatory.reference}` : ''}` : '—'}</dd>
+            <dt className="text-fg-2">{c.client}</dt><dd>{d.regulatory.clientRequired ? `${d.regulatory.clientNotifiedOn ? fmt.date(d.regulatory.clientNotifiedOn) : c.notYet}${d.regulatory.clientReference ? ` · ${d.regulatory.clientReference}` : ''}` : '—'}</dd>
+            <dt className="text-fg-2">{c.insurance}</dt><dd>{d.regulatory.insuranceReference ?? '—'}</dd>
+          </dl>)}
+        <p className="mt-3 text-xs text-fg-2">{c.regulatoryNote}</p>
+      </Panel>}
+
+      {tab === 'history' && <Panel title={c.tabs.history} icon={<History className="size-4" />}>
+        <ol className="flex flex-col gap-1.5 text-xs">{[...d.history].reverse().map((x, i) => (
+          <li key={i} className="rounded-md bg-surface-2 px-2 py-1.5"><span className="num text-fg-2">{fmt.dateTime(x.at)}</span> · {name(x.by)} · <b>{(c.historyKinds as Record<string, string>)[x.kind] ?? x.kind}</b>
+            {x.kind === 'status' && <span>: {x.from ? (h.statuses as Record<string, string>)[String(x.from)] ?? String(x.from) : '—'} → {(h.statuses as Record<string, string>)[String(x.to)] ?? String(x.to)}</span>}
+            {x.note && <p className="mt-0.5">{x.note}</p>}</li>))}</ol>
+      </Panel>}
+
+      {dlg === 'details' && <DetailsDialog d={d} onClose={() => setDlg(null)} />}
+      {dlg === 'persons' && <PersonsDialog d={d} onClose={() => setDlg(null)} />}
+      {dlg === 'classify' && <ClassifyDialog d={d} onClose={() => setDlg(null)} />}
+      {dlg === 'investigate' && <InvestigationDialog d={d} onClose={() => setDlg(null)} />}
+      {dlg === 'action' && <NewActionDialog path={`/hse/incidents/${d.id}/actions`} onClose={() => setDlg(null)} />}
+      {dlg === 'pse' && <PseDialog d={d} onClose={() => setDlg(null)} />}
+      {dlg === 'reg' && <RegulatoryDialog d={d} onClose={() => setDlg(null)} />}
+      {dlg === 'void' && <ReasonForm title={h.voidTitle} onClose={() => setDlg(null)} onSubmit={async (reason) => { await api('POST', `/hse/incidents/${d.id}/void`, { body: { reason } }); invalidate('hse'); }} />}
+      {typeof dlg === 'object' && dlg && <StepDialog d={d} step={dlg.step} onClose={() => setDlg(null)} />}
+    </>
+  );
+}
+
+function Fact({ label, children, warn }: { label: string; children: ReactNode; warn?: boolean }) {
+  return <div className="min-w-[150px] flex-1 border-e border-line px-3 py-2 last:border-e-0"><p className="text-2xs text-fg-2">{label}</p><div className={cn('mt-0.5 text-sm font-medium', warn && 'text-danger')}>{children}</div></div>;
+}
+
+/* where the case stands and what can be done next */
+function Lifecycle({ d, onStep }: { d: Case; onStep: (step: string) => void }) {
+  const { t } = useT();
+  const h = t.hse;
+  const c = h.caseUi;
+  const at = FLOW.indexOf(d.status === 'archived' ? 'closed' : d.status);
+  const flow = FLOW.filter((s) => s !== 'review' || d.facts.reviewRequired || d.status === 'review');
+  return (
+    <div className="mb-4 flex flex-col gap-2 rounded-lg border border-line bg-surface p-3">
+      <ol className="flex flex-wrap items-center gap-1 text-2xs">
+        {d.status === 'draft' && <li><Badge tone="neutral">{h.statuses.draft}</Badge></li>}
+        {flow.map((s, i) => { const idx = FLOW.indexOf(s); const done = at > idx; const cur = d.status === s || (d.status === 'archived' && s === 'closed');
+          return <li key={s} className="flex items-center gap-1">{i > 0 && <span className="text-fg-3">›</span>}<span className={cn('rounded-full px-2 py-0.5', cur ? 'bg-accent/15 font-medium text-fg' : done ? 'text-fg-2' : 'text-fg-3')}>{done && '✓ '}{h.statuses[s]}</span></li>; })}
+      </ol>
+      {d.steps.length > 0 && <div className="flex flex-wrap items-center gap-2">
+        {d.steps.map((s) => (
+          <span key={s.step} className="inline-flex items-center gap-1.5">
+            <Button size="sm" variant={s.blockedBy ? 'secondary' : 'primary'} disabled={!!s.blockedBy} onClick={() => onStep(s.step)}>{(c.steps as Record<string, string>)[s.step]}</Button>
+            {s.blockedBy && <span className="text-2xs text-warning">{(c.blocks as Record<string, string>)[s.blockedBy]}</span>}
+          </span>))}
+        {d.facts.reviewRequired && <span className="text-2xs text-fg-2">{d.facts.reviewWhy === 'high-potential' ? c.reviewHipo : c.reviewProfile}</span>}
+      </div>}
+    </div>
+  );
+}
+
+function StepDialog({ d, step, onClose }: { d: Case; step: string; onClose: () => void }) {
+  const { t } = useT();
+  const c = t.hse.caseUi;
+  const toast = useToast();
+  const people = usePeopleList();
+  const [note, setNote] = useState('');
+  const [owner, setOwner] = useState(useReady().ready.user.id);
+  const [due, setDue] = useState(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const needsNote = step === 'reopen' || step === 'return-review';
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={(c.steps as Record<string, string>)[step]} description={(c.stepHelp as Record<string, string>)[step]} submitLabel={(c.steps as Record<string, string>)[step]} canSubmit={!needsNote || note.trim().length >= 3}
+      onSubmit={async () => { try { await api('POST', `/hse/incidents/${d.id}/step`, { body: { step, note: note.trim() || null, ...(step === 'start-investigation' ? { owner, due: due || null } : {}), expectedVersion: d.version } }); invalidate('hse'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
+      {step === 'start-investigation' && <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label={c.leader} value={owner} onChange={setOwner} options={(people.data?.items ?? []).map((p) => ({ value: p.userId, label: p.displayName ?? p.userId.slice(0, 8) }))} />
+        <TextField label={c.due} type="date" dir="ltr" value={due} onChange={setDue} optional />
+      </div>}
+      <TextField label={c.note} value={note} onChange={setNote} maxLength={1000} optional={!needsNote} />
+    </FormDialog>
+  );
+}
+
+function DetailsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
+  const { t } = useT();
+  const h = t.hse;
+  const [title, setTitle] = useState(d.title);
+  const [types, setTypes] = useState<string[]>(d.eventTypes);
+  const [occurredOn, setOccurredOn] = useState(d.occurredOn);
+  const [occurredTime, setOccurredTime] = useState(d.occurredTime ?? '');
+  const [location, setLocation] = useState(d.location ?? '');
+  const [description, setDescription] = useState(d.description ?? '');
+  const [immediateAction, setImmediateAction] = useState(d.immediateAction ?? '');
+  const [privacy, setPrivacy] = useState(d.privacy);
+  const [photos, setPhotos] = useState(d.photos.map((p) => p.id));
+  const [meta, setMeta] = useState<Record<string, FileMeta>>(() => Object.fromEntries(d.photos.map((p) => [p.id, p])));
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={t.common.edit} submitLabel={t.common.save} wide canSubmit={title.trim().length >= 3 && types.length > 0}
+      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}`, { body: { title: title.trim(), eventTypes: types, occurredOn, occurredTime: occurredTime || null, location: location.trim() || null, description: description.trim() || null, immediateAction: immediateAction.trim() || null, privacy, photos, expectedVersion: d.version } }); invalidate('hse'); }}>
+      <div className="flex flex-wrap gap-1.5">{EVENT_TYPES.map((k) => <button key={k} type="button" aria-pressed={types.includes(k)} onClick={() => setTypes((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))} className={cn('rounded-full border px-2.5 py-1 text-xs', types.includes(k) ? 'border-accent bg-accent/10' : 'border-line text-fg-2')}>{h.eventTypes[k]}</button>)}</div>
+      <TextField label={h.title} value={title} onChange={setTitle} maxLength={300} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label={h.date} type="date" dir="ltr" value={occurredOn} onChange={setOccurredOn} />
+        <TextField label={h.time} type="time" dir="ltr" value={occurredTime} onChange={setOccurredTime} optional />
+        <TextField label={h.location} value={location} onChange={setLocation} maxLength={200} optional />
+      </div>
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.description}<textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}<textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} /><span>{h.privacy}<span className="block text-xs text-fg-2">{h.privacyHelp}</span></span></label>
+      <div className="flex flex-col gap-1 text-sm font-medium">{h.photos}<FilesInput value={photos} onChange={setPhotos} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={8} /></div>
+    </FormDialog>
+  );
+}
+
+/* the people affected and their outcome (safety officers) */
+function PersonsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
+  const { t } = useT();
+  const h = t.hse;
+  const c = h.caseUi;
+  const [rows, setRows] = useState<Person[]>(d.persons.map((p) => ({ ...p, person: p.person ?? '' })));
+  const [justification, setJustification] = useState('');
+  const set = (i: number, x: Partial<Person>) => setRows((r) => r.map((y, j) => (j === i ? { ...y, ...x } : y)));
+  const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.people} description={c.peopleHelp} submitLabel={t.common.save} wide canSubmit={rows.every((r) => (r.person ?? '').trim())}
+      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/persons`, { body: { persons: rows.map((r) => ({ person: (r.person ?? '').trim(), employer: r.employer, employerName: r.employerName || null, jobTitle: r.jobTitle || null, injuryClass: r.injuryClass || null, illness: !!r.illness, permanent: !!r.permanent, bodyPart: r.bodyPart || null, nature: r.nature || null, daysAway: r.injuryClass === 'lost-time' ? r.daysAway ?? 0 : 0, daysRestricted: r.injuryClass === 'restricted' || r.injuryClass === 'lost-time' ? r.daysRestricted ?? 0 : 0, returnToWork: r.returnToWork || null })), justification: justification.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
+      {rows.map((p, i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-lg border border-line p-3">
+          <div className="flex items-center gap-2"><span className="text-xs font-medium">{fill(c.personN, { n: String(i + 1) })}</span><Button size="icon-sm" variant="ghost" className="ms-auto" aria-label={t.common.remove} onClick={() => setRows((r) => r.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button></div>
+          <PersonPick value={p.person ?? ''} onChange={(person) => set(i, { person })} />
+          <div className="grid gap-2 sm:grid-cols-3">
+            <select className={inp} value={p.employer} aria-label={h.employer} onChange={(e) => set(i, { employer: e.target.value as Person['employer'] })}>{(['own', 'subcontractor', 'third-party'] as const).map((k) => <option key={k} value={k}>{h.employers[k]}</option>)}</select>
+            <input className={inp} placeholder={h.employerName} aria-label={h.employerName} value={p.employerName ?? ''} onChange={(e) => set(i, { employerName: e.target.value })} />
+            <input className={inp} placeholder={h.jobTitle} aria-label={h.jobTitle} value={p.jobTitle ?? ''} onChange={(e) => set(i, { jobTitle: e.target.value })} />
+            <select className={inp} value={p.injuryClass ?? ''} aria-label={h.injuryClass} onChange={(e) => set(i, { injuryClass: e.target.value || null })}><option value="">{c.toClassify}</option>{INJURY_CLASSES.map((k) => <option key={k} value={k}>{h.classes[k]} — {h.classHelp[k]}</option>)}</select>
+            {p.injuryClass === 'lost-time' && <input className={inp} type="number" min={0} max={180} dir="ltr" placeholder={h.daysAwayL} aria-label={h.daysAwayL} value={p.daysAway ?? 0} onChange={(e) => set(i, { daysAway: Math.max(0, Math.min(180, Math.round(Number(e.target.value) || 0))) })} />}
+            {(p.injuryClass === 'restricted' || p.injuryClass === 'lost-time') && <input className={inp} type="number" min={0} max={180} dir="ltr" placeholder={h.daysRestrictedL} aria-label={h.daysRestrictedL} value={p.daysRestricted ?? 0} onChange={(e) => set(i, { daysRestricted: Math.max(0, Math.min(180, Math.round(Number(e.target.value) || 0))) })} />}
+            <input className={inp} placeholder={h.bodyPart} aria-label={h.bodyPart} value={p.bodyPart ?? ''} onChange={(e) => set(i, { bodyPart: e.target.value })} />
+            <input className={inp} placeholder={h.nature} aria-label={h.nature} value={p.nature ?? ''} onChange={(e) => set(i, { nature: e.target.value })} />
+            <select className={inp} value={p.returnToWork ?? ''} aria-label={c.rtw} onChange={(e) => set(i, { returnToWork: e.target.value || null })}><option value="">{c.rtw}</option>{(['not-off', 'off', 'restricted', 'returned'] as const).map((k) => <option key={k} value={k}>{c.rtwStates[k]}</option>)}</select>
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={!!p.permanent} onCheckedChange={(v) => set(i, { permanent: v === true })} />{h.permanent}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={!!p.illness} onCheckedChange={(v) => set(i, { illness: v === true })} />{c.illness}</label>
+          </div>
+        </div>))}
+      {rows.length < 50 && <Button size="sm" variant="ghost" className="self-start" onClick={() => setRows((r) => [...r, { id: String(r.length), seq: r.length, person: '', employer: 'own', employerName: null, injuryClass: null }])}><Plus className="size-3.5" />{h.addPersonQ}</Button>}
+      {d.verified && <TextField label={c.justification} value={justification} onChange={setJustification} maxLength={1000} hint={c.justificationHelp} optional />}
+    </FormDialog>
+  );
+}
+
+function ClassifyDialog({ d, onClose }: { d: Case; onClose: () => void }) {
+  const { t } = useT();
+  const h = t.hse;
+  const c = h.caseUi;
+  const [actual, setActual] = useState(d.severity.actual);
+  const [potential, setPotential] = useState(d.severity.potential);
+  const [justification, setJustification] = useState('');
+  const sel = (v: number, on: (n: number) => void, label: string, min = 0) => <select className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={label} value={v} onChange={(e) => on(Number(e.target.value))}>{[0, 1, 2, 3, 4, 5].filter((x) => x >= min).map((x) => <option key={x} value={x}>{x} — {h.sevScale[x as 0]}</option>)}</select>;
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.classification} description={c.classifyHelp} submitLabel={t.common.save} wide
+      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/classification`, { body: { actual: { environment: actual.environment, asset: actual.asset, operations: actual.operations }, potential, justification: justification.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
+      <table className="w-full text-sm"><thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:text-start"><th>{c.dimension}</th><th>{c.actual}</th><th>{c.potential}</th></tr></thead>
+        <tbody>{DIMENSIONS.map((k) => (
+          <tr key={k} className="[&>td]:py-1"><td>{c.dims[k]}</td>
+            <td>{k === 'people' ? <span className="text-xs text-fg-2"><SeverityBadge v={actual.people} /> {c.fromPeople}</span> : sel(actual[k], (n) => { setActual((x) => ({ ...x, [k]: n })); setPotential((x) => ({ ...x, [k]: Math.max(x[k], n) })); }, `${c.actual} ${c.dims[k]}`)}</td>
+            <td>{sel(potential[k], (n) => setPotential((x) => ({ ...x, [k]: n })), `${c.potential} ${c.dims[k]}`, actual[k])}</td></tr>))}</tbody></table>
+      {d.verified && <TextField label={c.justification} value={justification} onChange={setJustification} maxLength={1000} hint={c.justificationHelp} optional />}
+    </FormDialog>
+  );
+}
+
+function InvestigationDialog({ d, onClose }: { d: Case; onClose: () => void }) {
+  const { t } = useT();
+  const h = t.hse;
+  const people = usePeopleList();
+  const inv = d.investigation;
+  const [method, setMethod] = useState<Investigation['method']>(inv?.method ?? '5-why');
+  const [whys, setWhys] = useState<string[]>(inv?.whys.length ? [...inv.whys, ...Array(Math.max(0, 5 - inv.whys.length)).fill('')] : ['', '', '', '', '']);
+  const [causes, setCauses] = useState<string[]>(inv?.rootCauses ?? []);
+  const [findings, setFindings] = useState(inv?.findings ?? '');
+  const [team, setTeam] = useState<string[]>(inv?.team ?? []);
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.investigation} description={h.investigationHelp} submitLabel={t.common.save} wide canSubmit={causes.length > 0}
+      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/investigation`, { body: { method, whys: whys.map((w) => w.trim()).filter(Boolean), rootCauses: causes, findings: findings.trim() || null, team, expectedVersion: d.version } }); invalidate('hse'); }}>
+      <SelectField label={h.method} value={method} onChange={(v) => setMethod(v as Investigation['method'])} options={(['5-why', 'fishbone', 'other'] as const).map((m) => ({ value: m, label: h.methods[m] }))} />
+      {method === '5-why' && <div className="flex flex-col gap-1.5">{whys.map((w, i) => <input key={i} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" value={w} maxLength={500} placeholder={fill(h.whyN, { n: String(i + 1) })} aria-label={fill(h.whyN, { n: String(i + 1) })} onChange={(e) => setWhys((x) => x.map((y, j) => (j === i ? e.target.value : y)))} />)}</div>}
+      <fieldset className="flex flex-col gap-1"><legend className="mb-1 text-sm font-medium">{h.rootCauses}</legend>
+        <div className="grid grid-cols-2 gap-1">{ROOT_CAUSES.map((x) => <label key={x} className="flex items-center gap-2 text-sm"><Checkbox checked={causes.includes(x)} onCheckedChange={(v) => setCauses((y) => (v === true ? [...y, x] : y.filter((z) => z !== x)))} />{h.causes[x]}</label>)}</div></fieldset>
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.findings}<textarea rows={4} maxLength={5000} value={findings} onChange={(e) => setFindings(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <fieldset className="flex flex-col gap-1"><legend className="mb-1 text-sm font-medium">{h.team}</legend>
+        <div className="max-h-40 overflow-y-auto rounded-md border border-line p-2">{(people.data?.items ?? []).map((p) => <label key={p.userId} className="flex items-center gap-2 py-0.5 text-sm"><Checkbox checked={team.includes(p.userId)} onCheckedChange={(v) => setTeam((x) => (v === true ? (x.length < 20 ? [...x, p.userId] : x) : x.filter((y) => y !== p.userId)))} />{p.displayName}</label>)}</div>
+        <p className="text-xs text-fg-2">{h.teamHelp}</p></fieldset>
+    </FormDialog>
+  );
+}
+
+/* process safety: suggested tier from the consequences, confirmed by a person */
+function ProcessSafetyPanel({ d, onEdit }: { d: Case; onEdit: () => void }) {
+  const { t } = useT();
+  const c = t.hse.caseUi;
+  const ps = d.processSafety;
+  return (
+    <Panel title={c.tabs.pse} icon={<Flame className="size-4" />} actions={d.can.manage && d.status !== 'void' && <Button size="sm" variant="secondary" onClick={onEdit}>{t.common.edit}</Button>}>
+      {!ps ? <p className="text-sm text-fg-2">{c.noPse}</p> : (
+        <div className="flex flex-col gap-2 text-sm">
+          <p>{ps.lopc ? c.lopcYes : c.lopcNo}{ps.material && ` · ${ps.material}`}</p>
+          {ps.consequences.length > 0 && <ul className="list-disc ps-5 text-xs">{ps.consequences.map((x) => <li key={x}>{(c.pseCons as Record<string, string>)[x]}</li>)}</ul>}
+          {ps.tier3 && <p className="text-xs">{c.tier3}: {(c.tier3Kinds as Record<string, string>)[ps.tier3]}</p>}
+          <p className="flex flex-wrap items-center gap-2"><span className="text-xs text-fg-2">{c.suggested}</span><Badge tone="warning">{ps.suggestedTier ? fill(c.tierN, { n: String(ps.suggestedTier) }) : c.noTier}</Badge>
+            <span className="text-xs text-fg-2">{c.confirmed}</span>{ps.confirmedTier === null || ps.confirmedTier === undefined ? <span className="text-xs text-warning">{c.notConfirmed}</span> : <Badge tone={ps.confirmedTier === 1 ? 'danger' : ps.confirmedTier === 2 ? 'warning' : 'neutral'}>{ps.confirmedTier ? fill(c.tierN, { n: String(ps.confirmedTier) }) : c.noTier}</Badge>}</p>
+        </div>)}
+      <p className="mt-3 text-xs text-fg-2">{c.pseNote}</p>
+    </Panel>
+  );
+}
+
+function PseDialog({ d, onClose }: { d: Case; onClose: () => void }) {
+  const { t } = useT();
+  const c = t.hse.caseUi;
+  const ps = d.processSafety;
+  const [lopc, setLopc] = useState(ps?.lopc ?? d.eventTypes.includes('loss-of-containment'));
+  const [cons, setCons] = useState<PseConsequence[]>(ps?.consequences ?? d.pseSuggestionFromPersons);
+  const [tier3, setTier3] = useState(ps?.tier3 ?? '');
+  const [material, setMaterial] = useState(ps?.material ?? '');
+  const [confirmed, setConfirmed] = useState<string>(ps?.confirmedTier === null || ps?.confirmedTier === undefined ? '' : String(ps.confirmedTier));
+  const [note, setNote] = useState('');
+  const suggestion = suggestTier({ lopc, consequences: cons, tier3: (tier3 || null) as never });
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.pse} description={c.pseHelp} submitLabel={t.common.save} wide
+      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/process-safety`, { body: { lopc, consequences: cons, tier3: tier3 || null, material: material.trim() || null, confirmedTier: confirmed === '' ? null : Number(confirmed), note: note.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
+      <label className="flex items-start gap-2 text-sm"><Checkbox checked={lopc} onCheckedChange={(v) => setLopc(v === true)} /><span>{c.lopc}<span className="block text-xs text-fg-2">{c.lopcHelp}</span></span></label>
+      <TextField label={c.material} value={material} onChange={setMaterial} maxLength={200} optional />
+      <fieldset className="flex flex-col gap-1"><legend className="mb-1 text-sm font-medium">{c.consequences}</legend>
+        {PSE_CONSEQUENCES.map((k) => <label key={k} className="flex items-start gap-2 text-sm"><Checkbox checked={cons.includes(k)} onCheckedChange={(v) => setCons((x) => (v === true ? [...x, k] : x.filter((y) => y !== k)))} /><span>{c.pseCons[k]}</span></label>)}</fieldset>
+      <SelectField label={c.tier3} value={tier3} onChange={setTier3} options={[{ value: '', label: '—' }, ...TIER3_KINDS.map((k) => ({ value: k, label: c.tier3Kinds[k] }))]} />
+      <p className="text-sm">{c.suggested}: <Badge tone="warning">{suggestion ? fill(c.tierN, { n: String(suggestion) }) : c.noTier}</Badge></p>
+      <SelectField label={c.confirmTier} value={confirmed} onChange={setConfirmed} options={[{ value: '', label: c.notConfirmed }, { value: '1', label: fill(c.tierN, { n: '1' }) }, { value: '2', label: fill(c.tierN, { n: '2' }) }, { value: '3', label: fill(c.tierN, { n: '3' }) }, { value: '0', label: c.noTier }]} />
+      <TextField label={c.note} value={note} onChange={setNote} maxLength={1000} hint={c.tierNoteHelp} optional />
+    </FormDialog>
+  );
+}
+
+function RegulatoryDialog({ d, onClose }: { d: Case; onClose: () => void }) {
+  const { t } = useT();
+  const h = t.hse;
+  const c = h.caseUi;
+  const r = d.regulatory;
+  const [reportable, setReportable] = useState<'yes' | 'no' | 'to-assess'>(r?.reportable ?? 'to-assess');
+  const [jurisdiction, setJurisdiction] = useState(r?.jurisdiction ?? '');
+  const [authority, setAuthority] = useState(r?.authority ?? '');
+  const [deadline, setDeadline] = useState(r?.deadline ?? '');
+  const [notifiedOn, setNotifiedOn] = useState(r?.notifiedOn ?? '');
+  const [reference, setReference] = useState(r?.reference ?? '');
+  const [clientRequired, setClientRequired] = useState(!!r?.clientRequired);
+  const [clientReference, setClientReference] = useState(r?.clientReference ?? '');
+  const [clientNotifiedOn, setClientNotifiedOn] = useState(r?.clientNotifiedOn ?? '');
+  const [insurance, setInsurance] = useState(r?.insuranceReference ?? '');
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.regulatory} description={c.regulatoryNote} submitLabel={t.common.save} wide
+      onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/regulatory`, { body: { reportable, jurisdiction: jurisdiction.trim() || null, authority: authority.trim() || null, deadline: deadline || null, notifiedOn: notifiedOn || null, reference: reference.trim() || null, clientRequired, clientReference: clientReference.trim() || null, clientNotifiedOn: clientNotifiedOn || null, insuranceReference: insurance.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
+      <SelectField label={c.reportableQ} value={reportable} onChange={(v) => setReportable(v as typeof reportable)} options={(['to-assess', 'yes', 'no'] as const).map((k) => ({ value: k, label: h.reportable[k] }))} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={c.jurisdiction} value={jurisdiction} onChange={setJurisdiction} maxLength={80} optional />
+        <TextField label={c.authority} value={authority} onChange={setAuthority} maxLength={200} optional />
+        <TextField label={c.deadline} type="date" dir="ltr" value={deadline} onChange={setDeadline} optional />
+        <TextField label={c.notifiedOn} type="date" dir="ltr" value={notifiedOn} onChange={setNotifiedOn} optional />
+        <TextField label={c.reference} value={reference} onChange={setReference} maxLength={120} optional />
+        <TextField label={c.insurance} value={insurance} onChange={setInsurance} maxLength={120} optional />
+      </div>
+      <label className="flex items-center gap-2 text-sm"><Checkbox checked={clientRequired} onCheckedChange={(v) => setClientRequired(v === true)} />{c.clientRequired}</label>
+      {clientRequired && <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={c.clientNotifiedOn} type="date" dir="ltr" value={clientNotifiedOn} onChange={setClientNotifiedOn} optional />
+        <TextField label={c.clientReference} value={clientReference} onChange={setClientReference} maxLength={120} optional />
+      </div>}
+    </FormDialog>
+  );
+}
+
+function ReasonForm({ title, onClose, onSubmit }: { title: string; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
+  const { t } = useT();
+  const [reason, setReason] = useState('');
+  return <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={title} submitLabel={t.common.save} canSubmit={reason.trim().length >= 3} onSubmit={() => onSubmit(reason.trim())}>
+    <TextField label={t.site.reason} value={reason} onChange={setReason} maxLength={1000} autoFocus />
+  </FormDialog>;
+}
+

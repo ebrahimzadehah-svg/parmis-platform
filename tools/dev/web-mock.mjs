@@ -1,0 +1,75 @@
+/* A small stand-in API for looking at the web app's screens without a server (development only). Fake data only: no
+   real person, company or record. Start: node tools/dev/web-mock.mjs (port 3998), then the web app with
+   PAX_API_DEV=http://127.0.0.1:3998 npm run dev -w @pax/web. Routes not listed answer an empty list or 204. */
+import http from 'node:http';
+
+const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
+const P1 = '0193aaaa-0000-7000-8000-000000000101';
+const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
+const perms = ['company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+  'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
+const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
+
+const HINC = [
+  { id: 'i3', number: 'A-INC-003', kind: 'near-miss', occurredOn: '2026-11-21', occurredTime: '14:10', title: 'سقوط تخته از طبقه‌ی پنجم کنار مسیر تردد', location: 'ضلع شرقی', potential: 'critical', injuryClass: null, category: 6, daysAway: 0, daysRestricted: 0, status: 'review', reportedBy: U2, openActions: 1, overdueActions: 0, actualSeverity: 0, potentialSeverity: 4, highPotential: true, verified: true, eventTypes: ['near-miss', 'dropped-object'] },
+  { id: 'i2', number: 'A-INC-002', kind: 'injury', occurredOn: '2026-11-09', occurredTime: '10:00', title: 'بریدگی انگشت هنگام برش', location: 'کارگاه نجاری', potential: 'medium', injuryClass: 'first-aid', category: 4, daysAway: 0, daysRestricted: 0, status: 'closed', reportedBy: U1, openActions: 0, overdueActions: 0, actualSeverity: 1, potentialSeverity: 2, verified: true, eventTypes: ['injury'] },
+  { id: 'i1', number: 'A-INC-001', kind: 'injury', occurredOn: '2026-10-24', occurredTime: '08:00', title: 'گیر کردن دست هنگام باز کردن فلنج خط نفتا', location: 'واحد ۲۰۰', potential: 'critical', injuryClass: 'lost-time', category: 2, daysAway: 6, daysRestricted: 4, status: 'investigating', reportedBy: U1, openActions: 2, overdueActions: 1, actualSeverity: 3, potentialSeverity: 4, highPotential: true, verified: true, regulatoryOverdue: true, eventTypes: ['injury', 'loss-of-containment'] },
+  { id: 'i4', number: 'A-INC-004', kind: 'injury', occurredOn: '2026-11-26', occurredTime: '07:40', title: 'لغزیدن روی پله‌ی خیس', location: 'ورودی کارگاه', potential: 'medium', injuryClass: null, category: 4, daysAway: 0, daysRestricted: 0, status: 'reported', reportedBy: U2, openActions: 0, overdueActions: 0, actualSeverity: 0, potentialSeverity: 2, verified: false, eventTypes: ['injury'] },
+];
+const HACT = [
+  { id: 'h1', sourceType: 'incident', sourceId: 'i1', sourceNumber: 'A-INC-001', title: 'نصب محافظ مناسب', kind: 'corrective', owner: U2, dueOn: '2026-11-10', status: 'open', history: [], verifiedBy: null, overdue: true },
+  { id: 'h2', sourceType: 'incident', sourceId: 'i1', sourceNumber: 'A-INC-001', title: 'آموزش کار ایمن با فلنج', kind: 'preventive', owner: U2, dueOn: '2026-12-05', status: 'done', history: [{ at: '2026-11-20T10:00:00Z', by: U2, step: 'done', note: 'دو جلسه برگزار شد' }], verifiedBy: null, overdue: false },
+];
+const caseOf = (i) => ({
+  ...i, projectId: P1, description: 'هنگام باز کردن فلنج خط نفتا، دست کارگر بین فلنج و آچار گیر کرد و مقداری نفتا نشت کرد.', immediateAction: 'خط ایزوله شد، کمک‌های اولیه و انتقال به درمانگاه.', privacy: true,
+  severity: { actual: { people: i.actualSeverity, environment: 1, asset: 1, operations: 2 }, potential: { people: i.potentialSeverity, environment: 2, asset: 2, operations: 3 } }, sifPotential: i.potentialSeverity >= 4,
+  assessedBy: i.verified ? U1 : null, assessedAt: i.verified ? '2026-10-24T10:00:00Z' : null, investigationRequired: true, investigationOwner: i.status === 'reported' ? null : U2, investigationDue: '2026-11-10', investigationOverdue: false,
+  investigation: i.status === 'reported' ? null : { method: '5-why', whys: ['محافظ برداشته شده بود', 'محافظ با کار تداخل داشت', 'محافظ مناسب سفارش داده نشده بود'], rootCauses: ['equipment', 'management'], findings: 'نبود محافظ مناسب', team: [U1, U2], by: U1, at: '2026-10-25T09:00:00Z' },
+  reviewedBy: null, reviewedAt: null, processSafety: i.id === 'i1' ? { lopc: true, consequences: ['workforce-days-away-or-death'], tier3: null, material: 'نفتا', confirmedTier: 1, suggestedTier: 1 } : null,
+  regulatory: i.id === 'i1' ? { reportable: 'yes', jurisdiction: 'IR', authority: 'اداره‌ی کار', deadline: '2026-10-26', notifiedOn: null, clientRequired: true } : null, reopened: 0, reportedAt: `${i.occurredOn}T08:12:00Z`, closedAt: null, voidReason: null, version: 7,
+  persons: i.kind === 'injury' ? [{ id: 'p1', seq: 0, person: 'کارگر الف', employer: 'subcontractor', employerName: 'پیمانکار البرز', jobTitle: 'لوله‌کش', injuryClass: i.injuryClass, permanent: false, bodyPart: 'دست چپ', nature: 'له‌شدگی', daysAway: i.daysAway, daysRestricted: i.daysRestricted, returnToWork: 'restricted' }] : [],
+  cases: { cases: i.kind === 'injury' ? 1 : 0, recordable: i.injuryClass && i.injuryClass !== 'first-aid' ? 1 : 0, lti: i.injuryClass === 'lost-time' ? 1 : 0, thirdParty: 0 }, personsCount: i.kind === 'injury' ? 1 : 0,
+  actions: HACT.filter((a) => a.sourceId === i.id), photos: [],
+  history: [{ kind: 'status', from: null, to: 'reported', note: null, by: U1, at: '2026-10-24T08:12:00Z' }, { kind: 'status', from: 'reported', to: 'assessed', note: null, by: U1, at: '2026-10-24T10:00:00Z' }, { kind: 'status', from: 'assessed', to: 'investigating', note: null, by: U1, at: '2026-10-24T10:05:00Z' }],
+  steps: i.status === 'reported' ? [{ step: 'assess', blockedBy: 'classification' }] : i.status === 'investigating' ? [{ step: 'complete-investigation', blockedBy: null }] : i.status === 'review' ? [{ step: 'approve-review', blockedBy: null }, { step: 'return-review', blockedBy: null }] : i.status === 'closed' ? [{ step: 'reopen', blockedBy: null }, { step: 'archive', blockedBy: null }] : [],
+  facts: { investigationRequired: true, reviewRequired: !!i.highPotential, reviewWhy: i.highPotential ? 'high-potential' : null, highPotential: !!i.highPotential, classified: i.status !== 'reported' },
+  pseSuggestionFromPersons: ['workforce-days-away-or-death'], can: { edit: true, manage: true, medical: true }, controls: { profile: 'professional', 'hse.independent-verification': true }, names,
+});
+const dashboard = (u) => {
+  const q = new URL(`http://x${u}`).searchParams; const from = q.get('from'); const to = Date.parse('2026-11-27T12:00:00Z');
+  const start = Math.max(Date.parse(`${from === '2000-01-01' ? '2026-06-01' : from}T12:00:00Z`), Date.parse('2026-06-01T12:00:00Z'));
+  const days = []; for (let t = start; t <= to; t += 864e5) { const d = new Date(t); if (d.getUTCDay() !== 5) days.push({ date: d.toISOString().slice(0, 10), hours: 380 + (d.getUTCDate() * 7) % 90 }); }
+  const mh = days.reduce((x, d) => x + d.hours, 0); const inc = HINC.filter((i) => i.occurredOn >= from);
+  return { from, to: '2026-11-27', site: true, days, incidents: inc.map((i) => ({ ...i, persons: [] })), observations: [],
+    stats: { manHours: mh, incidents: inc.length, nearMisses: 1, seriousNearMisses: 1, firstAid: 1, recordable: 1, lti: 1, fatalities: 0, daysAway: 6, daysRestricted: 4, trir: +(2e5 / mh).toFixed(2), ltifr: +(1e6 / mh).toFixed(2), dart: +(2e5 / mh).toFixed(2), severity: +(6 * 2e5 / mh).toFixed(2),
+      daysWithoutLti: 34, lastLti: '2026-10-24', byCategory: { 1: 0, 2: 1, 3: 0, 4: 2, 5: 0, 6: 1 }, cases: 2, thirdParty: 0, illnesses: 0, highPotential: 2, pse: { tier1: 1, tier2: 0, tier3: 0, rate1: 0.4, rate2: 0 },
+      observations: 3, unsafe: 2, closedUnsafe: 1, closeRate: 50, positive: 1, openActions: 2, overdueActions: 1,
+      lead: { toolbox: 61, toolboxPeople: 1320, inspections: 44, trainingHours: 210, perThousandHours: { inspections: 0.9, trainingHours: 4.3 }, leadingToLagging: 21.5 } } };
+};
+
+const routes = [
+  ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
+  ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
+  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality'] }]],
+  ['GET', /^\/company-core\/projects$/, () => [200, { items: [project] }]],
+  ['GET', /^\/company-core\/projects\/[^/]+$/, () => [200, project]],
+  ['GET', /^\/company-core\/people$/, () => [200, { items: [{ userId: U1, displayName: names[U1] }, { userId: U2, displayName: names[U2] }] }]],
+  ['GET', /^\/notification\/items/, () => [200, { items: [], unread: 0 }]],
+  ['GET', /^\/company-core\/me\/settings/, () => [200, { value: null }]],
+  ['GET', /^\/hse\/projects\/[^/]+\/incidents/, () => [200, { items: HINC, can: { create: true, view: true, manage: true }, names }]],
+  ['GET', /^\/hse\/projects\/[^/]+\/dashboard/, (u) => [200, dashboard(u)]],
+  ['GET', /^\/hse\/projects\/[^/]+\/exposure$/, () => [200, { items: [], can: { manage: true }, site: true }]],
+  ['GET', /^\/hse\/projects\/[^/]+\/actions/, () => [200, { items: HACT, can: { manage: true }, controls: { 'hse.independent-verification': true }, me: U1, names }]],
+  ['GET', /^\/hse\/incidents\/[^/]+$/, (u) => [200, caseOf(HINC.find((x) => u.endsWith(`/${x.id}`)) ?? HINC[2])]],
+  ['GET', /./, () => [200, { items: [] }]],
+  ['POST', /./, () => [200, { ok: true }]], ['PUT', /./, () => [204, null]], ['DELETE', /./, () => [204, null]],
+];
+http.createServer((req, res) => {
+  let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
+    const path = req.url.replace(/^\/v1/, '');
+    const r = routes.find(([m, re]) => m === req.method && re.test(path));
+    const [status, body] = r ? r[2](path, raw) : [204, null];
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(body === null ? '' : JSON.stringify(body));
+  });
+}).listen(3998, '127.0.0.1');
