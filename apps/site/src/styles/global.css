@@ -200,16 +200,18 @@ html.c-lock { overflow: hidden; }
 
 /* ring layout from 900 px: nodes on a circle around PAX Core */
 @media (min-width: 900px) {
-  .eco-stage { aspect-ratio: 1 / 1; width: 100%; max-width: 640px; margin-inline: auto; }
+  .eco-stage { aspect-ratio: 1 / 1; width: 100%; max-width: 660px; margin-inline: auto; }
   .eco-svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   [dir="rtl"] .eco-svg { transform: scaleX(-1); }
   .eco-nodes { display: block; position: absolute; inset: 0; }
-  .eco-node { position: absolute; width: 112px; min-height: 0; flex-direction: column; gap: 6px; padding: 10px 8px; text-align: center; transform: translate(-50%, -50%); inset-inline-start: var(--x); top: var(--y); }
+  .eco-node { position: absolute; width: 96px; min-height: 0; flex-direction: column; gap: 4px; padding: 7px 6px; text-align: center; transform: translate(-50%, -50%); inset-inline-start: var(--x); top: var(--y); }
   [dir="rtl"] .eco-node { transform: translate(50%, -50%); }
   .eco-node .eco-sub { display: none; }
+  .eco-node .eco-ico { width: 26px; height: 26px; }
+  .eco-node .eco-name { font-size: 0.75rem; }
   .eco-core { position: absolute; left: 50%; top: 50%; width: 29%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 0 0 10px color-mix(in srgb, var(--teal) 7%, transparent), 0 0 0 22px color-mix(in srgb, var(--teal) 4%, transparent); }
 }
-@media (min-width: 1280px) { .eco-stage { max-width: 680px; } }
+@media (min-width: 1280px) { .eco-stage { max-width: 720px; } }
 
 /* ---------------------------------------------------------------- flows */
 .flow-lane { display: grid; gap: 0; }

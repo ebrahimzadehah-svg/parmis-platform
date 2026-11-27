@@ -1,5 +1,5 @@
 ---
-/* Interactive module ecosystem: PAX Core at the centre, the 12 real modules on a ring (grouped as in the mega
+/* Interactive module ecosystem: PAX Core at the centre, every module on a ring (grouped as in the mega
    menu), connections from ARCHITECTURE_BLUEPRINT §3-3 (optional dependencies, dashed) and §5 (domain events,
    solid). Explore mode: hover / focus / select a module to highlight its connections and read its preview.
    Build mode: switch modules on to see which connections become active ("start with one, add more").
@@ -13,57 +13,63 @@ import { UI, path, type Lang } from '../i18n/ui';
 interface Props { lang: Lang; id?: string }
 const { lang, id = 'eco' } = Astro.props;
 const t = UI[lang].home.eco;
-const R = 38;
-const pos = PAX_MODULES.map((m, i) => {
-  const a = ((-90 + i * 30) * Math.PI) / 180;
-  return { slug: m.slug, x: 50 + R * Math.cos(a), y: 50 + R * Math.sin(a), a };
+/* The ring holds every module, ordered by group (as in the mega menu). Cards alternate between an inner and an outer
+   radius so that neighbours never overlap, whatever the number of modules (20 since ADR-043). */
+const RING = GROUPS.flatMap((g) => PAX_MODULES.filter((m) => m.group === g.id));
+const STEP = 360 / RING.length;
+const R_IN = 31, R_OUT = 42;
+const pos = RING.map((m, i) => {
+  const a = ((-90 + i * STEP) * Math.PI) / 180;
+  const r = i % 2 === 0 ? R_OUT : R_IN;
+  return { slug: m.slug, x: 50 + r * Math.cos(a), y: 50 + r * Math.sin(a), a, r };
 });
 const P = Object.fromEntries(pos.map((p) => [p.slug, p]));
 const f = (n: number) => n.toFixed(2);
 const curve = (a: string, b: string) => {
-  // quadratic curve bent around PAX Core: control point on the bisector of the shorter arc, radius 34
+  // quadratic curve bent around PAX Core: control point on the bisector of the shorter arc, inside both cards
   const A = P[a], B = P[b];
   let d = B.a - A.a;
   while (d > Math.PI) d -= 2 * Math.PI;
   while (d <= -Math.PI) d += 2 * Math.PI;
   const m = A.a + d / 2;
-  return `M${f(A.x)} ${f(A.y)} Q${f(50 + 34 * Math.cos(m))} ${f(50 + 34 * Math.sin(m))} ${f(B.x)} ${f(B.y)}`;
+  const rc = Math.max(18, Math.min(A.r, B.r) - 6 - Math.abs(d) * 4);
+  return `M${f(A.x)} ${f(A.y)} Q${f(50 + rc * Math.cos(m))} ${f(50 + rc * Math.sin(m))} ${f(B.x)} ${f(B.y)}`;
 };
 const spoke = (s: string) => {
   const p = P[s];
-  const k = 16 / R; // start at the core's rim
+  const k = 16 / p.r; // start at the core's rim
   return `M${f(50 + (p.x - 50) * k)} ${f(50 + (p.y - 50) * k)} L${f(p.x)} ${f(p.y)}`;
 };
 // Option B: group arcs on an outer orbit, with labels
 const groupArcs = GROUPS.map((g) => {
-  const idx = PAX_MODULES.map((m, i) => (m.group === g.id ? i : -1)).filter((i) => i >= 0);
-  const a0 = ((-90 + idx[0] * 30 - 12) * Math.PI) / 180;
-  const a1 = ((-90 + idx[idx.length - 1] * 30 + 12) * Math.PI) / 180;
-  const r = 48.5;
+  const idx = RING.map((m, i) => (m.group === g.id ? i : -1)).filter((i) => i >= 0);
+  const a0 = ((-90 + idx[0] * STEP - STEP / 2 + 1.5) * Math.PI) / 180;
+  const a1 = ((-90 + idx[idx.length - 1] * STEP + STEP / 2 - 1.5) * Math.PI) / 180;
+  const r = 50.5;
   const am = (a0 + a1) / 2;
   return {
     id: g.id, title: g.title[lang],
     d: `M${f(50 + r * Math.cos(a0))} ${f(50 + r * Math.sin(a0))} A${r} ${r} 0 0 1 ${f(50 + r * Math.cos(a1))} ${f(50 + r * Math.sin(a1))}`,
-    lx: 50 + 57 * Math.cos(am), ly: 50 + 57 * Math.sin(am),
+    lx: 50 + 55 * Math.cos(am), ly: 50 + 55 * Math.sin(am),
     // anchor the label away from the module cards: outer side of the ring (mirrored in RTL by logical position)
     anchor: Math.cos(am) < -0.3 ? 'end' : Math.cos(am) > 0.3 ? 'start' : 'middle',
   };
 });
-const GROUP_COLOR: Record<string, string> = { enterprise: '#14b8a6', delivery: '#6b93e8', operations: '#94a3b8', governance: '#d4742a' };
+const GROUP_COLOR: Record<string, string> = { enterprise: '#14b8a6', delivery: '#6b93e8', industrial: '#a78bfa', operations: '#94a3b8', governance: '#d4742a' };
 const liveTpl = t.live;
 ---
 <div class="eco" data-eco data-mode="explore">
-  <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_380px]">
+  <div class="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-10">
     <div class="eco-stage">
       <svg class="eco-svg" viewBox="0 0 100 100" aria-hidden="true">
         {(
           <g>
-            <circle class="cb-orbit" cx="50" cy="50" r={R} vector-effect="non-scaling-stroke" />
-            <circle class="cb-orbit" cx="50" cy="50" r="24" vector-effect="non-scaling-stroke" stroke-dasharray="2 4" />
+            <circle class="cb-orbit" cx="50" cy="50" r={R_OUT} vector-effect="non-scaling-stroke" />
+            <circle class="cb-orbit" cx="50" cy="50" r={R_IN} vector-effect="non-scaling-stroke" stroke-dasharray="2 4" />
             {groupArcs.map((g) => <path class="cb-arc" d={g.d} stroke={GROUP_COLOR[g.id]} vector-effect="non-scaling-stroke" />)}
           </g>
         )}
-        {PAX_MODULES.map((m) => <path class="eco-spoke" data-eco-spoke={m.slug} d={spoke(m.slug)} vector-effect="non-scaling-stroke" />)}
+        {RING.map((m) => <path class="eco-spoke" data-eco-spoke={m.slug} d={spoke(m.slug)} vector-effect="non-scaling-stroke" />)}
         {EDGES.map((e) => <path class="eco-edge" data-eco-edge={`${e.a}|${e.b}`} data-kind={e.kind} d={curve(e.a, e.b)} vector-effect="non-scaling-stroke" />)}
       </svg>
       {(
@@ -81,7 +87,7 @@ const liveTpl = t.live;
         <span class="mt-0.5 text-[11px] leading-tight text-fg-2">{t.coreTag.split(' · ')[0]}</span>
       </div>
       <ul class="eco-nodes" role="list">
-        {PAX_MODULES.map((m) => (
+        {RING.map((m) => (
           <li class="contents">
             <button type="button" class="eco-node" data-eco-node={m.slug} style={`--x:${f(P[m.slug].x)}%;--y:${f(P[m.slug].y)}%`} aria-controls={`${id}-detail`}>
               <span class="eco-ico"><Glyph slug={m.slug} /></span>
@@ -95,7 +101,7 @@ const liveTpl = t.live;
       </ul>
     </div>
 
-    <div class="flex flex-col gap-4 lg:sticky lg:top-24">
+    <div class="mx-auto flex w-full max-w-[660px] flex-col gap-4 xl:sticky xl:top-24 xl:max-w-none">
       <div role="radiogroup" aria-label={t.modeLabel} class="c-tabs w-full">
         <button type="button" role="radio" aria-checked="true" data-eco-mode="explore" class="c-tab flex-1 aria-checked:bg-surface aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--line)]">{t.explore}</button>
         <button type="button" role="radio" aria-checked="false" data-eco-mode="build" tabindex="-1" class="c-tab flex-1 aria-checked:bg-surface aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--line)]">{t.build}</button>
