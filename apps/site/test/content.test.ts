@@ -1,3 +1,4 @@
+import { CAPABILITIES } from '@pax/shared';
 import { describe, expect, it } from 'vitest';
 import { BLUEPRINT_EVENTS, EDGES, EVENTS, FLOWS, INDUSTRIES, MODULE_SLUGS, PAX_MODULES, PLATFORM } from '../src/content/catalog';
 import { MODULE_PAGES } from '../src/content/module-pages';
@@ -23,8 +24,9 @@ const keys = (v: unknown, at = ''): string[] =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).flatMap(([k, x]) => [`${at}.${k}`, ...keys(x, `${at}.${k}`)]) : [];
 
 describe('catalogue and statuses', () => {
-  it('has exactly the 12 real modules of ARCHITECTURE_BLUEPRINT §3-3', () => {
-    expect([...MODULE_SLUGS].sort()).toEqual(['company-management', 'contracts', 'correspondence', 'engineering', 'equipment', 'finance', 'hr', 'hse-quality', 'procurement', 'project-controls', 'site', 'subcontracts']);
+  it('has the 12 modules of ARCHITECTURE_BLUEPRINT §3-3 and the 8 of ADR-043, each a real module of the product map', () => {
+    expect([...MODULE_SLUGS].sort()).toEqual(['company-management', 'contracts', 'correspondence', 'document-control', 'engineering', 'equipment', 'finance', 'hr', 'hse-quality', 'inventory', 'manufacturing', 'portfolio', 'power-generation', 'procurement', 'project-controls', 'risk', 'sales', 'site', 'subcontracts', 'trade']);
+    for (const s of MODULE_SLUGS) expect(CAPABILITIES.some((c) => c.id === s), s).toBe(true);
   });
   it('is honest: nothing Available; PAX Projects in development, the rest planned', () => {
     for (const m of PAX_MODULES) expect(m.status).toBe(m.slug === 'project-controls' ? 'in-development' : 'planned');

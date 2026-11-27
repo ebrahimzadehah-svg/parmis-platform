@@ -37,7 +37,7 @@ export const PAGES: GenericPage[] = [
     blocks: [
       {
         kind: 'ecosystem',
-        title: t('One core, twelve modules', 'یک هسته، دوازده ماژول', 'Un socle, douze modules'),
+        title: t('One core, twenty modules', 'یک هسته، بیست ماژول', 'Un socle, vingt modules'),
         lead: t(
           'Every module builds on PAX Core and the shared services. Modules connect where it adds value, and none needs another business module to work.',
           'هر ماژول روی PAX Core و سرویس‌های مشترک ساخته می‌شود. ماژول‌ها جایی به هم وصل می‌شوند که ارزش بیافریند و هیچ‌کدام برای کار کردن به ماژول تجاری دیگری نیاز ندارد.',
@@ -404,9 +404,9 @@ export const PAGES: GenericPage[] = [
       {
         kind: 'note',
         text: t(
-          '10 of the 12 modules work company-wide. Only PAX Projects and PAX Engineering need a project.',
-          '۱۰ ماژول از ۱۲ ماژول در سطح کل شرکت کار می‌کنند. فقط PAX Projects و PAX Engineering به پروژه نیاز دارند.',
-          '10 des 12 modules fonctionnent à l’échelle de l’entreprise. Seuls PAX Projects et PAX Engineering nécessitent un projet.',
+          '18 of the 20 modules work company-wide or in a site, plant or warehouse. Only PAX Projects and PAX Engineering need a project.',
+          '۱۸ ماژول از ۲۰ ماژول در سطح شرکت یا در یک سایت، نیروگاه یا انبار کار می‌کنند. فقط PAX Projects و PAX Engineering به پروژه نیاز دارند.',
+          '18 des 20 modules fonctionnent à l’échelle de l’entreprise ou d’un site, d’une centrale ou d’un entrepôt. Seuls PAX Projects et PAX Engineering nécessitent un projet.',
         ),
       },
       {

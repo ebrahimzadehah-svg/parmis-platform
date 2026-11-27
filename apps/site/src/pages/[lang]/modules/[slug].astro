@@ -12,7 +12,8 @@ import { Glyph } from '../../../components/Glyph';
 import { GROUPS, MODULE_SLUGS, SCOPE_LABEL, STATUS_LABEL, edgesOf, mod, neighbours } from '../../../content/catalog';
 import { MODULE_PAGES } from '../../../content/module-pages';
 import { LANGS, UI, n, path, type Lang } from '../../../i18n/ui';
-import type { Screen } from '../../../components/preview/ProductPreview';
+import { SCREENS, type Screen } from '../../../components/preview/ProductPreview';
+import { CAPABILITIES } from '@pax/shared';
 
 export function getStaticPaths() {
   return LANGS.flatMap((lang) => MODULE_SLUGS.map((slug) => ({ params: { lang, slug } })));
@@ -26,6 +27,9 @@ const L = t.module;
 const group = GROUPS.find((g) => g.id === m.group)!;
 const related = neighbours(slug).filter((s, i, a) => a.indexOf(s) === i);
 const title = `${m.pax} — ${m.descriptor[lang]}`;
+/* planned modules with a shorter page: capabilities from the product map, interface only when a preview exists */
+const features = p.features ?? CAPABILITIES.filter((c) => c.parent === slug).map((c) => ({ title: { en: c.name.en, fr: c.name.fr, fa: c.name.fa }, text: undefined as undefined | Record<Lang, string> }));
+const hasScreen = slug in SCREENS;
 ---
 <Layout lang={lang} rest={`modules/${slug}`} title={title} description={m.claim[lang]} current={slug}>
   <PageHero lang={lang} title={p.hero.title[lang]} lead={p.hero.lead[lang]} crumbs={[{ label: t.modules.title, href: path(lang, 'modules') }, { label: m.pax }]}>
@@ -69,11 +73,11 @@ const title = `${m.pax} — ${m.descriptor[lang]}`;
   </section>
 
   <!-- Challenges -->
-  <section class="border-y border-line bg-surface py-16 sm:py-20">
+  {p.challenges?.length ? <section class="border-y border-line bg-surface py-16 sm:py-20">
     <div class="c-wrap">
       <SectionHead title={L.challenges} />
       <ul class="border-t border-line">
-        {p.challenges.map((c) => (
+        {p.challenges!.map((c) => (
           <li class="grid gap-2 border-b border-line py-5 md:grid-cols-[1fr_auto_1.4fr] md:items-center md:gap-6">
             <p class="text-fg-2">{c.pain[lang]}</p>
             <ArrowRight className="flip-rtl hidden size-4 text-accent-text md:block" />
@@ -82,31 +86,31 @@ const title = `${m.pax} — ${m.descriptor[lang]}`;
         ))}
       </ul>
     </div>
-  </section>
+  </section> : null}
 
   <!-- Capabilities -->
   <section class="py-16 sm:py-20">
     <div class="c-wrap">
       <div class="mb-10 flex flex-wrap items-end justify-between gap-4"><h2 class="c-h2">{L.features}</h2><span class="c-status" data-s={m.status}>{STATUS_LABEL[m.status][lang]}</span></div>
       <dl class="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-4">
-        {p.features.map((f) => <div class="border-t border-line py-5"><dt class="font-semibold">{f.title[lang]}</dt><dd class="mt-1.5 text-[15px] text-fg-2">{f.text[lang]}</dd></div>)}
+        {features.map((f) => <div class="border-t border-line py-5"><dt class="font-semibold">{f.title[lang]}</dt>{f.text && <dd class="mt-1.5 text-[15px] text-fg-2">{f.text[lang]}</dd>}</div>)}
       </dl>
     </div>
   </section>
 
   <!-- Interface -->
-  <section class="border-y border-line bg-surface py-16 sm:py-20">
+  {hasScreen && <section class="border-y border-line bg-surface py-16 sm:py-20">
     <div class="c-wrap"><SectionHead title={L.interface} center /></div>
     <div class="c-wrap c-wrap--wide"><PreviewFrame lang={lang} id={`pv-${slug}`} screens={[slug as Screen]} /></div>
-  </section>
+  </section>}
 
   <!-- Workflows + reports -->
-  <section class="py-16 sm:py-20">
+  {p.workflows?.length ? <section class="py-16 sm:py-20">
     <div class="c-wrap grid gap-14 lg:grid-cols-[1.4fr_1fr]">
       <div>
         <h2 class="c-h2">{L.workflows}</h2>
         <div class="mt-8 flex flex-col gap-6">
-          {p.workflows.map((w) => (
+          {p.workflows!.map((w) => (
             <div class="rounded-2xl bg-surface p-6 ring-1 ring-line">
               <h3 class="c-h3">{w.title[lang]}</h3>
               <ol class="mt-5 flex flex-wrap items-center gap-2">
@@ -124,11 +128,11 @@ const title = `${m.pax} — ${m.descriptor[lang]}`;
       <div>
         <h2 class="c-h2">{L.reports}</h2>
         <ul class="mt-8 rounded-2xl bg-surface ring-1 ring-line">
-          {p.reports.map((r) => <li class="flex items-center gap-3 border-b border-line px-5 py-3.5 last:border-0"><FileSpreadsheet className="size-4 shrink-0 text-accent-text" /><span class="flex-1">{r[lang]}</span><span class="text-xs text-fg-2">{STATUS_LABEL[m.status][lang]}</span></li>)}
+          {(p.reports ?? []).map((r) => <li class="flex items-center gap-3 border-b border-line px-5 py-3.5 last:border-0"><FileSpreadsheet className="size-4 shrink-0 text-accent-text" /><span class="flex-1">{r[lang]}</span><span class="text-xs text-fg-2">{STATUS_LABEL[m.status][lang]}</span></li>)}
         </ul>
       </div>
     </div>
-  </section>
+  </section> : null}
 
   <!-- Integrations -->
   <section class="border-y border-line bg-surface py-16 sm:py-20">
@@ -173,7 +177,7 @@ const title = `${m.pax} — ${m.descriptor[lang]}`;
   </section>
 
   <!-- Security & permissions -->
-  <section class="border-y border-line bg-surface py-16 sm:py-20">
+  {p.security?.length ? <section class="border-y border-line bg-surface py-16 sm:py-20">
     <div class="c-wrap grid gap-12 lg:grid-cols-[1fr_1.6fr]">
       <div>
         <span class="flex size-10 items-center justify-center rounded-lg bg-accent-soft text-accent-text"><ShieldCheck className="size-5" /></span>
@@ -182,10 +186,10 @@ const title = `${m.pax} — ${m.descriptor[lang]}`;
         <p class="mt-4"><a href={path(lang, 'security')} class="c-link inline-flex items-center gap-1">{t.nav.security}<ArrowRight className="flip-rtl size-3.5" /></a></p>
       </div>
       <dl class="grid gap-x-10 sm:grid-cols-2">
-        {p.security.map((s) => <div class="border-t border-line py-5"><dt class="flex items-center gap-2 font-semibold"><Check className="size-4 text-accent-text" />{s.title[lang]}</dt><dd class="mt-1.5 text-[15px] text-fg-2">{s.text[lang]}</dd></div>)}
+        {p.security!.map((s) => <div class="border-t border-line py-5"><dt class="flex items-center gap-2 font-semibold"><Check className="size-4 text-accent-text" />{s.title[lang]}</dt><dd class="mt-1.5 text-[15px] text-fg-2">{s.text[lang]}</dd></div>)}
       </dl>
     </div>
-  </section>
+  </section> : null}
 
   <!-- FAQ + related -->
   <section class="py-16 sm:py-20">

@@ -88,7 +88,7 @@ export const PAX_MODULES: PaxModule[] = [
     claim: { en: 'Subcontractor work, deductions, advances and payments, transparent and auditable.', fa: 'کارکرد، کسورات، پیش‌پرداخت و پرداخت پیمانکاران، شفاف و قابل ممیزی.', fr: 'Travaux, retenues, avances et paiements des sous-traitants, transparents et auditables.' },
   },
   {
-    slug: 'equipment', pax: 'PAX Equipment', group: 'operations', scope: 'hybrid', status: 'planned',
+    slug: 'equipment', pax: 'PAX Equipment', group: 'industrial', scope: 'hybrid', status: 'planned',
     short: { en: 'Equipment', fa: 'ماشین‌آلات', fr: 'Équipements' },
     descriptor: { en: 'Equipment & Assets', fa: 'ماشین‌آلات و تجهیزات', fr: 'Équipements et actifs' },
     claim: { en: 'Assets, allocations, internal rates and usage hours for every machine.', fa: 'دارایی، تخصیص، نرخ داخلی و ساعت کارکرد هر دستگاه.', fr: 'Actifs, affectations, taux internes et heures d’utilisation de chaque machine.' },
@@ -104,6 +104,55 @@ export const PAX_MODULES: PaxModule[] = [
     short: { en: 'Correspondence', fa: 'مکاتبات', fr: 'Courrier' },
     descriptor: { en: 'Correspondence & Records', fa: 'دبیرخانه و مکاتبات', fr: 'Courrier et registres' },
     claim: { en: 'Letters, registers and meeting minutes with numbering, attachments and actions.', fa: 'نامه، اندیکاتور و صورتجلسه با شماره، پیوست و اقدام.', fr: 'Courriers, registres et procès-verbaux avec numérotation, pièces jointes et actions.' },
+  },
+  /* ADR-043: modules added by the enterprise amendment, all planned (honest statuses) */
+  {
+    slug: 'portfolio', pax: 'PAX Portfolio', group: 'enterprise', scope: 'company', status: 'planned',
+    short: { en: 'Portfolio', fa: 'پورتفولیو', fr: 'Portefeuille' },
+    descriptor: { en: 'Portfolio Management', fa: 'مدیریت پورتفولیو', fr: 'Gestion de portefeuille' },
+    claim: { en: 'Projects, plants, factories and investments compared, prioritised and steered together, without double counting.', fa: 'پروژه\u200cها، نیروگاه\u200cها، کارخانه\u200cها و سرمایه\u200cگذاری\u200cها در کنار هم مقایسه، اولویت\u200cبندی و هدایت می\u200cشوند، بدون شمارش تکراری.', fr: 'Projets, centrales, usines et investissements comparés, priorisés et pilotés ensemble, sans double comptage.' },
+  },
+  {
+    slug: 'document-control', pax: 'PAX Documents', group: 'delivery', scope: 'hybrid', status: 'planned',
+    short: { en: 'Documents', fa: 'کنترل مدارک', fr: 'Documents' },
+    descriptor: { en: 'Document Control', fa: 'کنترل مدارک', fr: 'Gestion documentaire' },
+    claim: { en: 'Controlled documents, revisions, transmittals and review codes for projects and operating sites.', fa: 'مدارک کنترل\u200cشده، ویرایش\u200cها، ترانسمیتال و کد بازبینی برای پروژه\u200cها و سایت\u200cهای در بهره\u200cبرداری.', fr: 'Documents contrôlés, indices, bordereaux et codes de revue pour les projets et les sites en exploitation.' },
+  },
+  {
+    slug: 'sales', pax: 'PAX Sales', group: 'operations', scope: 'company', status: 'planned',
+    short: { en: 'Sales', fa: 'فروش', fr: 'Ventes' },
+    descriptor: { en: 'Sales & CRM', fa: 'فروش و مدیریت مشتری', fr: 'Ventes et CRM' },
+    claim: { en: 'Leads to cash: quotations, orders, price lists with margin control, returns and commissions.', fa: 'از سرنخ تا وصول: پیش\u200cفاکتور، سفارش، فهرست قیمت با کنترل حاشیه سود، مرجوعی و پورسانت.', fr: 'De la piste à l’encaissement : devis, commandes, tarifs avec contrôle de marge, retours et commissions.' },
+  },
+  {
+    slug: 'inventory', pax: 'PAX Inventory', group: 'operations', scope: 'hybrid', status: 'planned',
+    short: { en: 'Inventory', fa: 'انبار', fr: 'Stocks' },
+    descriptor: { en: 'Inventory & Distribution', fa: 'انبار، موجودی و توزیع', fr: 'Stocks et distribution' },
+    claim: { en: 'One stock ledger for every warehouse: lots and serials, reservations, transfers, deliveries; ownership and location kept apart.', fa: 'یک دفتر موجودی برای همه\u200cی انبارها: Lot و سریال، رزرو، انتقال و تحویل؛ مالکیت و محل جدا از هم.', fr: 'Un seul registre de stock pour tous les entrepôts : lots et séries, réservations, transferts, livraisons ; propriété et lieu distincts.' },
+  },
+  {
+    slug: 'trade', pax: 'PAX Trade', group: 'operations', scope: 'company', status: 'planned',
+    short: { en: 'Trade', fa: 'بازرگانی خارجی', fr: 'Commerce international' },
+    descriptor: { en: 'International Trade', fa: 'بازرگانی بین\u200cالمللی', fr: 'Commerce international' },
+    claim: { en: 'Imports and exports: Incoterms, shipments, trade documents, customs references, letters of credit and landed cost.', fa: 'واردات و صادرات: اینکوترمز، محموله، اسناد تجاری، ترخیص، اعتبار اسنادی و قیمت تمام\u200cشده\u200cی وارداتی.', fr: 'Import et export : Incoterms, expéditions, documents commerciaux, douane, crédits documentaires et coût de revient rendu.' },
+  },
+  {
+    slug: 'manufacturing', pax: 'PAX Manufacturing', group: 'industrial', scope: 'company', status: 'planned',
+    short: { en: 'Manufacturing', fa: 'تولید', fr: 'Production' },
+    descriptor: { en: 'Manufacturing', fa: 'مدیریت تولید', fr: 'Gestion de production' },
+    claim: { en: 'Bills of materials, planning, work orders, traceability, scrap and OEE for one or many factories.', fa: 'BOM، برنامه\u200cریزی، دستور تولید، ردیابی، ضایعات و OEE برای یک یا چند کارخانه.', fr: 'Nomenclatures, planification, ordres de fabrication, traçabilité, rebuts et TRS pour une ou plusieurs usines.' },
+  },
+  {
+    slug: 'power-generation', pax: 'PAX Power', group: 'industrial', scope: 'company', status: 'planned',
+    short: { en: 'Power', fa: 'تولید برق', fr: 'Énergie' },
+    descriptor: { en: 'Power Generation', fa: 'تولید و فروش برق', fr: 'Production d’électricité' },
+    claim: { en: 'Operating plants without fake projects: metering, performance, PPAs and tariffs, energy billing and investor reporting.', fa: 'نیروگاه\u200cهای در بهره\u200cبرداری بدون پروژه\u200cی ساختگی: کنتور، عملکرد، PPA و تعرفه، صورتحساب انرژی و گزارش سرمایه\u200cگذار.', fr: 'Des centrales en exploitation sans faux projets : comptage, performance, PPA et tarifs, facturation et reporting investisseurs.' },
+  },
+  {
+    slug: 'risk', pax: 'PAX Risk', group: 'governance', scope: 'hybrid', status: 'planned',
+    short: { en: 'Risk', fa: 'ریسک', fr: 'Risques' },
+    descriptor: { en: 'Risk & Process Safety', fa: 'ریسک و ایمنی فرایند', fr: 'Risques et sécurité des procédés' },
+    claim: { en: 'Professional HAZOP, HAZID, LOPA, SIL and bow-tie worksheets, with recommendations followed to closure.', fa: 'کاربرگ حرفه\u200cای HAZOP، HAZID، LOPA، SIL و Bow-Tie، با پیگیری توصیه\u200cها تا بستن.', fr: 'Feuilles HAZOP, HAZID, LOPA, SIL et nœud papillon professionnelles, recommandations suivies jusqu’à clôture.' },
   },
 ];
 export const MODULE_SLUGS = PAX_MODULES.map((m) => m.slug);
@@ -124,6 +173,7 @@ export const SCOPE_LABEL: Record<Scope, T> = {
 export const GROUPS: { id: GroupId; title: T; note: T }[] = [
   { id: 'enterprise', title: { en: 'Enterprise Management', fa: 'مدیریت سازمان', fr: 'Gestion d’entreprise' }, note: { en: 'Company-wide; no project needed', fa: 'سطح شرکت؛ بدون نیاز به پروژه', fr: 'Toute l’entreprise ; sans projet' } },
   { id: 'delivery', title: { en: 'Project & Engineering', fa: 'پروژه و مهندسی', fr: 'Projets et ingénierie' }, note: { en: 'Plan, build and document', fa: 'برنامه‌ریزی، اجرا و مدارک', fr: 'Planifier, réaliser, documenter' } },
+  { id: 'industrial', title: { en: 'Industrial Operations & Energy', fa: 'تولید، دارایی و انرژی', fr: 'Industrie, actifs et énergie' }, note: { en: 'Factories, assets and power plants', fa: 'کارخانه، دارایی و نیروگاه', fr: 'Usines, actifs et centrales' } },
   { id: 'operations', title: { en: 'Operations & Commercial', fa: 'عملیات و بازرگانی', fr: 'Opérations et commercial' }, note: { en: 'Buy, contract, bill and run assets', fa: 'خرید، قرارداد، صورت‌وضعیت و دارایی', fr: 'Acheter, contracter, facturer, gérer les actifs' } },
   { id: 'governance', title: { en: 'Governance, Safety & Risk', fa: 'حاکمیت، ایمنی و ریسک', fr: 'Gouvernance, sécurité et risques' }, note: { en: 'Safety, quality and official records', fa: 'ایمنی، کیفیت و سوابق رسمی', fr: 'Sécurité, qualité et registres officiels' } },
 ];
@@ -167,6 +217,22 @@ export const EDGES: Edge[] = [
   { a: 'company-management', b: 'finance', kind: 'link', text: { en: 'Read-only management dashboards (Reporting)', fa: 'داشبورد مدیریتی فقط‌خواندنی (گزارش‌گیری)', fr: 'Tableaux de bord de direction en lecture seule (Reporting)' } },
   { a: 'company-management', b: 'project-controls', kind: 'link', text: { en: 'Multi-project view for executives', fa: 'دید چندپروژه‌ای برای مدیران', fr: 'Vue multi-projets pour la direction' } },
   { a: 'company-management', b: 'hr', kind: 'link', text: { en: 'Headcount and people indicators', fa: 'شاخص‌های نیروی انسانی', fr: 'Effectifs et indicateurs RH' } },
+  /* ADR-043 */
+  { a: 'portfolio', b: 'project-controls', kind: 'link', text: { en: 'Progress, delays and earned value of member projects', fa: 'پیشرفت، تأخیر و ارزش کسب‌شده‌ی پروژه‌های عضو', fr: 'Avancement, retards et valeur acquise des projets membres' } },
+  { a: 'portfolio', b: 'power-generation', kind: 'link', text: { en: 'Production and revenue of member plants', fa: 'تولید و درآمد نیروگاه‌های عضو', fr: 'Production et revenus des centrales membres' } },
+  { a: 'document-control', b: 'engineering', kind: 'link', text: { en: 'Engineering deliverables become controlled documents', fa: 'مدارک مهندسی مدرک کنترل‌شده می‌شوند', fr: 'Les livrables d’ingénierie deviennent des documents contrôlés' } },
+  { a: 'document-control', b: 'correspondence', kind: 'link', text: { en: 'Transmittals registered as official letters', fa: 'ترانسمیتال‌ها به‌عنوان نامه‌ی رسمی ثبت می‌شوند', fr: 'Bordereaux enregistrés comme courrier officiel' } },
+  { a: 'sales', b: 'inventory', kind: 'link', text: { en: 'Reservations and deliveries from stock', fa: 'رزرو و تحویل از موجودی', fr: 'Réservations et livraisons depuis le stock' } },
+  { a: 'sales', b: 'finance', kind: 'link', text: { en: 'Invoices, receivables and margins', fa: 'صورتحساب، مطالبات و حاشیه سود', fr: 'Factures, créances et marges' } },
+  { a: 'inventory', b: 'procurement', kind: 'link', text: { en: 'Goods received into stock', fa: 'ورود کالای خریده‌شده به انبار', fr: 'Réceptions en stock' } },
+  { a: 'trade', b: 'procurement', kind: 'link', text: { en: 'International orders become shipments', fa: 'سفارش‌های خارجی محموله می‌شوند', fr: 'Les commandes internationales deviennent des expéditions' } },
+  { a: 'trade', b: 'finance', kind: 'link', text: { en: 'Landed cost, letters of credit and exchange differences', fa: 'قیمت تمام‌شده‌ی وارداتی، اعتبار اسنادی و تسعیر ارز', fr: 'Coût rendu, crédits documentaires et écarts de change' } },
+  { a: 'manufacturing', b: 'inventory', kind: 'link', text: { en: 'Material consumption and finished goods', fa: 'مصرف مواد و کالای ساخته‌شده', fr: 'Consommations et produits finis' } },
+  { a: 'manufacturing', b: 'equipment', kind: 'link', text: { en: 'Downtime and maintenance of lines', fa: 'توقف و نگهداری خطوط', fr: 'Arrêts et maintenance des lignes' } },
+  { a: 'power-generation', b: 'finance', kind: 'link', text: { en: 'Energy invoices to receivables', fa: 'صورتحساب انرژی تا مطالبات', fr: 'Factures d’énergie vers les créances' } },
+  { a: 'power-generation', b: 'equipment', kind: 'link', text: { en: 'Plant equipment and maintenance', fa: 'تجهیزات و نگهداری نیروگاه', fr: 'Équipements et maintenance de la centrale' } },
+  { a: 'risk', b: 'hse-quality', kind: 'link', text: { en: 'Study recommendations become tracked actions', fa: 'توصیه‌های مطالعه اقدام پیگیری‌شده می‌شوند', fr: 'Les recommandations deviennent des actions suivies' } },
+  { a: 'risk', b: 'document-control', kind: 'link', text: { en: 'Study reports and P&ID references', fa: 'گزارش مطالعه و ارجاع P&ID', fr: 'Rapports d’étude et références P&ID' } },
 ];
 export const neighbours = (slug: string) => EDGES.filter((e) => e.a === slug || e.b === slug).map((e) => (e.a === slug ? e.b : e.a));
 export const edgesOf = (slug: string) => EDGES.filter((e) => e.a === slug || e.b === slug).sort((x, y) => (x.kind === y.kind ? 0 : x.kind === 'event' ? -1 : 1));
@@ -252,10 +318,13 @@ export const PRESETS: { id: string; label: T; modules: string[] }[] = [
 
 /** Target industries (owner's brief; audit I2). "start" = typical starting modules, a suggestion, not a requirement. */
 export const INDUSTRIES: { id: string; title: T; text: T; start: string[]; projectBased: boolean }[] = [
-  { id: 'engineering', projectBased: true, start: ['engineering', 'project-controls', 'correspondence'], title: { en: 'Engineering & consulting', fa: 'مهندسی و مشاوره', fr: 'Ingénierie et conseil' }, text: { en: 'Document control, project controls and client correspondence in one place.', fa: 'کنترل مدارک، کنترل پروژه و مکاتبات کارفرما در یک جا.', fr: 'Contrôle documentaire, pilotage de projet et correspondance client au même endroit.' } },
-  { id: 'epc', projectBased: true, start: ['project-controls', 'procurement', 'engineering'], title: { en: 'EPC contractors', fa: 'پیمانکاران EPC', fr: 'Entreprises EPC' }, text: { en: 'Engineering, procurement and execution tracked against one schedule.', fa: 'مهندسی، تأمین و اجرا در برابر یک برنامه‌ی زمانی.', fr: 'Ingénierie, achats et réalisation suivis sur un même planning.' } },
+  { id: 'manufacturing', projectBased: false, start: ['manufacturing', 'inventory', 'procurement', 'finance'], title: { en: 'Manufacturing (one or many factories)', fa: 'تولید (یک یا چند کارخانه)', fr: 'Industrie (une ou plusieurs usines)' }, text: { en: 'Production, stock, cost, quality and maintenance per factory, compared across factories; no projects required.', fa: 'تولید، موجودی، بهای تمام‌شده، کیفیت و نگهداری برای هر کارخانه و مقایسه‌ی کارخانه‌ها؛ بدون نیاز به پروژه.', fr: 'Production, stock, coûts, qualité et maintenance par usine, comparés entre usines ; aucun projet requis.' } },
+  { id: 'renewables', projectBased: false, start: ['power-generation', 'equipment', 'finance', 'portfolio'], title: { en: 'Renewable energy & power producers', fa: 'انرژی تجدیدپذیر و تولیدکنندگان برق', fr: 'Énergies renouvelables et producteurs d’électricité' }, text: { en: 'Operating plants and plants under construction in one portfolio: production, sales, performance and investment.', fa: 'نیروگاه‌های در بهره‌برداری و در حال احداث در یک پورتفولیو: تولید، فروش، عملکرد و سرمایه‌گذاری.', fr: 'Centrales en exploitation et en construction dans un même portefeuille : production, ventes, performance et investissement.' } },
+  { id: 'epc', projectBased: true, start: ['project-controls', 'engineering', 'document-control', 'procurement'], title: { en: 'EPC contractors', fa: 'پیمانکاران EPC', fr: 'Entreprises EPC' }, text: { en: 'E, EP, PC, C and EPC projects, each with only the modules its contract needs.', fa: 'پروژه‌های E، EP، PC، C و EPC، هر کدام فقط با ماژول‌های لازم قرارداد خودش.', fr: 'Projets E, EP, PC, C et EPC, chacun avec les seuls modules utiles à son contrat.' } },
   { id: 'construction', projectBased: true, start: ['site', 'contracts', 'subcontracts'], title: { en: 'Construction & infrastructure', fa: 'ساختمان و زیرساخت', fr: 'Construction et infrastructures' }, text: { en: 'Daily reports, client billing and subcontractors without parallel spreadsheets.', fa: 'گزارش روزانه، صورت‌وضعیت کارفرما و پیمانکاران بدون صفحه‌گسترده‌ی موازی.', fr: 'Rapports journaliers, facturation client et sous-traitants sans tableurs parallèles.' } },
-  { id: 'manufacturing', projectBased: false, start: ['finance', 'procurement', 'hse-quality'], title: { en: 'Manufacturing & industrial', fa: 'تولید و صنعت', fr: 'Industrie et production' }, text: { en: 'Purchasing, safety and quality, people and finance; no projects required.', fa: 'خرید، ایمنی و کیفیت، نیروی انسانی و مالی؛ بدون نیاز به پروژه.', fr: 'Achats, sécurité et qualité, RH et finance ; aucun projet requis.' } },
-  { id: 'energy', projectBased: false, start: ['hse-quality', 'equipment', 'project-controls'], title: { en: 'Energy, renewables, oil & gas', fa: 'انرژی، تجدیدپذیر، نفت و گاز', fr: 'Énergie, renouvelables, pétrole et gaz' }, text: { en: 'Safety, assets and capital projects side by side with operations.', fa: 'ایمنی، دارایی‌ها و پروژه‌های سرمایه‌ای در کنار عملیات.', fr: 'Sécurité, actifs et projets d’investissement aux côtés de l’exploitation.' } },
+  { id: 'oil-gas', projectBased: false, start: ['equipment', 'hse-quality', 'risk', 'document-control'], title: { en: 'Oil, gas, petrochemical & refining', fa: 'نفت، گاز، پتروشیمی و پالایش', fr: 'Pétrole, gaz, pétrochimie et raffinage' }, text: { en: 'Asset integrity, process safety, HSE and maintenance for operating facilities and major projects.', fa: 'یکپارچگی دارایی، ایمنی فرایند، HSE و نگهداری برای تأسیسات در بهره‌برداری و پروژه‌های بزرگ.', fr: 'Intégrité des actifs, sécurité des procédés, HSE et maintenance des installations et grands projets.' } },
+  { id: 'process-safety', projectBased: true, start: ['risk', 'document-control'], title: { en: 'Process safety & HSE consultancies', fa: 'مشاوران ایمنی فرایند و HSE', fr: 'Conseil en sécurité des procédés et HSE' }, text: { en: 'HAZOP, LOPA, SIL and bow-tie studies with professional reports, without finance or production modules.', fa: 'مطالعات HAZOP، LOPA، SIL و Bow-Tie با گزارش حرفه‌ای، بدون نیاز به ماژول مالی یا تولید.', fr: 'Études HAZOP, LOPA, SIL et nœud papillon avec rapports professionnels, sans modules finance ni production.' } },
+  { id: 'trading', projectBased: false, start: ['sales', 'procurement', 'inventory', 'trade'], title: { en: 'Trading, distribution, import & export', fa: 'بازرگانی، توزیع، واردات و صادرات', fr: 'Négoce, distribution, import et export' }, text: { en: 'From sourcing to sales: branches, warehouses, landed cost and margins; no project needed.', fa: 'از تأمین تا فروش: شعبه، انبار، قیمت تمام‌شده‌ی وارداتی و حاشیه سود؛ بدون نیاز به پروژه.', fr: 'De l’achat à la vente : agences, entrepôts, coût rendu et marges ; aucun projet nécessaire.' } },
+  { id: 'engineering', projectBased: true, start: ['engineering', 'document-control', 'project-controls', 'correspondence'], title: { en: 'Engineering & consulting', fa: 'مهندسی و مشاوره', fr: 'Ingénierie et conseil' }, text: { en: 'Deliverables, document control, project controls and client correspondence in one place.', fa: 'مدارک مهندسی، کنترل مدارک، کنترل پروژه و مکاتبات کارفرما در یک جا.', fr: 'Livrables, contrôle documentaire, pilotage de projet et correspondance client au même endroit.' } },
   { id: 'services', projectBased: false, start: ['finance', 'hr', 'correspondence'], title: { en: 'Professional services', fa: 'خدمات حرفه‌ای', fr: 'Services professionnels' }, text: { en: 'Finance, people and records for firms that bill clients, with or without projects.', fa: 'مالی، نیروی انسانی و سوابق برای شرکت‌هایی که به مشتری صورتحساب می‌دهند، با پروژه یا بدون آن.', fr: 'Finance, RH et registres pour les sociétés qui facturent des clients, avec ou sans projets.' } },
 ];

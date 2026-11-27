@@ -12,8 +12,8 @@ const BLUEPRINT_EVENTS = [
 const allCopy = JSON.stringify([HOME, EXTRA, FINANCE, PAX_MODULES, PLATFORM, FLOWS, EDGES]);
 
 describe('design concepts content', () => {
-  it('names exactly the 12 real modules', () => {
-    expect(PAX_MODULES.map((m) => m.slug).sort()).toEqual([...MODULE_SLUGS].sort());
+  it('names only real modules of the site catalogue (the concepts were drawn with the first 12)', () => {
+    for (const s of PAX_MODULES.map((m) => m.slug)) expect(MODULE_SLUGS).toContain(s);
   });
   it('shows no module or platform capability as Available', () => {
     for (const m of PAX_MODULES) expect(m.status).not.toBe('available');

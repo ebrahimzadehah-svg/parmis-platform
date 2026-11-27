@@ -6,7 +6,7 @@ export type Lang = (typeof LANGS)[number];
 export type T = Record<Lang, string>;
 
 export type Status = 'available' | 'early-access' | 'in-development' | 'coming-soon' | 'planned';
-export type GroupId = 'enterprise' | 'delivery' | 'operations' | 'governance';
+export type GroupId = 'enterprise' | 'delivery' | 'operations' | 'industrial' | 'governance';
 export type Scope = 'project' | 'hybrid' | 'company';
 
 /** Module page body (one file per module in src/content/module-pages/). Integrations and related modules are
@@ -19,12 +19,14 @@ export interface ModulePage {
   /** what happens when this module is used alone, without other modules (audit M5) */
   standalone: T;
   values: { title: T; text: T }[];
-  challenges: { pain: T; answer: T }[];
-  features: { title: T; text: T }[];
-  workflows: { title: T; steps: T[] }[];
-  reports: T[];
+  /* the sections below may be left out by the shorter pages of planned modules (ADR-043); features then come from the
+     product map (packages/shared capabilities.ts) */
+  challenges?: { pain: T; answer: T }[];
+  features?: { title: T; text?: T }[];
+  workflows?: { title: T; steps: T[] }[];
+  reports?: T[];
   uses: { industry: T; text: T; with: string[] }[];
-  security: { title: T; text: T }[];
+  security?: { title: T; text: T }[];
   faq: { q: T; a: T }[];
 }
 
