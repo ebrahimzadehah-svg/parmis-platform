@@ -4,6 +4,7 @@ import pino from 'pino';
 import { createApp } from './app';
 import { envHome, loadEnv, releaseId } from './kernel/env';
 import { createLogger, DailyFileStream } from './kernel/logger';
+import { rateLimitFromEnv } from './kernel/rate-limit';
 import { CONSOLE_MODULES } from './console-modules';
 import { MODULES } from './modules';
 import { BOOT_INFO, type BootInfo } from './kernel/boot-info';
@@ -19,7 +20,8 @@ process.on('uncaughtException', (e) => { log.fatal({ err: e }, 'uncaught excepti
 async function bootstrap() {
   /* PAX_APP=console: the Platform Owner Console build on its own host (ADR-028) */
   const modules = process.env.PAX_APP === 'console' ? CONSOLE_MODULES : MODULES;
-  const { app } = await createApp({ modules, release: releaseId(), logger: log, logError: (requestId, err) => log.error({ requestId, err }, 'request failed') });
+  const hops = Number(process.env.PAX_TRUST_PROXY_HOPS);
+  const { app } = await createApp({ modules, release: releaseId(), logger: log, rateLimit: rateLimitFromEnv(), trustProxy: Number.isInteger(hops) && hops > 0 ? hops : true, logError: (requestId, err) => log.error({ requestId, err }, 'request failed') });
   const fastify = app.getHttpAdapter().getInstance();
   if (passenger) {
     /* Passenger allows exactly one listen() and supplies the socket itself.

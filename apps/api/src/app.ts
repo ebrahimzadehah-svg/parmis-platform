@@ -14,6 +14,7 @@ import { storageFromEnv, type FileStorage } from './kernel/storage';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
 import type { Logger } from './kernel/logger';
 import { attachContext, contextOf } from './kernel/request-context';
+import { rateLimitHook, type RateLimitConfig } from './kernel/rate-limit';
 import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, FILE_STORAGE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, REGISTRY, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
 export interface AppOptions {
@@ -28,6 +29,10 @@ export interface AppOptions {
   logger?: Logger;
   /* Tests only: replaces the identity module's session lookup */
   sessionResolver?: SessionResolver;
+  /* Requests per client address (kernel/rate-limit); main.ts turns it on, tests and the selftest pass their own */
+  rateLimit?: RateLimitConfig | false;
+  /* Which X-Forwarded-For hops to believe for the client address: true = all (default), a number = that many proxies */
+  trustProxy?: boolean | number;
 }
 
 /* The Nest module of this build; used by the HTTP app and by Cron (application context, no HTTP) */
@@ -76,7 +81,8 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
 
   /* Passenger mounts the app under /api; strip the prefix so routes are the same everywhere */
   const adapter = new FastifyAdapter({
-    trustProxy: true,
+    /* A number of proxies becomes "believe that many hops": the socket and the entries our own proxies appended */
+    trustProxy: typeof opts.trustProxy === 'number' ? ((_addr: string, hop: number) => hop < (opts.trustProxy as number)) : (opts.trustProxy ?? true),
     bodyLimit: 1_048_576,
     rewriteUrl: (req: { url?: string }) => ((req.url || '/').replace(/^\/api(?=\/|\?|$)/, '') || '/'),
   });
@@ -84,6 +90,8 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const fastify = app.getHttpAdapter().getInstance();
   /* File uploads (documents): the raw bytes, never parsed; the service checks size, type and quota (SECURITY_ARCHITECTURE 7-5) */
   fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 52_428_800 }, (_req, body, done) => done(null, body));
+  /* First hook: a flood of one address is answered before any session or database work */
+  if (opts.rateLimit) fastify.addHook('onRequest', rateLimitHook(opts.rateLimit, (rule) => opts.logger?.warn({ rule }, 'rate limited')) as never);
   const sessions = app.get<SessionResolver>(SESSION_RESOLVER);
   /* Errors here happen before Nest's filters run, so the hook answers with the problem itself */
   fastify.addHook('onRequest', async (req, reply) => {
