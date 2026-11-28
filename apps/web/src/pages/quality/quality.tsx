@@ -15,6 +15,7 @@ import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FilesInput, FileChips } from '../forms/files';
 import { ActionTable, NewActionDialog, type HseAction } from '../hse/hse';
+import { AuditsView, ChecklistsView, CopqTile, ReceivingView } from './records';
 
 type PointType = 'H' | 'W' | 'R' | 'I';
 type Result = 'accepted' | 'accepted-with-comments' | 'rejected';
@@ -41,7 +42,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
   const q = t.quality;
   const base = `/quality/${kind}/${id}`;
   const r = useResource((signal) => api<Register>('GET', base, { signal }), [base], ['quality', 'hse']);
-  const [view, setView] = useState<'works' | 'inspections' | 'ncrs' | 'punch'>('works');
+  const [view, setView] = useState<'works' | 'inspections' | 'ncrs' | 'punch' | 'checklists' | 'audits' | 'receiving'>('works');
   const [dlg, setDlg] = useState<null | 'ncr' | 'punch' | 'work'>(null);
   const [work, setWork] = useState<Work | null>(null);
   return (
@@ -57,7 +58,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
             <KpiTile label={q.punchOpen} value={fmt.num(i.punchOpen.A + i.punchOpen.B + i.punchOpen.C)} sub={`A ${fmt.num(i.punchOpen.A)} · B ${fmt.num(i.punchOpen.B)} · C ${fmt.num(i.punchOpen.C)}`} tone={i.punchOpen.A ? 'warning' : undefined} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented ariaLabel={q.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['works', 'inspections', 'ncrs', 'punch'] as const).map((k) => ({ value: k, label: q.views[k] }))} />
+            <Segmented ariaLabel={q.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['works', 'inspections', 'checklists', 'ncrs', 'punch', 'audits', 'receiving'] as const).map((k) => ({ value: k, label: q.views[k] }))} />
             <div className="ms-auto flex gap-2">
               {d.can.manage && view === 'works' && <Button size="sm" variant="secondary" onClick={() => setDlg('work')}><Plus className="size-3.5" />{q.newPlan}</Button>}
               {d.can.request && <Button size="sm" variant="secondary" onClick={() => setDlg('ncr')}><FileWarning className="size-3.5" />{q.raiseNcr}</Button>}
@@ -86,6 +87,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
             )}
           </Panel>}
 
+          {view === 'ncrs' && <div className="max-w-sm"><CopqTile base={base} /></div>}
           {view === 'ncrs' && <Panel flush title={q.views.ncrs}>
             {d.ncrs.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noNcrs}</p> : (
               <ul className="divide-y divide-line">{d.ncrs.map((n) => (
@@ -97,6 +99,9 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
           </Panel>}
 
           {view === 'punch' && <PunchList d={d} workName={workName} />}
+          {view === 'checklists' && <ChecklistsView base={base} />}
+          {view === 'audits' && <AuditsView base={base} />}
+          {view === 'receiving' && <ReceivingView base={base} />}
 
           {dlg === 'ncr' && <NcrDialog base={base} works={d.works} onClose={() => setDlg(null)} />}
           {dlg === 'punch' && <PunchDialog base={base} works={d.works} onClose={() => setDlg(null)} />}

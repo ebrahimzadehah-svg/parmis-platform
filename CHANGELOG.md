@@ -20,6 +20,15 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### QA/QC step Q-2: checklists, audits, incoming materials — 2026-11-28 [1405/09/08]
+- Checklist templates of the company with sections, pass/fail, yes/no, number and text items, a note or photo asked on
+  failure, conditional items and versions; checklists filled at a place, scored, failing on any failed item, raising a
+  nonconformity or a punch item from a failed item.
+- Quality audits of a place or of the company: auditor not auditing their own work (mandatory control), graded findings,
+  report with its summary, closed only when every nonconformity found has its corrective action verified.
+- Incoming materials: certificate checked before acceptance, concession with its agreement, a rejected lot raising a
+  supplier nonconformity, supplier acceptance rates; cost of poor quality by currency. Selftest 526/526.
+
 ### QA/QC is a module of its own (ADR-049) — 2026-11-28 [1405/09/08]
 - Quality assurance and control moves out of health and safety: its own module (`quality`), entitlement, permissions,
   management profile (independence, client concession, hold points) and API; the step Q-1 records, their corrective
