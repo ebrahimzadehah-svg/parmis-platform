@@ -28,11 +28,17 @@ test('a subcontractor limited to one project sees only that project, in the list
   const mine = await projects(page);
   expect(mine.map((p) => p.code)).toEqual(['PS-1405-02']);
 
-  await page.getByRole('button', { name: 'Choose a project' }).click();
-  await expect(page.getByRole('option').filter({ hasText: 'PS-1405-02' })).toHaveCount(1);
+  // the sidebar's project list is the switcher since the shell redesign: only the one project is offered
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('button', { name: /PS-1405-02/ })).toHaveCount(1);
   await expect(page.getByText('PS-1405-01')).toHaveCount(0);
-  await page.getByRole('option').filter({ hasText: 'PS-1405-02' }).click();
-  await expect(page.getByText('Project workspace')).toBeVisible();
+  // the company's project list shows it alone
+  await nav.getByRole('button', { name: 'Projects', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('button', { name: /PS-1405-02/ }).first()).toBeVisible();
+  await expect(page.getByText('PS-1405-01')).toHaveCount(0);
+  await nav.getByRole('button', { name: /PS-1405-02/ }).click();
+  await expect(page).toHaveURL(/#\/p\/[0-9a-f-]{36}/);
+  await expect(page.locator('[data-boundary="failed"]')).toHaveCount(0);
 
   const other = '00000000-0000-7000-8000-000000000000';
   await page.goto(`/app/#/p/${other}`);

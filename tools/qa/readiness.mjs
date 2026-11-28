@@ -4,7 +4,8 @@
    Nothing here is typed by hand: every number comes from a run made now, or from a register in the repository.
      node tools/qa/readiness.mjs              unit tests, browser tests (web and console), registers
      node tools/qa/readiness.mjs --selftest   also the server selftest on staging (over SSH; read-only report)
-     node tools/qa/readiness.mjs --no-browser unit tests and registers only */
+     node tools/qa/readiness.mjs --no-browser unit tests and registers only
+   With --selftest the staging browser suite (tests/e2e) runs too. */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,7 +58,7 @@ function unit() {
 }
 
 /* ---------- browser tests (Playwright, local synthetic environment) ---------- */
-function browser(config, label) {
+function browser(config, label, environment = 'local synthetic (real web app and real domain rules, faked storage)') {
   const file = join(tmpdir(), `pax-pw-${label}-${process.pid}.json`);
   log(`browser tests ${label}`);
   sh('npx', ['playwright', 'test', '-c', config, '--reporter=json'], { env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: file } });
@@ -67,8 +68,8 @@ function browser(config, label) {
   const walk = (s) => { for (const sp of s.specs ?? []) for (const t of sp.tests ?? []) { const r = t.results?.at(-1); tests.push({ title: sp.title, file: sp.file, status: r?.status ?? 'skipped', ms: r?.duration ?? 0 }); } for (const c of s.suites ?? []) walk(c); };
   for (const s of j.suites ?? []) walk(s);
   const passed = tests.filter((t) => t.status === 'passed').length;
-  return { label, environment: 'local synthetic (real web app and real domain rules, faked storage)', total: tests.length, passed, failed: tests.length - passed,
-    tests: tests.map((t) => ({ ...t, module: /console/.test(t.file) ? 'console' : /incident/.test(t.file) ? 'hse-quality' : 'all pages' })) };
+  return { label, environment, total: tests.length, passed, failed: tests.length - passed,
+    tests: tests.map((t) => ({ ...t, module: /console/.test(t.file) ? 'console' : /incident/.test(t.file) ? 'hse-quality' : /access/.test(t.file) ? 'company-core' : 'all pages' })) };
 }
 
 /* ---------- server selftest on staging (optional) ---------- */
@@ -119,7 +120,8 @@ const started = Date.now();
 const evidence = {
   generatedAt: new Date().toISOString(), commit: git('rev-parse', '--short', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), dirty: git('status', '--porcelain') !== '',
   unit: unit(),
-  browser: args.has('--no-browser') ? [] : [browser('tests/e2e-local', 'web'), browser('tests/e2e-console', 'console')],
+  browser: args.has('--no-browser') ? [] : [browser('tests/e2e-local', 'web'), browser('tests/e2e-console', 'console'),
+    ...(args.has('--selftest') ? [browser('tests/e2e', 'staging', 'staging (real server and database, synthetic demo accounts)')] : [])],
   selftest: args.has('--selftest') ? selftest() : null,
   defects: defects(), gates: gates(), validation: await validation(),
 };

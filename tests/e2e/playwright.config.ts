@@ -2,8 +2,7 @@
    download) and the synthetic demo accounts of the staging demo company (tools/deploy/api-staging.sh demo seed), whose
    passwords stay on the host: the run reads them over SSH into memory and never prints or stores them.
    Run: npx playwright test -c tests/e2e
-   Status (1405/09/06): the shared host's bot protection (o2switch Tiger Protect) answers 429 to the automated browser;
-   the suite waits for the owner's decision (OA-5.2). Scenarios 7, 8 and 11 are covered at API level by the selftest. */
+   Status (1405/09/08): runs; the owner switched the host bot protection off for the staging hosts only (OA-5.2). Scenarios 7, 8 and 11 are covered at API level by the selftest. */
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({

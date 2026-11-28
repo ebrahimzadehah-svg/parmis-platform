@@ -13,7 +13,7 @@ interface Count { total: number; passed: number; failed?: number }
 interface Evidence {
   generatedAt: string; commit: string; branch: string; dirty: boolean; durationS: number;
   unit: Count & { files: number; byModule: Record<string, Count>; failures: { where: string; title: string }[] };
-  browser: (Count & { label: 'web' | 'console'; environment: string; tests: { title: string; file: string; status: string; ms: number; module: string }[] })[];
+  browser: (Count & { label: 'web' | 'console' | 'staging'; environment: string; tests: { title: string; file: string; status: string; ms: number; module: string }[] })[];
   selftest: null | (Count & { environment: string; failures: string[]; byModule: Record<string, Count> });
   defects: { total: number; open: number; openCritical: number; items: { id: string; severity: 'critical' | 'high' | 'medium' | 'low'; infrastructure: boolean; state: 'fixed' | 'open' | 'documented'; summary: string }[] };
   gates: { no: number; status: 'met' | 'partial' | 'not-met'; evidenceFa: string }[];
