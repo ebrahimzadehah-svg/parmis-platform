@@ -71,7 +71,7 @@ export const en = {
     title: 'Confirm it is you', sub: 'This action is sensitive. Enter your password again (valid for 10 minutes).', confirm: 'Confirm',
   },
   nav: {
-    main: 'Main navigation', home: 'Home', inbox: 'Approvals', notifications: 'Notifications', company: 'Company', profile: 'Profile',
+    main: 'Main navigation', breadcrumb: 'You are here', quickBar: 'Quick navigation', home: 'Home', inbox: 'Approvals', notifications: 'Notifications', company: 'Company', profile: 'Profile',
     structure: 'Structure', projects: 'Projects', members: 'Members', roles: 'Roles', account: 'My account', openMenu: 'Open menu',
     collapse: 'Collapse sidebar', expand: 'Expand sidebar', switchCompany: 'Switch company', companies: 'Companies', legalEntities: 'Legal entities',
     settings: 'Company settings', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', modules: 'Modules', forms: 'Forms', operations: 'Operations', portfolios: 'Portfolios',

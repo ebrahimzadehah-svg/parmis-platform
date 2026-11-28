@@ -73,7 +73,7 @@ export const fa: Dict = {
     title: 'تأیید هویت', sub: 'این کار حساس است. گذرواژه را دوباره وارد کنید (۱۰ دقیقه اعتبار دارد).', confirm: 'تأیید',
   },
   nav: {
-    main: 'ناوبری اصلی', home: 'خانه', inbox: 'تأییدها', notifications: 'اعلان‌ها', company: 'شرکت', profile: 'نمایه',
+    main: 'ناوبری اصلی', breadcrumb: 'جای شما', quickBar: 'ناوبری سریع', home: 'خانه', inbox: 'تأییدها', notifications: 'اعلان‌ها', company: 'شرکت', profile: 'نمایه',
     structure: 'ساختار', projects: 'پروژه‌ها', members: 'اعضا', roles: 'نقش‌ها', account: 'حساب من', openMenu: 'باز کردن منو',
     collapse: 'جمع کردن نوار کناری', expand: 'باز کردن نوار کناری', switchCompany: 'تغییر شرکت', companies: 'شرکت‌ها', legalEntities: 'اشخاص حقوقی',
     settings: 'تنظیمات شرکت', language: 'زبان', theme: 'پوسته', light: 'روشن', dark: 'تیره', system: 'سیستم', modules: 'ماژول‌ها', forms: 'فرم‌ها', operations: 'عملیات و تأسیسات', portfolios: 'پورتفولیوها',

@@ -17,6 +17,11 @@ export async function crawl(page: Page, path: string, open: (p: Page, path: stri
   await open(page, path);
   if (await failed()) problems.push({ page: path, control: '(page)', problem: `the page fails to draw: ${crashes.at(-1) ?? ''}` });
   if (errors.length) problems.push({ page: path, control: '(page)', problem: `browser error: ${errors.join(' | ').slice(0, 200)}` });
+  // DEF-018: two landmarks of the same kind need different names, or a screen reader (and a test) cannot tell them apart
+  const landmarks = await page.locator('nav, aside, header, footer, main, [role="navigation"], [role="region"]').evaluateAll((els) =>
+    els.map((e) => `${e.getAttribute('role') ?? e.tagName.toLowerCase()}:${e.getAttribute('aria-label') ?? ''}`).filter((k) => !k.endsWith(':')));
+  for (const k of new Set(landmarks.filter((k, i) => landmarks.indexOf(k) !== i)))
+    problems.push({ page: path, control: '(page)', problem: `two landmarks share the name ${k}` });
   const controls = await page.locator('main').evaluate((m) => {
     const out: { role: string; name: string }[] = [];
     const seen = new Set<string>();

@@ -373,7 +373,7 @@ function TopBar({ crumbs, actions, onMenu, onSearch }: { crumbs: Crumb[]; action
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 md:px-4">
       <button type="button" onClick={onMenu} className="rounded-md p-1.5 hover:bg-surface-2 md:hidden" aria-label={t.nav.openMenu}><Menu className="size-5" /></button>
-      <nav aria-label={t.nav.main} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+      <nav aria-label={t.nav.breadcrumb} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
         {all.map((c, i) => (
           <span key={i} className={cn('flex min-w-0 items-center gap-1.5', i < all.length - 1 && 'hidden sm:flex')}>
             {i > 0 && <span className="text-fg-3" aria-hidden>/</span>}
@@ -414,7 +414,7 @@ function MobileBar({ onSearch }: { onSearch: () => void }) {
     { k: 'search', icon: Search, l: t.shell.search.split(' ')[0]!, on: onSearch, active: false, count: 0 },
   ];
   return (
-    <nav aria-label={t.nav.main} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface pb-safe md:hidden">
+    <nav aria-label={t.nav.quickBar} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface pb-safe md:hidden">
       {items.map((i) => (
         <button key={i.k} type="button" onClick={i.on} className={cn('relative flex flex-col items-center gap-0.5 py-2 text-2xs', i.active ? 'text-accent-text' : 'text-fg-2')}>
           <i.icon className="size-5" />{i.l}{i.count > 0 && <span className="num absolute top-1 ms-6 rounded-full bg-danger px-1 text-[9px] font-bold leading-[14px] text-white">{i.count}</span>}

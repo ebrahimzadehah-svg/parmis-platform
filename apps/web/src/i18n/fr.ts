@@ -73,7 +73,7 @@ export const fr: Dict = {
     title: 'Confirmez votre identité', sub: 'Cette action est sensible. Saisissez de nouveau votre mot de passe (valable 10 minutes).', confirm: 'Confirmer',
   },
   nav: {
-    main: 'Navigation principale', home: 'Accueil', inbox: 'Approbations', notifications: 'Notifications', company: 'Société', profile: 'Profil',
+    main: 'Navigation principale', breadcrumb: 'Vous êtes ici', quickBar: 'Navigation rapide', home: 'Accueil', inbox: 'Approbations', notifications: 'Notifications', company: 'Société', profile: 'Profil',
     structure: 'Structure', projects: 'Projets', members: 'Membres', roles: 'Rôles', account: 'Mon compte', openMenu: 'Ouvrir le menu',
     collapse: 'Réduire la barre latérale', expand: 'Déplier la barre latérale', switchCompany: 'Changer de société', companies: 'Sociétés', legalEntities: 'Entités juridiques',
     settings: 'Paramètres de la société', language: 'Langue', theme: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Système', modules: 'Modules', forms: 'Formulaires', operations: 'Exploitation', portfolios: 'Portefeuilles',
