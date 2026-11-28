@@ -101,7 +101,7 @@ function CaseView({ d }: { d: Case }) {
       </div>
 
       {proc.data?.timeline && <ProcedureStrip tl={proc.data.timeline} onOpen={() => setTab('procedure')} />}
-      <Lifecycle d={d} onStep={(step) => setDlg({ step })} />
+      <Lifecycle d={d} onStep={(step) => setDlg({ step })} onFix={(b) => { if (b === 'classification' && d.can.manage) { setTab('people'); setDlg('persons'); } else setTab(b === 'actions' ? 'actions' : b === 'classification' ? 'people' : 'investigation'); }} />
 
       <div className="mb-4 max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
 
@@ -216,7 +216,8 @@ function Fact({ label, children, warn }: { label: string; children: ReactNode; w
 }
 
 /* where the case stands and what can be done next */
-function Lifecycle({ d, onStep }: { d: Case; onStep: (step: string) => void }) {
+/* a step that waits for something says what, and the link opens the place where it is done */
+function Lifecycle({ d, onStep, onFix }: { d: Case; onStep: (step: string) => void; onFix: (blockedBy: string) => void }) {
   const { t } = useT();
   const h = t.hse;
   const c = h.caseUi;
@@ -233,7 +234,7 @@ function Lifecycle({ d, onStep }: { d: Case; onStep: (step: string) => void }) {
         {d.steps.map((s) => (
           <span key={s.step} className="inline-flex items-center gap-1.5">
             <Button size="sm" variant={s.blockedBy ? 'secondary' : 'primary'} disabled={!!s.blockedBy} onClick={() => onStep(s.step)}>{(c.steps as Record<string, string>)[s.step]}</Button>
-            {s.blockedBy && <span className="text-2xs text-warning">{(c.blocks as Record<string, string>)[s.blockedBy]}</span>}
+            {s.blockedBy && <button type="button" onClick={() => onFix(s.blockedBy!)} className="text-2xs text-warning underline decoration-dotted underline-offset-2 hover:text-fg">{(c.blocks as Record<string, string>)[s.blockedBy]} ←</button>}
           </span>))}
         {d.facts.reviewRequired && <span className="text-2xs text-fg-2">{d.facts.reviewWhy === 'high-potential' ? c.reviewHipo : c.reviewProfile}</span>}
       </div>}
