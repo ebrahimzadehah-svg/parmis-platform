@@ -4,7 +4,7 @@
    project: the same pages and data, opened from the unit. */
 import { useMemo, useState } from 'react';
 import { ChevronRight, FolderKanban, Layers, MapPin, Pencil, Plus, AlertTriangle } from 'lucide-react';
-import { Badge, Button, cn, Code, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Badge, Button, cn, Code, EmptyState, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { CAPABILITIES, LIFECYCLE_STAGE_KEYS, LIFECYCLE_STAGES, OPERATIONAL_UNIT_TYPE_KEYS } from '@pax/shared';
 import { api } from '@/lib/api';
 import { l3, unitIcon, unitTypeName, useUnits, type OperationalUnit } from '@/lib/context';
@@ -66,7 +66,7 @@ export function OperationsPage() {
               {byType.map(([k, n]) => { const I = unitIcon(k); return (
                 <button key={k} type="button" onClick={() => setType(type === k ? '' : k)} className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs', type === k ? 'border-accent bg-accent-soft text-accent-text' : 'border-line hover:bg-surface-2')}><I className="size-3.5" />{unitTypeName(k, lang)} · {fmt.num(n)}</button>
               ); })}
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={o.search} className="ms-auto h-8 w-60 rounded-md border border-line-input bg-surface px-2 text-sm" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={o.search} className="ms-auto h-8 w-60 rounded-lg border border-line-input bg-surface px-2 text-sm" />
             </div>
             {leIds.map((le) => (
               <Panel key={le} title={entities.find((e) => e.id === le)?.name ?? o.legalEntity} flush>
@@ -224,7 +224,7 @@ export function UnitPage({ id }: { id: string }) {
                 </Panel>
               </div>
               <Panel title={o.projects} icon={<FolderKanban className="size-4" />} flush>
-                {u.projects.length === 0 ? <p className="p-4 text-sm text-fg-2">{o.noProjects}</p> : (
+                {u.projects.length === 0 ? <EmptyState title={o.noProjects} /> : (
                   <ul className="divide-y divide-line">{u.projects.map((p) => (
                     <li key={p.id}><a href={`#/p/${p.id}`} className="flex items-center gap-3 px-4 py-2 text-sm hover:bg-surface-2/60"><Code className="text-xs">{p.code}</Code><span className="flex-1 truncate">{p.name}</span>
                       <span className="num text-xs text-fg-2">{fmt.date(p.startDate)} → {fmt.date(p.endDate)}</span><StatusBadge status={p.status} /></a></li>

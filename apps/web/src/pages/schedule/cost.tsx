@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Plus, Settings2, Trash2, Wand2 } from 'lucide-react';
 import { actualCostAt, costPicture, pvAt, toBase, type CostPicture, type EacMethod } from '@pax/domain';
-import { Badge, BarChart, Button, cn, KpiTile, LineChart, Panel, type Tone } from '@pax/ui';
+import { Badge, BarChart, Button, cn, EmptyState, KpiTile, LineChart, Panel, type Tone } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -182,7 +182,7 @@ function Cbs({ projectId, d, c, p }: { projectId: string; d: ScheduleData; c: Co
   const byId = new Map(p.cbs.rows.map((r) => [r.account.id, r]));
   const m = (v: number) => fmt.money(v, c.settings.baseCurrency);
   const set = (i: number, x: Partial<CostAccount>) => setRows((r) => r.map((a, j) => (j === i ? { ...a, ...x } : a)));
-  const cell = 'h-7 w-full rounded-md border border-line-input bg-surface px-1.5 text-xs';
+  const cell = 'h-7 w-full rounded-lg border border-line-input bg-surface px-1.5 text-xs';
   const save = async (accounts = rows) => {
     setBusy(true);
     try { await api('PUT', `/project-controls/projects/${projectId}/cost/accounts`, { body: { accounts: accounts.map((a) => ({ id: a.id, code: a.code.trim(), name: a.name.trim(), budgetMode: a.budgetMode, budgetManual: a.budgetManual, budgetChanges: a.budgetChanges, etcManual: a.etcManual, note: a.note })) } }); toast(ct.accountsSaved); invalidate('cost'); return true; }
@@ -214,7 +214,7 @@ function Cbs({ projectId, d, c, p }: { projectId: string; d: ScheduleData; c: Co
         {dirty && <Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>{ct.saveAccounts}</Button>}
       </div>
     )}>
-      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{ct.noAccounts}</p> : (
+      {rows.length === 0 ? <EmptyState title={ct.noAccounts} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[1180px] text-sm">
             <thead className="bg-surface-2 text-2xs font-medium text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
@@ -266,7 +266,7 @@ function Commitments({ projectId, c, p }: { projectId: string; c: CostData; p: C
   const paid = p.cbs.paidByCommitment;
   return (
     <Panel flush title={ct.commitments} meta={fmt.num(c.commitments.length)} actions={c.canEdit && <Button size="sm" variant="secondary" onClick={() => setEdit('new')}><Plus className="size-3.5" />{ct.addCommitment}</Button>}>
-      {c.commitments.length === 0 ? <p className="p-4 text-sm text-fg-2">{ct.noCommitments}</p> : (
+      {c.commitments.length === 0 ? <EmptyState title={ct.noCommitments} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[900px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{cc.kind}</th><th>{cc.number}</th><th>{cc.vendor}</th><th>{cc.account}</th><th>{cc.date}</th><th className="text-end">{cc.amount}</th><th className="text-end">{cc.paid}</th><th className="text-end">{cc.remaining}</th><th>{cc.status}</th><th /></tr></thead>
@@ -336,7 +336,7 @@ function Costs({ projectId, c }: { projectId: string; c: CostData }) {
   const cms = new Map(c.commitments.map((a) => [a.id, a]));
   return (
     <Panel flush title={ct.costs} meta={fmt.num(c.costs.length)} actions={c.canEdit && <Button size="sm" variant="secondary" onClick={() => setEdit('new')}><Plus className="size-3.5" />{ct.addCost}</Button>}>
-      {c.costs.length === 0 ? <p className="p-4 text-sm text-fg-2">{ct.noCosts}</p> : (
+      {c.costs.length === 0 ? <EmptyState title={ct.noCosts} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{cc.date}</th><th>{cc.description}</th><th>{cc.vendor}</th><th>{cc.account}</th><th>{cc.commitment}</th><th>{cc.reference}</th><th className="text-end">{cc.amount}</th><th /></tr></thead>
@@ -418,9 +418,9 @@ function SettingsDialog({ projectId, c, onClose }: { projectId: string; c: CostD
         <div className="flex flex-col gap-1.5">
           {f.rateList.map((r, i) => (
             <div key={i} className="flex items-center gap-2 text-sm" dir="ltr">
-              <input value={r.k} maxLength={3} onChange={(e) => setF({ ...f, rateList: f.rateList.map((q, j) => (j === i ? { ...q, k: e.target.value.toUpperCase() } : q)) })} className="h-8 w-16 rounded-md border border-line-input bg-surface px-2" aria-label={t.res.cols.currency} />
+              <input value={r.k} maxLength={3} onChange={(e) => setF({ ...f, rateList: f.rateList.map((q, j) => (j === i ? { ...q, k: e.target.value.toUpperCase() } : q)) })} className="h-8 w-16 rounded-lg border border-line-input bg-surface px-2" aria-label={t.res.cols.currency} />
               <span>=</span>
-              <input value={r.v} onChange={(e) => setF({ ...f, rateList: f.rateList.map((q, j) => (j === i ? { ...q, v: e.target.value } : q)) })} className="num h-8 w-40 rounded-md border border-line-input bg-surface px-2" aria-label={ct.rates} />
+              <input value={r.v} onChange={(e) => setF({ ...f, rateList: f.rateList.map((q, j) => (j === i ? { ...q, v: e.target.value } : q)) })} className="num h-8 w-40 rounded-lg border border-line-input bg-surface px-2" aria-label={ct.rates} />
               <span className="text-fg-2">{f.baseCurrency}</span>
               <button type="button" aria-label={t.res.remove} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => setF({ ...f, rateList: f.rateList.filter((_, j) => j !== i) })}><Trash2 className="size-3.5" /></button>
             </div>

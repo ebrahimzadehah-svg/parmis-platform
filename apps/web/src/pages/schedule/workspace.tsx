@@ -831,7 +831,7 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
   const parentPhase = a.parentId ? phaseOf(a.parentId, byId) : null;
   const phase = a.phase ?? parentPhase;
   const others = phase !== null && !scope.includes(phase);
-  const sel = 'h-7 max-w-full rounded-md border border-line-input bg-surface px-1.5 text-sm';
+  const sel = 'h-7 max-w-full rounded-lg border border-line-input bg-surface px-1.5 text-sm';
   return (
     <div className="h-[240px] shrink-0 border-t border-line bg-surface">
       <Tabs defaultValue="general" className="flex h-full flex-col">
@@ -850,7 +850,7 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
         <div className="min-h-0 flex-1 overflow-y-auto p-3 scroll-thin">
           <TabsContent value="general">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">
-              <div><dt className="text-2xs text-fg-2">{w.durationWd}</dt><dd>{sum || a.milestone || !edit ? <span className="num text-sm">{r ? fmt.num(sum ? r.durationDays : a.dur) : '—'}</span> : <input type="number" min={1} value={a.dur} onChange={(e) => onChange({ dur: Math.max(1, Number(e.target.value) || 1) })} className="num h-7 w-20 rounded-md border border-line-input bg-surface px-2 text-sm" />}</dd></div>
+              <div><dt className="text-2xs text-fg-2">{w.durationWd}</dt><dd>{sum || a.milestone || !edit ? <span className="num text-sm">{r ? fmt.num(sum ? r.durationDays : a.dur) : '—'}</span> : <input type="number" min={1} value={a.dur} onChange={(e) => onChange({ dur: Math.max(1, Number(e.target.value) || 1) })} className="num h-7 w-20 rounded-lg border border-line-input bg-surface px-2 text-sm" />}</dd></div>
               {field(s.es, r ? fmt.date(r.earlyStart) : '—')}
               {field(s.ef, r ? fmt.date(r.earlyFinish) : '—')}
               {field(w.lateStart, fmt.date(r?.lateStart ?? null))}
@@ -868,7 +868,7 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
                 ? <select value={a.calendarId ?? ''} onChange={(e) => onChange({ calendarId: e.target.value || null })} aria-label={t.cal.activityCalendar} className={sel}><option value="">{t.cal.projectCalendar}</option>{calendar.calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
                 : calendar.calendars.find((c) => c.id === a.calendarId)?.name ?? t.cal.projectCalendar}</dd></div>}
               {!sum && !a.milestone && calendar.weightMode !== 'duration' && <div className="min-w-0"><dt className="text-2xs text-fg-2">{t.cal.weight}</dt><dd className="text-sm">{calendar.weightMode === 'manual' && edit
-                ? <input type="number" min={0} step="any" value={a.weight ?? ''} onChange={(e) => onChange({ weight: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} aria-label={t.cal.weight} className="num h-7 w-24 rounded-md border border-line-input bg-surface px-2 text-sm" />
+                ? <input type="number" min={0} step="any" value={a.weight ?? ''} onChange={(e) => onChange({ weight: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} aria-label={t.cal.weight} className="num h-7 w-24 rounded-lg border border-line-input bg-surface px-2 text-sm" />
                 : <span className="num">{calendar.weightMode === 'manual' ? (a.weight === null ? '—' : fmt.qty(a.weight)) : costShare === null ? '—' : fmt.pct(costShare)}</span>}</dd></div>}
               {!sum && edit && <div><dt className="text-2xs text-fg-2">{s.milestone}</dt><dd><label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={a.milestone} onChange={(e) => onChange({ milestone: e.target.checked, kind: e.target.checked ? 'finish' : null, dur: e.target.checked ? 0 : Math.max(1, a.dur || 1) })} />{s.milestone}</label></dd></div>}
             </dl>
@@ -892,7 +892,7 @@ function Details({ a, r, sum, succs, byId, rows, kids, edit, editProgress, dataD
                   onRemove={edit ? (id) => onChange({ preds: a.preds.filter((p) => p.id !== id) }) : undefined}
                   add={edit && (
                     <div className="mt-2 flex items-center gap-1.5">
-                      <select value={newPred} onChange={(e) => setNewPred(e.target.value)} aria-label={w.addPred} className="h-7 flex-1 rounded-md border border-line-input bg-surface px-1.5 text-xs">
+                      <select value={newPred} onChange={(e) => setNewPred(e.target.value)} aria-label={w.addPred} className="h-7 flex-1 rounded-lg border border-line-input bg-surface px-1.5 text-xs">
                         <option value="">{w.addPred}</option>
                         {rows.filter((x) => !kids.has(x.id) && x.id !== a.id && !a.preds.some((p) => p.id === x.id)).map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
                       </select>
@@ -927,7 +927,7 @@ function ProgressPanel({ a, r, edit, plan, dataDate, onChange }: { a: Row; r?: S
         <div className="sm:col-span-2"><dt className="mb-1 flex justify-between text-2xs text-fg-2"><span>{pg.actual}</span><span className="num font-medium text-fg">{fmt.pct(pct / 100)}</span></dt>
           <dd className="flex items-center gap-2">{edit && !a.milestone
             ? <><input type="range" min={0} max={100} step={5} value={pct} disabled={Boolean(a.actualFinish) || Boolean(a.steps?.length)} onChange={(e) => onChange({ progress: Number(e.target.value), actualStart: a.actualStart ?? (Number(e.target.value) > 0 ? dataDate : null) })} className="flex-1 accent-[var(--accent)]" aria-label={pg.actual} />
-                <input type="number" min={0} max={100} value={pct} disabled={Boolean(a.actualFinish) || Boolean(a.steps?.length)} onChange={(e) => onChange({ progress: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} className="num h-7 w-16 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={pg.actual} /></>
+                <input type="number" min={0} max={100} value={pct} disabled={Boolean(a.actualFinish) || Boolean(a.steps?.length)} onChange={(e) => onChange({ progress: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} className="num h-7 w-16 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={pg.actual} /></>
             : edit && a.milestone ? <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={pct >= 100} onChange={(e) => onChange({ progress: e.target.checked ? 100 : 0, actualFinish: e.target.checked ? a.actualFinish ?? dataDate : null, actualStart: e.target.checked ? a.actualStart ?? dataDate : null })} />{pg.statuses.done}</label>
             : <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-3"><span className="block h-full bg-accent" style={{ width: `${pct}%` }} /></span>}</dd></div>
         {!a.milestone && date(pg.actualStart, a.actualStart, (v) => onChange({ actualStart: v }))}
@@ -941,7 +941,7 @@ function ProgressPanel({ a, r, edit, plan, dataDate, onChange }: { a: Row; r?: S
       {a.milestone && (
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-2xs text-fg-2">{t.milestones.evidenceRef}
-            {edit ? <input value={a.evidenceRef ?? ''} maxLength={120} onChange={(e) => onChange({ evidenceRef: e.target.value || null })} className="mt-0.5 block h-7 w-48 rounded-md border border-line-input bg-surface px-2 text-sm text-fg" /> : <span className="block text-sm text-fg">{a.evidenceRef ?? '—'}</span>}</label>
+            {edit ? <input value={a.evidenceRef ?? ''} maxLength={120} onChange={(e) => onChange({ evidenceRef: e.target.value || null })} className="mt-0.5 block h-7 w-48 rounded-lg border border-line-input bg-surface px-2 text-sm text-fg" /> : <span className="block text-sm text-fg">{a.evidenceRef ?? '—'}</span>}</label>
           <label className="text-2xs text-fg-2">{t.milestones.evidenceUrl}
             {edit ? <input value={a.evidenceUrl ?? ''} maxLength={500} dir="ltr" placeholder="https://" onChange={(e) => onChange({ evidenceUrl: e.target.value.trim() || null })} className={cn('mt-0.5 block h-7 w-72 rounded-md border bg-surface px-2 text-sm text-fg', a.evidenceUrl && !/^https:\/\/\S+$/.test(a.evidenceUrl) ? 'border-danger' : 'border-line-input')} /> : null}</label>
           {a.evidenceUrl && /^https:\/\/\S+$/.test(a.evidenceUrl) && <a href={a.evidenceUrl} target="_blank" rel="noopener noreferrer" className="pb-1 text-xs text-accent-text underline">{t.milestones.openLink}</a>}
@@ -970,8 +970,8 @@ function Steps({ a, edit, plan, dataDate, onChange }: { a: Row; edit: boolean; p
           {steps.map((x, i) => (
             <li key={i} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={x.done} disabled={!edit || Boolean(a.actualFinish)} aria-label={x.name} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, done: e.target.checked } : q)))} />
-              {plan ? <input value={x.name} maxLength={200} placeholder={c.stepName} aria-label={c.stepName} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, name: e.target.value } : q)))} className="h-7 flex-1 rounded-md border border-line-input bg-surface px-2 text-sm" /> : <span className={cn('flex-1', x.done && 'text-fg-2 line-through')}>{x.name}</span>}
-              {plan ? <input type="number" min={0.01} step="any" value={x.weight} aria-label={c.stepWeight} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, weight: Math.max(0.01, Number(e.target.value) || 0.01) } : q)))} className="num h-7 w-16 rounded-md border border-line-input bg-surface px-2 text-sm" /> : <span className="num text-2xs text-fg-3">{fmt.qty(x.weight)}</span>}
+              {plan ? <input value={x.name} maxLength={200} placeholder={c.stepName} aria-label={c.stepName} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, name: e.target.value } : q)))} className="h-7 flex-1 rounded-lg border border-line-input bg-surface px-2 text-sm" /> : <span className={cn('flex-1', x.done && 'text-fg-2 line-through')}>{x.name}</span>}
+              {plan ? <input type="number" min={0.01} step="any" value={x.weight} aria-label={c.stepWeight} onChange={(e) => set(steps.map((q, j) => (j === i ? { ...q, weight: Math.max(0.01, Number(e.target.value) || 0.01) } : q)))} className="num h-7 w-16 rounded-lg border border-line-input bg-surface px-2 text-sm" /> : <span className="num text-2xs text-fg-3">{fmt.qty(x.weight)}</span>}
               {plan && <button type="button" aria-label={t.res.remove} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => set(steps.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></button>}
             </li>
           ))}
@@ -994,7 +994,7 @@ function AssignPanel({ a, r, edit, resources, canCost, calendar, onChange }: { a
   const rate = (k: ResourceKind) => k === 'labor' || k === 'equipment';
   const set = (i: number, v: number | null) => onChange({ res: a.res.map((x, j) => { if (j !== i) return x; const k = byId.get(x.resourceId)?.kind ?? 'other'; return rate(k) ? { resourceId: x.resourceId, unitsPerDay: v } : { resourceId: x.resourceId, quantity: v }; }) });
   const total: Record<string, number> = {};
-  const inp = 'num h-7 w-24 rounded-md border border-line-input bg-surface px-2 text-sm';
+  const inp = 'num h-7 w-24 rounded-lg border border-line-input bg-surface px-2 text-sm';
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-4">
@@ -1030,7 +1030,7 @@ function AssignPanel({ a, r, edit, resources, canCost, calendar, onChange }: { a
       )}
       {edit && resources.length > 0 && (
         <div className="flex items-center gap-1.5">
-          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={rs.addAssign} className="h-7 max-w-xs flex-1 rounded-md border border-line-input bg-surface px-1.5 text-xs">
+          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={rs.addAssign} className="h-7 max-w-xs flex-1 rounded-lg border border-line-input bg-surface px-1.5 text-xs">
             <option value="">{rs.addAssign}</option>
             {(['labor', 'equipment', 'material', 'subcontract', 'other'] as ResourceKind[]).map((k) => {
               const of = resources.filter((x) => x.kind === k && x.active && !a.res.some((y) => y.resourceId === x.id));
@@ -1161,7 +1161,7 @@ function SettingsDialog({ open, onOpenChange, value, edit, onSave }: { open: boo
             {cals.length === 0 ? <p className="text-xs text-fg-2">{c.noCalendars}</p> : cals.map((x, i) => (
               <div key={x.id} className="flex flex-col gap-2 rounded-md bg-surface-2 p-2">
                 <div className="flex items-center gap-2">
-                  <input value={x.name} maxLength={120} disabled={!edit} placeholder={c.name} aria-label={c.name} onChange={(e) => setCals(cals.map((q, j) => (j === i ? { ...q, name: e.target.value } : q)))} className="h-8 flex-1 rounded-md border border-line-input bg-surface px-2 text-sm" />
+                  <input value={x.name} maxLength={120} disabled={!edit} placeholder={c.name} aria-label={c.name} onChange={(e) => setCals(cals.map((q, j) => (j === i ? { ...q, name: e.target.value } : q)))} className="h-8 flex-1 rounded-lg border border-line-input bg-surface px-2 text-sm" />
                   {edit && <button type="button" aria-label={t.res.remove} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => setCals(cals.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></button>}
                 </div>
                 <WeekPicker days={x.workdays} disabled={!edit} onChange={(d) => d.length && setCals(cals.map((q, j) => (j === i ? { ...q, workdays: [...d].sort() } : q)))} />

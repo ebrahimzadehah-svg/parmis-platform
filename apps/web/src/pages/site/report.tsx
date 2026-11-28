@@ -36,7 +36,7 @@ interface Detail extends ReportSummary {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const INPUT = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
+const INPUT = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
 const EQUIPMENT = ['Excavator', 'Loader', 'Bulldozer', 'Grader', 'Roller', 'Mobile crane', 'Tower crane', 'Concrete pump', 'Truck mixer', 'Dump truck', 'Generator', 'Compressor'];
 const rid = () => Math.random().toString(36).slice(2, 10);
 
@@ -183,7 +183,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
             <div className="grid gap-3 sm:grid-cols-2">
               {(['summary', 'problems', 'tomorrow'] as const).map((k) => (
                 <label key={k} className={cn('flex flex-col gap-1 text-xs font-medium text-fg-2', k === 'summary' && 'sm:col-span-2')}>{t.site.notes[k]}
-                  {edit ? <textarea rows={3} maxLength={5000} value={c.notes[k] ?? ''} onChange={(e) => setC({ ...c, notes: { ...c.notes, [k]: e.target.value || null } })} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal text-fg" />
+                  {edit ? <textarea rows={3} maxLength={5000} value={c.notes[k] ?? ''} onChange={(e) => setC({ ...c, notes: { ...c.notes, [k]: e.target.value || null } })} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal text-fg" />
                     : <p className="whitespace-pre-wrap text-sm font-normal text-fg">{c.notes[k] ?? '—'}</p>}
                 </label>
               ))}
@@ -380,7 +380,7 @@ function Helpers({ value, onChange, edit, names }: { value: string[]; onChange: 
   if (!edit) return <span className="text-sm text-fg">{value.map(nameOf).join('، ') || '—'}</span>;
   const addOne = (v: string) => { const x = v.trim(); if (x && !value.includes(x) && value.length < 60) onChange([...value, x]); setDraft(''); };
   return (
-    <div className="flex flex-wrap items-center gap-1 rounded-md border border-line-input bg-surface px-1.5 py-1">
+    <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line-input bg-surface px-1.5 py-1">
       {value.map((h) => <span key={h} className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 text-xs">{nameOf(h)}<button type="button" aria-label={t.site.removeRow} onClick={() => onChange(value.filter((x) => x !== h))}>×</button></span>)}
       <select className="h-6 rounded border-0 bg-transparent text-xs" value="" onChange={(e) => e.target.value && addOne(e.target.value)} aria-label={t.site.helpers}>
         <option value="">{t.forms.person.pick}</option>{(people.data?.items ?? []).filter((p) => !value.includes(p.userId)).map((p) => <option key={p.userId} value={p.userId}>{p.displayName}</option>)}

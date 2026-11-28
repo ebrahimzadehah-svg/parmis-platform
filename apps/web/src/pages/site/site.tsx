@@ -5,7 +5,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, BarChart3, CalendarDays, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
 import { DEFAULT_SECTIONS, SITE_SECTIONS, type SiteSection } from '@pax/domain';
-import { Badge, Button, Checkbox, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, Button, Checkbox, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -101,7 +101,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="icon-sm" variant="secondary" aria-label={t.site.prevDay} onClick={() => setDate(shift(date, -1))}><ChevronRight className="size-4 ltr:rotate-180" /></Button>
-        <input type="date" dir="ltr" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={t.site.date} />
+        <input type="date" dir="ltr" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.date} />
         <Button size="icon-sm" variant="secondary" aria-label={t.site.nextDay} disabled={date >= todayIso()} onClick={() => setDate(shift(date, 1))}><ChevronLeft className="size-4 ltr:rotate-180" /></Button>
         <Button size="sm" variant="ghost" onClick={() => setDate(todayIso())}>{t.site.today}</Button>
         <span className="text-sm font-medium">{fmt.date(date)}</span>
@@ -121,7 +121,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
             {d.units.map((u) => {
               const mayReport = o.mine.report.includes(u.id) && !future && !locked;
               return (
-                <div key={u.id} className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3">
+                <div key={u.id} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1"><p className="font-medium">{u.name}</p><p className="text-2xs text-fg-2" dir="ltr">{u.key}</p></div>
                     {u.reports.length === 0 ? <Badge tone="neutral">{t.site.notYet}</Badge> : null}
@@ -166,15 +166,15 @@ function ReportList({ projectId, o }: { projectId: string; o: SiteOverview }) {
   return (
     <Panel flush>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-        <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label={t.site.unit} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+        <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label={t.site.unit} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
           <option value="">{t.site.allUnits}</option>{o.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
-        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.site.status} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.site.status} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
           <option value="">{t.site.allStatuses}</option>{(Object.keys(t.site.statuses) as ReportStatus[]).map((s) => <option key={s} value={s}>{t.site.statuses[s]}</option>)}
         </select>
         <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} />{t.site.onlyMine}</label>
       </div>
-      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.site.noReports}</p> : (
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={t.site.noReports} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
@@ -316,7 +316,7 @@ function WorkItems({ projectId, o }: { projectId: string; o: SiteOverview }) {
       <Button size="sm" variant="primary" disabled={!dirty || !valid || busy} onClick={() => void save()}>{busy ? t.common.saving : t.common.save}</Button>
     </div>}>
       <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{t.site.worksHelp}</p>
-      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.site.noWorks}</p> : (
+      {rows.length === 0 ? <EmptyState title={t.site.noWorks} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium">

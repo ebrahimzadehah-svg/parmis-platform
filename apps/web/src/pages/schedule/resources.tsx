@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, Plus, Scale, Trash2 } from 'lucide-react';
 import { activityCosts, costByDay, dailyDemand, levelResources, overStats, resourceSummary, workCalendar, type LevelResult, type LoadInput, type ResourceDef, type ScheduleInput } from '@pax/domain';
-import { BarChart, Button, cn, Dialog, DialogContent, KpiTile, LineChart, Panel, Segmented } from '@pax/ui';
+import { BarChart, Button, cn, Dialog, DialogContent, EmptyState, KpiTile, LineChart, Panel, Segmented } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -62,7 +62,7 @@ function ResourceTable({ rows, onChange, edit, canCost, usage, accounts }: {
   const { t, fmt } = useT();
   const rs = t.res;
   const set = (i: number, p: Partial<ResourceView>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const cell = 'h-7 w-full rounded-md border border-line-input bg-surface px-1.5 text-xs';
+  const cell = 'h-7 w-full rounded-lg border border-line-input bg-surface px-1.5 text-xs';
   const units = rs.units.split('|');
   return (
     <div className="overflow-x-auto scroll-thin">
@@ -181,7 +181,7 @@ function Resources({ projectId, d }: { projectId: string; d: ScheduleData }) {
           <Button size="sm" variant="secondary" onClick={() => setDraft((x) => ({ ...x, resources: [...x.resources, blankResource(commonCurrency(x.resources, lang))] }))}><Plus className="size-3.5" />{rs.add}</Button>
         </div>
       )}>
-        {draft.resources.length === 0 ? <p className="p-4 text-sm text-fg-2">{rs.noResources}</p>
+        {draft.resources.length === 0 ? <EmptyState title={rs.noResources} />
           : <ResourceTable rows={draft.resources} onChange={(resources) => setDraft((x) => ({ resources, overheads: x.overheads.filter((o) => resources.some((r) => r.id === o.resourceId)) }))} edit={edit} canCost={canCost} usage={usage} accounts={accounts} />}
         {canCost && Object.keys(kindCost).length > 0 && (
           <div className="flex flex-wrap gap-x-6 gap-y-1 border-t border-line px-4 py-2 text-xs"><span className="font-medium text-fg-2">{rs.byKind}:</span>
@@ -206,7 +206,7 @@ function Overheads({ rows, resources, edit, onChange, L }: { rows: OverheadView[
   const { t, fmt } = useT();
   const rs = t.res;
   const set = (i: number, p: Partial<OverheadView>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const cell = 'h-7 rounded-md border border-line-input bg-surface px-1.5 text-xs';
+  const cell = 'h-7 rounded-lg border border-line-input bg-surface px-1.5 text-xs';
   const byId = new Map(resources.map((r) => [r.id, r]));
   return (
     <Panel flush title={rs.overheadTitle} meta={fmt.num(rows.length)} actions={edit && resources.length > 0 && <Button size="sm" variant="secondary" onClick={() => onChange([...rows, { resourceId: (resources.find((r) => r.kind === 'labor') ?? resources[0]!).id, unitsPerDay: 1, from: null, to: null, note: null }])}><Plus className="size-3.5" />{rs.overheadAdd}</Button>}>
@@ -243,7 +243,7 @@ function Capacity({ summary, onLevel, dirty }: { summary: ReturnType<typeof reso
   const over = rows.filter((x) => x.overDays > 0);
   return (
     <Panel flush title={rs.capTitle} meta={rs.capSub} actions={over.length > 1 && <Button size="sm" variant="secondary" disabled={dirty} onClick={() => onLevel(over.map((x) => x.resource.id))}><Scale className="size-3.5" />{rs.levelAll}</Button>}>
-      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{rs.noCap}</p> : (
+      {rows.length === 0 ? <EmptyState title={rs.noCap} /> : (
         <table className="w-full text-sm">
           <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{rs.cols.resources}</th><th className="text-end">{rs.cols.capacity}</th><th className="text-end">{rs.peak}</th><th className="text-end">{rs.overDays}</th><th>{rs.firstOver}</th><th /></tr></thead>
           <tbody className="divide-y divide-line">
@@ -349,7 +349,7 @@ function Histogram({ L, resources }: { L: LoadInput; resources: ResourceView[] }
   return (
     <Panel title={rs.histTitle} actions={
       <div className="flex flex-wrap items-center gap-2">
-        <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={rs.histTitle} className="h-7 max-w-xs rounded-md border border-line-input bg-surface px-1.5 text-xs">
+        <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={rs.histTitle} className="h-7 max-w-xs rounded-lg border border-line-input bg-surface px-1.5 text-xs">
           <option value="labor">{rs.histAllLabor}</option><option value="equipment">{rs.histAllEquip}</option>
           {resources.map((r) => <option key={r.id} value={r.id}>{rs.kinds[r.kind]}: {r.code} · {r.name}</option>)}
         </select>
@@ -414,7 +414,7 @@ function ActivityCosts({ projectId, d, L, defs, canCost }: { projectId: string; 
   const rows = d.activities.filter((a) => (a.resources ?? []).length && a.result && !a.result.summary);
   return (
     <Panel flush title={rs.actTitle} meta={fmt.num(rows.length)}>
-      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{rs.actNone}</p> : (
+      {rows.length === 0 ? <EmptyState title={rs.actNone} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{t.schedule.code}</th><th>{rs.cols.activity}</th><th>{rs.cols.resources}</th>{canCost && <th className="text-end">{rs.cols.cost}</th>}<th /></tr></thead>
@@ -516,7 +516,7 @@ function LibraryEditor({ d }: { d: Library }) {
           <Segmented ariaLabel={rs.cols.kind} value={kind} onChange={setKind} options={[{ value: 'all', label: t.milestones.filters.all }, ...KINDS.map((k) => ({ value: k, label: rs.kinds[k] }))]} />
           {d.canEdit && <Button size="sm" variant="secondary" onClick={() => setRows((x) => [...x, { ...blankResource(commonCurrency(x, lang)), kind: kind === 'all' ? 'labor' : kind }])}><Plus className="size-3.5" />{rs.add}</Button>}
         </div>}>
-        {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{rs.library.empty}</p>
+        {rows.length === 0 ? <EmptyState title={rs.library.empty} />
           : <ResourceTable rows={shown} edit={d.canEdit} canCost={d.canCost} onChange={(next) => setRows(kind === 'all' ? next : [...rows.filter((r) => r.kind !== kind), ...next])} />}
       </Panel>
     </div>

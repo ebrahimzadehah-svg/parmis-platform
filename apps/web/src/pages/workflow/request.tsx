@@ -117,7 +117,7 @@ function DecisionPanel({ d, stage, onDone, onStale }: { d: RequestDetail; stage:
       <div className="flex flex-col gap-3">
         <Field label={t.request.comment} optional>{(id) => (
           <textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} rows={4} maxLength={2000}
-            className="w-full rounded-md border border-line-input bg-surface px-2.5 py-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus" />
+            className="w-full rounded-lg border border-line-input bg-surface px-2.5 py-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus" />
         )}</Field>
         {error && <Alert>{error}</Alert>}
         <div className="flex flex-wrap gap-2">

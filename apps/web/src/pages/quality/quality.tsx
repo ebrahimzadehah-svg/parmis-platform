@@ -3,7 +3,7 @@
    The rules are the server's (@pax/domain quality.ts); this page shows them and asks for the steps. */
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileWarning, ListChecks, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { Badge, Button, CaseHero, Checkbox, Dialog, DialogClose, HeroFact, KpiTile, NextActionCard, Panel, Segmented, SheetContent, StageRail, cn, type Tone } from '@pax/ui';
+import { Badge, Button, CaseHero, Checkbox, cn, Dialog, DialogClose, EmptyState, HeroFact, KpiTile, NextActionCard, Panel, Segmented, SheetContent, StageRail, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -67,7 +67,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
           </div>
 
           {view === 'works' && <Panel flush title={q.works}>
-            {d.works.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noWorks}</p> : (
+            {d.works.length === 0 ? <EmptyState title={q.noWorks} /> : (
               <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{q.work}</th><th>{q.points}</th><th>{q.holds}</th><th>NCR</th><th>{q.punch}</th><th>{q.dossier}</th></tr></thead>
                 <tbody className="divide-y divide-line">{d.works.map((w) => (
                   <tr key={w.key} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-2" onClick={() => setWork(w)}>
@@ -82,14 +82,14 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
           </Panel>}
 
           {view === 'inspections' && <Panel flush title={q.views.inspections}>
-            {d.inspections.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noInspections}</p> : (
+            {d.inspections.length === 0 ? <EmptyState title={q.noInspections} /> : (
               <ul className="divide-y divide-line">{d.inspections.map((x) => <InspectionRow key={x.id} base={base} x={x} d={d} workName={workName(x.workKey)} />)}</ul>
             )}
           </Panel>}
 
           {view === 'ncrs' && <div className="max-w-sm"><CopqTile base={base} /></div>}
           {view === 'ncrs' && <Panel flush title={q.views.ncrs}>
-            {d.ncrs.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noNcrs}</p> : (
+            {d.ncrs.length === 0 ? <EmptyState title={q.noNcrs} /> : (
               <ul className="divide-y divide-line">{d.ncrs.map((n) => (
                 <li key={n.id}><a href={`#/quality/ncr/${n.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-2/60">
                   <span className="num text-xs text-fg-2" dir="ltr">{n.number}</span><span className="flex-1 font-medium">{n.title}</span>
@@ -225,7 +225,7 @@ function PlanEditor({ base, body, points, onDone }: { base: string; body: { work
   const toast = useToast();
   const [rows, setRows] = useState(points.map((p) => ({ id: p.id as string | undefined, type: p.type, title: p.title, criteria: p.criteria ?? '', reference: p.reference ?? '', responsible: p.responsible ?? '' })));
   const set = (i: number, k: string, v: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
+  const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm';
   return (
     <div className="flex flex-col gap-2">
       {rows.map((r, i) => (
@@ -334,7 +334,7 @@ function PunchList({ d, workName }: { d: Register; workName: (k: string) => stri
   const step = async (p: Punch, s: 'ready' | 'close' | 'return', note: string | null = null) => { try { await api('POST', `/quality/punch/${p.id}/step`, { body: { step: s, note } }); invalidate('quality'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
   return (
     <Panel flush title={q.views.punch} actions={<Segmented ariaLabel={q.category} value={cat} onChange={(v) => setCat(v as typeof cat)} options={[{ value: 'all', label: q.all }, { value: 'A', label: 'A' }, { value: 'B', label: 'B' }, { value: 'C', label: 'C' }]} />}>
-      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noPunch}</p> : (
+      {rows.length === 0 ? <EmptyState title={q.noPunch} /> : (
         <ul className="divide-y divide-line">{rows.map((p) => {
           const mine = p.owner === d.me;
           return (
@@ -401,7 +401,7 @@ export function NcrPage({ id }: { id: string }) {
                 {d.files.length > 0 && <div className="mt-2"><FileChips ids={d.files.map((f) => f.id)} meta={Object.fromEntries(d.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/quality/ncrs/${d.id}/files/${f}`} /></div>}
               </Panel>
               <Panel flush title={q.actions} actions={d.can.addAction && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{t.hse.addAction}</Button>}>
-                {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{q.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={''} names={d.names} base="/quality/actions" />}
+                {d.actions.length === 0 ? <EmptyState title={q.noActions} /> : <ActionTable rows={d.actions} manage={d.can.manage} me={''} names={d.names} base="/quality/actions" />}
                 {d.state === 'verified' && d.blockers.openActions > 0 && <p className="border-t border-line px-3 py-2 text-2xs text-warning">{fill(q.openActions, { n: fmt.num(d.blockers.openActions) })}</p>}
               </Panel>
             </div>

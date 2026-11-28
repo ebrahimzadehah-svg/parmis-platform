@@ -4,7 +4,7 @@
    (prioritization, scenarios, capacity, benefits) is the separate module `portfolio`. */
 import { useState } from 'react';
 import { Briefcase, Building, FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, Code, KpiTile, Panel } from '@pax/ui';
+import { Badge, Button, Code, EmptyState, KpiTile, Panel } from '@pax/ui';
 import { PORTFOLIO_TYPE_KEYS } from '@pax/shared';
 import { api } from '@/lib/api';
 import { portfolioTypeName, unitIcon, unitTypeName, usePortfolios, useUnits, type Portfolio } from '@/lib/context';
@@ -47,7 +47,7 @@ export function PortfoliosPage() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {d.items.map((x) => (
-            <button key={x.id} type="button" onClick={() => navigate(`/portfolios/${x.id}`)} className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 text-start hover:border-accent">
+            <button key={x.id} type="button" onClick={() => navigate(`/portfolios/${x.id}`)} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-start hover:border-accent">
               <span className="flex items-center gap-2"><Briefcase className="size-4 text-accent-text" /><Code className="text-xs">{x.code}</Code>{x.status !== 'active' && <StatusBadge status={x.status} />}</span>
               <span className="text-base font-semibold">{x.name}</span>
               <span className="text-xs text-fg-2">{portfolioTypeName(x.type, lang)} · {fill(p.membersN, { n: fmt.num(x.members) })}{x.managerUserId ? ` · ${people(x.managerUserId) ?? ''}` : ''}</span>
@@ -178,9 +178,9 @@ function AddMembers({ portfolio, onClose }: { portfolio: Detail; onClose: () => 
         await api('POST', `/company-core/portfolios/${portfolio.id}/members`, { body: { add: options.filter((o) => pick.has(o.key)).map((o) => ({ kind: o.kind, id: o.id })), remove: [] } });
         invalidate('portfolios'); toast(t.common.saved);
       }}>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={p.search} className="h-9 rounded-md border border-line-input bg-surface px-2 text-sm" autoFocus />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={p.search} className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm" autoFocus />
       <div className="max-h-[46vh] overflow-y-auto rounded-md border border-line">
-        {shown.length === 0 ? <p className="p-3 text-sm text-fg-2">{t.shell.noResults}</p> : shown.map((o, i) => (
+        {shown.length === 0 ? <EmptyState title={t.shell.noResults} /> : shown.map((o, i) => (
           <div key={o.key}>
             {(i === 0 || shown[i - 1]!.group !== o.group) && <div className="bg-surface-2 px-3 py-1 text-2xs font-medium text-fg-2">{o.group}</div>}
             <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-surface-2/60">

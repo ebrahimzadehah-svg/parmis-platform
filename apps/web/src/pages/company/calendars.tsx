@@ -108,10 +108,10 @@ function CalDialog({ unitId, title, initial, onClose }: { unitId: string | null;
       </fieldset>
       <TextField label={c.hours} hint={c.hoursHelp} value={hours} onChange={setHours} dir="ltr" error={hoursOk ? undefined : c.hoursBad} />
       <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{c.holidays}</span>
-        <textarea rows={4} value={hol} onChange={(e) => setHol(e.target.value)} dir="ltr" className="w-full rounded-md border border-line-input bg-surface p-2 font-mono text-xs outline-none focus:border-accent" />
+        <textarea rows={4} value={hol} onChange={(e) => setHol(e.target.value)} dir="ltr" className="w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs outline-none focus:border-accent" />
         <span className="text-2xs text-fg-2">{c.datesHelp}</span></label>
       <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{c.extra}</span>
-        <textarea rows={2} value={extra} onChange={(e) => setExtra(e.target.value)} dir="ltr" className="w-full rounded-md border border-line-input bg-surface p-2 font-mono text-xs outline-none focus:border-accent" />
+        <textarea rows={2} value={extra} onChange={(e) => setExtra(e.target.value)} dir="ltr" className="w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs outline-none focus:border-accent" />
         <span className="text-2xs text-fg-2">{c.extraHelp}</span></label>
       {bad > 0 && <Alert tone="warning">{c.datesBad}</Alert>}
     </FormDialog>

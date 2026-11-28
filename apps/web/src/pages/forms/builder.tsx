@@ -6,7 +6,7 @@
    version that never changes: forms already written keep theirs. */
 import { useEffect, useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, Eye, FilePlus2, Hammer, Lock, PenLine, Plus, Save, Send, Trash2, TriangleAlert } from 'lucide-react';
-import { Badge, Button, Checkbox, Panel, Segmented, Tabs, TabsContent, TabsList, TabsTrigger, cn } from '@pax/ui';
+import { Badge, Button, Checkbox, cn, EmptyState, Panel, Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { checkFormDefinition, checkFormSettings, prepareForm, type CustomFormSettings, type FieldType, type FormDefinition, type Localized } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -265,7 +265,7 @@ function Editor({ doc, reload }: { doc: Doc; reload: () => void }) {
           </TabsContent>}
           <TabsContent value="versions">
             <Panel flush>
-              {doc.versions.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.builder.noVersions}</p> : (
+              {doc.versions.length === 0 ? <EmptyState title={t.builder.noVersions} /> : (
                 <ul className="divide-y divide-line text-sm">
                   {doc.versions.map((v) => (
                     <li key={v.version} className="flex items-center gap-3 px-3 py-2">
@@ -324,7 +324,7 @@ function SettingsPanel({ settings, schema, onChange }: { settings: CustomFormSet
     return (
       <fieldset className="flex flex-col gap-1.5"><legend className="pb-1 text-sm font-medium">{label}</legend>
         {(['fa', 'en', 'fr'] as const).map((l) => <label key={l} className="flex items-center gap-2"><span className="w-6 text-2xs uppercase text-fg-3">{l}</span>
-          <input value={v[l]} dir={l === 'fa' ? 'rtl' : 'ltr'} maxLength={200} onChange={(e) => on({ ...v, [l]: e.target.value })} className="h-ctl w-full rounded-md border border-line-input bg-surface px-2 text-sm" /></label>)}
+          <input value={v[l]} dir={l === 'fa' ? 'rtl' : 'ltr'} maxLength={200} onChange={(e) => on({ ...v, [l]: e.target.value })} className="h-ctl w-full rounded-lg border border-line-input bg-surface px-2 text-sm" /></label>)}
       </fieldset>
     );
   };

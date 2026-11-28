@@ -28,9 +28,9 @@ export function NotificationsPage() {
       </PageHeader>
       <EmailSwitch />
       <Loaded r={r}>{(d) => d.items.length === 0 ? (
-        <div className="rounded-lg border border-line bg-surface"><Empty><Bell className="mx-auto mb-2 size-6 text-fg-3" />{t.notifications.empty}</Empty></div>
+        <div className="rounded-xl border border-line bg-surface"><Empty><Bell className="mx-auto mb-2 size-6 text-fg-3" />{t.notifications.empty}</Empty></div>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {d.items.map((n) => (
             <li key={n.id}>
               <button type="button" className="flex w-full items-start gap-3 px-4 py-3 text-start hover:bg-surface-2" onClick={() => {
@@ -60,7 +60,7 @@ function EmailSwitch() {
   const r = useResource((signal) => api<{ emailEnabled: boolean }>('GET', '/notification/preferences', { signal }), [], ['ntf-prefs']);
   if (!r.data) return null;
   return (
-    <label className="mb-4 flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+    <label className="mb-4 flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
       <Switch checked={r.data.emailEnabled} onCheckedChange={async (v) => {
         try { await api('PUT', '/notification/preferences', { body: { emailEnabled: v } }); invalidate('ntf-prefs'); toast(t.common.saved); }
         catch (e) { toast(errorText(t, e), 'danger'); }

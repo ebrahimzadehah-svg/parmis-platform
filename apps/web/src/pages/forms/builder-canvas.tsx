@@ -17,7 +17,7 @@ export const TYPE_ICON: Record<FieldType, typeof Type> = {
 };
 const PALETTE: FieldType[] = ['section', 'text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'files', 'table'];
 const COLUMN_TYPES: FieldType[] = ['text', 'textarea', 'number', 'money', 'currency', 'date', 'time', 'select', 'multiselect', 'boolean', 'person', 'activity', 'link', 'files'];
-const INPUT = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
+const INPUT = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
 const L = (s: string): Localized => ({ fa: s, en: s, fr: s });
 
 /* a free key: f1, f2… (keys never change once a version is published: the data of written forms uses them) */

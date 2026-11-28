@@ -43,8 +43,8 @@ type Section = (typeof SECTIONS)[number];
 const newId = () => Math.random().toString(36).slice(2, 10);
 const CLAIM_TONE: Record<Claim, Tone> = { hypothesis: 'warning', validated: 'success', rejected: 'neutral' };
 const BARRIER_TONE: Record<Barrier['state'], Tone> = { effective: 'success', degraded: 'warning', bypassed: 'danger', failed: 'danger', missing: 'danger', 'not-tested': 'neutral' };
-const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2 disabled:text-fg-2';
-const area = 'w-full rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm disabled:bg-surface-2 disabled:text-fg-2';
+const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2 disabled:text-fg-2';
+const area = 'w-full rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm disabled:bg-surface-2 disabled:text-fg-2';
 
 export function InvestigationWorkspace({ incidentId, title, actions, canAddAction, focus }: { incidentId: string; title: string; actions: HseAction[]; canAddAction: boolean; focus?: string | null }) {
   const r = useResource((signal) => api<Loaded>('GET', `/hse/incidents/${incidentId}/investigation`, { signal }), [incidentId], ['hse']);
@@ -97,7 +97,7 @@ function Editor({ incidentId, title, d, actions, canAddAction, focus }: { incide
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3">
         <p className="min-w-0 flex-1 text-xs text-fg-2">{v.intro}</p>
         <Badge tone={w.report.status === 'approved' ? 'success' : w.report.status === 'submitted' ? 'info' : 'neutral'}>{v.reportStatus[w.report.status]}</Badge>
         {dirty && <span className="text-2xs text-warning">{v.unsaved}</span>}
@@ -262,7 +262,7 @@ function Checklist({ d, onGo }: { d: Loaded; onGo: (section: string) => void }) 
   const items = [...(d.formal ? ['root-cause', 'terms-of-reference', 'team', 'report'] : ['root-cause']), ...(d.blocks.includes('human-factors') ? ['human-factors'] : [])] as (keyof typeof v.blocks)[];
   const open = items.filter((k) => d.blocks.includes(k));
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="font-medium">{v.checklist}</span>
         {items.map((k) => { const ok = !d.blocks.includes(k); return ok

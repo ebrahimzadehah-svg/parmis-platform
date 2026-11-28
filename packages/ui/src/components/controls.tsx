@@ -19,7 +19,7 @@ export function TabsList({ children, className, variant = 'line' }: { children: 
     <TabsPrimitive.List
       className={cn(
         'flex items-center',
-        variant === 'line' ? 'gap-4 border-b border-line' : 'gap-0.5 rounded-md bg-surface-2 p-0.5',
+        variant === 'line' ? 'gap-4 border-b border-line' : 'gap-1 rounded-xl bg-surface-2 p-1 ring-1 ring-line',
         className,
       )}
     >
@@ -37,7 +37,7 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, ComponentPropsWithoutRe
           'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium outline-none transition-colors [&_svg]:size-4',
           variant === 'line'
             ? 'relative -mb-px h-9 border-b-2 border-transparent text-fg-2 hover:text-fg data-[state=active]:border-fg data-[state=active]:text-fg'
-            : 'h-6 rounded-sm px-2 text-xs text-fg-2 hover:text-fg data-[state=active]:bg-surface data-[state=active]:text-fg data-[state=active]:shadow-[0_1px_2px_rgb(0_0_0/0.08)]',
+            : 'h-8 rounded-lg px-3 text-[13px] font-semibold text-fg-2 hover:text-fg data-[state=active]:bg-surface data-[state=active]:text-fg data-[state=active]:shadow-[0_1px_2px_rgb(0_0_0/0.08),0_4px_12px_-6px_rgb(0_0_0/0.18)] data-[state=active]:ring-1 data-[state=active]:ring-line',
           'focus-visible:outline-2 focus-visible:outline-focus',
           className,
         )}
@@ -108,7 +108,7 @@ export function Select({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          'inline-flex items-center justify-between gap-1.5 rounded-md border border-line bg-surface text-fg outline-none hover:bg-surface-2',
+          'inline-flex items-center justify-between gap-1.5 rounded-lg border border-line bg-surface text-fg outline-none hover:bg-surface-2',
           'focus-visible:outline-2 focus-visible:outline-focus data-[placeholder]:text-fg-2',
           size === 'sm' ? 'h-6 px-1.5 text-xs' : size === 'lg' ? 'h-10 px-3 text-base' : 'h-ctl px-2.5 text-sm',
           className,
@@ -163,7 +163,7 @@ export function Segmented<T extends string>({
   value, onChange, options, ariaLabel, className,
 }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: ReactNode; icon?: ReactNode }>; ariaLabel: string; className?: string }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cn('inline-flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5', className)}>
+    <div role="radiogroup" aria-label={ariaLabel} className={cn('inline-flex items-center gap-1 rounded-xl bg-surface-2 p-1 ring-1 ring-line', className)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -172,9 +172,9 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium outline-none [&_svg]:size-3.5',
+            'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-semibold outline-none transition-colors [&_svg]:size-4',
             'focus-visible:outline-2 focus-visible:outline-focus',
-            value === o.value ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.08)] dark:bg-surface-3' : 'text-fg-2 hover:text-fg',
+            value === o.value ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.08),0_4px_12px_-6px_rgb(0_0_0/0.18)] ring-1 ring-line dark:bg-surface-3' : 'text-fg-2 hover:bg-surface/60 hover:text-fg',
           )}
         >
           {o.icon}

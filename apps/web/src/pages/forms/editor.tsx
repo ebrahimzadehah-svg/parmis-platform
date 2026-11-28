@@ -162,7 +162,7 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
               {!detail && (
                 <label className="flex max-w-md flex-col gap-1 text-xs font-medium text-fg-2">
                   {t.forms.project}{c.scope === 'project' && <span className="text-danger"> *</span>}
-                  <select value={projectId ? `p:${projectId}` : unitId ? `u:${unitId}` : ''} onChange={(e) => { const v = e.target.value; setProjectId(v.startsWith('p:') ? v.slice(2) : null); setUnitId(v.startsWith('u:') ? v.slice(2) : null); setErrors({}); }} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm text-fg">
+                  <select value={projectId ? `p:${projectId}` : unitId ? `u:${unitId}` : ''} onChange={(e) => { const v = e.target.value; setProjectId(v.startsWith('p:') ? v.slice(2) : null); setUnitId(v.startsWith('u:') ? v.slice(2) : null); setErrors({}); }} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm text-fg">
                     {c.scope === 'either' ? <option value="">{t.forms.companyWide}</option> : <option value="">{t.forms.chooseProject}</option>}
                     {projectList.length > 0 && <optgroup label={t.nav.projects}>{projectList.map((p) => <option key={p.id} value={`p:${p.id}`}>{p.code} — {p.name}</option>)}</optgroup>}
                     {(opUnits.data?.items.length ?? 0) > 0 && <optgroup label={t.nav.operations}>{opUnits.data!.items.map((u) => <option key={u.id} value={`u:${u.id}`}>{u.code} — {u.name} ({unitTypeName(u.type, lang)})</option>)}</optgroup>}

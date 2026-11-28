@@ -257,7 +257,7 @@ function ContextSwitcher({ current, onNavigate }: { current: { kind: 'project' |
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-1">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.shell.findContext} className="mb-1 h-8 w-full rounded-md border border-line bg-surface-2 px-2 text-sm outline-none focus:border-accent" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.shell.findContext} className="mb-1 h-9 w-full rounded-lg border border-line bg-surface-2 px-2 text-sm outline-none focus:border-accent" />
         <button type="button" onClick={() => go('/')} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-surface-2"><Building2 className="size-4 text-fg-2" />{t.shell.company}</button>
         <div className="max-h-80 overflow-y-auto">
           {groups.map((g) => (

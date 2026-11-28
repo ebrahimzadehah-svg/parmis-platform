@@ -2,7 +2,7 @@
    A project outside the user's scope answers 404 from the API, so a typed address shows "not found" (scenario 7). */
 import { useState } from 'react';
 import { CalendarDays, Factory, FileSignature, FolderKanban, Plus, UserMinus } from 'lucide-react';
-import { Badge, Button, cn, LineChart, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Badge, Button, cn, EmptyState, LineChart, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -125,12 +125,12 @@ function Overview({ p }: { p: Project }) {
           {d?.schedule?.totals && d.schedule.totals.curve.length > 1 && <SCurve totals={d.schedule.totals} points={d.schedule.progressPoints ?? []} dataDate={d.schedule.dataDate} />}
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title={t.project.milestonesTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'milestones' })}>{t.milestones.title}</Button>}>
-              {upcoming.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noMilestones}</p> : (
+              {upcoming.length === 0 ? <EmptyState title={t.project.noMilestones} /> : (
                 <ul className="divide-y divide-line">{upcoming.map((a) => <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm"><span className="size-2.5 rotate-45 bg-accent" aria-hidden /><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="min-w-0 flex-1 truncate">{a.name}</span><span className="num text-xs">{fmt.date(a.result!.earlyFinish)}</span></li>)}</ul>
               )}
             </Panel>
             <Panel title={t.project.criticalTitle} icon={<CalendarDays className="size-4" />} flush actions={<Button size="sm" variant="link" onClick={() => navigate(`/p/${p.id}`, { tab: 'schedule' })}>{t.project.openSchedule}</Button>}>
-              {crit.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noCritical}</p> : (
+              {crit.length === 0 ? <EmptyState title={t.project.noCritical} /> : (
                 <ul className="divide-y divide-line">{crit.slice(0, 8).map((a) => <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm"><span className="size-2 rounded-full bg-danger" aria-hidden /><span className="text-xs text-fg-2" dir="ltr">{a.code}</span><span className="min-w-0 flex-1 truncate">{a.name}</span><span className="num text-xs text-fg-2">{fmt.date(a.result!.earlyStart)} → {fmt.date(a.result!.earlyFinish)}</span></li>)}</ul>
               )}
             </Panel>
@@ -166,7 +166,7 @@ function ProjectUnit({ p }: { p: Project }) {
     <Panel title={t.ops.unit} icon={<Factory className="size-4" />}>
       {can('company-core.project.manage') ? (
         <div className="flex flex-wrap items-center gap-2">
-          <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 min-w-[260px] rounded-md border border-line-input bg-surface px-2 text-sm">
+          <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 min-w-[260px] rounded-lg border border-line-input bg-surface px-2 text-sm">
             <option value="">{t.ops.noUnit}</option>
             {list.map((u) => <option key={u.id} value={u.id}>{u.code} — {u.name} ({unitTypeName(u.type, lang)})</option>)}
           </select>
@@ -252,7 +252,7 @@ function Team({ id }: { id: string }) {
   return (
     <>
       <Panel title={t.project.team} meta={t.project.teamSub} flush actions={manage && <Button size="sm" variant="secondary" onClick={() => { setWho(''); setTitle(''); setAdding(true); }}><Plus className="size-3.5" />{t.projects.addMember}</Button>}>
-        <Loaded r={team}>{(d) => d.items.filter((m) => m.active).length === 0 ? <p className="p-4 text-sm text-fg-2">{t.project.noTeam}</p> : (
+        <Loaded r={team}>{(d) => d.items.filter((m) => m.active).length === 0 ? <EmptyState title={t.project.noTeam} /> : (
           <ul className="divide-y divide-line">
             {d.items.filter((m) => m.active).map((m) => (
               <li key={m.membershipId} className="flex items-center gap-3 px-4 py-2.5 text-sm">

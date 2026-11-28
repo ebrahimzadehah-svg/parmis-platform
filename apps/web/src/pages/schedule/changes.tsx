@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { changeStats, type ChangeStatus } from '@pax/domain';
-import { Badge, Button, cn, Dialog, DialogContent, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
+import { Badge, Button, cn, Dialog, DialogContent, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -61,7 +61,7 @@ function Changes({ projectId, r, d }: { projectId: string; r: Register; d: Sched
           <Segmented ariaLabel={c.title} value={tab} onChange={setTab} options={[{ value: 'register', label: c.register }, { value: 'trends', label: c.trends }]} />
           {r.canManage && <Button size="sm" variant="primary" onClick={() => setOpen(tab === 'trends' ? 'new-trend' : 'new-cr')}><Plus className="size-3.5" />{tab === 'trends' ? c.newTrend : c.newCr}</Button>}
         </div>}>
-        {list.length === 0 ? <p className="p-4 text-sm text-fg-2">{c.none}</p> : (
+        {list.length === 0 ? <EmptyState title={c.none} /> : (
           <div className="overflow-x-auto scroll-thin">
             <table className="w-full min-w-[980px] text-sm">
               <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
@@ -112,7 +112,7 @@ function ChangeDialog({ projectId, r, d, accounts, base, x, kind, onClose }: { p
   const [del, setDel] = useState(false);
   const leaves = useMemo(() => { const parents = new Set(d.activities.map((a) => a.parentId).filter(Boolean)); return d.activities.filter((a) => !parents.has(a.id)); }, [d.activities]);
   const names = new Map(d.activities.map((a) => [a.id, a]));
-  const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
+  const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
   const field = (label: string, el: React.ReactNode, wide = false) => <label className={cn('flex flex-col gap-1 text-xs text-fg-2', wide && 'sm:col-span-2 lg:col-span-3')}>{label}{el}</label>;
   const body = () => ({
     title: f.title.trim(), source: f.source, identifiedOn: f.identifiedOn, description: f.description.trim() || null, probability: f.probability === '' ? null : Math.min(100, Math.max(0, Math.round(Number(f.probability)))),
@@ -159,7 +159,7 @@ function ChangeDialog({ projectId, r, d, accounts, base, x, kind, onClose }: { p
             <p className="mb-1 text-xs font-medium text-fg-2">{c.affected}</p>
             <div className="flex flex-wrap items-center gap-1.5">
               {f.activities.map((id) => <span key={id} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-xs"><span dir="ltr" className="text-fg-3">{names.get(id)?.code}</span>{names.get(id)?.name ?? '?'}{editable && <button type="button" aria-label={c.del} onClick={() => setF({ ...f, activities: f.activities.filter((a) => a !== id) })}>×</button>}</span>)}
-              {editable && <select value="" onChange={(e) => e.target.value && setF({ ...f, activities: [...new Set([...f.activities, e.target.value])] })} className="h-7 max-w-xs rounded-md border border-line-input bg-surface px-1.5 text-xs" aria-label={c.addActivity}><option value="">+ {c.addActivity}</option>{leaves.filter((a) => !f.activities.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name.slice(0, 60)}</option>)}</select>}
+              {editable && <select value="" onChange={(e) => e.target.value && setF({ ...f, activities: [...new Set([...f.activities, e.target.value])] })} className="h-7 max-w-xs rounded-lg border border-line-input bg-surface px-1.5 text-xs" aria-label={c.addActivity}><option value="">+ {c.addActivity}</option>{leaves.filter((a) => !f.activities.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name.slice(0, 60)}</option>)}</select>}
             </div>
           </section>
 
@@ -169,8 +169,8 @@ function ChangeDialog({ projectId, r, d, accounts, base, x, kind, onClose }: { p
               <div className="flex flex-col gap-1.5">
                 {f.split.map((s, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <select value={s.accountId} disabled={!editable} onChange={(e) => setF({ ...f, split: f.split.map((q, j) => (j === i ? { ...q, accountId: e.target.value } : q)) })} className="h-8 max-w-xs flex-1 rounded-md border border-line-input bg-surface px-2 text-sm"><option value="">—</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
-                    <input type="number" step="any" value={s.amount} disabled={!editable} onChange={(e) => setF({ ...f, split: f.split.map((q, j) => (j === i ? { ...q, amount: e.target.value } : q)) })} className="num h-8 w-40 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={c.cost} />
+                    <select value={s.accountId} disabled={!editable} onChange={(e) => setF({ ...f, split: f.split.map((q, j) => (j === i ? { ...q, accountId: e.target.value } : q)) })} className="h-8 max-w-xs flex-1 rounded-lg border border-line-input bg-surface px-2 text-sm"><option value="">—</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
+                    <input type="number" step="any" value={s.amount} disabled={!editable} onChange={(e) => setF({ ...f, split: f.split.map((q, j) => (j === i ? { ...q, amount: e.target.value } : q)) })} className="num h-8 w-40 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={c.cost} />
                     {editable && <button type="button" aria-label={c.del} className="rounded p-1 text-fg-3 hover:text-danger" onClick={() => setF({ ...f, split: f.split.filter((_, j) => j !== i) })}><Trash2 className="size-3.5" /></button>}
                   </div>
                 ))}
@@ -211,7 +211,7 @@ function ChangeDialog({ projectId, r, d, accounts, base, x, kind, onClose }: { p
                 <>
                   <p className="mb-2 font-semibold">{c.apply}</p>
                   {needBudget && r.canApplyBudget && r.canCost && <label className="mb-2 flex flex-wrap items-center gap-2"><input type="checkbox" checked={apply.budget} onChange={(e) => setApply({ ...apply, budget: e.target.checked })} />{fill(c.applyBudget, { c: fmt.money(aprCost, x.currency) })}
-                    {!x.costSplit.some((s) => s.amount) && <select value={apply.account} onChange={(e) => setApply({ ...apply, account: e.target.value })} className="h-7 rounded-md border border-line-input bg-surface px-1.5 text-xs" aria-label={c.applyAccount}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>}</label>}
+                    {!x.costSplit.some((s) => s.amount) && <select value={apply.account} onChange={(e) => setApply({ ...apply, account: e.target.value })} className="h-7 rounded-lg border border-line-input bg-surface px-1.5 text-xs" aria-label={c.applyAccount}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>}</label>}
                   {needSchedule && r.canApplySchedule && <div className="mb-2">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={apply.schedule} onChange={(e) => setApply({ ...apply, schedule: e.target.checked })} />{fill(c.applySchedule, { n: fmt.num(aprDays) })}</label>
                     <div className="ms-6 mt-1 flex flex-col gap-1 text-xs">

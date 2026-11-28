@@ -89,13 +89,13 @@ export function CorrespondencePage() {
               <Segmented ariaLabel={t.corr.cols.dir} value={dir} onChange={setDir} options={[{ value: 'all', label: t.corr.dirs.all }, { value: 'out', label: t.corr.dirs.out }, { value: 'in', label: t.corr.dirs.in }, { value: 'internal', label: t.corr.dirs.internal }]} />
               <label className="relative min-w-[200px] flex-1">
                 <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.corr.search} className="h-8 w-full rounded-md border border-line-input bg-surface ps-7 pe-2 text-sm" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.corr.search} className="h-8 w-full rounded-lg border border-line-input bg-surface ps-7 pe-2 text-sm" />
               </label>
-              <select value={only} onChange={(e) => setOnly(e.target.value as typeof only)} aria-label={t.corr.cols.answer} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+              <select value={only} onChange={(e) => setOnly(e.target.value as typeof only)} aria-label={t.corr.cols.answer} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
                 <option value="">{t.corr.allStates}</option><option value="waiting">{t.corr.kpi.waiting}</option><option value="overdue">{t.corr.kpi.overdue}</option>
               </select>
               {projectIds.length > 1 && (
-                <select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t.corr.cols.where} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+                <select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t.corr.cols.where} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
                   <option value="">{t.actions.allProjects}</option>
                   {projectIds.map((p) => { const x = projects.data?.items.find((y) => y.id === p); return <option key={p} value={p}>{x ? `${x.code} — ${x.name}` : p.slice(0, 8)}</option>; })}
                 </select>

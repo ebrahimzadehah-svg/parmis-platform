@@ -74,7 +74,7 @@ export function TextField({ label, value, onChange, type = 'text', autoComplete,
 
 export function Alert({ tone = 'danger', children }: { tone?: 'danger' | 'success' | 'info' | 'warning'; children: ReactNode }) {
   return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('flex items-start gap-2 rounded-md border px-3 py-2 text-sm',
+    <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm',
       tone === 'danger' ? 'border-line bg-danger-soft text-fg' : tone === 'success' ? 'border-line bg-success-soft text-fg' : tone === 'warning' ? 'border-warning/40 bg-warning-soft text-fg' : 'border-line bg-surface-2 text-fg')}>
       {tone === 'danger' ? <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" /> : tone === 'warning' ? <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" /> : tone === 'info' ? <Info className="mt-0.5 size-4 shrink-0 text-fg-2" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />}
       <div className="min-w-0">{children}</div>
@@ -97,7 +97,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4">
         {items.map((i) => (
-          <div key={i.id} className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-sm shadow-float">
+          <div key={i.id} className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm shadow-float">
             {i.tone === 'success' ? <CheckCircle2 className="size-4 text-success" /> : <AlertCircle className="size-4 text-danger" />}{i.msg}
           </div>
         ))}
@@ -218,7 +218,7 @@ export function SelectField({ label, value, onChange, options, optional }: { lab
     <Field label={label} optional={optional}>
       {(id) => (
         <select id={id} value={value} onChange={(e) => onChange(e.target.value)}
-          className="h-ctl w-full rounded-md border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus">
+          className="h-ctl w-full rounded-lg border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus">
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       )}

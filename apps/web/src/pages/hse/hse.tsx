@@ -4,7 +4,7 @@
    the rest on the record's own page. */
 import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ClipboardCheck, Download, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, ordinal, type Tone } from '@pax/ui';
+import { Badge, BarChart, Button, Checkbox, cn, EmptyState, KpiTile, ordinal, Panel, Segmented, type Tone } from '@pax/ui';
 import {
   MOC_REASONS, type MocReason, CAPA_KINDS, CONTROL_LEVELS, EVENT_TYPES, INCIDENT_CATEGORIES, PRIORITIES, weakControlsOnly, type CapaKind, type CapaState, type ControlLevel, type Priority, INCIDENT_KINDS, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, hseStats, toCsv,
   type HseStats, type IncidentCategory, type IncidentKind, type InjuryClass, type Potential,
@@ -292,7 +292,7 @@ export function IncidentRegister({ base, code }: { base: string; code: string })
   const [kind, setKind] = useState('');
   const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(kind ? { kind } : {}) }).toString();
   const r = useResource((signal) => api<{ items: Incident[]; names: Record<string, string | null> }>('GET', `${base}/incidents${qs ? `?${qs}` : ''}`, { signal }), [base, qs], ['hse']);
-  const sel = 'h-8 rounded-md border border-line-input bg-surface px-2 text-sm';
+  const sel = 'h-8 rounded-lg border border-line-input bg-surface px-2 text-sm';
   return (
     <Panel flush>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
@@ -301,7 +301,7 @@ export function IncidentRegister({ base, code }: { base: string; code: string })
         <Button size="sm" variant="secondary" className="ms-auto" disabled={!r.data?.items.length} onClick={() => r.data && downloadCsv([[h.number, h.date, h.categoryL, h.kind, h.injuryClass, h.potential, h.title, h.status, h.daysAwayL],
           ...r.data.items.map((i) => [i.number, i.occurredOn, i.category, h.kinds[i.kind], i.injuryClass ? h.classes[i.injuryClass] : '', h.potentials[i.potential], i.title, h.statuses[i.status], i.daysAway])], `${code}-incidents-${todayIso()}.csv`)}><Download className="size-3.5" />CSV</Button>
       </div>
-      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{h.noIncidents}</p> : (
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={h.noIncidents} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[820px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{h.number}</th><th>{h.date}</th><th>{h.title}</th><th>{h.categoryL}</th><th>{h.actualL}</th><th>{h.potentialL}</th><th>{h.actions}</th><th>{h.status}</th></tr></thead>
@@ -337,11 +337,11 @@ export function PersonPick({ value, onChange }: { value: string; onChange: (v: s
   const [byName, setByName] = useState(!!value && !member);
   return (
     <div className="flex gap-1">
-      <select className="h-9 w-40 shrink-0 rounded-md border border-line-input bg-surface px-2 text-sm" value={byName ? '__name' : value} aria-label={t.hse.person}
+      <select className="h-9 w-40 shrink-0 rounded-lg border border-line-input bg-surface px-2 text-sm" value={byName ? '__name' : value} aria-label={t.hse.person}
         onChange={(e) => { if (e.target.value === '__name') { setByName(true); onChange(''); } else { setByName(false); onChange(e.target.value); } }}>
         <option value="">{t.forms.person.pick}</option>{list.map((p) => <option key={p.userId} value={p.userId}>{p.displayName ?? p.userId.slice(0, 8)}</option>)}<option value="__name">{t.hse.byName}</option>
       </select>
-      {byName && <input className="h-9 min-w-0 flex-1 rounded-md border border-line-input bg-surface px-2 text-sm" value={value} maxLength={200} placeholder={t.forms.person.name} aria-label={t.hse.person} onChange={(e) => onChange(e.target.value)} />}
+      {byName && <input className="h-9 min-w-0 flex-1 rounded-lg border border-line-input bg-surface px-2 text-sm" value={value} maxLength={200} placeholder={t.forms.person.name} aria-label={t.hse.person} onChange={(e) => onChange(e.target.value)} />}
     </div>
   );
 }
@@ -396,9 +396,9 @@ export function QuickReport({ path, onClose }: { path: string; onClose: () => vo
         {people.map((p, i) => (
           <div key={i} className="grid gap-2 sm:grid-cols-[1fr_150px_1fr_auto]">
             <PersonPick value={p.person} onChange={(person) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, person } : y)))} />
-            <select className="h-9 rounded-md border border-line-input bg-surface px-2 text-sm" value={p.employer} aria-label={h.employer} onChange={(e) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, employer: e.target.value as typeof p.employer } : y)))}>
+            <select className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm" value={p.employer} aria-label={h.employer} onChange={(e) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, employer: e.target.value as typeof p.employer } : y)))}>
               {(['own', 'subcontractor', 'third-party'] as const).map((k) => <option key={k} value={k}>{h.employers[k]}</option>)}</select>
-            {p.employer !== 'own' ? <input className="h-9 rounded-md border border-line-input bg-surface px-2 text-sm" placeholder={h.employerName} aria-label={h.employerName} value={p.employerName} maxLength={200} onChange={(e) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, employerName: e.target.value } : y)))} /> : <span />}
+            {p.employer !== 'own' ? <input className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm" placeholder={h.employerName} aria-label={h.employerName} value={p.employerName} maxLength={200} onChange={(e) => setPeople((x) => x.map((y, j) => (j === i ? { ...y, employerName: e.target.value } : y)))} /> : <span />}
             <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setPeople((x) => x.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>
           </div>))}
         {people.length < 50 && <Button size="sm" variant="ghost" className="self-start" onClick={() => setPeople((x) => [...x, { person: '', employer: 'own', employerName: '' }])}><Plus className="size-3.5" />{h.addPersonQ}</Button>}
@@ -411,9 +411,9 @@ export function QuickReport({ path, onClose }: { path: string; onClose: () => vo
       </div>
       <SelectField label={h.couldBe} value={potential} onChange={(v) => setPotential(v as Potential)} options={POTENTIALS.map((p) => ({ value: p, label: `${h.potentials[p]} — ${h.potentialHelp[p]}` }))} />
       <label className="flex flex-col gap-1 text-sm font-medium">{h.description}
-        <textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+        <textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}
-        <textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+        <textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <div className="flex flex-col gap-1 text-sm font-medium">{h.photos}<FilesInput value={photos} onChange={setPhotos} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={8} /></div>
       <div className="flex flex-col gap-1.5"><span className="text-sm font-medium">{h.flash.toVerify}</span><span className="text-xs text-fg-2">{h.flash.toVerifyHelp}</span>
         <div className="flex flex-wrap gap-1.5">{(['time', 'location', 'persons', 'consequences', 'potential', 'description'] as const).map((k) => (
@@ -437,7 +437,7 @@ function Observations({ projectId, code }: { projectId: string; code: string }) 
         <Button size="sm" variant="secondary" className="ms-auto" disabled={!r.data?.items.length} onClick={() => r.data && downloadCsv([[h.number, h.date, h.obsKind, h.category, h.risk, h.description, h.assignee, h.dueOn, h.status],
           ...r.data.items.map((o) => [o.number, o.observedOn, h.obsKinds[o.kind as keyof typeof h.obsKinds], h.categories[o.category as keyof typeof h.categories], h.risks[o.risk as keyof typeof h.risks], o.description, o.assignee ? r.data!.names[o.assignee] ?? '' : '', o.dueOn, h.obsStatuses[o.status]])], `${code}-observations-${todayIso()}.csv`)}><Download className="size-3.5" />CSV</Button>
       </div>
-      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{h.noObservations}</p> : (
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={h.noObservations} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{h.number}</th><th>{h.date}</th><th>{h.description}</th><th>{h.category}</th><th>{h.risk}</th><th>{h.assignee}</th><th>{h.dueOn}</th><th>{h.status}</th></tr></thead>
@@ -493,7 +493,7 @@ function ObservationDialog({ projectId, onClose }: { projectId: string; onClose:
         <TextField label={h.location} value={location} onChange={setLocation} maxLength={200} optional />
       </div>
       <label className="flex flex-col gap-1 text-sm font-medium">{h.whatSeen}
-        <textarea rows={3} maxLength={3000} value={description} onChange={(e) => setDescription(e.target.value)} autoFocus className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+        <textarea rows={3} maxLength={3000} value={description} onChange={(e) => setDescription(e.target.value)} autoFocus className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       {!positive && <>
         <div className="grid gap-3 sm:grid-cols-3">
           <SelectField label={h.risk} value={risk} onChange={(v) => setRisk(v as typeof risk)} options={RISKS.map((x) => ({ value: x, label: h.risks[x] }))} />
@@ -524,7 +524,7 @@ function Actions({ projectId }: { projectId: string }) {
       </div>
       <Loaded r={r}>{(d) => {
         const rows = d.items.filter((a) => !open || a.status === 'open' || a.status === 'done');
-        return rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={rows} manage={d.can.manage} me={d.me} names={d.names} withSource selfVerify={d.controls['hse.independent-verification'] === false} />;
+        return rows.length === 0 ? <EmptyState title={h.noActions} /> : <ActionTable rows={rows} manage={d.can.manage} me={d.me} names={d.names} withSource selfVerify={d.controls['hse.independent-verification'] === false} />;
       }}</Loaded>
     </Panel>
   );

@@ -21,16 +21,16 @@ export function Panel({
   id?: string;
 }) {
   return (
-    <section id={id} className={cn('flex min-w-0 flex-col rounded-lg border border-line bg-surface', className)}>
+    <section id={id} className={cn('flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.03),0_10px_30px_-22px_rgb(0_0_0/0.25)]', className)}>
       {title && (
-        <header className="flex h-10 items-center gap-2 border-b border-line px-3">
-          {icon && <span className="text-fg-2 [&_svg]:size-4">{icon}</span>}
-          <h2 className="truncate text-sm font-semibold text-fg">{title}</h2>
+        <header className="flex min-h-12 items-center gap-2.5 border-b border-line px-4 py-2">
+          {icon && <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text [&_svg]:size-4">{icon}</span>}
+          <h2 className="truncate text-[15px] font-bold tracking-[-0.01em] text-fg">{title}</h2>
           {meta !== undefined && <span className="num truncate text-xs text-fg-2">{meta}</span>}
           {actions && <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>}
         </header>
       )}
-      <div className={cn('min-h-0 flex-1', !flush && 'p-3', bodyClassName)}>{children}</div>
+      <div className={cn('min-h-0 flex-1', !flush && 'p-4', bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -40,7 +40,7 @@ export function PageTitle({ title, count, sub, children }: { title: ReactNode; c
   return (
     <div className="flex h-12 min-w-0 items-center gap-3">
       <div className="flex min-w-0 items-baseline gap-2">
-        <h1 className="truncate text-xl font-semibold tracking-[-0.01em] text-fg">{title}</h1>
+        <h1 className="truncate text-2xl font-bold tracking-[-0.02em] text-fg">{title}</h1>
         {count !== undefined && <span className="num shrink-0 text-sm text-fg-2">{count}</span>}
         {sub && <span className="truncate text-sm text-fg-2">{sub}</span>}
       </div>
@@ -58,11 +58,12 @@ export function KpiTile({
     <Comp
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className="group flex min-w-0 flex-col items-start gap-1 rounded-lg border border-line bg-surface px-3 py-2.5 text-start outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-focus"
+      className="group relative flex min-w-0 flex-col items-start gap-1 overflow-hidden rounded-2xl border border-line bg-surface px-4 py-3.5 text-start shadow-[0_1px_2px_rgb(0_0_0/0.03),0_10px_30px_-22px_rgb(0_0_0/0.25)] outline-none transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-focus"
     >
-      <span className="w-full truncate text-xs text-fg-2">{label}</span>
+      <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-[linear-gradient(90deg,var(--accent),transparent)] opacity-60 rtl:bg-[linear-gradient(270deg,var(--accent),transparent)]" />
+      <span className="w-full truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-2">{label}</span>
       <span className="flex w-full min-w-0 items-center gap-2">
-        <span className="num min-w-0 truncate text-xl font-semibold tracking-[-0.01em] text-fg">{value}</span>
+        <span className="num min-w-0 truncate text-2xl font-bold tracking-[-0.02em] text-fg">{value}</span>
         {trailing && <span className="ms-auto">{trailing}</span>}
       </span>
       {sub && (

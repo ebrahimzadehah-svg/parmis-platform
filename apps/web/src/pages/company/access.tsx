@@ -3,7 +3,7 @@
    individual denies (which win). Administrators manage individual exceptions here; any member sees their own access. */
 import { useMemo, useState } from 'react';
 import { CircleCheck, CircleX, HelpCircle, Plus, ShieldAlert } from 'lucide-react';
-import { Badge, Button, Panel, cn } from '@pax/ui';
+import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
@@ -52,8 +52,8 @@ export function AccessView({ e, title }: { e: EffectiveAccess; title: string }) 
   }, [e, q, t]);
   return (
     <Panel title={title} meta={e.validUntil ? `${t.access.changesAt} ${new Date(e.validUntil).toLocaleString(lang === 'fa' ? 'fa-IR' : lang)}` : undefined} flush>
-      <div className="border-b border-line p-3"><input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder={t.common.search} className="h-ctl w-full max-w-xs rounded-md border border-line-input bg-surface px-2 text-sm" /></div>
-      {groups.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.access.none}</p> : groups.map(([mod, perms]) => (
+      <div className="border-b border-line p-3"><input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder={t.common.search} className="h-ctl w-full max-w-xs rounded-lg border border-line-input bg-surface px-2 text-sm" /></div>
+      {groups.length === 0 ? <EmptyState title={t.access.none} /> : groups.map(([mod, perms]) => (
         <div key={mod} className="border-b border-line last:border-0">
           <p className="bg-surface-2 px-4 py-1.5 text-xs font-semibold text-fg-2">{(t.access.modules as Record<string, string>)[mod] ?? mod}</p>
           <ul className="divide-y divide-line">
@@ -113,7 +113,7 @@ function Exceptions({ membershipId, e }: { membershipId: string; e: EffectiveAcc
     <>
       <Panel title={t.access.exceptions} meta={t.access.exceptionsSub} flush icon={<ShieldAlert className="size-4" />}
         actions={can('company-core.role.assign') && <Button size="sm" variant="secondary" onClick={() => { setF({ permissionKey: '', effect: 'deny', scopeType: 'project', scopeId: '', validTo: '', reason: '' }); setAdding(true); }}><Plus className="size-3.5" />{t.access.addException}</Button>}>
-        <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.access.noExceptions}</p> : (
+        <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={t.access.noExceptions} /> : (
           <ul className="divide-y divide-line">
             {d.items.map((o) => (
               <li key={o.id} className={cn('flex items-start gap-3 px-4 py-2.5 text-sm', !o.active && 'text-fg-3')}>

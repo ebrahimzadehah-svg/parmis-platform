@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Check, CircleAlert, Minus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleAlert, Inbox, Minus } from 'lucide-react';
 import { cn } from '../cn';
 import { toneClass, type Tone } from '../components/primitives';
 
@@ -133,6 +133,37 @@ export function AsideStat({ icon, label, children, tone }: { icon?: ReactNode; l
         <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-2">{label}</p>
         <div className={cn('mt-0.5 text-sm font-semibold text-fg', tone === 'danger' && 'text-danger', tone === 'warning' && 'text-warning')}>{children}</div>
       </div>
+    </div>
+  );
+}
+
+/** The header of a list or workspace page, in the same language as the record hero (ADR-051 expressive layer). */
+export function PageHero({ title, sub, icon, children, tone = 'accent', className }: { title: ReactNode; sub?: ReactNode; icon?: ReactNode; children?: ReactNode; tone?: Tone; className?: string }) {
+  const style = { '--hero': TONE_VAR[tone] } as CSSProperties;
+  return (
+    <header style={style} className={cn('relative mb-4 mt-5 overflow-hidden rounded-2xl border border-line bg-surface', className)}>
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_160%_at_0%_0%,color-mix(in_srgb,var(--hero)_12%,transparent)_0%,transparent_60%)] rtl:bg-[radial-gradient(90%_160%_at_100%_0%,color-mix(in_srgb,var(--hero)_12%,transparent)_0%,transparent_60%)]" />
+      <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--accent),var(--hero))] rtl:bg-[linear-gradient(270deg,var(--accent),var(--hero))]" />
+      <div className="relative flex flex-wrap items-center gap-4 px-5 pb-4 pt-5">
+        {icon && <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--hero)] text-white shadow-[0_8px_20px_-10px_var(--hero)] [&_svg]:size-5">{icon}</span>}
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-2xl font-bold leading-tight tracking-[-0.02em] text-fg">{title}</h1>
+          {sub && <div className="mt-1 text-sm text-fg-2">{sub}</div>}
+        </div>
+        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+      </div>
+    </header>
+  );
+}
+
+/** An empty list says what the place is for and what to do first, never only "nothing here" (ADR-052 §21). */
+export function EmptyState({ title, hint, icon, children, className }: { title: ReactNode; hint?: ReactNode; icon?: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    <div data-empty-state className={cn('flex flex-col items-center gap-2 px-6 py-9 text-center', className)}>
+      <span className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent-text ring-8 ring-accent-soft/40 [&_svg]:size-6">{icon ?? <Inbox />}</span>
+      <p className="mt-1 text-sm font-semibold text-fg">{title}</p>
+      {hint && <p className="max-w-md text-xs leading-relaxed text-fg-2">{hint}</p>}
+      {children && <div className="mt-2 flex flex-wrap justify-center gap-2">{children}</div>}
     </div>
   );
 }

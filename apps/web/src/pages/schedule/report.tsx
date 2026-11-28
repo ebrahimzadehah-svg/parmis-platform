@@ -52,7 +52,7 @@ function Report({ projectId, project, d }: { projectId: string; project: { code:
       <div className="flex flex-wrap items-center gap-3">
         <p className="max-w-3xl flex-1 text-sm text-fg-2">{rp.sub}</p>
         <label className="flex items-center gap-2 text-sm">{rp.month}
-          <select value={month.key} onChange={(e) => setKey(e.target.value)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">{months.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
+          <select value={month.key} onChange={(e) => setKey(e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">{months.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
         </label>
         <Button variant="primary" onClick={() => window.print()}><Printer className="size-4" />{rp.print}</Button>
       </div>

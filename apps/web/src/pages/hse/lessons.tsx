@@ -72,7 +72,7 @@ export function LessonsPage({ incidentId }: { incidentId?: string }) {
       <HseTabs active="lessons" />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented ariaLabel={l.kind} value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: l.all }, { value: 'alert', label: l.kinds.alert }, { value: 'lesson', label: l.kinds.lesson }]} />
-        <select aria-label={l.state} value={state} onChange={(e) => setState(e.target.value as typeof state)} className="h-ctl rounded-md border border-line-input bg-surface px-2 text-sm">
+        <select aria-label={l.state} value={state} onChange={(e) => setState(e.target.value as typeof state)} className="h-ctl rounded-lg border border-line-input bg-surface px-2 text-sm">
           {(['published', 'review', 'draft', 'withdrawn', 'all'] as const).map((s) => <option key={s} value={s}>{s === 'all' ? l.all : l.states[s]}</option>)}
         </select>
         <div className="w-full sm:ms-auto sm:w-64"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={l.search} aria-label={l.search} /></div>
@@ -80,7 +80,7 @@ export function LessonsPage({ incidentId }: { incidentId?: string }) {
       <Loaded r={r}>{(d) => d.items.length === 0 ? <Panel><p className="text-sm text-fg-2">{state === 'published' ? l.none : l.noneHere}</p></Panel> : (
         <ul className="flex flex-col gap-2">{d.items.map((x) => (
           <li key={x.id}>
-            <a href={`#/hse/lessons/${x.id}`} className="block rounded-lg border border-line bg-surface p-3 hover:border-accent">
+            <a href={`#/hse/lessons/${x.id}`} className="block rounded-xl border border-line bg-surface p-3 hover:border-accent">
               <div className="flex flex-wrap items-center gap-2">
                 {x.reference && <span className="num text-xs text-fg-2" dir="ltr">{x.reference}</span>}
                 <KindBadge kind={x.kind} urgency={x.urgency} />
@@ -194,7 +194,7 @@ export function LessonPage({ id }: { id: string }) {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="rounded-lg border border-line bg-surface p-4"><h2 className="mb-2 text-sm font-semibold">{title}</h2><div className="text-sm">{children}</div></section>;
+  return <section className="rounded-xl border border-line bg-surface p-4"><h2 className="mb-2 text-sm font-semibold">{title}</h2><div className="text-sm">{children}</div></section>;
 }
 
 function AckDialog({ id, onClose }: { id: string; onClose: () => void }) {
@@ -294,7 +294,7 @@ function Area({ label, hint, value, onChange, rows }: { label: string; hint?: st
   return (
     <label className="flex flex-col gap-1 text-sm">
       <span className="font-medium">{label}</span>
-      <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} maxLength={8000} dir="auto" className="w-full rounded-md border border-line-input bg-surface p-2 text-sm outline-none focus:border-accent" />
+      <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} maxLength={8000} dir="auto" className="w-full rounded-lg border border-line-input bg-surface p-2 text-sm outline-none focus:border-accent" />
       {hint && <span className="text-2xs text-fg-2">{hint}</span>}
     </label>
   );

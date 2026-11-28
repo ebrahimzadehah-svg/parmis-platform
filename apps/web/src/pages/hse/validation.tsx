@@ -133,7 +133,7 @@ function ReviewDialog({ item, onClose }: { item: Item; onClose: () => void }) {
       </div>
       <SelectField label={v.verdict} value={verdict} onChange={(x) => setVerdict(x as Verdict)} options={(['confirmed', 'confirmed-with-remarks', 'rejected'] as const).map((k) => ({ value: k, label: v.verdicts[k] }))} />
       <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{v.remarks}</span>
-        <textarea rows={4} value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={8000} dir="auto" className="w-full rounded-md border border-line-input bg-surface p-2 text-sm outline-none focus:border-accent" />
+        <textarea rows={4} value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={8000} dir="auto" className="w-full rounded-lg border border-line-input bg-surface p-2 text-sm outline-none focus:border-accent" />
         <span className="text-2xs text-fg-2">{verdict === 'confirmed' ? v.remarksOptional : v.remarksRequired}</span></label>
       <div className="flex flex-col gap-1 text-sm"><span className="font-medium">{v.evidence}</span><FilesInput value={files} onChange={setFiles} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} /></div>
       <label className="flex items-start gap-2 text-sm"><Checkbox checked={confirmed} onCheckedChange={(x) => setConfirmed(x === true)} className="mt-0.5" /><span>{v.confirm}</span></label>

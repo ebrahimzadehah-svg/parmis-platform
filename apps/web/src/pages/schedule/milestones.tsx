@@ -5,7 +5,7 @@
    (project-controls.schedule.manage). The schedule itself stays the one place where activities are edited. */
 import { useMemo, useState } from 'react';
 import { CalendarCheck2, Diamond, ExternalLink, Pencil, Plus, Search } from 'lucide-react';
-import { Badge, Button, cn, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
+import { Badge, Button, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -98,9 +98,9 @@ function Milestones({ projectId, d }: { projectId: string; d: ScheduleData }) {
       <Panel flush title={ms.title} meta={fmt.num(shown.length)} actions={
         <div className="flex flex-wrap items-center gap-2">
           <Segmented ariaLabel={ms.title} value={filter} onChange={setFilter} options={(['all', 'employer', 'contractor', 'open', 'late', 'done'] as Filter[]).map((k) => ({ value: k, label: ms.filters[k] }))} />
-          <label className="flex h-7 items-center gap-1.5 rounded-md border border-line-input bg-surface px-2"><Search className="size-3.5 text-fg-3" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={ms.search} aria-label={ms.search} className="w-40 bg-transparent text-xs outline-none" /></label>
+          <label className="flex h-7 items-center gap-1.5 rounded-lg border border-line-input bg-surface px-2"><Search className="size-3.5 text-fg-3" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={ms.search} aria-label={ms.search} className="w-40 bg-transparent text-xs outline-none" /></label>
         </div>}>
-        {list.length === 0 ? <p className="p-4 text-sm text-fg-2">{ms.empty}</p> : shown.length === 0 ? <p className="p-4 text-sm text-fg-2">{ms.emptyFilter}</p> : (
+        {list.length === 0 ? <EmptyState title={ms.empty} /> : shown.length === 0 ? <EmptyState title={ms.emptyFilter} /> : (
           <div className="overflow-x-auto scroll-thin">
             <table className="w-full min-w-[980px] text-sm">
               <thead className="bg-surface-2 text-2xs font-medium text-fg-2">
@@ -116,7 +116,7 @@ function Milestones({ projectId, d }: { projectId: string; d: ScheduleData }) {
                     <td className="text-2xs text-fg-2" dir="ltr">{x.a.code}</td>
                     <td><span className="flex min-w-0 items-center gap-2"><Diamond className={cn('size-3 shrink-0', x.a.result?.critical ? 'text-danger' : 'text-accent')} /><span className="truncate">{x.a.name}</span></span></td>
                     <td>{d.canManage
-                      ? <select value={x.a.responsible ?? ''} onChange={(e) => void setResponsible(x.a, (e.target.value || null) as Responsible | null)} aria-label={ms.responsible} className="h-7 rounded-md border border-line-input bg-surface px-1.5 text-xs"><option value="">—</option>{RESPONSIBLES.map((k) => <option key={k} value={k}>{ms.responsibles[k]}</option>)}</select>
+                      ? <select value={x.a.responsible ?? ''} onChange={(e) => void setResponsible(x.a, (e.target.value || null) as Responsible | null)} aria-label={ms.responsible} className="h-7 rounded-lg border border-line-input bg-surface px-1.5 text-xs"><option value="">—</option>{RESPONSIBLES.map((k) => <option key={k} value={k}>{ms.responsibles[k]}</option>)}</select>
                       : x.a.responsible ? <Badge tone={x.a.responsible === 'employer' ? 'info' : 'neutral'}>{ms.responsibles[x.a.responsible]}</Badge> : '—'}</td>
                     <td className="num whitespace-nowrap">{fmt.date(x.target)}</td>
                     <td className="num whitespace-nowrap text-fg-2">{x.a.actualFinish ? '—' : fmt.date(x.a.result?.forecastFinish ?? null)}</td>

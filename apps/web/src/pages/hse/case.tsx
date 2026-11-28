@@ -7,7 +7,7 @@
    regulatory and client reporting, history. The reporter sees his report and its progress. */
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarClock, ClipboardCheck, FileClock, Flame, Gavel, History, MapPin, Plus, Timer, Trash2, UserRound, Users, XCircle } from 'lucide-react';
-import { AsideStat, Badge, Button, CaseHero, Checkbox, HeroFact, NextActionCard, Panel, Segmented, StageRail, cn, type RailState, type Tone } from '@pax/ui';
+import { AsideStat, Badge, Button, CaseHero, Checkbox, cn, EmptyState, HeroFact, NextActionCard, Panel, Segmented, StageRail, type RailState, type Tone } from '@pax/ui';
 import { DIMENSIONS, EVENT_TYPES, INJURY_CLASSES, INJURY_NATURES, PSE_CONSEQUENCES, belowNature, injuryNatureOf, TIER3_KINDS, suggestTier, type PseConsequence } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -168,7 +168,7 @@ function CaseView({ d }: { d: Case }) {
       </div>}
 
       {tab === 'people' && <Panel title={c.tabs.people} icon={<Users className="size-4" />} flush actions={d.can.manage && open && <Button size="sm" variant="secondary" onClick={() => setDlg('persons')}>{t.common.edit}</Button>}>
-        {d.persons.length === 0 ? <p className="p-3 text-sm text-fg-2">{c.noPeople}</p> : (
+        {d.persons.length === 0 ? <EmptyState title={c.noPeople} /> : (
           <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[720px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{h.person}</th><th>{h.employer}</th><th>{h.injuryClass}</th><th>{c.days}</th>{d.can.medical && <><th>{h.bodyPart}</th><th>{h.nature}</th><th>{c.rtw}</th></>}</tr></thead>
             <tbody className="divide-y divide-line">{d.persons.map((p) => (
@@ -194,7 +194,7 @@ function CaseView({ d }: { d: Case }) {
       {tab === 'investigation' && <InvestigationWorkspace key={invFocus ?? ''} incidentId={d.id} title={d.title} actions={d.actions} canAddAction={d.can.manage && open && d.status !== 'draft'} focus={invFocus} />}
 
       {tab === 'actions' && <Panel title={h.actions} icon={<ClipboardCheck className="size-4" />} flush actions={d.can.manage && open && d.status !== 'draft' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
-        {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
+        {d.actions.length === 0 ? <EmptyState title={h.noActions} /> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
         <p className="border-t border-line px-3 py-2 text-2xs text-fg-2">{h.capa.controlHelp}</p>
       </Panel>}
       {tab === 'actions' && d.status !== 'draft' && d.status !== 'void' && <div className="mt-4"><IncidentLessons incidentId={d.id} title={d.title} origin={d.projectId ? { projectId: d.projectId } : d.unitId ? { unitId: d.unitId } : null} canWrite={d.can.manage} /></div>}
@@ -351,8 +351,8 @@ function DetailsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
         <TextField label={h.time} type="time" dir="ltr" value={occurredTime} onChange={setOccurredTime} optional />
         <TextField label={h.location} value={location} onChange={setLocation} maxLength={200} optional />
       </div>
-      <label className="flex flex-col gap-1 text-sm font-medium">{h.description}<textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
-      <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}<textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.description}<textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">{h.immediateAction}<textarea rows={2} maxLength={3000} value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} /><span>{h.privacy}<span className="block text-xs text-fg-2">{h.privacyHelp}</span></span></label>
       <div className="flex flex-col gap-1 text-sm font-medium">{h.photos}<FilesInput value={photos} onChange={setPhotos} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={8} /></div>
     </FormDialog>
@@ -368,7 +368,7 @@ function PersonsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
   const [rows, setRows] = useState<Person[]>(d.persons.map((p) => ({ ...p, person: p.person ?? '' })));
   const [justification, setJustification] = useState('');
   const set = (i: number, x: Partial<Person>) => setRows((r) => r.map((y, j) => (j === i ? { ...y, ...x } : y)));
-  const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
+  const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm';
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.people} description={c.peopleHelp} submitLabel={t.common.save} wide canSubmit={rows.every((r) => (r.person ?? '').trim() && !belowNature(asPerson(r)))}
       onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/persons`, { body: { persons: rows.map((r) => ({ person: (r.person ?? '').trim(), employer: r.employer, employerName: r.employerName || null, jobTitle: r.jobTitle || null, injuryClass: r.injuryClass || null, illness: !!r.illness, permanent: !!r.permanent, bodyPart: r.bodyPart || null, nature: r.nature || null, daysAway: r.injuryClass === 'lost-time' ? r.daysAway ?? 0 : 0, daysRestricted: r.injuryClass === 'restricted' || r.injuryClass === 'lost-time' ? r.daysRestricted ?? 0 : 0, returnToWork: r.returnToWork || null })), justification: justification.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
@@ -410,7 +410,7 @@ function ClassifyDialog({ d, onClose }: { d: Case; onClose: () => void }) {
   const [actual, setActual] = useState(d.severity.actual);
   const [potential, setPotential] = useState(d.severity.potential);
   const [justification, setJustification] = useState('');
-  const sel = (v: number, on: (n: number) => void, label: string, min = 0) => <select className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={label} value={v} onChange={(e) => on(Number(e.target.value))}>{[0, 1, 2, 3, 4, 5].filter((x) => x >= min).map((x) => <option key={x} value={x}>{x} — {h.sevScale[x as 0]}</option>)}</select>;
+  const sel = (v: number, on: (n: number) => void, label: string, min = 0) => <select className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={label} value={v} onChange={(e) => on(Number(e.target.value))}>{[0, 1, 2, 3, 4, 5].filter((x) => x >= min).map((x) => <option key={x} value={x}>{x} — {h.sevScale[x as 0]}</option>)}</select>;
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.classification} description={c.classifyHelp} submitLabel={t.common.save} wide
       onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/classification`, { body: { actual: { environment: actual.environment, asset: actual.asset, operations: actual.operations }, potential, justification: justification.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
@@ -522,7 +522,7 @@ function ProcedureStrip({ tl, onOpen }: { tl: ProcTimeline; onOpen: (stage?: str
   const nd = nextDeadline(tl);
   const node = nd?.nodeId ? tl.nodes.find((n) => n.id === nd.nodeId) : null;
   return (
-    <div className="mb-3 rounded-lg border border-line bg-surface p-3">
+    <div className="mb-3 rounded-xl border border-line bg-surface p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         <button type="button" className="font-medium hover:text-accent hover:underline" onClick={() => onOpen()}>{t.proc.procedure}: {tl.procedure.name[lang]}</button>
         {nd && <span className="ms-auto inline-flex items-center gap-2 text-fg-2">{t.proc.next}: {node ? node.name[lang] : nd.label}<ClockBadge c={liveClock(nd, Date.parse(tl.now))} /></span>}

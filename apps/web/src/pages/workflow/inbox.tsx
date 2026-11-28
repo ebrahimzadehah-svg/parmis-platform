@@ -37,7 +37,7 @@ export function InboxPage() {
 }
 
 function EmptyBox({ icon, title, note }: { icon: React.ReactNode; title: string; note?: string }) {
-  return <div className="rounded-lg border border-line bg-surface"><Empty><span className="mx-auto mb-2 flex justify-center text-fg-3 [&_svg]:size-6">{icon}</span><div className="font-medium text-fg">{title}</div>{note && <div className="mt-1 text-sm text-fg-2">{note}</div>}</Empty></div>;
+  return <div className="rounded-xl border border-line bg-surface"><Empty><span className="mx-auto mb-2 flex justify-center text-fg-3 [&_svg]:size-6">{icon}</span><div className="font-medium text-fg">{title}</div>{note && <div className="mt-1 text-sm text-fg-2">{note}</div>}</Empty></div>;
 }
 
 function Waiting() {
@@ -47,7 +47,7 @@ function Waiting() {
   const r = useResource((signal) => api<{ items: InboxItem[] }>('GET', '/workflow/inbox', { signal }), [], ['inbox']);
   return (
     <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyBox icon={<Inbox />} title={t.inbox.empty} note={t.inbox.emptyNote} /> : (
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
         {d.items.map((i) => {
           const due = toInstant(i.due);
           const overdue = due !== null && due.getTime() < Date.now();
@@ -75,7 +75,7 @@ function Mine() {
   const r = useResource((signal) => api<{ items: MyRequest[] }>('GET', '/workflow/requests', { signal }), [], ['inbox', 'my-requests']);
   return (
     <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyBox icon={<Send />} title={t.inbox.mineEmpty} /> : (
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
         {d.items.map((i) => (
           <li key={i.id}>
             <button type="button" onClick={() => navigate(`/requests/${i.id}`)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-start hover:bg-surface-2">
@@ -110,7 +110,7 @@ function NewRequestDialog({ onClose }: { onClose: () => void }) {
       <TextField label={t.inbox.subject} value={title} onChange={setTitle} required autoFocus maxLength={300} />
       <Field label={t.inbox.description} optional>{(id) => (
         <textarea id={id} value={description} onChange={(e) => setDescription(e.target.value)} rows={5} maxLength={4000}
-          className="w-full rounded-md border border-line-input bg-surface px-2.5 py-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus" />
+          className="w-full rounded-lg border border-line-input bg-surface px-2.5 py-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus" />
       )}</Field>
       {(projects.data?.items.length ?? 0) > 0 && (
         <SelectField label={t.inbox.project} optional value={projectId} onChange={setProjectId}

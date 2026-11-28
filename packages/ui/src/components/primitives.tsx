@@ -11,7 +11,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         <input
           ref={ref}
           className={cn(
-            'h-ctl w-full rounded-md border border-line-input bg-surface px-2.5 text-sm text-fg outline-none transition-colors',
+            'h-ctl w-full rounded-lg border border-line-input bg-surface px-3 text-sm text-fg outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15',
             'focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus/30',
             className,
           )}
@@ -25,7 +25,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         <input
           ref={ref}
           className={cn(
-            'h-ctl w-full rounded-md border border-line-input bg-surface ps-8 pe-2.5 text-sm text-fg outline-none transition-colors',
+            'h-ctl w-full rounded-lg border border-line-input bg-surface ps-8 pe-3 text-sm text-fg outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15',
             'focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus/30',
           )}
           {...props}
@@ -130,7 +130,7 @@ export function Badge({
     <span
       data-badge={variant}
       className={cn(
-        'inline-flex h-5 max-w-full items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-xs font-medium',
+        'inline-flex h-[22px] max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-xs font-semibold',
         variant === 'soft' && cn(toneBg[tone], toneText[tone]),
         variant === 'outline' && cn('border border-line bg-surface text-fg', ''),
         variant === 'plain' && 'px-0 text-fg',

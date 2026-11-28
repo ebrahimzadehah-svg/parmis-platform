@@ -2,9 +2,9 @@
    them up, the vouchers, the chart of accounts and floating details, the reports (trial balance, account ledger,
    statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
    same balance the server checks. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Calculator, Lock, LockOpen, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, Button, CaseHero, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -36,7 +36,7 @@ export function FinancePage() {
         return (
           <>
             <PageHeader title={f.title} sub={e.book ? fill(f.bookSub, { s: f.standards[e.book.standard], c: e.book.currency, k: f.calendars[e.book.calendar] }) : f.notSetUp}>
-              {d.items.length > 1 && <select aria-label={f.entity} value={e.id} onChange={(x) => setSel(x.target.value)} className="h-ctl rounded-md border border-line-input bg-surface px-2 text-sm">{d.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+              {d.items.length > 1 && <select aria-label={f.entity} value={e.id} onChange={(x) => setSel(x.target.value)} className="h-ctl rounded-lg border border-line-input bg-surface px-2 text-sm">{d.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
             </PageHeader>
             {e.book ? <Books e={e} book={e.book} /> : <Setup e={e} />}
           </>
@@ -106,9 +106,9 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
   const r = useResource((signal) => api<{ items: { id: string; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; total: string; author: string; reversed: boolean }[]; can: { write: boolean }; names: Record<string, string | null> }>('GET', `/finance/entities/${e.id}/vouchers?${qs}`, { signal }), [e.id, qs], ['finance']);
   return (
     <Panel flush title={f.views.vouchers} actions={<div className="flex gap-2">
-      <select aria-label={f.state} value={state} onChange={(x) => setState(x.target.value)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-xs"><option value="">{f.all}</option>{(['note', 'draft', 'checked', 'posted', 'void'] as const).map((s) => <option key={s} value={s}>{f.states[s]}</option>)}</select>
+      <select aria-label={f.state} value={state} onChange={(x) => setState(x.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs"><option value="">{f.all}</option>{(['note', 'draft', 'checked', 'posted', 'void'] as const).map((s) => <option key={s} value={s}>{f.states[s]}</option>)}</select>
       {e.can.write && <Button size="sm" onClick={() => navigate('/finance/voucher/new', { le: e.id })}><Plus className="size-3.5" />{f.newVoucher}</Button>}</div>}>
-      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{f.noVouchers}</p> : (
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={f.noVouchers} /> : (
         <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.number}</th><th>{f.date}</th><th>{f.description}</th><th>{f.amount}</th><th>{f.author}</th><th>{f.state}</th></tr></thead>
           <tbody className="divide-y divide-line">{d.items.map((v) => (
             <tr key={v.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/finance/voucher/${v.id}`)}>
@@ -133,8 +133,24 @@ export function VoucherPage({ id }: { id: string | null }) {
   const r = useResource((signal) => (id ? api<VoucherDetail>('GET', `/finance/vouchers/${id}`, { signal }) : Promise.resolve(null)), [id], ['finance']);
   return (
     <Shell crumbs={[{ label: f.title, path: '/finance' }, { label: id ? (r.data?.number ? fill(f.voucherNo, { n: String(r.data.number) }) : fill(f.draftNo, { n: String(r.data?.draftNo ?? '') })) : f.newVoucher }]}>
-      <Loaded r={r}>{(d) => <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} />}</Loaded>
+      <Loaded r={r}>{(d) => d || le ? <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} /> : <PickEntity />}</Loaded>
     </Shell>
+  );
+}
+
+/* a new voucher opened without its legal entity (a bookmark, a link): take the only one the person may write in, or
+   ask which (DEF-013: saving used to go to an address without an entity) */
+function PickEntity() {
+  const { t } = useT();
+  const f = t.finance;
+  const r = useResource((signal) => api<{ items: Entity[] }>('GET', '/finance/entities', { signal }), [], ['finance']);
+  const writable = (r.data?.items ?? []).filter((e) => e.book && e.can.write);
+  useEffect(() => { if (writable.length === 1) navigate(`/finance/voucher/new?le=${writable[0]!.id}`, undefined, { replace: true }); }, [writable.length]);
+  return (
+    <Loaded r={r}>{() => writable.length === 1 ? null : (
+      <Panel className="mt-5" title={f.newVoucher}>
+        {writable.length === 0 ? <EmptyState title={f.notSetUp} /> : <div className="flex flex-wrap gap-2">{writable.map((e) => <Button key={e.id} variant="secondary" onClick={() => navigate(`/finance/voucher/new?le=${e.id}`, undefined, { replace: true })}>{e.name}</Button>)}</div>}
+      </Panel>)}</Loaded>
   );
 }
 
@@ -171,15 +187,15 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
     catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
   const issueOf = (i: number) => d?.check.lines.filter((x) => x.index === i).map((x) => (f.issues as Record<string, string>)[x.issue] ?? x.issue).join('، ');
-  const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
+  const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
   return (
     <div className="flex flex-col gap-4 pt-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">{d ? (d.number ? fill(f.voucherNo, { n: fmt.num(d.number) }) : fill(f.draftNo, { n: fmt.num(d.draftNo) })) : f.newVoucher}</h1>
-        {d && <Badge tone={STATE_TONE[d.state]}>{f.states[d.state]}</Badge>}
-        {d?.kind === 'reversal' && d.reversesId && <a className="text-xs text-accent hover:underline" href={`#/finance/voucher/${d.reversesId}`}>{f.reversalOf}</a>}
-        {d?.reversedById && <a className="text-xs text-warning hover:underline" href={`#/finance/voucher/${d.reversedById}`}>{f.reversedBy}</a>}
-      </div>
+      <CaseHero className="mb-0" reference={d?.entity.name ?? f.title}
+        title={d ? (d.number ? fill(f.voucherNo, { n: fmt.num(d.number) }) : fill(f.draftNo, { n: fmt.num(d.draftNo) })) : f.newVoucher}
+        tone={!d ? 'accent' : d.state === 'posted' ? 'success' : d.state === 'void' ? 'neutral' : 'accent'}
+        chips={<>{d && <Badge tone={STATE_TONE[d.state]}>{f.states[d.state]}</Badge>}
+          {d?.kind === 'reversal' && d.reversesId && <a className="text-xs font-semibold text-accent-text hover:underline" href={`#/finance/voucher/${d.reversesId}`}>{f.reversalOf}</a>}
+          {d?.reversedById && <a className="text-xs font-semibold text-warning hover:underline" href={`#/finance/voucher/${d.reversedById}`}>{f.reversedBy}</a>}</>} />
       {d && !d.periodOpen && d.state !== 'posted' && <Alert tone="warning">{f.periodClosed}</Alert>}
       {d?.can.selfPosting && <Alert tone="info">{f.selfPosting}</Alert>}
       <div className="grid gap-3 sm:grid-cols-[180px_1fr_200px]">
@@ -247,7 +263,7 @@ function Chart({ e }: { e: Entity }) {
     <Loaded r={r}>{(d) => {
       const rows = d.items.filter((a) => !q || a.code.startsWith(q) || a.name.includes(q));
       return (
-        <Panel flush title={f.views.chart} actions={<div className="flex gap-2"><input aria-label={f.search} placeholder={f.search} value={q} onChange={(x) => setQ(x.target.value)} className="h-8 w-48 rounded-md border border-line-input bg-surface px-2 text-xs" />{d.can.chart && <Button size="sm" onClick={() => setDlg('new')}><Plus className="size-3.5" />{f.addAccount}</Button>}</div>}>
+        <Panel flush title={f.views.chart} actions={<div className="flex gap-2"><input aria-label={f.search} placeholder={f.search} value={q} onChange={(x) => setQ(x.target.value)} className="h-8 w-48 rounded-lg border border-line-input bg-surface px-2 text-xs" />{d.can.chart && <Button size="sm" onClick={() => setDlg('new')}><Plus className="size-3.5" />{f.addAccount}</Button>}</div>}>
           <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto scroll-thin">{rows.map((a) => (
             <li key={a.code} className={cn('flex items-center gap-2 px-3 py-1.5 text-sm', !a.active && 'opacity-50')} style={{ paddingInlineStart: `${12 + (a.level - 1) * 20}px` }}>
               <span className="num w-20 text-xs text-fg-2" dir="ltr">{a.code}</span><span className={cn('flex-1', a.level < 3 && 'font-medium')}>{a.name}</span>
@@ -288,7 +304,7 @@ function Details({ e }: { e: Entity }) {
     <Loaded r={r}>{(d) => (
       <Panel flush title={f.views.details} actions={(e.can.write || e.can.chart) && <Button size="sm" onClick={() => setOpen(true)}><Plus className="size-3.5" />{f.addDetail}</Button>}>
         <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{f.detailsHelp}</p>
-        {d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{f.noDetails}</p> : <ul className="divide-y divide-line">{d.items.map((x) => (
+        {d.items.length === 0 ? <EmptyState title={f.noDetails} /> : <ul className="divide-y divide-line">{d.items.map((x) => (
           <li key={x.code} className="flex items-center gap-2 px-3 py-1.5 text-sm"><span className="num w-24 text-xs text-fg-2" dir="ltr">{x.code}</span><span className="flex-1">{x.name}</span><Badge tone="neutral">{(f.detailTypes as Record<string, string>)[x.type]}</Badge>{x.nationalId && <span className="num text-2xs text-fg-2" dir="ltr">{x.nationalId}</span>}</li>))}</ul>}
         {open && <DetailDialog e={e} onClose={() => setOpen(false)} />}
       </Panel>
@@ -376,7 +392,7 @@ function Trial({ e, book }: { e: Entity; book: Book }) {
       <Loaded r={r}>{(d) => {
         const leaf = d.rows.filter((x) => x.level === Number(level));
         const s = (k: keyof (typeof leaf)[number]) => leaf.reduce((n, x) => n.plus(D(x[k] as string)), new Decimal(0)).toFixed(book.decimals);
-        return d.rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{f.noPosted}</p> : (
+        return d.rows.length === 0 ? <EmptyState title={f.noPosted} /> : (
           <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[800px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.account}</th>{cols === '6' && <><th>{f.openingDebit}</th><th>{f.openingCredit}</th></>}<th>{f.debit}</th><th>{f.credit}</th><th>{f.closingDebit}</th><th>{f.closingCredit}</th></tr></thead>
             <tbody className="divide-y divide-line">{d.rows.filter((x) => x.level <= Number(level)).map((x) => (
@@ -403,7 +419,7 @@ function Ledger({ e, book }: { e: Entity; book: Book }) {
   const m = (v: string) => money(v, book.decimals, fmt.num);
   return (
     <Panel flush title={f.views.ledger} actions={<div className="flex items-end gap-2"><TextField label={f.account} value={account} onChange={(v) => setAccount(v.replace(/\D/g, ''))} dir="ltr" /><Range from={from} to={to} setFrom={setFrom} setTo={setTo} /></div>}>
-      {!ok ? <p className="p-4 text-sm text-fg-2">{f.pickAccount}</p> : <Loaded r={r}>{(d) => d && (
+      {!ok ? <EmptyState title={f.pickAccount} /> : <Loaded r={r}>{(d) => d && (
         <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.date}</th><th>{f.number}</th><th>{f.description}</th><th>{f.debit}</th><th>{f.credit}</th><th>{f.balance}</th></tr></thead>
           <tbody className="divide-y divide-line"><tr className="bg-surface-2/40 [&>td]:px-3 [&>td]:py-1"><td colSpan={5}>{f.opening}</td><td className="num">{fmt.num(Number(d.opening))}</td></tr>
             {d.rows.map((x, i) => <tr key={i} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}><td className="num">{fmt.date(x.date)}</td><td className="num">{x.number}</td><td>{x.description ?? '—'}<span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.account}{x.details.filter(Boolean).length > 0 && ` · ${x.details.filter(Boolean).join(' / ')}`}</span></td><td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{fmt.num(Number(x.balance))}</td></tr>)}

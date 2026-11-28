@@ -2,7 +2,7 @@
    state), my requests, the projects I can see with their real schedule figures, then notifications, set-up steps and
    modules. Only real data: nothing is shown for a module the company does not have, and no figure is invented. */
 import { ArrowUpRight, Bell, CalendarRange, CheckCheck, CheckCircle2, Circle, Clock, FilePlus2, FolderKanban, Hourglass, LayoutGrid, Plus, TriangleAlert, ListChecks } from 'lucide-react';
-import { Button, cn } from '@pax/ui';
+import { Button, cn, PageHero } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -41,17 +41,13 @@ export function HomePage() {
   const today = new Date();
   return (
     <Shell crumbs={[{ label: t.home.today }]}>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-fg-2"><CalendarRange className="size-3.5" />{fmt.date(today)}</div>
-          <h1 className="text-[length:var(--h1)] font-semibold tracking-tight">{fill(t.home.greeting, { name: ready.user.displayName })}</h1>
-          <p className="mt-1 text-sm text-fg-2">{counts.inbox ? fill(t.home.summary, { n: fmt.num(counts.inbox), o: fmt.num(overdue) }) : t.home.summaryNone}</p>
-        </div>
+      <PageHero icon={<CalendarRange />} title={fill(t.home.greeting, { name: ready.user.displayName })}
+        sub={<><span className="font-medium">{fmt.date(today)}</span> · {counts.inbox ? fill(t.home.summary, { n: fmt.num(counts.inbox), o: fmt.num(overdue) }) : t.home.summaryNone}</>}>
         <div className="flex flex-wrap gap-2">
           {can('workflow.general.submit') && <Button size="sm" variant="secondary" onClick={() => navigate('/inbox', { new: '1' })}><FilePlus2 className="size-3.5" />{t.inbox.newRequest}</Button>}
           {can('company-core.project.create') && <Button size="sm" variant="primary" onClick={() => navigate('/projects', { new: '1' })}><Plus className="size-3.5" />{t.home.newProject}</Button>}
         </div>
-      </div>
+      </PageHero>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-4">

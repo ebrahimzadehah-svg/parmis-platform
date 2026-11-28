@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
 import { Ban, KeyRound, Plus, RotateCcw, Trash2, UserPlus } from 'lucide-react';
 import { navigate } from '@/lib/router';
-import { Avatar, Badge, Button, Checkbox, Panel } from '@pax/ui';
+import { Avatar, Badge, Button, Checkbox, EmptyState, Panel } from '@pax/ui';
 import { DataTable, type FilterField, type SavedView } from '@pax/ui/table';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -102,7 +102,7 @@ function MemberDetail({ member, roles }: { member: Member; roles: Role[] }) {
       </dl>
       {can('company-core.role.view') && (
         <Panel title={t.members.assignments} flush actions={can('company-core.role.assign') && member.status === 'active' ? <Button size="sm" variant="secondary" onClick={() => setAssigning(true)}><Plus className="size-3.5" />{t.members.assign}</Button> : undefined}>
-          <Loaded r={assignments}>{(d) => d.items.length === 0 ? <p className="p-3 text-sm text-fg-2">{t.members.noAssignments}</p> : (
+          <Loaded r={assignments}>{(d) => d.items.length === 0 ? <EmptyState title={t.members.noAssignments} /> : (
             <ul className="divide-y divide-line">{d.items.map((a) => (
               <li key={a.id} className="flex items-start gap-2 px-3 py-2 text-sm">
                 <div className="min-w-0 flex-1">

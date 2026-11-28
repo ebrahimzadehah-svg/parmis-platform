@@ -4,7 +4,7 @@
    moves the due date or hands it to someone else. The same list sits under the form itself (ActionsPanel). */
 import { useMemo, useState } from 'react';
 import { CalendarClock, Check, ListChecks, RotateCcw, Search, UserRound, X } from 'lucide-react';
-import { Badge, Button, KpiTile, Panel, Segmented, cn } from '@pax/ui';
+import { Badge, Button, cn, EmptyState, KpiTile, Panel, Segmented } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -78,22 +78,22 @@ function ActionsRegister({ items, names, showSource, reload }: { items: ActionIt
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
           <label className="relative min-w-[200px] flex-1">
             <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.actions.search} className="h-8 w-full rounded-md border border-line-input bg-surface ps-7 pe-2 text-sm" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.actions.search} className="h-8 w-full rounded-lg border border-line-input bg-surface ps-7 pe-2 text-sm" />
           </label>
-          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.actions.cols.status} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.actions.cols.status} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
             <option value="">{t.actions.allStatuses}</option>
             {(['open', 'done', 'cancelled'] as const).map((s) => <option key={s} value={s}>{t.actions.statuses[s]}</option>)}
             <option value="overdue">{t.actions.kpi.overdue}</option>
           </select>
           {projectIds.length > 1 && (
-            <select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t.forms.cols.project} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+            <select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t.forms.cols.project} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
               <option value="">{t.actions.allProjects}</option>
               {projectIds.map((p) => { const x = projects.data?.items.find((y) => y.id === p); return <option key={p} value={p}>{x ? `${x.code} — ${x.name}` : p.slice(0, 8)}</option>; })}
             </select>
           )}
         </div>
-        {items.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.actions.none}</p>
-          : shown.length === 0 ? <p className="p-4 text-sm text-fg-2">{t.actions.noneFiltered}</p>
+        {items.length === 0 ? <EmptyState title={t.actions.none} />
+          : shown.length === 0 ? <EmptyState title={t.actions.noneFiltered} />
           : <ActionRows items={shown} names={names} showSource={showSource} reload={reload} />}
       </Panel>
     </div>
@@ -177,12 +177,12 @@ function EditDialog({ item, names, onClose, onDone }: { item: ActionItem; names:
       onSubmit={async () => { await api('PUT', `/forms/actions/${item.id}`, { body: { due: due || null, owner: value, expectedVersion: item.version } }); toast(t.actions.changed); onDone(); }}>
       <Field label={t.actions.cols.owner}>{(id) => (
         <div className="flex flex-col gap-1.5">
-          <select id={id} value={owner} onChange={(e) => setOwner(e.target.value)} className="h-ctl w-full rounded-md border border-line-input bg-surface px-2 text-sm">
+          <select id={id} value={owner} onChange={(e) => setOwner(e.target.value)} className="h-ctl w-full rounded-lg border border-line-input bg-surface px-2 text-sm">
             <option value="">{t.actions.noOwner}</option>
             {list.map((p) => <option key={p.userId} value={p.userId}>{p.displayName ?? names[p.userId] ?? p.userId.slice(0, 8)}</option>)}
             <option value="__other">{t.forms.person.other}</option>
           </select>
-          {owner === '__other' && <input value={other} onChange={(e) => setOther(e.target.value)} maxLength={200} placeholder={t.forms.person.name} className="h-ctl w-full rounded-md border border-line-input bg-surface px-2 text-sm" />}
+          {owner === '__other' && <input value={other} onChange={(e) => setOther(e.target.value)} maxLength={200} placeholder={t.forms.person.name} className="h-ctl w-full rounded-lg border border-line-input bg-surface px-2 text-sm" />}
         </div>
       )}</Field>
       <TextField label={t.actions.cols.due} type="date" value={due} onChange={setDue} optional />

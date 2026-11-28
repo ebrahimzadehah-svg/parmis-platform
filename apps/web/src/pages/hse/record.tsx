@@ -1,7 +1,7 @@
 /* One safety observation (with its close-out and actions). The incident case is in case.tsx. */
 import { useState } from 'react';
 import { CheckCircle2, Plus, XCircle } from 'lucide-react';
-import { Badge, Button, Panel } from '@pax/ui';
+import { Badge, Button, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -58,7 +58,7 @@ export function ObservationPage({ id }: { id: string }) {
                 {d.closePhotos.length > 0 && <div className="mt-2"><FileChips ids={d.closePhotos.map((p) => p.id)} meta={Object.fromEntries(d.closePhotos.map((p) => [p.id, p]))} href={(f) => `/api/v1/hse/observations/${d.id}/files/${f}`} /></div>}
               </Panel>}
               {d.kind !== 'positive' && <Panel title={h.actions} flush actions={d.can.manage && d.status === 'open' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
-                {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActionsObs}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
+                {d.actions.length === 0 ? <EmptyState title={h.noActionsObs} /> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
               </Panel>}
             </div>
             <div className="flex flex-col gap-4">

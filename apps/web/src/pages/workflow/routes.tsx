@@ -26,7 +26,7 @@ interface RouteDoc {
 }
 interface TypeRow { requestType: string; name: string; origin: string; version: number }
 
-const INPUT = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
+const INPUT = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
 
 /* ---------------------------------------------------------------- page */
 
@@ -62,7 +62,7 @@ export function RoutesPage() {
               <div className="border-b border-line p-2">
                 <label className="relative block">
                   <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.routes.search} className="h-8 w-full rounded-md border border-line-input bg-surface ps-7 pe-2 text-sm" />
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.routes.search} className="h-8 w-full rounded-lg border border-line-input bg-surface ps-7 pe-2 text-sm" />
                 </label>
               </div>
               <nav className="max-h-[70vh] overflow-y-auto scroll-thin p-1" aria-label={t.routes.title}>
@@ -176,7 +176,7 @@ export function RouteEditor({ requestType, title, personFields = [], embedded }:
               <li key={s.key} className="relative ps-9">
                 <span className="absolute start-0 top-3 grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold text-on-accent num">{fmt.num(i + 1)}</span>
                 {i < draft.stages.length - 1 && <span aria-hidden className="absolute start-3.5 top-11 bottom-[-6px] w-px bg-line-strong" />}
-                <div className="mb-3 rounded-lg border border-line bg-surface p-3">
+                <div className="mb-3 rounded-xl border border-line bg-surface p-3">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto]">
                     <input value={s.name} disabled={!canEdit} onChange={(e) => set((x) => { x.stages[i]!.name = e.target.value; })} aria-label={t.routes.stageName} placeholder={t.routes.stageName} className={cn(INPUT, 'font-medium')} />
                     <select value={s.kind} disabled={!canEdit} onChange={(e) => set((x) => { x.stages[i]!.kind = e.target.value as StageDef['kind']; })} aria-label={t.routes.kind} className={INPUT}>

@@ -4,7 +4,7 @@
    that need them anyway. A preview gives the effective profile of any place. The server enforces all of it. */
 import { useMemo, useState } from 'react';
 import { Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react';
-import { Badge, Button, Checkbox, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, Button, Checkbox, cn, EmptyState, Panel, Segmented, type Tone } from '@pax/ui';
 import {
   CONTROLS, MANAGEMENT_PROFILES, OPERATIONAL_UNIT_TYPES, PROFILE_LEVELS, PROFILE_NAMES, rankOf,
   type ManagementProfile, type OperationalUnitType, type ProfileLevel, type ProfiledModule,
@@ -37,7 +37,7 @@ export function ProfilesPage() {
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 md:grid-cols-3">
             {MANAGEMENT_PROFILES.map((p) => (
-              <div key={p} className="rounded-lg border border-line bg-surface p-3">
+              <div key={p} className="rounded-xl border border-line bg-surface p-3">
                 <Badge tone={P_TONE[p]}>{PROFILE_NAMES[p][lang]}</Badge>
                 <p className="mt-2 text-xs leading-5 text-fg-2">{m.profileHelp[p]}</p>
               </div>
@@ -71,7 +71,7 @@ function ModuleSettings({ module, settings, manage }: { module: ProfiledModule; 
         {company?.locked && <span className="inline-flex items-center gap-1 text-xs text-fg-2"><Lock className="size-3" />{m.lockedShort}</span>}
         {manage && <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setDlg({ level: 'company', s: company })}>{t.common.edit}</Button>}
       </div>
-      {others.length === 0 ? <p className="px-3 py-3 text-sm text-fg-2">{m.noOverrides}</p> : (
+      {others.length === 0 ? <EmptyState title={m.noOverrides} /> : (
         <table className="w-full text-sm">
           <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{m.level}</th><th>{m.place}</th><th>{m.profile}</th><th>{m.reason}</th><th /></tr></thead>
           <tbody className="divide-y divide-line">
@@ -173,7 +173,7 @@ function Preview({ module }: { module: ProfiledModule }) {
     <Panel title={m.preview}>
       <div className="flex flex-wrap items-end gap-3">
         <Segmented ariaLabel={m.level} value={kind} onChange={(v) => { setKind(v); setId(''); }} options={[{ value: 'project', label: m.levels.project }, { value: 'operational-unit', label: m.levels['operational-unit'] }]} />
-        <select className="h-8 min-w-[220px] rounded-md border border-line-input bg-surface px-2 text-sm" value={id} onChange={(e) => setId(e.target.value)} aria-label={m.place}><option value="">{m.pickPlace}</option>{places.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</select>
+        <select className="h-8 min-w-[220px] rounded-lg border border-line-input bg-surface px-2 text-sm" value={id} onChange={(e) => setId(e.target.value)} aria-label={m.place}><option value="">{m.pickPlace}</option>{places.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</select>
       </div>
       {r.data && (
         <div className="mt-3 flex flex-col gap-2 text-sm">

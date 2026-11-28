@@ -86,7 +86,7 @@ export function StageSheetPanel({ incidentId, version, n, record, canEdit, names
         {sheet.links.length > 0 && <section>
           <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-fg-2"><MapPin className="size-3.5" />{s.where}</h4>
           <div className="mt-2 flex flex-wrap gap-1.5">{sheet.links.map((l) => (
-            <button key={l} type="button" onClick={() => onGo(l)} className="group inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-accent-text hover:border-accent/50 hover:bg-accent-soft">{s.links[l]}{Arrow}</button>))}</div>
+            <button key={l} type="button" onClick={() => onGo(l)} className="group inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-accent-text hover:border-accent/50 hover:bg-accent-soft">{s.links[l]}{Arrow}</button>))}</div>
         </section>}
         <p className="inline-flex items-center gap-1.5 self-start rounded-full bg-surface px-2.5 py-1 text-2xs font-medium text-fg-2 ring-1 ring-line">{s.closedBy[sheet.closedBy]}{sheet.closeHint && <> · {sheet.closeHint[lang]}</>}</p>
       </div>

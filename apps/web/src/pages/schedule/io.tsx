@@ -88,7 +88,7 @@ export function ImportDialog({ open, onOpenChange, existing, start, calendar, on
               </div>
               <div>
                 <div className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ClipboardPaste className="size-4 text-fg-2" />{io.paste}</div>
-                <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder={io.pasteHint} className="w-full rounded-md border border-line-input bg-surface p-2 font-mono text-xs outline-none focus:border-accent" dir="auto" />
+                <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder={io.pasteHint} className="w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs outline-none focus:border-accent" dir="auto" />
                 <Button size="sm" variant="secondary" disabled={!paste.trim()} onClick={() => useTable(parseCsv(paste))}>{io.read}</Button>
               </div>
             </div>
@@ -100,7 +100,7 @@ export function ImportDialog({ open, onOpenChange, existing, start, calendar, on
                 <label className="inline-flex items-center gap-2"><input type="checkbox" checked={headerRow} onChange={(e) => setHeaderRow(e.target.checked)} />{io.headerRow}</label>
                 {table.sheets && table.sheets.length > 1 && (
                   <label className="inline-flex items-center gap-2">{io.sheet}
-                    <select value={table.sheet} onChange={async (e) => { const r = await readXlsx(table.buf!, e.target.value); setTable({ ...table, rows: r.rows, sheet: e.target.value }); setMapping(guessMapping(r.rows[0] ?? [])); }} className="h-8 rounded-md border border-line-input bg-surface px-2">
+                    <select value={table.sheet} onChange={async (e) => { const r = await readXlsx(table.buf!, e.target.value); setTable({ ...table, rows: r.rows, sheet: e.target.value }); setMapping(guessMapping(r.rows[0] ?? [])); }} className="h-8 rounded-lg border border-line-input bg-surface px-2">
                       {table.sheets.map((s) => <option key={s}>{s}</option>)}
                     </select>
                   </label>

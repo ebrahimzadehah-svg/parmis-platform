@@ -5,7 +5,7 @@
    zone. Colours come from the theme tokens and every state also has a word or an icon. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Circle, CircleDashed, Clock, ListChecks, MinusCircle, Undo2 } from 'lucide-react';
-import { Badge, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, cn, EmptyState, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -237,7 +237,7 @@ export function MyTasksPage() {
       <PageHeader title={t.proc.myTasks} sub={t.proc.myTasksSub} />
       <div className="flex flex-col gap-4">
         <Panel flush title={t.proc.myTasks} icon={<ListChecks className="size-4" />}>
-          <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="px-4 py-5 text-sm text-fg-2">{t.proc.none}</p> : <TaskRows items={d.items} now={d.now} />}</Loaded>
+          <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={t.proc.none} /> : <TaskRows items={d.items} now={d.now} />}</Loaded>
         </Panel>
         {(r.data?.actions?.length ?? 0) > 0 && <Panel flush title={t.hse.capa.myActions} icon={<ListChecks className="size-4" />}><ActionRows items={r.data!.actions!} /></Panel>}
         <ToRead />

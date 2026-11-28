@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCheck } from 'lucide-react';
 import { lookahead, ppc, RNC_REASONS, type RncReason } from '@pax/domain';
-import { Badge, Button, cn, KpiTile, LineChart, Panel, Segmented } from '@pax/ui';
+import { Badge, Button, cn, EmptyState, KpiTile, LineChart, Panel, Segmented } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -54,7 +54,7 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <KpiTile label={la.ppcLast} value={stats.last === null ? '—' : fmt.pct(stats.last)} tone={stats.last === null ? undefined : stats.last >= 0.8 ? 'success' : stats.last >= 0.6 ? 'warning' : 'danger'} />
         <KpiTile label={la.ppcAvg} value={stats.average === null ? '—' : fmt.pct(stats.average)} sub={la.ppcHint} />
-        <div className="col-span-2 rounded-lg border border-line bg-surface px-3 py-2.5">
+        <div className="col-span-2 rounded-xl border border-line bg-surface px-3 py-2.5">
           <p className="mb-1 text-xs text-fg-2">{la.reasons}</p>
           {stats.reasons.length === 0 ? <p className="text-xs text-fg-3">—</p> : stats.reasons.slice(0, 5).map((r) => (
             <div key={r.reason} className="flex items-center gap-2 text-xs"><span className="w-32 truncate">{la.rnc[r.reason]}</span><span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-3"><span className="block h-full bg-warning" style={{ width: `${(r.count / stats.reasons[0]!.count) * 100}%` }} /></span><span className="num w-6 text-end">{fmt.num(r.count)}</span></div>
@@ -67,7 +67,7 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
           <Segmented ariaLabel={la.window} value={weeks} onChange={setWeeks} options={(['2', '3', '4', '6'] as const).map((k) => ({ value: k, label: fill(la.weeks, { n: fmt.num(Number(k)) }) }))} />
           {p.canEdit && <Button size="sm" variant="primary" disabled={!sel.size || thisWeek?.status === 'closed'} onClick={() => void commit()}><CheckCheck className="size-3.5" />{fill(la.commit, { n: fmt.num(sel.size), d: fmt.date(from) })}</Button>}
         </div>}>
-        {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{la.none}</p> : (
+        {rows.length === 0 ? <EmptyState title={la.none} /> : (
           <div className="overflow-x-auto scroll-thin">
             <table className="w-full min-w-[860px] text-sm">
               <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
@@ -103,7 +103,7 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
         series={[{ label: 'PPC', values: stats.weeks.map((w) => w.ppc * 100), role: 'actual' }, { label: '80%', values: stats.weeks.map(() => 80), role: 'baseline' }]} xLabel={(x) => fmt.date(x)} yFormat={(v) => `${fmt.num(v)}%`} valueFormat={(v) => `${fmt.num(Math.round(v))}%`} ariaLabel={la.ppcTrend} /></Panel>}
 
       <Panel title={la.plans} flush>
-        {p.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{la.noPlans}</p> : <div className="divide-y divide-line">{p.items.slice(0, 8).map((x) => <PlanCard key={x.weekStart} projectId={projectId} plan={x} canEdit={p.canEdit} />)}</div>}
+        {p.items.length === 0 ? <EmptyState title={la.noPlans} /> : <div className="divide-y divide-line">{p.items.slice(0, 8).map((x) => <PlanCard key={x.weekStart} projectId={projectId} plan={x} canEdit={p.canEdit} />)}</div>}
       </Panel>
     </div>
   );

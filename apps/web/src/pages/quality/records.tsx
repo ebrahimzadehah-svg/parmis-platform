@@ -4,7 +4,7 @@
    conditional items and result as it will compute. */
 import { useMemo, useState } from 'react';
 import { Archive, ClipboardList, FileSearch, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, CaseHero, Checkbox, HeroFact, KpiTile, Panel, Segmented, StageRail, cn, type Tone } from '@pax/ui';
+import { Badge, Button, CaseHero, Checkbox, cn, EmptyState, HeroFact, KpiTile, Panel, Segmented, StageRail, type Tone } from '@pax/ui';
 import { evaluateChecklist, itemFailed, visibleItems, type Answers, type ChecklistItem, type ChecklistTemplate, type FindingGrade } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -43,7 +43,7 @@ export function ChecklistsView({ base }: { base: string }) {
     <Loaded r={r}>{(d) => (
       <Panel flush title={q.views.checklists} actions={d.can.request && <Button size="sm" variant="secondary" onClick={() => setOpen(true)} disabled={!d.templates.length}><Plus className="size-3.5" />{q.newChecklist}</Button>}>
         {!d.templates.length && <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{q.noTemplates}</p>}
-        {d.checklists.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noChecklists}</p> : (
+        {d.checklists.length === 0 ? <EmptyState title={q.noChecklists} /> : (
           <ul className="divide-y divide-line">{d.checklists.map((c) => (
             <li key={c.id}><a href={`#/quality/checklist/${c.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-2/60">
               <span className="num text-xs text-fg-2" dir="ltr">{c.number ?? '—'}</span><span className="flex-1">{c.title}{c.workLabel && <span className="text-2xs text-fg-2"> · {c.workLabel}</span>}</span>
@@ -107,13 +107,9 @@ function ChecklistForm({ d }: { d: ChecklistDetail }) {
   };
   return (
     <div className="flex flex-col gap-4 pt-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">{d.title}</h1><span className="text-xs text-fg-2">v{d.templateVersion}</span>
-        {d.number && <span className="num text-sm text-fg-2" dir="ltr">{d.number}</span>}
-        <span className="ms-auto" />
-        <Badge tone={ev.result === 'pass' ? 'success' : 'danger'}>{q.checkResults[ev.result]}{ev.score !== null && ` · ${fmt.num(ev.score)}%`}</Badge>
-      </div>
-      {(d.workLabel || d.location) && <p className="-mt-3 text-xs text-fg-2">{[d.workLabel, d.location].filter(Boolean).join(' · ')}</p>}
+      <CaseHero className="mb-0" reference={d.number ?? `v${d.templateVersion}`} title={d.title} tone={ev.result === 'pass' ? 'success' : 'danger'}
+        kicker={<>{[d.workLabel, d.location].filter(Boolean).join(' · ')}{d.number && <> · v{d.templateVersion}</>}</>}
+        chips={<Badge tone={ev.result === 'pass' ? 'success' : 'danger'}>{q.checkResults[ev.result]}{ev.score !== null && ` · ${fmt.num(ev.score)}%`}</Badge>} />
       {d.state === 'void' && <Alert tone="warning">{fill(q.voided, { r: d.voidReason ?? '' })}</Alert>}
       {d.state === 'submitted' && <Alert tone="info">{fill(q.submittedBy, { p: d.names[d.submittedBy ?? ''] ?? '—', d: d.submittedAt ? fmt.dateTime(d.submittedAt) : '' })}</Alert>}
       {d.sections.map((s, si) => (
@@ -146,12 +142,12 @@ function ItemRow({ it, a, edit, failed, need, missing, onChange, meta, onMeta, r
         {opts.length > 0 && <div className="flex gap-1">{opts.map(([k, l]) => (
           <button key={k} type="button" disabled={!edit} onClick={() => onChange({ value: v === k ? null : k })}
             className={cn('rounded-md border px-2.5 py-1 text-xs', v === k ? (k === 'fail' || (it.type === 'yes-no' && k === it.failOn) ? 'border-danger bg-danger text-white' : k === 'na' ? 'border-line bg-surface-2' : 'border-success bg-success text-white') : 'border-line-input bg-surface hover:bg-surface-2')}>{l}</button>))}</div>}
-        {it.type === 'number' && <input aria-label={it.text} disabled={!edit} inputMode="decimal" dir="ltr" value={v} onChange={(e) => onChange({ value: e.target.value })} className="h-8 w-28 rounded-md border border-line-input bg-surface px-2 text-sm" />}
+        {it.type === 'number' && <input aria-label={it.text} disabled={!edit} inputMode="decimal" dir="ltr" value={v} onChange={(e) => onChange({ value: e.target.value })} className="h-8 w-28 rounded-lg border border-line-input bg-surface px-2 text-sm" />}
       </div>
-      {it.type === 'text' && <input aria-label={it.text} disabled={!edit} value={v} onChange={(e) => onChange({ value: e.target.value })} className="h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm" />}
+      {it.type === 'text' && <input aria-label={it.text} disabled={!edit} value={v} onChange={(e) => onChange({ value: e.target.value })} className="h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm" />}
       {missing && edit && <span className="text-2xs text-warning">{q.required}</span>}
       {failed && <div className="flex flex-col gap-2 ps-3">
-        <input aria-label={q.note} placeholder={need.includes('note') ? q.noteRequired : q.note} disabled={!edit} value={a?.note ?? ''} onChange={(e) => onChange({ note: e.target.value })} className={cn('h-8 w-full rounded-md border bg-surface px-2 text-sm', need.includes('note') ? 'border-danger' : 'border-line-input')} />
+        <input aria-label={q.note} placeholder={need.includes('note') ? q.noteRequired : q.note} disabled={!edit} value={a?.note ?? ''} onChange={(e) => onChange({ note: e.target.value })} className={cn('h-9 w-full rounded-lg border bg-surface px-2 text-sm', need.includes('note') ? 'border-danger' : 'border-line-input')} />
         {(it.failPhoto || (a?.fileIds?.length ?? 0) > 0) && edit && <div className={cn(need.includes('photo') && 'rounded-md ring-1 ring-danger')}><FilesInput compact value={a?.fileIds ?? []} onChange={(ids) => onChange({ fileIds: ids })} meta={meta} onMeta={onMeta} max={5} /></div>}
         {edit && <SelectField label={q.raiseFor} value={raise} onChange={(x) => onRaise(x as 'ncr' | 'punch' | '')} options={[{ value: '', label: q.raiseNothing }, { value: 'ncr', label: q.raiseNcr }, { value: 'punch', label: q.addPunch }]} />}
       </div>}
@@ -168,7 +164,7 @@ export function AuditsView({ base, company }: { base: string; company?: boolean 
   return (
     <Loaded r={r}>{(d) => (
       <Panel flush title={company ? q.companyAudits : q.views.audits} icon={<FileSearch className="size-4" />} actions={d.can.manage && <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><Plus className="size-3.5" />{q.planAudit}</Button>}>
-        {d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noAudits}</p> : (
+        {d.items.length === 0 ? <EmptyState title={q.noAudits} /> : (
           <ul className="divide-y divide-line">{d.items.map((x) => (
             <li key={x.id}><a href={`#/quality/audit/${x.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-2/60">
               <span className="num text-xs text-fg-2" dir="ltr">{x.number}</span><span className="flex-1 font-medium">{x.title}{x.standard && <span className="ms-1 text-2xs font-normal text-fg-2">{x.standard}</span>}</span>
@@ -252,7 +248,7 @@ export function AuditPage({ id }: { id: string }) {
             {d.conclusion && <><dt className="text-fg-2">{q.conclusion}</dt><dd className="whitespace-pre-wrap">{d.conclusion}</dd></>}
           </dl></Panel>}
           <Panel flush title={q.findings}>
-            {d.findings.length === 0 ? <p className="p-3 text-sm text-fg-2">{q.noFindings}</p> : (
+            {d.findings.length === 0 ? <EmptyState title={q.noFindings} /> : (
               <ol className="divide-y divide-line">{d.findings.map((f) => (
                 <li key={f.id} className="flex flex-col gap-2 p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2"><span className="num text-xs text-fg-2">F{f.seq}</span><Badge tone={GRADE_TONE[f.grade]}>{q.grades[f.grade]}</Badge>{f.clause && <span className="text-xs text-fg-2" dir="ltr">{f.clause}</span>}
@@ -304,7 +300,7 @@ function AuditStepDialog({ d, step, onClose }: { d: { id: string; version: numbe
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={q.auditSteps[step]} submitLabel={q.auditSteps[step]} wide={step === 'report'} canSubmit={(!reason || note.trim().length >= 3) && (step !== 'report' || summary.trim().length >= 3)}
       onSubmit={async () => { await api('POST', `/quality/audits/${d.id}/step`, { body: { step, summary: step === 'report' ? summary.trim() : undefined, conclusion: step === 'report' ? conclusion.trim() || null : undefined, note: note.trim() || null, expectedVersion: d.version } }); invalidate('quality'); }}>
       {step === 'report' && <>
-        <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{q.summary}</span><textarea rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} className="w-full rounded-md border border-line-input bg-surface p-2 text-sm" dir="auto" /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{q.summary}</span><textarea rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} className="w-full rounded-lg border border-line-input bg-surface p-2 text-sm" dir="auto" /></label>
         <TextField label={q.conclusion} value={conclusion} onChange={setConclusion} maxLength={8000} optional />
       </>}
       {reason && <TextField label={q.reason} value={note} onChange={setNote} maxLength={1000} />}
@@ -323,7 +319,7 @@ export function ReceivingView({ base }: { base: string }) {
     <Loaded r={r}>{(d) => (
       <div className="flex flex-col gap-4">
         <Panel flush title={q.views.receiving} icon={<PackageCheck className="size-4" />} actions={d.can.request && <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><Plus className="size-3.5" />{q.newDelivery}</Button>}>
-          {d.receiving.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noDeliveries}</p> : (
+          {d.receiving.length === 0 ? <EmptyState title={q.noDeliveries} /> : (
             <ul className="divide-y divide-line">{d.receiving.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                 <span className="num text-xs text-fg-2" dir="ltr">{x.number}</span>
@@ -425,7 +421,7 @@ function TemplateLibrary() {
     <Loaded r={r}>{(d) => (
       <Panel flush title={q.templates} icon={<ClipboardList className="size-4" />} actions={d.can.manage && <Button size="sm" variant="secondary" onClick={() => navigate('/quality/template/new')}><Plus className="size-3.5" />{q.newTemplate}</Button>}>
         <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{q.templatesHelp}</p>
-        {d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noTemplates}</p> : (
+        {d.items.length === 0 ? <EmptyState title={q.noTemplates} /> : (
           <ul className="divide-y divide-line">{d.items.map((x) => (
             <li key={x.id} className={cn('flex flex-wrap items-center gap-2 px-3 py-2 text-sm', x.status === 'retired' && 'opacity-60')}>
               <span className="flex-1 font-medium">{x.name}<span className="ms-2 text-2xs font-normal text-fg-2">v{x.version}{x.updatedAt && ` · ${fmt.date(x.updatedAt.slice(0, 10))}`}</span></span>
@@ -464,7 +460,7 @@ function TemplateEditor({ id, initial }: { id: string | null; initial: { name: s
   const [sections, setSections] = useState<{ title: string; items: EditItem[] }[]>(initial?.sections ?? [{ title: q.section1, items: [{ id: newId(), text: '', type: 'pass-fail', required: true }] }]);
   const setItem = (si: number, ii: number, p: Partial<EditItem>) => setSections((s) => s.map((x, i) => (i !== si ? x : { ...x, items: x.items.map((it, j) => (j === ii ? { ...it, ...p } : it)) })));
   const all = sections.flatMap((s) => s.items);
-  const inp = 'h-8 rounded-md border border-line-input bg-surface px-2 text-sm';
+  const inp = 'h-8 rounded-lg border border-line-input bg-surface px-2 text-sm';
   const ok = name.trim().length >= 3 && all.length > 0 && all.every((it) => it.text.trim().length >= 2) && sections.every((s) => s.title.trim().length >= 1);
   return (
     <div className="flex flex-col gap-4 pt-5">

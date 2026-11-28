@@ -273,7 +273,7 @@ function AnswerDialog({ id, results, label, kind, onClose, onDone }: { id: strin
       )}
       <TextField label={t.forms.client.on} type="date" dir="ltr" value={on} onChange={setOn} />
       <label className="flex flex-col gap-1.5 text-sm font-medium">{t.forms.client.text}
-        <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={4} maxLength={4000} className="w-full rounded-md border border-line-input bg-surface px-2.5 py-2 text-sm font-normal" />
+        <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={4} maxLength={4000} className="w-full rounded-lg border border-line-input bg-surface px-2.5 py-2 text-sm font-normal" />
       </label>
       <TextField label={t.forms.client.answerRef} value={ref} onChange={setRef} maxLength={120} optional dir="auto" />
     </FormDialog>

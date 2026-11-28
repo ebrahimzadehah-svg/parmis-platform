@@ -8,7 +8,7 @@ import { cn } from '../cn';
 
 /* Floating layers: the only places that carry a shadow. */
 
-const floating = 'z-50 rounded-lg border border-line bg-surface text-fg shadow-float animate-in';
+const floating = 'z-50 rounded-xl border border-line bg-surface text-fg shadow-float animate-in';
 
 /* ---------------------------------------------------------------- dropdown menu */
 
@@ -116,9 +116,9 @@ export function DialogContent({
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--overlay)] animate-in" />
       <DialogPrimitive.Content
         aria-describedby={description ? undefined : undefined}
-        className={cn(floating, 'fixed inset-x-0 top-[12vh] z-50 mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden p-0', className)}
+        className={cn(floating, 'fixed inset-x-0 top-[12vh] z-50 mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-2xl p-0 shadow-[0_24px_64px_-16px_rgb(0_0_0/0.35)]', className)}
       >
-        <DialogPrimitive.Title className={hideTitle ? 'sr-only' : 'px-4 pt-4 text-lg font-semibold'}>{title}</DialogPrimitive.Title>
+        <DialogPrimitive.Title className={hideTitle ? 'sr-only' : 'px-5 pt-5 text-xl font-bold tracking-[-0.01em]'}>{title}</DialogPrimitive.Title>
         {description ? (
           <DialogPrimitive.Description className={hideTitle ? 'sr-only' : 'px-4 pt-1 text-sm text-fg-2'}>{description}</DialogPrimitive.Description>
         ) : (

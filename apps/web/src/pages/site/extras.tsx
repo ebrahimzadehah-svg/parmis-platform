@@ -3,7 +3,7 @@
    drHseData), and on the report page the addenda and the client's certificate (12-, 13-script). */
 import { useMemo, useState } from 'react';
 import { Download, FilePlus2, FileSignature, Plus, ShieldCheck, Trash2 } from 'lucide-react';
-import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, BarChart, Button, Checkbox, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { STOPPAGE_CAUSES, toCsv, type DailyReportContent } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -17,7 +17,7 @@ import { todayIso, useActivities, type SiteOverview } from './site';
 
 export interface Material { id: string; code: string; name: string; unit: string; required: number | null; group: string | null }
 const INP = 'h-7 w-full rounded border border-line-input bg-surface px-1.5 text-xs';
-const INPUT = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
+const INPUT = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm';
 const TH = '[&>th]:px-2 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium';
 const rid = () => Math.random().toString(36).slice(2, 10);
 /* a cell that starts like a formula is read as text by spreadsheets (CSV injection) */
@@ -53,7 +53,7 @@ export function MaterialsPanel({ projectId, o }: { projectId: string; o: SiteOve
       <Button size="sm" variant="primary" disabled={!dirty || !valid || busy} onClick={() => void save()}>{busy ? t.common.saving : t.common.save}</Button>
     </div>}>
       <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{x.materialsHelp}</p>
-      {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{x.noMaterials}</p> : (
+      {rows.length === 0 ? <EmptyState title={x.noMaterials} /> : (
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th className="w-28">{x.code}</th><th>{x.materialName}</th><th className="w-20">{t.site.measure}</th><th className="w-32">{x.required}</th><th className="w-40">{x.group}</th><th className="w-10" /></tr></thead>
@@ -131,7 +131,7 @@ export function Balance({ projectId, o }: { projectId: string; o: SiteOverview }
             <Segmented ariaLabel={x.balance} value={show} onChange={setShow} options={(['all', 'negative', 'short', 'unlinked'] as const).map((k) => ({ value: k, label: x.filters[k] }))} />
             <span className="text-xs text-fg-2">{x.balanceHelp}</span>
           </div>
-          {d.materials.length === 0 ? <p className="p-4 text-sm text-fg-2">{o.can.manage ? x.noMaterialsManager : x.noMaterials}</p> : rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{x.nothing}</p> : (
+          {d.materials.length === 0 ? <p className="p-4 text-sm text-fg-2">{o.can.manage ? x.noMaterialsManager : x.noMaterials}</p> : rows.length === 0 ? <EmptyState title={x.nothing} /> : (
             <div className="overflow-x-auto scroll-thin">
               <table className="w-full min-w-[820px] text-sm">
                 <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{x.code}</th><th>{x.materialName}</th><th>{t.site.measure}</th><th>{x.required}</th><th>{x.received}</th><th>{x.consumed}</th><th>{x.stock}</th><th>{x.toDeliver}</th></tr></thead>
@@ -195,12 +195,12 @@ export function Stoppages({ projectId, o }: { projectId: string; o: SiteOverview
             {d.can.create && <Button size="sm" variant="primary" onClick={() => setDlg({ k: 'new' })}><Plus className="size-3.5" />{x.newStoppage}</Button>}
           </div>}>
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-              <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.site.status} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm">
+              <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label={t.site.status} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">
                 <option value="">{t.site.allStatuses}</option>{(Object.keys(x.stopStatuses) as Stoppage['status'][]).map((s) => <option key={s} value={s}>{x.stopStatuses[s]}</option>)}
               </select>
               <span className="text-xs text-fg-2">{x.stoppageHelp}</span>
             </div>
-            {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{x.noStoppages}</p> : (
+            {rows.length === 0 ? <EmptyState title={x.noStoppages} /> : (
               <div className="overflow-x-auto scroll-thin">
                 <table className="w-full min-w-[900px] text-sm">
                   <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{t.site.number}</th><th>{x.title}</th><th>{t.site.cause}</th><th>{x.startedOn}</th><th>{x.endedOn}</th><th>{x.days}</th><th>{t.site.status}</th><th /></tr></thead>
@@ -262,7 +262,7 @@ function NewStoppage({ projectId, acts, onClose }: { projectId: string; acts: { 
       <SelectField label={t.site.cause} value={cause} onChange={(v) => setCause(v as Cause)} options={STOPPAGE_CAUSES.map((c) => ({ value: c, label: t.site.causes[c] }))} />
       <TextField label={x.title} value={title} onChange={setTitle} maxLength={300} autoFocus />
       <label className="flex flex-col gap-1 text-sm font-medium">{x.description}
-        <textarea rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+        <textarea rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={x.startedOn} type="date" dir="ltr" value={startedOn} onChange={setStartedOn} />
         <TextField label={x.responsible} value={responsible} onChange={setResponsible} maxLength={200} optional />
@@ -325,7 +325,7 @@ export function Discrepancies({ projectId, o }: { projectId: string; o: SiteOver
             <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={open} onCheckedChange={(v) => setOpen(v === true)} />{x.onlyOpen}</label>
             <span className="text-xs text-fg-2">{x.discrepanciesHelp}</span>
           </div>
-          {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{x.noDiscrepancies}</p> : (
+          {rows.length === 0 ? <EmptyState title={x.noDiscrepancies} /> : (
             <div className="overflow-x-auto scroll-thin">
               <table className="w-full min-w-[960px] text-sm">
                 <thead className="bg-surface-2 text-2xs text-fg-2"><tr className={TH}><th>{t.site.number}</th><th>{t.site.unit}</th><th>{x.subject}</th><th>{x.ours}</th><th>{x.theirs}</th><th>{x.decision}</th><th>{x.follow}</th><th>{x.nextAction}</th><th /></tr></thead>
@@ -504,7 +504,7 @@ function AddendumDialog({ reportId, onClose }: { reportId: string; onClose: () =
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={x.addAddendum} description={x.addendumHelp} submitLabel={t.common.save} canSubmit={!!note.trim()}
       onSubmit={async () => { await api('POST', `/site/reports/${reportId}/addenda`, { body: { note: note.trim(), photos } }); invalidate('site'); toast(x.addendumSaved); }}>
-      <textarea rows={4} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} aria-label={x.addendumText} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm" autoFocus />
+      <textarea rows={4} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} aria-label={x.addendumText} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm" autoFocus />
       <FilesInput value={photos} onChange={setPhotos} meta={meta} onMeta={(m) => setMeta((s) => ({ ...s, [m.id]: m }))} max={4} />
     </FormDialog>
   );
@@ -567,7 +567,7 @@ function CertificateDialog({ reportId, content, lineLabel, cert, onClose }: { re
         <p className="text-2xs text-fg-2">{x.decisionHelp}</p>
       </div>
       <label className="flex flex-col gap-1 text-sm font-medium">{t.site.note}
-        <textarea rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} className="rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
+        <textarea rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} className="rounded-lg border border-line-input bg-surface px-2 py-1.5 text-sm font-normal" /></label>
       <div className="flex flex-col gap-1 text-sm font-medium">{x.scans}<FilesInput value={scans} onChange={setScans} meta={meta} onMeta={(m) => setMeta((s) => ({ ...s, [m.id]: m }))} max={4} /></div>
     </FormDialog>
   );

@@ -80,13 +80,13 @@ export function FormsRegister({ projectId, unitId = null }: { projectId: string 
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
               <label className="relative min-w-[200px] flex-1">
                 <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.forms.search} className="h-8 w-full rounded-md border border-line-input bg-surface ps-7 pe-2 text-sm" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.forms.search} className="h-8 w-full rounded-lg border border-line-input bg-surface ps-7 pe-2 text-sm" />
               </label>
-              <select value={form} onChange={(e) => setForm(e.target.value)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={t.forms.cols.form}>
+              <select value={form} onChange={(e) => setForm(e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.forms.cols.form}>
                 <option value="">{t.forms.all}</option>
                 {(cat.data ?? []).map((c) => <option key={c.key} value={c.key}>{loc(c.name, lang)}</option>)}
               </select>
-              <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" aria-label={t.forms.cols.status}>
+              <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.forms.cols.status}>
                 <option value="">{t.forms.allStatuses}</option>
                 {(Object.keys(t.forms.statuses) as FormStatus[]).map((s) => <option key={s} value={s}>{t.forms.statuses[s]}</option>)}
                 <option value="waiting">{t.forms.kpi.waiting}</option><option value="overdue">{t.forms.kpi.overdue}</option>
@@ -144,7 +144,7 @@ function PickDialog({ forms, projectId, unitId, onClose }: { forms: CatalogueFor
         <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4">
           <label className="relative">
             <Search className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.forms.search} className="h-9 w-full rounded-md border border-line-input bg-surface ps-7 pe-2 text-sm" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.forms.search} className="h-9 w-full rounded-lg border border-line-input bg-surface ps-7 pe-2 text-sm" />
           </label>
           {(['own', 'internal', 'client'] as const).map((g) => {
             const list = shown.filter((f) => (g === 'own' ? !!f.custom : !f.custom && f.group === g));
@@ -155,7 +155,7 @@ function PickDialog({ forms, projectId, unitId, onClose }: { forms: CatalogueFor
                 <div className="grid gap-2 sm:grid-cols-2">
                   {list.map((f) => (
                     <button key={f.key} type="button" onClick={() => go(f)}
-                      className={cn('flex items-start gap-3 rounded-lg border border-line bg-surface p-3 text-start transition-colors hover:border-accent hover:bg-accent-soft/40 focus-visible:outline-2 focus-visible:outline-focus')}>
+                      className={cn('flex items-start gap-3 rounded-xl border border-line bg-surface p-3 text-start transition-colors hover:border-accent hover:bg-accent-soft/40 focus-visible:outline-2 focus-visible:outline-focus')}>
                       <span className="num grid size-9 shrink-0 place-items-center rounded-md bg-surface-3 text-xs font-semibold" dir="ltr">{f.code}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium">{loc(f.name, lang)}</span>

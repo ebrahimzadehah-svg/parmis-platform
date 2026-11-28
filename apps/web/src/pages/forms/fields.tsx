@@ -35,7 +35,7 @@ export function usePeopleList() {
   return useResource((signal) => api<{ items: { userId: string; displayName: string | null }[] }>('GET', '/company-core/people', { signal }), [], ['members']);
 }
 
-const INPUT = 'h-8 w-full rounded-md border bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:bg-surface-2 disabled:text-fg-2';
+const INPUT = 'h-9 w-full rounded-lg border bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:bg-surface-2 disabled:text-fg-2';
 const border = (bad: boolean) => (bad ? 'border-danger' : 'border-line-input');
 
 /* the live value of a computed field */
