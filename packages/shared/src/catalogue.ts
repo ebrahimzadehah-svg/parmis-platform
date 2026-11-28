@@ -39,6 +39,8 @@ export const MODULE_CATALOGUE = {
   hr: { kind: 'business', prefix: 'hr_' },
   equipment: { kind: 'business', prefix: 'eqp_' },
   'hse-quality': { kind: 'business', prefix: 'hse_' },
+  /* ADR-049: quality assurance and control, apart from health and safety */
+  quality: { kind: 'business', prefix: 'qc_' },
   /* ADR-025: risk management and process safety */
   risk: { kind: 'business', prefix: 'risk_' },
   correspondence: { kind: 'business', prefix: 'cor_' },

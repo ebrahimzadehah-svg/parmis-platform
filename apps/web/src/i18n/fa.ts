@@ -723,6 +723,7 @@ export const fa: Dict = {
     noneInProject: 'هنوز هیچ ماژول پروژه‌ای فعال نیست. گزارش کارگاه، کنترل پروژه، HSE و ماژول‌های دیگر در فازهای بعد می‌آیند.',
   },
   moduleNames: {
+    quality: 'کنترل و تضمین کیفیت (QA/QC)',
     'project-controls': 'کنترل پروژه', site: 'کارگاه و گزارش روزانه', engineering: 'مهندسی و مدارک', correspondence: 'مکاتبات', procurement: 'خرید و تأمین',
     inventory: 'انبار و موجودی', manufacturing: 'تولید', sales: 'مشتریان و فروش', contracts: 'قراردادها', subcontracts: 'پیمانکاران جزء', finance: 'مالی',
     hr: 'منابع انسانی', equipment: 'دارایی و نگهداری', 'hse-quality': 'کیفیت، ایمنی و محیط زیست', risk: 'ریسک و ایمنی فرایند', energy: 'انرژی', analytics: 'تحلیل داده', 'company-management': 'مدیریت شرکت',

@@ -174,7 +174,7 @@ export function UnitPage({ id }: { id: string }) {
   const tab = route.query.get('tab') ?? 'overview';
   /* ADR-047: a site, factory or plant reports and follows its own incidents, without a project */
   const safety = ready.access.modules.includes('hse-quality') && (can('hse-quality.report.create') || can('hse-quality.record.view'));
-  const quality = ready.access.modules.includes('hse-quality') && (can('hse-quality.quality.view') || can('hse-quality.quality.request') || can('hse-quality.quality.manage'));
+  const quality = ready.access.modules.includes('quality') && (can('quality.record.view') || can('quality.record.request') || can('quality.record.manage'));
   return (
     <Shell crumbs={[{ label: o.title, path: '/operations' }, { label: r.data ? `${r.data.code} — ${r.data.name}` : '…' }]}>
       <Loaded r={r}>{(u) => {

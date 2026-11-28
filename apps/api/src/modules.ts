@@ -14,5 +14,6 @@ import { workflowModule } from './modules/workflow';
 import { platformModule } from './modules/platform';
 import { projectControlsModule } from './modules/project-controls';
 import { formsModule } from './modules/forms';
+import { qualityModule } from './modules/quality';
 
-export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, formsModule, aiModule, projectControlsModule, siteModule, hseQualityModule];
+export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, formsModule, aiModule, projectControlsModule, siteModule, hseQualityModule, qualityModule];

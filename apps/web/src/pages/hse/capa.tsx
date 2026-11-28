@@ -3,7 +3,7 @@
    more time and its decision, costs, the criteria by which its effectiveness is judged, the evidence of implementation
    and its history. The safety officers change the details; the owner asks for more time and adds the evidence; an
    extension of a high or critical action is decided by a safety officer other than the one who asked. */
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { CalendarClock, FileCheck2, Pencil, X } from 'lucide-react';
 import { Badge, Button, Dialog, DialogClose, SheetContent, cn } from '@pax/ui';
 import { CAPA_KINDS, CONTROL_LEVELS, PRIORITIES, weakControlsOnly, type CapaKind, type ControlLevel, type Extension, type MocReason, type Priority } from '@pax/domain';
@@ -24,23 +24,26 @@ interface Detail extends HseAction {
   mocRequired?: boolean; mocReason?: MocReason | null; mocReference?: string | null;
   files: FileMeta[]; can: { manage: boolean; owner: boolean; steps?: string[] }; names: Record<string, string | null>;
 }
+/* the API of the action's source module: /hse/actions, /quality/actions */
+const BaseCtx = createContext('/hse/actions');
 const EXT_TONE = { pending: 'warning', approved: 'success', rejected: 'neutral' } as const;
 
-export function ActionSheet({ id, onClose }: { id: string; onClose: () => void }) {
+export function ActionSheet({ id, onClose, base = '/hse/actions' }: { id: string; onClose: () => void; base?: string }) {
   const { t } = useT();
-  const r = useResource((signal) => api<Detail>('GET', `/hse/actions/${id}`, { signal }), [id], ['hse']);
+  const r = useResource((signal) => api<Detail>('GET', `${base}/${id}`, { signal }), [id, base], ['hse', 'quality']);
   return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+    <BaseCtx.Provider value={base}><Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent title={t.hse.capa.details} width={620}>
         <div className="flex items-center justify-between border-b border-line px-4 py-2"><span className="text-sm font-medium">{t.hse.capa.details}</span>
           <DialogClose aria-label={t.shell.close} className="rounded-md p-1 text-fg-2 hover:bg-surface-2 hover:text-fg"><X className="size-4" /></DialogClose></div>
         <div className="flex-1 overflow-y-auto p-4 scroll-thin"><Loaded r={r}>{(d) => <Body d={d} />}</Loaded></div>
       </SheetContent>
-    </Dialog>
+    </Dialog></BaseCtx.Provider>
   );
 }
 
 function Body({ d }: { d: Detail }) {
+  const base = useContext(BaseCtx);
   const { t, fmt } = useT();
   const h = t.hse;
   const c = h.capa;
@@ -92,7 +95,7 @@ function Body({ d }: { d: Detail }) {
         <div className="mb-2 flex items-center gap-2"><FileCheck2 className="size-4 text-fg-2" /><h3 className="text-sm font-medium">{c.evidence}</h3>
           {live && (d.can.owner || d.can.manage) && <Button size="sm" variant="secondary" className="ms-auto" onClick={() => setDlg('evidence')}>{t.common.edit}</Button>}</div>
         {d.evidenceNote && <p className="text-sm">{d.evidenceNote}</p>}
-        {d.files.length > 0 ? <div className="mt-1"><FileChips ids={d.files.map((f) => f.id)} meta={Object.fromEntries(d.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/hse/actions/${d.id}/files/${f}`} /></div> : !d.evidenceNote && <p className="text-xs text-fg-2">—</p>}
+        {d.files.length > 0 ? <div className="mt-1"><FileChips ids={d.files.map((f) => f.id)} meta={Object.fromEntries(d.files.map((f) => [f.id, f]))} href={(f) => `/api/v1${base}/${d.id}/files/${f}`} /></div> : !d.evidenceNote && <p className="text-xs text-fg-2">—</p>}
         {(d.priority === 'high' || d.priority === 'critical') && <p className="mt-2 text-2xs text-fg-2">{c.evidenceHelp}</p>}
       </section>
 
@@ -119,6 +122,7 @@ function useSubmit() {
 }
 
 function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
+  const base = useContext(BaseCtx);
   const { t } = useT();
   const c = t.hse.capa;
   const submit = useSubmit();
@@ -139,7 +143,7 @@ function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const cur = currency.trim().toUpperCase();
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.edit} submitLabel={t.common.save} wide canSubmit={title.trim().length >= 3 && (cur === '' || /^[A-Z]{3}$/.test(cur))}
-      onSubmit={() => submit(() => api('PUT', `/hse/actions/${d.id}`, { body: { title: title.trim(), actionType: type, priority, controlLevel: control || null, causeId: d.causeId, riskObjective: riskObjective.trim() || null, responsibleOrg: org.trim() || null,
+      onSubmit={() => submit(() => api('PUT', `${base}/${d.id}`, { body: { title: title.trim(), actionType: type, priority, controlLevel: control || null, causeId: d.causeId, riskObjective: riskObjective.trim() || null, responsibleOrg: org.trim() || null,
         estimatedCost: num(est), actualCost: num(act), currency: cur || null, effectivenessCriteria: criteria.trim() || null, effectivenessDue: effDue || null, mocRequired: !!moc, mocReason: moc || null, mocReference: mocRef.trim() || null } }))}>
       <TextField label={t.hse.actionTitle} value={title} onChange={setTitle} maxLength={300} />
       <div className="grid gap-3 sm:grid-cols-3">
@@ -167,6 +171,7 @@ function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
 }
 
 function ExtendDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
+  const base = useContext(BaseCtx);
   const { t } = useT();
   const c = t.hse.capa;
   const submit = useSubmit();
@@ -174,7 +179,7 @@ function ExtendDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const [reason, setReason] = useState('');
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.askMore} description={c.extHelp} submitLabel={c.askMore} canSubmit={!!to && to > d.dueOn && reason.trim().length >= 5}
-      onSubmit={() => submit(() => api('POST', `/hse/actions/${d.id}/extension`, { body: { to, reason: reason.trim() } }))}>
+      onSubmit={() => submit(() => api('POST', `${base}/${d.id}/extension`, { body: { to, reason: reason.trim() } }))}>
       <TextField label={c.newDue} type="date" dir="ltr" value={to} onChange={setTo} />
       <TextField label={c.reason} value={reason} onChange={setReason} maxLength={1000} />
     </FormDialog>
@@ -182,19 +187,21 @@ function ExtendDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
 }
 
 function DecideDialog({ d, approve, onClose }: { d: Detail; approve: boolean; onClose: () => void; onError: (m: string) => void }) {
+  const base = useContext(BaseCtx);
   const { t } = useT();
   const c = t.hse.capa;
   const submit = useSubmit();
   const [note, setNote] = useState('');
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={approve ? c.approve : c.rejectExt} description={c.extHelp} submitLabel={approve ? c.approve : c.rejectExt} canSubmit={approve || note.trim().length >= 3}
-      onSubmit={() => submit(() => api('POST', `/hse/actions/${d.id}/extension/decide`, { body: { approve, note: note.trim() || null } }))}>
+      onSubmit={() => submit(() => api('POST', `${base}/${d.id}/extension/decide`, { body: { approve, note: note.trim() || null } }))}>
       <TextField label={t.hse.caseUi.note} value={note} onChange={setNote} maxLength={1000} optional={approve} />
     </FormDialog>
   );
 }
 
 function EvidenceDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
+  const base = useContext(BaseCtx);
   const { t } = useT();
   const c = t.hse.capa;
   const submit = useSubmit();
@@ -203,7 +210,7 @@ function EvidenceDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const [note, setNote] = useState(d.evidenceNote ?? '');
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.evidence} description={c.evidenceHelp} submitLabel={c.saveEvidence}
-      onSubmit={() => submit(() => api('PUT', `/hse/actions/${d.id}/evidence`, { body: { fileIds: ids, note: note.trim() || null } }))}>
+      onSubmit={() => submit(() => api('PUT', `${base}/${d.id}/evidence`, { body: { fileIds: ids, note: note.trim() || null } }))}>
       <TextField label={c.evidenceNote} value={note} onChange={setNote} maxLength={1000} optional />
       <FilesInput value={ids} onChange={setIds} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={10} />
     </FormDialog>

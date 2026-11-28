@@ -29,7 +29,7 @@ export const PROFILE_LEVELS = ['company', 'legal-entity', 'operational-unit', 'p
 export type ProfileLevel = (typeof PROFILE_LEVELS)[number];
 
 /* the modules that take a profile (business modules with behaviour that changes with it) */
-export const PROFILED_MODULES = ['hse-quality', 'site', 'project-controls', 'forms'] as const;
+export const PROFILED_MODULES = ['hse-quality', 'quality', 'site', 'project-controls', 'forms'] as const;
 export type ProfiledModule = (typeof PROFILED_MODULES)[number];
 
 export type ControlBasis = 'legal' | 'safety' | 'security' | 'governance';
@@ -50,6 +50,13 @@ export interface Control {
 }
 
 export const CONTROLS: readonly Control[] = [
+  /* ---------- quality assurance and control (ADR-049) ---------- */
+  { id: 'quality.independent-verification', module: 'quality', from: 'professional', enforced: true,
+    name: n('Someone other than its requester records an inspection result; someone other than its author approves and verifies a nonconformity; someone other than who did it closes a punch item', 'Une autre personne que le demandeur saisit le résultat ; une autre que l\'auteur approuve et vérifie une non-conformité ; une autre que l\'exécutant clôt une réserve', 'نتیجه‌ی بازرسی را کسی جز درخواست‌کننده ثبت می‌کند؛ تصمیم و راستی‌آزمایی عدم انطباق با کسی جز ثبت‌کننده است؛ پانچ را کسی جز انجام‌دهنده می‌بندد') },
+  { id: 'quality.client-concession', module: 'quality', from: 'essentials', mandatory: 'governance', enforced: true,
+    name: n('A nonconforming work is kept as it is or repaired only with the client\'s agreement on record', 'Un ouvrage non conforme n\'est conservé ou réparé qu\'avec l\'accord du client enregistré', 'کار نامنطبق فقط با موافقت ثبت‌شده‌ی کارفرما به همان صورت پذیرفته یا تعمیر می‌شود') },
+  { id: 'quality.hold-points', module: 'quality', from: 'essentials', mandatory: 'governance', enforced: true,
+    name: n('A hold point not accepted stops the request of the later points of its work, unless quality control records why', 'Un point d\'arrêt non accepté bloque les points suivants, sauf dérogation motivée de la qualité', 'نقطه‌ی توقفِ پذیرفته‌نشده جلوی درخواست نقطه‌های بعدی را می‌گیرد، مگر کنترل کیفیت دلیلش را ثبت کند') },
   /* ---------- health and safety ---------- */
   { id: 'hse.investigation-before-close', module: 'hse-quality', from: 'essentials', mandatory: 'safety', enforced: true, requirements: ['RQ-OHS-01', 'RQ-OHS-02'],
     name: n('An injury beyond first aid, a permanent harm or a high-potential event is closed only with its investigation and root cause', 'Une blessure au-delà des premiers soins, un dommage permanent ou un événement à haut potentiel ne se clôt qu\'avec son analyse et sa cause racine', 'آسیب فراتر از کمک‌های اولیه، نقص دائم یا رویداد با پتانسیل زیاد فقط با بررسی و علت ریشه‌ای بسته می‌شود') },

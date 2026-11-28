@@ -4,7 +4,7 @@
    permission of it; the API checks both again on every call. Modules of later phases are listed without pages: if a
    company is entitled to one before its pages exist, its landing page says so instead of an empty screen. */
 import type { LucideIcon } from 'lucide-react';
-import { BarChart3, Boxes, Building, Factory, FileSignature, FileText, Gauge, HardHat, Handshake, Landmark, Leaf, Mail, ShieldAlert, ShieldCheck, ShoppingCart, Truck, Users, Wrench } from 'lucide-react';
+import { BarChart3, Boxes, Building, Factory, FileSignature, FileText, Gauge, HardHat, Handshake, Landmark, Leaf, Mail, ShieldAlert, ShieldCheck, ShoppingCart, Truck, Users, Wrench, BadgeCheck } from 'lucide-react';
 
 export type ModuleScope = 'company' | 'project' | 'hybrid';
 /* permission: the page opens for whoever holds it, or any one of a list */
@@ -37,7 +37,10 @@ export const BUSINESS_MODULES: WebModule[] = [
   { key: 'equipment', icon: Wrench, scope: 'hybrid', pages: [] },
   { key: 'hse-quality', icon: ShieldCheck, scope: 'hybrid', pages: [
     { path: 'hse', labelKey: 'hse', permission: ['hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage'], scope: 'project' },
-    { path: 'quality', labelKey: 'quality', permission: ['hse-quality.quality.view', 'hse-quality.quality.request', 'hse-quality.quality.manage'], scope: 'project' },
+  ] },
+  /* ADR-049: quality assurance and control, apart from health and safety */
+  { key: 'quality', icon: BadgeCheck, scope: 'hybrid', pages: [
+    { path: 'quality', labelKey: 'quality', permission: ['quality.record.view', 'quality.record.request', 'quality.record.manage'], scope: 'project' },
   ] },
   { key: 'risk', icon: ShieldAlert, scope: 'hybrid', pages: [] },
   { key: 'energy', icon: Leaf, scope: 'hybrid', pages: [] },

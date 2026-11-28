@@ -723,6 +723,7 @@ export const fr: Dict = {
     noneInProject: 'Aucun module projet n’est encore actif. Rapports de chantier, contrôle de projet, QHSE et autres arrivent dans les prochaines phases.',
   },
   moduleNames: {
+    quality: 'Assurance et contrôle qualité (QA/QC)',
     'project-controls': 'Contrôle de projet', site: 'Chantier et rapports journaliers', engineering: 'Ingénierie et documents', correspondence: 'Correspondance', procurement: 'Achats',
     inventory: 'Entrepôts et stocks', manufacturing: 'Production', sales: 'CRM et ventes', contracts: 'Contrats', subcontracts: 'Sous-traitance', finance: 'Finance',
     hr: 'Ressources humaines', equipment: 'Actifs et maintenance', 'hse-quality': 'QHSE', risk: 'Risques et sécurité des procédés', energy: 'Énergie', analytics: 'Analytique', 'company-management': 'Gestion de la société',

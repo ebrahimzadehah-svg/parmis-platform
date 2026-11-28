@@ -527,7 +527,8 @@ function Actions({ projectId }: { projectId: string }) {
 }
 
 /* selfVerify: the profile lets a safety officer verify his own action (Essentials, not at a high-risk place) */
-export function ActionTable({ rows, manage, me, names, withSource, selfVerify }: { rows: HseAction[]; manage: boolean; me: string; names: Record<string, string | null>; withSource?: boolean; selfVerify?: boolean }) {
+/* base: the API of the actions' source module (/hse/actions, /quality/actions) */
+export function ActionTable({ rows, manage, me, names, withSource, selfVerify, base = '/hse/actions' }: { rows: HseAction[]; manage: boolean; me: string; names: Record<string, string | null>; withSource?: boolean; selfVerify?: boolean; base?: string }) {
   const { t, fmt } = useT();
   const h = t.hse;
   const toast = useToast();
@@ -562,8 +563,8 @@ export function ActionTable({ rows, manage, me, names, withSource, selfVerify }:
           </tbody>
         </table>
       </div>
-      {dlg && <StepDialog a={dlg.a} step={dlg.step} onClose={() => setDlg(null)} onDone={(m) => toast(m)} />}
-      {sheet && <ActionSheet id={sheet} onClose={() => setSheet(null)} />}
+      {dlg && <StepDialog base={base} a={dlg.a} step={dlg.step} onClose={() => setDlg(null)} onDone={(m) => toast(m)} />}
+      {sheet && <ActionSheet base={base} id={sheet} onClose={() => setSheet(null)} />}
     </>
   );
 }
@@ -571,7 +572,7 @@ export function ActionTable({ rows, manage, me, names, withSource, selfVerify }:
 type ActStep = 'done' | 'verify' | 'review' | 'reopen' | 'cancel';
 export const STATE_TONE: Record<CapaState, Tone> = { assigned: 'warning', 'in-progress': 'warning', implemented: 'info', verified: 'info', effective: 'success', 'partially-effective': 'warning', ineffective: 'danger', completed: 'success', superseded: 'neutral', cancelled: 'neutral' };
 
-function StepDialog({ a, step, onClose, onDone }: { a: HseAction; step: ActStep; onClose: () => void; onDone: (m: string) => void }) {
+function StepDialog({ base, a, step, onClose, onDone }: { base: string; a: HseAction; step: ActStep; onClose: () => void; onDone: (m: string) => void }) {
   const { t } = useT();
   const toast = useToast();
   const h = t.hse;
@@ -582,7 +583,7 @@ function StepDialog({ a, step, onClose, onDone }: { a: HseAction; step: ActStep;
   const title = step === 'review' ? h.capa.review : h.stepTitles[step];
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={`${title}: ${a.title}`} description={step === 'review' ? h.capa.reviewHelp : h.stepHelp[step]} submitLabel={title} canSubmit={!needs || note.trim().length >= 3}
-      onSubmit={async () => { try { await api('POST', `/hse/actions/${a.id}/step`, { body: { step, note: note.trim() || null, ...(step === 'review' ? { outcome, residualRisk: residual || null } : {}) } }); invalidate('hse'); onDone(t.common.saved); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
+      onSubmit={async () => { try { await api('POST', `${base}/${a.id}/step`, { body: { step, note: note.trim() || null, ...(step === 'review' ? { outcome, residualRisk: residual || null } : {}) } }); invalidate('hse'); onDone(t.common.saved); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); throw e; } }}>
       {step === 'review' && <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label={h.capa.outcome} value={outcome} onChange={(v) => setOutcome(v as typeof outcome)} options={(['effective', 'partially-effective', 'ineffective'] as const).map((k) => ({ value: k, label: h.capa.states[k] }))} />
         <SelectField label={h.capa.residual} value={residual} onChange={(v) => setResidual(v as typeof residual)} options={[{ value: '', label: '—' }, ...(['low', 'medium', 'high', 'critical'] as const).map((k) => ({ value: k, label: h.capa.priorities[k] }))]} />

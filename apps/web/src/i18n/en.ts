@@ -721,6 +721,7 @@ export const en = {
     noneInProject: 'No project module is active yet. Site reports, project controls, HSE and other modules arrive in the next phases.',
   },
   moduleNames: {
+    quality: 'Quality Assurance and Control (QA/QC)',
     'project-controls': 'Project controls', site: 'Site and daily reports', engineering: 'Engineering and documents', correspondence: 'Correspondence', procurement: 'Procurement',
     inventory: 'Warehouse and inventory', manufacturing: 'Manufacturing', sales: 'CRM and sales', contracts: 'Contracts', subcontracts: 'Subcontracts', finance: 'Finance',
     hr: 'Human resources', equipment: 'Assets and maintenance', 'hse-quality': 'QHSE', risk: 'Risk and process safety', energy: 'Energy', analytics: 'Analytics', 'company-management': 'Company management',

@@ -6,7 +6,7 @@ import http from 'node:http';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
-const perms = ['hse-quality.quality.view', 'hse-quality.quality.request', 'hse-quality.quality.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+const perms = ['quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
@@ -141,7 +141,7 @@ const NCR1 = { ...QREG.ncrs[0], description: 'در بازرسی آرماتورب
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
-  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality'] }]],
+  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality'] }]],
   ['GET', /^\/company-core\/projects$/, () => [200, { items: [project] }]],
   ['GET', /^\/company-core\/projects\/[^/]+$/, () => [200, project]],
   ['GET', /^\/company-core\/people$/, () => [200, { items: [{ userId: U1, displayName: names[U1] }, { userId: U2, displayName: names[U2] }] }]],
@@ -164,12 +164,12 @@ const routes = [
     kpis: [{ id: 'trir', kind: 'lagging', name: { en: 'Total recordable incident rate (TRIR)', fa: 'نرخ موارد قابل ثبت (TRIR)', fr: 'TRIR' }, numerator: { en: 'Recordable cases', fa: 'موارد قابل ثبت (فراتر از کمک اولیه، هر نفر یک مورد)', fr: 'Cas' }, denominator: { en: 'Hours', fa: 'نفرساعت', fr: 'Heures' }, base: 200000, scope: { en: 'Workforce', fa: 'کارکنان و پیمانکاران؛ شخص ثالث جدا', fr: 'Salariés' }, source: 'OSHA 29 CFR 1904.7', version: 1, review: 'reviewed' }] }]],
   ['GET', /^\/hse\/incidents\/[^/]+\/obligations$/, () => [200, { country: 'FR', can: { manage: true }, names, items: [
     { id: 'fr-css-r441-3', jurisdiction: 'FR', authority: { en: 'CPAM', fa: 'صندوق بیمه‌ی درمان (CPAM)', fr: 'CPAM' }, title: { en: 'Declare the work accident', fa: 'اظهار حادثه‌ی کار', fr: 'Déclarer l\'accident du travail' }, reference: 'Code de la sécurité sociale, art. R441-3', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038423383', readOn: '2026-11-28', review: 'official-source-read', amount: 48, unit: 'working-hours', how: { en: '', fa: 'برخط در net-entreprises.fr', fr: '' }, note: { en: '', fa: 'ایراد مستدل تا ده روز کامل', fr: '' }, suggestion: 'yes', decision: null }] }]],
-  ['GET', /^\/hse\/quality\/(projects|units)\/[^/]+\/plan/, () => [200, { points: [
+  ['GET', /^\/quality\/(projects|units)\/[^/]+\/plan/, () => [200, { points: [
     { id: 'q1', seq: 1, type: 'R', title: 'گواهی مصالح و آزمایش بتن', active: true, reference: 'مشخصات فنی بند ۳-۲', criteria: null, responsible: 'QC پیمانکار', record: null, workKey: 'l:F1', status: 'passed' },
     { id: 'q2', seq: 2, type: 'H', title: 'آرماتوربندی پیش از بتن‌ریزی', active: true, reference: 'نقشه S-201', criteria: 'پوشش بتن ۵۰ میلی‌متر', responsible: 'کارفرما', record: null, workKey: 'l:F1', status: 'failed' },
     { id: 'q3', seq: 3, type: 'W', title: 'بتن‌ریزی', active: true, reference: null, criteria: 'اسلامپ ۸ تا ۱۲', responsible: 'کارفرما', record: null, workKey: 'l:F1', status: 'pending' }], inspections: [], can: { request: true, manage: true } }]],
-  ['GET', /^\/hse\/quality\/(projects|units)\/[^/]+$/, () => [200, QREG]],
-  ['GET', /^\/hse\/quality\/ncrs\/[^/]+$/, () => [200, NCR1]],
+  ['GET', /^\/quality\/(projects|units)\/[^/]+$/, () => [200, QREG]],
+  ['GET', /^\/quality\/ncrs\/[^/]+$/, () => [200, NCR1]],
   ['GET', /^\/hse\/lessons\/pending$/, () => [200, { items: [{ id: 'l1', reference: 'SA-0001', kind: 'alert', urgency: 'important', title: 'نشت فلنج هنگام تعویض پیچ زیر فشار', ackDue: '2026-11-30', publishedAt: '2026-11-28T08:00:00Z' }] }]],
   ['GET', /^\/hse\/lessons\/l1$/, () => [200, LESSON]],
   ['GET', /^\/hse\/lessons\/l2$/, () => [200, { ...LESSON, id: 'l2', reference: null, kind: 'lesson', urgency: 'routine', state: 'review', publishedAt: null, publishedBy: null, ackDue: null, ack: null, recipients: [], hints: ['phone'], mine: { sent: false, acknowledgedAt: null, note: null }, can: { edit: true, steps: ['publish', 'return'], selfApproval: false, acknowledge: false, remind: false } }]],

@@ -1522,7 +1522,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 /* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
    waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
 async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'project-controls', 'hse-quality'];
+  const keys = ['site', 'project-controls', 'hse-quality', 'quality'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -2127,8 +2127,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await val.record(ctxOf(officer), 'kpi', 'severity', { ...rv, version: 'v1', reviewerName: 'Dr. A. Rahimi', qualification: 'HSE performance specialist (IOGP)', verdict: 'confirmed-with-remarks', remarks: 'Cap of 180 days matches OSHA; say so on the screen' });
     record('validation: an indicator reviewed with remarks shows them; the review is kept, never changed', (await val.get(ctxOf(officer), 'kpi', 'severity')).status === 'validated-with-remarks'
       && (await cases.overview(ctxOf(officer), { from: '2026-01-01', to: '2026-01-31' })).kpis.find((k) => k.id === 'severity')?.companyReview?.status === 'validated-with-remarks');
-    /* ---------- quality control, step Q-1 (QUALITY_DESIGN.md) ---------- */
-    const { QualityService } = await import('./modules/hse-quality/application/quality.service');
+    /* ---------- quality assurance and control, its own module (ADR-049; QUALITY_DESIGN.md) ---------- */
+    const { QualityService } = await import('./modules/quality/application/quality.service');
     const q = app.get(QualityService);
     await grant(rep2, 'qc-engineer', pA);
     const W = { projectId: pA };
@@ -2164,8 +2164,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await q.updateNcr(ctxOf(rep2), n1.id, { cause: 'Vibration skipped at the corner', expectedVersion: await nv() });
     const na = await q.ncrAction(ctxOf(rep2), n1.id, { title: 'Brief the pour crew on vibration', owner: sup, dueOn: '2026-02-10', kind: 'corrective' });
     record('nonconformity: it is not closed while its corrective action is open', (await slug(q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() }))) === 'actions-open');
-    await hse.actionStep(ctxOf(sup), na.id, { step: 'done', note: 'Briefing held' });
-    await hse.actionStep(ctxOf(rep2), na.id, { step: 'verify', note: 'Attendance sheet checked' });
+    await q.actionStep(ctxOf(sup), na.id, { step: 'done', note: 'Briefing held' });
+    await q.actionStep(ctxOf(rep2), na.id, { step: 'verify', note: 'Attendance sheet checked' });
     await q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() });
     record('nonconformity: with its cause and its action verified by quality control, it closes', (await q.ncr(ctxOf(rep2), n1.id)).state === 'closed');
     /* punch list and dossier */

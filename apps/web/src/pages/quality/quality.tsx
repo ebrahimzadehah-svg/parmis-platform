@@ -1,4 +1,4 @@
-/* Quality control of a project or a site (docs/modules/QUALITY_DESIGN.md, step Q-1): the dossier of each work, its
+/* Quality assurance and control of a project or a site (ADR-049; docs/modules/QUALITY_DESIGN.md): the dossier of each work, its
    inspection and test plan with hold points, inspection requests and their results, nonconformities and the punch list.
    The rules are the server's (@pax/domain quality.ts); this page shows them and asks for the steps. */
 import { useMemo, useState } from 'react';
@@ -39,7 +39,7 @@ const SEV_TONE: Record<string, Tone> = { minor: 'neutral', major: 'warning', cri
 export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: string }) {
   const { t, fmt } = useT();
   const q = t.quality;
-  const base = `/hse/quality/${kind}/${id}`;
+  const base = `/quality/${kind}/${id}`;
   const r = useResource((signal) => api<Register>('GET', base, { signal }), [base], ['quality', 'hse']);
   const [view, setView] = useState<'works' | 'inspections' | 'ncrs' | 'punch'>('works');
   const [dlg, setDlg] = useState<null | 'ncr' | 'punch' | 'work'>(null);
@@ -140,7 +140,7 @@ function ResultDialog({ x, onClose }: { x: Inspection; onClose: () => void }) {
   const [ncr, setNcr] = useState(true);
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={`${q.recordResult}: ${x.number}`} submitLabel={t.common.save} canSubmit={result === 'accepted' || comments.trim().length >= 3}
-      onSubmit={async () => { const r = await api<{ ncrId: string | null }>('POST', `/hse/quality/inspections/${x.id}/result`, { body: { result, inspectorName: name.trim() || null, inspectorOrg: org.trim() || null, comments: comments.trim() || null, raiseNcr: result === 'rejected' && ncr } }); invalidate('quality'); if (r.ncrId) navigate(`/quality/ncr/${r.ncrId}`); }}>
+      onSubmit={async () => { const r = await api<{ ncrId: string | null }>('POST', `/quality/inspections/${x.id}/result`, { body: { result, inspectorName: name.trim() || null, inspectorOrg: org.trim() || null, comments: comments.trim() || null, raiseNcr: result === 'rejected' && ncr } }); invalidate('quality'); if (r.ncrId) navigate(`/quality/ncr/${r.ncrId}`); }}>
       <Segmented ariaLabel={q.result} value={result} onChange={(v) => setResult(v as Result)} options={(['accepted', 'accepted-with-comments', 'rejected'] as const).map((k) => ({ value: k, label: q.results[k] }))} />
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={q.inspector} value={name} onChange={setName} maxLength={200} optional />
@@ -326,7 +326,7 @@ function PunchList({ d, workName }: { d: Register; workName: (k: string) => stri
   const [cat, setCat] = useState<'all' | 'A' | 'B' | 'C'>('all');
   const [ret, setRet] = useState<Punch | null>(null);
   const rows = useMemo(() => d.punch.filter((p) => p.state !== 'void' && (cat === 'all' || p.category === cat)), [d.punch, cat]);
-  const step = async (p: Punch, s: 'ready' | 'close' | 'return', note: string | null = null) => { try { await api('POST', `/hse/quality/punch/${p.id}/step`, { body: { step: s, note } }); invalidate('quality'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
+  const step = async (p: Punch, s: 'ready' | 'close' | 'return', note: string | null = null) => { try { await api('POST', `/quality/punch/${p.id}/step`, { body: { step: s, note } }); invalidate('quality'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
   return (
     <Panel flush title={q.views.punch} actions={<Segmented ariaLabel={q.category} value={cat} onChange={(v) => setCat(v as typeof cat)} options={[{ value: 'all', label: q.all }, { value: 'A', label: 'A' }, { value: 'B', label: 'B' }, { value: 'C', label: 'C' }]} />}>
       {rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{q.noPunch}</p> : (
@@ -375,7 +375,7 @@ type NcrStepKey = 'propose' | 'approve' | 'reject-proposal' | 'implement' | 'ver
 export function NcrPage({ id }: { id: string }) {
   const { t, fmt } = useT();
   const q = t.quality;
-  const r = useResource((signal) => api<NcrDetail>('GET', `/hse/quality/ncrs/${id}`, { signal }), [id], ['quality', 'hse']);
+  const r = useResource((signal) => api<NcrDetail>('GET', `/quality/ncrs/${id}`, { signal }), [id], ['quality', 'hse']);
   const [dlg, setDlg] = useState<null | 'edit' | 'action' | { step: NcrStepKey }>(null);
   const flow: NcrState[] = ['open', 'proposed', 'approved', 'implemented', 'verified', 'closed'];
   return (
@@ -406,17 +406,17 @@ export function NcrPage({ id }: { id: string }) {
                   <dt className="text-fg-2">{q.cause}</dt><dd className={cn(!d.cause && d.state === 'verified' && 'text-danger')}>{d.cause ?? '—'}</dd>
                   {d.cost !== null && <><dt className="text-fg-2">{q.cost}</dt><dd className="num">{fmt.num(d.cost)} {d.currency}</dd></>}
                 </dl>
-                {d.files.length > 0 && <div className="mt-2"><FileChips ids={d.files.map((f) => f.id)} meta={Object.fromEntries(d.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/hse/quality/ncrs/${d.id}/files/${f}`} /></div>}
+                {d.files.length > 0 && <div className="mt-2"><FileChips ids={d.files.map((f) => f.id)} meta={Object.fromEntries(d.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/quality/ncrs/${d.id}/files/${f}`} /></div>}
               </Panel>
               <Panel flush title={q.actions} actions={d.can.addAction && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{t.hse.addAction}</Button>}>
-                {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{q.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={''} names={d.names} />}
+                {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{q.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={''} names={d.names} base="/quality/actions" />}
                 {d.state === 'verified' && d.blockers.openActions > 0 && <p className="border-t border-line px-3 py-2 text-2xs text-warning">{fill(q.openActions, { n: fmt.num(d.blockers.openActions) })}</p>}
               </Panel>
             </div>
             <Panel title={q.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {(q.ncrSteps as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? '—'}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>
           </div>
           {dlg === 'edit' && <NcrEdit d={d} onClose={() => setDlg(null)} />}
-          {dlg === 'action' && <NewActionDialog path={`/hse/quality/ncrs/${d.id}/actions`} onClose={() => { setDlg(null); invalidate('quality'); }} />}
+          {dlg === 'action' && <NewActionDialog path={`/quality/ncrs/${d.id}/actions`} onClose={() => { setDlg(null); invalidate('quality'); }} />}
           {dlg && typeof dlg === 'object' && <NcrStepDialog d={d} step={dlg.step} onClose={() => setDlg(null)} />}
         </div>
       )}</Loaded>
@@ -436,7 +436,7 @@ function NcrEdit({ d, onClose }: { d: NcrDetail; onClose: () => void }) {
   const cur = currency.trim().toUpperCase();
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={t.common.edit} submitLabel={t.common.save} wide canSubmit={cur === '' || /^[A-Z]{3}$/.test(cur)}
-      onSubmit={async () => { await api('PUT', `/hse/quality/ncrs/${d.id}`, { body: { description: description.trim() || null, requirement: requirement.trim() || null, containment: containment.trim() || null, cause: cause.trim() || null, cost: cost.trim() ? Number(cost) : null, currency: cur || null, expectedVersion: d.version } }); invalidate('quality'); }}>
+      onSubmit={async () => { await api('PUT', `/quality/ncrs/${d.id}`, { body: { description: description.trim() || null, requirement: requirement.trim() || null, containment: containment.trim() || null, cause: cause.trim() || null, cost: cost.trim() ? Number(cost) : null, currency: cur || null, expectedVersion: d.version } }); invalidate('quality'); }}>
       <TextField label={q.requirement} value={requirement} onChange={setRequirement} maxLength={1000} optional />
       <TextField label={q.description} value={description} onChange={setDescription} maxLength={8000} optional />
       <TextField label={q.containment} value={containment} onChange={setContainment} maxLength={2000} optional />
@@ -461,7 +461,7 @@ function NcrStepDialog({ d, step, onClose }: { d: NcrDetail; step: NcrStepKey; o
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={q.ncrSteps[step]} description={(q.ncrStepHelp as Record<string, string>)[step]} submitLabel={q.ncrSteps[step]}
       canSubmit={(!needsReason || note.trim().length >= 3) && (!needsClient || client.trim().length >= 2)}
-      onSubmit={async () => { await api('POST', `/hse/quality/ncrs/${d.id}/step`, { body: { step, disposition: step === 'propose' ? disposition : undefined, dispositionNote: step === 'propose' ? dnote.trim() || null : undefined, clientApproval: step === 'approve' ? client.trim() || null : undefined, note: note.trim() || null, expectedVersion: d.version } }); invalidate('quality'); }}>
+      onSubmit={async () => { await api('POST', `/quality/ncrs/${d.id}/step`, { body: { step, disposition: step === 'propose' ? disposition : undefined, dispositionNote: step === 'propose' ? dnote.trim() || null : undefined, clientApproval: step === 'approve' ? client.trim() || null : undefined, note: note.trim() || null, expectedVersion: d.version } }); invalidate('quality'); }}>
       {step === 'propose' && <>
         <SelectField label={q.disposition} value={disposition} onChange={setDisposition} options={(['rework', 'repair', 'use-as-is', 'reject', 'regrade'] as const).map((k) => ({ value: k, label: q.dispositions[k] }))} />
         <p className="text-2xs text-fg-2">{(q.dispositionHelp as Record<string, string>)[disposition]}</p>
