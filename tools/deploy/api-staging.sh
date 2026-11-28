@@ -150,7 +150,7 @@ cmd_selftest() {
 
 cmd_demo() {
   case "${1:-}" in
-    seed|reset|smtp-check|experiment-fulltext) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1" ;;
+    seed|reset|smtp-check|experiment-fulltext|ecosystem|ecosystem-reset) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1" ;;
     owner) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo owner EMAIL" >&2; exit 2; }
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner '$2'" ;;
     staff) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo staff EMAIL [NAME]" >&2; exit 2; }
@@ -163,7 +163,7 @@ cmd_demo() {
     owner-roles) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner-roles" ;;
     release-beta) shift; for k in "$@"; do [[ -z "$k" ]] && continue; [[ "$k" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo release-beta MODULE..." >&2; exit 2; }; done
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js release-beta $*" ;;
-    *) echo "usage: $0 demo seed|reset|smtp-check|owner EMAIL|owner-roles|release-beta MODULE..." >&2; exit 2 ;;
+    *) echo "usage: $0 demo seed|reset|ecosystem|ecosystem-reset|smtp-check|owner EMAIL|owner-roles|release-beta MODULE..." >&2; exit 2 ;;
   esac
 }
 

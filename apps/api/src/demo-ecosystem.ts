@@ -1,0 +1,170 @@
+/* The demonstration ecosystem on STAGING (ADR-051, gate 2): eight synthetic companies, one per industry family the
+   owner named (EPC, manufacturing, energy, trading, oil and gas, engineering, services, holding), each built the way
+   that industry works: factories and production lines, power plants grouped in a portfolio, a refinery with its
+   process units, warehouses without any project, subsidiaries under a holding. Everything goes through the
+   application's own services and their rules (structure, roles, entitlements, the quick incident report, the
+   nonconformity), never by writing tables directly. Reproducible: fixed names and dates; "ecosystem-reset" removes it
+   all, "ecosystem" builds it again the same way. Synthetic only: people are @example.invalid, every company and
+   place is invented and says so. Passwords are random, written to one file next to the environment (mode 600). */
+import { chmodSync, writeFileSync } from 'node:fs';
+import type { Kysely } from 'kysely';
+import { fromBin } from '@pax/db';
+import { systemContext, type RequestContext } from '@pax/shared';
+import type { INestApplicationContext } from '@nestjs/common';
+import { randomToken } from './kernel/crypto';
+import type { Database } from './kernel/db';
+import { purgeTenant, purgeUser } from './tools/purge';
+
+type UnitType = 'site' | 'facility' | 'factory' | 'production-line' | 'power-plant' | 'refinery' | 'process-plant' | 'warehouse' | 'distribution-center' | 'branch' | 'office';
+interface UnitSpec { code: string; name: string; type: UnitType; parent?: string; entity?: number; country?: string }
+interface Company {
+  slug: string; industry: string; name: string; legalName: string; country: string; currency: string; locale: 'fa' | 'en' | 'fr'; timezone: string;
+  entities?: { name: string; country: string; currency: string }[];
+  orgUnits: { code: string; name: string }[];
+  units: UnitSpec[];
+  projects: { code: string; name: string; start: string; end: string; unit?: string }[];
+  portfolio?: { code: string; name: string; type: string; of: ('units' | 'projects' | 'entities')[] };
+  incident: { at: string; occurredOn: string; title: string; eventTypes: string[]; potential: 'low' | 'medium' | 'high' | 'critical'; injured?: boolean; description: string };
+  ncr: { at: string; title: string; source: 'site' | 'supplier' | 'internal' | 'client'; severity: 'minor' | 'major' | 'critical'; description: string };
+}
+
+export const ECOSYSTEM: Company[] = [
+  { slug: 'demo-epc', industry: 'EPC', name: 'البرز صنعت (EPC نمونه)', legalName: 'شرکت البرز صنعت نمونه (سهامی خاص)', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran',
+    orgUnits: [{ code: 'ENG', name: 'مهندسی' }, { code: 'PROC', name: 'تأمین کالا' }, { code: 'CONST', name: 'اجرا' }],
+    units: [{ code: 'YARD-1', name: 'کارگاه ساخت و پیش‌ساخت (نمونه)', type: 'site' }],
+    projects: [{ code: 'EPC-01', name: 'توسعه‌ی واحد فرآورش گاز (نمونه)', start: '2026-03-21', end: '2028-03-20' }, { code: 'EPC-02', name: 'خط لوله‌ی ۲۴ اینچ نفت خام، ۸۵ کیلومتر (نمونه)', start: '2026-05-01', end: '2027-10-30' }],
+    portfolio: { code: 'PF-EPC', name: 'پروژه‌های EPC (نمونه)', type: 'project', of: ['projects'] },
+    incident: { at: 'project:EPC-01', occurredOn: '2026-11-12', title: 'سقوط آچار از تراز ۱۲ متری کنار گذرگاه', eventTypes: ['near-miss', 'dropped-object'], potential: 'high', description: 'آچار از دست جوشکار روی داربست افتاد؛ کسی زیر آن نبود.' },
+    ncr: { at: 'project:EPC-01', title: 'جوش سر به سر خط ۸ اینچ در رادیوگرافی رد شد', source: 'site', severity: 'major', description: 'تخلخل خوشه‌ای در جوش W-118؛ گزارش RT-0412.' } },
+  { slug: 'demo-mfg', industry: 'Manufacturing', name: 'سپید قطعه (تولید نمونه)', legalName: 'شرکت سپید قطعه نمونه', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran',
+    orgUnits: [{ code: 'PROD', name: 'تولید' }, { code: 'QA', name: 'تضمین کیفیت' }, { code: 'MNT', name: 'نگهداری و تعمیرات' }],
+    units: [{ code: 'FA1', name: 'کارخانه‌ی ریخته‌گری (نمونه)', type: 'factory' }, { code: 'FA1-L1', name: 'خط ریخته‌گری ۱', type: 'production-line', parent: 'FA1' }, { code: 'FA1-L2', name: 'خط ماشین‌کاری ۲', type: 'production-line', parent: 'FA1' },
+      { code: 'FA2', name: 'کارخانه‌ی مونتاژ (نمونه)', type: 'factory' }],
+    projects: [], portfolio: { code: 'PF-MFG', name: 'کارخانه‌ها (نمونه)', type: 'manufacturing', of: ['units'] },
+    incident: { at: 'unit:FA1-L2', occurredOn: '2026-11-08', title: 'گیر کردن انگشت در قالب پرس', eventTypes: ['injury'], potential: 'high', injured: true, description: 'حفاظ پرس برای تعویض قالب باز بود.' },
+    ncr: { at: 'unit:FA2', title: 'قطر داخلی بوش خارج از تلرانس (محموله‌ی تأمین‌کننده)', source: 'supplier', severity: 'major', description: '۴۰ قطعه از ۲۰۰ قطعه‌ی نمونه‌برداری‌شده رد شد.' } },
+  { slug: 'demo-energy', industry: 'Energy', name: 'تابش انرژی پاک (نمونه)', legalName: 'شرکت تابش انرژی پاک نمونه', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran',
+    orgUnits: [{ code: 'OPS', name: 'بهره‌برداری' }, { code: 'AM', name: 'مدیریت دارایی' }],
+    units: [{ code: 'SOL-1', name: 'نیروگاه خورشیدی ۱۰ مگاواتی (نمونه)', type: 'power-plant' }, { code: 'SOL-2', name: 'نیروگاه خورشیدی ۵ مگاواتی (نمونه)', type: 'power-plant' }, { code: 'WND-1', name: 'مزرعه‌ی بادی ۲۰ مگاواتی (نمونه)', type: 'power-plant' }],
+    projects: [], portfolio: { code: 'PF-PWR', name: 'نیروگاه‌ها (نمونه)', type: 'energy', of: ['units'] },
+    incident: { at: 'unit:SOL-1', occurredOn: '2026-11-03', title: 'جرقه در جعبه‌ی تقسیم اینورتر ۳ هنگام بازدید', eventTypes: ['near-miss', 'electrical'], potential: 'critical', description: 'کابل ایزوله نشده بود؛ کسی آسیب ندید.' },
+    ncr: { at: 'unit:SOL-2', title: 'گشتاور پیچ‌های سازه‌ی پنل کمتر از مقدار مشخصات', source: 'internal', severity: 'minor', description: 'در ۱۲ ردیف از ۸۰ ردیف.' } },
+  { slug: 'demo-trade', industry: 'Trading', name: 'Caspian Trading (exemple)', legalName: 'Caspian Trading SARL (exemple)', country: 'FR', currency: 'EUR', locale: 'fr', timezone: 'Europe/Paris',
+    entities: [{ name: 'Caspian Trading FZE (sample)', country: 'AE', currency: 'AED' }],
+    orgUnits: [{ code: 'SALES', name: 'Ventes' }, { code: 'LOG', name: 'Logistique' }],
+    units: [{ code: 'WH-LYS', name: 'Entrepôt de Lyon (exemple)', type: 'warehouse' }, { code: 'DC-MRS', name: 'Centre de distribution de Marseille (exemple)', type: 'distribution-center' }, { code: 'BR-DXB', name: 'Bureau de Dubaï (exemple)', type: 'branch', entity: 1, country: 'AE' }],
+    projects: [], portfolio: { code: 'PF-TRD', name: 'Sites commerciaux (exemple)', type: 'commercial', of: ['units'] },
+    incident: { at: 'unit:WH-LYS', occurredOn: '2026-11-14', title: 'Chariot élévateur contre un rack', eventTypes: ['property-damage', 'vehicle'], potential: 'medium', description: 'Rack endommagé, déchargé et isolé.' },
+    ncr: { at: 'unit:DC-MRS', title: 'Lot reçu avec emballages écrasés', source: 'supplier', severity: 'minor', description: '12 cartons sur 60.' } },
+  { slug: 'demo-oilgas', industry: 'Oil and gas', name: 'پالایش کارون (نمونه)', legalName: 'شرکت پالایش کارون نمونه', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran',
+    orgUnits: [{ code: 'OPS', name: 'بهره‌برداری' }, { code: 'TS', name: 'خدمات فنی' }, { code: 'HSE', name: 'ایمنی و محیط زیست' }],
+    units: [{ code: 'REF-1', name: 'پالایشگاه کارون (نمونه)', type: 'refinery' }, { code: 'CDU', name: 'واحد تقطیر اتمسفریک', type: 'process-plant', parent: 'REF-1' }, { code: 'HDS', name: 'واحد گوگردزدایی', type: 'process-plant', parent: 'REF-1' }],
+    projects: [{ code: 'TA-1405', name: 'تعمیرات اساسی واحد تقطیر ۱۴۰۵ (نمونه)', start: '2026-09-23', end: '2026-12-21', unit: 'CDU' }],
+    incident: { at: 'unit:CDU', occurredOn: '2026-11-06', title: 'نشت از درزگیر پمپ P-104B', eventTypes: ['loss-of-containment'], potential: 'high', description: 'حدود ۴۰ لیتر نفت سفید؛ پمپ متوقف و ایزوله شد.' },
+    ncr: { at: 'unit:REF-1', title: 'گواهی آزمون شیر ایمنی PSV-221 در پرونده نیست', source: 'internal', severity: 'major', description: 'در بازرسی پرونده‌ی تجهیزات.' } },
+  { slug: 'demo-eng', industry: 'Engineering', name: 'Pardis Engineering (sample)', legalName: 'Pardis Engineering Consultants (sample)', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris',
+    orgUnits: [{ code: 'PRC', name: 'Process' }, { code: 'MEC', name: 'Mechanical' }, { code: 'ELE', name: 'Electrical' }, { code: 'CIV', name: 'Civil' }],
+    units: [{ code: 'HQ', name: 'Head office (sample)', type: 'office' }],
+    projects: [{ code: 'ENG-01', name: 'FEED study, gas compression station (sample)', start: '2026-06-01', end: '2027-02-28' }, { code: 'ENG-02', name: 'Detail design, water treatment plant (sample)', start: '2026-09-01', end: '2027-08-31' }],
+    incident: { at: 'unit:HQ', occurredOn: '2026-11-17', title: 'Slip on a wet floor at the entrance', eventTypes: ['near-miss'], potential: 'low', description: 'No injury; the cleaning sign was missing.' },
+    ncr: { at: 'project:ENG-02', title: 'Drawing issued for construction without its check signature', source: 'internal', severity: 'major', description: 'Drawing WTP-C-2041 rev. B.' } },
+  { slug: 'demo-services', industry: 'Services', name: 'نیک خدمات (نمونه)', legalName: 'شرکت نیک خدمات نمونه', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran',
+    orgUnits: [{ code: 'FM', name: 'خدمات تأسیسات' }, { code: 'CLN', name: 'نظافت' }],
+    units: [{ code: 'S-TWR', name: 'برج اداری مشتری الف (نمونه)', type: 'site' }, { code: 'S-HSP', name: 'بیمارستان مشتری ب (نمونه)', type: 'site' }, { code: 'S-MAL', name: 'مرکز خرید مشتری ج (نمونه)', type: 'site' }],
+    projects: [], portfolio: { code: 'PF-FM', name: 'قراردادهای خدمات (نمونه)', type: 'facility', of: ['units'] },
+    incident: { at: 'unit:S-HSP', occurredOn: '2026-11-10', title: 'پاشیدن ماده‌ی ضدعفونی به چشم نظافتچی', eventTypes: ['injury'], potential: 'medium', injured: true, description: 'عینک ایمنی نزده بود؛ شست‌وشو و کمک اولیه.' },
+    ncr: { at: 'unit:S-MAL', title: 'شکایت مشتری از تأخیر رسیدگی به خرابی آسانسور', source: 'client', severity: 'minor', description: 'پاسخ پس از ۶ ساعت؛ تعهد قرارداد ۲ ساعت.' } },
+  { slug: 'demo-holding', industry: 'Holding', name: 'گروه پارسیان (هلدینگ نمونه)', legalName: 'شرکت گروه پارسیان نمونه (سهامی عام)', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran',
+    entities: [{ name: 'پارسیان سازه (زیرمجموعه‌ی نمونه)', country: 'IR', currency: 'IRR' }, { name: 'Parsian Europe SAS (filiale exemple)', country: 'FR', currency: 'EUR' }],
+    orgUnits: [{ code: 'BOARD', name: 'هیئت‌مدیره و راهبری' }, { code: 'FIN', name: 'مالی گروه' }],
+    units: [{ code: 'FA-PS', name: 'کارخانه‌ی بتن پارسیان (نمونه)', type: 'factory', entity: 1 }],
+    projects: [{ code: 'PS-01', name: 'مجتمع مسکونی پارسیان (نمونه)', start: '2026-04-01', end: '2028-06-30' }],
+    portfolio: { code: 'PF-GRP', name: 'شرکت‌های گروه (نمونه)', type: 'investment', of: ['entities'] },
+    incident: { at: 'unit:FA-PS', occurredOn: '2026-11-11', title: 'واژگونی جزئی میکسر در محوطه', eventTypes: ['vehicle', 'property-damage'], potential: 'high', description: 'زمین پس از باران نشست کرد؛ راننده آسیبی ندید.' },
+    ncr: { at: 'project:PS-01', title: 'مقاومت نمونه‌ی ۲۸ روزه‌ی بتن سقف طبقه‌ی ۴ کمتر از رده', source: 'site', severity: 'critical', description: 'C25 به‌جای C30؛ آزمایش غیرمخرب در جریان است.' } },
+];
+
+const PEOPLE = (slug: string) => [
+  { key: 'admin', email: `${slug}.admin@example.invalid`, name: 'Admin (synthetic)' },
+  { key: 'hse', email: `${slug}.hse@example.invalid`, name: 'HSE officer (synthetic)' },
+  { key: 'qc', email: `${slug}.qc@example.invalid`, name: 'Quality engineer (synthetic)' },
+  { key: 'ops', email: `${slug}.ops@example.invalid`, name: 'Operations manager (synthetic)' },
+] as const;
+
+export async function buildEcosystem(app: INestApplicationContext, database: Database, mig: Kysely<any>, credentialsFile: string) {
+  const { IdentityService } = await import('./modules/identity/public-api');
+  const { PlatformService } = await import('./modules/platform/public-api');
+  const { CompanyService, StructureService } = await import('./modules/company-core/public-api');
+  const { IncidentService } = await import('./modules/hse-quality/application/incident.service');
+  const { QualityService } = await import('./modules/quality/application/quality.service');
+  const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService); const structure = app.get(StructureService);
+  const incidents = app.get(IncidentService); const quality = app.get(QualityService);
+  const lines: string[] = [];
+  for (const c of ECOSYSTEM) {
+    if (await mig.selectFrom('plat_tenants').select('id').where('slug', '=', c.slug).executeTakeFirst()) { console.log(`ecosystem: ${c.slug} exists, kept`); continue; }
+    const ids: Record<string, string> = {};
+    for (const p of PEOPLE(c.slug)) { const pw = `${randomToken(15)}-${randomToken(6)}`; ids[p.key] = await identity.createUser(p.email, p.name, pw, { verified: true }); lines.push(`${p.email}\t${pw}`); }
+    const tid = await platform.createTenant({ slug: c.slug, displayName: c.name, kind: 'sandbox', country: c.country, locale: c.locale, timezone: c.timezone, currency: c.currency, createdVia: 'test' } as never);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'demo');
+    await platform.activateTenant(tid, 'demo');
+    for (const key of ['hse-quality', 'quality']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: `Demonstration ecosystem (${c.industry}), staging` } as never);
+    const { legalEntityId: le0 } = await company.setupCompany(tid, { name: c.name, legalName: c.legalName, country: c.country, currency: c.currency, locale: c.locale, timezone: c.timezone }, ids.admin!);
+    const sys: RequestContext = systemContext('demo-ecosystem', 'demo', tid);
+    const as = (key: string): RequestContext => ({ requestId: 'demo-ecosystem', actor: { kind: 'user', userId: ids[key]!, channel: 'ui' }, tenantId: tid, locale: c.locale, startedAt: Date.now() });
+    const entities = [le0];
+    for (const e of c.entities ?? []) { await platform.reserve(tid, 'legal_entities'); entities.push(await company.createLegalEntity(sys, { name: e.name, country: e.country, currency: e.currency, registrationNo: 'DEMO' }, ids.admin!)); }
+    const main = (await database.tenant(sys).selectFrom('core_org_units').select(['id', 'code']).execute()).find((u) => u.code === 'MAIN')!;
+    for (const o of c.orgUnits) await company.createOrgUnit(sys, { legalEntityId: le0, parentId: fromBin(main.id), code: o.code, name: o.name }, ids.admin!);
+    /* people and their roles, company-wide */
+    for (const key of ['hse', 'qc', 'ops']) { await platform.reserve(tid, 'users_full'); await company.activate(tid, ids[key]!, []); }
+    const members = await company.listMembers(sys);
+    const mid = (key: string) => members.find((m) => m.userId === ids[key])!.id;
+    for (const [key, role, why] of [['hse', 'hse-officer', 'Safety officer of the company'], ['qc', 'qc-engineer', 'Quality control of the company'], ['ops', 'executive', 'Operations management']] as const) {
+      await company.assignRole(sys, { membershipId: mid(key), roleKey: role, scope: { type: 'company', id: null }, reason: why }, ids.admin!);
+    }
+    /* operational units, parents first */
+    const unitIds: Record<string, string> = {};
+    for (const u of c.units) {
+      const b = { code: u.code, name: u.name, type: u.type, legalEntityId: entities[u.entity ?? 0]!, parentId: u.parent ? unitIds[u.parent] : null, status: 'active', country: u.country ?? c.country, timezone: c.timezone } as never;
+      await structure.createUnit(as('admin'), b);
+      const row = await database.tenant(sys).selectFrom('core_operational_units').select('id').where('code', '=', u.code).executeTakeFirstOrThrow();
+      unitIds[u.code] = fromBin(row.id);
+    }
+    const projectIds: Record<string, string> = {};
+    for (const p of c.projects) {
+      await platform.reserve(tid, 'active_projects');
+      projectIds[p.code] = await company.createProject(as('admin'), { code: p.code, name: p.name, legalEntityId: le0, orgUnitId: null, startDate: p.start, endDate: p.end }, ids.admin!);
+      await database.tenant(sys).updateTable('core_projects').set({ status: 'active' }).where('code', '=', p.code).execute();
+      if (p.unit) await structure.setProjectUnit(as('admin'), projectIds[p.code]!, unitIds[p.unit]!);
+    }
+    if (c.portfolio) {
+      await structure.createPortfolio(as('admin'), { code: c.portfolio.code, name: c.portfolio.name, type: c.portfolio.type } as never);
+      const pf = await database.tenant(sys).selectFrom('core_portfolios').select('id').where('code', '=', c.portfolio.code).executeTakeFirstOrThrow();
+      const add = [
+        ...(c.portfolio.of.includes('units') ? c.units.filter((u) => !u.parent).map((u) => ({ kind: 'operational-unit' as const, id: unitIds[u.code]! })) : []),
+        ...(c.portfolio.of.includes('projects') ? Object.values(projectIds).map((id) => ({ kind: 'project' as const, id })) : []),
+        ...(c.portfolio.of.includes('entities') ? entities.map((id) => ({ kind: 'legal-entity' as const, id })) : []),
+      ];
+      await structure.changeMembers(as('admin'), fromBin(pf.id), { add, remove: [] } as never);
+    }
+    /* one incident and one nonconformity, through the services and their rules */
+    const where = (at: string) => (at.startsWith('unit:') ? { unitId: unitIds[at.slice(5)]! } : { projectId: projectIds[at.slice(8)]! });
+    const i = c.incident;
+    await incidents.quickReport(as('hse'), where(i.at), { occurredOn: i.occurredOn, occurredTime: '10:15', title: i.title, location: null, description: i.description, immediateAction: null, eventTypes: i.eventTypes as never,
+      persons: i.injured ? [{ person: 'Worker A (synthetic)', employer: 'own', employerName: null }] : [], potential: i.potential, photos: [], privacy: true });
+    const n = c.ncr;
+    await quality.raiseNcr(as('qc'), where(n.at), { source: n.source, severity: n.severity, title: n.title, description: n.description, requirement: null, containment: null, workLabel: null } as never);
+    console.log(`ecosystem: ${c.slug} (${c.industry}) — ${entities.length} legal entit${entities.length > 1 ? 'ies' : 'y'}, ${c.units.length} units, ${c.projects.length} projects${c.portfolio ? ', 1 portfolio' : ''}, 4 people, 1 incident, 1 NCR`);
+  }
+  if (lines.length) { writeFileSync(credentialsFile, `# PAX staging demonstration ecosystem (synthetic). Remove with: node dist/demo.js ecosystem-reset\n${lines.join('\n')}\n`, { mode: 0o600, flag: 'a' }); chmodSync(credentialsFile, 0o600); }
+}
+
+export async function removeEcosystem(mig: Kysely<any>, auditDb: string | undefined, credentialsFile: string) {
+  for (const c of ECOSYSTEM) {
+    const t = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', c.slug).executeTakeFirst();
+    if (t) await purgeTenant(mig, fromBin(t.id), auditDb);
+    for (const p of PEOPLE(c.slug)) await purgeUser(mig, p.email);
+    console.log(`ecosystem: ${c.slug} removed`);
+  }
+  writeFileSync(credentialsFile, ''); chmodSync(credentialsFile, 0o600);
+}

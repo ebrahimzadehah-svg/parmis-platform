@@ -6,6 +6,8 @@
      node dist/demo.js release-beta <module> [...]   moves business modules from coming soon to beta (staging only)
      node dist/demo.js owner-roles      gives the owner's account in the demo company the safety officer, quality control and site
                                         manager roles (the owner is the administrator who is not a synthetic person)
+     node dist/demo.js ecosystem        builds the demonstration ecosystem: eight synthetic companies, one per industry
+                                        (ADR-051 gate 2; apps/api/src/demo-ecosystem.ts); "ecosystem-reset" removes it
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
                                         created that anyone sees; the address is never written to the repository)
@@ -24,6 +26,7 @@ import { envHome, loadEnv, readEnvFile } from './kernel/env';
 import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
+import { buildEcosystem, removeEcosystem } from './demo-ecosystem';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -34,6 +37,7 @@ const creds = (e: Record<string, string>): DbCredentials => ({ host: e.DB_HOST!,
 
 const SLUG = 'demo-parmis';
 const CREDENTIALS = resolve(home, '.pax-demo-credentials');
+const ECOSYSTEM_CREDENTIALS = resolve(home, '.pax-demo-ecosystem-credentials');
 const PEOPLE = [
   { key: 'admin', email: 'demo.admin@example.invalid', name: 'نگار رحیمی (مدیر سامانه)' },
   { key: 'manager', email: 'demo.manager@example.invalid', name: 'کاوه سعیدی (مدیرعامل)' },
@@ -57,6 +61,12 @@ const PEOPLE = [
       return;
     }
     if (cmd === 'experiment-fulltext') { await experimentFulltext(mig); return; }
+    if (cmd === 'ecosystem-reset') { await removeEcosystem(mig, appEnv.AUDIT_DB_NAME, ECOSYSTEM_CREDENTIALS); return; }
+    if (cmd === 'ecosystem') {
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try { await buildEcosystem(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
+      return;
+    }
     if (cmd === 'smtp-check') {
       const smtp = smtpFromEnv();
       if (!smtp) { console.error('smtp: not configured'); process.exitCode = 1; return; }
