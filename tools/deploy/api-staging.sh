@@ -228,6 +228,14 @@ REMOTE
   rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
   rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/index.html "$HOST:$CONSOLE_PUB/index.html"
   rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
+  # the readiness evidence of tools/qa/readiness.mjs (ADR-051 gate 7), when it was generated before publishing
+  if [[ -f apps/console/dist/qa/readiness.json ]]; then
+    remote "mkdir -p ~/$CONSOLE_PUB/qa"
+    rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/readiness.json"
+    curl -fsS -o /dev/null -w 'console-web: readiness evidence answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/readiness.json" || true
+  else
+    echo "console-web: no readiness evidence in this build (run: npm run qa:readiness)"
+  fi
   curl -fsS -o /dev/null -w 'console-web: / answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/" || true
 }
 

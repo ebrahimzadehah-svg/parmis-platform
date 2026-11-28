@@ -127,3 +127,76 @@ test('a procedure stage is done with its work sheet: guidance, a form refused wh
   await expect(card(page).locator('li', { hasText: 'Earlier stages of the procedure finished' })).not.toContainText('Containment verified');
   await shot(page, '09-stage-closed-with-sheet');
 });
+
+/* gate 5 on the local environment: the case goes all the way to its closing through the page. Before: the report,
+   the assessment, the investigation started and its three first stages (through the API, as the earlier tests do them
+   in the page) and the root cause (the scenario's back door: the investigation workspace has its own unit tests). */
+test('the whole lifecycle: investigation complete, an action done and verified, action plan and effectiveness, closed', async ({ page, request }) => {
+  const B = `${MOCK}/hse/incidents/e1`;
+  let v = 1;
+  const ok = async (r: Promise<{ ok: () => boolean; text: () => Promise<string> }>) => { const x = await r; expect(x.ok(), await x.text()).toBe(true); v++; };
+  await ok(request.put(`${B}/persons`, { data: { persons: [{ person: 'Fitter A', employer: 'subcontractor', injuryClass: 'medical', nature: 'fracture' }], expectedVersion: v } }));
+  await ok(request.post(`${B}/step`, { data: { step: 'assess', expectedVersion: v } }));
+  await ok(request.post(`${B}/step`, { data: { step: 'start-investigation', expectedVersion: v } }));
+  await ok(request.post(`${B}/procedure/stages/contain`, { data: { note: null, expectedVersion: v, data: { controls: ['work-stopped'], detail: 'Area closed by the supervisor', evidence: 'preserved', resumption: 'stopped', verifiedAt: '2026-11-27T11:00', onSite: true } } }));
+  await ok(request.post(`${B}/procedure/stages/prelim`, { data: { note: null, expectedVersion: v, data: { sequence: 'Clamp fell from level 4', sources: ['site-visit'], acts: ['line-of-fire'], permit: 'yes', jsa: 'partial', level: 'detailed' } } }));
+  await ok(request.put(`${B}/regulatory`, { data: { reportable: 'no', expectedVersion: v } }));
+  expect((await request.post(`${MOCK}/__e2e/e1/root-cause`)).status()).toBe(204);
+
+  await page.goto('/?lang=en#/hse/inc/e1');
+  /* the investigation can now be completed */
+  await expect(card(page).getByRole('heading', { name: 'Complete the investigation' })).toBeVisible();
+  await expect(card(page)).toHaveAttribute('data-next-action', 'ready');
+  await card(page).getByTestId('next-primary').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Investigation complete' }).click();
+  await expect(page.getByRole('navigation', { name: 'Where the case stands' }).locator('[aria-current="step"]')).toContainText('Close');
+  await shot(page, '10-investigation-complete');
+
+  /* an action is added from the Actions tab */
+  await page.getByRole('radiogroup', { name: 'Overview' }).getByRole('radio', { name: /^Actions/ }).click();
+  await page.getByRole('button', { name: 'Add an action' }).first().click();
+  const add = page.getByRole('dialog');
+  await add.getByLabel('Action', { exact: true }).fill('Fit toe boards on every level of the scaffold');
+  /* the owner is someone else: whoever does an action does not verify it (independent verification) */
+  await add.getByLabel('Owner').selectOption({ label: 'سارا احمدی' });
+  await add.getByRole('button', { name: 'Save' }).click();
+  await expect(add).toBeHidden();
+  await expect(card(page).getByRole('heading', { name: 'Carry out the corrective actions' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Where the case stands' }).locator('[aria-current="step"]')).toContainText('Actions');
+
+  /* its owner marks it done; someone verifies it */
+  await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Toe boards fitted on levels 1 to 6');
+  await page.getByRole('dialog').getByRole('button').filter({ hasText: /Done|Mark/ }).last().click();
+  await expect(card(page).getByRole('heading', { name: 'Verify the actions' })).toBeVisible();
+  await page.getByRole('button', { name: 'Verify', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button').filter({ hasText: /Verif/ }).last().click();
+  await expect(card(page).getByRole('heading', { name: 'Close the incident' })).toBeVisible();
+  await expect(card(page)).toHaveAttribute('data-next-action', 'blocked');
+  await shot(page, '11-actions-verified-stages-open');
+
+  /* the action plan and its effectiveness, each with its work sheet */
+  await card(page).locator('li', { hasText: 'Earlier stages of the procedure finished' }).getByRole('button', { name: 'Open' }).click();
+  const capa = page.locator('[data-stage-sheet="capa"]');
+  await expect(capa).toBeVisible();
+  for (const tick of ['Each validated root cause has at least one action', 'The hierarchy of controls was considered', 'Owners agreed and dates are realistic']) await capa.getByRole('checkbox', { name: tick }).click();
+  await capa.getByRole('radio', { name: 'Available' }).click();
+  await capa.getByTestId('sheet-submit').click();
+  await expect(page.locator('#stage-capa').getByText('Done', { exact: true })).toBeVisible();
+  await page.locator('#stage-effect span.text-base').first().click();
+  const eff = page.locator('[data-stage-sheet="effect"]');
+  await eff.getByRole('checkbox', { name: 'Site inspection' }).click();
+  await eff.getByRole('radio', { name: 'Effective', exact: true }).click();
+  await eff.getByLabel('Evidence').fill('Inspected levels 1 to 6 on 27 Nov: toe boards in place, no loose clamps');
+  await eff.getByRole('radio', { name: 'None' }).click();
+  await eff.getByTestId('sheet-submit').click();
+  await expect(page.locator('#stage-effect').getByText('Done', { exact: true })).toBeVisible();
+
+  /* nothing is missing: the case closes */
+  await expect(card(page)).toHaveAttribute('data-next-action', 'ready');
+  await card(page).getByTestId('next-primary').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close the case' }).click();
+  await expect(card(page).getByRole('heading', { name: 'Incident closed' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Where the case stands' }).locator('[aria-current="step"]')).toHaveCount(0);
+  await shot(page, '12-closed');
+});
