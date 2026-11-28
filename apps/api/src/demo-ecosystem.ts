@@ -97,8 +97,9 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
   const { CompanyService, StructureService } = await import('./modules/company-core/public-api');
   const { IncidentService } = await import('./modules/hse-quality/application/incident.service');
   const { QualityService } = await import('./modules/quality/application/quality.service');
+  const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
   const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService); const structure = app.get(StructureService);
-  const incidents = app.get(IncidentService); const quality = app.get(QualityService);
+  const incidents = app.get(IncidentService); const quality = app.get(QualityService); const roleTemplates = app.get(RoleTemplateService);
   const lines: string[] = [];
   for (const c of ECOSYSTEM) {
     if (await mig.selectFrom('plat_tenants').select('id').where('slug', '=', c.slug).executeTakeFirst()) { console.log(`ecosystem: ${c.slug} exists, kept`); continue; }
@@ -109,6 +110,8 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
     await platform.activateTenant(tid, 'demo');
     for (const key of ['hse-quality', 'quality']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: `Demonstration ecosystem (${c.industry}), staging` } as never);
     const { legalEntityId: le0 } = await company.setupCompany(tid, { name: c.name, legalName: c.legalName, country: c.country, currency: c.currency, locale: c.locale, timezone: c.timezone }, ids.admin!);
+    /* the roles of the entitled modules (safety officer, quality control…), as the ten-minute sync would make them */
+    await roleTemplates.sync(tid);
     const sys: RequestContext = systemContext('demo-ecosystem', 'demo', tid);
     const as = (key: string): RequestContext => ({ requestId: 'demo-ecosystem', actor: { kind: 'user', userId: ids[key]!, channel: 'ui' }, tenantId: tid, locale: c.locale, startedAt: Date.now() });
     const entities = [le0];
