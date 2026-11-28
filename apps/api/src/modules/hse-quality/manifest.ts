@@ -16,6 +16,12 @@ export const manifest = defineManifest({
     'hse-quality.record.view',
     /* classify, investigate, assign and verify actions, close and void, manual man-hours, names of private cases */
     'hse-quality.record.manage',
+    /* quality (step Q-1, QUALITY_DESIGN.md): see the plans, inspections, nonconformities and punch items */
+    'hse-quality.quality.view',
+    /* request inspections, raise nonconformities and punch items, mark one's punch items done */
+    'hse-quality.quality.request',
+    /* the inspection and test plans, results, dispositions, verification and closing */
+    'hse-quality.quality.manage',
   ],
   events: { emits: [], consumes: [] },
 });

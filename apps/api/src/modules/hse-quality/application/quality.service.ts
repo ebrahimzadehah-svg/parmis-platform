@@ -1,0 +1,398 @@
+/* Quality control, step Q-1 (docs/modules/QUALITY_DESIGN.md). At a project, or a site or plant without one: the
+   inspection and test plan of each work, inspection requests and their result, nonconformities with their disposition
+   and corrective actions (in the platform's action register), punch items, the dossier of each work and the quality
+   indicators. Rules: @pax/domain quality.ts. Separation of duties follows the profile's independence control. Nothing is
+   deleted: requests are cancelled and nonconformities voided with their reason. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import {
+  blockingHolds, checkNcrStep, checkPunchStep, dossier, ncrOpen, ncrTarget, pointStatus, punchTarget, qualityIndicators,
+  type Disposition, type InspectionFacts, type InspectionResult, type ItpPoint, type NcrState, type PunchCategory, type PunchState,
+} from '@pax/domain';
+import type { InspectionBody, InspectionResultBody, ItpBody, NcrBody, NcrDetailsBody, NcrStepBody, PunchBody, RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { DocumentsService } from '../../documents/public-api';
+import { NotificationService } from '../../notification/public-api';
+import { NumberingService } from '../../numbering/public-api';
+import { SiteService } from '../../site/public-api';
+import { CapaService } from '../../workflow/public-api';
+import { HseService, type Where } from './hse.service';
+
+type Row = Record<string, any>;
+const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
+const iso = (v: unknown) => (v ? `${String(v).replace(' ', 'T')}Z` : null);
+const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
+const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
+const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
+const invalid = (m: string, path: string) => new ProblemException(400, 'validation', m, {}, [{ path, message: 'invalid' }]);
+const state = (m: string) => new ProblemException(409, 'invalid-state', m);
+const P = { view: 'hse-quality.quality.view', request: 'hse-quality.quality.request', manage: 'hse-quality.quality.manage' } as const;
+const OWNER = (type: string, id: string) => ({ module: 'hse-quality', type, id });
+type Access = { db: Kysely<any>; me: string; view: boolean; request: boolean; manage: boolean; place: { projectId: string | null; unitId: string | null; legalEntityId: string | null; orgUnitId: string | null; code: string; name: string } };
+type Step = { at: string; by: string; step: string; note: string | null };
+
+@Injectable()
+export class QualityService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(HseService) private readonly hse: HseService,
+    @Inject(CapaService) private readonly capa: CapaService,
+    @Inject(NumberingService) private readonly numbering: NumberingService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SiteService) private readonly site: SiteService,
+  ) {}
+
+  /* ---------------------------------------------------------------- access */
+  private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Quality records are written by people'); return ctx.actor.userId; }
+  async access(ctx: RequestContext, w: Where): Promise<Access> {
+    const me = this.me(ctx);
+    const db = this.database.tenant(ctx);
+    let place: Access['place'];
+    if (w.projectId) {
+      const p = await this.company.getProject(ctx, w.projectId);
+      place = { projectId: p.id, unitId: p.operationalUnitId ?? null, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId, code: p.code, name: p.name };
+    } else {
+      if (!w.unitId) throw notFound();
+      const u = await db.selectFrom('core_operational_units').select(['code', 'name', 'legal_entity_id', 'org_unit_id']).where('id', '=', toBin(w.unitId)).executeTakeFirst();
+      if (!u) throw notFound();
+      place = { projectId: null, unitId: w.unitId, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null, code: u.code, name: u.name };
+    }
+    const scope = { projectId: place.projectId, legalEntityId: place.legalEntityId, orgUnitId: place.orgUnitId, operationalUnitId: place.unitId } as never;
+    const ok = async (perm: string) => (await this.authz.check(ctx, perm, scope)).allowed;
+    const manage = await ok(P.manage);
+    const request = manage || (await ok(P.request));
+    const view = request || (await ok(P.view));
+    if (!view) throw denied('Not on this place\'s quality records');
+    return { db, me, view, request, manage, place };
+  }
+  private whereOf(r: Row): Where { return r.project_id ? { projectId: fromBin(r.project_id) } : { unitId: fromBin(r.operational_unit_id) }; }
+  private at(a: Access) {
+    return (q: any) => (a.place.projectId ? q.where('project_id', '=', toBin(a.place.projectId)) : q.where('operational_unit_id', '=', toBin(a.place.unitId!)).where('project_id', 'is', null));
+  }
+  private placeCols(a: Access) {
+    return { project_id: a.place.projectId ? toBin(a.place.projectId) : null, operational_unit_id: a.place.unitId ? toBin(a.place.unitId) : null, legal_entity_id: a.place.legalEntityId ? toBin(a.place.legalEntityId) : null, org_unit_id: a.place.orgUnitId ? toBin(a.place.orgUnitId) : null };
+  }
+  private async independent(a: Access) { const c = await this.hse.controls(a.db, { projectId: a.place.projectId, unitId: a.place.unitId }); return c.map['hse.independent-verification'] ?? c.profile !== 'essentials'; }
+  private workKey(r: Row) { return r.work_item_id ? `i:${fromBin(r.work_item_id)}` : `l:${r.work_label ?? ''}`; }
+  private workOf(b: { workItemId?: string | null; workLabel?: string | null }) {
+    if (!b.workItemId && !b.workLabel?.trim()) return null;
+    return { work_item_id: b.workItemId ? toBin(b.workItemId) : null, work_label: b.workItemId ? null : b.workLabel!.trim() };
+  }
+  private async number(trx: Kysely<any>, a: Access, type: 'inspection' | 'ncr' | 'punch', id: string) {
+    const tag = type === 'inspection' ? 'IR' : type === 'ncr' ? 'NCR' : 'PL';
+    return this.numbering.next(trx, {
+      documentType: `hse.${type}`, scope: { projectId: a.place.projectId, operationalUnitId: a.place.projectId ? null : a.place.unitId, legalEntityId: a.place.legalEntityId, orgUnitId: a.place.orgUnitId }, date: today(), vars: { PRJ: a.place.code }, owner: { module: 'hse-quality', type, id },
+      fallback: { scope: a.place.projectId ? { type: 'project', id: a.place.projectId } : { type: 'operational-unit', id: a.place.unitId! }, pattern: `{PRJ}-${tag}-{SEQ:4}`, reset: 'never', calendar: 'persian', assignOn: 'submit' },
+    });
+  }
+  private hist(r: Row, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r.history, []), { at: new Date().toISOString(), by, step, note }].slice(-80)); }
+
+  /* ---------------------------------------------------------------- views */
+  private pointView(r: Row): ItpPoint & { reference: string | null; criteria: string | null; responsible: string | null; record: string | null; workKey: string } {
+    return { id: fromBin(r.id), seq: Number(r.seq), type: r.type, title: r.title, active: Boolean(r.active), reference: r.reference ?? null, criteria: r.criteria ?? null, responsible: r.responsible ?? null, record: r.record ?? null, workKey: this.workKey(r) };
+  }
+  private inspectionView(r: Row) {
+    return {
+      id: fromBin(r.id), number: r.number ?? null, workKey: this.workKey(r), workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label ?? null, pointIds: json<string[]>(r.point_ids, []),
+      location: r.location ?? null, quantity: r.quantity === null ? null : Number(r.quantity), plannedAt: iso(r.planned_at), state: r.state as InspectionFacts['state'], result: (r.result ?? null) as InspectionResult | null,
+      round: Number(r.round), previousId: r.previous_id ? fromBin(r.previous_id) : null, holdOverride: r.hold_override ?? null, requestedBy: fromBin(r.requested_by), requestedAt: iso(r.requested_at)!,
+      inspectedBy: r.inspected_by ? fromBin(r.inspected_by) : null, inspectorName: r.inspector_name ?? null, inspectorOrg: r.inspector_org ?? null, inspectedAt: iso(r.inspected_at), comments: r.comments ?? null, version: Number(r.version),
+    };
+  }
+  private ncrView(r: Row) {
+    return {
+      id: fromBin(r.id), number: r.number ?? null, workKey: this.workKey(r), workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label ?? null, inspectionId: r.inspection_id ? fromBin(r.inspection_id) : null,
+      source: r.source, severity: r.severity, title: r.title, description: r.description ?? null, requirement: r.requirement ?? null, containment: r.containment ?? null,
+      disposition: (r.disposition ?? null) as Disposition | null, dispositionNote: r.disposition_note ?? null, clientApproval: r.client_approval ?? null, cause: r.cause ?? null,
+      cost: r.cost === null || r.cost === undefined ? null : Number(r.cost), currency: r.currency ?? null, state: r.state as NcrState,
+      raisedBy: fromBin(r.raised_by), raisedAt: iso(r.raised_at)!, approvedBy: r.approved_by ? fromBin(r.approved_by) : null, verifiedBy: r.verified_by ? fromBin(r.verified_by) : null, closedAt: iso(r.closed_at), voidReason: r.void_reason ?? null,
+      projectId: r.project_id ? fromBin(r.project_id) : null, unitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, history: json<Step[]>(r.history, []), version: Number(r.version),
+    };
+  }
+  private punchView(r: Row) {
+    return {
+      id: fromBin(r.id), number: r.number ?? null, workKey: this.workKey(r), workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label ?? null, area: r.area ?? null, category: r.category as PunchCategory,
+      description: r.description, owner: r.owner_user_id ? fromBin(r.owner_user_id) : null, ownerName: r.owner_name ?? null, dueOn: day(r.due_on), state: r.state as PunchState,
+      overdue: (r.state === 'open' || r.state === 'ready') && !!r.due_on && day(r.due_on)! < today(), createdAt: iso(r.created_at)!, closedBy: r.closed_by ? fromBin(r.closed_by) : null, closedAt: iso(r.closed_at), history: json<Step[]>(r.history, []),
+    };
+  }
+
+  /* the register of a place: its works with their dossier, the requests, nonconformities and punch items, the indicators */
+  async register(ctx: RequestContext, w: Where) {
+    const a = await this.access(ctx, w);
+    const sel = (t: string) => this.at(a)(a.db.selectFrom(t).selectAll()).execute() as Promise<Row[]>;
+    const [pts, irs, ncrs, punch] = await Promise.all([sel('hse_itp_points'), sel('hse_inspections'), sel('hse_ncrs'), sel('hse_punch_items')]);
+    const items = a.place.projectId ? (await this.site.items(a.db, a.place.projectId).catch(() => [])).filter((x) => x.active) : [];
+    const points = pts.map((r) => this.pointView(r)).sort((x, y) => x.seq - y.seq);
+    const inspections = irs.map((r) => this.inspectionView(r)).sort((x, y) => y.requestedAt.localeCompare(x.requestedAt));
+    const ncrList = ncrs.map((r) => this.ncrView(r)).sort((x, y) => y.raisedAt.localeCompare(x.raisedAt));
+    const punchList = punch.map((r) => this.punchView(r)).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+    const keys = new Map<string, { key: string; workItemId: string | null; label: string; number: string | null }>();
+    for (const i of items) keys.set(`i:${i.id}`, { key: `i:${i.id}`, workItemId: i.id, label: i.title, number: i.number });
+    for (const x of [...points, ...inspections, ...ncrList, ...punchList]) if (!keys.has(x.workKey)) {
+      const item = x.workKey.startsWith('i:') ? items.find((i) => `i:${i.id}` === x.workKey) : null;
+      keys.set(x.workKey, { key: x.workKey, workItemId: x.workKey.startsWith('i:') ? x.workKey.slice(2) : null, label: item?.title ?? (x.workKey.startsWith('l:') ? x.workKey.slice(2) : '—'), number: item?.number ?? null });
+    }
+    const works = [...keys.values()].map((k) => {
+      const wp = points.filter((p) => p.workKey === k.key);
+      const d = dossier(wp, inspections.filter((i) => i.workKey === k.key), ncrList.filter((n) => n.workKey === k.key), punchList.filter((p) => p.workKey === k.key));
+      return { ...k, dossier: d };
+    }).filter((x) => x.dossier.points > 0 || inspections.some((i) => i.workKey === x.key) || ncrList.some((n) => n.workKey === x.key) || punchList.some((p) => p.workKey === x.key) || x.workItemId);
+    const indicators = qualityIndicators({ inspections, ncrs: ncrList.map((n) => ({ state: n.state, severity: n.severity, raisedAt: n.raisedAt, closedAt: n.closedAt })), punch: punchList, now: new Date().toISOString() });
+    return {
+      place: a.place, works, points, inspections, ncrs: ncrList.map(({ history, ...n }) => { void history; return n; }), punch: punchList.map(({ history, ...p }) => { void history; return p; }), indicators,
+      can: { view: a.view, request: a.request, manage: a.manage, independent: await this.independent(a) }, me: a.me,
+      names: await this.hse.names([...inspections.flatMap((i) => [i.requestedBy, i.inspectedBy ?? '']), ...ncrList.map((n) => n.raisedBy), ...punchList.flatMap((p) => [p.owner ?? '', p.closedBy ?? ''])]),
+    };
+  }
+
+  /* ---------------------------------------------------------------- inspection and test plan */
+  async savePlan(ctx: RequestContext, w: Where, b: ItpBody): Promise<void> {
+    const a = await this.access(ctx, w);
+    if (!a.manage) throw denied('Quality control writes the inspection and test plans');
+    const work = this.workOf(b);
+    if (!work) throw invalid('Name the work', 'workItemId');
+    const cur = await this.at(a)(a.db.selectFrom('hse_itp_points').selectAll()).where((eb: any) => (work.work_item_id ? eb('work_item_id', '=', work.work_item_id) : eb('work_label', '=', work.work_label))).execute() as Row[];
+    const now = instant(new Date());
+    await a.db.transaction().execute(async (trx) => {
+      const kept = new Set<string>();
+      for (const [i, p] of b.points.entries()) {
+        const values = { seq: i + 1, type: p.type, title: p.title, reference: p.reference ?? null, criteria: p.criteria ?? null, responsible: p.responsible ?? null, record: p.record ?? null, active: true, updated_by: toBin(a.me), updated_at: now };
+        const old = p.id ? cur.find((r) => fromBin(r.id) === p.id) : undefined;
+        if (old) { kept.add(p.id!); await trx.updateTable('hse_itp_points').set((eb) => ({ ...values, version: eb('version', '+', 1) })).where('id', '=', old.id).execute(); }
+        else await trx.insertInto('hse_itp_points').values({ id: toBin(uuidv7()), ...this.placeCols(a), ...work, ...values, created_by: toBin(a.me) }).execute();
+      }
+      /* a removed point is kept inactive: requests that named it still read it */
+      for (const r of cur) if (!kept.has(fromBin(r.id)) && r.active) await trx.updateTable('hse_itp_points').set({ active: false, updated_by: toBin(a.me), updated_at: now }).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'hse.itp.saved', objectModule: 'hse-quality', objectType: 'itp', projectId: a.place.projectId ?? undefined, changes: { work: b.workItemId ?? b.workLabel, points: b.points.length, holds: b.points.filter((p) => p.type === 'H').length } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- inspection requests */
+  private async facts(a: Access, workKeyRow: { work_item_id: Buffer | null; work_label: string | null }) {
+    const byWork = (q: any) => (workKeyRow.work_item_id ? q.where('work_item_id', '=', workKeyRow.work_item_id) : q.where('work_label', '=', workKeyRow.work_label));
+    const points = (await byWork(this.at(a)(a.db.selectFrom('hse_itp_points').selectAll())).execute() as Row[]).map((r) => this.pointView(r));
+    const inspections = (await byWork(this.at(a)(a.db.selectFrom('hse_inspections').selectAll())).execute() as Row[]).map((r) => this.inspectionView(r));
+    return { points, inspections };
+  }
+  async request(ctx: RequestContext, w: Where, b: InspectionBody): Promise<{ id: string; number: string }> {
+    const a = await this.access(ctx, w);
+    if (!a.request) throw denied('Requesting an inspection needs the right to request quality inspections');
+    const work = this.workOf(b);
+    if (!work) throw invalid('Name the work', 'workItemId');
+    const { points, inspections } = await this.facts(a, work);
+    const unknown = b.pointIds.filter((id) => !points.some((p) => p.id === id && p.active));
+    if (unknown.length) throw invalid('These points are not in the plan of this work', 'pointIds');
+    let round = 1;
+    if (b.previousId) {
+      const prev = inspections.find((i) => i.id === b.previousId);
+      if (!prev || prev.result !== 'rejected') throw state('A new round follows a rejected inspection');
+      round = prev.round + 1;
+    }
+    const holds = blockingHolds(points, b.pointIds, inspections);
+    if (holds.length) {
+      if (!a.manage || !b.holdOverride?.trim()) throw new ProblemException(409, 'hold-point', `Hold point not released: ${holds.map((h) => h.title).join(", ")}`, {}, holds.map((h) => ({ path: `holds.${h.id}`, message: h.title })));
+    }
+    const id = uuidv7();
+    return a.db.transaction().execute(async (trx) => {
+      const number = await this.number(trx, a, 'inspection', id);
+      await trx.insertInto('hse_inspections').values({
+        id: toBin(id), ...this.placeCols(a), ...work, number, point_ids: JSON.stringify(b.pointIds), location: b.location ?? null, quantity: b.quantity ?? null, planned_at: b.plannedAt ? instant(new Date(b.plannedAt)) : null,
+        state: 'requested', round, previous_id: b.previousId ? toBin(b.previousId) : null, hold_override: holds.length ? b.holdOverride!.trim() : null,
+        requested_by: toBin(a.me), requested_at: instant(new Date()), history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: 'request', note: holds.length ? b.holdOverride : null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
+      }).execute();
+      await this.audit.record(trx, ctx, { action: 'hse.inspection.requested', objectModule: 'hse-quality', objectType: 'inspection', objectId: id, projectId: a.place.projectId ?? undefined, changes: { points: b.pointIds.length, round, holdOverride: holds.length ? b.holdOverride : null } });
+      const qc = await this.company.holdersOf(trx, 'qc-engineer', { projectId: a.place.projectId, legalEntityId: a.place.legalEntityId, orgUnitId: a.place.orgUnitId, operationalUnitId: a.place.unitId } as never);
+      for (const u of qc.filter((x) => x !== a.me).slice(0, 20)) await this.notifications.notify(trx, { recipientUserId: u, kind: 'quality.inspection', title: number, body: b.plannedAt ?? undefined, link: this.link(a) });
+      return { id, number };
+    });
+  }
+  private link(a: Access) { return a.place.projectId ? `/p/${a.place.projectId}` : `/u/${a.place.unitId}`; }
+
+  private async inspectionRow(ctx: RequestContext, id: string) {
+    const r = await this.database.tenant(ctx).selectFrom('hse_inspections').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!r) throw notFound();
+    const a = await this.access(ctx, this.whereOf(r)).catch(() => { throw notFound(); });
+    return { r, a };
+  }
+  async result(ctx: RequestContext, id: string, b: InspectionResultBody): Promise<{ ncrId: string | null }> {
+    const { r, a } = await this.inspectionRow(ctx, id);
+    if (!a.manage) throw denied('Quality control records the result');
+    if (r.state !== 'requested') throw state('This request is not waiting for its inspection');
+    if ((await this.independent(a)) && fromBin(r.requested_by) === a.me) throw denied('Nobody records the result of their own request');
+    if (b.result !== 'accepted' && !b.comments?.trim()) throw invalid('Give the comments of the inspection', 'comments');
+    let ncrId: string | null = null;
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('hse_inspections').set((eb) => ({ state: 'inspected', result: b.result, inspected_by: toBin(a.me), inspector_name: b.inspectorName ?? null, inspector_org: b.inspectorOrg ?? null, inspected_at: instant(new Date()), comments: b.comments ?? null,
+        history: this.hist(r, a.me, `result:${b.result}`, b.comments ?? null), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'hse.inspection.inspected', objectModule: 'hse-quality', objectType: 'inspection', objectId: id, projectId: a.place.projectId ?? undefined, changes: { result: b.result, inspector: b.inspectorName ?? null } });
+      if (fromBin(r.requested_by) !== a.me) await this.notifications.notify(trx, { recipientUserId: fromBin(r.requested_by), kind: 'quality.result', title: r.number ?? '', body: b.result, link: this.link(a) });
+      if (b.result === 'rejected' && b.raiseNcr) {
+        ncrId = await this.insertNcr(trx, ctx, a, { workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label, inspectionId: id, source: 'inspection', severity: 'major', title: `${r.number}: ${b.comments!.slice(0, 250)}`, description: b.comments ?? null, requirement: null, containment: null });
+      }
+    });
+    return { ncrId };
+  }
+  async cancelInspection(ctx: RequestContext, id: string, note: string | null): Promise<void> {
+    const { r, a } = await this.inspectionRow(ctx, id);
+    if (!(a.manage || fromBin(r.requested_by) === a.me)) throw denied('Its requester or quality control cancels it');
+    if (r.state !== 'requested') throw state('Only a waiting request is cancelled');
+    if (!note?.trim()) throw invalid('Give the reason', 'note');
+    await a.db.updateTable('hse_inspections').set((eb) => ({ state: 'cancelled', history: this.hist(r, a.me, 'cancel', note), updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+    await this.audit.record(a.db, ctx, { action: 'hse.inspection.cancelled', objectModule: 'hse-quality', objectType: 'inspection', objectId: id, projectId: a.place.projectId ?? undefined, changes: { note } });
+  }
+
+  /* ---------------------------------------------------------------- nonconformities */
+  private async insertNcr(trx: Kysely<any>, ctx: RequestContext, a: Access, b: Omit<NcrBody, 'fileIds'>): Promise<string> {
+    const id = uuidv7();
+    const number = await this.number(trx, a, 'ncr', id);
+    await trx.insertInto('hse_ncrs').values({
+      id: toBin(id), ...this.placeCols(a), work_item_id: b.workItemId ? toBin(b.workItemId) : null, work_label: b.workItemId ? null : b.workLabel?.trim() || null, number, inspection_id: b.inspectionId ? toBin(b.inspectionId) : null,
+      source: b.source, severity: b.severity, title: b.title, description: b.description ?? null, requirement: b.requirement ?? null, containment: b.containment ?? null, state: 'open',
+      raised_by: toBin(a.me), raised_at: instant(new Date()), history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: 'raise', note: null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
+    }).execute();
+    await this.audit.record(trx, ctx, { action: 'hse.ncr.raised', objectModule: 'hse-quality', objectType: 'ncr', objectId: id, projectId: a.place.projectId ?? undefined, changes: { severity: b.severity, source: b.source, number } });
+    const qc = await this.company.holdersOf(trx, 'qc-engineer', { projectId: a.place.projectId, legalEntityId: a.place.legalEntityId, orgUnitId: a.place.orgUnitId, operationalUnitId: a.place.unitId } as never);
+    for (const u of qc.filter((x) => x !== a.me).slice(0, 20)) await this.notifications.notify(trx, { recipientUserId: u, kind: 'quality.ncr', title: `${number} — ${b.title}`, body: b.severity, link: `/quality/ncr/${id}` });
+    return id;
+  }
+  async raiseNcr(ctx: RequestContext, w: Where, b: NcrBody): Promise<{ id: string }> {
+    const a = await this.access(ctx, w);
+    if (!a.request) throw denied('Raising a nonconformity needs the right to request quality inspections');
+    return a.db.transaction().execute(async (trx) => {
+      const id = await this.insertNcr(trx, ctx, a, b);
+      if (b.fileIds?.length) await this.documents.sync(trx, ctx, OWNER('ncr', id), 'attachment', b.fileIds);
+      return { id };
+    });
+  }
+  private async ncrRow(ctx: RequestContext, id: string) {
+    const r = await this.database.tenant(ctx).selectFrom('hse_ncrs').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!r) throw notFound();
+    const a = await this.access(ctx, this.whereOf(r)).catch(() => { throw notFound(); });
+    return { r, a };
+  }
+  async ncr(ctx: RequestContext, id: string) {
+    const { r, a } = await this.ncrRow(ctx, id);
+    const v = this.ncrView(r);
+    const actions = (await this.capa.ofSource(a.db, { module: 'hse-quality', type: 'ncr', id })).map((x) => this.capa.view(x));
+    const files = await this.documents.list(a.db, OWNER('ncr', id), 'attachment');
+    const independent = await this.independent(a);
+    const facts = { state: v.state, author: v.raisedBy === a.me, manage: a.manage, request: a.request, independent, disposition: v.disposition, clientApproval: v.clientApproval, openActions: actions.filter((x) => !['effective', 'partially-effective', 'completed', 'superseded', 'cancelled'].includes(x.state)).length, hasCause: !!v.cause?.trim() };
+    const steps = (['propose', 'reject-proposal', 'approve', 'implement', 'verify', 'close', 'reopen', 'void'] as const).filter((s) => { const i = checkNcrStep(s, { ...facts, disposition: facts.disposition ?? 'rework', clientApproval: facts.clientApproval ?? 'x', hasCause: true, openActions: 0 }); return i === null; });
+    const work = v.workItemId && a.place.projectId ? (await this.site.items(a.db, a.place.projectId).catch(() => [])).find((x) => x.id === v.workItemId) : null;
+    return { ...v, place: a.place, work: work ? { number: work.number, title: work.title } : null, actions, files, can: { manage: a.manage, request: a.request, steps, edit: ncrOpen(v.state) && (a.manage || v.raisedBy === a.me), selfApproval: independent && v.raisedBy === a.me, addAction: a.manage && ncrOpen(v.state) }, blockers: { openActions: facts.openActions, cause: facts.hasCause },
+      names: await this.hse.names([v.raisedBy, v.approvedBy ?? '', v.verifiedBy ?? '', ...v.history.map((h) => h.by), ...actions.map((x) => x.owner)]) };
+  }
+  async updateNcr(ctx: RequestContext, id: string, b: NcrDetailsBody): Promise<void> {
+    const { r, a } = await this.ncrRow(ctx, id);
+    if (!ncrOpen(r.state)) throw state('A closed nonconformity does not change');
+    if (!(a.manage || fromBin(r.raised_by) === a.me)) throw denied('Its author or quality control changes it');
+    if (b.expectedVersion !== Number(r.version)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    await a.db.updateTable('hse_ncrs').set((eb) => ({ description: b.description ?? null, requirement: b.requirement ?? null, containment: b.containment ?? null, cause: b.cause ?? null, cost: b.cost ?? null, currency: b.currency ?? null, updated_by: toBin(a.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+  }
+  async ncrStep(ctx: RequestContext, id: string, b: NcrStepBody): Promise<void> {
+    const { r, a } = await this.ncrRow(ctx, id);
+    if (b.expectedVersion !== Number(r.version)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    const disposition = (b.step === 'propose' ? b.disposition ?? null : r.disposition ?? null) as Disposition | null;
+    const clientApproval = b.step === 'approve' ? b.clientApproval?.trim() || r.client_approval || null : r.client_approval ?? null;
+    const openActions = await this.capa.openOf(a.db, { module: 'hse-quality', type: 'ncr', id });
+    const issue = checkNcrStep(b.step, { state: r.state, author: fromBin(r.raised_by) === a.me, manage: a.manage, request: a.request, independent: await this.independent(a), disposition, clientApproval, openActions, hasCause: !!r.cause?.trim() });
+    if (issue === 'not-allowed') throw denied('Quality control takes this step');
+    if (issue === 'self-approval') throw denied('Someone other than its author approves and verifies it');
+    if (issue === 'disposition') throw invalid('Choose the disposition', 'disposition');
+    if (issue === 'client') throw new ProblemException(400, 'client-approval', 'Keeping or repairing a nonconforming work needs the client\'s agreement: give its reference', {}, [{ path: 'clientApproval', message: 'required' }]);
+    if (issue === 'cause') throw new ProblemException(409, 'cause-required', 'Record the cause before closing');
+    if (issue === 'actions') throw new ProblemException(409, 'actions-open', 'Its corrective actions are still open');
+    if (issue) throw state(`"${b.step}" is not possible from "${r.state}"`);
+    const note = b.note?.trim() || null;
+    if ((b.step === 'reject-proposal' || b.step === 'reopen' || b.step === 'void') && !note) throw invalid('Give the reason', 'note');
+    const now = instant(new Date());
+    const set: Record<string, unknown> = { state: ncrTarget(b.step), history: this.hist(r, a.me, b.step, note), updated_by: toBin(a.me), updated_at: now };
+    if (b.step === 'propose') Object.assign(set, { disposition, disposition_note: b.dispositionNote ?? null });
+    if (b.step === 'approve') Object.assign(set, { approved_by: toBin(a.me), approved_at: now, client_approval: clientApproval });
+    if (b.step === 'verify') Object.assign(set, { verified_by: toBin(a.me), verified_at: now });
+    if (b.step === 'close') Object.assign(set, { closed_by: toBin(a.me), closed_at: now });
+    if (b.step === 'reopen') Object.assign(set, { closed_by: null, closed_at: null, verified_by: null, verified_at: null });
+    if (b.step === 'void') set.void_reason = note;
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('hse_ncrs').set((eb) => ({ ...set, version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: `hse.ncr.${b.step}`, objectModule: 'hse-quality', objectType: 'ncr', objectId: id, projectId: a.place.projectId ?? undefined, changes: { from: r.state, to: set.state, disposition, clientApproval, note } });
+      if (fromBin(r.raised_by) !== a.me && ['approve', 'reject-proposal', 'close', 'reopen'].includes(b.step)) await this.notifications.notify(trx, { recipientUserId: fromBin(r.raised_by), kind: 'quality.ncr', title: `${r.number} — ${r.title}`, body: b.step, link: `/quality/ncr/${id}` });
+    });
+  }
+  async ncrAction(ctx: RequestContext, id: string, b: { title: string; owner: string; dueOn: string; kind: 'corrective' | 'preventive'; priority?: 'low' | 'medium' | 'high' | 'critical'; effectivenessCriteria?: string | null }): Promise<{ id: string }> {
+    const { r, a } = await this.ncrRow(ctx, id);
+    if (!a.manage) throw denied('Quality control assigns the corrective actions');
+    if (!ncrOpen(r.state)) throw state('Nothing is added to a closed nonconformity');
+    const member = await a.db.selectFrom('core_memberships').select('id').where('user_id', '=', toBin(b.owner)).where('status', '=', 'active').executeTakeFirst();
+    if (!member) throw invalid('The owner must be an active member', 'owner');
+    const c = await this.hse.controls(a.db, { projectId: a.place.projectId, unitId: a.place.unitId });
+    return a.db.transaction().execute(async (trx) => {
+      const aid = await this.capa.create(trx, ctx, { module: 'hse-quality', type: 'ncr', id, ref: { number: r.number } }, { projectId: a.place.projectId, operationalUnitId: a.place.unitId, legalEntityId: a.place.legalEntityId, orgUnitId: a.place.orgUnitId }, {
+        reference: `${r.number}/A`, title: b.title, kind: b.kind, priority: b.priority ?? 'medium', ownerUserId: b.owner, dueOn: b.dueOn, effectivenessCriteria: b.effectivenessCriteria ?? null, verification: true,
+      }, a.me, { title: b.title, body: `${r.number} · ${b.dueOn}`, href: `/quality/ncr/${id}` });
+      void c;
+      return { id: aid };
+    });
+  }
+  /* the steps on an action of a nonconformity: quality control manages them */
+  async actionRights(ctx: RequestContext, actionId: string) {
+    const x = await this.capa.row(this.database.tenant(ctx), actionId);
+    if (!x || x.source_module !== 'hse-quality' || x.source_type !== 'ncr') return null;
+    const { a } = await this.ncrRow(ctx, fromBin(x.source_id));
+    return { x, a, policy: { verification: true, independent: await this.independent(a), evidenceRequired: false } };
+  }
+  async ncrFile(ctx: RequestContext, id: string, fileId: string) { await this.ncrRow(ctx, id); return this.documents.read(ctx, fileId, OWNER('ncr', id)); }
+
+  /* ---------------------------------------------------------------- punch list */
+  async addPunch(ctx: RequestContext, w: Where, b: PunchBody): Promise<{ id: string }> {
+    const a = await this.access(ctx, w);
+    if (!a.request) throw denied('Adding a punch item needs the right to request quality inspections');
+    if (!b.owner && !b.ownerName?.trim()) throw invalid('Name who does it', 'owner');
+    const id = uuidv7();
+    return a.db.transaction().execute(async (trx) => {
+      const number = await this.number(trx, a, 'punch', id);
+      await trx.insertInto('hse_punch_items').values({
+        id: toBin(id), ...this.placeCols(a), work_item_id: b.workItemId ? toBin(b.workItemId) : null, work_label: b.workItemId ? null : b.workLabel?.trim() || null, number, area: b.area ?? null, category: b.category, description: b.description,
+        owner_user_id: b.owner ? toBin(b.owner) : null, owner_name: b.owner ? null : b.ownerName!.trim(), due_on: b.dueOn ?? null, state: 'open', history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: 'add', note: null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
+      }).execute();
+      await this.audit.record(trx, ctx, { action: 'hse.punch.added', objectModule: 'hse-quality', objectType: 'punch', objectId: id, projectId: a.place.projectId ?? undefined, changes: { category: b.category, number } });
+      if (b.owner && b.owner !== a.me) await this.notifications.notify(trx, { recipientUserId: b.owner, kind: 'quality.punch', title: `${number} — ${b.description.slice(0, 200)}`, body: b.dueOn ?? undefined, link: this.link(a) });
+      return { id };
+    });
+  }
+  async punchStep(ctx: RequestContext, id: string, step: 'ready' | 'close' | 'return' | 'void', note: string | null): Promise<void> {
+    const r = await this.database.tenant(ctx).selectFrom('hse_punch_items').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!r) throw notFound();
+    const a = await this.access(ctx, this.whereOf(r)).catch(() => { throw notFound(); });
+    const owner = !!r.owner_user_id && fromBin(r.owner_user_id) === a.me;
+    const issue = checkPunchStep(step, { state: r.state, owner, manage: a.manage, request: a.request, independent: await this.independent(a) });
+    if (issue === 'not-allowed') throw denied('Quality control takes this step');
+    if (issue === 'self-close') throw denied('Someone other than who did it closes it');
+    if (issue) throw state(`"${step}" is not possible from "${r.state}"`);
+    if ((step === 'return' || step === 'void') && !note?.trim()) throw invalid('Give the reason', 'note');
+    const now = instant(new Date());
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('hse_punch_items').set((eb) => ({ state: punchTarget(step), ...(step === 'close' ? { closed_by: toBin(a.me), closed_at: now } : step === 'return' ? { closed_by: null, closed_at: null } : {}), history: this.hist(r, a.me, step, note), updated_by: toBin(a.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: `hse.punch.${step}`, objectModule: 'hse-quality', objectType: 'punch', objectId: id, projectId: a.place.projectId ?? undefined, changes: { from: r.state, note } });
+    });
+  }
+
+  /* the point states of a work, for the plan screen */
+  async plan(ctx: RequestContext, w: Where, workKey: string) {
+    const a = await this.access(ctx, w);
+    const work = workKey.startsWith('i:') ? { work_item_id: toBin(workKey.slice(2)), work_label: null } : { work_item_id: null, work_label: workKey.slice(2) };
+    const { points, inspections } = await this.facts(a, work as never);
+    return { points: points.filter((p) => p.active).sort((x, y) => x.seq - y.seq).map((p) => ({ ...p, status: pointStatus(p, inspections) })), inspections, can: { request: a.request, manage: a.manage } };
+  }
+}

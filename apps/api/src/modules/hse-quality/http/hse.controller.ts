@@ -2,6 +2,7 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
+  itpBody, inspectionBody, inspectionResultBody, ncrBody, ncrDetailsBody, ncrStepBody, punchBody, punchStepBody, type ItpBody, type InspectionBody, type InspectionResultBody, type NcrBody, type NcrDetailsBody, type NcrStepBody, type PunchBody,
   validationReviewBody, type ValidationReviewBody, lessonAckBody, lessonBody, lessonQuery, lessonStepBody, type LessonBody, type LessonStepBody,
   actionDetailsBody, actionEvidenceBody, evidenceHoldBody, obligationDecisionBody, obligationSubmitBody, periodQuery, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
   type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
@@ -16,16 +17,18 @@ import { IncidentService } from '../application/incident.service';
 import { InvestigationService } from '../application/investigation.service';
 import { LessonService } from '../application/lesson.service';
 import { ValidationService } from '../application/validation.service';
+import { QualityService } from '../application/quality.service';
 
 const id = new ZodPipe(idParam);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const group = new ZodPipe(z.enum(['regulatory', 'kpi', 'classification', 'procedure', 'scenario']));
+const placeKind = new ZodPipe(z.enum(['projects', 'units']));
 const item = new ZodPipe(z.string().regex(/^[A-Za-z0-9._-]{1,80}$/));
 type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown };
 
 @Controller('v1/hse')
 export class HseController {
-  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService, @Inject(InvestigationService) private readonly inv: InvestigationService, @Inject(LessonService) private readonly lessons: LessonService, @Inject(ValidationService) private readonly validation: ValidationService) {}
+  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService, @Inject(InvestigationService) private readonly inv: InvestigationService, @Inject(LessonService) private readonly lessons: LessonService, @Inject(ValidationService) private readonly validation: ValidationService, @Inject(QualityService) private readonly quality: QualityService) {}
 
   private file(reply: Reply, f: { name: string; mime: string; bytes: Uint8Array }) {
     reply.header('content-type', f.mime);
@@ -194,6 +197,50 @@ export class HseController {
 
   @Delete('units/:uid/exposure/:eid') @Authenticated() @HttpCode(204)
   async removeUnitExposure(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Param('eid', id) eid: string) { await this.hse.removeExposure(ctx, { unitId: uid }, eid); }
+
+  /* ---------- quality control, step Q-1 (QUALITY_DESIGN.md): /hse/quality/{projects|units}/:id/... ---------- */
+  private qw(kind: string, id: string) { return kind === 'projects' ? { projectId: id } : { unitId: id }; }
+  @Get('quality/:kind/:pid') @Authenticated()
+  qRegister(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string) { return this.quality.register(ctx, this.qw(k, pid)); }
+
+  @Get('quality/:kind/:pid/plan') @Authenticated()
+  qPlan(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Query(new ZodPipe(z.strictObject({ work: z.string().min(3).max(220) }))) q: { work: string }) { return this.quality.plan(ctx, this.qw(k, pid), q.work); }
+
+  @Put('quality/:kind/:pid/plan') @Authenticated() @HttpCode(204)
+  async qSavePlan(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(itpBody)) b: ItpBody) { await this.quality.savePlan(ctx, this.qw(k, pid), b); }
+
+  @Post('quality/:kind/:pid/inspections') @Authenticated() @HttpCode(201)
+  qRequest(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(inspectionBody)) b: InspectionBody) { return this.quality.request(ctx, this.qw(k, pid), b); }
+
+  @Post('quality/inspections/:iid/result') @Authenticated()
+  qResult(@Ctx() ctx: RequestContext, @Param('iid', id) iid: string, @Body(new ZodPipe(inspectionResultBody)) b: InspectionResultBody) { return this.quality.result(ctx, iid, b); }
+
+  @Post('quality/inspections/:iid/cancel') @Authenticated() @HttpCode(204)
+  async qCancel(@Ctx() ctx: RequestContext, @Param('iid', id) iid: string, @Body(new ZodPipe(hseReasonBody)) b: { reason: string }) { await this.quality.cancelInspection(ctx, iid, b.reason); }
+
+  @Post('quality/:kind/:pid/ncrs') @Authenticated() @HttpCode(201)
+  qRaise(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(ncrBody)) b: NcrBody) { return this.quality.raiseNcr(ctx, this.qw(k, pid), b); }
+
+  @Get('quality/ncrs/:nid') @Authenticated()
+  qNcr(@Ctx() ctx: RequestContext, @Param('nid', id) nid: string) { return this.quality.ncr(ctx, nid); }
+
+  @Put('quality/ncrs/:nid') @Authenticated() @HttpCode(204)
+  async qNcrUpdate(@Ctx() ctx: RequestContext, @Param('nid', id) nid: string, @Body(new ZodPipe(ncrDetailsBody)) b: NcrDetailsBody) { await this.quality.updateNcr(ctx, nid, b); }
+
+  @Post('quality/ncrs/:nid/step') @Authenticated() @HttpCode(204)
+  async qNcrStep(@Ctx() ctx: RequestContext, @Param('nid', id) nid: string, @Body(new ZodPipe(ncrStepBody)) b: NcrStepBody) { await this.quality.ncrStep(ctx, nid, b); }
+
+  @Post('quality/ncrs/:nid/actions') @Authenticated() @HttpCode(201)
+  qNcrAction(@Ctx() ctx: RequestContext, @Param('nid', id) nid: string, @Body(new ZodPipe(hseActionBody)) b: HseActionBody) { return this.quality.ncrAction(ctx, nid, { title: b.title, owner: b.owner, dueOn: b.dueOn, kind: b.kind, priority: b.priority, effectivenessCriteria: b.effectivenessCriteria ?? null }); }
+
+  @Get('quality/ncrs/:nid/files/:fid') @Authenticated()
+  async qNcrFile(@Ctx() ctx: RequestContext, @Param('nid', id) nid: string, @Param('fid', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.quality.ncrFile(ctx, nid, fid)); }
+
+  @Post('quality/:kind/:pid/punch') @Authenticated() @HttpCode(201)
+  qPunch(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(punchBody)) b: PunchBody) { return this.quality.addPunch(ctx, this.qw(k, pid), b); }
+
+  @Post('quality/punch/:xid/step') @Authenticated() @HttpCode(204)
+  async qPunchStep(@Ctx() ctx: RequestContext, @Param('xid', id) xid: string, @Body(new ZodPipe(punchStepBody)) b: { step: 'ready' | 'close' | 'return' | 'void'; note?: string | null }) { await this.quality.punchStep(ctx, xid, b.step, b.note ?? null); }
 
   /* ---------- specialist validation register (ADR-047 phase 6) ---------- */
   @Get('validation') @Authenticated()

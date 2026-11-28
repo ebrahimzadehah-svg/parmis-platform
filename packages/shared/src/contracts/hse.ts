@@ -193,3 +193,23 @@ export const validationReviewBody = z.strictObject({
   jurisdiction: z.string().max(10).nullable().optional(), verdict: z.enum(['confirmed', 'confirmed-with-remarks', 'rejected']), remarks: text(8000), reviewedOn: date, confirmed: z.boolean(), fileIds: z.array(uuid).max(10),
 });
 export type ValidationReviewBody = z.infer<typeof validationReviewBody>;
+/* quality control, step Q-1 (QUALITY_DESIGN.md) */
+const work = { workItemId: uuid.nullable().optional(), workLabel: z.string().trim().max(200).nullable().optional() };
+export const itpBody = z.strictObject({ ...work, points: z.array(z.strictObject({
+  id: uuid.optional(), type: z.enum(['H', 'W', 'R', 'I']), title: z.string().trim().min(2).max(300), reference: text(300), criteria: text(1000), responsible: text(200), record: text(200),
+})).max(200) });
+export const inspectionBody = z.strictObject({ ...work, pointIds: z.array(uuid).min(1).max(50), location: text(300), quantity: z.number().min(0).max(1e12).nullable().optional(), plannedAt: z.string().datetime().nullable().optional(), holdOverride: text(500), previousId: uuid.nullable().optional() });
+export const inspectionResultBody = z.strictObject({ result: z.enum(['accepted', 'accepted-with-comments', 'rejected']), inspectorName: text(200), inspectorOrg: text(200), comments: text(3000), raiseNcr: z.boolean().optional() });
+export const ncrBody = z.strictObject({ ...work, inspectionId: uuid.nullable().optional(), source: z.enum(['inspection', 'site', 'supplier', 'client', 'audit', 'internal']), severity: z.enum(['minor', 'major', 'critical']),
+  title: z.string().trim().min(3).max(300), description: text(8000), requirement: text(1000), containment: text(2000), fileIds: z.array(uuid).max(10).optional() });
+export const ncrDetailsBody = z.strictObject({ description: text(8000), requirement: text(1000), containment: text(2000), cause: text(8000), cost: z.number().min(0).max(1e12).nullable().optional(), currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(), expectedVersion: z.number().int() });
+export const ncrStepBody = z.strictObject({ step: z.enum(['propose', 'approve', 'reject-proposal', 'implement', 'verify', 'close', 'reopen', 'void']), disposition: z.enum(['rework', 'repair', 'use-as-is', 'reject', 'regrade']).optional(), dispositionNote: text(2000), clientApproval: text(200), note: text(1000), expectedVersion: z.number().int() });
+export const punchBody = z.strictObject({ ...work, area: text(200), category: z.enum(['A', 'B', 'C']), description: z.string().trim().min(3).max(2000), owner: uuid.nullable().optional(), ownerName: text(200), dueOn: date.nullable().optional() });
+export const punchStepBody = z.strictObject({ step: z.enum(['ready', 'close', 'return', 'void']), note: text(1000) });
+export type ItpBody = z.infer<typeof itpBody>;
+export type InspectionBody = z.infer<typeof inspectionBody>;
+export type InspectionResultBody = z.infer<typeof inspectionResultBody>;
+export type NcrBody = z.infer<typeof ncrBody>;
+export type NcrDetailsBody = z.infer<typeof ncrDetailsBody>;
+export type NcrStepBody = z.infer<typeof ncrStepBody>;
+export type PunchBody = z.infer<typeof punchBody>;

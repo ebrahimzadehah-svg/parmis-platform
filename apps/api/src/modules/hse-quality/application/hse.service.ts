@@ -130,6 +130,16 @@ export class HseService {
   private async actionRow(ctx: RequestContext, actionId: string) {
     const x = await this.capa.row(this.db(ctx), actionId);
     if (!x || x.source_module !== 'hse-quality') throw notFound();
+    /* the actions of a nonconformity follow the quality rights of its place (Q-1) */
+    if (x.source_type === 'ncr') {
+      const me = this.me(ctx);
+      const scope = this.scopeOf(x);
+      const manage = await this.can(ctx, 'hse-quality.quality.manage', scope);
+      const view = manage || (await this.can(ctx, 'hse-quality.quality.view', scope));
+      const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === me;
+      if (!owner && !view) throw notFound();
+      return { x, a: { me, db: this.db(ctx), manage, view }, owner };
+    }
     const a = await this.accessAt(ctx, this.where(x)).catch(() => { throw notFound(); });
     const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === a.me;
     if (!owner && !a.view) throw notFound();
@@ -141,7 +151,7 @@ export class HseService {
     const c = await this.controls(db, this.where(x));
     return { verification: true, independent: c.on('hse.independent-verification'), evidenceRequired: c.on('hse.action-evidence') };
   }
-  private linkOf(x: Row) { return `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}`; }
+  private linkOf(x: Row) { return x.source_type === 'ncr' ? `/quality/ncr/${fromBin(x.source_id)}` : `/hse/${x.source_type === 'incident' ? 'inc' : 'obs'}/${fromBin(x.source_id)}`; }
   async action(ctx: RequestContext, actionId: string) {
     const { x, a } = await this.actionRow(ctx, actionId);
     const v = this.actionView(x);

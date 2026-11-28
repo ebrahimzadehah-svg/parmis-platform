@@ -243,7 +243,7 @@ export class CapaService {
      the key of the last one is kept on the action. */
   linkOf(x: Row): string | null {
     if (x.link) return x.link as string;
-    if (x.source_module === 'hse-quality') return `/hse/${x.source_type === 'observation' ? 'obs' : 'inc'}/${fromBin(x.source_id)}`;
+    if (x.source_module === 'hse-quality') return x.source_type === 'ncr' ? `/quality/ncr/${fromBin(x.source_id)}` : `/hse/${x.source_type === 'observation' ? 'obs' : 'inc'}/${fromBin(x.source_id)}`;
     return null;
   }
   async followUpAll(deadline: number): Promise<{ tenants: number; sent: number }> {

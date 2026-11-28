@@ -2127,6 +2127,57 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await val.record(ctxOf(officer), 'kpi', 'severity', { ...rv, version: 'v1', reviewerName: 'Dr. A. Rahimi', qualification: 'HSE performance specialist (IOGP)', verdict: 'confirmed-with-remarks', remarks: 'Cap of 180 days matches OSHA; say so on the screen' });
     record('validation: an indicator reviewed with remarks shows them; the review is kept, never changed', (await val.get(ctxOf(officer), 'kpi', 'severity')).status === 'validated-with-remarks'
       && (await cases.overview(ctxOf(officer), { from: '2026-01-01', to: '2026-01-31' })).kpis.find((k) => k.id === 'severity')?.companyReview?.status === 'validated-with-remarks');
+    /* ---------- quality control, step Q-1 (QUALITY_DESIGN.md) ---------- */
+    const { QualityService } = await import('./modules/hse-quality/application/quality.service');
+    const q = app.get(QualityService);
+    await grant(rep2, 'qc-engineer', pA);
+    const W = { projectId: pA };
+    const work = { workLabel: 'Foundation F1' };
+    record('quality: a site supervisor does not write the inspection and test plan', (await slug(q.savePlan(ctxOf(sup), W, { ...work, points: [{ type: 'R', title: 'Certificates' }] }))) === 'permission-denied');
+    await q.savePlan(ctxOf(rep2), W, { ...work, points: [{ type: 'R', title: 'Material certificates' }, { type: 'H', title: 'Rebar before casting', criteria: 'Cover 50 mm' }, { type: 'W', title: 'Concrete pour' }] });
+    const plan1 = await q.plan(ctxOf(sup), W, 'l:Foundation F1');
+    const [pt1, pt2, pt3] = plan1.points;
+    record('quality: the points of the plan, in order, each with its type', plan1.points.length === 3 && pt2?.type === 'H' && pt2.status === 'pending');
+    record('quality: a hold point not released stops the request of a later point', (await slug(q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] }))) === 'hold-point');
+    const ir1 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt1!.id, pt2!.id], location: 'Axis A-C' });
+    record('quality: an inspection request is numbered and names its points by id', /^SP-IR-\d{4}$/.test(ir1.number), ir1.number);
+    record('quality: the requester does not record the result of their own request', (await slug(q.result(ctxOf(sup), ir1.id, { result: 'accepted' }))) === 'permission-denied');
+    record('quality: a rejection gives its comments', (await slug(q.result(ctxOf(rep2), ir1.id, { result: 'rejected' }))) === 'validation');
+    const res1 = await q.result(ctxOf(rep2), ir1.id, { result: 'rejected', comments: 'Concrete cover below 40 mm at axis B', inspectorName: 'M. Client', inspectorOrg: 'Employer', raiseNcr: true });
+    record('quality: a rejected inspection keeps the hold point closed and raises its nonconformity', !!res1.ncrId && (await slug(q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] }))) === 'hold-point'
+      && (await q.ncr(ctxOf(rep2), res1.ncrId!)).source === 'inspection');
+    const ir2 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt2!.id], previousId: ir1.id });
+    await q.result(ctxOf(rep2), ir2.id, { result: 'accepted' });
+    const ir3 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] });
+    const reg1 = await q.register(ctxOf(rep2), W);
+    record('quality: after its new round is accepted the hold point is released; first-time pass counts the first round only',
+      !!ir3.id && reg1.inspections.find((x) => x.id === ir2.id)?.round === 2 && reg1.indicators.firstTimePass === 0, String(reg1.indicators.firstTimePass));
+    /* a nonconformity through its disposition to its closing */
+    const n1 = await q.raiseNcr(ctxOf(sup), W, { ...work, source: 'site', severity: 'minor', title: 'Honeycombing on the east face', requirement: 'Spec 03 30 00 §3.8' });
+    const nv = async () => (await q.ncr(ctxOf(rep2), n1.id)).version;
+    await q.ncrStep(ctxOf(sup), n1.id, { step: 'propose', disposition: 'use-as-is', dispositionNote: 'Surface only', expectedVersion: await nv() });
+    record('nonconformity: keeping a nonconforming work as it is needs the client\'s agreement', (await slug(q.ncrStep(ctxOf(rep2), n1.id, { step: 'approve', expectedVersion: await nv() }))) === 'client-approval');
+    await q.ncrStep(ctxOf(rep2), n1.id, { step: 'approve', clientApproval: 'Letter EMP-2026-118', expectedVersion: await nv() });
+    await q.ncrStep(ctxOf(sup), n1.id, { step: 'implement', note: 'Patched with repair mortar', expectedVersion: await nv() });
+    await q.ncrStep(ctxOf(rep2), n1.id, { step: 'verify', expectedVersion: await nv() });
+    record('nonconformity: it is not closed without its cause', (await slug(q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() }))) === 'cause-required');
+    await q.updateNcr(ctxOf(rep2), n1.id, { cause: 'Vibration skipped at the corner', expectedVersion: await nv() });
+    const na = await q.ncrAction(ctxOf(rep2), n1.id, { title: 'Brief the pour crew on vibration', owner: sup, dueOn: '2026-02-10', kind: 'corrective' });
+    record('nonconformity: it is not closed while its corrective action is open', (await slug(q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() }))) === 'actions-open');
+    await hse.actionStep(ctxOf(sup), na.id, { step: 'done', note: 'Briefing held' });
+    await hse.actionStep(ctxOf(rep2), na.id, { step: 'verify', note: 'Attendance sheet checked' });
+    await q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() });
+    record('nonconformity: with its cause and its action verified by quality control, it closes', (await q.ncr(ctxOf(rep2), n1.id)).state === 'closed');
+    /* punch list and dossier */
+    const pl = await q.addPunch(ctxOf(sup), W, { ...work, category: 'A', description: 'Missing waterstop at joint J3', owner: sup, dueOn: '2026-02-01' });
+    await q.punchStep(ctxOf(sup), pl.id, 'ready', 'Fitted');
+    record('punch: whoever did it does not close it; quality control does', (await slug(q.punchStep(ctxOf(sup), pl.id, 'close', null))) === 'permission-denied');
+    await q.punchStep(ctxOf(rep2), pl.id, 'close', null);
+    const reg2 = await q.register(ctxOf(rep2), W);
+    const f1 = reg2.works.find((w) => w.key === 'l:Foundation F1')!;
+    record('dossier: the work is not ready while a point is waiting or a nonconformity is open', !f1.dossier.ready && f1.dossier.missing.includes('ncr') && f1.dossier.punchOpen.A === 0, JSON.stringify(f1.dossier.missing));
+    record('quality: someone outside the project does not see its quality records', ['not-found', 'permission-denied'].includes(await slug(q.register(ctxOf(outsider), W))));
+
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
