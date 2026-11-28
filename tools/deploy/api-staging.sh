@@ -3,6 +3,7 @@
 #
 #   tools/deploy/api-staging.sh deploy     build, upload to releases/<id>, migrate, switch, restart, smoke test
 #   tools/deploy/api-staging.sh rollback   point dist to the release before the current one, restart, smoke test
+#   tools/deploy/api-staging.sh release    deploy + web + readiness evidence of this commit + console (ADR-051 gate 7)
 #   tools/deploy/api-staging.sh switch ID  point dist to release ID, restart, smoke test
 #   tools/deploy/api-staging.sh status     show current and available releases
 #   tools/deploy/api-staging.sh selftest   database isolation and privilege checks of the current release (runs after deploy too)
@@ -209,6 +210,17 @@ REMOTE
 }
 
 CONSOLE_PUB="sites/admin-staging/public"
+# one release of staging with its evidence (ADR-051 gate 7): the API (migrations and selftest), the web app, the
+# readiness evidence of this exact commit (all tests and the selftest), then the console that publishes it
+cmd_release() {
+  cd "$ROOT"
+  [[ -z "$(git status --porcelain)" ]] || { echo "release: commit first (the evidence names a commit)" >&2; exit 1; }
+  cmd_deploy
+  cmd_web
+  node tools/qa/readiness.mjs --selftest
+  cmd_console_web
+}
+
 cmd_console_web() {
   cd "$ROOT"
   npm run build -w @pax/console >/dev/null
@@ -230,9 +242,18 @@ REMOTE
   rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
   # the readiness evidence of tools/qa/readiness.mjs (ADR-051 gate 7), when it was generated before publishing
   if [[ -f apps/console/dist/qa/readiness.json ]]; then
-    remote "mkdir -p ~/$CONSOLE_PUB/qa"
+    remote "mkdir -p ~/$CONSOLE_PUB/qa/runs"
     rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/readiness.json"
+    # every published evidence is kept (qa/runs) and listed, newest first, in qa/history.json (the console shows it)
+    local stamp; stamp=$(node -e "const e=require('./apps/console/dist/qa/readiness.json');process.stdout.write(e.generatedAt.replace(/[:.]/g,'-')+'-'+e.commit)")
+    rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/runs/$stamp.json"
+    remote "cd ~/$CONSOLE_PUB/qa && $NODE_BIN -e '
+      const fs=require(\"fs\"); const files=fs.readdirSync(\"runs\").filter((f)=>f.endsWith(\".json\")).sort().reverse().slice(0,60);
+      const sum=(c)=>c?{passed:c.passed,total:c.total}:null;
+      const runs=files.map((f)=>{const e=JSON.parse(fs.readFileSync(\"runs/\"+f,\"utf8\"));return {file:f,generatedAt:e.generatedAt,commit:e.commit,dirty:e.dirty,unit:sum(e.unit),browser:e.browser.map((b)=>({label:b.label,passed:b.passed,total:b.total})),selftest:sum(e.selftest),defectsOpen:e.defects.open,gatesMet:e.gates.filter((g)=>g.status===\"met\").length,gates:e.gates.length};});
+      fs.writeFileSync(\"history.json\",JSON.stringify({runs},null,1));'"
     curl -fsS -o /dev/null -w 'console-web: readiness evidence answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/readiness.json" || true
+    curl -fsS -o /dev/null -w 'console-web: evidence history answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/history.json" || true
   else
     echo "console-web: no readiness evidence in this build (run: npm run qa:readiness)"
   fi
@@ -275,6 +296,7 @@ case "${1:-}" in
   selftest) cmd_selftest ;;
   demo) cmd_demo "${2:-}" "${3:-}" "${4:-}" ;;
   console-web) cmd_console_web ;;
+  release) cmd_release ;;
   web) cmd_web ;;
   design-review) cmd_design_review ;;
   console) cmd_console ;;

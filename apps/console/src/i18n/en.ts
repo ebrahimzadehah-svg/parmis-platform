@@ -197,6 +197,7 @@ export const en = {
     validation: 'The rules PAX ships and what was done with them', group: 'Group', total: 'Items', draft: 'Draft', sourceChecked: 'Source read by PAX', tested: 'Automatic test', groups: { regulatory: 'Reporting rules', kpi: 'Indicators', classification: 'Classification', procedure: 'Procedures', scenario: 'Scenarios' },
     validationNote: 'None of these columns is a specialist\'s validation. Specialists\' reviews are recorded per company in Safety › Specialist validation and are not counted here.',
     defectsTitle: 'Defect register', severity: { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' }, state: { fixed: 'Fixed', open: 'Open', documented: 'Documented' },
+    history: 'Previous runs', when: 'When', commit: 'Commit',
     failures: 'Failures in this run',
     honesty: 'Browser tests run on the local synthetic environment: the real web app and the real domain rules, with a faked storage. The same tests on staging wait for the host\'s bot protection to let them through (OA-5.2). The server selftest runs on staging with the real database.',
   },

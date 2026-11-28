@@ -199,6 +199,7 @@ export const fr: Dict = {
     validation: 'Les règles livrées et ce qui a été fait', group: 'Groupe', total: 'Éléments', draft: 'Brouillon', sourceChecked: 'Source lue par PAX', tested: 'Test automatique', groups: { regulatory: 'Règles de déclaration', kpi: 'Indicateurs', classification: 'Classement', procedure: 'Procédures', scenario: 'Scénarios' },
     validationNote: 'Aucune de ces colonnes n’est une validation par spécialiste. Les revues sont enregistrées par entreprise dans Sécurité › Validation par spécialiste et ne sont pas comptées ici.',
     defectsTitle: 'Registre des défauts', severity: { critical: 'Critique', high: 'Élevé', medium: 'Moyen', low: 'Faible' }, state: { fixed: 'Corrigé', open: 'Ouvert', documented: 'Documenté' },
+    history: 'Exécutions précédentes', when: 'Quand', commit: 'Commit',
     failures: 'Échecs de cette exécution',
     honesty: 'Les tests navigateur tournent sur l’environnement synthétique local : la vraie application web et les vraies règles métier, avec un stockage simulé. Les mêmes tests sur staging attendent que la protection anti-robot de l’hébergeur les laisse passer (OA-5.2). L’autotest serveur tourne sur staging avec la vraie base.',
   },

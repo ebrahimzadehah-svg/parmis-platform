@@ -29,7 +29,34 @@ export function EvidenceView() {
     if (!res.ok) return null;
     return (await res.json()) as Evidence;
   }, [], ['readiness']);
-  return <Loaded r={r}>{(e) => (e ? <Board e={e} /> : <Panel><EmptyState icon={<FlaskConical />} title={t.qa.none} hint={t.qa.noneHint} /></Panel>)}</Loaded>;
+  return <Loaded r={r}>{(e) => (e ? <><Board e={e} /><History /></> : <Panel><EmptyState icon={<FlaskConical />} title={t.qa.none} hint={t.qa.noneHint} /></Panel>)}</Loaded>;
+}
+
+interface Run { file: string; generatedAt: string; commit: string; dirty: boolean; unit: Count | null; browser: (Count & { label: string })[]; selftest: Count | null; defectsOpen: number; gatesMet: number; gates: number }
+/* every published evidence, newest first (kept on the server by the console's publication) */
+function History() {
+  const { t, fmt } = useT();
+  const q = t.qa;
+  const r = useResource(async (signal) => {
+    const res = await fetch(`${import.meta.env.BASE_URL}qa/history.json`, { signal, cache: 'no-store' });
+    return res.ok ? ((await res.json()) as { runs: Run[] }) : { runs: [] };
+  }, [], ['readiness']);
+  const runs = r.data?.runs ?? [];
+  if (runs.length === 0) return null;
+  const cell = (c: Count | null | undefined) => (c ? <span className={cn('num font-semibold', c.passed === c.total ? 'text-success' : 'text-danger')}>{fmt.num(c.passed)}/{fmt.num(c.total)}</span> : <span className="text-fg-3">—</span>);
+  return (
+    <div className="mt-4">
+      <Panel title={q.history} flush>
+        <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[720px] text-sm">
+          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-4 [&>th]:py-2 [&>th]:text-start [&>th]:font-semibold"><th>{q.when}</th><th>{q.commit}</th><th>{q.unitShort}</th><th>{q.browserShort}</th><th>{q.selftestShort}</th><th>{q.defects}</th><th>{q.gates}</th></tr></thead>
+          <tbody className="divide-y divide-line">{runs.map((x) => {
+            const bw = x.browser.reduce((a, b) => ({ total: a.total + b.total, passed: a.passed + b.passed }), { total: 0, passed: 0 });
+            return <tr key={x.file} className="[&>td]:px-4 [&>td]:py-2"><td className="num text-xs">{fmt.dateTime(x.generatedAt)}</td><td className="num text-xs" dir="ltr">{x.commit}{x.dirty && ' *'}</td><td>{cell(x.unit)}</td><td>{cell(bw.total ? bw : null)}</td><td>{cell(x.selftest)}</td><td className="num">{fmt.num(x.defectsOpen)}</td><td className="num">{fmt.num(x.gatesMet)}/{fmt.num(x.gates)}</td></tr>;
+          })}</tbody>
+        </table></div>
+      </Panel>
+    </div>
+  );
 }
 
 function Board({ e }: { e: Evidence }) {
