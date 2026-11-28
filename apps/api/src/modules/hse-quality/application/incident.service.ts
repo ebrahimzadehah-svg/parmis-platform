@@ -487,7 +487,8 @@ export class IncidentService {
     }
     if (node === 'capa') {
       const acts = await a.db.selectFrom('wf_capa_actions').select('id').where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', '!=', 'cancelled').execute();
-      if (!acts.length) throw new ProblemException(409, 'no-actions', 'An action plan needs at least one action');
+      /* no action at all is possible (nothing to correct), but it is said in writing */
+      if (!acts.length && !(typeof answers?.comment === 'string' && answers.comment.trim().length >= 10)) throw new ProblemException(409, 'no-actions', 'An action plan without any action needs a written reason in its comment');
     }
     if (node === 'formal') {
       const w = (await this.investigations.load(a.db, r)).w;

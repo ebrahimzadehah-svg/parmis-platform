@@ -120,8 +120,8 @@ export const INCIDENT_STAGE_SHEETS: Record<string, StageSheet> = {
       { id: 'hierarchy', kind: 'check', mustTick: true, label: t('The hierarchy of controls was considered', 'La hiérarchie des mesures de prévention a été prise en compte', 'سلسله‌مراتب کنترل در نظر گرفته شد') },
       { id: 'owners', kind: 'check', mustTick: true, label: t('Owners agreed and dates are realistic', 'Les responsables ont accepté et les dates sont réalistes', 'مسئولان موافق‌اند و تاریخ‌ها واقع‌بینانه‌اند') },
       { id: 'resources', kind: 'choice', required: true, label: t('Resources', 'Moyens', 'منابع'), options: [o('available', 'Available', 'Disponibles', 'فراهم است'), o('requested', 'Requested', 'Demandés', 'درخواست شده'), o('not-needed', 'None needed', 'Aucun besoin', 'لازم نیست')] },
-      { id: 'comment', kind: 'long', label: t('Comment (optional)', 'Commentaire (facultatif)', 'توضیح (اختیاری)') },
-    ], closeHint: t('Needs at least one action on the case.', 'Exige au moins une action sur le dossier.', 'دست‌کم یک اقدام روی پرونده لازم است.'),
+      { id: 'comment', kind: 'long', label: t('Comment', 'Commentaire', 'توضیح'), help: t('Required when the case has no action: say why none is needed.', 'Requis si le dossier n’a aucune action : dites pourquoi aucune n’est nécessaire.', 'اگر پرونده هیچ اقدامی ندارد لازم است: بنویسید چرا اقدامی لازم نیست.') },
+    ], closeHint: t('Needs at least one action on the case, or a written reason why none is needed.', 'Exige au moins une action, ou le motif écrit de leur absence.', 'دست‌کم یک اقدام روی پرونده لازم است، یا دلیل نوشته‌شده برای نبود آن.'),
   },
   effect: {
     node: 'effect', closedBy: 'form', links: ['actions'], reference: 'ISO 45001 §10.2 d)',

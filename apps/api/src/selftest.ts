@@ -1696,7 +1696,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       contain: { controls: ['area-barricaded', 'work-stopped'], detail: 'Area barricaded by the supervisor', evidence: 'preserved', resumption: 'stopped', verifiedAt: '2026-01-11T12:00', onSite: true },
       prelim: { sequence: 'The bar slipped while bending', sources: ['site-visit', 'witnesses'], acts: ['line-of-fire'], permit: 'not-required', jsa: 'partial', level: 'detailed' },
       formal: { independent: true, agreed: true },
-      capa: { coverage: true, hierarchy: true, owners: true, resources: 'available' },
+      capa: { coverage: true, hierarchy: true, owners: true, resources: 'available', comment: 'Reviewed with the site manager' },
       effect: { methods: ['inspection'], result: 'effective', evidence: 'Guards fitted and used', recurrence: 'none' },
     };
     const stages = async (u: string, id: string, nodes: string[]) => { for (const n of nodes) {
