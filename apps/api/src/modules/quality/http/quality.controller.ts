@@ -4,6 +4,8 @@ import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res }
 import {
   actionDetailsBody, actionEvidenceBody, extensionBody, extensionDecisionBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam,
   inspectionBody, inspectionResultBody, itpBody, ncrBody, ncrDetailsBody, ncrStepBody, punchBody, punchStepBody,
+  auditBody, auditStepBody, checklistBody, checklistTemplateBody, findingBody, receivingBody, receivingResultBody,
+  type AuditBody, type AuditStepBody, type ChecklistBody, type ChecklistTemplateBody, type FindingBody, type ReceivingBody, type ReceivingResultBody,
   type ActionDetailsBody, type ExtensionBody, type HseActionBody, type HseActionStepBody, type InspectionBody, type InspectionResultBody, type ItpBody, type NcrBody, type NcrDetailsBody, type NcrStepBody, type PunchBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -11,6 +13,7 @@ import { Authenticated } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { QualityService } from '../application/quality.service';
+import { QualityRecordsService } from '../application/quality-records.service';
 
 const id = new ZodPipe(idParam);
 const placeKind = new ZodPipe(z.enum(['projects', 'units']));
@@ -18,7 +21,7 @@ type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => 
 
 @Controller('v1/quality')
 export class QualityController {
-  constructor(@Inject(QualityService) private readonly quality: QualityService) {}
+  constructor(@Inject(QualityService) private readonly quality: QualityService, @Inject(QualityRecordsService) private readonly records: QualityRecordsService) {}
 
   private file(reply: Reply, f: { name: string; mime: string; bytes: Uint8Array }) {
     reply.header('content-type', f.mime);
@@ -96,4 +99,70 @@ export class QualityController {
   /* ---------- punch items ---------- */
   @Post('punch/:xid/step') @Authenticated() @HttpCode(204)
   async punchStep(@Ctx() ctx: RequestContext, @Param('xid', id) xid: string, @Body(new ZodPipe(punchStepBody)) b: { step: 'ready' | 'close' | 'return' | 'void'; note?: string | null }) { await this.quality.punchStep(ctx, xid, b.step, b.note ?? null); }
+
+  /* ---------- step Q-2: checklist templates of the company ---------- */
+  @Get('templates') @Authenticated()
+  templates(@Ctx() ctx: RequestContext) { return this.records.templates(ctx); }
+
+  @Get('templates/:tid') @Authenticated()
+  template(@Ctx() ctx: RequestContext, @Param('tid', id) tid: string, @Query(new ZodPipe(z.strictObject({ version: z.coerce.number().int().min(1).optional() }))) q: { version?: number }) { return this.records.template(ctx, tid, q.version); }
+
+  @Post('templates') @Authenticated() @HttpCode(201)
+  newTemplate(@Ctx() ctx: RequestContext, @Body(new ZodPipe(checklistTemplateBody)) b: ChecklistTemplateBody) { return this.records.saveTemplate(ctx, null, b); }
+
+  @Put('templates/:tid') @Authenticated()
+  saveTemplate(@Ctx() ctx: RequestContext, @Param('tid', id) tid: string, @Body(new ZodPipe(checklistTemplateBody)) b: ChecklistTemplateBody) { return this.records.saveTemplate(ctx, tid, b); }
+
+  @Post('templates/:tid/retire') @Authenticated() @HttpCode(204)
+  async retire(@Ctx() ctx: RequestContext, @Param('tid', id) tid: string, @Body(new ZodPipe(z.strictObject({ retire: z.boolean() }))) b: { retire: boolean }) { await this.records.retireTemplate(ctx, tid, b.retire); }
+
+  /* ---------- step Q-2: checklists, audits and incoming materials of a place ---------- */
+  @Get(':kind/:pid/records') @Authenticated()
+  records2(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string) { return this.records.register(ctx, this.w(k, pid)); }
+
+  @Post(':kind/:pid/checklists') @Authenticated() @HttpCode(201)
+  newChecklist(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(checklistBody)) b: ChecklistBody) { return this.records.saveChecklist(ctx, this.w(k, pid), null, b); }
+
+  @Get('checklists/:cid') @Authenticated()
+  checklist(@Ctx() ctx: RequestContext, @Param('cid', id) cid: string) { return this.records.checklist(ctx, cid); }
+
+  @Put('checklists/:cid') @Authenticated()
+  async saveChecklist(@Ctx() ctx: RequestContext, @Param('cid', id) cid: string, @Body(new ZodPipe(checklistBody)) b: ChecklistBody) {
+    const c = await this.records.checklist(ctx, cid);
+    return this.records.saveChecklist(ctx, c.projectId ? { projectId: c.projectId } : c.unitId ? { unitId: c.unitId } : {}, cid, b);
+  }
+
+  @Post('checklists/:cid/void') @Authenticated() @HttpCode(204)
+  async voidChecklist(@Ctx() ctx: RequestContext, @Param('cid', id) cid: string, @Body(new ZodPipe(hseReasonBody)) b: { reason: string }) { await this.records.voidChecklist(ctx, cid, b.reason); }
+
+  @Get(':kind/:pid/audits') @Authenticated()
+  audits(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string) { return this.records.audits(ctx, this.w(k, pid)); }
+
+  @Post(':kind/:pid/audits') @Authenticated() @HttpCode(201)
+  planAudit(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(auditBody)) b: AuditBody) { return this.records.planAudit(ctx, this.w(k, pid), b); }
+
+  /* audits of the company's management system (no project or site) */
+  @Get('audits') @Authenticated()
+  companyAudits(@Ctx() ctx: RequestContext) { return this.records.audits(ctx, {}); }
+
+  @Post('audits') @Authenticated() @HttpCode(201)
+  planCompanyAudit(@Ctx() ctx: RequestContext, @Body(new ZodPipe(auditBody)) b: AuditBody) { return this.records.planAudit(ctx, {}, b); }
+
+  @Get('audits/:aid') @Authenticated()
+  audit(@Ctx() ctx: RequestContext, @Param('aid', id) aid: string) { return this.records.auditGet(ctx, aid); }
+
+  @Post('audits/:aid/step') @Authenticated() @HttpCode(204)
+  async auditStep(@Ctx() ctx: RequestContext, @Param('aid', id) aid: string, @Body(new ZodPipe(auditStepBody)) b: AuditStepBody) { await this.records.auditStep(ctx, aid, b); }
+
+  @Post('audits/:aid/findings') @Authenticated() @HttpCode(201)
+  finding(@Ctx() ctx: RequestContext, @Param('aid', id) aid: string, @Body(new ZodPipe(findingBody)) b: FindingBody) { return this.records.addFinding(ctx, aid, b); }
+
+  @Post('findings/:fid/actions') @Authenticated() @HttpCode(201)
+  findingAction(@Ctx() ctx: RequestContext, @Param('fid', id) fid: string, @Body(new ZodPipe(hseActionBody)) b: HseActionBody) { return this.records.findingAction(ctx, fid, b); }
+
+  @Post(':kind/:pid/receiving') @Authenticated() @HttpCode(201)
+  receive(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(receivingBody)) b: ReceivingBody) { return this.records.receive(ctx, this.w(k, pid), b); }
+
+  @Post('receiving/:rid/result') @Authenticated()
+  receivingResult(@Ctx() ctx: RequestContext, @Param('rid', id) rid: string, @Body(new ZodPipe(receivingResultBody)) b: ReceivingResultBody) { return this.records.receivingResult(ctx, rid, b); }
 }

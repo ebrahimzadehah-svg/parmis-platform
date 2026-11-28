@@ -2178,6 +2178,47 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('dossier: the work is not ready while a point is waiting or a nonconformity is open', !f1.dossier.ready && f1.dossier.missing.includes('ncr') && f1.dossier.punchOpen.A === 0, JSON.stringify(f1.dossier.missing));
     record('quality: someone outside the project does not see its quality records', ['not-found', 'permission-denied'].includes(await slug(q.register(ctxOf(outsider), W))));
 
+    /* ---------- quality Q-2: checklists, audits, incoming materials, cost of poor quality ---------- */
+    const { QualityRecordsService } = await import('./modules/quality/application/quality-records.service');
+    const q2 = app.get(QualityRecordsService);
+    const tplBody = { name: 'Pre-pour check', tags: ['concrete'], sections: [
+      { title: 'Formwork', items: [{ id: 'a', text: 'Formwork clean', type: 'pass-fail' as const, required: true, failNote: true }, { id: 'b', text: 'Embedded items present?', type: 'yes-no' as const, required: true, failOn: 'no' as const }, { id: 'c', text: 'Which are missing', type: 'text' as const, required: true, showIf: { itemId: 'b', equals: 'no' } }] },
+      { title: 'Rebar', items: [{ id: 'd', text: 'Concrete cover', type: 'number' as const, required: true, min: 45, max: 60, unit: 'mm' }] }] };
+    record('checklists: a site supervisor does not write the company\'s templates', (await slug(q2.saveTemplate(ctxOf(sup), null, tplBody))) === 'permission-denied');
+    const tpl = await q2.saveTemplate(ctxOf(admin), null, tplBody);
+    record('checklists: a condition on a later item is refused', (await slug(q2.saveTemplate(ctxOf(admin), null, { ...tplBody, sections: [{ title: 'x', items: [{ id: 'a', text: 'A', type: 'text' as const, required: false, showIf: { itemId: 'z', equals: 'no' } }] }] }))) === 'validation');
+    record('checklists: a failed item without its note is not submitted', (await slug(q2.saveChecklist(ctxOf(sup), W, null, { ...work, templateId: tpl.id, answers: { a: { value: 'fail' }, b: { value: 'yes' }, d: { value: '50' } }, submit: true }))) === 'checklist-incomplete');
+    const cl1 = await q2.saveChecklist(ctxOf(sup), W, null, { ...work, templateId: tpl.id, answers: { a: { value: 'fail', note: 'Sawdust at the base' }, b: { value: 'yes' }, d: { value: '50' } }, submit: true, raise: [{ itemId: 'a', as: 'ncr' }] });
+    record('checklists: a failed item fails the checklist and raises its nonconformity at once', cl1.result === 'fail' && cl1.raised.length === 1 && (await q.ncr(ctxOf(rep2), cl1.raised[0]!.id)).state === 'open');
+    await q2.saveTemplate(ctxOf(admin), tpl.id, { ...tplBody, name: 'Pre-pour check (rev 1)' });
+    const cl1v = await q2.checklist(ctxOf(rep2), cl1.id);
+    record('checklists: a changed template is a new version; a filled checklist keeps its own', cl1v.templateVersion === 1 && cl1v.state === 'submitted' && cl1v.score === 66.7, String(cl1v.score));
+    /* audits */
+    record('audits: an auditor does not audit their own work', (await slug(q2.planAudit(ctxOf(rep2), W, { title: 'Site QC audit', plannedOn: '2026-02-01', auditor: sup, auditee: sup }))) === 'impartiality');
+    const au = await q2.planAudit(ctxOf(rep2), W, { title: 'Site QC audit', standard: 'ISO 9001:2015', plannedOn: '2026-02-01', auditor: rep2, auditee: sup });
+    const av = async () => (await q2.auditGet(ctxOf(rep2), au.id)).version;
+    await q2.auditStep(ctxOf(rep2), au.id, { step: 'start', expectedVersion: await av() });
+    const fnd1 = await q2.addFinding(ctxOf(rep2), au.id, { grade: 'minor', clause: '8.5.1', statement: 'Two inspection requests were raised after the pour' });
+    await q2.addFinding(ctxOf(rep2), au.id, { grade: 'observation', statement: 'Calibration labels hard to read on two gauges' });
+    record('audits: a report gives its summary', (await slug(q2.auditStep(ctxOf(rep2), au.id, { step: 'report', expectedVersion: await av() }))) === 'validation');
+    await q2.auditStep(ctxOf(rep2), au.id, { step: 'report', summary: 'Inspection discipline needs attention', expectedVersion: await av() });
+    record('audits: not closed while a nonconformity found has no corrective action', (await slug(q2.auditStep(ctxOf(rep2), au.id, { step: 'close', expectedVersion: await av() }))) === 'actions-missing');
+    const fa = await q2.findingAction(ctxOf(rep2), fnd1.id, { title: 'Brief the supervisors on hold points', kind: 'corrective', owner: sup, dueOn: '2026-02-15' });
+    record('audits: not closed while its actions are open', (await slug(q2.auditStep(ctxOf(rep2), au.id, { step: 'close', expectedVersion: await av() }))) === 'actions-open');
+    await q.actionStep(ctxOf(sup), fa.id, { step: 'done', note: 'Briefing held' });
+    await q.actionStep(ctxOf(rep2), fa.id, { step: 'verify', note: 'Checked' });
+    await q2.auditStep(ctxOf(rep2), au.id, { step: 'close', expectedVersion: await av() });
+    record('audits: with the actions of its nonconformities verified, it closes; an observation needs no action', (await q2.auditGet(ctxOf(rep2), au.id)).state === 'closed');
+    /* incoming materials */
+    const mi = await q2.receive(ctxOf(sup), W, { supplier: 'Steel Co', material: 'Rebar B500B Ø16', poRef: 'PO-118', quantity: 12, unit: 't', certificateRequired: true, certificateRef: 'MTC-4471' });
+    record('receiving: a material needing its certificate is not accepted before the certificate is checked', (await slug(q2.receivingResult(ctxOf(rep2), mi.id, { result: 'accepted', certificateOk: false }))) === 'certificate-required');
+    const mr = await q2.receivingResult(ctxOf(rep2), mi.id, { result: 'rejected', certificateOk: false, comments: 'Yield strength in the certificate below 500 MPa' });
+    const sn = await q.ncr(ctxOf(rep2), mr.ncrId!);
+    await q.updateNcr(ctxOf(rep2), mr.ncrId!, { cost: 1200, currency: 'EUR', expectedVersion: sn.version });
+    const reg3 = await q2.register(ctxOf(rep2), W);
+    record('receiving: a rejected lot raises a supplier nonconformity; the supplier\'s acceptance and the cost of poor quality are counted',
+      sn.source === 'supplier' && reg3.suppliers.find((x) => x.supplier === 'Steel Co')?.acceptance === 0 && (reg3.copq.EUR ?? 0) >= 1200, JSON.stringify({ s: reg3.suppliers[0], c: reg3.copq }));
+
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

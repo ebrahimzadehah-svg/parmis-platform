@@ -55,6 +55,8 @@ export const CONTROLS: readonly Control[] = [
     name: n('Someone other than its requester records an inspection result; someone other than its author approves and verifies a nonconformity; someone other than who did it closes a punch item', 'Une autre personne que le demandeur saisit le résultat ; une autre que l\'auteur approuve et vérifie une non-conformité ; une autre que l\'exécutant clôt une réserve', 'نتیجه‌ی بازرسی را کسی جز درخواست‌کننده ثبت می‌کند؛ تصمیم و راستی‌آزمایی عدم انطباق با کسی جز ثبت‌کننده است؛ پانچ را کسی جز انجام‌دهنده می‌بندد') },
   { id: 'quality.client-concession', module: 'quality', from: 'essentials', mandatory: 'governance', enforced: true,
     name: n('A nonconforming work is kept as it is or repaired only with the client\'s agreement on record', 'Un ouvrage non conforme n\'est conservé ou réparé qu\'avec l\'accord du client enregistré', 'کار نامنطبق فقط با موافقت ثبت‌شده‌ی کارفرما به همان صورت پذیرفته یا تعمیر می‌شود') },
+  { id: 'quality.auditor-independence', module: 'quality', from: 'essentials', mandatory: 'governance', enforced: true,
+    name: n('An auditor does not audit their own work or area', 'Un auditeur n\'audite pas son propre travail ni son secteur', 'ممیز کار یا حوزه‌ی خودش را ممیزی نمی‌کند') },
   { id: 'quality.hold-points', module: 'quality', from: 'essentials', mandatory: 'governance', enforced: true,
     name: n('A hold point not accepted stops the request of the later points of its work, unless quality control records why', 'Un point d\'arrêt non accepté bloque les points suivants, sauf dérogation motivée de la qualité', 'نقطه‌ی توقفِ پذیرفته‌نشده جلوی درخواست نقطه‌های بعدی را می‌گیرد، مگر کنترل کیفیت دلیلش را ثبت کند') },
   /* ---------- health and safety ---------- */

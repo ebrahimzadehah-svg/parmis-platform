@@ -37,7 +37,7 @@ const P = { view: 'quality.record.view', request: 'quality.record.request', mana
 const OWNER = (type: string, id: string) => ({ module: 'quality', type, id });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLOSED = ['effective', 'partially-effective', 'completed', 'superseded', 'cancelled'];
-type Access = { db: Kysely<any>; me: string; view: boolean; request: boolean; manage: boolean; place: { projectId: string | null; unitId: string | null; legalEntityId: string | null; orgUnitId: string | null; code: string; name: string } };
+export type Access = { db: Kysely<any>; me: string; view: boolean; request: boolean; manage: boolean; place: { projectId: string | null; unitId: string | null; legalEntityId: string | null; orgUnitId: string | null; code: string; name: string } };
 type Step = { at: string; by: string; step: string; note: string | null };
 
 @Injectable()
@@ -57,19 +57,22 @@ export class QualityService {
   ) {}
 
   /* ---------------------------------------------------------------- access */
+  dbOf(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Quality records are written by people'); return ctx.actor.userId; }
+  /* the rights at a place; with neither project nor site, the company itself (templates, company-wide audits) */
   async access(ctx: RequestContext, w: Where): Promise<Access> {
     const me = this.me(ctx);
     const db = this.database.tenant(ctx);
     let place: Access['place'];
-    if (w.projectId) {
+    if (!w.projectId && !w.unitId) {
+      place = { projectId: null, unitId: null, legalEntityId: null, orgUnitId: null, code: 'QA', name: '' };
+    } else if (w.projectId) {
       const p = await this.company.getProject(ctx, w.projectId);
       place = { projectId: p.id, unitId: p.operationalUnitId ?? null, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId, code: p.code, name: p.name };
     } else {
-      if (!w.unitId) throw notFound();
-      const u = await db.selectFrom('core_operational_units').select(['code', 'name', 'legal_entity_id', 'org_unit_id']).where('id', '=', toBin(w.unitId)).executeTakeFirst();
+      const u = await db.selectFrom('core_operational_units').select(['code', 'name', 'legal_entity_id', 'org_unit_id']).where('id', '=', toBin(w.unitId!)).executeTakeFirst();
       if (!u) throw notFound();
-      place = { projectId: null, unitId: w.unitId, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null, code: u.code, name: u.name };
+      place = { projectId: null, unitId: w.unitId!, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null, code: u.code, name: u.name };
     }
     const scope = { projectId: place.projectId, legalEntityId: place.legalEntityId, orgUnitId: place.orgUnitId, operationalUnitId: place.unitId } as never;
     const ok = async (perm: string) => (await this.authz.check(ctx, perm, scope)).allowed;
@@ -79,28 +82,28 @@ export class QualityService {
     if (!view) throw denied('Not on this place\'s quality records');
     return { db, me, view, request, manage, place };
   }
-  private whereOf(r: Row): Where { return r.project_id ? { projectId: fromBin(r.project_id) } : { unitId: fromBin(r.operational_unit_id) }; }
-  private at(a: Access) {
-    return (q: any) => (a.place.projectId ? q.where('project_id', '=', toBin(a.place.projectId)) : q.where('operational_unit_id', '=', toBin(a.place.unitId!)).where('project_id', 'is', null));
+  whereOf(r: Row): Where { return r.project_id ? { projectId: fromBin(r.project_id) } : r.operational_unit_id ? { unitId: fromBin(r.operational_unit_id) } : {}; }
+  at(a: Access) {
+    return (q: any) => (a.place.projectId ? q.where('project_id', '=', toBin(a.place.projectId)) : a.place.unitId ? q.where('operational_unit_id', '=', toBin(a.place.unitId)).where('project_id', 'is', null) : q.where('project_id', 'is', null).where('operational_unit_id', 'is', null));
   }
-  private placeCols(a: Access) {
+  placeCols(a: Access) {
     return { project_id: a.place.projectId ? toBin(a.place.projectId) : null, operational_unit_id: a.place.unitId ? toBin(a.place.unitId) : null, legal_entity_id: a.place.legalEntityId ? toBin(a.place.legalEntityId) : null, org_unit_id: a.place.orgUnitId ? toBin(a.place.orgUnitId) : null };
   }
-  private async independent(a: Access) { return (await this.profiles.effective(a.db, 'quality', { projectId: a.place.projectId, unitId: a.place.projectId ? null : a.place.unitId })).active('quality.independent-verification'); }
-  private async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
+  async independent(a: Access) { return (await this.profiles.effective(a.db, 'quality', { projectId: a.place.projectId, unitId: a.place.projectId ? null : a.place.unitId })).active('quality.independent-verification'); }
+  async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
   private workKey(r: Row) { return r.work_item_id ? `i:${fromBin(r.work_item_id)}` : `l:${r.work_label ?? ''}`; }
-  private workOf(b: { workItemId?: string | null; workLabel?: string | null }) {
+  workOf(b: { workItemId?: string | null; workLabel?: string | null }) {
     if (!b.workItemId && !b.workLabel?.trim()) return null;
     return { work_item_id: b.workItemId ? toBin(b.workItemId) : null, work_label: b.workItemId ? null : b.workLabel!.trim() };
   }
-  private async number(trx: Kysely<any>, a: Access, type: 'inspection' | 'ncr' | 'punch', id: string) {
-    const tag = type === 'inspection' ? 'IR' : type === 'ncr' ? 'NCR' : 'PL';
+  async number(trx: Kysely<any>, a: Access, type: 'inspection' | 'ncr' | 'punch' | 'checklist' | 'audit' | 'receiving', id: string) {
+    const tag = ({ inspection: 'IR', ncr: 'NCR', punch: 'PL', checklist: 'CL', audit: 'QA', receiving: 'MIR' } as const)[type];
     return this.numbering.next(trx, {
       documentType: `qc.${type}`, scope: { projectId: a.place.projectId, operationalUnitId: a.place.projectId ? null : a.place.unitId, legalEntityId: a.place.legalEntityId, orgUnitId: a.place.orgUnitId }, date: today(), vars: { PRJ: a.place.code }, owner: { module: 'quality', type, id },
-      fallback: { scope: a.place.projectId ? { type: 'project', id: a.place.projectId } : { type: 'operational-unit', id: a.place.unitId! }, pattern: `{PRJ}-${tag}-{SEQ:4}`, reset: 'never', calendar: 'persian', assignOn: 'submit' },
+      fallback: { scope: a.place.projectId ? { type: 'project', id: a.place.projectId } : a.place.unitId ? { type: 'operational-unit', id: a.place.unitId } : { type: 'company', id: null }, pattern: a.place.projectId || a.place.unitId ? `{PRJ}-${tag}-{SEQ:4}` : `${tag}-{SEQ:4}`, reset: 'never', calendar: 'persian', assignOn: 'submit' },
     });
   }
-  private hist(r: Row, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r.history, []), { at: new Date().toISOString(), by, step, note }].slice(-80)); }
+  hist(r: Row, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r.history, []), { at: new Date().toISOString(), by, step, note }].slice(-80)); }
 
   /* ---------------------------------------------------------------- views */
   private pointView(r: Row): ItpPoint & { reference: string | null; criteria: string | null; responsible: string | null; record: string | null; workKey: string } {
@@ -119,7 +122,7 @@ export class QualityService {
       id: fromBin(r.id), number: r.number ?? null, workKey: this.workKey(r), workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label ?? null, inspectionId: r.inspection_id ? fromBin(r.inspection_id) : null,
       source: r.source, severity: r.severity, title: r.title, description: r.description ?? null, requirement: r.requirement ?? null, containment: r.containment ?? null,
       disposition: (r.disposition ?? null) as Disposition | null, dispositionNote: r.disposition_note ?? null, clientApproval: r.client_approval ?? null, cause: r.cause ?? null,
-      cost: r.cost === null || r.cost === undefined ? null : Number(r.cost), currency: r.currency ?? null, state: r.state as NcrState,
+      cost: r.cost === null || r.cost === undefined ? null : Number(r.cost), currency: r.currency ?? null, state: r.state as NcrState, supplier: r.supplier ?? null,
       raisedBy: fromBin(r.raised_by), raisedAt: iso(r.raised_at)!, approvedBy: r.approved_by ? fromBin(r.approved_by) : null, verifiedBy: r.verified_by ? fromBin(r.verified_by) : null, closedAt: iso(r.closed_at), voidReason: r.void_reason ?? null,
       projectId: r.project_id ? fromBin(r.project_id) : null, unitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, history: json<Step[]>(r.history, []), version: Number(r.version),
     };
@@ -222,7 +225,7 @@ export class QualityService {
       return { id, number };
     });
   }
-  private link(a: Access) { return a.place.projectId ? `/p/${a.place.projectId}` : `/u/${a.place.unitId}`; }
+  link(a: Access) { return a.place.projectId ? `/p/${a.place.projectId}?tab=quality` : a.place.unitId ? `/u/${a.place.unitId}?tab=quality` : '/quality'; }
 
   private async inspectionRow(ctx: RequestContext, id: string) {
     const r = await this.database.tenant(ctx).selectFrom('qc_inspections').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
@@ -258,12 +261,12 @@ export class QualityService {
   }
 
   /* ---------------------------------------------------------------- nonconformities */
-  private async insertNcr(trx: Kysely<any>, ctx: RequestContext, a: Access, b: Omit<NcrBody, 'fileIds'>): Promise<string> {
+  async insertNcr(trx: Kysely<any>, ctx: RequestContext, a: Access, b: Omit<NcrBody, 'fileIds'> & { supplier?: string | null; receivingId?: string | null }): Promise<string> {
     const id = uuidv7();
     const number = await this.number(trx, a, 'ncr', id);
     await trx.insertInto('qc_ncrs').values({
       id: toBin(id), ...this.placeCols(a), work_item_id: b.workItemId ? toBin(b.workItemId) : null, work_label: b.workItemId ? null : b.workLabel?.trim() || null, number, inspection_id: b.inspectionId ? toBin(b.inspectionId) : null,
-      source: b.source, severity: b.severity, title: b.title, description: b.description ?? null, requirement: b.requirement ?? null, containment: b.containment ?? null, state: 'open',
+      supplier: b.supplier ?? null, receiving_id: b.receivingId ? toBin(b.receivingId) : null, source: b.source, severity: b.severity, title: b.title, description: b.description ?? null, requirement: b.requirement ?? null, containment: b.containment ?? null, state: 'open',
       raised_by: toBin(a.me), raised_at: instant(new Date()), history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: 'raise', note: null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
     }).execute();
     await this.audit.record(trx, ctx, { action: 'quality.ncr.raised', objectModule: 'quality', objectType: 'ncr', objectId: id, projectId: a.place.projectId ?? undefined, changes: { severity: b.severity, source: b.source, number } });
@@ -353,9 +356,16 @@ export class QualityService {
   private async actionOf(ctx: RequestContext, actionId: string) {
     const x = await this.capa.row(this.database.tenant(ctx), actionId);
     if (!x || x.source_module !== 'quality') throw notFound();
-    const { a } = await this.ncrRow(ctx, fromBin(x.source_id));
+    /* the action of a nonconformity, or of an audit finding: the rights of its place */
+    let a: Access;
+    if (x.source_type === 'audit-finding') {
+      const f = await this.dbOf(ctx).selectFrom('qc_audit_findings').select('audit_id').where('id', '=', x.source_id).executeTakeFirst();
+      const au = f ? await this.dbOf(ctx).selectFrom('qc_audits').selectAll().where('id', '=', f.audit_id).executeTakeFirst() : undefined;
+      if (!au) throw notFound();
+      a = await this.access(ctx, this.whereOf(au)).catch(() => { throw notFound(); });
+    } else a = (await this.ncrRow(ctx, fromBin(x.source_id))).a;
     const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === a.me;
-    return { x, a, owner, policy: { verification: true, independent: await this.independent(a), evidenceRequired: false }, link: `/quality/ncr/${fromBin(x.source_id)}` };
+    return { x, a, owner, policy: { verification: true, independent: await this.independent(a), evidenceRequired: false }, link: this.capa.linkOf(x) ?? `/quality/ncr/${fromBin(x.source_id)}` };
   }
   async action(ctx: RequestContext, actionId: string) {
     const { x, a, policy } = await this.actionOf(ctx, actionId);

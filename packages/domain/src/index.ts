@@ -33,3 +33,4 @@ export * from './regulatory-rules';
 export * from './hse-lessons';
 export * from './validation';
 export * from './quality';
+export * from './quality-audit';

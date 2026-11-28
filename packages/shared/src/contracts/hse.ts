@@ -213,3 +213,26 @@ export type NcrBody = z.infer<typeof ncrBody>;
 export type NcrDetailsBody = z.infer<typeof ncrDetailsBody>;
 export type NcrStepBody = z.infer<typeof ncrStepBody>;
 export type PunchBody = z.infer<typeof punchBody>;
+
+/* quality Q-2: checklists, audits, incoming materials (QUALITY_DESIGN.md) */
+const checklistItem = z.strictObject({
+  id: z.string().regex(/^[a-z0-9-]{1,40}$/), text: z.string().trim().min(2).max(500), type: z.enum(['pass-fail', 'yes-no', 'number', 'text']), required: z.boolean(),
+  failNote: z.boolean().optional(), failPhoto: z.boolean().optional(), failOn: z.enum(['yes', 'no']).optional(), min: z.number().nullable().optional(), max: z.number().nullable().optional(), unit: text(20),
+  showIf: z.strictObject({ itemId: z.string().max(40), equals: z.string().max(40) }).nullable().optional(),
+});
+export const checklistTemplateBody = z.strictObject({ name: z.string().trim().min(3).max(200), description: text(1000), tags: z.array(z.string().trim().min(1).max(60)).max(20), sections: z.array(z.strictObject({ title: z.string().trim().min(1).max(200), items: z.array(checklistItem).max(100) })).min(1).max(30) });
+const answer = z.strictObject({ value: z.string().max(500).nullable(), note: text(1000), fileIds: z.array(uuid).max(5).optional() });
+export const checklistBody = z.strictObject({ ...work, templateId: uuid, location: text(300), answers: z.record(z.string().max(40), answer), submit: z.boolean(), raise: z.array(z.strictObject({ itemId: z.string().max(40), as: z.enum(['ncr', 'punch']) })).max(50).optional(), expectedVersion: z.number().int().optional() });
+export const auditBody = z.strictObject({ title: z.string().trim().min(3).max(300), standard: text(120), scope: text(2000), criteria: text(2000), area: text(200), plannedOn: date,
+  auditor: uuid.nullable().optional(), auditorName: text(200), auditee: uuid.nullable().optional(), auditeeName: text(200), expectedVersion: z.number().int().optional() });
+export const auditStepBody = z.strictObject({ step: z.enum(['start', 'report', 'close', 'reopen', 'cancel']), summary: text(8000), conclusion: text(8000), note: text(1000), expectedVersion: z.number().int() });
+export const findingBody = z.strictObject({ grade: z.enum(['major', 'minor', 'observation', 'opportunity']), clause: text(120), statement: z.string().trim().min(5).max(3000), evidence: text(3000) });
+export const receivingBody = z.strictObject({ supplier: z.string().trim().min(2).max(200), material: z.string().trim().min(2).max(300), poRef: text(120), deliveryRef: text(120), quantity: z.number().min(0).max(1e12).nullable().optional(), unit: text(20), certificateRequired: z.boolean(), certificateRef: text(200) });
+export const receivingResultBody = z.strictObject({ result: z.enum(['accepted', 'accepted-with-concession', 'quarantine', 'rejected']), certificateOk: z.boolean(), concession: text(300), comments: text(3000), severity: z.enum(['minor', 'major', 'critical']).optional() });
+export type ChecklistTemplateBody = z.infer<typeof checklistTemplateBody>;
+export type ChecklistBody = z.infer<typeof checklistBody>;
+export type AuditBody = z.infer<typeof auditBody>;
+export type AuditStepBody = z.infer<typeof auditStepBody>;
+export type FindingBody = z.infer<typeof findingBody>;
+export type ReceivingBody = z.infer<typeof receivingBody>;
+export type ReceivingResultBody = z.infer<typeof receivingResultBody>;
