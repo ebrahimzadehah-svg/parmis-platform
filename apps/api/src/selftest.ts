@@ -1691,7 +1691,21 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const ver = async (id: string) => (await cases.get(ctxOf(officer), id)).version;
     const step = async (u: string, id: string, st: string, extra: Record<string, unknown> = {}) => cases.step(ctxOf(u), id, { step: st as never, expectedVersion: await ver(id), ...extra });
     /* ADR-047: stages of the case's procedure finished from the timeline (those that are active) */
-    const stages = async (u: string, id: string, nodes: string[]) => { for (const n of nodes) { try { await cases.finishStage(ctxOf(u), id, n, null, await ver(id)); } catch (e) { if ((e as { slug?: string }).slug !== 'invalid-state') throw e; } } };
+    /* ADR-051: each stage with a form closes with its sheet complete; the reporting stage with the decision recorded */
+    const SHEETS: Record<string, Record<string, unknown>> = {
+      contain: { controls: ['area-barricaded', 'work-stopped'], detail: 'Area barricaded by the supervisor', evidence: 'preserved', resumption: 'stopped', verifiedAt: '2026-01-11T12:00', onSite: true },
+      prelim: { sequence: 'The bar slipped while bending', sources: ['site-visit', 'witnesses'], acts: ['line-of-fire'], permit: 'not-required', jsa: 'partial', level: 'detailed' },
+      formal: { independent: true, agreed: true },
+      capa: { coverage: true, hierarchy: true, owners: true, resources: 'available' },
+      effect: { methods: ['inspection'], result: 'effective', evidence: 'Guards fitted and used', recurrence: 'none' },
+    };
+    const stages = async (u: string, id: string, nodes: string[]) => { for (const n of nodes) {
+      try { await cases.finishStage(ctxOf(u), id, n, null, await ver(id), (SHEETS[n] ?? null) as never); }
+      catch (e) {
+        const sl = (e as { slug?: string }).slug;
+        if (sl === 'reporting-decision-needed') { await cases.saveRegulatory(ctxOf(officer), id, { reportable: 'no', expectedVersion: await ver(id) } as never); continue; }
+        if (sl !== 'invalid-state') throw e;
+      } } };
     const persons = async (id: string, list: Record<string, unknown>[], justification?: string) => cases.savePersons(ctxOf(officer), id, { persons: list as never, justification: justification ?? null, expectedVersion: await ver(id) });
     const quick = { occurredOn: '2026-01-11', occurredTime: '10:30', title: 'Hand caught in rebar bender', location: 'Block A', eventTypes: ['injury' as const], persons: [{ person: 'Worker A', employer: 'subcontractor' as const, employerName: 'Rebar Co' }], potential: 'high' as const, photos: [], privacy: true };
     record('case: no incident on a day that has not come', (await slug(cases.quickReport(ctxOf(rep), pA, { ...quick, occurredOn: '2099-01-01' }))) === 'validation');
@@ -1741,6 +1755,20 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       && (await inv.get(ctxOf(officer), inc1.id)).interviews[0]?.person === 'Worker A' && (await inv.get(ctxOf(officer), inc1.id)).timeline.length === 1);
     record('investigation: a link to evidence that does not exist is refused', (await slug(ws(officer, inc1.id, (w) => { w.causes[0].evidenceIds = ['nope']; }))) === 'validation');
     await ws(officer, inc1.id, (w) => { for (const c of w.causes) c.status = 'validated'; w.recommendations = [{ id: 'r1', text: 'Order guards for long bars', causeId: 'c3', actionId: null }]; });
+    {
+      const noForm = await slug(cases.finishStage(ctxOf(officer), inc1.id, 'contain', null, await ver(inc1.id)));
+      record('stage sheet (ADR-051): containment does not close with a bare "done": its form is required', noForm === 'validation', noForm);
+      const badOption = await slug(cases.saveSheet(ctxOf(officer), inc1.id, 'contain', { controls: ['teleported'] }));
+      await cases.saveSheet(ctxOf(officer), inc1.id, 'contain', { ...SHEETS.contain, resumption: 'conditions' } as never);
+      const missingConditions = await slug(cases.finishStage(ctxOf(officer), inc1.id, 'contain', null, await ver(inc1.id)));
+      await cases.saveSheet(ctxOf(officer), inc1.id, 'contain', { ...SHEETS.contain, resumption: 'conditions', conditions: 'Only with a banksman' } as never);
+      await cases.finishStage(ctxOf(officer), inc1.id, 'contain', null, await ver(inc1.id));
+      const kept = (await cases.procedure(ctxOf(officer), inc1.id)).sheets.contain;
+      record('stage sheet (ADR-051): a draft is checked, saved, closes the stage once complete and is kept with who submitted it',
+        badOption === 'validation' && missingConditions === 'validation' && kept?.submittedBy === officer && kept?.data.conditions === 'Only with a banksman', `${badOption} ${missingConditions}`);
+      const noDecision = await slug(cases.finishStage(ctxOf(officer), inc1.id, 'regulatory', null, await ver(inc1.id)));
+      record('stage sheet (ADR-051): the reporting stage does not close before the reporting decision is recorded', noDecision === 'reporting-decision-needed', noDecision);
+    }
     await stages(officer, inc1.id, ['contain', 'prelim', 'regulatory']);
     record('investigation: the safety officer who validated a cause is kept', (await inv.get(ctxOf(officer), inc1.id)).causes.every((c: { validatedBy?: string | null }) => c.validatedBy === officer));
     record('case: without a high potential, the investigation goes straight to the actions (Professional)', (await step(officer, inc1.id, 'complete-investigation')).status === 'actions');

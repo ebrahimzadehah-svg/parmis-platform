@@ -198,11 +198,11 @@ export class ProcedureService {
   }
 
   /* the stages active now, with whether the reader is one of their people */
-  async activeOf(db: Kysely<any>, s: RunSubject): Promise<{ node: string; kind: string; people: string[] }[]> {
+  async activeOf(db: Kysely<any>, s: RunSubject): Promise<{ node: string; kind: string; people: string[]; round: number }[]> {
     const run = await this.runOf(db, s);
     if (!run || run.status !== 'active') return [];
-    const rows = await db.selectFrom('wf_run_stages').select(['node_id', 'kind', 'assignees']).where('run_id', '=', run.id).where('status', '=', 'active').execute();
-    return rows.map((r) => ({ node: r.node_id, kind: r.kind, people: json<string[]>(r.assignees) }));
+    const rows = await db.selectFrom('wf_run_stages').select(['node_id', 'kind', 'assignees', 'round']).where('run_id', '=', run.id).where('status', '=', 'active').execute();
+    return rows.map((r) => ({ node: r.node_id, kind: r.kind, people: json<string[]>(r.assignees), round: Number(r.round) }));
   }
 
   async cancel(db: Kysely<any>, ctx: RequestContext, s: RunSubject, reason: string): Promise<void> {

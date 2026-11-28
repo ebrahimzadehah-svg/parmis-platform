@@ -121,10 +121,15 @@ export function LifecycleBar({ tl, selected, onSelect }: { tl: ProcTimeline; sel
 }
 
 /* the stages, deadlines and history of a run */
-export function ProcedureTimeline({ tl, stageAction, deadlineAction }: { tl: ProcTimeline; stageAction?: (n: ProcNodeView) => ReactNode; deadlineAction?: (d: ProcDeadline) => ReactNode }) {
+export function ProcedureTimeline({ tl, stageAction, deadlineAction, stageBody, stageMeta, initial, onSelect }: {
+  tl: ProcTimeline; stageAction?: (n: ProcNodeView) => ReactNode; deadlineAction?: (d: ProcDeadline) => ReactNode;
+  /* ADR-051: the work of a stage (its guidance and form), shown when the stage is opened, and a chip on its card */
+  stageBody?: (n: ProcNodeView) => ReactNode; stageMeta?: (n: ProcNodeView) => ReactNode; initial?: string | null; onSelect?: (id: string) => void;
+}) {
   const { t, lang, fmt } = useT();
   const [view, setView] = useState<'stages' | 'deadlines' | 'history'>('stages');
-  const [selected, setSelected] = useState<string | null>(() => tl.nodes.find((n) => n.status === 'active')?.id ?? null);
+  const [selected, setSelectedState] = useState<string | null>(() => initial ?? tl.nodes.find((n) => n.status === 'active')?.id ?? null);
+  const setSelected = (id: string) => { setSelectedState(id); onSelect?.(id); };
   const now = useServerNow(tl.now);
   const name = (u: string | null) => (u ? tl.names[u] ?? '—' : '—');
   const at = (v: string | null) => fmt.dateTimeIn(v, tl.timeZone);
@@ -140,9 +145,10 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction }: { tl: Pro
         const d = n.deadlines[n.deadlines.length - 1];
         const c = d ? liveClock(d, now) : null;
         return (
-          <li key={n.id} className={cn('rounded-lg border p-3', selected === n.id ? 'border-accent/60' : 'border-line', n.status === 'skipped' && 'opacity-60')} onClick={() => setSelected(n.id)}>
+          <li key={n.id} id={`stage-${n.id}`} className={cn('relative overflow-hidden rounded-2xl border bg-surface p-4 ps-5 transition-shadow', selected === n.id ? 'border-accent/50 shadow-[0_12px_32px_-20px_var(--accent)]' : 'border-line hover:border-line-strong', n.status === 'skipped' && 'opacity-60')} onClick={() => setSelected(n.id)}>
+            <span aria-hidden className={cn('absolute inset-y-0 start-0 w-1.5', n.status === 'active' ? (c?.state === 'overdue' ? 'bg-danger' : 'bg-accent') : n.status === 'done' ? 'bg-success' : n.status === 'rejected' ? 'bg-danger' : 'bg-line')} />
             <div className="flex flex-wrap items-center gap-2">
-              <NodeIcon n={n} now={now} /><span className="text-sm font-medium">{n.name[lang]}</span>
+              <NodeIcon n={n} now={now} /><span className="text-base font-semibold">{n.name[lang]}</span>{selected !== n.id && stageMeta?.(n)}
               <Badge tone={n.status === 'active' ? 'info' : n.status === 'done' ? 'success' : n.status === 'rejected' ? 'danger' : 'neutral'}>{t.proc.status[n.status]}</Badge>
               {n.outcome === 'returned' && <Badge tone="warning">{t.proc.returned}</Badge>}
               {n.round > 1 && <span className="text-2xs text-fg-2">{fill(t.proc.round, { n: fmt.num(n.round) })}</span>}
@@ -156,6 +162,7 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction }: { tl: Pro
               {d?.extended && <><dt className="text-fg-2">{t.proc.revisedDue}</dt><dd className="num">{at(d.due)} <Badge tone="warning">{t.proc.extended}</Badge></dd></>}
               {n.deliverables.length > 0 && <><dt className="text-fg-2">{t.proc.deliverables}</dt><dd>{n.deliverables.join('، ')}</dd></>}
             </dl>}
+            {selected === n.id && n.status !== 'skipped' && stageBody && <div className="mt-3 cursor-auto" onClick={(e) => e.stopPropagation()}>{stageBody(n)}</div>}
           </li>);
       })}</ol>}
 

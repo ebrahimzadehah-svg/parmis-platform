@@ -83,7 +83,10 @@ export const incidentDetailsBody = z.strictObject({
   toVerify: z.array(z.enum(['time', 'location', 'persons', 'consequences', 'potential', 'description'])).max(6).optional(),
 });
 /* a stage of the case's procedure finished by hand (containment verified, preliminary investigation, action plan…) */
-export const procedureStageBody = z.strictObject({ note: text(1000), expectedVersion: z.number().int() });
+/* ADR-051: the answers of a stage's work sheet (packages/domain hse-stage-sheets.ts checks them against the sheet) */
+export const stageSheetData = z.record(z.string().max(60), z.union([z.string().max(4000), z.array(z.string().max(80)).max(40), z.boolean(), z.null()]));
+export const procedureStageBody = z.strictObject({ note: text(1000), expectedVersion: z.number().int(), data: stageSheetData.optional() });
+export const stageSheetBody = z.strictObject({ data: stageSheetData });
 export const procedureExtensionBody = z.strictObject({ to: z.string().datetime(), reason: z.string().trim().min(5).max(1000) });
 export const procedureDecisionBody = z.strictObject({ approve: z.boolean(), note: text(1000) });
 export const personsBody = z.strictObject({

@@ -27,6 +27,7 @@ export * from './hse-investigation';
 export * from './calendar';
 export * from './procedure';
 export * from './hse-procedures';
+export * from './hse-stage-sheets';
 export * from './actions';
 export * from './hse-kpis';
 export * from './regulatory-rules';

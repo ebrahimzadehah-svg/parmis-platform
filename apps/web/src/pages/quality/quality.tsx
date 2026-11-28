@@ -2,8 +2,8 @@
    inspection and test plan with hold points, inspection requests and their results, nonconformities and the punch list.
    The rules are the server's (@pax/domain quality.ts); this page shows them and asks for the steps. */
 import { useMemo, useState } from 'react';
-import { CheckCircle2, ClipboardCheck, FileWarning, ListChecks, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { Badge, Button, Checkbox, Dialog, DialogClose, KpiTile, Panel, Segmented, SheetContent, cn, type Tone } from '@pax/ui';
+import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileWarning, ListChecks, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Badge, Button, CaseHero, Checkbox, Dialog, DialogClose, HeroFact, KpiTile, NextActionCard, Panel, Segmented, SheetContent, StageRail, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -382,24 +382,11 @@ export function NcrPage({ id }: { id: string }) {
   const q = t.quality;
   const r = useResource((signal) => api<NcrDetail>('GET', `/quality/ncrs/${id}`, { signal }), [id], ['quality', 'hse']);
   const [dlg, setDlg] = useState<null | 'edit' | 'action' | { step: NcrStepKey }>(null);
-  const flow: NcrState[] = ['open', 'proposed', 'approved', 'implemented', 'verified', 'closed'];
   return (
     <Shell crumbs={[...(r.data ? [{ label: r.data.place.name, path: r.data.projectId ? `/p/${r.data.projectId}?tab=quality` : `/u/${r.data.unitId}?tab=quality` }] : []), { label: r.data?.number ?? 'NCR' }]}>
       <Loaded r={r}>{(d) => (
-        <div className="flex flex-col gap-4 pt-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2"><span className="num text-sm text-fg-2" dir="ltr">{d.number}</span><Badge tone={SEV_TONE[d.severity]}>{q.severities[d.severity]}</Badge><Badge tone={NCR_TONE[d.state]}>{q.ncrStates[d.state]}</Badge><span className="text-xs text-fg-2">{q.sources[d.source as keyof typeof q.sources]}</span></div>
-            <h1 className="mt-1 text-xl font-semibold">{d.title}</h1>
-            <p className="text-xs text-fg-2">{d.place.code} {d.place.name}{(d.work || d.workLabel) && ` · ${d.work ? `${d.work.number} ${d.work.title}` : d.workLabel}`} · {fill(q.raisedBy, { p: d.names[d.raisedBy] ?? '—', d: fmt.dateTime(d.raisedAt) })}</p>
-          </div>
-          {d.state !== 'void' && <ol className="flex flex-wrap gap-1 text-2xs">{flow.map((s, i) => <li key={s} className={cn('rounded-full px-2 py-1', s === d.state ? 'bg-accent text-white' : flow.indexOf(d.state) > i ? 'bg-accent-soft text-accent-text' : 'bg-surface-2 text-fg-3')}>{q.ncrStates[s]}</li>)}</ol>}
-          {d.state === 'void' && <Alert tone="warning">{fill(q.voided, { r: d.voidReason ?? '' })}</Alert>}
-          <div className="flex flex-wrap gap-2">
-            {d.can.edit && <Button size="sm" variant="secondary" onClick={() => setDlg('edit')}><Pencil className="size-3.5" />{t.common.edit}</Button>}
-            {(['propose', 'approve', 'reject-proposal', 'implement', 'verify', 'close', 'reopen', 'void'] as const).filter((s) => d.can.steps.includes(s)).map((s) => (
-              <Button key={s} size="sm" variant={['approve', 'verify', 'close', 'propose', 'implement'].includes(s) ? 'primary' : 'ghost'} disabled={(s === 'approve' || s === 'verify') && d.can.selfApproval} onClick={() => setDlg({ step: s })}>{q.ncrSteps[s]}</Button>))}
-          </div>
-          {d.can.selfApproval && (d.can.steps.includes('approve') || d.can.steps.includes('verify')) && <p className="-mt-2 text-2xs text-fg-2">{q.selfApproval}</p>}
+        <div className="flex flex-col pt-5">
+          <NcrHeader d={d} onStep={(s) => setDlg({ step: s as NcrStepKey })} onEdit={() => setDlg('edit')} />
           <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
             <div className="flex flex-col gap-4">
               <Panel title={q.details}>
@@ -478,3 +465,44 @@ function NcrStepDialog({ d, step, onClose }: { d: NcrDetail; step: NcrStepKey; o
   );
 }
 
+
+/* ADR-051 expressive layer: the nonconformity opens like the incident: a hero header, the stage rail and one card with
+   the next step, its conditions and a large button (only the steps the server allows this person). */
+function NcrHeader({ d, onStep, onEdit }: { d: NcrDetail; onStep: (s: string) => void; onEdit: () => void }) {
+  const { t, fmt } = useT();
+  const q = t.quality;
+  const nx = q.ncrNext;
+  const flow: NcrState[] = ['open', 'proposed', 'approved', 'implemented', 'verified', 'closed'];
+  const at = flow.indexOf(d.state);
+  const PRIMARY: Partial<Record<NcrState, string>> = { open: 'propose', proposed: 'approve', approved: 'implement', implemented: 'verify', verified: 'close' };
+  const main = PRIMARY[d.state];
+  const canMain = !!main && d.can.steps.includes(main) && !((main === 'approve' || main === 'verify') && d.can.selfApproval);
+  const checks = d.state === 'verified' ? [
+    { key: 'cause', label: nx.checks.cause, done: !!d.cause, blocking: true, onGo: d.can.edit ? onEdit : undefined, goLabel: t.common.edit },
+    { key: 'actions', label: nx.checks.actions, done: d.blockers.openActions === 0, blocking: true, how: d.blockers.openActions ? fill(q.openActions, { n: fmt.num(d.blockers.openActions) }) : undefined },
+  ] : [];
+  const ready = checks.every((c) => c.done);
+  const others = d.can.steps.filter((s) => s !== main);
+  return (
+    <>
+      <CaseHero reference={d.number} title={d.title} tone={d.state === 'closed' ? 'success' : d.state === 'void' ? 'neutral' : SEV_TONE[d.severity] === 'danger' ? 'danger' : SEV_TONE[d.severity] === 'warning' ? 'warning' : 'accent'}
+        kicker={<>{q.sources[d.source as keyof typeof q.sources]}{(d.work || d.workLabel) && <> · {d.work ? `${d.work.number} ${d.work.title}` : d.workLabel}</>}</>}
+        chips={<><Badge tone={NCR_TONE[d.state]}>{q.ncrStates[d.state]}</Badge><Badge tone={SEV_TONE[d.severity]}>{q.severities[d.severity]}</Badge></>}
+        actions={d.can.edit && <Button variant="secondary" onClick={onEdit}><Pencil className="size-3.5" />{t.common.edit}</Button>}
+        facts={<>
+          <HeroFact label={nx.place}>{d.place.code} {d.place.name}</HeroFact>
+          <HeroFact label={nx.raised}><span className="text-sm">{d.names[d.raisedBy] ?? '—'} · {fmt.date(d.raisedAt)}</span></HeroFact>
+          <HeroFact label={nx.disposition} pending={!d.disposition && d.state !== 'void' ? nx.pending : undefined}>{d.disposition ? q.dispositions[d.disposition as keyof typeof q.dispositions] : '—'}</HeroFact>
+          <HeroFact label={nx.actionsOpen} tone={d.blockers.openActions ? 'warning' : undefined}>{fmt.num(d.blockers.openActions)}</HeroFact>
+          {d.cost !== null && <HeroFact label={nx.cost}>{fmt.num(d.cost)} {d.currency}</HeroFact>}
+        </>} />
+      {d.state === 'void' ? <div className="mb-4"><Alert tone="warning">{fill(q.voided, { r: d.voidReason ?? '' })}</Alert></div> : <>
+        <StageRail label={nx.rail} tone={canMain || d.state === 'closed' ? 'accent' : 'warning'} stages={flow.map((s, i) => ({ key: s, label: q.ncrStates[s], state: d.state === 'closed' || i < at ? 'done' : i === at ? 'current' : 'todo', hint: i === at && d.state !== 'closed' ? nx.now : undefined }))} />
+        <NextActionCard kicker={nx.kicker} title={nx.titles[d.state]} body={`${nx.bodies[d.state]}${d.can.selfApproval && main && (main === 'approve' || main === 'verify') ? ` ${q.selfApproval}` : !canMain && d.state !== 'closed' && !others.length ? ` ${nx.waiting}` : ''}`} ready={ready || d.state === 'closed'} tone={d.state === 'closed' ? 'success' : undefined} checks={checks}
+          primary={canMain && <Button size="xl" variant="primary" disabled={!ready} onClick={() => onStep(main!)}>{(q.ncrSteps as Record<string, string>)[main!]}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button>}
+          secondary={others.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-fg-2">{nx.others}:</span>{others.map((s) => <Button key={s} size="sm" variant="ghost" disabled={(s === 'approve' || s === 'verify') && d.can.selfApproval} onClick={() => onStep(s)}>{(q.ncrSteps as Record<string, string>)[s]}</Button>)}</div>}
+          />
+      </>}
+    </>
+  );
+}

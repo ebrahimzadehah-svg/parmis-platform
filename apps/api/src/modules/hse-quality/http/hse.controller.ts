@@ -1,9 +1,10 @@
 /* Health and safety API (docs/modules/hse-quality.md). The module's entitlement is checked at the door (hse-quality);
    the project and the record's own scope in the service (404 outside it). */
+import type { SheetData } from '@pax/domain';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
   validationReviewBody, type ValidationReviewBody, lessonAckBody, lessonBody, lessonQuery, lessonStepBody, type LessonBody, type LessonStepBody,
-  actionDetailsBody, actionEvidenceBody, evidenceHoldBody, obligationDecisionBody, obligationSubmitBody, periodQuery, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
+  actionDetailsBody, actionEvidenceBody, evidenceHoldBody, obligationDecisionBody, obligationSubmitBody, periodQuery, procedureDecisionBody, procedureExtensionBody, procedureStageBody, stageSheetBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
   type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
   type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
 } from '@pax/shared';
@@ -84,8 +85,14 @@ export class HseController {
   unitReport(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Body(new ZodPipe(quickReportBody)) b: QuickReportBody) { return this.cases.quickReport(ctx, { unitId: uid }, b); }
 
   @Post('incidents/:id/procedure/stages/:node') @Authenticated()
-  finishStage(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('node') node: string, @Body(new ZodPipe(procedureStageBody)) b: { note?: string | null; expectedVersion: number }) {
-    return this.cases.finishStage(ctx, iid, node.slice(0, 60), b.note ?? null, b.expectedVersion);
+  finishStage(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('node') node: string, @Body(new ZodPipe(procedureStageBody)) b: { note?: string | null; expectedVersion: number; data?: SheetData }) {
+    return this.cases.finishStage(ctx, iid, node.slice(0, 60), b.note ?? null, b.expectedVersion, b.data ?? null);
+  }
+
+  /* ADR-051: save the work sheet of a stage as a draft */
+  @Put('incidents/:id/procedure/stages/:node/sheet') @Authenticated()
+  saveSheet(@Ctx() ctx: RequestContext, @Param('id', id) iid: string, @Param('node') node: string, @Body(new ZodPipe(stageSheetBody)) b: { data: SheetData }) {
+    return this.cases.saveSheet(ctx, iid, node.slice(0, 60), b.data);
   }
 
   @Post('incidents/:id/procedure/deadlines/:did/extension') @Authenticated() @HttpCode(204)

@@ -5,7 +5,7 @@
    never edited. */
 import { useMemo, useState, type ReactNode } from 'react';
 import { BellRing, BookOpenCheck, CheckCircle2, Lightbulb, Megaphone, Pencil, Plus, Send, Undo2, XCircle } from 'lucide-react';
-import { Badge, Button, Checkbox, Input, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, Button, CaseHero, Checkbox, Input, KpiTile, Panel, Segmented, StageRail, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useUnits } from '@/lib/context';
 import { invalidate, useResource } from '@/lib/data';
@@ -128,22 +128,21 @@ export function LessonPage({ id }: { id: string }) {
     <Shell crumbs={[{ label: t.hse.overview.title, path: '/hse' }, { label: l.title, path: '/hse/lessons' }, { label: r.data?.reference ?? l.draft }]}>
       <Loaded r={r}>{(d) => (
         <div className="flex flex-col gap-4 pt-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              {d.reference && <span className="num text-sm text-fg-2" dir="ltr">{d.reference}</span>}
-              <KindBadge kind={d.kind} urgency={d.urgency} /><Badge tone={STATE_TONE[d.state]}>{l.states[d.state]}</Badge>
-            </div>
-            <h1 className="mt-1 text-xl font-semibold">{d.title}</h1>
-            <p className="mt-1 text-xs text-fg-2">{fill(l.byline, { a: name(d.author, d), o: d.origin ? placeName(d.origin, d) : l.company })}{d.publishedAt && ` · ${fill(l.publishedOn, { d: fmt.date(d.publishedAt.slice(0, 10)), p: name(d.publishedBy, d) })}`}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {d.can.edit && <Button size="sm" variant="secondary" onClick={() => setDlg('edit')}><Pencil className="size-3.5" />{t.common.edit}</Button>}
-              {d.can.steps.includes('submit') && <Button size="sm" onClick={() => setDlg({ step: 'submit' })}><Send className="size-3.5" />{l.steps.submit}</Button>}
-              {d.can.steps.includes('publish') && <Button size="sm" onClick={() => setDlg({ step: 'publish' })} disabled={d.can.selfApproval}><Megaphone className="size-3.5" />{l.steps.publish}</Button>}
-              {d.can.steps.includes('return') && <Button size="sm" variant="ghost" onClick={() => setDlg({ step: 'return' })}><Undo2 className="size-3.5" />{l.steps.return}</Button>}
-              {d.can.steps.includes('withdraw') && <Button size="sm" variant="ghost" onClick={() => setDlg({ step: 'withdraw' })}><XCircle className="size-3.5" />{l.steps.withdraw}</Button>}
-            </div>
-            {d.can.selfApproval && d.can.steps.includes('publish') && <p className="mt-1 text-2xs text-fg-2">{l.selfApproval}</p>}
-          </div>
+          <CaseHero className="mb-0" reference={d.reference ?? l.draft} title={d.title} tone={d.state === 'withdrawn' ? 'neutral' : d.kind === 'alert' ? (d.urgency === 'routine' ? 'warning' : 'danger') : 'accent'}
+            kicker={<>{fill(l.byline, { a: name(d.author, d), o: d.origin ? placeName(d.origin, d) : l.company })}{d.publishedAt && ` · ${fill(l.publishedOn, { d: fmt.date(d.publishedAt.slice(0, 10)), p: name(d.publishedBy, d) })}`}</>}
+            chips={<><KindBadge kind={d.kind} urgency={d.urgency} /><Badge tone={STATE_TONE[d.state]}>{l.states[d.state]}</Badge></>}
+            actions={d.can.edit && <Button variant="secondary" onClick={() => setDlg('edit')}><Pencil className="size-3.5" />{t.common.edit}</Button>} />
+          {d.state !== 'withdrawn' && <StageRail className="mb-0" label={l.states[d.state]} tone="accent" stages={(['draft', 'review', 'published'] as const).map((s, i, all) => {
+            const at = all.indexOf(d.state as typeof all[number]);
+            return { key: s, label: l.states[s], state: i < at || d.state === 'published' ? 'done' : i === at ? 'current' : 'todo' };
+          })} />}
+          {(d.can.steps.some((s) => ['submit', 'publish', 'return', 'withdraw'].includes(s))) && <div className="flex flex-wrap items-center gap-2">
+            {d.can.steps.includes('submit') && <Button size="lg" variant="primary" onClick={() => setDlg({ step: 'submit' })}><Send className="size-4" />{l.steps.submit}</Button>}
+            {d.can.steps.includes('publish') && <Button size="lg" variant="primary" onClick={() => setDlg({ step: 'publish' })} disabled={d.can.selfApproval}><Megaphone className="size-4" />{l.steps.publish}</Button>}
+            {d.can.steps.includes('return') && <Button variant="ghost" onClick={() => setDlg({ step: 'return' })}><Undo2 className="size-3.5" />{l.steps.return}</Button>}
+            {d.can.steps.includes('withdraw') && <Button variant="ghost" onClick={() => setDlg({ step: 'withdraw' })}><XCircle className="size-3.5" />{l.steps.withdraw}</Button>}
+            {d.can.selfApproval && d.can.steps.includes('publish') && <p className="w-full text-2xs text-fg-2">{l.selfApproval}</p>}
+          </div>}
 
           {d.state === 'withdrawn' && <Alert tone="warning">{fill(l.withdrawnBanner, { d: d.withdrawnAt ? fmt.date(d.withdrawnAt.slice(0, 10)) : '—', r: d.withdrawReason ?? '' })}</Alert>}
           {d.can.acknowledge && (

@@ -4,7 +4,7 @@
    conditional items and result as it will compute. */
 import { useMemo, useState } from 'react';
 import { Archive, ClipboardList, FileSearch, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, Checkbox, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { Badge, Button, CaseHero, Checkbox, HeroFact, KpiTile, Panel, Segmented, StageRail, cn, type Tone } from '@pax/ui';
 import { evaluateChecklist, itemFailed, visibleItems, type Answers, type ChecklistItem, type ChecklistTemplate, type FindingGrade } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -228,15 +228,23 @@ export function AuditPage({ id }: { id: string }) {
     <Shell crumbs={[{ label: q.title, path: r.data?.projectId ? `/p/${r.data.projectId}?tab=quality` : r.data?.unitId ? `/u/${r.data.unitId}?tab=quality` : '/quality' }, { label: r.data?.number ?? '…' }]}>
       <Loaded r={r}>{(d) => (
         <div className="flex flex-col gap-4 pt-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2"><span className="num text-sm text-fg-2" dir="ltr">{d.number}</span><Badge tone={AUDIT_TONE[d.state]}>{q.auditStates[d.state]}</Badge>{d.standard && <span className="text-xs text-fg-2">{d.standard}</span>}</div>
-            <h1 className="mt-1 text-xl font-semibold">{d.title}</h1>
-            <p className="text-xs text-fg-2">{d.place.name || q.company} · {fmt.date(d.plannedOn)} · {q.auditor}: {d.auditor ? d.names[d.auditor] : d.auditorName}{(d.auditee || d.auditeeName) && ` · ${q.auditee}: ${d.auditee ? d.names[d.auditee] : d.auditeeName}`}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {d.can.findings && <Button size="sm" variant="secondary" onClick={() => setDlg('finding')}><Plus className="size-3.5" />{q.addFinding}</Button>}
-            {d.can.steps.map((s) => <Button key={s} size="sm" variant={s === 'cancel' || s === 'reopen' ? 'ghost' : 'primary'} onClick={() => setDlg({ step: s })}>{q.auditSteps[s]}</Button>)}
-          </div>
+          <CaseHero className="mb-0" reference={d.number} title={d.title} tone={d.state === 'closed' ? 'success' : d.state === 'cancelled' ? 'neutral' : 'accent'}
+            kicker={<>{d.standard && `${d.standard} · `}{d.place.name || q.company} · {fmt.date(d.plannedOn)}</>}
+            chips={<Badge tone={AUDIT_TONE[d.state]}>{q.auditStates[d.state]}</Badge>}
+            facts={<>
+              <HeroFact label={q.auditor}>{d.auditor ? d.names[d.auditor] : d.auditorName}</HeroFact>
+              <HeroFact label={q.auditee}>{d.auditee ? d.names[d.auditee] : d.auditeeName ?? '—'}</HeroFact>
+              <HeroFact label={q.findings}>{fmt.num(d.findings.length)}</HeroFact>
+            </>} />
+          {d.state !== 'cancelled' && <StageRail className="mb-0" label={q.auditStates[d.state]} stages={(['planned', 'in-progress', 'reported', 'closed'] as const).map((s, i, all) => {
+            const at = all.indexOf(d.state as typeof all[number]);
+            return { key: s, label: q.auditStates[s], state: i < at || d.state === 'closed' ? 'done' : i === at ? 'current' : 'todo' };
+          })} />}
+          {(d.can.findings || d.can.steps.length > 0) && <div className="flex flex-wrap items-center gap-2">
+            {d.can.steps.filter((s) => s !== 'cancel' && s !== 'reopen').map((s) => <Button key={s} size="lg" variant="primary" onClick={() => setDlg({ step: s })}>{q.auditSteps[s]}</Button>)}
+            {d.can.findings && <Button variant="secondary" onClick={() => setDlg('finding')}><Plus className="size-3.5" />{q.addFinding}</Button>}
+            {d.can.steps.filter((s) => s === 'cancel' || s === 'reopen').map((s) => <Button key={s} variant="ghost" onClick={() => setDlg({ step: s })}>{q.auditSteps[s]}</Button>)}
+          </div>}
           {d.state === 'reported' && (d.blockers.missingActions > 0 || d.blockers.openActions > 0) && <Alert tone="warning">{fill(q.auditBlockers, { a: fmt.num(d.blockers.missingActions), b: fmt.num(d.blockers.openActions) })}</Alert>}
           {(d.scope || d.summary) && <Panel title={q.details}><dl className="grid grid-cols-[minmax(120px,auto)_1fr] gap-x-4 gap-y-2 text-sm">
             {d.scope && <><dt className="text-fg-2">{q.scope}</dt><dd className="whitespace-pre-wrap">{d.scope}</dd></>}

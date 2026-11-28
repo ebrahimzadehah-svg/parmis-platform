@@ -20,10 +20,11 @@ import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { InvestigationWorkspace } from './investigation';
+import { SheetProgress, StageSheetPanel, hasSheet, type SheetRecord } from './stage-sheet';
 import { IncidentLessons } from './lessons';
 import { Obligations } from './obligations';
 import { ClockBadge, LifecycleBar, ProcedureTimeline, liveClock, nextDeadline, type ProcDeadline, type ProcNodeView, type ProcTimeline } from '../workflow/procedure';
-type ProcRead = { timeline: ProcTimeline | null; can: { stages: string[]; deadlines: Record<string, { ask: boolean; decide: boolean }> } };
+type ProcRead = { timeline: ProcTimeline | null; can: { stages: string[]; deadlines: Record<string, { ask: boolean; decide: boolean }> }; sheets?: Record<string, SheetRecord> };
 import { ActionTable, CategoryBadge, INC_TONE, NewActionDialog, PersonPick, SeverityBadge, type HseAction, type IncidentStatus } from './hse';
 
 type Sev = Record<'people' | 'environment' | 'asset' | 'operations', number>;
@@ -69,8 +70,10 @@ function CaseView({ d }: { d: Case }) {
   const h = t.hse;
   const c = h.caseUi;
   const me = useReady().ready.user.id;
-  const [tab, setTab] = useState('overview');
+  /* the open tab and stage survive a save (the view is rebuilt on each new version of the case) */
+  const [tab, setTab] = useSticky(`case-tab:${d.id}`, 'overview');
   const [invFocus, setInvFocus] = useState<string | null>(null);
+  const [stageFocus, setStageFocus] = useSticky<string | null>(`case-stage:${d.id}`, null);
   const [procDlg, setProcDlg] = useState<null | { stage: ProcNodeView } | { extend: ProcDeadline } | { decide: string }>(null);
   const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
   /* ADR-047: the procedure the case follows, when it has one */
@@ -97,9 +100,10 @@ function CaseView({ d }: { d: Case }) {
     else if (g === 'classification') { setTab(d.can.manage || d.verified ? 'classification' : 'overview'); if (d.can.manage && open) { setDlg('classify'); dialog = true; } }
     else if (g === 'causes' || g === 'investigation') { setInvFocus((item && INV_SECTION[item]) ?? (g === 'causes' ? 'causes' : null)); setTab('investigation'); }
     else if (g === 'actions') setTab('actions');
-    else if (g === 'procedure') setTab(proc.data?.timeline ? 'procedure' : 'overview');
+    else if (g === 'procedure') { setStageFocus(item && item !== 'procedure-stages' ? item : d.next.checklist.find((x) => x.key === 'procedure-stages')?.list?.[0] ?? null); setTab(proc.data?.timeline ? 'procedure' : 'overview'); }
     else if (g === 'details') { setDlg('details'); dialog = true; }
-    if (!dialog) requestAnimationFrame(() => document.getElementById('case-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    const target = g === 'procedure' ? (item && item !== 'procedure-stages' ? item : d.next.checklist.find((x) => x.key === 'procedure-stages')?.list?.[0]) : null;
+    if (!dialog) setTimeout(() => (document.getElementById(target ? `stage-${target}` : 'case-tabs') ?? document.getElementById('case-tabs'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   };
   return (
     <>
@@ -184,8 +188,11 @@ function CaseView({ d }: { d: Case }) {
       </Panel>}
       {tab === 'actions' && d.status !== 'draft' && d.status !== 'void' && <div className="mt-4"><IncidentLessons incidentId={d.id} title={d.title} origin={d.projectId ? { projectId: d.projectId } : d.unitId ? { unitId: d.unitId } : null} canWrite={d.can.manage} /></div>}
 
-      {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline}
-        stageAction={(n) => proc.data!.can.stages.includes(n.id) ? <Button size="sm" variant="secondary" onClick={() => setProcDlg({ stage: n })}>{t.proc.markDone}</Button> : null}
+      {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline} initial={stageFocus} onSelect={setStageFocus}
+        stageMeta={(n) => <SheetProgress n={n} record={proc.data!.sheets?.[n.id]} />}
+        stageBody={(n) => hasSheet(n.id) ? <StageSheetPanel key={`${n.id}-${n.round}-${d.version}`} incidentId={d.id} version={d.version} n={n} record={proc.data!.sheets?.[n.id]} canEdit={proc.data!.can.stages.includes(n.id)} names={{ ...d.names, ...proc.data!.timeline!.names }}
+          onGo={(l) => l === 'regulatory' ? setTab('regulatory') : l === 'scope' ? goTo('investigation', 'team') : l === 'report' ? goTo('investigation', 'report') : goTo(l)} /> : null}
+        stageAction={(n) => proc.data!.can.stages.includes(n.id) && !hasSheet(n.id) ? <Button size="sm" variant="secondary" onClick={() => setProcDlg({ stage: n })}>{t.proc.markDone}</Button> : null}
         deadlineAction={(d2) => {
           const r2 = proc.data!.can.deadlines[d2.id];
           const pending = d2.extensions.find((x) => x.status === 'pending');
@@ -276,6 +283,10 @@ function NextAction({ d, proc, name, onStep, onGo }: { d: Case; proc: ProcTimeli
         <AsideStat icon={<Timer />} label={nx.elapsed}><span className="num">{elapsed}</span></AsideStat>
       </>} />
   );
+}
+function useSticky<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => { try { const x = sessionStorage.getItem(key); return x === null ? initial : (JSON.parse(x) as T); } catch { return initial; } });
+  return [v, (x: T) => { setV(x); try { sessionStorage.setItem(key, JSON.stringify(x)); } catch { /* private mode */ } }];
 }
 function useNow(every = 60_000): number {
   const [now, setNow] = useState(() => Date.now());

@@ -20,6 +20,7 @@ const fresh = () => ({
   actual: { people: 1, environment: 0, asset: 0, operations: 0 }, potential: { people: 0, environment: 0, asset: 0, operations: 0 },
   assessedBy: null, assessedAt: null, investigationRequired: false, investigationOwner: null, investigationDue: null, reviewedAt: null,
   history: [{ kind: 'status', from: null, to: 'reported', note: null, by: U1, at: new Date(Date.now() - 26 * 36e5).toISOString() }], version: 1,
+  stagesDone: {}, sheets: {}, reportable: null,
 });
 let S = fresh();
 
@@ -36,7 +37,7 @@ function view() {
   const next = dom.nextAction({
     ...f, reviewed: !!S.reviewedAt, investigationStarted: !!S.investigationOwner, severityReviewed: S.history.some((h) => h.kind === 'classification') || !!S.assessedAt,
     persons: S.persons.length, unclassified: S.persons.filter((p) => !p.injuryClass).length, natureConflicts: S.persons.filter(dom.belowNature).length, toVerify: 0,
-    formal: false, investigationMissing: S.status === 'investigating' ? ['root-cause'] : [], stagesOpen: { rca: null, closure: null }, actions: { inWork: 0, toVerify: 0, toReview: 0, total: 0 },
+    formal: false, investigationMissing: S.status === 'investigating' ? ['root-cause'] : [], stagesOpen: { rca: S.status === 'investigating' && openParallel().length ? openParallel() : null, closure: null }, actions: { inWork: 0, toVerify: 0, toReview: 0, total: 0 },
   });
   const w = dom.worstPerson(S.persons);
   return {
@@ -53,6 +54,25 @@ function view() {
     controls: { profile: 'professional', 'hse.independent-verification': true }, names,
   };
 }
+/* the procedure of the scenario: flash done at the report, assessment by the step, then containment, preliminary
+   investigation and reporting assessment in parallel (the professional starter procedure of packages/domain) */
+const PARALLEL = ['contain', 'prelim', 'regulatory'];
+const openParallel = () => (S.assessedAt ? PARALLEL.filter((n) => !S.stagesDone[n]) : []);
+function stageStatus(id) {
+  if (id === 'flash') return 'done';
+  if (id === 'assess') return S.assessedAt ? 'done' : 'active';
+  if (PARALLEL.includes(id)) return !S.assessedAt ? 'waiting' : S.stagesDone[id] ? 'done' : 'active';
+  if (id === 'formal') return S.assessedAt ? 'skipped' : 'waiting';
+  return 'waiting';
+}
+function timeline() {
+  const g = dom.hseIncidentProcedure('professional');
+  const nodes = g.nodes.map((n) => {
+    const status = stageStatus(n.id);
+    return { id: n.id, kind: n.kind, human: dom.isHuman(n.kind), name: n.name, status, round: 1, activatedAt: status === 'waiting' || status === 'skipped' ? null : S.reportedAt, doneAt: S.stagesDone[n.id]?.at ?? (n.id === 'flash' ? S.reportedAt : n.id === 'assess' ? S.assessedAt : null), doneBy: status === 'done' ? U1 : null, outcome: status === 'done' ? 'done' : null, people: status === 'waiting' ? [] : [U1], deliverables: [], control: n.control ?? null, deadlines: [] };
+  });
+  return { runId: 'run-e1', procedure: { key: 'hse-quality.incident.professional', name: { en: 'Incident management (professional)', fr: 'Gestion des incidents (professionnelle)', fa: 'مدیریت حادثه (حرفه‌ای)' }, version: 1 }, status: 'active', timeZone: 'Asia/Tehran', startedAt: S.reportedAt, closedAt: null, now: now(), nodes, edges: g.edges, deadlines: [], events: [], names };
+}
 const problem = (status, slug, title, errors) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, ...(errors ? { errors } : {}) }];
 const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const stale = (b) => b.expectedVersion !== undefined && b.expectedVersion !== S.version;
@@ -60,7 +80,28 @@ const stale = (b) => b.expectedVersion !== undefined && b.expectedVersion !== S.
 export const scenarioRoutes = [
   ['POST', /^\/__e2e\/reset$/, () => { S = fresh(); return [204, null]; }],
   ['GET', /^\/hse\/incidents\/e1$/, () => [200, view()]],
-  ['GET', /^\/hse\/incidents\/e1\/procedure$/, () => [200, { timeline: null, can: { stages: [], deadlines: {} } }]],
+  ['GET', /^\/hse\/incidents\/e1\/procedure$/, () => [200, { timeline: timeline(), can: { stages: openParallel(), deadlines: {} }, sheets: S.sheets }]],
+  ['PUT', /^\/hse\/incidents\/e1\/procedure\/stages\/[^/]+\/sheet$/, (u, raw) => {
+    const node = u.split('/')[6]; const sheet = dom.INCIDENT_STAGE_SHEETS[node]; const b = body(raw);
+    if (!openParallel().includes(node) || !sheet || sheet.closedBy !== 'form') return problem(409, 'invalid-state', 'This stage is not in progress');
+    const issues = dom.checkSheet(sheet, b.data ?? {}, false);
+    if (issues.length) return problem(400, 'validation', 'Check the form', issues.map((i) => ({ path: `data.${i.path}`, message: i.code })));
+    S.sheets[node] = { round: 1, data: b.data, savedBy: U1, savedAt: now(), submittedBy: null, submittedAt: null }; return [200, { savedAt: now() }];
+  }],
+  ['POST', /^\/hse\/incidents\/e1\/procedure\/stages\/[^/]+$/, (u, raw) => {
+    const node = u.split('/')[6]; const sheet = dom.INCIDENT_STAGE_SHEETS[node]; const b = body(raw);
+    if (stale(b)) return problem(409, 'stale-version', 'Changed meanwhile');
+    if (!openParallel().includes(node)) return problem(409, 'invalid-state', 'This stage is not in progress');
+    let data = null;
+    if (sheet?.closedBy === 'form') {
+      data = b.data ?? S.sheets[node]?.data ?? {};
+      const issues = dom.checkSheet(sheet, data, true);
+      if (issues.length) return problem(400, 'validation', 'The form of the stage is not complete', issues.map((i) => ({ path: `data.${i.path}`, message: i.code })));
+    }
+    if (node === 'regulatory' && !S.reportable) return problem(409, 'reporting-decision-needed', 'Record in Reporting whether the event must be reported');
+    if (data) S.sheets[node] = { round: 1, data, savedBy: U1, savedAt: now(), submittedBy: U1, submittedAt: now() };
+    S.stagesDone[node] = { at: now() }; S.version++; return [200, { version: S.version }];
+  }],
   ['PUT', /^\/hse\/incidents\/e1\/persons$/, (_u, raw) => {
     const b = body(raw); if (stale(b)) return problem(409, 'stale-version', 'Changed meanwhile');
     const persons = (b.persons ?? []).map((p, i) => ({ ...p, id: `p${i + 1}`, seq: i }));

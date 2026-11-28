@@ -13,12 +13,12 @@ const TONE_VAR: Record<Tone, string> = {
 };
 
 /** Hero header of a record: a reference kicker, a large title, status chips, and a band of key facts below. */
-export function CaseHero({ reference, title, kicker, tone = 'accent', chips, actions, facts }: {
-  reference: ReactNode; title: ReactNode; kicker?: ReactNode; tone?: Tone; chips?: ReactNode; actions?: ReactNode; facts?: ReactNode;
+export function CaseHero({ reference, title, kicker, tone = 'accent', chips, actions, facts, className }: {
+  reference: ReactNode; title: ReactNode; kicker?: ReactNode; tone?: Tone; chips?: ReactNode; actions?: ReactNode; facts?: ReactNode; className?: string;
 }) {
   const style = { '--hero': TONE_VAR[tone] } as CSSProperties;
   return (
-    <header style={style} className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-surface">
+    <header style={style} className={cn('relative mb-4 overflow-hidden rounded-2xl border border-line bg-surface', className)}>
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_140%_at_0%_0%,color-mix(in_srgb,var(--hero)_14%,transparent)_0%,transparent_55%)] rtl:bg-[radial-gradient(120%_140%_at_100%_0%,color-mix(in_srgb,var(--hero)_14%,transparent)_0%,transparent_55%)]" />
       <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--accent),var(--hero))] rtl:bg-[linear-gradient(270deg,var(--accent),var(--hero))]" />
       <div className="relative flex flex-wrap items-start gap-4 px-5 pb-4 pt-5">
@@ -51,10 +51,10 @@ export function HeroFact({ label, children, tone, pending, icon }: { label: Reac
 
 export type RailState = 'done' | 'current' | 'todo' | 'skipped';
 /** Numbered stage rail: done stages are filled with a tick, the current one breathes, skipped ones are dashed. */
-export function StageRail({ stages, tone = 'accent', label }: { stages: { key: string; label: ReactNode; state: RailState; hint?: ReactNode }[]; tone?: Tone; label: string }) {
+export function StageRail({ stages, tone = 'accent', label, className }: { stages: { key: string; label: ReactNode; state: RailState; hint?: ReactNode }[]; tone?: Tone; label: string; className?: string }) {
   const style = { '--halo': TONE_VAR[tone] } as CSSProperties;
   return (
-    <nav aria-label={label} style={style} className="mb-4 overflow-x-auto rounded-2xl border border-line bg-surface px-4 py-4 scroll-thin">
+    <nav aria-label={label} style={style} className={cn('mb-4 overflow-x-auto rounded-2xl border border-line bg-surface px-4 py-4 scroll-thin', className)}>
       <ol className="flex min-w-[600px] items-start">
         {stages.map((s, i) => {
           const next = stages[i + 1];

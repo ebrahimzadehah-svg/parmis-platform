@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  DIMENSIONS, belowNature, casesOf, checkPersons, nextAction, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
+  DIMENSIONS, INCIDENT_STAGE_SHEETS, checkSheet, type SheetData, belowNature, casesOf, checkPersons, nextAction, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
   investigationBlocks, needsFormalInvestigation, requiresInvestigation, zonedTime, addDuration, ruleById, suggestRules, consolidate, KPI_DEFINITIONS, type SiteCounts, type IncidentRunFacts, type RuleFacts, type WorkCalendar, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
   type AffectedPerson, type CaseFacts, type IncidentStatus, type IncidentStep, type InjuryClass, type ProcessSafety, type Regulatory, type Severity, type SeveritySet,
 } from '@pax/domain';
@@ -424,23 +424,71 @@ export class IncidentService {
     const { r, a } = await this.row(ctx, id);
     if (!a.view) throw denied('The procedure is read by those who see the safety records');
     const timeline = await this.procedures.timeline(a.db, SUBJECT(id));
-    if (!timeline) return { timeline: null, can: { stages: [], deadlines: {} } };
+    if (!timeline) return { timeline: null, can: { stages: [], deadlines: {} }, sheets: {} as Awaited<ReturnType<IncidentService['sheetsOf']>> };
     const open = OPEN.includes(r.status);
     const stages = open ? timeline.nodes.filter((n) => n.status === 'active' && MANUAL_STAGES[n.id] && (a.manage || (!MANUAL_STAGES[n.id]!.manageOnly && n.people.includes(a.me)))).map((n) => n.id) : [];
     const deadlines: Record<string, { ask: boolean; decide: boolean }> = {};
     for (const d of timeline.deadlines.filter((x) => x.status === 'open')) deadlines[d.id] = await this.procedures.extensionRights(a.db, d.id, a.me);
-    return { timeline, can: { stages, deadlines } };
+    return { timeline, can: { stages, deadlines }, sheets: await this.sheetsOf(a.db, r.id) };
   }
 
-  /* a stage without a step of its own is finished from the timeline, with a note */
-  async finishStage(ctx: RequestContext, id: string, node: string, note: string | null, expectedVersion: number): Promise<{ version: number }> {
-    const { r, a } = await this.row(ctx, id);
-    this.open(r); this.version(r, expectedVersion);
+  /* ADR-051: the latest work sheet of each stage */
+  private async sheetsOf(db: Kysely<any>, incidentId: unknown) {
+    const rows = await db.selectFrom('hse_stage_sheets').selectAll().where('incident_id', '=', incidentId as never).orderBy('round').execute();
+    const out: Record<string, { round: number; data: SheetData; savedBy: string; savedAt: string | null; submittedBy: string | null; submittedAt: string | null }> = {};
+    for (const x of rows) out[x.node_id] = { round: Number(x.round), data: json<SheetData>(x.data), savedBy: fromBin(x.saved_by), savedAt: iso(x.saved_at), submittedBy: x.submitted_by ? fromBin(x.submitted_by) : null, submittedAt: iso(x.submitted_at) };
+    return out;
+  }
+  private async writeSheet(db: Kysely<any>, incidentId: unknown, node: string, round: number, data: SheetData, me: string, submit: boolean) {
+    const now = instant(new Date());
+    const set = { data: JSON.stringify(data), saved_by: toBin(me), saved_at: now, ...(submit ? { submitted_by: toBin(me), submitted_at: now } : {}) };
+    const old = await db.selectFrom('hse_stage_sheets').select('id').where('incident_id', '=', incidentId as never).where('node_id', '=', node).where('round', '=', round).executeTakeFirst();
+    if (old) await db.updateTable('hse_stage_sheets').set(set).where('id', '=', old.id).execute();
+    else await db.insertInto('hse_stage_sheets').values({ id: toBin(uuidv7()), incident_id: incidentId as never, node_id: node, round, ...set }).execute();
+  }
+  /* the stage in progress that this member may work on, with its sheet */
+  private async stageFor(a: { db: Kysely<any>; manage: boolean; me: string }, id: string, node: string) {
     const spec = MANUAL_STAGES[node];
     if (!spec) throw new ProblemException(400, 'validation', 'This stage follows a step of the case', {}, [{ path: 'node', message: 'not-manual' }]);
     const active = (await this.procedures.activeOf(a.db, SUBJECT(id))).find((x) => x.node === node);
     if (!active) throw state('This stage is not in progress');
-    if (!(a.manage || (!spec.manageOnly && active.people.includes(a.me)))) throw denied('The people of the stage or the safety officers finish it');
+    if (!(a.manage || (!spec.manageOnly && active.people.includes(a.me)))) throw denied('The people of the stage or the safety officers do it');
+    return { active, sheet: INCIDENT_STAGE_SHEETS[node] ?? null };
+  }
+
+  /* ADR-051: save a stage's work sheet as it stands (types and options checked; completeness when the stage closes) */
+  async saveSheet(ctx: RequestContext, id: string, node: string, data: SheetData): Promise<{ savedAt: string }> {
+    const { r, a } = await this.row(ctx, id);
+    this.open(r);
+    const { active, sheet } = await this.stageFor(a, id, node);
+    if (!sheet || sheet.closedBy !== 'form') throw new ProblemException(400, 'validation', 'This stage has no form', {}, [{ path: 'node', message: 'no-form' }]);
+    const issues = checkSheet(sheet, data, false);
+    if (issues.length) throw new ProblemException(400, 'validation', 'Check the form', {}, issues.map((i) => ({ path: `data.${i.path}`, message: i.code })));
+    await this.writeSheet(a.db, r.id, node, active.round, data, a.me, false);
+    return { savedAt: new Date().toISOString() };
+  }
+
+  /* a stage without a step of its own is finished from the timeline, with a note */
+  async finishStage(ctx: RequestContext, id: string, node: string, note: string | null, expectedVersion: number, data: SheetData | null = null): Promise<{ version: number }> {
+    const { r, a } = await this.row(ctx, id);
+    this.open(r); this.version(r, expectedVersion);
+    const { active, sheet } = await this.stageFor(a, id, node);
+    /* ADR-051: a stage with a form closes only with its form complete (the answers given now, or the saved draft) */
+    let answers: SheetData | null = null;
+    if (sheet?.closedBy === 'form') {
+      const stored = (await this.sheetsOf(a.db, r.id))[node];
+      answers = data ?? (stored && stored.round === active.round ? stored.data : {});
+      const issues = checkSheet(sheet, answers, true);
+      if (issues.length) throw new ProblemException(400, 'validation', 'The form of the stage is not complete', {}, issues.map((i) => ({ path: `data.${i.path}`, message: i.code })));
+    }
+    if (node === 'regulatory') {
+      const reg = r.regulatory ? json<Regulatory>(r.regulatory) : null;
+      if (!reg || reg.reportable === 'to-assess') throw new ProblemException(409, 'reporting-decision-needed', 'Record in Reporting whether the event must be reported');
+    }
+    if (node === 'capa') {
+      const acts = await a.db.selectFrom('wf_capa_actions').select('id').where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).where('status', '!=', 'cancelled').execute();
+      if (!acts.length) throw new ProblemException(409, 'no-actions', 'An action plan needs at least one action');
+    }
     if (node === 'formal') {
       const w = (await this.investigations.load(a.db, r)).w;
       if (!w.termsOfReference?.trim() || w.team.length < 2) throw new ProblemException(409, 'investigation-incomplete', 'A formal investigation needs its terms of reference and a team of two or more', { missing: 'terms-of-reference,team' });
@@ -450,9 +498,10 @@ export class IncidentService {
       if (open.length) throw new ProblemException(409, 'actions-open', `${open.length} action(s) are not verified yet`, { count: String(open.length) });
     }
     await a.db.transaction().execute(async (trx) => {
+      if (answers) await this.writeSheet(trx, r.id, node, active.round, answers, a.me, true);
       await this.procedures.finish(trx, ctx, SUBJECT(id), node, 'done', note);
       await this.bump(trx, r, a.me, {});
-      await this.audit.record(trx, ctx, { action: 'hse.incident.stage', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { stage: node, note } });
+      await this.audit.record(trx, ctx, { action: 'hse.incident.stage', objectModule: 'hse-quality', objectType: 'incident', objectId: id, projectId: this.hse.pid(r), changes: { stage: node, note, sheet: answers } });
     });
     return { version: Number(r.version) + 1 };
   }
