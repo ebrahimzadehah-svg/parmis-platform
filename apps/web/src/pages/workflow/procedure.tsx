@@ -231,6 +231,7 @@ export function MyTasksPage() {
           <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="px-4 py-5 text-sm text-fg-2">{t.proc.none}</p> : <TaskRows items={d.items} now={d.now} />}</Loaded>
         </Panel>
         {(r.data?.actions?.length ?? 0) > 0 && <Panel flush title={t.hse.capa.myActions} icon={<ListChecks className="size-4" />}><ActionRows items={r.data!.actions!} /></Panel>}
+        <ToRead />
       </div>
     </Shell>
   );
@@ -239,4 +240,22 @@ export function MyTasksPage() {
 /* the nearest open deadline of a run, for the header of a record */
 export function nextDeadline(tl: ProcTimeline): ProcDeadline | null {
   return tl.deadlines.filter((d) => d.status === 'open' && d.due).sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!))[0] ?? null;
+}
+
+/* safety alerts and lessons sent to the reader that they have not confirmed reading yet (ADR-047 phase 5b) */
+function ToRead() {
+  const { t, fmt } = useT();
+  const l = t.hse.lessons;
+  const r = useResource((signal) => api<{ items: { id: string; reference: string | null; kind: 'lesson' | 'alert'; urgency: string; title: string; ackDue: string | null }[] }>('GET', '/hse/lessons/pending', { signal, quiet: true }).catch(() => ({ items: [] })), [], ['hse']);
+  if (!r.data?.items.length) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <Panel flush title={l.toReadTitle} icon={<ListChecks className="size-4" />}>
+      <ul className="divide-y divide-line">{r.data.items.map((x) => (
+        <li key={x.id}><a href={`#/hse/lessons/${x.id}`} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm hover:bg-surface-2/60">
+          <span className="num text-xs text-fg-2" dir="ltr">{x.reference}</span><span className="flex-1 font-medium">{x.title}</span><span className="text-2xs text-fg-2">{l.kinds[x.kind]}</span>
+          {x.ackDue && <span className={x.ackDue < today ? 'num text-xs font-medium text-danger' : 'num text-xs text-fg-2'}>{fmt.date(x.ackDue)}</span>}
+        </a></li>))}</ul>
+    </Panel>
+  );
 }

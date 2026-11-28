@@ -13,6 +13,7 @@ import { Alert } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { todayIso } from './hse';
+import { HseTabs } from './lessons';
 
 type Text = { fa: string; en: string; fr: string };
 interface Place { kind: 'project' | 'unit'; id: string; code: string; name: string; hours: number | null; counts: { recordable: number; lti: number; hipo: number }; incidents: number; highPotential: number; rates: { trir: number | null; ltifr: number | null; dart: number | null }; openActions: number; overdueActions: number }
@@ -21,7 +22,7 @@ interface Overview {
   consolidated: { counts: { recordable: number; lti: number; dartCases: number; daysAway: number; pse1: number; pse2: number; hipo: number; hours: number }; sitesWithoutHours: number; complete: boolean; rates: Record<'trir' | 'ltifr' | 'dart' | 'severity' | 'pse1' | 'pse2', number | null> };
   process: { reportingMedianHours: number | null; reportedWithin24h: number | null; closingMedianDays: number | null; reopened: number; investigationsOverdue: number; open: number };
   compliance: { total: number; onTime: number; late: number; overdue: number; breachedOriginal: number; byStage: { node: string | null; kind: string; total: number; onTime: number; late: number; overdue: number }[] };
-  kpis: { id: string; kind: string; name: Text; numerator: Text; denominator: Text | null; base: number | null; scope: Text; source: string; version: number; review: 'reviewed' | 'draft' }[];
+  kpis: { id: string; kind: string; name: Text; numerator: Text; denominator: Text | null; base: number | null; scope: Text; source: string; version: number; review: 'reviewed' | 'draft'; companyReview?: { status: 'not-reviewed' | 'validated' | 'validated-with-remarks' | 'rejected' | 'out-of-date'; reviewer: string | null; on: string | null } | null }[];
 }
 const shift = (d: string, days: number) => new Date(Date.parse(`${d}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -39,6 +40,7 @@ export function SafetyOverviewPage() {
       <PageHeader title={o.title} sub={o.sub}>
         <Segmented ariaLabel={t.hse.period} value={period} onChange={(v) => setPeriod(v as typeof period)} options={(['month', '3m', 'year'] as const).map((k) => ({ value: k, label: t.hse.periods[k] }))} />
       </PageHeader>
+      <HseTabs active="overview" />
       <Loaded r={r}>{(d) => {
         const c = d.consolidated;
         const on = pct(d.compliance.onTime, d.compliance.total);
@@ -94,7 +96,7 @@ export function SafetyOverviewPage() {
             <Panel title={o.definitions} icon={<ShieldCheck className="size-4" />}>
               <ul className="flex flex-col gap-2 text-xs">{d.kpis.map((k) => (
                 <li key={k.id} className="rounded-md bg-surface-2 p-2">
-                  <p className="flex flex-wrap items-center gap-2 font-medium">{k.name[lang]}<Badge tone={k.review === 'reviewed' ? 'success' : 'neutral'}>{o.review[k.review]}</Badge><span className="text-2xs font-normal text-fg-2">v{k.version}</span></p>
+                  <p className="flex flex-wrap items-center gap-2 font-medium">{k.name[lang]}<Badge tone={k.review === 'reviewed' ? 'success' : 'neutral'}>{o.review[k.review]}</Badge>{k.companyReview && k.companyReview.status !== 'not-reviewed' && <Badge tone={k.companyReview.status === 'validated' ? 'success' : k.companyReview.status === 'rejected' ? 'danger' : 'warning'}>{t.hse.validation.status[k.companyReview.status]}{k.companyReview.reviewer && ` · ${k.companyReview.reviewer}`}</Badge>}<span className="text-2xs font-normal text-fg-2">v{k.version}</span></p>
                   <p className="mt-0.5 text-fg-2">{k.numerator[lang]}{k.denominator && <> ÷ {k.denominator[lang]}</>}{k.base && k.base !== 100 && <> × {fmt.num(k.base)}</>}{k.base === 100 && ' × 100%'}</p>
                   <p className="text-2xs text-fg-3">{o.scope}: {k.scope[lang]} · {o.source}: {k.source}</p>
                 </li>))}</ul>

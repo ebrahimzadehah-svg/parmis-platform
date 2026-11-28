@@ -38,6 +38,9 @@ import { FormPage } from '@/pages/forms/detail';
 import { ActionsPage } from '@/pages/forms/actions';
 import { CorrespondencePage } from '@/pages/forms/correspondence';
 import { BuilderListPage, BuilderPage } from '@/pages/forms/builder';
+import { LessonPage, LessonsPage } from '@/pages/hse/lessons';
+import { ValidationPage } from '@/pages/hse/validation';
+import { CalendarsPage } from '@/pages/company/calendars';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
 import { ObservationPage } from '@/pages/hse/record';
@@ -103,6 +106,8 @@ function Router() {
             if (second === 'inc' && rid) return <IncidentPage key={rid} id={rid} />;
             if (second === 'obs' && rid) return <ObservationPage key={rid} id={rid} />;
             if (!second) return <SafetyOverviewPage />;
+            if (second === 'lessons') return rid ? <LessonPage key={rid} id={rid} /> : <LessonsPage />;
+            if (second === 'validation') return <ValidationPage />;
             return <NotFound />;
           }
           case 'dr-day': return second && route.segments[2] ? <DayPrintPage projectId={second} date={route.segments[2]} /> : <NotFound />;
@@ -118,6 +123,7 @@ function Router() {
           case 'roles': return <RolesPage />;
           case 'company': return <CompanyProfilePage />;
           case 'profiles': return <ProfilesPage />;
+          case 'calendars': return <CalendarsPage />;
           case 'account': return second === 'access' ? <MyAccessPage /> : <AccountPage />;
           default: return <NotFound />;
         }

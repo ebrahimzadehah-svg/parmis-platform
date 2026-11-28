@@ -13,7 +13,7 @@ import { Loaded } from '../common';
 
 type Text = { fa: string; en: string; fr: string };
 interface Decision { ruleId: string; applies: boolean; reason: string | null; decidedBy: string; decidedAt: string; triggerAt: string | null; due: string | null; deadlineId: string | null; submittedAt: string | null; submittedBy: string | null; reference: string | null }
-interface Item { id: string; jurisdiction: string; authority: Text; title: Text; reference: string; url: string; readOn: string; review: 'official-source-read' | 'specialist-reviewed'; amount: number; unit: string; how: Text; note: Text; suggestion: 'yes' | 'possible' | 'no'; decision: Decision | null }
+interface Item { companyReview?: { status: 'not-reviewed' | 'validated' | 'validated-with-remarks' | 'rejected' | 'out-of-date'; reviewer: string | null; on: string | null } | null; id: string; jurisdiction: string; authority: Text; title: Text; reference: string; url: string; readOn: string; review: 'official-source-read' | 'specialist-reviewed'; amount: number; unit: string; how: Text; note: Text; suggestion: 'yes' | 'possible' | 'no'; decision: Decision | null }
 
 export function Obligations({ incidentId }: { incidentId: string }) {
   const { t, lang, fmt } = useT();
@@ -30,7 +30,9 @@ export function Obligations({ incidentId }: { incidentId: string }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="neutral">{x.jurisdiction}</Badge><span className="font-medium">{x.authority[lang]}: {x.title[lang]}</span>
                 <Badge tone={x.suggestion === 'yes' ? 'warning' : 'neutral'}>{o.suggest[x.suggestion]}</Badge>
-                <Badge tone={x.review === 'specialist-reviewed' ? 'success' : 'warning'}>{o.review[x.review]}</Badge>
+                {x.companyReview && x.companyReview.status !== 'not-reviewed'
+                  ? <Badge tone={x.companyReview.status === 'validated' ? 'success' : x.companyReview.status === 'rejected' ? 'danger' : 'warning'}>{t.hse.validation.status[x.companyReview.status]}{x.companyReview.reviewer && ` · ${x.companyReview.reviewer}`}</Badge>
+                  : <Badge tone={x.review === 'specialist-reviewed' ? 'success' : 'warning'}>{o.review[x.review]}</Badge>}
               </div>
               <p className="mt-1 text-xs text-fg-2">{x.note[lang]} · {x.how[lang]}</p>
               <p className="mt-0.5 text-2xs text-fg-3"><a className="inline-flex items-center gap-1 text-accent hover:underline" href={x.url} target="_blank" rel="noreferrer noopener">{x.reference}<ExternalLink className="size-3" /></a> · {fill(o.readOn, { d: fmt.date(x.readOn) })}</p>

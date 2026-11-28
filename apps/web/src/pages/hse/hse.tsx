@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ClipboardCheck, Download, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, BarChart, Button, Checkbox, KpiTile, Panel, Segmented, cn, ordinal, type Tone } from '@pax/ui';
 import {
-  CAPA_KINDS, CONTROL_LEVELS, EVENT_TYPES, INCIDENT_CATEGORIES, PRIORITIES, weakControlsOnly, type CapaKind, type CapaState, type ControlLevel, type Priority, INCIDENT_KINDS, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, hseStats, toCsv,
+  MOC_REASONS, type MocReason, CAPA_KINDS, CONTROL_LEVELS, EVENT_TYPES, INCIDENT_CATEGORIES, PRIORITIES, weakControlsOnly, type CapaKind, type CapaState, type ControlLevel, type Priority, INCIDENT_KINDS, OBS_CATEGORIES, OBS_KINDS, POTENTIALS, RISKS, hseStats, toCsv,
   type HseStats, type IncidentCategory, type IncidentKind, type InjuryClass, type Potential,
 } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -143,7 +143,7 @@ function Dashboard({ projectId, manage }: { projectId: string; manage: boolean }
             <Categories s={s} />
             <Months d={d} />
             <Events d={d} />
-            <Exposure projectId={projectId} manage={manage} />
+            <Exposure base={`/hse/projects/${projectId}`} manage={manage} />
           </>
         );
       }}</Loaded>
@@ -229,11 +229,11 @@ function Events({ d }: { d: Dash }) {
 }
 
 /* man-hours entered by hand (timesheets of a subcontractor, a month without daily reports): they replace the daily reports' figure for their days */
-function Exposure({ projectId, manage }: { projectId: string; manage: boolean }) {
+export function Exposure({ base, manage }: { base: string; manage: boolean }) {
   const { t, fmt } = useT();
   const h = t.hse;
   const toast = useToast();
-  const r = useResource((signal) => api<{ items: { id: string; from: string; to: string; hours: number; people: number | null; note: string | null }[]; can: { manage: boolean }; site: boolean }>('GET', `/hse/projects/${projectId}/exposure`, { signal }), [projectId], ['hse']);
+  const r = useResource((signal) => api<{ items: { id: string; from: string; to: string; hours: number; people: number | null; note: string | null }[]; can: { manage: boolean }; site: boolean }>('GET', `${base}/exposure`, { signal }), [base], ['hse']);
   const [open, setOpen] = useState(false);
   const [del, setDel] = useState<string | null>(null);
   return (
@@ -249,15 +249,15 @@ function Exposure({ projectId, manage }: { projectId: string; manage: boolean })
               {manage && <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setDel(x.id)}><Trash2 className="size-3.5" /></Button>}
             </li>))}</ul>
         )}
-        {open && <ExposureDialog projectId={projectId} onClose={() => setOpen(false)} />}
+        {open && <ExposureDialog base={base} onClose={() => setOpen(false)} />}
         <ConfirmDialog open={!!del} onOpenChange={(v) => { if (!v) setDel(null); }} title={h.removeExposure} confirmLabel={t.common.remove} danger
-          onConfirm={async () => { try { await api('DELETE', `/hse/projects/${projectId}/exposure/${del}`); invalidate('hse'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } setDel(null); }} />
+          onConfirm={async () => { try { await api('DELETE', `${base}/exposure/${del}`); invalidate('hse'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } setDel(null); }} />
       </Panel>
     ))}</Loaded>
   );
 }
 
-function ExposureDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+function ExposureDialog({ base, onClose }: { base: string; onClose: () => void }) {
   const { t } = useT();
   const h = t.hse;
   const [from, setFrom] = useState(shiftDays(todayIso(), -29));
@@ -267,7 +267,7 @@ function ExposureDialog({ projectId, onClose }: { projectId: string; onClose: ()
   const [note, setNote] = useState('');
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.addExposure} description={h.exposureHelp} submitLabel={t.common.save} canSubmit={!!from && !!to && from <= to && to <= todayIso() && Number(hours) > 0}
-      onSubmit={async () => { await api('POST', `/hse/projects/${projectId}/exposure`, { body: { from, to, hours: Number(hours), people: people ? Math.round(Number(people)) : null, note: note.trim() || null } }); invalidate('hse'); }}>
+      onSubmit={async () => { await api('POST', `${base}/exposure`, { body: { from, to, hours: Number(hours), people: people ? Math.round(Number(people)) : null, note: note.trim() || null } }); invalidate('hse'); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={h.from} type="date" dir="ltr" value={from} onChange={setFrom} />
         <TextField label={h.to} type="date" dir="ltr" value={to} onChange={setTo} />
@@ -604,10 +604,12 @@ export function NewActionDialog({ path, onClose, causes, preset }: { path: strin
   const [criteria, setCriteria] = useState('');
   const [owner, setOwner] = useState('');
   const [dueOn, setDueOn] = useState(shiftDays(todayIso(), 7));
+  const [moc, setMoc] = useState<MocReason | ''>('');
+  const [mocRef, setMocRef] = useState('');
   const weak = control !== '' && weakControlsOnly(priority, [control]);
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={h.addAction} description={h.addActionHelp} submitLabel={t.common.save} wide canSubmit={title.trim().length >= 3 && !!owner && !!dueOn}
-      onSubmit={async () => { await api('POST', path, { body: { title: title.trim(), kind: type === 'preventive' || type === 'systemic' ? 'preventive' : 'corrective', owner, dueOn, actionType: type, temporary: type === 'containment', priority, controlLevel: control || null, causeId: causeId || null, effectivenessCriteria: criteria.trim() || null, ...(preset ? { recommendationId: preset.recommendationId } : {}) } }); invalidate('hse'); }}>
+      onSubmit={async () => { await api('POST', path, { body: { title: title.trim(), kind: type === 'preventive' || type === 'systemic' ? 'preventive' : 'corrective', owner, dueOn, actionType: type, temporary: type === 'containment', priority, controlLevel: control || null, causeId: causeId || null, effectivenessCriteria: criteria.trim() || null, mocRequired: !!moc, mocReason: moc || null, mocReference: mocRef.trim() || null, ...(preset ? { recommendationId: preset.recommendationId } : {}) } }); invalidate('hse'); }}>
       <TextField label={h.actionTitle} value={title} onChange={setTitle} maxLength={300} autoFocus />
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField label={h.capa.type} value={type} onChange={(v) => setType(v as CapaKind)} options={CAPA_KINDS.map((k) => ({ value: k, label: h.capa.types[k] }))} />
@@ -620,6 +622,20 @@ export function NewActionDialog({ path, onClose, causes, preset }: { path: strin
       {weak && <Alert tone="warning">{h.capa.weak}</Alert>}
       <p className="text-2xs text-fg-2">{h.capa.controlHelp}</p>
       <TextField label={h.capa.criteria} hint={h.capa.criteriaHelp} value={criteria} onChange={setCriteria} maxLength={1000} optional />
+      <MocFields reason={moc} onReason={setMoc} reference={mocRef} onReference={setMocRef} />
     </FormDialog>
+  );
+}
+
+/* management of change (ADR-047 phase 5b): an action that changes equipment, a process, a procedure or the organisation
+   names its change record before it is implemented */
+export function MocFields({ reason, onReason, reference, onReference }: { reason: MocReason | ''; onReason: (v: MocReason | '') => void; reference: string; onReference: (v: string) => void }) {
+  const { t } = useT();
+  const m = t.hse.moc;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <SelectField label={m.label} value={reason} onChange={(v) => onReason(v as MocReason | '')} options={[{ value: '', label: m.none }, ...MOC_REASONS.map((k) => ({ value: k, label: m.reasons[k] }))]} />
+      {reason && <TextField label={m.reference} hint={m.referenceHelp} value={reference} onChange={onReference} maxLength={120} optional />}
+    </div>
   );
 }

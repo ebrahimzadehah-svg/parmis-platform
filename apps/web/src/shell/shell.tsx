@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -56,7 +56,7 @@ function useNav() {
     ...(showPortfolios ? [{ key: 'portfolios', label: t.nav.portfolios, icon: Briefcase, path: '/portfolios', active: first === 'portfolios' }] : []),
     ...(showUnits ? [{ key: 'operations', label: t.nav.operations, icon: Factory, path: '/operations', active: first === 'operations' || first === 'u' }] : []),
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
-    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : `/m/${m.key}`, active: (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && !route.segments[1]) })),
+    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : `/m/${m.key}`, active: (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && (!route.segments[1] || ['lessons', 'validation'].includes(route.segments[1]!))) })),
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
     ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),
   ];
@@ -72,6 +72,7 @@ function useNav() {
     ...(can('company-core.role.view') ? [{ key: 'roles', label: t.nav.roles, icon: KeyRound, path: '/roles', active: first === 'roles' }] : []),
     ...((can('company-core.legal-entity.view') || can('company-core.org-unit.view')) ? [{ key: 'structure', label: t.nav.structure, icon: Network, path: '/structure', active: first === 'structure' }] : []),
     ...(can('company-core.profile.view') ? [{ key: 'company', label: t.nav.profile, icon: Building2, path: '/company', active: first === 'company' }] : []),
+    ...(can('company-core.profile.view') ? [{ key: 'calendars', label: t.calendars.nav, icon: CalendarDays, path: '/calendars', active: first === 'calendars' }] : []),
     ...(can('company-core.management-profile.view') ? [{ key: 'profiles', label: t.mp.title, icon: SlidersHorizontal, path: '/profiles', active: first === 'profiles' }] : []),
     ...(can('forms.definition.manage') ? [{ key: 'builder', label: t.builder.nav, icon: Hammer, path: '/forms/builder', active: first === 'forms' && route.segments[1] === 'builder' }] : []),
     ...(can('workflow.definition.view') ? [{ key: 'routes', label: t.routes.nav, icon: GitBranch, path: '/routes', active: first === 'routes' }] : []),

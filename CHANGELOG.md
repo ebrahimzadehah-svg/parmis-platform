@@ -20,6 +20,20 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Procedure-driven platform, phases 5b and 6: lessons and alerts, follow-up of actions, specialist validation (ADR-047) — 2026-11-28 [1405/09/08]
+- Lessons learned and safety alerts: drafted (also from an incident), reviewed, published by a manager other than the
+  author where independence applies, who confirms nobody can be recognised; numbered (SA-, LL-), sent to the company or
+  everyone working at the chosen places, by notification and e-mail; reading confirmed person by person by a date,
+  reminders, the publisher told who has not read it; withdrawn with its reason, never edited.
+- Actions: reminder before the due date, notice on the day, overdue, escalation to the person who assigned it from a
+  week late (weekly); effectiveness reviews followed up; each once, after 07:00 company time. Management of change: a
+  marked action is not done before its MOC record is named.
+- Man-hours for sites without a project, counted in their rates and the company's. E-mail of procedure steps, alerts
+  and action follow-up through the existing channel. Work calendars screen (company and sites, holidays).
+- Phase 6: specialist validation register (rules, indicators, classification, procedures, scenarios), per version,
+  never edited, recorded by people only; shown where each rule is used. The reviews themselves await the specialists.
+- Selftest 499/499.
+
 ### Procedure-driven platform, phase 5a: obligations, indicators, company-wide safety (ADR-047) — 2026-11-28 [1405/09/07]
 - Reporting obligations: rules with jurisdiction, authority, legal reference, official page and date read (OSHA
   1904.39; France CSS R441-3 and Code du travail R4121-5), each marked "specialist review pending"; PAX suggests from

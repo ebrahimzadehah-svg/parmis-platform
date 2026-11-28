@@ -23,3 +23,7 @@
 | ADR-047 H — شرکت کوچک بی پروژه | حادثه در کارخانه بی پروژه، شماره با کد کارخانه، رویه‌ی پروفایل، بستن فقط پس از مرحله‌های لازم | Selftest «an incident at a factory without a project… (scenario H)» و «a near miss with nothing to correct cannot close before…» |
 | ADR-047 E — بررسی دیرهنگام | گزارش ۳۰ ساعت پس از وقوع: مهلت گذشته از همان ابتدا، یادآوری، گذشتن مهلت، تشدید، تمدید با حفظ مهلت اولیه | Selftest «procedure: …breached at once», «at the deadline the breach is recorded…», «once approved, the date in force moves…» |
 | ADR-047 G — الزام قانونی | مهلت قانونی جدا، از آگاهی کارفرما، تمدیدناپذیر | Selftest «a notification the law requires becomes a statutory deadline…» و «cannot extend a statutory deadline» |
+| Q — هشدار ایمنی | انتشار به دست کسی جز نویسنده، تأیید ناشناس‌سازی، گیرندگان فقط اهل همان محل، تأیید خواندن نفر به نفر، یادآوری یک‌باره، خبر به منتشرکننده | Selftest «lessons: …» (۱۲ مورد، ADR-047 فاز ۵ب) |
+| R — اقدام عقب‌افتاده | یادآوری پیش از مهلت (یک بار)، اعلان «گذشته»، ارجاع به تعیین‌کننده از یک هفته، نه پیش از ساعت ۷ صبح | Selftest «capa: its owner is reminded…»، «late, its owner hears it…»، «before 07:00…» |
+| S — مدیریت تغییر | اقدامی که تجهیزات را تغییر می‌دهد بی شماره‌ی سابقه‌ی MOC «انجام شد» نمی‌شود | Selftest «moc: …» |
+| ADR-047 فاز ۶ — اعتبارسنجی | هیچ قاعده‌ای پیش از بازبینی متخصص «تأییدشده» نیست؛ بازبینی نسخه‌دار، تغییرناپذیر و فقط به دست انسان | Selftest «validation: …» (۶ مورد)؛ پذیرش واقعی هر سناریو با مدیر ایمنی شرکت ([SPECIALIST_VALIDATION_PLAN](SPECIALIST_VALIDATION_PLAN.md)) |

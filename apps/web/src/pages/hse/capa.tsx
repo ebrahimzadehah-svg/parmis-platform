@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react';
 import { CalendarClock, FileCheck2, Pencil, X } from 'lucide-react';
 import { Badge, Button, Dialog, DialogClose, SheetContent, cn } from '@pax/ui';
-import { CAPA_KINDS, CONTROL_LEVELS, PRIORITIES, weakControlsOnly, type CapaKind, type ControlLevel, type Extension, type Priority } from '@pax/domain';
+import { CAPA_KINDS, CONTROL_LEVELS, PRIORITIES, weakControlsOnly, type CapaKind, type ControlLevel, type Extension, type MocReason, type Priority } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -14,13 +14,14 @@ import { useT } from '@/lib/i18n';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { FileChips, FilesInput } from '../forms/files';
-import { ACT_TONE, PRIO_TONE, STATE_TONE, type HseAction } from './hse';
+import { ACT_TONE, MocFields, PRIO_TONE, STATE_TONE, type HseAction } from './hse';
 
 interface Detail extends HseAction {
   actionType: CapaKind; priority: Priority; controlLevel: ControlLevel | null; causeId: string | null; riskObjective: string | null; responsibleOrg: string | null;
   originalDue: string; extensions: Extension[]; extensionPending: boolean; estimatedCost: number | null; actualCost: number | null; currency: string | null;
   effectivenessCriteria: string | null; effectivenessDue: string | null; evidenceNote: string | null; doneAt: string | null; verifiedAt: string | null;
   residualRisk: 'low' | 'medium' | 'high' | 'critical' | null; reviewedBy: string | null; reviewedAt: string | null;
+  mocRequired?: boolean; mocReason?: MocReason | null; mocReference?: string | null;
   files: FileMeta[]; can: { manage: boolean; owner: boolean; steps?: string[] }; names: Record<string, string | null>;
 }
 const EXT_TONE = { pending: 'warning', approved: 'success', rejected: 'neutral' } as const;
@@ -69,6 +70,7 @@ function Body({ d }: { d: Detail }) {
         <Row k={c.due}><span className={cn('num', d.overdue && 'font-medium text-danger')}>{fmt.date(d.dueOn)}</span>{d.originalDue !== d.dueOn && <span className="text-2xs text-fg-2"> ({c.originalDue}: {fmt.date(d.originalDue)})</span>}</Row>
         {d.riskObjective && <Row k={c.riskObjective}>{d.riskObjective}</Row>}
         <Row k={c.criteria}>{d.effectivenessCriteria ?? '—'}{d.effectivenessDue && <span className="text-2xs text-fg-2"> · {c.effectivenessDue} {fmt.date(d.effectivenessDue)}</span>}</Row>
+        {d.mocRequired && <Row k={h.moc.label}>{d.mocReason ? h.moc.reasons[d.mocReason] : '—'} · {d.mocReference ? <span className="num" dir="ltr">{d.mocReference}</span> : <Badge tone="warning">{h.moc.missing}</Badge>}</Row>}
         <Row k={c.estimatedCost}>{money(d.estimatedCost)}</Row>
         <Row k={c.actualCost}>{money(d.actualCost)}</Row>
       </dl>
@@ -131,12 +133,14 @@ function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const [currency, setCurrency] = useState(d.currency ?? '');
   const [criteria, setCriteria] = useState(d.effectivenessCriteria ?? '');
   const [effDue, setEffDue] = useState(d.effectivenessDue ?? '');
+  const [moc, setMoc] = useState<MocReason | ''>(d.mocRequired ? d.mocReason ?? 'process' : '');
+  const [mocRef, setMocRef] = useState(d.mocReference ?? '');
   const num = (s: string) => (s.trim() === '' ? null : Math.max(0, Number(s.replace(/[^\d.]/g, '')) || 0));
   const cur = currency.trim().toUpperCase();
   return (
     <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.edit} submitLabel={t.common.save} wide canSubmit={title.trim().length >= 3 && (cur === '' || /^[A-Z]{3}$/.test(cur))}
       onSubmit={() => submit(() => api('PUT', `/hse/actions/${d.id}`, { body: { title: title.trim(), actionType: type, priority, controlLevel: control || null, causeId: d.causeId, riskObjective: riskObjective.trim() || null, responsibleOrg: org.trim() || null,
-        estimatedCost: num(est), actualCost: num(act), currency: cur || null, effectivenessCriteria: criteria.trim() || null, effectivenessDue: effDue || null } }))}>
+        estimatedCost: num(est), actualCost: num(act), currency: cur || null, effectivenessCriteria: criteria.trim() || null, effectivenessDue: effDue || null, mocRequired: !!moc, mocReason: moc || null, mocReference: mocRef.trim() || null } }))}>
       <TextField label={t.hse.actionTitle} value={title} onChange={setTitle} maxLength={300} />
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField label={c.type} value={type} onChange={(v) => setType(v as CapaKind)} options={CAPA_KINDS.map((k) => ({ value: k, label: c.types[k] }))} />
@@ -157,6 +161,7 @@ function EditDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
         <TextField label={c.criteria} hint={c.criteriaHelp} value={criteria} onChange={setCriteria} maxLength={1000} optional />
         <TextField label={c.effectivenessDue} type="date" dir="ltr" value={effDue} onChange={setEffDue} optional />
       </div>
+      <MocFields reason={moc} onReason={setMoc} reference={mocRef} onReference={setMocRef} />
     </FormDialog>
   );
 }

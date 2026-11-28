@@ -20,6 +20,7 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { InvestigationWorkspace } from './investigation';
+import { IncidentLessons } from './lessons';
 import { Obligations } from './obligations';
 import { ClockBadge, LifecycleBar, ProcedureTimeline, liveClock, nextDeadline, type ProcDeadline, type ProcNodeView, type ProcTimeline } from '../workflow/procedure';
 type ProcRead = { timeline: ProcTimeline | null; can: { stages: string[]; deadlines: Record<string, { ask: boolean; decide: boolean }> } };
@@ -160,6 +161,7 @@ function CaseView({ d }: { d: Case }) {
         {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}
         <p className="border-t border-line px-3 py-2 text-2xs text-fg-2">{h.capa.controlHelp}</p>
       </Panel>}
+      {tab === 'actions' && d.status !== 'draft' && d.status !== 'void' && <div className="mt-4"><IncidentLessons incidentId={d.id} title={d.title} origin={d.projectId ? { projectId: d.projectId } : d.unitId ? { unitId: d.unitId } : null} canWrite={d.can.manage} /></div>}
 
       {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline}
         stageAction={(n) => proc.data!.can.stages.includes(n.id) ? <Button size="sm" variant="secondary" onClick={() => setProcDlg({ stage: n })}>{t.proc.markDone}</Button> : null}

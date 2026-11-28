@@ -18,7 +18,7 @@ import { moduleOf } from '@/modules/registry';
 import { navigate as go, useRoute } from '@/lib/router';
 import { FormsRegister } from '../forms/register';
 import { Shell } from '@/shell/shell';
-import { IncidentRegister, QuickReport } from '../hse/hse';
+import { Exposure, IncidentRegister, QuickReport } from '../hse/hse';
 import { Loaded, PageHeader, StatusBadge } from '../common';
 
 const STAGE_TONE: Record<string, 'info' | 'success' | 'warning' | 'neutral'> = { operation: 'success', maintenance: 'warning', decommissioning: 'neutral' };
@@ -262,6 +262,7 @@ function SiteSafety({ unitId, code }: { unitId: string; code: string }) {
         {can('hse-quality.report.create') && <Button size="sm" className="ms-auto" onClick={() => setReport(true)}><AlertTriangle className="size-3.5" />{t.hse.newIncident}</Button>}
       </div>
       <IncidentRegister base={`/hse/units/${unitId}`} code={code} />
+      {can('hse-quality.record.view') && <Exposure base={`/hse/units/${unitId}`} manage={can('hse-quality.record.manage')} />}
       {report && <QuickReport path={`/hse/units/${unitId}/incidents`} onClose={() => setReport(false)} />}
     </div>
   );
