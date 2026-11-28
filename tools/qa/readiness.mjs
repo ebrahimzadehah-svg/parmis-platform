@@ -90,7 +90,7 @@ function defects() {
     const c = l.split('|').map((x) => x.trim());
     const sevText = c[2] ?? ''; const status = c[c.length - 2] ?? '';
     return { id: c[1], severity: Object.entries(SEV).find(([k]) => sevText.startsWith(k))?.[1] ?? 'medium', infrastructure: /زیرساخت/.test(sevText),
-      state: /^رفع شد/.test(status) ? 'fixed' : /^باز/.test(status) ? 'open' : /^مستند/.test(status) ? 'documented' : 'open', summary: (c[3] ?? '').slice(0, 220) };
+      state: /^رفع شد/.test(status) ? 'fixed' : /^باز/.test(status) ? 'open' : /^مستند/.test(status) ? 'documented' : 'open', summary: (c[3] ?? '').replace(/[`*]/g, '').slice(0, 220) };
   });
   return { total: items.length, open: items.filter((d) => d.state === 'open').length, openCritical: items.filter((d) => d.state === 'open' && d.severity === 'critical').length, items };
 }
@@ -99,7 +99,9 @@ function gates() {
   return md.split('\n').filter((l) => /^\| [1-9] \|/.test(l)).map((l) => {
     const c = l.split('|').map((x) => x.trim());
     const s = c[3] ?? '';
-    return { no: Number(c[1]), status: /بله/.test(s) ? 'met' : /بخشی/.test(s) ? 'partial' : 'not-met', evidenceFa: (c[4] ?? '').slice(0, 400) };
+    /* the register is Markdown: links keep their text, code marks and emphasis go */
+    const plain = (x) => x.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[`*]/g, '');
+    return { no: Number(c[1]), status: /بله/.test(s) ? 'met' : /بخشی/.test(s) ? 'partial' : 'not-met', evidenceFa: plain(c[4] ?? '').slice(0, 400) };
   });
 }
 async function validation() {
