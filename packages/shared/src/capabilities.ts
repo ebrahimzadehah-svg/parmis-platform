@@ -270,7 +270,7 @@ parts('hr', 'people', 'feature', [
 
 /* ================================================================ 9.7 QHSE and risk */
 add('hse-quality', 'business-module', 'qhse', n('Quality, health, safety and environment', 'Qualité, santé, sécurité et environnement', 'کیفیت، بهداشت، ایمنی و محیط زیست'), {
-  module: 'hse-quality', contexts: OPS, owns: ['incident', 'inspection', 'permit-to-work', 'ncr', 'capa', 'audit-finding', 'itp', 'environmental-record'],
+  module: 'hse-quality', contexts: OPS, owns: ['incident', 'inspection', 'permit-to-work', 'capa', 'audit-finding', 'environmental-record'],
   integrates: ['risk', 'hr', 'site', 'equipment', 'forms', 'document-control'], status: 'in-development',
 });
 parts('hse-quality', 'qhse', 'submodule', [
@@ -279,8 +279,19 @@ parts('hse-quality', 'qhse', 'submodule', [
   ['capa', 'Corrective and preventive actions', 'Actions correctives et préventives', 'اقدام اصلاحی و پیشگیرانه'], ['contractor', 'Contractor safety', 'Sécurité des entreprises extérieures', 'ایمنی پیمانکاران'],
   ['emergency', 'Emergency preparedness', 'Préparation aux urgences', 'آمادگی در شرایط اضطراری'], ['exposure', 'Occupational exposure', 'Exposition professionnelle', 'مواجهه‌ی شغلی'],
   ['environment', 'Environmental aspects, waste, water, emissions', 'Aspects environnementaux, déchets, eau, émissions', 'جنبه‌های محیط زیستی، پسماند، آب و انتشار'], ['carbon', 'Carbon accounting', 'Bilan carbone', 'حسابداری کربن'],
-  ['qa-qc', 'Quality assurance and control, ITP', 'Assurance et contrôle qualité, PPI', 'تضمین و کنترل کیفیت، ITP'], ['ncr', 'Non-conformance reports', 'Rapports de non-conformité', 'گزارش عدم انطباق'],
-  ['supplier-quality', 'Supplier quality', 'Qualité fournisseurs', 'کیفیت تأمین‌کنندگان'],
+]);
+/* QA/QC is its own module (ADR-049): quality is not a part of safety */
+add('quality', 'business-module', 'qhse', n('Quality assurance and control (QA/QC)', 'Assurance et contrôle qualité (QA/QC)', 'کنترل و تضمین کیفیت (QA/QC)'), {
+  module: 'quality', contexts: OPS, owns: ['itp', 'inspection-request', 'ncr', 'punch-item', 'quality-checklist', 'quality-audit', 'receiving-inspection'],
+  integrates: ['hse-quality', 'site', 'procurement', 'document-control', 'project-controls'], status: 'in-development',
+});
+parts('quality', 'qhse', 'submodule', [
+  ['itp', 'Inspection and test plans, hold and witness points', 'Plans d’inspection et d’essais, points d’arrêt et témoins', 'برنامه‌ی بازرسی و آزمون، نقطه‌های توقف و شاهد', 'in-development'],
+  ['ncr', 'Non-conformance reports', 'Rapports de non-conformité', 'گزارش عدم انطباق', 'in-development'],
+  ['punch', 'Punch lists', 'Listes de réserves', 'فهرست نواقص', 'in-development'],
+  ['checklists', 'Quality checklists and templates', 'Listes de contrôle qualité et modèles', 'چک‌لیست‌ها و الگوهای کیفیت', 'in-development'],
+  ['audits', 'Quality audits (ISO 9001)', 'Audits qualité (ISO 9001)', 'ممیزی کیفیت (ISO 9001)', 'in-development'],
+  ['supplier-quality', 'Receiving inspection and supplier quality', 'Contrôle à réception et qualité fournisseurs', 'بازرسی دریافت و کیفیت تأمین‌کنندگان', 'in-development'],
 ]);
 add('risk', 'business-module', 'qhse', n('Risk and process safety', 'Risques et sécurité des procédés', 'ریسک و ایمنی فرایند'), {
   module: 'risk', contexts: [...PLANTS, 'project', 'company', 'portfolio'], owns: ['risk-register-entry', 'hazop-study', 'hazid-study', 'lopa-scenario', 'sil-assessment', 'bowtie', 'moc', 'pssr', 'recommendation'],

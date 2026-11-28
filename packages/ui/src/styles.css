@@ -596,6 +596,12 @@
   to { transform: none; opacity: 1; }
 }
 [dir="rtl"] { --sheet-from: -16px; --drawer-from: 16px; }
+/* the current stage of a record breathes, once every two seconds (ADR-051 expressive layer) */
+@keyframes pax-halo {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--halo, var(--accent)) 45%, transparent); }
+  70% { box-shadow: 0 0 0 10px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }

@@ -4,22 +4,22 @@
 
 سه وضعیت جدا از هم: **توسعه** (اینجا، از کد)، **انتشار** (کنسول، `plat_modules`) و **تجاری** (اقلام فعال کاتالوگ). قابلیت «برنامه‌ریزی‌شده» هیچ صفحه، جدول یا منطقی ندارد و در محیط مشتری دیده نمی‌شود.
 
-مجموع: 238 قابلیت. برنامه‌ریزی‌شده: 207، زیرساخت: 10، در حال توسعه: 1، پیش‌نمایش عملیاتی: 11، آزمون بتا: 9.
+مجموع: 242 قابلیت. برنامه‌ریزی‌شده: 202، زیرساخت: 10، در حال توسعه: 9، پیش‌نمایش عملیاتی: 21.
 
 ## هسته و سرویس‌های مشترک
 
 | شناسه | نام | نوع | وضعیت توسعه | Context | مالک داده | نیاز | اتصال یا شامل |
 |---|---|---|---|---|---|---|---|
-| `platform` | مشتریان، اشتراک و دسترسی ماژول‌ها | سرویس هسته | آزمون بتا | همه | tenant، subscription، entitlement |  |  |
-| `identity` | هویت و ورود | سرویس هسته | آزمون بتا | همه | user، session |  |  |
-| `company-core` | هسته‌ی شرکت: سازمان، واحدهای عملیاتی، پروژه، پورتفولیو، اعضا و نقش‌ها | سرویس هسته | آزمون بتا | همه | legal-entity، org-unit، operational-unit، project، portfolio، membership، role |  |  |
-| `console` | کنسول مالک | سرویس هسته | آزمون بتا | همه |  |  |  |
-| `workflow` | گردش کار و تأیید | سرویس هسته | آزمون بتا | همه | approval-request، delegation، authority-rule |  |  |
+| `platform` | مشتریان، اشتراک و دسترسی ماژول‌ها | سرویس هسته | پیش‌نمایش عملیاتی | همه | tenant، subscription، entitlement |  |  |
+| `identity` | هویت و ورود | سرویس هسته | پیش‌نمایش عملیاتی | همه | user، session |  |  |
+| `company-core` | هسته‌ی شرکت: سازمان، واحدهای عملیاتی، پروژه، پورتفولیو، اعضا و نقش‌ها | سرویس هسته | پیش‌نمایش عملیاتی | همه | legal-entity، org-unit، operational-unit، project، portfolio، membership، role |  |  |
+| `console` | کنسول مالک | سرویس هسته | پیش‌نمایش عملیاتی | همه |  |  |  |
+| `workflow` | گردش کار و تأیید | سرویس هسته | پیش‌نمایش عملیاتی | همه | approval-request، delegation، authority-rule |  |  |
 | `forms` | موتور فرم | سرویس هسته | در حال توسعه | همه | form-definition، form-submission |  |  |
-| `numbering` | شماره‌گذاری | سرویس هسته | آزمون بتا | همه | number-series، issued-number |  |  |
-| `notification` | اعلان و ایمیل | سرویس هسته | آزمون بتا | همه | notification |  |  |
-| `audit` | ردپای عملیات | سرویس هسته | آزمون بتا | همه | audit-event |  |  |
-| `jobs` | کارهای پس‌زمینه و رویدادها | سرویس هسته | آزمون بتا | همه |  |  |  |
+| `numbering` | شماره‌گذاری | سرویس هسته | پیش‌نمایش عملیاتی | همه | number-series، issued-number |  |  |
+| `notification` | اعلان و ایمیل | سرویس هسته | پیش‌نمایش عملیاتی | همه | notification |  |  |
+| `audit` | ردپای عملیات | سرویس هسته | پیش‌نمایش عملیاتی | همه | audit-event |  |  |
+| `jobs` | کارهای پس‌زمینه و رویدادها | سرویس هسته | پیش‌نمایش عملیاتی | همه |  |  |  |
 | `documents` | ذخیره و نسخه‌ی فایل | سرویس هسته | زیرساخت | همه | file، file-version |  |  |
 | `calendar` | تقویم و منطقه‌ی زمانی | سرویس هسته | زیرساخت | همه |  |  |  |
 | `fx` | ارز و نرخ تبدیل | سرویس هسته | زیرساخت | همه | exchange-rate |  |  |
@@ -111,7 +111,7 @@
 | `engineering:interfaces` | ↳ مدیریت Interface | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |
 | `engineering:tq` | ↳ پرسش‌های فنی (TQ) | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |
 | `document-control` | کنترل مدارک | ماژول کسب‌وکار | برنامه‌ریزی‌شده | company، legal-entity، business-unit، site، facility، factory، power-plant، refinery، process-plant، warehouse، distribution-center، branch، store، office، project | controlled-document، document-revision، transmittal، review-cycle | ذخیره و نسخه‌ی فایل، شماره‌گذاری | مدیریت مهندسی، مکاتبات و دبیرخانه، موتور فرم |
-| `site` | اجرا و گزارش روزانه‌ی کارگاه | ماژول کسب‌وکار | برنامه‌ریزی‌شده | project، site، facility، factory، production-line، power-plant، refinery، process-plant | daily-report، quantity-record، site-diary، commissioning-record |  | کنترل پروژه و زمان‌بندی، قرارداد و مدیریت بازرگانی پیمان، کیفیت، بهداشت، ایمنی و محیط زیست، منابع انسانی و حقوق، دارایی، نگهداری و قابلیت اطمینان (EAM/CMMS) |
+| `site` | اجرا و گزارش روزانه‌ی کارگاه | ماژول کسب‌وکار | پیش‌نمایش عملیاتی | project، site، facility، factory، production-line، power-plant، refinery، process-plant | daily-report، quantity-record، site-diary، commissioning-record |  | کنترل پروژه و زمان‌بندی، قرارداد و مدیریت بازرگانی پیمان، کیفیت، بهداشت، ایمنی و محیط زیست، منابع انسانی و حقوق، دارایی، نگهداری و قابلیت اطمینان (EAM/CMMS) |
 | `site:daily` | ↳ گزارش روزانه | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |
 | `site:quantities` | ↳ ردیابی مقادیر | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |
 | `site:commissioning` | ↳ راه‌اندازی و تحویل | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |
@@ -205,7 +205,7 @@
 
 | شناسه | نام | نوع | وضعیت توسعه | Context | مالک داده | نیاز | اتصال یا شامل |
 |---|---|---|---|---|---|---|---|
-| `hse-quality` | کیفیت، بهداشت، ایمنی و محیط زیست | ماژول کسب‌وکار | برنامه‌ریزی‌شده | company، legal-entity، business-unit، site، facility، factory، power-plant، refinery، process-plant، warehouse، distribution-center، branch، store، office، project | incident، inspection، permit-to-work، ncr، capa، audit-finding، itp، environmental-record |  | ریسک و ایمنی فرایند، منابع انسانی و حقوق، اجرا و گزارش روزانه‌ی کارگاه، دارایی، نگهداری و قابلیت اطمینان (EAM/CMMS)، موتور فرم، کنترل مدارک |
+| `hse-quality` | کیفیت، بهداشت، ایمنی و محیط زیست | ماژول کسب‌وکار | در حال توسعه | company، legal-entity، business-unit، site، facility، factory، power-plant، refinery، process-plant، warehouse، distribution-center، branch، store، office، project | incident، inspection، permit-to-work، capa، audit-finding، environmental-record |  | ریسک و ایمنی فرایند، منابع انسانی و حقوق، اجرا و گزارش روزانه‌ی کارگاه، دارایی، نگهداری و قابلیت اطمینان (EAM/CMMS)، موتور فرم، کنترل مدارک |
 | `hse-quality:incidents` | ↳ حادثه، شبه‌حادثه و بررسی | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
 | `hse-quality:risk-assessment` | ↳ ارزیابی ریسک شغلی و JSA | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
 | `hse-quality:ptw` | ↳ مجوز کار و LOTO | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
@@ -216,9 +216,13 @@
 | `hse-quality:exposure` | ↳ مواجهه‌ی شغلی | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
 | `hse-quality:environment` | ↳ جنبه‌های محیط زیستی، پسماند، آب و انتشار | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
 | `hse-quality:carbon` | ↳ حسابداری کربن | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
-| `hse-quality:qa-qc` | ↳ تضمین و کنترل کیفیت، ITP | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
-| `hse-quality:ncr` | ↳ گزارش عدم انطباق | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
-| `hse-quality:supplier-quality` | ↳ کیفیت تأمین‌کنندگان | زیرماژول | برنامه‌ریزی‌شده |  |  |  |  |
+| `quality` | کنترل و تضمین کیفیت (QA/QC) | ماژول کسب‌وکار | در حال توسعه | company، legal-entity، business-unit، site، facility، factory، power-plant، refinery، process-plant، warehouse، distribution-center، branch، store، office، project | itp، inspection-request، ncr، punch-item، quality-checklist، quality-audit، receiving-inspection |  | کیفیت، بهداشت، ایمنی و محیط زیست، اجرا و گزارش روزانه‌ی کارگاه، خرید و مدیریت تأمین‌کنندگان، کنترل مدارک، کنترل پروژه و زمان‌بندی |
+| `quality:itp` | ↳ برنامه‌ی بازرسی و آزمون، نقطه‌های توقف و شاهد | زیرماژول | در حال توسعه |  |  |  |  |
+| `quality:ncr` | ↳ گزارش عدم انطباق | زیرماژول | در حال توسعه |  |  |  |  |
+| `quality:punch` | ↳ فهرست نواقص | زیرماژول | در حال توسعه |  |  |  |  |
+| `quality:checklists` | ↳ چک‌لیست‌ها و الگوهای کیفیت | زیرماژول | در حال توسعه |  |  |  |  |
+| `quality:audits` | ↳ ممیزی کیفیت (ISO 9001) | زیرماژول | در حال توسعه |  |  |  |  |
+| `quality:supplier-quality` | ↳ بازرسی دریافت و کیفیت تأمین‌کنندگان | زیرماژول | در حال توسعه |  |  |  |  |
 | `risk` | ریسک و ایمنی فرایند | ماژول کسب‌وکار | برنامه‌ریزی‌شده | site، facility، factory، production-line، power-plant، refinery، process-plant، project، company، portfolio | risk-register-entry، hazop-study، hazid-study، lopa-scenario، sil-assessment، bowtie، moc، pssr، recommendation |  | کیفیت، بهداشت، ایمنی و محیط زیست، کنترل مدارک، دارایی، نگهداری و قابلیت اطمینان (EAM/CMMS)، کنترل پروژه و زمان‌بندی |
 | `risk:register` | ↳ ثبت ریسک | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |
 | `risk:hazid` | ↳ HAZID | قابلیت | برنامه‌ریزی‌شده |  |  |  |  |

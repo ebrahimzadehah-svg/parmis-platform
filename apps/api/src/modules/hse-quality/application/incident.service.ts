@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  DIMENSIONS, casesOf, checkPersons, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
+  DIMENSIONS, belowNature, casesOf, checkPersons, nextAction, pseFromPersons, incidentCategory, isDowngrade, isHighPotential, isSifPotential, nextSteps, peopleSeverity, potentialWord, primaryKind, regulatoryOverdue,
   investigationBlocks, needsFormalInvestigation, requiresInvestigation, zonedTime, addDuration, ruleById, suggestRules, consolidate, KPI_DEFINITIONS, type SiteCounts, type IncidentRunFacts, type RuleFacts, type WorkCalendar, severityOfWord, stepTarget, suggestTier, validatedRootCauses, worst, worstPerson,
   type AffectedPerson, type CaseFacts, type IncidentStatus, type IncidentStep, type InjuryClass, type ProcessSafety, type Regulatory, type Severity, type SeveritySet,
 } from '@pax/domain';
@@ -155,11 +155,29 @@ export class IncidentService {
       ...v, persons: visible, cases: casesOf(persons), personsCount: persons.length, actions, history,
       photos: await this.documents.list(a.db, { module: 'hse-quality', type: 'incident', id }, 'photo'),
       steps: a.manage || (own && r.status === 'draft') ? nextSteps(f).filter((x) => a.manage || x.step === 'submit') : [],
+      next: await this.next(a.db, r, persons, f, history.some((h) => h.kind === 'classification')),
       facts: { investigationRequired: f.investigationRequired, reviewRequired: f.reviewRequired, reviewWhy: f.reviewWhy, highPotential: f.hipo, classified: f.classified },
       pseSuggestionFromPersons: pseFromPersons(persons),
       can: { edit: a.manage || (own && ['draft', 'reported'].includes(r.status)), manage: a.manage, medical: a.manage, view: a.view },
       controls: { profile: c.profile, ...c.map }, names: await this.hse.names(names),
     };
+  }
+
+  /* ADR-051: what the case needs next, who does it and what is still missing, from the same facts the steps check */
+  private async next(db: Kysely<any>, r: Row, persons: AffectedPerson[], f: Awaited<ReturnType<IncidentService['facts']>>, classifiedOnce: boolean) {
+    const acts = await db.selectFrom('wf_capa_actions').select(['status', 'owner_user_id', 'due_on']).where('source_module', '=', 'hse-quality').where('source_type', '=', 'incident').where('source_id', '=', r.id).execute();
+    const inWork = acts.filter((x) => x.status === 'assigned' || x.status === 'in-progress');
+    const live = ['investigating', 'actions', 'assessed'].includes(r.status);
+    const n = nextAction({
+      ...f, reviewed: !!r.reviewed_at, investigationStarted: !!r.investigation_owner, severityReviewed: classifiedOnce || !!r.assessed_at,
+      persons: persons.length, unclassified: persons.filter((p) => !p.injuryClass).length, natureConflicts: persons.filter(belowNature).length,
+      toVerify: r.to_verify ? json<string[]>(r.to_verify).length : 0,
+      investigationMissing: r.status === 'investigating' ? investigationBlocks((await this.investigations.load(db, r)).w, f.formal) : [],
+      stagesOpen: { rca: live && r.status === 'investigating' ? await this.stagesBefore(db, r.id, 'rca') : null, closure: live && r.status !== 'investigating' ? await this.stagesBefore(db, r.id, 'closure') : null },
+      actions: { inWork: inWork.length, toVerify: acts.filter((x) => x.status === 'implemented').length, toReview: acts.filter((x) => x.status === 'verified').length, total: acts.filter((x) => x.status !== 'cancelled').length },
+    });
+    const dues = inWork.map((x) => day(x.due_on)).filter((x): x is string => !!x).sort();
+    return { ...n, owners: [...new Set(inWork.filter((x) => x.owner_user_id).map((x) => fromBin(x.owner_user_id)))], actionDue: dues[0] ?? null };
   }
 
   /* ---------------------------------------------------------------- the procedure of the case (ADR-047) */
@@ -201,13 +219,17 @@ export class IncidentService {
   }
 
   /* a step of the case needs its stage of the procedure to be reached first (no step skips the procedure) */
-  private async needStage(db: Kysely<any>, id: string, node: string): Promise<void> {
+  /* the stages still open before a stage of the procedure is reached; null once it is reached or without procedure */
+  private async stagesBefore(db: Kysely<any>, id: string, node: string): Promise<string[] | null> {
     const run = await this.procedures.runOf(db, SUBJECT(id));
-    if (!run || run.status !== 'active') return;
+    if (!run || run.status !== 'active') return null;
     const st = json<{ stages: Record<string, { status: string }> }>(run.state).stages[node]?.status;
-    if (st === 'active' || st === 'skipped' || st === 'done') return;
-    const open = (await this.procedures.activeOf(db, SUBJECT(id))).map((x) => x.node);
-    throw new ProblemException(409, 'procedure-stages-open', `Finish these stages of the procedure first: ${open.join(', ')}`, { stages: open.join(',') });
+    if (st === 'active' || st === 'skipped' || st === 'done') return null;
+    return (await this.procedures.activeOf(db, SUBJECT(id))).map((x) => x.node);
+  }
+  private async needStage(db: Kysely<any>, id: string, node: string): Promise<void> {
+    const open = await this.stagesBefore(db, id, node);
+    if (open) throw new ProblemException(409, 'procedure-stages-open', `Finish these stages of the procedure first: ${open.join(', ')}`, { stages: open.join(',') });
   }
 
   /* ---------------------------------------------------------------- quick report */

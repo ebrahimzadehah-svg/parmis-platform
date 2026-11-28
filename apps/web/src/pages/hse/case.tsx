@@ -5,10 +5,10 @@
    people affected (medical details for the safety officers only), classification with its history, investigation,
    actions, process safety (when there is a loss of containment, an Enterprise profile or a high-risk place),
    regulatory and client reporting, history. The reporter sees his report and its progress. */
-import { useState, type ReactNode } from 'react';
-import { ClipboardCheck, FileClock, Flame, Gavel, History, Plus, Trash2, Users, XCircle } from 'lucide-react';
-import { Badge, Button, Checkbox, Panel, Segmented, cn } from '@pax/ui';
-import { DIMENSIONS, EVENT_TYPES, INJURY_CLASSES, PSE_CONSEQUENCES, TIER3_KINDS, suggestTier, type PseConsequence } from '@pax/domain';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, CalendarClock, ClipboardCheck, FileClock, Flame, Gavel, History, MapPin, Plus, Timer, Trash2, UserRound, Users, XCircle } from 'lucide-react';
+import { AsideStat, Badge, Button, CaseHero, Checkbox, HeroFact, NextActionCard, Panel, Segmented, StageRail, cn, type RailState, type Tone } from '@pax/ui';
+import { DIMENSIONS, EVENT_TYPES, INJURY_CLASSES, INJURY_NATURES, PSE_CONSEQUENCES, belowNature, injuryNatureOf, TIER3_KINDS, suggestTier, type PseConsequence } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
@@ -16,7 +16,7 @@ import { fill, useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
-import { Loaded, PageHeader } from '../common';
+import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import { InvestigationWorkspace } from './investigation';
@@ -40,9 +40,18 @@ interface Case {
   persons: Person[]; cases: { cases: number; recordable: number; lti: number; thirdParty: number }; personsCount: number; actions: HseAction[]; photos: FileMeta[];
   history: { kind: string; from: unknown; to: unknown; note: string | null; by: string; at: string | null }[];
   steps: { step: string; blockedBy: string | null }[]; facts: { investigationRequired: boolean; reviewRequired: boolean; reviewWhy: string | null; highPotential: boolean; classified: boolean };
+  next: Next;
   pseSuggestionFromPersons: PseConsequence[]; can: { edit: boolean; manage: boolean; medical: boolean; view: boolean }; controls: Record<string, boolean | string>; names: Record<string, string | null>;
 }
-const FLOW: IncidentStatus[] = ['reported', 'assessed', 'investigating', 'review', 'actions', 'closed'];
+type Goto = 'people' | 'classification' | 'investigation' | 'causes' | 'actions' | 'procedure' | 'details' | null;
+type Stage = 'report' | 'assess' | 'investigate' | 'actions' | 'verify' | 'close';
+interface Next {
+  stage: Stage; stages: { stage: Stage; state: RailState }[]; key: string; step: string | null; ready: boolean; goto: Goto;
+  checklist: { key: string; done: boolean; blocking: boolean; goto: Goto; n?: number; list?: string[] }[];
+  who: 'reporter' | 'hse' | 'leader' | 'reviewer' | 'owners' | 'verifier' | null; others: string[]; owners: string[]; actionDue: string | null;
+}
+/* the investigation section each missing point is done in */
+const INV_SECTION: Record<string, string> = { 'root-cause': 'causes', 'human-factors': 'causes', 'terms-of-reference': 'scope', team: 'scope', report: 'report' };
 
 export function IncidentPage({ id }: { id: string }) {
   const { t } = useT();
@@ -78,39 +87,50 @@ function CaseView({ d }: { d: Case }) {
   ];
   const open = !['closed', 'archived', 'void'].includes(d.status);
   const name = (u: string | null) => (u ? d.names[u] ?? '—' : '—');
+  const nx = c.next;
+  const heroTone: Tone = d.status === 'void' ? 'neutral' : d.sifPotential || d.actualSeverity >= 4 ? 'danger' : d.highPotential || d.actualSeverity >= 3 ? 'warning' : !open ? 'success' : 'accent';
+  const railTone: Tone = d.next.ready ? 'accent' : 'warning';
+  /* the place where a missing point is done: the tab, and the dialog or investigation section when there is one */
+  const goTo = (g: Goto, item?: string) => {
+    let dialog = false;
+    if (g === 'people') { setTab('people'); if (d.can.manage && open) { setDlg('persons'); dialog = true; } }
+    else if (g === 'classification') { setTab(d.can.manage || d.verified ? 'classification' : 'overview'); if (d.can.manage && open) { setDlg('classify'); dialog = true; } }
+    else if (g === 'causes' || g === 'investigation') { setInvFocus((item && INV_SECTION[item]) ?? (g === 'causes' ? 'causes' : null)); setTab('investigation'); }
+    else if (g === 'actions') setTab('actions');
+    else if (g === 'procedure') setTab(proc.data?.timeline ? 'procedure' : 'overview');
+    else if (g === 'details') { setDlg('details'); dialog = true; }
+    if (!dialog) requestAnimationFrame(() => document.getElementById('case-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   return (
     <>
-      <PageHeader title={`${d.number} — ${d.title}`} sub={<span className="inline-flex flex-wrap items-center gap-2">
-        <span>{d.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join('، ')}</span><span>{fmt.date(d.occurredOn)}{d.occurredTime && ` ${d.occurredTime}`}</span><span>{h.reportedBy}: {name(d.reportedBy)}</span></span>}>
-        <CategoryBadge c={d.category} />
-        {d.highPotential && <Badge tone="danger">{d.sifPotential ? c.sif : h.hipoShort}</Badge>}
-        <Badge tone={INC_TONE[d.status]}>{h.statuses[d.status]}</Badge>
-        {d.can.edit && open && <Button variant="secondary" onClick={() => setDlg('details')}>{t.common.edit}</Button>}
-      </PageHeader>
+      {/* ADR-051: hero header, stage rail and the one next required action, all read from the real state of the case */}
+      <CaseHero reference={d.number} title={d.title} tone={heroTone}
+        kicker={<>{d.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join(' · ')}<span className="text-fg-3"> · </span>{fmt.date(d.occurredOn)}{d.occurredTime && ` ${d.occurredTime}`}<span className="text-fg-3"> · </span>{h.reportedBy}: {name(d.reportedBy)}</>}
+        chips={<><Badge tone={INC_TONE[d.status]}>{h.statuses[d.status]}</Badge>{d.verified ? <CategoryBadge c={d.category} /> : <Badge tone="warning" variant="outline">{nx.pending}</Badge>}
+          {d.highPotential && <Badge tone="danger" icon={<Flame className="size-3" />}>{d.sifPotential ? c.sif : d.facts.reviewRequired ? nx.hipoReview : h.hipoShort}</Badge>}
+          {d.location && <span className="inline-flex items-center gap-1 text-xs text-fg-2"><MapPin className="size-3.5" />{d.location}</span>}</>}
+        actions={d.can.edit && open && <Button variant="secondary" onClick={() => setDlg('details')}>{t.common.edit}</Button>}
+        facts={<>
+          <HeroFact label={c.actual} pending={!d.verified && open ? nx.pending : undefined}><SeverityBadge v={d.actualSeverity} /></HeroFact>
+          <HeroFact label={c.potential} pending={!d.verified && open ? nx.pending : undefined}><SeverityBadge v={d.potentialSeverity} /></HeroFact>
+          <HeroFact label={c.people}>{fmt.num(d.personsCount)}{d.cases.recordable ? <span className="ms-1 text-xs font-medium text-fg-2">({fill(c.recordableN, { n: fmt.num(d.cases.recordable) })})</span> : null}</HeroFact>
+          <HeroFact label={c.leader}>{name(d.investigationOwner)}</HeroFact>
+          <HeroFact label={c.actionsOpen} tone={d.actions.some((a) => a.overdue) ? 'danger' : undefined}>{fmt.num(d.actions.filter((a) => a.status === 'open' || a.status === 'done').length)}</HeroFact>
+          <HeroFact label={c.reporting} tone={d.regulatoryOverdue ? 'danger' : undefined}>{d.regulatory ? (h.reportable as Record<string, string>)[d.regulatory.reportable] : '—'}</HeroFact>
+        </>} />
       {d.status === 'void' && <div className="mb-3"><Alert>{fill(h.voidedBecause, { r: d.voidReason ?? '' })}</Alert></div>}
-      {!d.verified && open && <div className="mb-3"><Alert tone="info">{d.can.manage ? c.preliminaryManage : c.preliminary}</Alert></div>}
-
-      {/* what matters at a glance */}
-      <div className="mb-4 flex flex-wrap overflow-hidden rounded-lg border border-line bg-surface">
-        <Fact label={c.actual}><SeverityBadge v={d.actualSeverity} /></Fact>
-        <Fact label={c.potential}><SeverityBadge v={d.potentialSeverity} /></Fact>
-        <Fact label={c.people}>{fmt.num(d.personsCount)}{d.cases.recordable ? <span className="ms-1 text-2xs text-fg-2">({fill(c.recordableN, { n: fmt.num(d.cases.recordable) })})</span> : null}</Fact>
-        <Fact label={c.leader}>{name(d.investigationOwner)}</Fact>
-        <Fact label={c.due} warn={d.investigationOverdue}>{d.investigationDue ? fmt.date(d.investigationDue) : '—'}</Fact>
-        <Fact label={c.actionsOpen} warn={d.actions.some((a) => a.overdue)}>{fmt.num(d.actions.filter((a) => a.status === 'open' || a.status === 'done').length)}</Fact>
-        <Fact label={c.reporting} warn={d.regulatoryOverdue}>{d.regulatory ? (h.reportable as Record<string, string>)[d.regulatory.reportable] : '—'}</Fact>
-      </div>
-
+      {d.status !== 'void' && <StageRail label={nx.rail} tone={railTone} stages={d.next.stages.map((s) => ({ key: s.stage, label: nx.stages[s.stage], state: s.state,
+        hint: s.state === 'current' ? (d.status === 'review' && s.stage === 'investigate' ? nx.review : nx.now) : undefined }))} />}
+      {d.status !== 'void' && <NextAction d={d} proc={proc.data?.timeline ?? null} name={name} onStep={(step) => setDlg({ step })} onGo={goTo} />}
       {proc.data?.timeline && <ProcedureStrip tl={proc.data.timeline} onOpen={() => setTab('procedure')} />}
-      <Lifecycle d={d} onStep={(step) => setDlg({ step })} onFix={(b) => { if (b === 'classification' && d.can.manage) { setTab('people'); setDlg('persons'); } else { setInvFocus(b === 'root-cause' ? 'causes' : null); setTab(b === 'actions' ? 'actions' : b === 'classification' ? 'people' : 'investigation'); } }} />
 
-      <div className="mb-4 max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
+      <div id="case-tabs" className="mb-4 max-w-full scroll-mt-4 overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
 
       {tab === 'overview' && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Panel title={h.details}>
           <dl className="grid grid-cols-[minmax(120px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-fg-2">{h.location}</dt><dd>{d.location ?? '—'}</dd>
-            <dt className="text-fg-2">{h.categoryL}</dt><dd className="flex items-center gap-2"><CategoryBadge c={d.category} /><span className="text-xs text-fg-2">{h.cats[d.category]}</span></dd>
+            <dt className="text-fg-2">{h.categoryL}</dt><dd className="flex items-center gap-2">{d.verified || !open ? <><CategoryBadge c={d.category} /><span className="text-xs text-fg-2">{h.cats[d.category]}</span></> : <Badge tone="warning" variant="outline">{nx.pending}</Badge>}</dd>
             {d.discoveredAt && <><dt className="text-fg-2">{h.flash.discoveredAt}</dt><dd className="num">{fmt.dateTime(d.discoveredAt)}</dd></>}
             {d.employerAwareAt && <><dt className="text-fg-2">{h.flash.awareAt}</dt><dd className="num">{fmt.dateTime(d.employerAwareAt)}</dd></>}
             {d.emergency && <><dt className="text-fg-2">{h.flash.emergency}</dt><dd>{(h.flash.emergencies as Record<string, string>)[d.emergency]}</dd></>}
@@ -140,9 +160,9 @@ function CaseView({ d }: { d: Case }) {
               <tr key={p.id} className="[&>td]:px-3 [&>td]:py-1.5 [&>td]:text-xs">
                 <td>{p.hidden ? <span className="text-fg-3">{h.hidden}</span> : p.person ? (/^[0-9a-f-]{36}$/i.test(p.person) ? name(p.person) : p.person) : '—'}{p.jobTitle && <span className="text-fg-2"> · {p.jobTitle}</span>}</td>
                 <td>{h.employers[p.employer]}{p.employerName && ` — ${p.employerName}`}</td>
-                <td>{p.injuryClass ? <>{(h.classes as Record<string, string>)[p.injuryClass]}{p.permanent && <Badge className="ms-1" tone="danger">{c.permanentShort}</Badge>}</> : <span className="text-warning">{c.toClassify}</span>}</td>
+                <td>{p.injuryClass ? <>{(h.classes as Record<string, string>)[p.injuryClass]}{p.permanent && <Badge className="ms-1" tone="danger">{c.permanentShort}</Badge>}{belowNature(asPerson(p as Person)) && <Badge className="ms-1" tone="danger">{nx.checks['nature-class']}</Badge>}</> : <span className="text-warning">{c.toClassify}</span>}</td>
                 <td className="num">{fmt.num(p.daysAway ?? 0)} / {fmt.num(p.daysRestricted ?? 0)}</td>
-                {d.can.medical && <><td>{p.bodyPart ?? '—'}</td><td>{p.nature ?? '—'}{p.illness && ` · ${c.illness}`}</td><td>{p.returnToWork ? (c.rtwStates as Record<string, string>)[p.returnToWork] : '—'}</td></>}
+                {d.can.medical && <><td>{p.bodyPart ?? '—'}</td><td>{p.nature ? (c.natures as Record<string, string>)[p.nature] ?? p.nature : '—'}{p.illness && ` · ${c.illness}`}</td><td>{p.returnToWork ? (c.rtwStates as Record<string, string>)[p.returnToWork] : '—'}</td></>}
               </tr>))}</tbody>
           </table></div>)}
         {!d.can.medical && <p className="border-t border-line px-3 py-2 text-xs text-fg-2">{c.medicalNote}</p>}
@@ -212,35 +232,55 @@ function CaseView({ d }: { d: Case }) {
   );
 }
 
-function Fact({ label, children, warn }: { label: string; children: ReactNode; warn?: boolean }) {
-  return <div className="min-w-[150px] flex-1 border-e border-line px-3 py-2 last:border-e-0"><p className="text-2xs text-fg-2">{label}</p><div className={cn('mt-0.5 text-sm font-medium', warn && 'text-danger')}>{children}</div></div>;
-}
-
-/* where the case stands and what can be done next */
-/* a step that waits for something says what, and the link opens the place where it is done */
-function Lifecycle({ d, onStep, onFix }: { d: Case; onStep: (step: string) => void; onFix: (blockedBy: string) => void }) {
-  const { t } = useT();
-  const h = t.hse;
-  const c = h.caseUi;
-  const at = FLOW.indexOf(d.status === 'archived' ? 'closed' : d.status);
-  const flow = FLOW.filter((s) => s !== 'review' || d.facts.reviewRequired || d.status === 'review');
+/* ADR-051: the next required action. Ready: one large button does the step. Not ready: the button opens the first
+   missing point, and each point of the list opens the place where it is done. Responsible, next deadline and time
+   since the report sit beside it. Those who only follow the case see it without the buttons. */
+function NextAction({ d, proc, name, onStep, onGo }: { d: Case; proc: ProcTimeline | null; name: (u: string | null) => string; onStep: (step: string) => void; onGo: (g: Goto, item?: string) => void }) {
+  const { t, fmt, lang } = useT();
+  const c = t.hse.caseUi;
+  const nx = c.next;
+  const n = d.next;
+  const now = useNow();
+  const canAct = d.steps.length > 0;
+  const stageName = (id: string) => proc?.nodes.find((x) => x.id === id)?.name[lang] ?? id;
+  const who = n.who === 'leader' ? name(d.investigationOwner) : n.who === 'reporter' ? name(d.reportedBy) : n.who === 'owners' && n.owners.length ? n.owners.map((u) => name(u)).join('، ') : n.who ? nx.who[n.who] : '—';
+  const pd = proc ? nextDeadline(proc) : null;
+  const dues = [pd?.due ?? null, d.status === 'investigating' ? d.investigationDue : null, n.stage === 'actions' ? n.actionDue : null].filter((x): x is string => !!x).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const due = dues[0] ?? null;
+  const late = !!due && Date.parse(due.length === 10 ? `${due}T23:59:59` : due) < now;
+  const since = d.reportedAt ? Math.max(0, now - Date.parse(d.reportedAt)) : null;
+  const elapsed = since === null ? '—' : since >= 86_400_000 ? fill(nx.dh, { d: fmt.num(Math.floor(since / 86_400_000)), h: fmt.num(Math.floor((since % 86_400_000) / 3_600_000)) }) : fill(nx.h, { h: fmt.num(Math.floor(since / 3_600_000)), m: fmt.num(Math.floor((since % 3_600_000) / 60_000)) });
+  const first = n.checklist.find((x) => x.blocking && !x.done) ?? null;
+  const Arrow = <><ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></>;
+  const title = (nx.titles as Record<string, string>)[n.key] ?? n.key;
+  const body = !canAct && d.status === 'reported' ? c.preliminary : (nx.bodies as Record<string, string>)[n.key];
+  const primary = !canAct || n.key === 'closed' ? null : n.ready && n.step
+    ? <Button size="xl" variant="primary" data-testid="next-primary" onClick={() => onStep(n.step!)}>{(c.steps as Record<string, string>)[n.step] ?? title}{Arrow}</Button>
+    : first ? <Button size="xl" variant="primary" data-testid="next-primary" onClick={() => onGo(first.goto, first.key)}>{nx.continue[(first.goto ?? 'details') as keyof typeof nx.continue]}{Arrow}</Button> : null;
+  const others = canAct ? [...n.others, ...d.steps.filter((s) => s.step !== n.step && !n.others.includes(s.step)).map((s) => s.step)] : [];
   return (
-    <div className="mb-4 flex flex-col gap-2 rounded-lg border border-line bg-surface p-3">
-      <ol className="flex flex-wrap items-center gap-1 text-2xs">
-        {d.status === 'draft' && <li><Badge tone="neutral">{h.statuses.draft}</Badge></li>}
-        {flow.map((s, i) => { const idx = FLOW.indexOf(s); const done = at > idx; const cur = d.status === s || (d.status === 'archived' && s === 'closed');
-          return <li key={s} className="flex items-center gap-1">{i > 0 && <span className="text-fg-3">›</span>}<span className={cn('rounded-full px-2 py-0.5', cur ? 'bg-accent/15 font-medium text-fg' : done ? 'text-fg-2' : 'text-fg-3')}>{done && '✓ '}{h.statuses[s]}</span></li>; })}
-      </ol>
-      {d.steps.length > 0 && <div className="flex flex-wrap items-center gap-2">
-        {d.steps.map((s) => (
-          <span key={s.step} className="inline-flex items-center gap-1.5">
-            <Button size="sm" variant={s.blockedBy ? 'secondary' : 'primary'} disabled={!!s.blockedBy} onClick={() => onStep(s.step)}>{(c.steps as Record<string, string>)[s.step]}</Button>
-            {s.blockedBy && <button type="button" onClick={() => onFix(s.blockedBy!)} className="text-2xs text-warning underline decoration-dotted underline-offset-2 hover:text-fg">{(c.blocks as Record<string, string>)[s.blockedBy]} ←</button>}
-          </span>))}
-        {d.facts.reviewRequired && <span className="text-2xs text-fg-2">{d.facts.reviewWhy === 'high-potential' ? c.reviewHipo : c.reviewProfile}</span>}
-      </div>}
-    </div>
+    <NextActionCard kicker={nx.kicker} title={title} body={body} ready={n.ready || n.key === 'closed'} tone={n.key === 'closed' ? 'success' : undefined}
+      checks={n.checklist.map((x) => ({
+        key: x.key, done: x.done, blocking: x.blocking, label: (nx.checks as Record<string, string>)[x.key] ?? x.key,
+        how: fill((nx.hows as Record<string, string>)[x.key] ?? '', { n: fmt.num(x.n ?? 0), list: (x.list ?? []).map(stageName).join('، ') }) || undefined,
+        onGo: canAct && x.goto ? () => onGo(x.goto, x.key) : undefined, goLabel: x.goto ? nx.go[x.goto] : undefined,
+      }))}
+      primary={primary}
+      secondary={others.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-fg-2">{nx.otherSteps}:</span>{others.map((s) => {
+        const blocked = d.steps.find((x) => x.step === s)?.blockedBy;
+        return <Button key={s} size="sm" variant="ghost" disabled={!!blocked} onClick={() => onStep(s)}>{(c.steps as Record<string, string>)[s]}</Button>; })}</div>}
+      blockedNote={canAct && !n.ready ? nx.blocked : undefined}
+      aside={<>
+        <AsideStat icon={<UserRound />} label={nx.responsible}>{who}</AsideStat>
+        <AsideStat icon={<CalendarClock />} label={nx.deadline} tone={late ? 'danger' : undefined}>{due ? <>{due.length === 10 ? fmt.date(due) : fmt.dateTime(due)}{late && <Badge className="ms-1.5" tone="danger">{nx.overdue}</Badge>}</> : <span className="font-medium text-fg-2">{nx.noDeadline}</span>}</AsideStat>
+        <AsideStat icon={<Timer />} label={nx.elapsed}><span className="num">{elapsed}</span></AsideStat>
+      </>} />
   );
+}
+function useNow(every = 60_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const h = setInterval(() => setNow(Date.now()), every); return () => clearInterval(h); }, [every]);
+  return now;
 }
 
 function StepDialog({ d, step, onClose }: { d: Case; step: string; onClose: () => void }) {
@@ -296,6 +336,7 @@ function DetailsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
 }
 
 /* the people affected and their outcome (safety officers) */
+const asPerson = (p: Person) => ({ injuryClass: (p.injuryClass || null) as (typeof INJURY_CLASSES)[number] | null, nature: p.nature ?? null });
 function PersonsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
   const { t } = useT();
   const h = t.hse;
@@ -305,7 +346,7 @@ function PersonsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
   const set = (i: number, x: Partial<Person>) => setRows((r) => r.map((y, j) => (j === i ? { ...y, ...x } : y)));
   const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
   return (
-    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.people} description={c.peopleHelp} submitLabel={t.common.save} wide canSubmit={rows.every((r) => (r.person ?? '').trim())}
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={c.tabs.people} description={c.peopleHelp} submitLabel={t.common.save} wide canSubmit={rows.every((r) => (r.person ?? '').trim() && !belowNature(asPerson(r)))}
       onSubmit={async () => { await api('PUT', `/hse/incidents/${d.id}/persons`, { body: { persons: rows.map((r) => ({ person: (r.person ?? '').trim(), employer: r.employer, employerName: r.employerName || null, jobTitle: r.jobTitle || null, injuryClass: r.injuryClass || null, illness: !!r.illness, permanent: !!r.permanent, bodyPart: r.bodyPart || null, nature: r.nature || null, daysAway: r.injuryClass === 'lost-time' ? r.daysAway ?? 0 : 0, daysRestricted: r.injuryClass === 'restricted' || r.injuryClass === 'lost-time' ? r.daysRestricted ?? 0 : 0, returnToWork: r.returnToWork || null })), justification: justification.trim() || null, expectedVersion: d.version } }); invalidate('hse'); }}>
       {rows.map((p, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-lg border border-line p-3">
@@ -315,13 +356,18 @@ function PersonsDialog({ d, onClose }: { d: Case; onClose: () => void }) {
             <select className={inp} value={p.employer} aria-label={h.employer} onChange={(e) => set(i, { employer: e.target.value as Person['employer'] })}>{(['own', 'subcontractor', 'third-party'] as const).map((k) => <option key={k} value={k}>{h.employers[k]}</option>)}</select>
             <input className={inp} placeholder={h.employerName} aria-label={h.employerName} value={p.employerName ?? ''} onChange={(e) => set(i, { employerName: e.target.value })} />
             <input className={inp} placeholder={h.jobTitle} aria-label={h.jobTitle} value={p.jobTitle ?? ''} onChange={(e) => set(i, { jobTitle: e.target.value })} />
-            <select className={inp} value={p.injuryClass ?? ''} aria-label={h.injuryClass} onChange={(e) => set(i, { injuryClass: e.target.value || null })}><option value="">{c.toClassify}</option>{INJURY_CLASSES.map((k) => <option key={k} value={k}>{h.classes[k]} — {h.classHelp[k]}</option>)}</select>
+            <select className={inp} value={p.injuryClass ?? ''} aria-label={h.injuryClass} onChange={(e) => set(i, { injuryClass: e.target.value || null })}><option value="">{c.toClassify}</option>{INJURY_CLASSES.map((k) => <option key={k} value={k} disabled={belowNature({ injuryClass: k, nature: p.nature })}>{h.classes[k]} — {h.classHelp[k]}</option>)}</select>
             {p.injuryClass === 'lost-time' && <input className={inp} type="number" min={0} max={180} dir="ltr" placeholder={h.daysAwayL} aria-label={h.daysAwayL} value={p.daysAway ?? 0} onChange={(e) => set(i, { daysAway: Math.max(0, Math.min(180, Math.round(Number(e.target.value) || 0))) })} />}
             {(p.injuryClass === 'restricted' || p.injuryClass === 'lost-time') && <input className={inp} type="number" min={0} max={180} dir="ltr" placeholder={h.daysRestrictedL} aria-label={h.daysRestrictedL} value={p.daysRestricted ?? 0} onChange={(e) => set(i, { daysRestricted: Math.max(0, Math.min(180, Math.round(Number(e.target.value) || 0))) })} />}
             <input className={inp} placeholder={h.bodyPart} aria-label={h.bodyPart} value={p.bodyPart ?? ''} onChange={(e) => set(i, { bodyPart: e.target.value })} />
-            <input className={inp} placeholder={h.nature} aria-label={h.nature} value={p.nature ?? ''} onChange={(e) => set(i, { nature: e.target.value })} />
+            <select className={inp} value={p.nature ?? ''} aria-label={h.nature} onChange={(e) => set(i, { nature: e.target.value || null })}>
+              <option value="">{h.nature}</option>
+              {p.nature && !(INJURY_NATURES as readonly string[]).includes(p.nature) && <option value={p.nature}>{p.nature}</option>}
+              {INJURY_NATURES.map((k) => <option key={k} value={k}>{c.natures[k]}</option>)}
+            </select>
             <select className={inp} value={p.returnToWork ?? ''} aria-label={c.rtw} onChange={(e) => set(i, { returnToWork: e.target.value || null })}><option value="">{c.rtw}</option>{(['not-off', 'off', 'restricted', 'returned'] as const).map((k) => <option key={k} value={k}>{c.rtwStates[k]}</option>)}</select>
           </div>
+          {belowNature(asPerson(p)) && <p role="alert" className="rounded-md bg-danger-soft px-2 py-1.5 text-xs font-medium text-danger">{fill(c.natureClass, { n: c.natures[injuryNatureOf(p.nature) ?? 'other'], c: (h.classes as Record<string, string>)[p.injuryClass ?? ''] ?? '' })}</p>}
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={!!p.permanent} onCheckedChange={(v) => set(i, { permanent: v === true })} />{h.permanent}</label>
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={!!p.illness} onCheckedChange={(v) => set(i, { illness: v === true })} />{c.illness}</label>

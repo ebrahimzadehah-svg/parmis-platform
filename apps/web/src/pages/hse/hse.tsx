@@ -30,6 +30,9 @@ export const RISK_TONE: Record<string, Tone> = { low: 'neutral', medium: 'warnin
 /* category 1 is the gravest */
 export const CAT_TONE: Record<IncidentCategory, Tone> = { 1: 'danger', 2: 'danger', 3: 'warning', 4: 'info', 5: 'neutral', 6: 'neutral' };
 export function CategoryBadge({ c }: { c: IncidentCategory }) { const { t } = useT(); return <span title={t.hse.cats[c]}><Badge tone={CAT_TONE[c]}>{t.hse.catN.replace('{n}', String(c))}</Badge></span>; }
+/* ADR-051: before its assessment a case's category and severities are provisional: say so instead of showing them */
+const provisional = (status: string) => status === 'draft' || status === 'reported';
+function PendingBadge() { const { t } = useT(); return <Badge tone="warning" variant="outline">{t.hse.caseUi.next.pending}</Badge>; }
 export const ACT_TONE: Record<string, Tone> = { open: 'warning', done: 'info', verified: 'success', cancelled: 'neutral' };
 export interface Incident {
   id: string; number: string; kind: IncidentKind; occurredOn: string; occurredTime: string | null; title: string; location: string | null; potential: Potential; injuryClass: InjuryClass | null;
@@ -218,7 +221,7 @@ function Events({ d }: { d: Dash }) {
           <li key={i.id}><a href={`#/hse/inc/${i.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-2">
             <span className="num w-24 text-xs text-fg-2">{fmt.date(i.occurredOn)}</span><span className="num text-xs" dir="ltr">{i.number}</span>
             <span className="min-w-0 flex-1 truncate">{i.title}</span>
-            <CategoryBadge c={i.category} />
+            {provisional(i.status) ? <PendingBadge /> : <CategoryBadge c={i.category} />}
             <Badge tone={POT_TONE[i.potential]}>{h.kinds[i.kind]}{i.injuryClass ? ` · ${h.classes[i.injuryClass]}` : ''}</Badge>
             <Badge tone={INC_TONE[i.status]}>{h.statuses[i.status]}</Badge>
           </a></li>
@@ -309,9 +312,10 @@ export function IncidentRegister({ base, code }: { base: string; code: string })
                   <td className="num whitespace-nowrap text-xs">{fmt.date(i.occurredOn)}</td>
                   <td className="text-xs">{i.title}{i.highPotential && <Badge className="ms-2" tone="danger">{h.hipoShort}</Badge>}{i.regulatoryOverdue && <Badge className="ms-2" tone="danger">{h.regOverdue}</Badge>}
                     {i.eventTypes && i.eventTypes.length > 0 && <p className="text-2xs text-fg-2">{i.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join('، ')}</p>}</td>
+                  {provisional(i.status) ? <td colSpan={3}><PendingBadge /></td> : <>
                   <td><CategoryBadge c={i.category} /></td>
                   <td><SeverityBadge v={i.actualSeverity ?? 0} /></td>
-                  <td><SeverityBadge v={i.potentialSeverity ?? 0} /></td>
+                  <td><SeverityBadge v={i.potentialSeverity ?? 0} /></td></>}
                   <td className="num text-xs">{i.openActions ? <span className={cn(i.overdueActions && 'text-danger')}>{fmt.num(i.openActions)}</span> : '—'}</td>
                   <td><Badge tone={INC_TONE[i.status]}>{h.statuses[i.status]}</Badge>{i.verified === false && i.status !== 'void' && <p className="text-2xs text-fg-2">{h.preliminary}</p>}</td>
                 </tr>

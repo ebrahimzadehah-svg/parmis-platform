@@ -1699,6 +1699,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const alerted = await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(officer)).where('kind', '=', 'hse.incident').executeTakeFirst();
     record('case: anyone reports in a minute, without classifying; it is numbered and the safety officer hears of it at once', inc1.number === 'SP-INC-001' && !!alerted && (await cases.get(ctxOf(officer), inc1.id)).verified === false, inc1.number);
     record('case: a report is assessed only once each person affected has his outcome', (await slug(step(officer, inc1.id, 'assess'))) === 'classification-needed' && (await slug(step(rep, inc1.id, 'assess'))) === 'permission-denied');
+    {
+      const n0 = (await cases.get(ctxOf(officer), inc1.id)).next;
+      record('case (ADR-051): the next required action of a new report is its assessment, blocked until each person has an outcome, and says where', n0.key === 'assess' && n0.stage === 'assess' && !n0.ready && n0.goto === 'people' && n0.checklist.some((x) => x.key === 'people-outcome' && !x.done));
+      const fa = await slug(persons(inc1.id, [{ person: 'Worker A', employer: 'subcontractor', employerName: 'Rebar Co', injuryClass: 'first-aid', nature: 'fracture' }]));
+      record('case (ADR-051): a fracture is never recorded as first aid', fa === 'validation', fa);
+    }
     await persons(inc1.id, [{ person: 'Worker A', employer: 'subcontractor', employerName: 'Rebar Co', jobTitle: 'Rebar fixer', injuryClass: 'lost-time', daysAway: 3, bodyPart: 'Left hand', nature: 'Crush', returnToWork: 'off' }]);
     const bySup = await cases.get(ctxOf(sup), inc1.id);
     const byOfficer = await cases.get(ctxOf(officer), inc1.id);
@@ -1708,6 +1714,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     /* the safety officer's view: it could have cost the hand (major) */
     await cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 4, environment: 0, asset: 0, operations: 0 }, justification: null, expectedVersion: await ver(inc1.id) });
     await step(officer, inc1.id, 'assess');
+    { const n1 = (await cases.get(ctxOf(officer), inc1.id)).next;
+      record('case (ADR-051): once assessed, a recordable injury\'s next action is to start its investigation; report and assessment show done', n1.key === 'start-investigation' && n1.ready && n1.stages[0]!.state === 'done' && n1.stages[1]!.state === 'done' && n1.stages[2]!.state === 'current'); }
     record('case: a recordable injury needs its investigation: no closing straight from the assessment', (await slug(step(officer, inc1.id, 'close'))) === 'invalid-state' && (await cases.get(ctxOf(officer), inc1.id)).facts.investigationRequired);
     record('case: lowering the potential after the assessment needs a reason and keeps the investigation required', (await slug(cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 1, environment: 0, asset: 0, operations: 0 }, justification: null, expectedVersion: await ver(inc1.id) }))) === 'justification-required'
       && (await slug(cases.classify(ctxOf(officer), inc1.id, { actual: { environment: 0, asset: 0, operations: 0 }, potential: { people: 3, environment: 0, asset: 1, operations: 0 }, justification: 'Bender speed limited', expectedVersion: await ver(inc1.id) }))) === 'ok'

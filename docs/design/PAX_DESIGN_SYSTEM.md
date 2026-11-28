@@ -57,3 +57,32 @@ Three levels by template: **Executive** (dashboards: comfortable, large figures)
 ## 10. Component inventory (v2 targets)
 
 Enterprise Data Grid (virtualised, frozen columns, resize, reorder, visibility, sort, filter builder, group with subtotals, inline edit, keyboard, copy/paste, bulk bar, saved views, export), Tree View, Master-Detail, Record Panel (side peek, stepping, full page), Form sections with required/read-only markers and an error summary, Tabs, Split panels with resizers, Search and filter chips, Saved views, Status pills, Approval stepper and actions, Workflow visualisation, Activity timeline / chatter with field history, File attachments with drop zone, Charts, Date and period pickers (Persian and Gregorian), Import wizard with mapping and preview, Export and print, Empty / error / loading states, Toasts, Context menus, Keyboard shortcut sheet, Command palette, Ask PAX panel. Their reference implementations live in the preview; after the choice they move into `packages/ui`.
+
+## لایه‌ی بیانی (ADR-051، تصمیم ۵)
+
+مالک طراحی را «دمده» دانست و طراحی مدرن‌تر و جسورتر با «روح» خواست، به‌عنوان تمایز PAX.
+
+**حوزه:** پرونده‌هایی که چرخه‌ی کار دارند. اول حادثه؛ بعد NCR، ممیزی، سند حسابداری و درس‌آموخته. این پرونده‌ها با سه بلوک از `@pax/ui` (`blocks/case.tsx`) باز می‌شوند.
+
+**سه بلوک:**
+
+- **`CaseHero`:**
+  - شماره‌ی پرونده در برچسب تیره و عنوان درشت (۲۸ پیکسل، پررنگ).
+  - نوار رنگی بالای کادر، از رنگ اصلی به رنگ وضعیت.
+  - هاله‌ی ملایم رنگ وضعیت در گوشه.
+  - نوار واقعیت‌های کلیدی (`HeroFact`). واقعیتی که هنوز ارزیابی نشده، «در انتظار ارزیابی» نشان داده می‌شود، نه یک عدد.
+- **`StageRail`:**
+  - دایره‌های شماره‌دار ۴۰ پیکسلی، با خط پیشرفت.
+  - مرحله‌ی انجام‌شده: پر و تیک‌دار. مرحله‌ی فعلی: «نفس می‌کشد» (`pax-halo`، هر ۲ ثانیه؛ با کاهش حرکت خاموش است). مرحله‌ی کنارگذاشته: خط‌چین.
+- **`NextActionCard`:**
+  - کادر دولبه به رنگ وضعیت: آماده با رنگ اصلی، مسدود با رنگ هشدار. سایه‌ی رنگی دارد.
+  - فهرست شرط‌ها، که هر کدام به جای انجامشان می‌برند.
+  - دکمه‌ی بزرگ `size="xl"` (۴۸ پیکسل).
+  - ستون کناری `AsideStat`: مسئول، مهلت و زمان گذشته.
+
+**قاعده‌ها:**
+
+- رنگ هرگز تنها حرف نمی‌زند: هر وضعیت نماد و واژه دارد.
+- جهت‌ها منطقی‌اند: راست‌به‌چپ بی‌تغییر کار می‌کند.
+- شکل‌ها از متغیرهای رنگ ساخته شده‌اند، پس حالت تیره هم درست است.
+- صفحه‌های فهرستی و جدول‌ها همان سبک آرام و فشرده را نگه می‌دارند. لایه‌ی بیانی برای «یک پرونده و کار بعدی آن» است.

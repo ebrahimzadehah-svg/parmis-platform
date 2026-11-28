@@ -2,6 +2,7 @@
    real person, company or record. Start: node tools/dev/web-mock.mjs (port 3998), then the web app with
    PAX_API_DEV=http://127.0.0.1:3998 npm run dev -w @pax/web. Routes not listed answer an empty list or 204. */
 import http from 'node:http';
+import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
 
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
@@ -94,6 +95,10 @@ const caseOf = (i) => ({
   steps: i.status === 'reported' ? [{ step: 'assess', blockedBy: 'classification' }] : i.status === 'investigating' ? [{ step: 'complete-investigation', blockedBy: null }] : i.status === 'review' ? [{ step: 'approve-review', blockedBy: null }, { step: 'return-review', blockedBy: null }] : i.status === 'closed' ? [{ step: 'reopen', blockedBy: null }, { step: 'archive', blockedBy: null }] : [],
   facts: { investigationRequired: true, reviewRequired: !!i.highPotential, reviewWhy: i.highPotential ? 'high-potential' : null, highPotential: !!i.highPotential, classified: i.status !== 'reported' },
   pseSuggestionFromPersons: ['workforce-days-away-or-death'], can: { edit: true, manage: true, medical: true, view: true }, controls: { profile: 'professional', 'hse.independent-verification': true }, names,
+  next: { ...dom.nextAction({ status: i.status, investigationRequired: true, hasRootCause: i.status !== 'investigating', openActions: 0, reviewRequired: !!i.highPotential, classified: i.status !== 'reported',
+    reviewed: false, investigationStarted: i.status !== 'reported', severityReviewed: !!i.verified, persons: i.kind === 'injury' ? 1 : 0, unclassified: 0, natureConflicts: 0, toVerify: i.id === 'i1' ? 1 : 0, formal: false,
+    investigationMissing: i.status === 'investigating' ? ['root-cause'] : [], stagesOpen: { rca: i.id === 'i1' && i.status === 'investigating' ? ['regulatory', 'prelim'] : null, closure: null },
+    actions: { inWork: HACT.filter((a) => a.sourceId === i.id && a.status === 'open').length, toVerify: HACT.filter((a) => a.sourceId === i.id && a.status === 'done').length, toReview: 0, total: HACT.filter((a) => a.sourceId === i.id).length } }), owners: [U2], actionDue: '2026-11-10' },
 });
 const dashboard = (u) => {
   const q = new URL(`http://x${u}`).searchParams; const from = q.get('from'); const to = Date.parse('2026-11-27T12:00:00Z');
@@ -205,6 +210,7 @@ const routes = [
   ['GET', /./, () => [200, { items: [] }]],
   ['POST', /./, () => [200, { ok: true }]], ['PUT', /./, () => [204, null]], ['DELETE', /./, () => [204, null]],
 ];
+routes.unshift(...scenarioRoutes);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
     const path = req.url.replace(/^\/v1/, '');

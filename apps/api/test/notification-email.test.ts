@@ -11,7 +11,10 @@ describe('notification e-mails', () => {
   });
   it('only known kinds are e-mailed', () => {
     expect(renderNotificationEmail({ kind: 'something.else', title: 'x', body: null }, 'en', null)).toBeNull();
-    expect([...EMAIL_KINDS].sort()).toEqual(['workflow.decided', 'workflow.notify', 'workflow.overdue', 'workflow.task']);
+    expect([...EMAIL_KINDS].sort()).toEqual(['capa.escalation', 'capa.overdue', 'capa.reminder', 'capa.review', 'hse.action', 'hse.alert', 'hse.incident', 'hse.lesson', 'hse.lesson-reminder',
+      'procedure.breach', 'procedure.escalation', 'procedure.task', 'procedure.warning', 'workflow.decided', 'workflow.notify', 'workflow.overdue', 'workflow.task']);
+    /* DEF-005: every kind that is e-mailed has its template in the three languages */
+    for (const kind of EMAIL_KINDS) for (const lang of ['fa', 'en', 'fr'] as const) expect(renderNotificationEmail({ kind, title: 'x', body: null }, lang, null), `${kind}/${lang}`).not.toBeNull();
   });
   it('a title cannot add lines to the subject', () => {
     expect(renderNotificationEmail({ kind: 'workflow.task', title: 'a\r\nBcc: x@y', body: null }, 'en', null)!.subject).not.toMatch(/[\r\n]/);

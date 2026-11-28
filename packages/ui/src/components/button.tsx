@@ -3,7 +3,7 @@ import { Slot } from '@radix-ui/react-slot';
 import { cn } from '../cn';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'subtle' | 'danger' | 'link';
-export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm' | 'icon-xs' | 'icon-lg';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'icon' | 'icon-sm' | 'icon-xs' | 'icon-lg';
 
 const base =
   'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors ' +
@@ -25,6 +25,8 @@ const sizes: Record<ButtonSize, string> = {
   md: 'h-ctl rounded-md px-3 text-sm',
   /** 40-px touch target: primary actions on mobile (DESIGN.md §10) */
   lg: 'h-10 rounded-md px-4 text-sm',
+  /** 48-px hero action: the one next step of a record (ADR-051 expressive layer) */
+  xl: 'h-12 rounded-lg px-6 text-base font-semibold shadow-[0_8px_24px_-8px_var(--accent)] [&_svg]:size-5',
   icon: 'size-ctl rounded-md',
   'icon-sm': 'size-7 rounded-md',
   'icon-xs': 'size-6 rounded-sm',

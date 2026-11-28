@@ -56,7 +56,32 @@ export function casesOf(persons: readonly AffectedPerson[]): PersonCases {
     daysRestricted: w.reduce((x, p) => x + Math.min(180, p.daysRestricted ?? 0), 0), thirdParty: persons.length - workforce(persons).length, illnesses: w.filter((p) => p.illness).length,
   };
 }
-export type PersonIssue = { path: string; code: 'required' | 'range' | 'days' };
+/* ---------- the nature of an injury and the least outcome it allows (ADR-051: a fracture is never first aid) ---------- */
+export const INJURY_NATURES = ['fracture', 'amputation', 'loss-of-consciousness', 'dislocation', 'burn', 'laceration', 'puncture', 'sprain-strain', 'contusion', 'crush', 'foreign-body-eye', 'chemical-exposure', 'other'] as const;
+export type InjuryNature = (typeof INJURY_NATURES)[number];
+const CLASS_RANK: readonly InjuryClass[] = ['first-aid', 'medical', 'restricted', 'lost-time', 'fatality'];
+/* OSHA 29 CFR 1904.7(b)(7): a fracture or cracked bone diagnosed by a professional is a significant injury, recordable
+   even without treatment; 1904.7(b)(6): a loss of consciousness is recordable; an amputation is also permanent. None of
+   them can be first aid. To be confirmed by the specialist (validation item classification/osha-1904.7). */
+export const NATURE_MIN: Partial<Record<InjuryNature, InjuryClass>> = { fracture: 'medical', amputation: 'medical', 'loss-of-consciousness': 'medical' };
+/* a coded nature, or one recognised in the words of an older free-text entry (fa, en, fr) */
+export function injuryNatureOf(text: string | null | undefined): InjuryNature | null {
+  const v = (text ?? '').trim();
+  if (!v) return null;
+  if ((INJURY_NATURES as readonly string[]).includes(v)) return v as InjuryNature;
+  if (/fractur|broken bone|cracked bone|شکست|ترک.{0,3}استخوان|cassure/i.test(v)) return 'fracture';
+  if (/amput|قطع.{0,3}(انگشت|عضو|دست|پا)/i.test(v)) return 'amputation';
+  if (/unconscious|loss of consciousness|بیهوش|perte de connaissance|évanoui/i.test(v)) return 'loss-of-consciousness';
+  return null;
+}
+export const minClassFor = (nature: string | null | undefined): InjuryClass | null => NATURE_MIN[injuryNatureOf(nature) ?? 'other'] ?? null;
+/* the outcome recorded is lower than the nature of the injury allows */
+export const belowNature = (p: Pick<AffectedPerson, 'injuryClass' | 'nature'>): boolean => {
+  const min = minClassFor(p.nature);
+  return !!min && !!p.injuryClass && CLASS_RANK.indexOf(p.injuryClass) < CLASS_RANK.indexOf(min);
+};
+
+export type PersonIssue = { path: string; code: 'required' | 'range' | 'days' | 'nature-class' };
 export function checkPersons(persons: readonly AffectedPerson[], complete: boolean): PersonIssue[] {
   const out: PersonIssue[] = [];
   persons.forEach((p, i) => {
@@ -66,6 +91,7 @@ export function checkPersons(persons: readonly AffectedPerson[], complete: boole
     if (away < 0 || away > 180 || !Number.isInteger(away) || restr < 0 || restr > 180 || !Number.isInteger(restr)) out.push({ path: `persons.${i}.days`, code: 'range' });
     if (away > 0 && p.injuryClass !== 'lost-time') out.push({ path: `persons.${i}.daysAway`, code: 'days' });
     if (restr > 0 && (p.injuryClass === 'first-aid' || p.injuryClass === 'medical')) out.push({ path: `persons.${i}.daysRestricted`, code: 'days' });
+    if (belowNature(p)) out.push({ path: `persons.${i}.injuryClass`, code: 'nature-class' });
   });
   return out;
 }
@@ -165,4 +191,80 @@ export function requiresInvestigation(persons: readonly AffectedPerson[], potent
 export function isDowngrade(before: { actual: Partial<SeveritySet>; potential: Partial<SeveritySet> } | null, after: { actual: Partial<SeveritySet>; potential: Partial<SeveritySet> }): boolean {
   if (!before) return false;
   return DIMENSIONS.some((d) => (after.actual[d] ?? 0) < (before.actual[d] ?? 0) || (after.potential[d] ?? 0) < (before.potential[d] ?? 0));
+}
+
+/* ---------- the next required action (ADR-051): one answer to "what now, who, and what is still missing", read from
+   the real state of the case (the same facts the server checks before each step), shown on a six-stage rail ---------- */
+export const CASE_STAGES = ['report', 'assess', 'investigate', 'actions', 'verify', 'close'] as const;
+export type CaseStage = (typeof CASE_STAGES)[number];
+export type CaseStageState = 'done' | 'current' | 'todo' | 'skipped';
+export type NextGoto = 'people' | 'classification' | 'investigation' | 'causes' | 'actions' | 'procedure' | 'details' | null;
+export interface NextFacts extends CaseFacts {
+  reviewed: boolean; investigationStarted: boolean; severityReviewed: boolean;
+  persons: number; unclassified: number; natureConflicts: number; toVerify: number;
+  formal: boolean; investigationMissing: readonly string[];
+  /* stages of the procedure that must finish before the analysis (rca) or the closing; null: none, or no procedure */
+  stagesOpen: { rca: readonly string[] | null; closure: readonly string[] | null };
+  actions: { inWork: number; toVerify: number; toReview: number; total: number };
+}
+export interface CheckItem { key: string; done: boolean; blocking: boolean; goto: NextGoto; n?: number; list?: readonly string[] }
+export type NextKey = 'submit' | 'assess' | 'start-investigation' | 'close-without-investigation' | 'complete-investigation' | 'approve-review' | 'finish-actions' | 'verify-actions' | 'close' | 'closed' | 'void';
+export interface NextAction {
+  stage: CaseStage; stages: { stage: CaseStage; state: CaseStageState }[];
+  key: NextKey; step: IncidentStep | null; ready: boolean; goto: NextGoto; checklist: CheckItem[];
+  who: 'reporter' | 'hse' | 'leader' | 'reviewer' | 'owners' | 'verifier' | null; others: IncidentStep[];
+}
+const INV_GOTO: Record<string, NextGoto> = { 'root-cause': 'causes', 'human-factors': 'causes', 'terms-of-reference': 'investigation', team: 'investigation', report: 'investigation' };
+export function nextAction(f: NextFacts): NextAction {
+  const items: CheckItem[] = [];
+  const procedure = (key: 'rca' | 'closure') => { const l = f.stagesOpen[key]; if (l && l.length) items.push({ key: 'procedure-stages', done: false, blocking: true, goto: 'procedure', n: l.length, list: l }); };
+  const actionItems = () => {
+    if (f.actions.inWork) items.push({ key: 'actions-in-work', done: false, blocking: true, goto: 'actions', n: f.actions.inWork });
+    if (f.actions.toVerify) items.push({ key: 'actions-to-verify', done: false, blocking: true, goto: 'actions', n: f.actions.toVerify });
+    if (f.actions.toReview) items.push({ key: 'actions-to-review', done: false, blocking: true, goto: 'actions', n: f.actions.toReview });
+  };
+  let stage: CaseStage = 'report'; let key: NextKey = 'submit'; let step: IncidentStep | null = null; let who: NextAction['who'] = 'hse'; let others: IncidentStep[] = [];
+  switch (f.status) {
+    case 'draft': stage = 'report'; key = 'submit'; step = 'submit'; who = 'reporter'; break;
+    case 'reported':
+      stage = 'assess'; key = 'assess'; step = 'assess';
+      if (f.persons) items.push({ key: 'people-outcome', done: f.unclassified === 0, blocking: true, goto: 'people', n: f.unclassified });
+      if (f.natureConflicts) items.push({ key: 'nature-class', done: false, blocking: true, goto: 'people', n: f.natureConflicts });
+      items.push({ key: 'severity', done: f.severityReviewed, blocking: false, goto: 'classification' });
+      if (f.toVerify) items.push({ key: 'to-verify', done: false, blocking: false, goto: 'details', n: f.toVerify });
+      break;
+    case 'assessed':
+      stage = 'investigate';
+      if (f.investigationRequired) { key = 'start-investigation'; step = 'start-investigation'; items.push({ key: 'investigation-required', done: false, blocking: false, goto: null }); }
+      else { key = 'close-without-investigation'; step = 'close'; others = ['start-investigation']; actionItems(); procedure('closure'); }
+      break;
+    case 'investigating': {
+      stage = 'investigate'; key = 'complete-investigation'; step = 'complete-investigation'; who = 'leader';
+      const miss = new Set(f.investigationMissing);
+      items.push({ key: 'root-cause', done: !miss.has('root-cause'), blocking: true, goto: 'causes' });
+      if (miss.has('human-factors')) items.push({ key: 'human-factors', done: false, blocking: true, goto: 'causes' });
+      if (f.formal) for (const k of ['terms-of-reference', 'team', 'report']) items.push({ key: k, done: !miss.has(k), blocking: true, goto: INV_GOTO[k] ?? 'investigation' });
+      procedure('rca');
+      break;
+    }
+    case 'review': stage = 'investigate'; key = 'approve-review'; step = 'approve-review'; who = 'reviewer'; others = ['return-review']; break;
+    case 'actions':
+      step = 'close';
+      if (f.actions.inWork) { stage = 'actions'; key = 'finish-actions'; who = 'owners'; }
+      else if (f.actions.toVerify || f.actions.toReview) { stage = 'verify'; key = 'verify-actions'; who = 'verifier'; }
+      else { stage = 'close'; key = 'close'; }
+      actionItems();
+      if (f.investigationRequired && f.actions.total === 0) items.push({ key: 'no-actions', done: false, blocking: false, goto: 'actions' });
+      if (f.reviewRequired && f.investigationRequired && !f.reviewed) items.push({ key: 'review', done: false, blocking: true, goto: null });
+      procedure('closure');
+      break;
+    case 'closed': case 'archived': stage = 'close'; key = 'closed'; who = null; others = f.status === 'closed' ? ['reopen', 'archive'] : []; break;
+    case 'void': stage = 'report'; key = 'void'; who = null; break;
+  }
+  const at = CASE_STAGES.indexOf(stage);
+  const finished = f.status === 'closed' || f.status === 'archived';
+  const bypassed = (s: CaseStage) => !f.investigationStarted && (s === 'investigate' || ((s === 'actions' || s === 'verify') && f.actions.total === 0));
+  const stages = CASE_STAGES.map((s, i) => ({ stage: s, state: (f.status === 'void' ? 'skipped' : finished ? (bypassed(s) ? 'skipped' : 'done') : i < at ? (bypassed(s) ? 'skipped' : 'done') : i === at ? 'current' : 'todo') as CaseStageState }));
+  const missing = items.find((x) => x.blocking && !x.done);
+  return { stage, stages, key, step, ready: !!step && !missing, goto: missing?.goto ?? items.find((x) => !x.done)?.goto ?? null, checklist: items, who, others };
 }

@@ -10,8 +10,8 @@ describe('module catalogue', () => {
     const prefixes = Object.values(MODULE_CATALOGUE).map((e) => e.prefix);
     expect(new Set(prefixes).size).toBe(prefixes.length);
   });
-  it('lists the 23 business modules of CONVENTIONS section 1 (risk added by ADR-025, five reserved by ADR-029, five by ADR-043)', () => {
-    expect(MODULE_IDS.filter((id) => MODULE_CATALOGUE[id].kind === 'business')).toHaveLength(23);
+  it('lists the 24 business modules of CONVENTIONS section 1 (risk added by ADR-025, five reserved by ADR-029, five by ADR-043, quality by ADR-049)', () => {
+    expect(MODULE_IDS.filter((id) => MODULE_CATALOGUE[id].kind === 'business')).toHaveLength(24);
   });
 });
 

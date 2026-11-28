@@ -45,3 +45,29 @@ jobs:
 
       - name: Dependency audit (report only)
         run: npm audit --omit=dev --audit-level=high || true
+
+  # ADR-051: the browser tests of the web app on the local synthetic environment (tests/e2e-local): the real web app
+  # in the runner's Google Chrome, against tools/dev/web-mock.mjs whose incident scenario runs the real domain rules.
+  # No secret, no external service. Screenshots and traces are kept as an artifact for 14 days.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Browser tests (local synthetic environment)
+        run: npx playwright test -c tests/e2e-local
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-local-evidence
+          path: |
+            test-results/e2e-local
+            test-results/e2e-local-report
+          retention-days: 14
