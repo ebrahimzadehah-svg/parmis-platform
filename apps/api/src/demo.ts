@@ -8,6 +8,9 @@
                                         manager roles (the owner is the administrator who is not a synthetic person)
      node dist/demo.js ecosystem        builds the demonstration ecosystem: eight synthetic companies, one per industry
                                         (ADR-051 gate 2; apps/api/src/demo-ecosystem.ts); "ecosystem-reset" removes it
+     node dist/demo.js owner-join <slug>   gives the owner's account (the company administrator of the demo company who is
+                                        not a synthetic person) a membership in one company of the demonstration ecosystem,
+                                        with the administrator, safety officer, quality control and site manager roles
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
                                         created that anyone sees; the address is never written to the repository)
@@ -129,6 +132,11 @@ const PEOPLE = [
       await ownerRoles(database, fromBin(existing.id));
       return;
     }
+    if (cmd === 'owner-join') {
+      if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
+      await ownerJoin(database, mig, fromBin(existing.id), process.argv[3] ?? '');
+      return;
+    }
     if (cmd === 'staff') { await consoleOwner(database, process.argv[3] ?? '', process.argv.slice(4).join(' ')); return; }
     if (cmd !== 'seed') { console.error('usage: demo.js seed | reset | owner <e-mail> | staff <e-mail> [name]'); process.exitCode = 2; return; }
     if (existing) { console.error('demo: the demo company exists; run "reset" first'); process.exitCode = 1; return; }
@@ -172,6 +180,44 @@ async function releaseBeta(database: Database, keys: string[]) {
 
 /* The safety officer and site manager roles for the owner's own account in the demo company (owner's request
    1405/09/06): found as the company administrator who is not one of the synthetic people, so no address is needed */
+/* the owner joins one company of the demonstration ecosystem (found by the same rule as ownerRoles: the company
+   administrator of the demo company who is not a synthetic person; no address is ever typed or printed) */
+async function ownerJoin(database: Database, mig: Kysely<any>, demoTid: string, slug: string) {
+  if (!/^demo-[a-z]+$/.test(slug) || slug === SLUG) { console.error('usage: demo.js owner-join demo-<industry>'); process.exitCode = 2; return; }
+  const target = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', slug).executeTakeFirst();
+  if (!target) { console.error(`demo: no company ${slug}; run "ecosystem" first`); process.exitCode = 1; return; }
+  const tid = fromBin(target.id);
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+  try {
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { PlatformService } = await import('./modules/platform/public-api');
+    const company = app.get(CompanyService); const platform = app.get(PlatformService);
+    const demoSys: RequestContext = systemContext('demo-owner', 'demo', demoTid);
+    const admins = await database.tenant(demoSys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
+      .innerJoin('core_memberships as m', 'm.id', 'a.membership_id').select(['m.user_id as uid']).where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).execute();
+    const synthetic = new Set((await database.platform().selectFrom('idn_users').select('id').where('email', 'like', '%@example.invalid').execute()).map((u) => fromBin(u.id)));
+    const owners = admins.filter((a) => !synthetic.has(fromBin(a.uid)));
+    if (owners.length !== 1) { console.error(`demo: expected one owner account, found ${owners.length}`); process.exitCode = 1; return; }
+    const uid = fromBin(owners[0]!.uid);
+    const sys: RequestContext = systemContext('demo-owner', 'demo', tid);
+    if (!(await company.isActiveMember(tid, uid))) { await platform.reserve(tid, 'users_full'); await company.activate(tid, uid, []); console.log(`demo: the owner is now a member of ${slug}`); }
+    const mid = (await company.listMembers(sys)).find((m) => m.userId === uid)!.id;
+    const ecosystemAdmin = (await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id').innerJoin('core_memberships as m', 'm.id', 'a.membership_id')
+      .select('m.user_id as uid').where('r.key', '=', 'company-admin').where('a.revoked_at', 'is', null).executeTakeFirstOrThrow()).uid;
+    for (const roleKey of ['company-admin', 'hse-officer', 'qc-engineer', 'site-manager']) {
+      const has = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
+        .select('a.id').where('a.membership_id', '=', toBin(mid)).where('r.key', '=', roleKey).where('a.revoked_at', 'is', null).executeTakeFirst();
+      if (has) { console.log(`demo: the owner already has ${roleKey} in ${slug}`); continue; }
+      const role = await database.tenant(sys).selectFrom('core_roles').select('id').where('key', '=', roleKey).where('status', '=', 'active').executeTakeFirst();
+      if (!role) { console.log(`demo: ${slug} has no ${roleKey} role (module not entitled)`); continue; }
+      await company.assignRole(sys, { membershipId: mid, roleKey, scope: { type: 'company', id: null }, reason: 'Owner tries the demonstration company on staging' }, fromBin(ecosystemAdmin));
+      console.log(`demo: ${roleKey} given to the owner in ${slug}`);
+    }
+  } finally {
+    await app.close();
+  }
+}
+
 async function ownerRoles(database: Database, tid: string) {
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
   try {

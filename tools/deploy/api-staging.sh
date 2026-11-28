@@ -161,6 +161,8 @@ cmd_demo() {
     grant-module) [[ "${2:-}" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo grant-module MODULE" >&2; exit 2; }
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js grant-module $2" ;;
     companies) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js companies" ;;
+    owner-join) [[ "${2:-}" =~ ^demo-[a-z]+$ ]] || { echo "usage: $0 demo owner-join demo-<industry>" >&2; exit 2; }
+      remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner-join $2" ;;
     owner-roles) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner-roles" ;;
     release-beta) shift; for k in "$@"; do [[ -z "$k" ]] && continue; [[ "$k" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo release-beta MODULE..." >&2; exit 2; }; done
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js release-beta $*" ;;
