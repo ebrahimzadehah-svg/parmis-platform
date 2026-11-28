@@ -11,6 +11,7 @@ import { LANG_NAMES, useT } from '@/lib/i18n';
 import { LANGS, usePrefs, type Lang, type ThemePref } from '@/lib/prefs';
 import { navigate, useRoute } from '@/lib/router';
 import { useStaff } from '@/lib/session';
+import { ErrorBoundary } from '@/lib/boundary';
 
 export interface Crumb { label: string; path?: string }
 
@@ -109,8 +110,14 @@ export function Shell({ crumbs, actions, children }: { crumbs: Crumb[]; actions?
       sidebar={({ collapsed, inDrawer }) => <SideNav collapsed={collapsed} inDrawer={inDrawer} />}>
       {bar}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1280px] px-4 pb-10 md:px-6">{children}</div>
+        <div className="mx-auto w-full max-w-[1280px] px-4 pb-10 md:px-6"><PageBoundary>{children}</PageBoundary></div>
       </div>
     </AppShell>
   );
+}
+
+/* the page area: a page that fails to draw does not blank the console; moving to another page starts again */
+function PageBoundary({ children }: { children: ReactNode }) {
+  const route = useRoute();
+  return <ErrorBoundary resetKey={route.path}>{children}</ErrorBoundary>;
 }

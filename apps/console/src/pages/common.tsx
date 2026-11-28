@@ -1,7 +1,7 @@
 /* Shared page pieces: loading and error states, headers, status badges, empty rows */
 import { useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Badge, Button, type Tone } from '@pax/ui';
+import { Badge, Button, PageHero, type Tone } from '@pax/ui';
 import { api, type ApiError } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
@@ -24,16 +24,8 @@ export function Loaded<T>({ r, children }: { r: { data: T | undefined; error: Ap
   return <Loading />;
 }
 
-export function PageHeader({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 pb-4 pt-5">
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-xl font-semibold tracking-[-0.01em] text-fg">{title}</h1>
-        {sub && <p className="mt-0.5 text-sm text-fg-2">{sub}</p>}
-      </div>
-      {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
-    </div>
-  );
+export function PageHeader({ title, sub, children, icon }: { title: string; sub?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
+  return <PageHero title={title} sub={sub} icon={icon}>{children}</PageHero>;
 }
 
 const TONES: Record<string, Tone> = {
