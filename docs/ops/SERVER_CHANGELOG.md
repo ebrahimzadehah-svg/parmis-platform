@@ -99,3 +99,5 @@
 | ۱۴۰۵/۰۹/۰۸ | **انتشار وب:** برگه‌ی کار مرحله‌های رویه، و طراحی تازه‌ی NCR، ممیزی و درس‌آموخته | همان | برگرداندن `app.prev` |
 | ۱۴۰۵/۰۹/۰۸ | **انتشار وب:** رفع پرش صفحه به بالا (DEF-010 تا DEF-012) | روال Staging | برگرداندن `app.prev` |
 | ۱۴۰۵/۰۹/۰۸ | **انتشار وب و کنسول:** طراحی یک‌دست در همه‌ی صفحه‌ها (DEF-014)، رفع سند تازه بی‌شخص حقوقی (DEF-013) و محافظ خطای صفحه در کنسول (DEF-015) | روال Staging | برگرداندن `app.prev` و نسخه‌ی قبلی کنسول |
+| ۱۴۰۵/۰۹/۰۸ | **اکوسیستم نمایشی روی Staging** (`demo.js ecosystem`): هشت شرکت ساختگی (`demo-epc`، `demo-mfg`، `demo-energy`، `demo-trade`، `demo-oilgas`، `demo-eng`، `demo-services`، `demo-holding`)، هر کدام با ۴ کاربر ساختگی `@example.invalid`. رمزها فقط در `~/sites/staging/.pax-demo-ecosystem-credentials` (دسترسی ۶۰۰) | روال Staging (ADR-051، دروازه‌ی ۲؛ داده‌ی ساختگی) | `api-staging.sh demo ecosystem-reset` |
+| ۱۴۰۵/۰۹/۰۸ | **انتشار با یک دستور** (`api-staging.sh release`): API نسخه‌ی `20261128-133733-281c66f` (بررسی خودکار ۵۴۶ از ۵۴۶)، وب، شواهد کیفیت همان نسخه و کنسول. شواهد هر انتشار در `qa/runs` کنسول نگه داشته می‌شود | روال Staging | `api-staging.sh rollback`؛ برگرداندن `app.prev` |
