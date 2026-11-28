@@ -130,6 +130,8 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction, stageBody, 
   const [view, setView] = useState<'stages' | 'deadlines' | 'history'>('stages');
   const [selected, setSelectedState] = useState<string | null>(() => initial ?? tl.nodes.find((n) => n.status === 'active')?.id ?? null);
   const setSelected = (id: string) => { setSelectedState(id); onSelect?.(id); };
+  /* a stage chosen from outside (the next-action card, the strip) opens even when the timeline is already shown */
+  useEffect(() => { if (initial) setSelectedState(initial); }, [initial]);
   const now = useServerNow(tl.now);
   const name = (u: string | null) => (u ? tl.names[u] ?? '—' : '—');
   const at = (v: string | null) => fmt.dateTimeIn(v, tl.timeZone);
@@ -145,7 +147,7 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction, stageBody, 
         const d = n.deadlines[n.deadlines.length - 1];
         const c = d ? liveClock(d, now) : null;
         return (
-          <li key={n.id} id={`stage-${n.id}`} className={cn('relative overflow-hidden rounded-2xl border bg-surface p-4 ps-5 transition-shadow', selected === n.id ? 'border-accent/50 shadow-[0_12px_32px_-20px_var(--accent)]' : 'border-line hover:border-line-strong', n.status === 'skipped' && 'opacity-60')} onClick={() => setSelected(n.id)}>
+          <li key={n.id} id={`stage-${n.id}`} className={cn('relative scroll-mt-4 overflow-hidden rounded-2xl border bg-surface p-4 ps-5 transition-shadow', selected === n.id ? 'border-accent/50 shadow-[0_12px_32px_-20px_var(--accent)]' : 'border-line hover:border-line-strong', n.status === 'skipped' && 'opacity-60')} onClick={() => setSelected(n.id)}>
             <span aria-hidden className={cn('absolute inset-y-0 start-0 w-1.5', n.status === 'active' ? (c?.state === 'overdue' ? 'bg-danger' : 'bg-accent') : n.status === 'done' ? 'bg-success' : n.status === 'rejected' ? 'bg-danger' : 'bg-line')} />
             <div className="flex flex-wrap items-center gap-2">
               <NodeIcon n={n} now={now} /><span className="text-base font-semibold">{n.name[lang]}</span>{selected !== n.id && stageMeta?.(n)}

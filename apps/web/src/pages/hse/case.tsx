@@ -94,17 +94,25 @@ function CaseView({ d }: { d: Case }) {
   const heroTone: Tone = d.status === 'void' ? 'neutral' : d.sifPotential || d.actualSeverity >= 4 ? 'danger' : d.highPotential || d.actualSeverity >= 3 ? 'warning' : !open ? 'success' : 'accent';
   const railTone: Tone = d.next.ready ? 'accent' : 'warning';
   /* the place where a missing point is done: the tab, and the dialog or investigation section when there is one */
-  const goTo = (g: Goto, item?: string) => {
-    let dialog = false;
-    if (g === 'people') { setTab('people'); if (d.can.manage && open) { setDlg('persons'); dialog = true; } }
-    else if (g === 'classification') { setTab(d.can.manage || d.verified ? 'classification' : 'overview'); if (d.can.manage && open) { setDlg('classify'); dialog = true; } }
+  /* every jump lands on its target: the tab is opened and the page moves to it (or to the stage), also behind a dialog,
+     so that closing the dialog leaves the person where the work is (the owner, 1405/09/08: links used to drop the page
+     back to its top) */
+  const goTo = (g: Goto | 'regulatory', item?: string) => {
+    let dialog: typeof dlg = null;
+    if (g === 'people') { setTab('people'); if (d.can.manage && open) dialog = 'persons'; }
+    else if (g === 'classification') { setTab(d.can.manage || d.verified ? 'classification' : 'overview'); if (d.can.manage && open) dialog = 'classify'; }
     else if (g === 'causes' || g === 'investigation') { setInvFocus((item && INV_SECTION[item]) ?? (g === 'causes' ? 'causes' : null)); setTab('investigation'); }
     else if (g === 'actions') setTab('actions');
+    else if (g === 'regulatory') setTab(d.can.manage ? 'regulatory' : 'overview');
     else if (g === 'procedure') { setStageFocus(item && item !== 'procedure-stages' ? item : d.next.checklist.find((x) => x.key === 'procedure-stages')?.list?.[0] ?? null); setTab(proc.data?.timeline ? 'procedure' : 'overview'); }
-    else if (g === 'details') { setDlg('details'); dialog = true; }
+    else if (g === 'details') { setTab('overview'); if (d.can.edit && open) dialog = 'details'; }
     const target = g === 'procedure' ? (item && item !== 'procedure-stages' ? item : d.next.checklist.find((x) => x.key === 'procedure-stages')?.list?.[0]) : null;
-    if (!dialog) setTimeout(() => (document.getElementById(target ? `stage-${target}` : 'case-tabs') ?? document.getElementById('case-tabs'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-  };
+    /* move first, then open the dialog: an open dialog locks the page's scrolling */
+    setTimeout(() => {
+      (document.getElementById(target ? `stage-${target}` : 'case-tabs') ?? document.getElementById('case-tabs'))?.scrollIntoView({ block: 'start' });
+      if (dialog) setDlg(dialog);
+    }, 80);
+  };;
   return (
     <>
       {/* ADR-051: hero header, stage rail and the one next required action, all read from the real state of the case */}
@@ -126,8 +134,11 @@ function CaseView({ d }: { d: Case }) {
       {d.status !== 'void' && <StageRail label={nx.rail} tone={railTone} stages={d.next.stages.map((s) => ({ key: s.stage, label: nx.stages[s.stage], state: s.state,
         hint: s.state === 'current' ? (d.status === 'review' && s.stage === 'investigate' ? nx.review : nx.now) : undefined }))} />}
       {d.status !== 'void' && <NextAction d={d} proc={proc.data?.timeline ?? null} name={name} onStep={(step) => setDlg({ step })} onGo={goTo} />}
-      {proc.data?.timeline && <ProcedureStrip tl={proc.data.timeline} onOpen={() => setTab('procedure')} />}
+      {proc.data?.timeline && <ProcedureStrip tl={proc.data.timeline} onOpen={(stage?: string) => goTo('procedure', stage ?? d.next.checklist.find((x) => x.key === 'procedure-stages')?.list?.[0] ?? proc.data?.timeline?.nodes.find((n) => n.status === 'active')?.id)} />}
 
+      {/* the tab area is at least a screen high: a jump can always bring the tab bar to the top, and the page does not
+         jump when a short tab replaces a long one */}
+      <section className="min-h-[90vh]">
       <div id="case-tabs" className="mb-4 max-w-full scroll-mt-4 overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
 
       {tab === 'overview' && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -191,7 +202,7 @@ function CaseView({ d }: { d: Case }) {
       {tab === 'procedure' && proc.data?.timeline && <ProcedureTimeline tl={proc.data.timeline} initial={stageFocus} onSelect={setStageFocus}
         stageMeta={(n) => <SheetProgress n={n} record={proc.data!.sheets?.[n.id]} />}
         stageBody={(n) => hasSheet(n.id) ? <StageSheetPanel key={`${n.id}-${n.round}-${d.version}`} incidentId={d.id} version={d.version} n={n} record={proc.data!.sheets?.[n.id]} canEdit={proc.data!.can.stages.includes(n.id)} names={{ ...d.names, ...proc.data!.timeline!.names }}
-          onGo={(l) => l === 'regulatory' ? setTab('regulatory') : l === 'scope' ? goTo('investigation', 'team') : l === 'report' ? goTo('investigation', 'report') : goTo(l)} /> : null}
+          onGo={(l) => l === 'scope' ? goTo('investigation', 'team') : l === 'report' ? goTo('investigation', 'report') : goTo(l)} /> : null}
         stageAction={(n) => proc.data!.can.stages.includes(n.id) && !hasSheet(n.id) ? <Button size="sm" variant="secondary" onClick={() => setProcDlg({ stage: n })}>{t.proc.markDone}</Button> : null}
         deadlineAction={(d2) => {
           const r2 = proc.data!.can.deadlines[d2.id];
@@ -226,6 +237,8 @@ function CaseView({ d }: { d: Case }) {
             {x.kind === 'status' && <span>: {x.from ? (h.statuses as Record<string, string>)[String(x.from)] ?? String(x.from) : '—'} → {(h.statuses as Record<string, string>)[String(x.to)] ?? String(x.to)}</span>}
             {x.note && <p className="mt-0.5">{x.note}</p>}</li>))}</ol>
       </Panel>}
+
+      </section>
 
       {dlg === 'details' && <DetailsDialog d={d} onClose={() => setDlg(null)} />}
       {dlg === 'persons' && <PersonsDialog d={d} onClose={() => setDlg(null)} />}
@@ -504,17 +517,17 @@ function ReasonForm({ title, onClose, onSubmit }: { title: string; onClose: () =
 /* ---------------------------------------------------------------- the procedure of the case (ADR-047) */
 
 /* under the header: where the procedure stands, and its nearest deadline */
-function ProcedureStrip({ tl, onOpen }: { tl: ProcTimeline; onOpen: () => void }) {
+function ProcedureStrip({ tl, onOpen }: { tl: ProcTimeline; onOpen: (stage?: string) => void }) {
   const { t, lang } = useT();
   const nd = nextDeadline(tl);
   const node = nd?.nodeId ? tl.nodes.find((n) => n.id === nd.nodeId) : null;
   return (
     <div className="mb-3 rounded-lg border border-line bg-surface p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-        <button type="button" className="font-medium hover:text-accent hover:underline" onClick={onOpen}>{t.proc.procedure}: {tl.procedure.name[lang]}</button>
+        <button type="button" className="font-medium hover:text-accent hover:underline" onClick={() => onOpen()}>{t.proc.procedure}: {tl.procedure.name[lang]}</button>
         {nd && <span className="ms-auto inline-flex items-center gap-2 text-fg-2">{t.proc.next}: {node ? node.name[lang] : nd.label}<ClockBadge c={liveClock(nd, Date.parse(tl.now))} /></span>}
       </div>
-      <LifecycleBar tl={tl} onSelect={onOpen} />
+      <LifecycleBar tl={tl} onSelect={(id) => onOpen(id)} />
     </div>
   );
 }

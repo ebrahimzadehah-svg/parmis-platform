@@ -9,7 +9,7 @@ import { useT } from './i18n';
 function Fallback({ onRetry }: { onRetry: () => void }) {
   const { t } = useT();
   return (
-    <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border border-line bg-danger-soft p-4 text-sm">
+    <div role="alert" data-boundary="failed" className="flex flex-col items-start gap-2 rounded-lg border border-line bg-danger-soft p-4 text-sm">
       <p className="flex items-center gap-2 font-medium"><AlertTriangle className="size-4 text-danger" />{t.errors.render}</p>
       <p className="text-xs text-fg-2">{t.errors.renderHelp}</p>
       <Button size="sm" variant="secondary" onClick={onRetry}><RotateCcw className="size-3.5" />{t.errors.retry}</Button>
