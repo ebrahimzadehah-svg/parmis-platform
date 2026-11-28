@@ -36,6 +36,8 @@ export const hseActionBody = z.strictObject({
   temporary: z.boolean().optional(), permanentActionId: uuid.nullable().optional(),
   controlLevel: z.enum(['elimination', 'substitution', 'engineering', 'administrative', 'ppe']).nullable().optional(), causeId: z.string().max(40).nullable().optional(),
   effectivenessCriteria: text(1000), recommendationId: z.string().max(40).nullable().optional(),
+  /* ADR-047 phase 5b: an action that changes plant, a process, a procedure or the organisation goes through management of change */
+  mocRequired: z.boolean().optional(), mocReason: z.enum(['equipment', 'process', 'procedure', 'organisation', 'material', 'software']).nullable().optional(), mocReference: text(120),
 });
 /* ADR-047: implemented (done), verified, then the effectiveness review when the action has criteria */
 export const hseActionStepBody = z.strictObject({ step: z.enum(['start', 'done', 'verify', 'review', 'reopen', 'cancel']), note: text(1000),
@@ -154,6 +156,8 @@ export const actionDetailsBody = z.strictObject({
   controlLevel: z.enum(['elimination', 'substitution', 'engineering', 'administrative', 'ppe']).nullable().optional(), causeId: z.string().max(40).nullable().optional(),
   riskObjective: text(1000), responsibleOrg: text(200), estimatedCost: z.number().min(0).max(1e12).nullable().optional(), actualCost: z.number().min(0).max(1e12).nullable().optional(), currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
   effectivenessCriteria: text(1000), effectivenessDue: date.nullable().optional(),
+  /* ADR-047 phase 5b: an action that changes plant, a process, a procedure or the organisation goes through management of change */
+  mocRequired: z.boolean().optional(), mocReason: z.enum(['equipment', 'process', 'procedure', 'organisation', 'material', 'software']).nullable().optional(), mocReference: text(120),
 });
 export const extensionBody = z.strictObject({ to: date, reason: z.string().trim().min(5).max(1000) });
 export const extensionDecisionBody = z.strictObject({ approve: z.boolean(), note: text(1000) });
@@ -165,3 +169,27 @@ export type ExtensionBody = z.infer<typeof extensionBody>;
 export const obligationDecisionBody = z.strictObject({ ruleId: z.string().min(3).max(80), applies: z.boolean(), triggerAt: z.string().datetime().nullable().optional(), reason: text(500) });
 export const obligationSubmitBody = z.strictObject({ at: z.string().datetime(), reference: text(200) });
 export const periodQuery = z.strictObject({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+
+/* lessons learned and safety alerts (ADR-047 phase 5b; LESSONS_LEARNED_AND_SAFETY_ALERTS.md) */
+const placeRef = z.strictObject({ projectId: uuid.optional(), unitId: uuid.optional() }).refine((p) => !!p.projectId !== !!p.unitId, 'a project or a site');
+export const lessonBody = z.strictObject({
+  kind: z.enum(['lesson', 'alert']), urgency: z.enum(['routine', 'important', 'critical']),
+  title: z.string().trim().min(5).max(300), whatHappened: text(8000), why: text(8000),
+  learnings: z.array(z.string().trim().min(3).max(1000)).max(15), recommendations: z.array(z.string().trim().min(3).max(1000)).max(15), tags: z.array(z.string().trim().min(1).max(60)).max(20),
+  /* where it comes from: a place, else the company */
+  origin: placeRef.nullable(), sourceIncidentId: uuid.nullable().optional(),
+  audience: z.strictObject({ scope: z.enum(['company', 'places']), places: z.array(placeRef).max(100) }),
+  requiresAck: z.boolean(), ackDays: z.number().int().min(1).max(90).nullable().optional(),
+  expectedVersion: z.number().int().optional(),
+});
+export const lessonStepBody = z.strictObject({ step: z.enum(['submit', 'return', 'publish', 'withdraw']), note: text(1000), anonymised: z.boolean().optional(), expectedVersion: z.number().int() });
+export const lessonAckBody = z.strictObject({ note: text(500) });
+export const lessonQuery = z.strictObject({ state: z.enum(['draft', 'review', 'published', 'withdrawn', 'all']).optional(), kind: z.enum(['lesson', 'alert']).optional(), q: z.string().max(100).optional(), tag: z.string().max(60).optional(), incident: uuid.optional() });
+export type LessonBody = z.infer<typeof lessonBody>;
+export type LessonStepBody = z.infer<typeof lessonStepBody>;
+/* a specialist's review of an item PAX ships (ADR-047 phase 6) */
+export const validationReviewBody = z.strictObject({
+  version: z.string().min(1).max(40), reviewerName: z.string().trim().min(3).max(200), reviewerUserId: uuid.nullable().optional(), qualification: z.string().trim().min(3).max(300), organisation: text(200),
+  jurisdiction: z.string().max(10).nullable().optional(), verdict: z.enum(['confirmed', 'confirmed-with-remarks', 'rejected']), remarks: text(8000), reviewedOn: date, confirmed: z.boolean(), fileIds: z.array(uuid).max(10),
+});
+export type ValidationReviewBody = z.infer<typeof validationReviewBody>;

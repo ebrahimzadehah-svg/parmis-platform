@@ -2,6 +2,7 @@
    the project and the record's own scope in the service (404 outside it). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
+  validationReviewBody, type ValidationReviewBody, lessonAckBody, lessonBody, lessonQuery, lessonStepBody, type LessonBody, type LessonStepBody,
   actionDetailsBody, actionEvidenceBody, evidenceHoldBody, obligationDecisionBody, obligationSubmitBody, periodQuery, procedureDecisionBody, procedureExtensionBody, procedureStageBody, classificationBody, extensionBody, extensionDecisionBody, reportStepBody, workspaceBody, exposureBody, hseActionBody, hseActionStepBody, hseReasonBody, idParam, incidentDetailsBody, incidentStepBody, observationBody, observationCloseBody, personsBody, processSafetyBody, quickReportBody, regulatoryBody,
   type ActionDetailsBody, type ClassificationBody, type ExtensionBody, type WorkspaceBody, type ExposureBody, type HseActionBody, type HseActionStepBody, type IncidentDetailsBody, type IncidentStepBody, type ObservationBody, type ObservationCloseBody,
   type PersonsBody, type ProcessSafetyBody, type QuickReportBody, type RegulatoryBody, type RequestContext,
@@ -13,14 +14,18 @@ import { ZodPipe } from '../../../kernel/validation';
 import { HseService } from '../application/hse.service';
 import { IncidentService } from '../application/incident.service';
 import { InvestigationService } from '../application/investigation.service';
+import { LessonService } from '../application/lesson.service';
+import { ValidationService } from '../application/validation.service';
 
 const id = new ZodPipe(idParam);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const group = new ZodPipe(z.enum(['regulatory', 'kpi', 'classification', 'procedure', 'scenario']));
+const item = new ZodPipe(z.string().regex(/^[A-Za-z0-9._-]{1,80}$/));
 type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown };
 
 @Controller('v1/hse')
 export class HseController {
-  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService, @Inject(InvestigationService) private readonly inv: InvestigationService) {}
+  constructor(@Inject(HseService) private readonly hse: HseService, @Inject(IncidentService) private readonly cases: IncidentService, @Inject(InvestigationService) private readonly inv: InvestigationService, @Inject(LessonService) private readonly lessons: LessonService, @Inject(ValidationService) private readonly validation: ValidationService) {}
 
   private file(reply: Reply, f: { name: string; mime: string; bytes: Uint8Array }) {
     reply.header('content-type', f.mime);
@@ -179,6 +184,54 @@ export class HseController {
 
   @Delete('projects/:projectId/exposure/:eid') @Authenticated() @HttpCode(204)
   async removeExposure(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('eid', id) eid: string) { await this.hse.removeExposure(ctx, pid, eid); }
+
+  /* man-hours of a site without a project (ADR-047 phase 5b) */
+  @Get('units/:uid/exposure') @Authenticated()
+  unitExposure(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string) { return this.hse.exposure(ctx, { unitId: uid }); }
+
+  @Post('units/:uid/exposure') @Authenticated() @HttpCode(201)
+  addUnitExposure(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Body(new ZodPipe(exposureBody)) b: ExposureBody) { return this.hse.addExposure(ctx, { unitId: uid }, b); }
+
+  @Delete('units/:uid/exposure/:eid') @Authenticated() @HttpCode(204)
+  async removeUnitExposure(@Ctx() ctx: RequestContext, @Param('uid', id) uid: string, @Param('eid', id) eid: string) { await this.hse.removeExposure(ctx, { unitId: uid }, eid); }
+
+  /* ---------- specialist validation register (ADR-047 phase 6) ---------- */
+  @Get('validation') @Authenticated()
+  validationList(@Ctx() ctx: RequestContext) { return this.validation.list(ctx); }
+
+  @Get('validation/:group/:item') @Authenticated()
+  validationItem(@Ctx() ctx: RequestContext, @Param('group', group) g: string, @Param('item', item) i: string) { return this.validation.get(ctx, g, i); }
+
+  @Post('validation/:group/:item/reviews') @Authenticated() @HttpCode(201)
+  validationRecord(@Ctx() ctx: RequestContext, @Param('group', group) g: string, @Param('item', item) i: string, @Body(new ZodPipe(validationReviewBody)) b: ValidationReviewBody) { return this.validation.record(ctx, g, i, b); }
+
+  @Get('validation/reviews/:rid/files/:fid') @Authenticated()
+  async validationFile(@Ctx() ctx: RequestContext, @Param('rid', id) rid: string, @Param('fid', id) fid: string, @Res() reply: Reply) { return this.file(reply, await this.validation.readFile(ctx, rid, fid)); }
+
+  /* ---------- lessons learned and safety alerts (ADR-047 phase 5b) ---------- */
+  @Get('lessons') @Authenticated()
+  lessonList(@Ctx() ctx: RequestContext, @Query(new ZodPipe(lessonQuery)) q: { state?: string; kind?: string; q?: string; tag?: string; incident?: string }) { return this.lessons.list(ctx, q); }
+
+  @Get('lessons/pending') @Authenticated()
+  lessonsPending(@Ctx() ctx: RequestContext) { return this.lessons.pending(ctx); }
+
+  @Post('lessons') @Authenticated() @HttpCode(201)
+  lessonCreate(@Ctx() ctx: RequestContext, @Body(new ZodPipe(lessonBody)) b: LessonBody) { return this.lessons.create(ctx, b); }
+
+  @Get('lessons/:id') @Authenticated()
+  lesson(@Ctx() ctx: RequestContext, @Param('id', id) lid: string) { return this.lessons.get(ctx, lid); }
+
+  @Put('lessons/:id') @Authenticated() @HttpCode(204)
+  async lessonUpdate(@Ctx() ctx: RequestContext, @Param('id', id) lid: string, @Body(new ZodPipe(lessonBody)) b: LessonBody) { await this.lessons.update(ctx, lid, b); }
+
+  @Post('lessons/:id/step') @Authenticated() @HttpCode(204)
+  async lessonStep(@Ctx() ctx: RequestContext, @Param('id', id) lid: string, @Body(new ZodPipe(lessonStepBody)) b: LessonStepBody) { await this.lessons.step(ctx, lid, b); }
+
+  @Post('lessons/:id/acknowledge') @Authenticated() @HttpCode(204)
+  async lessonAck(@Ctx() ctx: RequestContext, @Param('id', id) lid: string, @Body(new ZodPipe(lessonAckBody)) b: { note?: string | null }) { await this.lessons.acknowledge(ctx, lid, b.note ?? null); }
+
+  @Post('lessons/:id/remind') @Authenticated()
+  lessonRemind(@Ctx() ctx: RequestContext, @Param('id', id) lid: string) { return this.lessons.remind(ctx, lid); }
 
   @Get('projects/:projectId/dashboard') @Authenticated()
   dashboard(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ from: date, to: date, all: z.enum(['1']).optional() }))) q: { from: string; to: string; all?: string }) {

@@ -96,4 +96,17 @@ export class CalendarService {
       await this.audit.record(trx, ctx, { action: 'company-core.calendar.set', objectModule: 'company-core', objectType: 'work-calendar', objectId: unitId ?? undefined, changes: { scope: unitId ? 'unit' : 'company', ...cal } });
     });
   }
+
+  /* a unit goes back to the calendar of its enclosing unit or the company */
+  async remove(ctx: RequestContext, unitId: string): Promise<void> {
+    const db = this.database.tenant(ctx);
+    const u = await db.selectFrom('core_operational_units').select(['legal_entity_id', 'org_unit_id']).where('id', '=', toBin(unitId)).executeTakeFirst();
+    if (!u) throw new ProblemException(404, 'not-found', 'Not found');
+    const scope = { operationalUnitId: unitId, legalEntityId: fromBin(u.legal_entity_id), orgUnitId: u.org_unit_id ? fromBin(u.org_unit_id) : null };
+    if (!(await this.authz.check(ctx, 'company-core.operational-unit.manage', scope as never)).allowed) throw new ProblemException(403, 'permission-denied', 'Needs company-core.operational-unit.manage');
+    await db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('core_work_calendars').where('scope_type', '=', 'operational-unit').where('scope_ref', '=', unitId.replace(/-/g, '')).execute();
+      await this.audit.record(trx, ctx, { action: 'company-core.calendar.removed', objectModule: 'company-core', objectType: 'work-calendar', objectId: unitId, changes: { scope: 'unit' } });
+    });
+  }
 }

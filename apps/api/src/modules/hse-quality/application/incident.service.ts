@@ -20,6 +20,7 @@ import { DocumentsService } from '../../documents/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { HseService } from './hse.service';
 import { InvestigationService } from './investigation.service';
+import { ValidationService } from './validation.service';
 import { ProcedureService } from '../../workflow/public-api';
 import { CalendarService } from '../../company-core/public-api';
 import type { Where } from './hse.service';
@@ -55,6 +56,7 @@ export class IncidentService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(ValidationService) private readonly validation: ValidationService,
   ) {}
 
   /* ---------------------------------------------------------------- reading */
@@ -470,15 +472,21 @@ export class IncidentService {
   }
 
   /* the rules that may apply, as suggestions, with what was decided about each */
+  private async kpisWithReview(ctx: RequestContext) {
+    const reviewed = await this.validation.statusOf(ctx, 'kpi');
+    return KPI_DEFINITIONS.map((k) => ({ ...k, companyReview: reviewed.get(k.id) ?? null }));
+  }
   async obligations(ctx: RequestContext, id: string) {
     const { r, a } = await this.row(ctx, id);
     if (!a.view) throw denied('The reporting obligations are read by those who see the safety records');
     const f = await this.ruleFacts(a.db, r);
     const { list } = this.stored(r);
+    /* the company's own specialist review of each rule (ADR-047 phase 6) */
+    const reviewed = await this.validation.statusOf(ctx, 'regulatory');
     const view = (ruleId: string, applies: 'yes' | 'possible' | 'no') => {
       const rule = ruleById(ruleId)!;
       const { applies: _x, ...rest } = rule as typeof rule & { applies: unknown }; void _x;
-      return { ...rest, suggestion: applies, decision: list.find((o) => o.ruleId === ruleId) ?? null };
+      return { ...rest, suggestion: applies, decision: list.find((o) => o.ruleId === ruleId) ?? null, companyReview: reviewed.get(ruleId) ?? null };
     };
     const suggested = suggestRules(f).map((x) => view(x.rule.id, x.applies));
     const decidedOnly = list.filter((o) => !suggested.some((x) => x.id === o.ruleId) && ruleById(o.ruleId)).map((o) => view(o.ruleId, 'no'));
@@ -548,13 +556,17 @@ export class IncidentService {
       const cal = await this.calendars.forPlace(db, { projectId: p.id });
       places.push({ kind: 'project', id: p.id, code: p.code, name: p.name, hours: d.stats.manHours > 0 ? d.stats.manHours : null, counts: this.countsOf(d.stats, d.stats.manHours > 0 ? d.stats.manHours : null), stats: d.stats, incidentIds: d.incidents.map((i) => i.id), timeZone: cal.timeZone });
     }
-    const unitIds = [...new Set((await db.selectFrom('hse_incidents').select('operational_unit_id').where('project_id', 'is', null).where('operational_unit_id', 'is not', null).execute()).map((r) => fromBin(r.operational_unit_id)))];
+    /* sites with their own incidents or man-hours (ADR-047 phase 5b) */
+    const unitIds = [...new Set([
+      ...(await db.selectFrom('hse_incidents').select('operational_unit_id').where('project_id', 'is', null).where('operational_unit_id', 'is not', null).execute()),
+      ...(await db.selectFrom('hse_exposure').select('operational_unit_id').where('project_id', 'is', null).where('operational_unit_id', 'is not', null).execute()),
+    ].map((r) => fromBin(r.operational_unit_id)))];
     for (const uid of unitIds) {
       const d = await this.hse.dashboard(ctx, { unitId: uid }, q).catch(() => null);
       if (!d) continue;
       const u = await db.selectFrom('core_operational_units').select(['code', 'name']).where('id', '=', toBin(uid)).executeTakeFirst();
       const cal = await this.calendars.forPlace(db, { operationalUnitId: uid });
-      places.push({ kind: 'unit', id: uid, code: u?.code ?? '', name: u?.name ?? '', hours: null, counts: this.countsOf(d.stats, null), stats: d.stats, incidentIds: d.incidents.map((i) => i.id), timeZone: cal.timeZone });
+      places.push({ kind: 'unit', id: uid, code: u?.code ?? '', name: u?.name ?? '', hours: d.stats.manHours > 0 ? d.stats.manHours : null, counts: this.countsOf(d.stats, d.stats.manHours > 0 ? d.stats.manHours : null), stats: d.stats, incidentIds: d.incidents.map((i) => i.id), timeZone: cal.timeZone });
     }
     const all = places.flatMap((p) => p.incidentIds);
     const rows = all.length ? await db.selectFrom('hse_incidents').select(['id', 'occurred_on', 'occurred_time', 'created_at', 'closed_at', 'status', 'reopened', 'investigation_due', 'project_id', 'operational_unit_id']).where('id', 'in', all.map(toBin)).execute() : [];
@@ -574,7 +586,7 @@ export class IncidentService {
         investigationsOverdue: rows.filter((r) => r.investigation_due && ['assessed', 'investigating'].includes(r.status) && day(r.investigation_due)! < today()).length,
         open: rows.filter((r) => OPEN.includes(r.status)).length,
       },
-      compliance, kpis: KPI_DEFINITIONS,
+      compliance, kpis: await this.kpisWithReview(ctx),
     };
   }
   private countsOf(s: Awaited<ReturnType<HseService['dashboard']>>['stats'], hours: number | null): SiteCounts {

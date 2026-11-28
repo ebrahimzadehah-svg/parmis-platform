@@ -8,12 +8,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  CLOSED_STATES, actionSteps, actionTarget, checkActionStep, checkExtension, extensionNeedsApproval, isClosed, legacyOf,
-  type CapaKind, type CapaPolicy, type CapaState, type CapaStep, type ControlLevel, type Extension, type Priority, type Residual,
+  CLOSED_STATES, actionSteps, actionTarget, checkActionStep, checkExtension, extensionNeedsApproval, followUpFor, isClosed, legacyOf, localParts, mocBlocks,
+  type CapaKind, type MocReason, type CapaPolicy, type CapaState, type CapaStep, type ControlLevel, type Extension, type Priority, type Residual,
 } from '@pax/domain';
-import type { RequestContext } from '@pax/shared';
+import { systemContext, type RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
+import { CalendarService, CompanyService } from '../../company-core/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { NotificationService } from '../../notification/public-api';
 
@@ -35,10 +37,12 @@ export interface NewCapa {
   reference?: string | null; title: string; description?: string | null; kind: CapaKind; priority?: Priority; controlLevel?: ControlLevel | null; causeId?: string | null; findingIds?: string[];
   ownerUserId?: string | null; ownerName?: string | null; dueOn?: string | null; effectivenessCriteria?: string | null; effectivenessDue?: string | null; riskObjective?: string | null;
   temporary?: boolean; permanentActionId?: string | null; verification: boolean; note?: string | null;
+  mocRequired?: boolean; mocReason?: MocReason | null; mocReference?: string | null;
 }
 export interface CapaDetails {
   title: string; kind: CapaKind; priority: Priority; controlLevel?: ControlLevel | null; causeId?: string | null; riskObjective?: string | null; responsibleOrg?: string | null; resources?: string | null;
   estimatedCost?: number | null; actualCost?: number | null; currency?: string | null; effectivenessCriteria?: string | null; effectivenessDue?: string | null; temporary?: boolean; permanentActionId?: string | null;
+  mocRequired?: boolean; mocReason?: MocReason | null; mocReference?: string | null;
 }
 type Step = { at: string; by: string; step: string; note: string | null; round?: number };
 
@@ -48,6 +52,9 @@ export class CapaService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(Database) private readonly database: Database,
+    @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(CalendarService) private readonly calendars: CalendarService,
   ) {}
 
   async row(db: Kysely<any>, id: string): Promise<Row | undefined> { return db.selectFrom('wf_capa_actions').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); }
@@ -77,6 +84,7 @@ export class CapaService {
       history: x.history ? json<Step[]>(x.history) ?? [] : [], note: x.note ?? null,
       doneAt: iso(x.implemented_at), verifiedBy: x.verified_by ? fromBin(x.verified_by) : null, verifiedAt: iso(x.verified_at), reviewedBy: x.reviewed_by ? fromBin(x.reviewed_by) : null, reviewedAt: iso(x.reviewed_at),
       closedAt: iso(x.closed_at), closedBy: x.closed_by ? fromBin(x.closed_by) : null,
+      mocRequired: Boolean(x.moc_required), mocReason: (x.moc_reason ?? null) as MocReason | null, mocReference: x.moc_reference ?? null, followUp: x.follow_up ?? null, link: this.linkOf(x),
       overdue: !isClosed(st) && !['implemented', 'verified'].includes(st) && !!x.due_on && day(x.due_on)! < today(),
       version: Number(x.version),
     };
@@ -93,6 +101,7 @@ export class CapaService {
       title: a.title.slice(0, 500), description: a.description ?? null, kind: a.kind, priority: a.priority ?? 'medium', control_level: a.controlLevel ?? null, cause_id: a.causeId ?? null,
       finding_ids: a.findingIds?.length ? JSON.stringify(a.findingIds) : null, risk_objective: a.riskObjective ?? null, owner_user_id: a.ownerUserId ? toBin(a.ownerUserId) : null, owner_name: a.ownerName ?? null,
       due_on: a.dueOn ?? null, original_due: a.dueOn ?? null, effectiveness_criteria: a.effectivenessCriteria ?? null, effectiveness_due: a.effectivenessDue ?? null,
+      moc_required: !!a.mocRequired, moc_reason: a.mocRequired ? a.mocReason ?? null : null, moc_reference: a.mocRequired ? a.mocReference?.trim() || null : null, link: link?.href ?? null,
       status: 'assigned', verification: a.verification, temporary: !!a.temporary, permanent_action_id: a.permanentActionId ? toBin(a.permanentActionId) : null, history: JSON.stringify([]), note: a.note ?? null,
       created_by: toBin(me), updated_by: toBin(me),
     }).execute();
@@ -113,6 +122,9 @@ export class CapaService {
     if (issue === 'evidence') throw new ProblemException(400, 'evidence-required', 'Attach the evidence of implementation first', {}, [{ path: 'evidence', message: 'required' }]);
     if (issue === 'outcome') throw new ProblemException(400, 'validation', 'Say whether it was effective', {}, [{ path: 'outcome', message: 'required' }]);
     if (issue) throw state(`"${step}" is not possible from "${x.status}"`);
+    if ((step === 'implement' || step === 'complete') && mocBlocks({ mocRequired: Boolean(x.moc_required), mocReference: x.moc_reference ?? null })) {
+      throw new ProblemException(409, 'moc-required', 'This action changes plant, a process or the organisation: name its management of change record first', {}, [{ path: 'mocReference', message: 'required' }]);
+    }
     if (['implement', 'complete', 'reopen', 'cancel'].includes(step) && !note) throw new ProblemException(400, 'validation', step === 'reopen' ? 'Say why it was not effective' : step === 'cancel' ? 'Give the reason' : 'Say what was done', {}, [{ path: 'note', message: 'required' }]);
     if (step === 'review' && o.outcome === 'ineffective' && !note) throw new ProblemException(400, 'validation', 'Say why it was not effective', {}, [{ path: 'note', message: 'required' }]);
     const to = actionTarget(step, facts, o.outcome);
@@ -140,10 +152,11 @@ export class CapaService {
     await db.updateTable('wf_capa_actions').set((eb) => ({
       title: b.title.slice(0, 500), kind: b.kind, priority: b.priority, control_level: b.controlLevel ?? null, cause_id: b.causeId ?? null, risk_objective: b.riskObjective ?? null, responsible_org: b.responsibleOrg ?? null, resources: b.resources ?? null,
       estimated_cost: b.estimatedCost ?? null, actual_cost: b.actualCost ?? null, currency: b.currency ?? null, effectiveness_criteria: b.effectivenessCriteria ?? null, effectiveness_due: b.effectivenessDue ?? null,
-      ...(b.temporary !== undefined ? { temporary: b.temporary } : {}), ...(b.permanentActionId !== undefined ? { permanent_action_id: b.permanentActionId ? toBin(b.permanentActionId) : null } : {}),
+      ...(b.temporary !== undefined ? { temporary: b.temporary } : {}),
+      ...(b.mocRequired !== undefined ? { moc_required: b.mocRequired, moc_reason: b.mocRequired ? b.mocReason ?? null : null, moc_reference: b.mocRequired ? b.mocReference?.trim() || null : null } : {}), ...(b.permanentActionId !== undefined ? { permanent_action_id: b.permanentActionId ? toBin(b.permanentActionId) : null } : {}),
       updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1),
     })).where('id', '=', x.id).execute();
-    await this.audit.record(db, ctx, { action: 'workflow.capa.changed', objectModule: 'workflow', objectType: 'capa-action', objectId: fromBin(x.id), projectId: x.project_id ? fromBin(x.project_id) : undefined, changes: { priority: b.priority, kind: b.kind, controlLevel: b.controlLevel ?? null } });
+    await this.audit.record(db, ctx, { action: 'workflow.capa.changed', objectModule: 'workflow', objectType: 'capa-action', objectId: fromBin(x.id), projectId: x.project_id ? fromBin(x.project_id) : undefined, changes: { priority: b.priority, kind: b.kind, controlLevel: b.controlLevel ?? null, ...(b.mocRequired !== undefined ? { mocRequired: b.mocRequired, mocReference: b.mocReference ?? null } : {}) } });
   }
 
   /* more time: high and critical actions wait for someone other than the requester; others apply at once when a manager asks */
@@ -221,5 +234,57 @@ export class CapaService {
   async mine(db: Kysely<any>, me: string): Promise<ReturnType<CapaService['view']>[]> {
     const rows = await db.selectFrom('wf_capa_actions').selectAll().where('owner_user_id', '=', toBin(me)).where('status', 'in', ['assigned', 'in-progress']).orderBy('due_on').limit(300).execute();
     return rows.map((x) => this.view(x));
+  }
+
+  /* ---------------------------------------------------------------- follow-up of due dates (ADR-047 phase 5b)
+     Run every hour from Cron; in each company, once its day has begun (07:00 local), each open action gets its reminder,
+     its notice on the day, "overdue", then from a week late an escalation to the person who assigned it, every week
+     (@pax/domain followUpFor). A verified action is followed up by its effectiveness review. Each stage is sent once:
+     the key of the last one is kept on the action. */
+  linkOf(x: Row): string | null {
+    if (x.link) return x.link as string;
+    if (x.source_module === 'hse-quality') return `/hse/${x.source_type === 'observation' ? 'obs' : 'inc'}/${fromBin(x.source_id)}`;
+    return null;
+  }
+  async followUpAll(deadline: number): Promise<{ tenants: number; sent: number }> {
+    let sent = 0;
+    const tenants = await this.company.companiesSetUp();
+    for (const tenantId of tenants) {
+      if (Date.now() > deadline) break;
+      try { sent += await this.followUp(tenantId); } catch { /* the next run tries again */ }
+    }
+    return { tenants: tenants.length, sent };
+  }
+  async followUp(tenantId: string, now = Date.now()): Promise<number> {
+    const ctx = systemContext(`capa-follow-up:${now}`, 'cron:capa-follow-up', tenantId);
+    const db = this.database.tenant(ctx);
+    const cal = await this.calendars.company(db);
+    const local = localParts(now, cal.timeZone);
+    if (local.h < 7) return 0;
+    const rows = await db.selectFrom('wf_capa_actions').selectAll()
+      .where((eb) => eb.or([eb('status', 'in', ['assigned', 'in-progress']), eb.and([eb('status', '=', 'verified'), eb('effectiveness_due', 'is not', null)])]))
+      .where((eb) => eb.or([eb('due_on', 'is not', null), eb('effectiveness_due', 'is not', null)])).limit(2000).execute();
+    let sent = 0;
+    for (const x of rows) {
+      const f = followUpFor({ state: x.status as CapaState, dueOn: day(x.due_on), effectivenessDue: day(x.effectiveness_due), hasCriteria: !!x.effectiveness_criteria }, local.date, x.follow_up ?? null);
+      if (!f) continue;
+      const owner = x.owner_user_id ? fromBin(x.owner_user_id) : null;
+      const assigner = x.created_by ? fromBin(x.created_by) : null;
+      const to = new Set<string>();
+      if (f.stage === 'review-soon' || f.stage === 'review-due') { if (assigner) to.add(assigner); if (x.verified_by) to.add(fromBin(x.verified_by)); }
+      else { if (owner) to.add(owner); if (f.stage === 'escalated' && assigner) to.add(assigner); }
+      const kind = f.stage === 'soon' || f.stage === 'due' ? 'capa.reminder' : f.stage === 'overdue' ? 'capa.overdue' : f.stage === 'escalated' ? 'capa.escalation' : 'capa.review';
+      const date = f.stage.startsWith('review') ? day(x.effectiveness_due) : day(x.due_on);
+      await db.transaction().execute(async (trx) => {
+        /* conditional: two overlapping runs send it once */
+        const r = await trx.updateTable('wf_capa_actions').set({ follow_up: f.key }).where('id', '=', x.id)
+          .where((eb) => (x.follow_up ? eb('follow_up', '=', x.follow_up) : eb('follow_up', 'is', null))).executeTakeFirst();
+        if (Number(r.numUpdatedRows) !== 1) return;
+        for (const u of to) await this.notifications.notify(trx, { recipientUserId: u, kind, title: x.title, body: [x.reference, date, f.daysLate > 0 ? `+${f.daysLate}` : null].filter(Boolean).join(' · '), link: this.linkOf(x) ?? undefined });
+        if (f.stage === 'escalated') await this.audit.record(trx, ctx, { action: 'workflow.capa.escalated', objectModule: 'workflow', objectType: 'capa-action', objectId: fromBin(x.id), projectId: x.project_id ? fromBin(x.project_id) : undefined, changes: { daysLate: f.daysLate, to: [...to] } });
+        sent += to.size;
+      });
+    }
+    return sent;
   }
 }

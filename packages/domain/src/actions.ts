@@ -82,3 +82,38 @@ export const fromLegacy = (status: string, verification: boolean): CapaState =>
 /* the earlier four states, for the screens and statistics that still speak them */
 export const legacyOf = (s: CapaState): 'open' | 'done' | 'verified' | 'cancelled' =>
   OPEN_STATES.includes(s) ? 'open' : s === 'implemented' || s === 'verified' ? 'done' : s === 'cancelled' ? 'cancelled' : 'verified';
+
+/* ---------------------------------------------------------------- follow-up of due dates (ADR-047 phase 5b)
+   Each open action is followed up by its due date, in the company's day: a reminder a few days before, a notice on the
+   day, then "overdue" once, and from a week late the person who assigned it hears of it too (escalation), again every
+   week while it stays late. An implemented action waits for its verifier, not its owner: it is not chased. A verified
+   action with effectiveness criteria is followed up by the date of its effectiveness review. The key of the last
+   follow-up is kept, so a person hears of each stage once whatever how often the check runs. */
+export type FollowUp = 'soon' | 'due' | 'overdue' | 'escalated' | 'review-soon' | 'review-due';
+export interface FollowUpPolicy { soonDays: number; escalateDays: number; repeatDays: number }
+export const FOLLOW_UP: FollowUpPolicy = { soonDays: 3, escalateDays: 7, repeatDays: 7 };
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
+
+export function followUpFor(x: { state: CapaState; dueOn: string | null; effectivenessDue: string | null; hasCriteria: boolean }, today: string, last: string | null, p: FollowUpPolicy = FOLLOW_UP): { stage: FollowUp; key: string; daysLate: number } | null {
+  let out: { stage: FollowUp; key: string; daysLate: number } | null = null;
+  if (OPEN_STATES.includes(x.state) && x.dueOn) {
+    const d = daysBetween(x.dueOn, today);
+    if (d < -p.soonDays) return null;
+    if (d < 0) out = { stage: 'soon', key: `soon:${x.dueOn}`, daysLate: d };
+    else if (d === 0) out = { stage: 'due', key: `due:${x.dueOn}`, daysLate: 0 };
+    else if (d < p.escalateDays) out = { stage: 'overdue', key: `overdue:${x.dueOn}`, daysLate: d };
+    else out = { stage: 'escalated', key: `escalated:${x.dueOn}:${Math.floor((d - p.escalateDays) / p.repeatDays)}`, daysLate: d };
+  } else if (x.state === 'verified' && x.hasCriteria && x.effectivenessDue) {
+    const d = daysBetween(x.effectivenessDue, today);
+    if (d < -p.soonDays) return null;
+    out = d < 0 ? { stage: 'review-soon', key: `review-soon:${x.effectivenessDue}`, daysLate: d }
+      : { stage: 'review-due', key: `review-due:${x.effectivenessDue}:${Math.floor(d / p.repeatDays)}`, daysLate: d };
+  }
+  return out && out.key !== last ? out : null;
+}
+
+/* an action that changes plant, a process, a procedure or the organisation goes through management of change first
+   (ISO 45001 8.1.3): it is marked, and it is not implemented before its change record is named */
+export const MOC_REASONS = ['equipment', 'process', 'procedure', 'organisation', 'material', 'software'] as const;
+export type MocReason = (typeof MOC_REASONS)[number];
+export const mocBlocks = (x: { mocRequired: boolean; mocReference: string | null }) => x.mocRequired && !x.mocReference?.trim();

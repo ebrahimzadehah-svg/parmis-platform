@@ -30,3 +30,5 @@ export * from './hse-procedures';
 export * from './actions';
 export * from './hse-kpis';
 export * from './regulatory-rules';
+export * from './hse-lessons';
+export * from './validation';

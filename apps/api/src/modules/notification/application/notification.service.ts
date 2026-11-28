@@ -18,7 +18,9 @@ const EMAIL_DELAY_MS = 60_000;
 const appUrl = (link: string | null) => {
   if (!link) return `${publicOrigin()}/app/`;
   const m = /^\/(?:inbox|requests)\/([0-9a-f-]{36})$/i.exec(link);
-  return m ? `${publicOrigin()}/app/#/requests/${m[1]}` : `${publicOrigin()}/app/`;
+  if (m) return `${publicOrigin()}/app/#/requests/${m[1]}`;
+  /* any other page of the application (incidents, lessons, actions): its hash route, when the path is plain */
+  return /^\/[A-Za-z0-9/_-]{1,200}$/.test(link) ? `${publicOrigin()}/app/#${link}` : `${publicOrigin()}/app/`;
 };
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');

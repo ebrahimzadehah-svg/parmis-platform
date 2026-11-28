@@ -2029,6 +2029,104 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       !!pRow && fRow?.kind === 'unit' && fRow.hours === null && ovw.consolidated.complete === false && ovw.consolidated.counts.recordable >= pRow.counts.recordable && ovw.consolidated.rates.trir === pRow.rates.trir, JSON.stringify({ c: ovw.consolidated.counts, trir: ovw.consolidated.rates.trir, p: pRow?.rates.trir }));
     record('overview: how the procedures were kept (deadlines met on time, late, overdue) and reporting times', ovw.compliance.total > 0 && ovw.compliance.total === ovw.compliance.onTime + ovw.compliance.late + ovw.compliance.overdue && ovw.process.reportingMedianHours !== null && ovw.kpis.length > 5);
     record('overview: someone who does not see the safety records sees no place', (await cases.overview(ctxOf(rep2), { from: '2026-01-01', to: '2026-01-31' })).places.length === 0);
+
+    /* ---------- ADR-047 phase 5b: lessons learned and safety alerts, follow-up of actions, management of change, site man-hours ---------- */
+    const { LessonService } = await import('./modules/hse-quality/application/lesson.service');
+    const { CapaService } = await import('./modules/workflow/public-api');
+    const { renderNotificationEmail } = await import('./modules/notification/application/email-templates');
+    const lessons = app.get(LessonService); const capa = app.get(CapaService);
+    await grant(pm, 'hse-officer', pA);
+    const alertBody = { kind: 'alert' as const, urgency: 'important' as const, title: 'Flange leaks during hot bolting', whatHappened: 'A flange leaked while its bolts were changed under pressure. Call 06 12 34 56 78 for details.', why: 'No isolation before the work',
+      learnings: ['Isolate and drain before hot bolting'], recommendations: ['Check every hot-bolting permit this week'], tags: ['Hot bolting', 'flanges'], origin: { projectId: pA }, sourceIncidentId: incP.id,
+      audience: { scope: 'places' as const, places: [{ projectId: pA }] }, requiresAck: true, ackDays: null };
+    const al = await lessons.create(ctxOf(officer), alertBody);
+    record('lessons: someone who reports nowhere cannot write a lesson for the whole company', (await slug(lessons.create(ctxOf(outsider), { ...alertBody, origin: null, sourceIncidentId: null }))) === 'permission-denied');
+    const alD = await lessons.get(ctxOf(officer), al.id);
+    record('lessons: a draft points at the phone number it contains, and only its author and the managers see it', alD.state === 'draft' && alD.hints.includes('phone') && (await slug(lessons.get(ctxOf(rep), al.id))) === 'not-found');
+    await lessons.step(ctxOf(officer), al.id, { step: 'submit', expectedVersion: alD.version });
+    const alR = await lessons.get(ctxOf(officer), al.id);
+    const selfOk = !alR.can.selfApproval;
+    record('lessons: its author does not publish it where the profile asks for independence; nobody publishes it without confirming nobody can be recognised',
+      (selfOk || (await slug(lessons.step(ctxOf(officer), al.id, { step: 'publish', anonymised: true, expectedVersion: alR.version }))) === 'permission-denied')
+      && (await slug(lessons.step(ctxOf(pm), al.id, { step: 'publish', anonymised: false, expectedVersion: alR.version }))) === 'anonymise');
+    await lessons.step(ctxOf(pm), al.id, { step: 'publish', anonymised: true, expectedVersion: alR.version });
+    const alP = await lessons.get(ctxOf(pm), al.id);
+    const sentTo = alP.recipients.map((x) => x.userId);
+    const ntfAl = await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(rep)).where('kind', '=', 'hse.alert').executeTakeFirst();
+    record('lessons: published, the alert is numbered and goes to everyone working on the project (not elsewhere), each told at once, with a date to read it',
+      alP.state === 'published' && /^SA-\d{4}$/.test(alP.reference ?? '') && sentTo.includes(rep) && sentTo.includes(rep2) && sentTo.includes(sup) && !sentTo.includes(outsider) && !!ntfAl && !!alP.ackDue && alP.ack?.pending === sentTo.length,
+      JSON.stringify({ ref: alP.reference, n: sentTo.length, due: alP.ackDue }));
+    const mail = renderNotificationEmail({ kind: 'hse.alert', title: `${alP.reference} — x`, body: null }, 'fr', 'https://example.invalid/app/#/hse/lessons/1');
+    const mailQueued = ntfAl ? await tdb.selectFrom('job_tasks').select('id').where('kind', '=', 'notification.email').where('dedup_key', '=', `ntf-email:${fromBinId(ntfAl.id)}`).executeTakeFirst().catch(() => undefined) : undefined;
+    record('lessons: the alert is e-mailed too, in the reader\'s language, through the existing channel', !!mail?.subject.startsWith('PAX : alerte sécurité') && !!mailQueued);
+    record('lessons: someone outside the audience does not read it', (await slug(lessons.get(ctxOf(outsider), al.id))) === 'not-found');
+    record('lessons: the reader sees it among the things to read', (await lessons.pending(ctxOf(rep))).items.some((x) => x.id === al.id));
+    await lessons.acknowledge(ctxOf(rep), al.id, 'Read with my team');
+    const alA = await lessons.get(ctxOf(pm), al.id);
+    record('lessons: reading is confirmed person by person; the manager sees who has and who has not', alA.ack?.acknowledged === 1 && alA.recipients.find((x) => x.userId === rep)?.acknowledgedAt !== null && !(await lessons.pending(ctxOf(rep))).items.some((x) => x.id === al.id));
+    record('lessons: a published alert is not edited; it is withdrawn with its reason', (await slug(lessons.update(ctxOf(pm), al.id, alertBody))) === 'invalid-state'
+      && (await slug(lessons.step(ctxOf(pm), al.id, { step: 'withdraw', note: '', expectedVersion: alA.version }))) === 'validation');
+    /* the date to read it has passed: those who have not read it are reminded, once */
+    await tdb.updateTable('hse_lessons').set({ ack_due: '2026-01-02' }).where('id', '=', toBin(al.id)).execute();
+    const noon = Date.parse('2026-01-03T12:00:00Z');
+    const fu1 = await lessons.followUp(tid, noon); const fu2 = await lessons.followUp(tid, noon);
+    const remind = await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(rep2)).where('kind', '=', 'hse.lesson-reminder').executeTakeFirst();
+    record('lessons: on its date those who have not read it are reminded once; those who read it are not', fu1 >= 1 && fu2 === 0 && !!remind
+      && !(await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(rep)).where('kind', '=', 'hse.lesson-reminder').executeTakeFirst()), `${fu1}/${fu2}`);
+    await lessons.followUp(tid, Date.parse('2026-01-05T12:00:00Z'));
+    record('lessons: three days later the publisher hears how many have still not read it', !!(await tdb.selectFrom('ntf_notifications').select('body').where('recipient_user_id', '=', toBin(pm)).where('kind', '=', 'hse.lesson-unread').executeTakeFirst()));
+    record('lessons: the incident lists the lessons drawn from it', (await lessons.list(ctxOf(officer), { incident: incP.id, state: 'all' })).items.some((x) => x.id === al.id));
+
+    /* follow-up of an action's due date */
+    const late = await hse.addAction(ctxOf(officer), 'incident', incK.id, { title: 'Re-train the riggers on tag lines', kind: 'corrective', owner: rep, dueOn: '2026-01-25', priority: 'medium' });
+    const atNoon = (d: string) => Date.parse(`${d}T11:00:00Z`);
+    const lateTitle = 'Re-train the riggers on tag lines';
+    const heard = async (u: string, kind: string) => (await tdb.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(u)).where('kind', '=', kind).where('title', '=', lateTitle).execute()).length;
+    await capa.followUp(tid, atNoon('2026-01-10')); const h0 = await heard(rep, 'capa.reminder');
+    await capa.followUp(tid, atNoon('2026-01-23')); const h1 = await heard(rep, 'capa.reminder');
+    await capa.followUp(tid, atNoon('2026-01-24')); const h2 = await heard(rep, 'capa.reminder');
+    record('capa: its owner is reminded a few days before the due date, once, and not weeks before', h0 === 0 && h1 === 1 && h2 === 1, `${h0}/${h1}/${h2}`);
+    await capa.followUp(tid, atNoon('2026-01-27'));
+    await capa.followUp(tid, atNoon('2026-02-02'));
+    record('capa: late, its owner hears it; a week late the person who assigned it hears too', (await heard(rep, 'capa.overdue')) === 1 && (await heard(officer, 'capa.escalation')) === 1 && (await heard(rep, 'capa.escalation')) === 1);
+    await capa.followUp(tid, Date.parse('2026-02-09T04:00:00Z'));
+    record('capa: before 07:00 in the company\'s day nobody is disturbed', (await heard(rep, 'capa.escalation')) === 1);
+
+    /* management of change */
+    const moc = await hse.addAction(ctxOf(officer), 'incident', incK.id, { title: 'Replace the crane hook with a safety latch type', kind: 'corrective', owner: rep, dueOn: '2026-02-20', priority: 'medium', mocRequired: true, mocReason: 'equipment', mocReference: null });
+    record('moc: an action that changes equipment is not implemented before its management of change record is named', (await slug(hse.actionStep(ctxOf(rep), moc.id, { step: 'done', note: 'Hook replaced' }))) === 'moc-required');
+    await hse.updateAction(ctxOf(officer), moc.id, { title: 'Replace the crane hook with a safety latch type', actionType: 'corrective', priority: 'medium', mocRequired: true, mocReason: 'equipment', mocReference: 'MOC-2026-0042' });
+    record('moc: with its change record named, it is implemented', (await slug(hse.actionStep(ctxOf(rep), moc.id, { step: 'done', note: 'Hook replaced' }))) === 'ok' && (await hse.action(ctxOf(officer), moc.id)).mocReference === 'MOC-2026-0042');
+
+    /* man-hours of a site without a project */
+    await hse.addExposure(ctxOf(officer), { unitId: factory }, { from: '2026-01-01', to: '2026-01-31', hours: 40_000, people: 25 });
+    record('man-hours: a site without a project records its own; they cannot overlap', (await slug(hse.addExposure(ctxOf(officer), { unitId: factory }, { from: '2026-01-15', to: '2026-01-20', hours: 10 }))) === 'overlap');
+    const ovw2 = await cases.overview(ctxOf(officer), { from: '2026-01-01', to: '2026-01-31' });
+    const fRow2 = ovw2.places.find((p) => p.id === factory);
+    record('man-hours: the site\'s hours now count in its rates and in the company\'s', fRow2?.hours === 40_000 && ovw2.consolidated.counts.hours >= 40_000, String(fRow2?.hours));
+
+    /* ---------- ADR-047 phase 6: specialist validation register ---------- */
+    const { ValidationService } = await import('./modules/hse-quality/application/validation.service');
+    const val = app.get(ValidationService);
+    const vl = await val.list(ctxOf(officer));
+    const rule = vl.items.find((x) => x.group === 'regulatory' && x.id === 'fr-css-r441-3')!;
+    record('validation: every reporting rule, indicator, classification, procedure and scenario is listed, none validated until a specialist reviews it',
+      vl.items.length > 30 && vl.items.every((x) => x.status === 'not-reviewed') && rule.version === '2026-11-28' && vl.can.record);
+    const rv = { version: rule.version, reviewerName: 'Me Claire Martin', qualification: 'Avocate en droit de la sécurité sociale', organisation: 'Cabinet Martin', jurisdiction: 'FR', verdict: 'confirmed' as const, remarks: null, reviewedOn: '2026-01-31', confirmed: true, fileIds: [] };
+    record('validation: only someone managing the safety records of the whole company records a review; nothing automated does', (await slug(val.record(ctxOf(rep), 'regulatory', rule.id, rv))) === 'permission-denied'
+      && (await slug(val.record(sys as never, 'regulatory', rule.id, rv))) === 'permission-denied');
+    record('validation: a review is of the current version, names its specialist, gives remarks when not confirmed, and is confirmed as theirs',
+      (await slug(val.record(ctxOf(officer), 'regulatory', rule.id, { ...rv, version: '2025-01-01' }))) === 'stale-version'
+      && (await slug(val.record(ctxOf(officer), 'regulatory', rule.id, { ...rv, confirmed: false }))) === 'validation'
+      && (await slug(val.record(ctxOf(officer), 'regulatory', rule.id, { ...rv, verdict: 'rejected' }))) === 'validation');
+    await val.record(ctxOf(officer), 'regulatory', rule.id, rv);
+    const obV = (await cases.obligations(ctxOf(officer), incP.id)).items.find((x) => x.id === 'fr-css-r441-3')!;
+    const vl2 = await val.list(ctxOf(officer));
+    record('validation: once reviewed, the rule shows the company\'s specialist review on the incident and in the register; the others stay unreviewed',
+      obV.companyReview?.status === 'validated' && !!obV.companyReview?.reviewer?.includes('Claire Martin') && vl2.summary.regulatory.validated === 1 && vl2.items.filter((x) => x.status !== 'not-reviewed').length === 1);
+    await val.record(ctxOf(officer), 'kpi', 'severity', { ...rv, version: 'v1', reviewerName: 'Dr. A. Rahimi', qualification: 'HSE performance specialist (IOGP)', verdict: 'confirmed-with-remarks', remarks: 'Cap of 180 days matches OSHA; say so on the screen' });
+    record('validation: an indicator reviewed with remarks shows them; the review is kept, never changed', (await val.get(ctxOf(officer), 'kpi', 'severity')).status === 'validated-with-remarks'
+      && (await cases.overview(ctxOf(officer), { from: '2026-01-01', to: '2026-01-31' })).kpis.find((k) => k.id === 'severity')?.companyReview?.status === 'validated-with-remarks');
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

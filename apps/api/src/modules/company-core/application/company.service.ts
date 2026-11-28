@@ -168,11 +168,20 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
 
   /* Workflow participants (WORKFLOW_ENGINE 2-3): active members whose live assignment of this role covers the record.
      db: the caller's tenant-scoped handle (inside the workflow transaction). */
-  async holdersOf(db: Kysely<any>, roleKey: string, record: RecordScope): Promise<string[]> {
+  async holdersOf(db: Kysely<any>, roleKey: string, record: RecordScope): Promise<string[]> { return this.holders(db, roleKey, record); }
+  /* everyone who works where a record is: any active role covering it (a lesson's or an alert's audience, ADR-047 5b) */
+  async peopleAt(db: Kysely<any>, record: RecordScope): Promise<string[]> { return this.holders(db, null, record); }
+  /* every active member of the company */
+  async activeMembers(db: Kysely<any>): Promise<string[]> {
+    return (await db.selectFrom('core_memberships').select('user_id').where('status', '=', 'active').execute()).map((r) => fromBin(r.user_id));
+  }
+  private async holders(db: Kysely<any>, roleKey: string | null, record: RecordScope): Promise<string[]> {
     const now = new Date();
-    const rows = await db.selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id').innerJoin('core_memberships as m', 'm.id', 'a.membership_id')
+    let q = db.selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id').innerJoin('core_memberships as m', 'm.id', 'a.membership_id')
       .select(['m.id as membership_id', 'm.user_id', 'm.valid_to', 'a.scope_type', 'a.scope_id', 'a.include_descendants', 'a.binding', 'a.valid_from', 'a.valid_to as a_valid_to'])
-      .where('r.key', '=', roleKey).where('r.status', '=', 'active').where('a.revoked_at', 'is', null).where('m.status', '=', 'active').execute();
+      .where('r.status', '=', 'active').where('a.revoked_at', 'is', null).where('m.status', '=', 'active');
+    if (roleKey) q = q.where('r.key', '=', roleKey);
+    const rows = await q.execute();
     if (!rows.length) return [];
     const [org, teams] = await Promise.all([
       loadOrgModel(db),

@@ -3,6 +3,7 @@ import { WorkflowService } from './application/workflow.service';
 import { ProcedureService } from './application/procedure.service';
 import { CapaService } from './application/capa.service';
 import { workflowCapa } from './migrations/0049_workflow_capa';
+import { workflowFollowUp } from './migrations/0051_workflow_followup';
 import { WorkflowController } from './http/workflow.controller';
 import { manifest } from './manifest';
 import { workflowCore } from './migrations/0010_workflow_core';
@@ -13,7 +14,7 @@ export const workflowModule: PaxModule = {
   manifest,
   controllers: [WorkflowController],
   providers: [WorkflowService, ProcedureService, CapaService],
-  migrations: { '0010_workflow_core': workflowCore, '0032_workflow_unit_scope': workflowUnitScope, '0046_workflow_procedures': workflowProcedures, '0049_workflow_capa': workflowCapa },
+  migrations: { '0010_workflow_core': workflowCore, '0032_workflow_unit_scope': workflowUnitScope, '0046_workflow_procedures': workflowProcedures, '0049_workflow_capa': workflowCapa, '0051_workflow_followup': workflowFollowUp },
   /* General approval: one step by the company's executives; when nobody holds the role, the company administrators
      (fallback). Companies change the route with the definition API (an editor arrives with forms in 6.2). */
   requestTypes: [{
@@ -31,4 +32,6 @@ export const workflowModule: PaxModule = {
     /* a step of a deadline's ladder: reminder, warning, breach or escalation (ADR-047) */
     'workflow.deadline-step': async (c) => { await c.get<ProcedureService>(ProcedureService).onLadderStep(c.ctx, c.payload as { deadlineId: string; due: number; index: number }); },
   },
+  /* every hour: reminders, notices and escalations of action due dates (ADR-047 phase 5b) */
+  cronTasks: [{ name: 'workflow.capa-follow-up', everyMinutes: 60, run: async (get) => { await get<CapaService>(CapaService).followUpAll(Date.now() + 20_000); } }],
 };

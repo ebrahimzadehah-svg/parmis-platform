@@ -169,7 +169,7 @@ export class HseService {
       });
       const id = await this.capa.create(trx, ctx, { module: 'hse-quality', type, id: sourceId }, { projectId: a.scope.projectId, operationalUnitId: a.scope.operationalUnitId ?? null, legalEntityId: a.scope.legalEntityId, orgUnitId: a.scope.orgUnitId }, {
         reference, title: b.title, kind: b.actionType ?? (b.kind === 'preventive' ? 'preventive' : 'corrective'), priority: b.priority ?? 'medium', controlLevel: b.controlLevel ?? null, causeId: b.causeId ?? null,
-        ownerUserId: b.owner, dueOn: b.dueOn, effectivenessCriteria: b.effectivenessCriteria ?? null, temporary: !!b.temporary, permanentActionId: b.permanentActionId ?? null, verification: true,
+        ownerUserId: b.owner, dueOn: b.dueOn, effectivenessCriteria: b.effectivenessCriteria ?? null, temporary: !!b.temporary, permanentActionId: b.permanentActionId ?? null, verification: true, mocRequired: !!b.mocRequired, mocReason: b.mocReason ?? null, mocReference: b.mocReference ?? null,
       }, a.me, { title: b.title, body: [r.number, b.dueOn].join(' · '), href: `/hse/${type === 'incident' ? 'inc' : 'obs'}/${sourceId}` });
       /* a recommendation of the investigation now points to its action */
       if (type === 'incident' && b.recommendationId) {
@@ -263,8 +263,14 @@ export class HseService {
     });
     const actions = (await a.db.selectFrom('wf_capa_actions').select(['due_on', 'status']).where('source_module', '=', 'hse-quality').where('operational_unit_id', '=', toBin(unitId)).where('project_id', 'is', null).execute()).map((x) => ({ dueOn: day(x.due_on), status: legacyOf(x.status as CapaState) }));
     const lead = { toolbox: 0, toolboxPeople: 0, inspections: 0, trainingHours: 0 };
-    const stats = hseStats({ from: q.from, to: q.to, hours: new Map(), incidents, observations: [], actions, lead, today: today() });
-    return { from: q.from, to: q.to, site: false, stats, lead, days: [] as { date: string; hours: number }[],
+    /* the site's own manual man-hours (ADR-047 phase 5b); without any its rates stay empty rather than wrong */
+    const manual = (await a.db.selectFrom('hse_exposure').selectAll().where('operational_unit_id', '=', toBin(unitId)).where('project_id', 'is', null).where('from_on', '<=', q.to).execute())
+      .map((x) => ({ from: day(x.from_on)!, to: day(x.to_on)!, hours: Number(x.hours) }));
+    const hours = hoursByDay([], manual);
+    for (const d of [...hours.keys()]) if (d > q.to) hours.delete(d);
+    const stats = hseStats({ from: q.from, to: q.to, hours, incidents, observations: [], actions, lead, today: today() });
+    return { from: q.from, to: q.to, site: false, stats, lead, days: [...hours.entries()].filter(([d]) => d >= q.from).sort(([x], [y]) => x.localeCompare(y)).map(([date, h]) => ({ date, hours: Math.round(h * 10) / 10 })),
+      hasHours: manual.length > 0,
       incidents: incidents.filter((i) => i.occurredOn >= q.from && i.status !== 'void').map(({ persons, ...i }) => ({ ...i, persons: persons.map((p) => ({ employer: p.employer, injuryClass: p.injuryClass, permanent: p.permanent, daysAway: p.daysAway, daysRestricted: p.daysRestricted })) })),
       observations: [] as { createdOn: string; kind: string; status: string; closedOn: string | null }[] };
   }
@@ -376,32 +382,39 @@ export class HseService {
 
   /* ---------------------------------------------------------------- man-hours and statistics */
 
-  async exposure(ctx: RequestContext, projectId: string) {
-    const a = await this.access(ctx, projectId);
+  /* manual man-hours of a project, or of a site without a project (ADR-047 phase 5b) */
+  private expWhere(w: Where) {
+    return (q: any) => (w.projectId ? q.where('project_id', '=', toBin(w.projectId)) : q.where('operational_unit_id', '=', toBin(w.unitId!)).where('project_id', 'is', null));
+  }
+  async exposure(ctx: RequestContext, at: string | Where) {
+    const w: Where = typeof at === 'string' ? { projectId: at } : at;
+    const a = await this.accessAt(ctx, w);
     if (!a.view) throw denied('Reading the man-hours needs the right to see the safety records');
-    const rows = await a.db.selectFrom('hse_exposure').selectAll().where('project_id', '=', toBin(projectId)).orderBy('from_on', 'desc').execute();
-    return { items: rows.map((x) => ({ id: fromBin(x.id), from: day(x.from_on)!, to: day(x.to_on)!, hours: Number(x.hours), people: x.people === null ? null : Number(x.people), note: x.note ?? null })), can: { manage: a.manage }, site: await this.withSite(ctx) };
+    const rows = await this.expWhere(w)(a.db.selectFrom('hse_exposure').selectAll()).orderBy('from_on', 'desc').execute() as Row[];
+    return { items: rows.map((x) => ({ id: fromBin(x.id), from: day(x.from_on)!, to: day(x.to_on)!, hours: Number(x.hours), people: x.people === null ? null : Number(x.people), note: x.note ?? null })), can: { manage: a.manage }, site: w.projectId ? await this.withSite(ctx) : false };
   }
 
-  async addExposure(ctx: RequestContext, projectId: string, b: ExposureBody): Promise<{ id: string }> {
-    const a = await this.access(ctx, projectId);
+  async addExposure(ctx: RequestContext, at: string | Where, b: ExposureBody): Promise<{ id: string }> {
+    const w: Where = typeof at === 'string' ? { projectId: at } : at;
+    const a = await this.accessAt(ctx, w);
     if (!a.manage) throw denied('The safety officers record man-hours');
     if (b.to < b.from || b.to > today()) throw new ProblemException(400, 'validation', 'The period runs forward and ends today at the latest', {}, [{ path: 'to', message: 'order' }]);
-    const overlap = await a.db.selectFrom('hse_exposure').select('id').where('project_id', '=', toBin(projectId)).where('from_on', '<=', b.to).where('to_on', '>=', b.from).executeTakeFirst();
+    const overlap = await this.expWhere(w)(a.db.selectFrom('hse_exposure').select('id')).where('from_on', '<=', b.to).where('to_on', '>=', b.from).executeTakeFirst();
     if (overlap) throw new ProblemException(409, 'overlap', 'Another manual figure covers some of these days');
     const id = uuidv7();
-    await a.db.insertInto('hse_exposure').values({ id: toBin(id), project_id: toBin(projectId), from_on: b.from, to_on: b.to, hours: b.hours, people: b.people ?? null, note: b.note ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
-    await this.audit.record(a.db, ctx, { action: 'hse.exposure.recorded', objectModule: 'hse-quality', objectType: 'exposure', objectId: id, projectId, changes: { from: b.from, to: b.to, hours: b.hours } });
+    await a.db.insertInto('hse_exposure').values({ id: toBin(id), project_id: w.projectId ? toBin(w.projectId) : null, operational_unit_id: a.p.operationalUnitId ? toBin(a.p.operationalUnitId) : null, from_on: b.from, to_on: b.to, hours: b.hours, people: b.people ?? null, note: b.note ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+    await this.audit.record(a.db, ctx, { action: 'hse.exposure.recorded', objectModule: 'hse-quality', objectType: 'exposure', objectId: id, projectId: w.projectId ?? undefined, changes: { from: b.from, to: b.to, hours: b.hours, unit: w.projectId ? null : w.unitId } });
     return { id };
   }
 
-  async removeExposure(ctx: RequestContext, projectId: string, id: string): Promise<void> {
-    const a = await this.access(ctx, projectId);
+  async removeExposure(ctx: RequestContext, at: string | Where, id: string): Promise<void> {
+    const w: Where = typeof at === 'string' ? { projectId: at } : at;
+    const a = await this.accessAt(ctx, w);
     if (!a.manage) throw denied('The safety officers record man-hours');
-    const x = await a.db.selectFrom('hse_exposure').selectAll().where('id', '=', toBin(id)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const x = await this.expWhere(w)(a.db.selectFrom('hse_exposure').selectAll().where('id', '=', toBin(id))).executeTakeFirst() as Row | undefined;
     if (!x) throw notFound();
     await a.db.deleteFrom('hse_exposure').where('id', '=', x.id).execute();
-    await this.audit.record(a.db, ctx, { action: 'hse.exposure.removed', objectModule: 'hse-quality', objectType: 'exposure', objectId: id, projectId, changes: { from: day(x.from_on), to: day(x.to_on), hours: Number(x.hours) } });
+    await this.audit.record(a.db, ctx, { action: 'hse.exposure.removed', objectModule: 'hse-quality', objectType: 'exposure', objectId: id, projectId: w.projectId ?? undefined, changes: { from: day(x.from_on), to: day(x.to_on), hours: Number(x.hours) } });
   }
 
   /* the statistics of [from, to] and its days (the browser groups them by the reader's months with the same engine) */
