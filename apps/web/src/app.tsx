@@ -41,6 +41,7 @@ import { BuilderListPage, BuilderPage } from '@/pages/forms/builder';
 import { LessonPage, LessonsPage } from '@/pages/hse/lessons';
 import { ValidationPage } from '@/pages/hse/validation';
 import { CalendarsPage } from '@/pages/company/calendars';
+import { FinancePage, VoucherPage } from '@/pages/finance/finance';
 import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
 import { RoutesPage } from '@/pages/workflow/routes';
@@ -126,6 +127,7 @@ function Router() {
           case 'company': return <CompanyProfilePage />;
           case 'profiles': return <ProfilesPage />;
           case 'calendars': return <CalendarsPage />;
+          case 'finance': return second === 'voucher' && route.segments[2] ? <VoucherPage key={route.segments[2]} id={route.segments[2] === 'new' ? null : route.segments[2]} /> : <FinancePage />;
           case 'quality': {
             const qid = route.segments[2];
             if (!second) return <QualityHomePage />;

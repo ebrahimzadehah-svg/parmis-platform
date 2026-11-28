@@ -20,6 +20,17 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Finance step F-1: the general ledger (ADR-050) — 2026-11-28 [1405/09/08]
+- Books per legal entity: Iranian standard with the reviewed chart of the earlier version (308 accounts, group /
+  general ledger / sub-ledger) or a French draft chart (PCG, to be reviewed), Persian or Gregorian fiscal years of
+  twelve periods, book currency and decimals; floating details on four levels, ruled per account.
+- Vouchers note → draft → checked → posted: exactly balanced, on active sub-ledger accounts with the details asked,
+  foreign-currency lines with the rate of their date; posted by someone other than the author (Professional), numbered
+  permanently and without gaps per fiscal year, never edited — corrected by a reversal voucher.
+- Period closing (refused while vouchers of the period wait), reopening only with a reason; trial balance at three
+  levels in 4 or 6 columns, account ledger with running balance, balance sheet and result of the year from posted
+  vouchers only. Roles accountant and chief accountant. Selftest 540/540.
+
 ### QA/QC step Q-2: checklists, audits, incoming materials — 2026-11-28 [1405/09/08]
 - Checklist templates of the company with sections, pass/fail, yes/no, number and text items, a note or photo asked on
   failure, conditional items and versions; checklists filled at a place, scored, failing on any failed item, raising a

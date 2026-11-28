@@ -213,3 +213,6 @@ export function closingLines(balances: readonly { account: string; balance: stri
   if (!total.isZero()) out.push({ account: resultAccount, details: [], debit: total.gt(0) ? total.toString() : '0', credit: total.lt(0) ? total.neg().toString() : '0', description: null });
   return out;
 }
+
+/* the exact decimal type, for the screens that add amounts as the server does */
+export { default as Decimal } from 'decimal.js';

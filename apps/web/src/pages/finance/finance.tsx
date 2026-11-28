@@ -1,0 +1,440 @@
+/* Finance and accounting, step F-1 (ADR-050; docs/modules/FINANCE_DESIGN.md): the books of each legal entity — setting
+   them up, the vouchers, the chart of accounts and floating details, the reports (trial balance, account ledger,
+   statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
+   same balance the server checks. */
+import { useMemo, useState } from 'react';
+import { BookOpen, Calculator, Lock, LockOpen, Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, KpiTile, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { navigate, useRoute } from '@/lib/router';
+import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
+import { Decimal } from '@pax/domain';
+import { Shell } from '@/shell/shell';
+import { Loaded, PageHeader } from '../common';
+
+type State = 'note' | 'draft' | 'checked' | 'posted' | 'void';
+const STATE_TONE: Record<State, Tone> = { note: 'neutral', draft: 'warning', checked: 'info', posted: 'success', void: 'neutral' };
+interface Book { standard: 'ir' | 'fr'; calendar: 'persian' | 'gregorian'; currency: string; decimals: number; resultAccount: string }
+interface Entity { id: string; name: string; country: string; currency: string; book: Book | null; can: { write: boolean; post: boolean; chart: boolean; period: boolean } }
+interface ChartRow { code: string; name: string; level: number; postable: boolean; nature: string; kind: string; active: boolean; details: ('required' | 'optional' | 'none')[]; currency: string | null; used: boolean }
+const today = () => new Date().toISOString().slice(0, 10);
+const D = (v: string | number | null | undefined) => { try { return new Decimal(v === null || v === undefined || v === '' ? 0 : String(v).replace(/[,٬]/g, '')); } catch { return new Decimal(0); } };
+
+export function FinancePage() {
+  const { t } = useT();
+  const f = t.finance;
+  const route = useRoute();
+  const r = useResource((signal) => api<{ items: Entity[] }>('GET', '/finance/entities', { signal }), [], ['finance']);
+  const [sel, setSel] = useState<string | null>(route.query.get('le'));
+  return (
+    <Shell crumbs={[{ label: f.title }]}>
+      <Loaded r={r}>{(d) => {
+        const e = d.items.find((x) => x.id === sel) ?? d.items[0];
+        if (!e) return <Panel><p className="p-2 text-sm text-fg-2">{f.noEntity}</p></Panel>;
+        return (
+          <>
+            <PageHeader title={f.title} sub={e.book ? fill(f.bookSub, { s: f.standards[e.book.standard], c: e.book.currency, k: f.calendars[e.book.calendar] }) : f.notSetUp}>
+              {d.items.length > 1 && <select aria-label={f.entity} value={e.id} onChange={(x) => setSel(x.target.value)} className="h-ctl rounded-md border border-line-input bg-surface px-2 text-sm">{d.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+            </PageHeader>
+            {e.book ? <Books e={e} book={e.book} /> : <Setup e={e} />}
+          </>
+        );
+      }}</Loaded>
+    </Shell>
+  );
+}
+
+function Setup({ e }: { e: Entity }) {
+  const { t } = useT();
+  const f = t.finance;
+  const toast = useToast();
+  const ir = e.country === 'IR';
+  const [standard, setStandard] = useState<'ir' | 'fr'>(ir ? 'ir' : e.country === 'FR' ? 'fr' : 'ir');
+  const [calendar, setCalendar] = useState<'persian' | 'gregorian'>(ir ? 'persian' : 'gregorian');
+  const [currency, setCurrency] = useState(e.currency || (ir ? 'IRR' : 'EUR'));
+  const [decimals, setDecimals] = useState(currency === 'IRR' ? '0' : '2');
+  const [year, setYear] = useState(String(calendar === 'persian' ? 1405 : new Date().getFullYear()));
+  const [template, setTemplate] = useState<'standard' | 'empty'>('standard');
+  if (!e.can.chart) return <Alert tone="info">{f.askChief}</Alert>;
+  return (
+    <Panel title={f.setupTitle} icon={<BookOpen className="size-4" />}>
+      <p className="mb-3 text-sm text-fg-2">{f.setupHelp}</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SelectField label={f.standard} value={standard} onChange={(v) => setStandard(v as 'ir' | 'fr')} options={[{ value: 'ir', label: f.standards.ir }, { value: 'fr', label: f.standards.fr }]} />
+        <SelectField label={f.calendar} value={calendar} onChange={(v) => { setCalendar(v as 'persian' | 'gregorian'); setYear(String(v === 'persian' ? 1405 : new Date().getFullYear())); }} options={[{ value: 'persian', label: f.calendars.persian }, { value: 'gregorian', label: f.calendars.gregorian }]} />
+        <TextField label={f.currency} value={currency} onChange={(v) => setCurrency(v.toUpperCase())} maxLength={3} dir="ltr" />
+        <TextField label={f.decimals} hint={f.decimalsHelp} value={decimals} onChange={setDecimals} inputMode="numeric" dir="ltr" />
+        <TextField label={f.firstYear} value={year} onChange={setYear} inputMode="numeric" dir="ltr" />
+        <SelectField label={f.template} value={template} onChange={(v) => setTemplate(v as 'standard' | 'empty')} options={[{ value: 'standard', label: standard === 'ir' ? f.templateIr : f.templateFr }, { value: 'empty', label: f.templateEmpty }]} />
+      </div>
+      {standard === 'fr' && template === 'standard' && <Alert tone="warning">{f.frDraft}</Alert>}
+      <Button className="mt-3" disabled={!/^[A-Z]{3}$/.test(currency) || !/^\d{4}$/.test(year)} onClick={async () => {
+        try { await api('POST', `/finance/entities/${e.id}/setup`, { body: { standard, calendar, currency, decimals: Number(decimals) || 0, firstYear: Number(year), template } }); invalidate('finance'); }
+        catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
+      }}>{f.setupGo}</Button>
+    </Panel>
+  );
+}
+
+function Books({ e, book }: { e: Entity; book: Book }) {
+  const { t } = useT();
+  const f = t.finance;
+  const [view, setView] = useState<'vouchers' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: f.views[k] }))} /></div>
+      {view === 'vouchers' && <Vouchers e={e} book={book} />}
+      {view === 'chart' && <Chart e={e} />}
+      {view === 'details' && <Details e={e} />}
+      {view === 'trial' && <Trial e={e} book={book} />}
+      {view === 'ledger' && <Ledger e={e} book={book} />}
+      {view === 'statements' && <Statements e={e} book={book} />}
+      {view === 'periods' && <Periods e={e} />}
+    </div>
+  );
+}
+
+const money = (v: string | null | undefined, dec: number, fmt: (n: number) => string) => (v === null || v === undefined ? '—' : Number(v) === 0 ? '—' : fmt(Number(D(v).toFixed(dec))));
+
+function Vouchers({ e, book }: { e: Entity; book: Book }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const [state, setState] = useState('');
+  const qs = new URLSearchParams(state ? { state } : {}).toString();
+  const r = useResource((signal) => api<{ items: { id: string; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; total: string; author: string; reversed: boolean }[]; can: { write: boolean }; names: Record<string, string | null> }>('GET', `/finance/entities/${e.id}/vouchers?${qs}`, { signal }), [e.id, qs], ['finance']);
+  return (
+    <Panel flush title={f.views.vouchers} actions={<div className="flex gap-2">
+      <select aria-label={f.state} value={state} onChange={(x) => setState(x.target.value)} className="h-8 rounded-md border border-line-input bg-surface px-2 text-xs"><option value="">{f.all}</option>{(['note', 'draft', 'checked', 'posted', 'void'] as const).map((s) => <option key={s} value={s}>{f.states[s]}</option>)}</select>
+      {e.can.write && <Button size="sm" onClick={() => navigate('/finance/voucher/new', { le: e.id })}><Plus className="size-3.5" />{f.newVoucher}</Button>}</div>}>
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{f.noVouchers}</p> : (
+        <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.number}</th><th>{f.date}</th><th>{f.description}</th><th>{f.amount}</th><th>{f.author}</th><th>{f.state}</th></tr></thead>
+          <tbody className="divide-y divide-line">{d.items.map((v) => (
+            <tr key={v.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/finance/voucher/${v.id}`)}>
+              <td className="num">{v.number ?? <span className="text-fg-3">({fmt.num(v.draftNo)})</span>}</td><td className="num">{fmt.date(v.date)}</td>
+              <td>{v.description ?? '—'}{v.kind === 'reversal' && <Badge tone="neutral" className="ms-1">{f.reversal}</Badge>}{v.reversed && <Badge tone="warning" className="ms-1">{f.reversed}</Badge>}</td>
+              <td className="num">{money(v.total, book.decimals, fmt.num)}</td><td className="text-xs text-fg-2">{d.names[v.author] ?? ''}</td><td><Badge tone={STATE_TONE[v.state]}>{f.states[v.state]}</Badge></td>
+            </tr>))}</tbody></table>
+      )}</Loaded>
+    </Panel>
+  );
+}
+
+/* ---------------------------------------------------------------- one voucher */
+interface Line { account: string; details: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; accountName?: string | null }
+interface VoucherDetail { id: string; entity: { id: string; name: string }; book: Book; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; reversesId: string | null; reversedById: string | null; author: string; checkedBy: string | null; postedBy: string | null; postedAt: string | null; lines: Line[]; check: { balanced: boolean; difference: string; lines: { index: number; issue: string; level?: number }[] }; unknownDetails: string[]; periodOpen: boolean; version: number; history: { at: string; by: string; step: string; note: string | null }[]; can: { edit: boolean; steps: string[]; selfPosting: boolean }; names: Record<string, string | null> }
+
+export function VoucherPage({ id }: { id: string | null }) {
+  const { t } = useT();
+  const f = t.finance;
+  const route = useRoute();
+  const le = route.query.get('le');
+  const r = useResource((signal) => (id ? api<VoucherDetail>('GET', `/finance/vouchers/${id}`, { signal }) : Promise.resolve(null)), [id], ['finance']);
+  return (
+    <Shell crumbs={[{ label: f.title, path: '/finance' }, { label: id ? (r.data?.number ? fill(f.voucherNo, { n: String(r.data.number) }) : fill(f.draftNo, { n: String(r.data?.draftNo ?? '') })) : f.newVoucher }]}>
+      <Loaded r={r}>{(d) => <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} />}</Loaded>
+    </Shell>
+  );
+}
+
+function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const toast = useToast();
+  const chart = useResource((signal) => api<{ items: ChartRow[]; book: Book }>('GET', `/finance/entities/${le}/accounts`, { signal }), [le], ['finance']);
+  const details = useResource((signal) => api<{ items: { code: string; name: string; active: boolean }[] }>('GET', `/finance/entities/${le}/details`, { signal }), [le], ['finance']);
+  const [date, setDate] = useState(d?.date ?? today());
+  const [description, setDescription] = useState(d?.description ?? '');
+  const [reference, setReference] = useState(d?.reference ?? '');
+  const [lines, setLines] = useState<Line[]>(d?.lines.map((l) => ({ ...l, details: [...l.details, null, null, null, null].slice(0, 4) })) ?? [{ account: '', details: [null, null, null, null], debit: '', credit: '' }, { account: '', details: [null, null, null, null], debit: '', credit: '' }]);
+  const [note, setNote] = useState('');
+  const edit = !d || d.can.edit;
+  const book = d?.book ?? chart.data?.book;
+  const dec = book?.decimals ?? 0;
+  const acc = useMemo(() => new Map((chart.data?.items ?? []).map((a) => [a.code, a])), [chart.data]);
+  const leafs = useMemo(() => (chart.data?.items ?? []).filter((a) => a.postable && a.active), [chart.data]);
+  const dr = lines.reduce((n, l) => n.plus(D(l.debit)), new Decimal(0));
+  const cr = lines.reduce((n, l) => n.plus(D(l.credit)), new Decimal(0));
+  const set = (i: number, p: Partial<Line>) => setLines((x) => x.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  const body = (state?: 'note' | 'draft') => ({ date, description: description.trim() || null, reference: reference.trim() || null, state, expectedVersion: d?.version,
+    lines: lines.filter((l) => l.account || D(l.debit).gt(0) || D(l.credit).gt(0)).map((l) => ({ account: l.account.trim(), details: l.details.map((x) => x?.trim() || null), debit: D(l.debit).toString(), credit: D(l.credit).toString(), currency: l.currency || null, fxAmount: l.fxAmount ? D(l.fxAmount).toString() : null, rate: l.rate ? D(l.rate).toString() : null, description: l.description?.trim() || null })) });
+  const save = async (state: 'note' | 'draft') => {
+    try {
+      if (d) await api('PUT', `/finance/vouchers/${d.id}`, { body: body() });
+      else { const x = await api<{ id: string }>('POST', `/finance/entities/${le}/vouchers`, { body: body(state) }); navigate(`/finance/voucher/${x.id}`, undefined, { replace: true }); }
+      invalidate('finance'); toast(t.common.saved, 'success');
+    } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
+  };
+  const step = async (s: string) => {
+    try { const x = await api<{ number: number | null; reversalId: string | null }>('POST', `/finance/vouchers/${d!.id}/step`, { body: { step: s, note: note.trim() || null, expectedVersion: d!.version } }); invalidate('finance'); if (s === 'reverse' && x.reversalId) navigate(`/finance/voucher/${x.reversalId}`); }
+    catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
+  };
+  const issueOf = (i: number) => d?.check.lines.filter((x) => x.index === i).map((x) => (f.issues as Record<string, string>)[x.issue] ?? x.issue).join('، ');
+  const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
+  return (
+    <div className="flex flex-col gap-4 pt-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-xl font-semibold">{d ? (d.number ? fill(f.voucherNo, { n: fmt.num(d.number) }) : fill(f.draftNo, { n: fmt.num(d.draftNo) })) : f.newVoucher}</h1>
+        {d && <Badge tone={STATE_TONE[d.state]}>{f.states[d.state]}</Badge>}
+        {d?.kind === 'reversal' && d.reversesId && <a className="text-xs text-accent hover:underline" href={`#/finance/voucher/${d.reversesId}`}>{f.reversalOf}</a>}
+        {d?.reversedById && <a className="text-xs text-warning hover:underline" href={`#/finance/voucher/${d.reversedById}`}>{f.reversedBy}</a>}
+      </div>
+      {d && !d.periodOpen && d.state !== 'posted' && <Alert tone="warning">{f.periodClosed}</Alert>}
+      {d?.can.selfPosting && <Alert tone="info">{f.selfPosting}</Alert>}
+      <div className="grid gap-3 sm:grid-cols-[180px_1fr_200px]">
+        <TextField label={f.date} type="date" dir="ltr" value={date} onChange={setDate} />
+        <TextField label={f.description} value={description} onChange={setDescription} maxLength={1000} optional />
+        <TextField label={f.reference} value={reference} onChange={setReference} maxLength={120} optional />
+      </div>
+      <datalist id="fin-accounts">{leafs.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>
+      <datalist id="fin-details">{(details.data?.items ?? []).filter((x) => x.active).map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</datalist>
+      <Panel flush title={f.lines}>
+        <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[900px] text-sm">
+          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th className="w-8">#</th><th className="w-56">{f.account}</th><th>{f.details}</th><th className="w-36">{f.debit}</th><th className="w-36">{f.credit}</th><th>{f.lineDescription}</th><th className="w-8" /></tr></thead>
+          <tbody className="divide-y divide-line">{lines.map((l, i) => {
+            const a = acc.get(l.account);
+            const issue = issueOf(i);
+            return (
+              <tr key={i} className={cn('align-top [&>td]:px-2 [&>td]:py-1.5', issue && 'bg-danger-soft/30')}>
+                <td className="num pt-3 text-xs text-fg-2">{fmt.num(i + 1)}</td>
+                <td><input list="fin-accounts" aria-label={f.account} disabled={!edit} dir="ltr" value={l.account} onChange={(x) => set(i, { account: x.target.value.replace(/\D/g, '') })} className={inp} />
+                  <span className="block truncate text-2xs text-fg-2">{a?.name ?? l.accountName ?? (l.account ? f.unknownAccount : '')}</span>
+                  {issue && <span className="block text-2xs text-danger">{issue}</span>}</td>
+                <td><div className="grid grid-cols-4 gap-1">{[0, 1, 2, 3].map((k) => (
+                  <input key={k} list="fin-details" aria-label={fill(f.detailN, { n: String(k + 1) })} placeholder={a?.details[k] === 'required' ? `${k + 1}*` : a?.details[k] === 'none' ? '—' : String(k + 1)} disabled={!edit || a?.details[k] === 'none'} dir="ltr" value={l.details[k] ?? ''} onChange={(x) => set(i, { details: l.details.map((v, j) => (j === k ? x.target.value || null : v)) })} className={cn(inp, a?.details[k] === 'required' && !l.details[k] && 'border-warning')} />))}</div>
+                  {edit && <button type="button" className="mt-1 text-2xs text-accent hover:underline" onClick={() => set(i, { currency: l.currency ? null : 'EUR' })}>{l.currency ? f.noFx : f.fx}</button>}
+                  {l.currency && <div className="mt-1 grid grid-cols-3 gap-1">
+                    <input aria-label={f.currency} disabled={!edit} dir="ltr" value={l.currency} onChange={(x) => set(i, { currency: x.target.value.toUpperCase().slice(0, 3) })} className={inp} />
+                    <input aria-label={f.fxAmount} placeholder={f.fxAmount} disabled={!edit} dir="ltr" value={l.fxAmount ?? ''} onChange={(x) => { const fxA = x.target.value; set(i, { fxAmount: fxA, ...(l.rate ? (l.credit && D(l.credit).gt(0) ? { credit: D(fxA).times(D(l.rate)).toFixed(dec) } : { debit: D(fxA).times(D(l.rate)).toFixed(dec) }) : {}) }); }} className={inp} />
+                    <input aria-label={f.rate} placeholder={f.rate} disabled={!edit} dir="ltr" value={l.rate ?? ''} onChange={(x) => { const rt = x.target.value; set(i, { rate: rt, ...(l.fxAmount ? (l.credit && D(l.credit).gt(0) ? { credit: D(l.fxAmount).times(D(rt)).toFixed(dec) } : { debit: D(l.fxAmount).times(D(rt)).toFixed(dec) }) : {}) }); }} className={inp} />
+                  </div>}</td>
+                <td><input aria-label={f.debit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.debit === '0' ? '' : l.debit} onChange={(x) => set(i, { debit: x.target.value, ...(x.target.value ? { credit: '' } : {}) })} className={cn(inp, 'num')} /></td>
+                <td><input aria-label={f.credit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.credit === '0' ? '' : l.credit} onChange={(x) => set(i, { credit: x.target.value, ...(x.target.value ? { debit: '' } : {}) })} className={cn(inp, 'num')} /></td>
+                <td><input aria-label={f.lineDescription} disabled={!edit} value={l.description ?? ''} onChange={(x) => set(i, { description: x.target.value })} className={inp} /></td>
+                <td>{edit && lines.length > 2 && <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setLines((x) => x.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>}</td>
+              </tr>
+            );
+          })}</tbody>
+          <tfoot className="bg-surface-2 text-sm font-medium"><tr className="[&>td]:px-2 [&>td]:py-2">
+            <td colSpan={3}>{edit && <Button size="sm" variant="secondary" onClick={() => setLines((x) => [...x, { account: '', details: [null, null, null, null], debit: '', credit: '' }])}><Plus className="size-3.5" />{f.addLine}</Button>}</td>
+            <td className="num">{fmt.num(Number(dr.toFixed(dec)))}</td><td className="num">{fmt.num(Number(cr.toFixed(dec)))}</td>
+            <td colSpan={2}>{dr.eq(cr) && dr.gt(0) ? <Badge tone="success">{f.balanced}</Badge> : <Badge tone="danger">{fill(f.difference, { n: fmt.num(Number(dr.minus(cr).abs().toFixed(dec))) })}</Badge>}</td>
+          </tr></tfoot>
+        </table></div>
+      </Panel>
+      {d && d.unknownDetails.length > 0 && <Alert tone="warning">{fill(f.unknownDetails, { c: d.unknownDetails.join('، ') })}</Alert>}
+      <div className="flex flex-wrap items-center gap-2">
+        {edit && <Button variant="secondary" onClick={() => save('note')} disabled={!!d && d.state === 'draft'}>{d ? t.common.save : f.saveNote}</Button>}
+        {edit && !d && <Button onClick={() => save('draft')}>{f.saveDraft}</Button>}
+        {d && edit && d.state === 'draft' && <Button variant="secondary" onClick={() => save('draft')}>{t.common.save}</Button>}
+        {d?.can.steps.map((s) => <Button key={s} variant={s === 'post' || s === 'check' || s === 'draft' ? 'primary' : 'ghost'} disabled={s === 'post' && d.can.selfPosting} onClick={() => step(s)}>{(f.steps as Record<string, string>)[s]}</Button>)}
+        {d?.can.steps.includes('reverse') && <TextField label={f.reverseWhy} value={note} onChange={setNote} maxLength={1000} optional />}
+      </div>
+      {d && d.history.length > 0 && <Panel title={f.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {(f.steps as Record<string, string>)[h.step] ?? (f.states as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? '—'}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- chart, details, periods */
+function Chart({ e }: { e: Entity }) {
+  const { t } = useT();
+  const f = t.finance;
+  const r = useResource((signal) => api<{ items: ChartRow[]; can: { chart: boolean } }>('GET', `/finance/entities/${e.id}/accounts`, { signal }), [e.id], ['finance']);
+  const [q, setQ] = useState('');
+  const [dlg, setDlg] = useState<ChartRow | 'new' | null>(null);
+  return (
+    <Loaded r={r}>{(d) => {
+      const rows = d.items.filter((a) => !q || a.code.startsWith(q) || a.name.includes(q));
+      return (
+        <Panel flush title={f.views.chart} actions={<div className="flex gap-2"><input aria-label={f.search} placeholder={f.search} value={q} onChange={(x) => setQ(x.target.value)} className="h-8 w-48 rounded-md border border-line-input bg-surface px-2 text-xs" />{d.can.chart && <Button size="sm" onClick={() => setDlg('new')}><Plus className="size-3.5" />{f.addAccount}</Button>}</div>}>
+          <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto scroll-thin">{rows.map((a) => (
+            <li key={a.code} className={cn('flex items-center gap-2 px-3 py-1.5 text-sm', !a.active && 'opacity-50')} style={{ paddingInlineStart: `${12 + (a.level - 1) * 20}px` }}>
+              <span className="num w-20 text-xs text-fg-2" dir="ltr">{a.code}</span><span className={cn('flex-1', a.level < 3 && 'font-medium')}>{a.name}</span>
+              {a.postable && a.details.some((x) => x === 'required') && <span className="text-2xs text-fg-2">{f.detailsRequired}</span>}
+              {a.used && <Badge tone="neutral">{f.used}</Badge>}
+              {d.can.chart && <Button size="sm" variant="ghost" onClick={() => setDlg(a)}>{t.common.edit}</Button>}
+            </li>))}</ul>
+          {dlg && <AccountDialog e={e} a={dlg === 'new' ? null : dlg} onClose={() => setDlg(null)} />}
+        </Panel>
+      );
+    }}</Loaded>
+  );
+}
+
+function AccountDialog({ e, a, onClose }: { e: Entity; a: ChartRow | null; onClose: () => void }) {
+  const { t } = useT();
+  const f = t.finance;
+  const [code, setCode] = useState(a?.code ?? '');
+  const [name, setName] = useState(a?.name ?? '');
+  const [active, setActive] = useState(a?.active ?? true);
+  const [details, setDetails] = useState<('required' | 'optional' | 'none')[]>(a?.details?.length === 4 ? a.details : ['optional', 'optional', 'optional', 'optional']);
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={a ? `${a.code} ${a.name}` : f.addAccount} description={f.accountHelp} submitLabel={t.common.save} canSubmit={/^\d{1,20}$/.test(code) && name.trim().length >= 2}
+      onSubmit={async () => { await api('PUT', `/finance/entities/${e.id}/accounts`, { body: { code, name: name.trim(), active, details } }); invalidate('finance'); }}>
+      <div className="grid gap-3 sm:grid-cols-[140px_1fr]"><TextField label={f.code} value={code} onChange={(v) => setCode(v.replace(/\D/g, ''))} dir="ltr" />{/* the code of an account is fixed once created */}<TextField label={f.name} value={name} onChange={setName} maxLength={300} /></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[0, 1, 2, 3].map((k) => <SelectField key={k} label={fill(f.detailN, { n: String(k + 1) })} value={details[k]!} onChange={(v) => setDetails((x) => x.map((y, j) => (j === k ? v as 'required' | 'optional' | 'none' : y)))} options={(['optional', 'required', 'none'] as const).map((u) => ({ value: u, label: f.uses[u] }))} />)}</div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={active} onChange={(x) => setActive(x.target.checked)} />{f.active}</label>
+    </FormDialog>
+  );
+}
+
+function Details({ e }: { e: Entity }) {
+  const { t } = useT();
+  const f = t.finance;
+  const r = useResource((signal) => api<{ items: { code: string; name: string; type: string; nationalId: string | null; active: boolean }[]; can: { chart: boolean } }>('GET', `/finance/entities/${e.id}/details`, { signal }), [e.id], ['finance']);
+  const [open, setOpen] = useState(false);
+  return (
+    <Loaded r={r}>{(d) => (
+      <Panel flush title={f.views.details} actions={(e.can.write || e.can.chart) && <Button size="sm" onClick={() => setOpen(true)}><Plus className="size-3.5" />{f.addDetail}</Button>}>
+        <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{f.detailsHelp}</p>
+        {d.items.length === 0 ? <p className="p-4 text-sm text-fg-2">{f.noDetails}</p> : <ul className="divide-y divide-line">{d.items.map((x) => (
+          <li key={x.code} className="flex items-center gap-2 px-3 py-1.5 text-sm"><span className="num w-24 text-xs text-fg-2" dir="ltr">{x.code}</span><span className="flex-1">{x.name}</span><Badge tone="neutral">{(f.detailTypes as Record<string, string>)[x.type]}</Badge>{x.nationalId && <span className="num text-2xs text-fg-2" dir="ltr">{x.nationalId}</span>}</li>))}</ul>}
+        {open && <DetailDialog e={e} onClose={() => setOpen(false)} />}
+      </Panel>
+    )}</Loaded>
+  );
+}
+
+function DetailDialog({ e, onClose }: { e: Entity; onClose: () => void }) {
+  const { t } = useT();
+  const f = t.finance;
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [type, setType] = useState('party');
+  const [nid, setNid] = useState('');
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={f.addDetail} submitLabel={t.common.save} canSubmit={/^[A-Za-z0-9._-]{1,20}$/.test(code) && name.trim().length >= 2}
+      onSubmit={async () => { await api('PUT', `/finance/entities/${e.id}/details`, { body: { code, name: name.trim(), type, nationalId: nid.trim() || null } }); invalidate('finance'); }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={f.code} value={code} onChange={setCode} maxLength={20} dir="ltr" />
+        <SelectField label={f.detailType} value={type} onChange={setType} options={(['party', 'bank', 'project', 'unit', 'cost-center', 'employee', 'asset', 'other'] as const).map((k) => ({ value: k, label: f.detailTypes[k] }))} />
+      </div>
+      <TextField label={f.name} value={name} onChange={setName} maxLength={300} />
+      <TextField label={f.nationalId} value={nid} onChange={setNid} maxLength={40} dir="ltr" optional />
+    </FormDialog>
+  );
+}
+
+function Periods({ e }: { e: Entity }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const toast = useToast();
+  const r = useResource((signal) => api<{ items: { id: string; year: number; startsOn: string; endsOn: string; state: string; lastNumber: number; periods: { id: string; no: number; from: string; to: string; state: string }[] }[]; can: { period: boolean } }>('GET', `/finance/entities/${e.id}/years`, { signal }), [e.id], ['finance']);
+  const [reopen, setReopen] = useState<string | null>(null);
+  const act = async (pid: string, close: boolean, reason: string | null) => { try { await api('POST', `/finance/entities/${e.id}/periods/${pid}`, { body: { close, reason } }); invalidate('finance'); } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); } };
+  return (
+    <Loaded r={r}>{(d) => (
+      <div className="flex flex-col gap-4">
+        {d.can.period && <Button size="sm" variant="secondary" className="self-start" onClick={async () => { try { await api('POST', `/finance/entities/${e.id}/years`); invalidate('finance'); } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); } }}><Plus className="size-3.5" />{f.addYear}</Button>}
+        {d.items.map((y) => (
+          <Panel key={y.id} title={fill(f.yearTitle, { y: String(y.year) })} actions={<span className="text-2xs text-fg-2">{fmt.date(y.startsOn)} – {fmt.date(y.endsOn)} · {fill(f.lastNumber, { n: fmt.num(y.lastNumber) })}</span>}>
+            <ul className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{y.periods.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 rounded-md border border-line px-2 py-1.5 text-xs">
+                {p.state === 'closed' ? <Lock className="size-3.5 text-fg-2" /> : <LockOpen className="size-3.5 text-success" />}
+                <span className="flex-1">{fill(f.periodN, { n: fmt.num(p.no) })}<span className="block text-2xs text-fg-2">{fmt.date(p.from)} – {fmt.date(p.to)}</span></span>
+                {d.can.period && (p.state === 'open' ? <Button size="sm" variant="ghost" onClick={() => act(p.id, true, null)}>{f.close}</Button> : <Button size="sm" variant="ghost" onClick={() => setReopen(p.id)}>{f.reopen}</Button>)}
+              </li>))}</ul>
+          </Panel>
+        ))}
+        {reopen && <ReopenDialog onClose={() => setReopen(null)} onSubmit={(why) => act(reopen, false, why)} />}
+      </div>
+    )}</Loaded>
+  );
+}
+
+function ReopenDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (why: string) => Promise<void> }) {
+  const { t } = useT();
+  const [why, setWhy] = useState('');
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={t.finance.reopen} description={t.finance.reopenHelp} submitLabel={t.finance.reopen} canSubmit={why.trim().length >= 3} onSubmit={() => onSubmit(why.trim())}>
+      <TextField label={t.finance.reason} value={why} onChange={setWhy} maxLength={1000} autoFocus />
+    </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- reports */
+function Range({ from, to, setFrom, setTo }: { from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void }) {
+  const { t } = useT();
+  return <div className="flex flex-wrap gap-2"><TextField label={t.finance.from} type="date" dir="ltr" value={from} onChange={setFrom} /><TextField label={t.finance.to} type="date" dir="ltr" value={to} onChange={setTo} /></div>;
+}
+const yearStart = () => { const d = new Date(); const y = d.getMonth() > 2 || (d.getMonth() === 2 && d.getDate() >= 21) ? d.getFullYear() : d.getFullYear() - 1; return `${y}-03-21`; };
+
+function Trial({ e, book }: { e: Entity; book: Book }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const [from, setFrom] = useState(book.calendar === 'persian' ? yearStart() : `${new Date().getFullYear()}-01-01`);
+  const [to, setTo] = useState(today());
+  const [level, setLevel] = useState('3');
+  const [cols, setCols] = useState<'4' | '6'>('6');
+  const r = useResource((signal) => api<{ rows: { code: string; name: string | null; level: number; openingDebit: string; openingCredit: string; debit: string; credit: string; closingDebit: string; closingCredit: string }[] }>('GET', `/finance/entities/${e.id}/trial?from=${from}&to=${to}&level=${level}`, { signal }), [e.id, from, to, level], ['finance']);
+  const m = (v: string) => money(v, book.decimals, fmt.num);
+  return (
+    <Panel flush title={f.views.trial} icon={<Calculator className="size-4" />} actions={<div className="flex items-end gap-2"><Range from={from} to={to} setFrom={setFrom} setTo={setTo} />
+      <SelectField label={f.level} value={level} onChange={setLevel} options={[{ value: '1', label: f.levels[0]! }, { value: '2', label: f.levels[1]! }, { value: '3', label: f.levels[2]! }]} />
+      <Segmented ariaLabel={f.columns} value={cols} onChange={(v) => setCols(v as '4' | '6')} options={[{ value: '4', label: f.cols4 }, { value: '6', label: f.cols6 }]} /></div>}>
+      <Loaded r={r}>{(d) => {
+        const leaf = d.rows.filter((x) => x.level === Number(level));
+        const s = (k: keyof (typeof leaf)[number]) => leaf.reduce((n, x) => n.plus(D(x[k] as string)), new Decimal(0)).toFixed(book.decimals);
+        return d.rows.length === 0 ? <p className="p-4 text-sm text-fg-2">{f.noPosted}</p> : (
+          <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[800px] text-sm">
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.account}</th>{cols === '6' && <><th>{f.openingDebit}</th><th>{f.openingCredit}</th></>}<th>{f.debit}</th><th>{f.credit}</th><th>{f.closingDebit}</th><th>{f.closingCredit}</th></tr></thead>
+            <tbody className="divide-y divide-line">{d.rows.filter((x) => x.level <= Number(level)).map((x) => (
+              <tr key={x.code} className={cn('[&>td]:px-3 [&>td]:py-1', x.level < Number(level) && 'bg-surface-2/40 font-medium')}>
+                <td style={{ paddingInlineStart: `${12 + (x.level - 1) * 16}px` }}><a className="hover:underline" href={`#/finance?le=${e.id}`}><span className="num me-2 text-xs text-fg-2" dir="ltr">{x.code}</span>{x.name}</a></td>
+                {cols === '6' && <><td className="num">{m(x.openingDebit)}</td><td className="num">{m(x.openingCredit)}</td></>}<td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{m(x.closingDebit)}</td><td className="num">{m(x.closingCredit)}</td>
+              </tr>))}</tbody>
+            <tfoot className="bg-surface-2 font-medium"><tr className="[&>td]:px-3 [&>td]:py-1.5"><td>{f.total}</td>{cols === '6' && <><td className="num">{m(s('openingDebit'))}</td><td className="num">{m(s('openingCredit'))}</td></>}<td className="num">{m(s('debit'))}</td><td className="num">{m(s('credit'))}</td><td className="num">{m(s('closingDebit'))}</td><td className="num">{m(s('closingCredit'))}</td></tr></tfoot>
+          </table></div>
+        );
+      }}</Loaded>
+    </Panel>
+  );
+}
+
+function Ledger({ e, book }: { e: Entity; book: Book }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const [account, setAccount] = useState('');
+  const [from, setFrom] = useState(book.calendar === 'persian' ? yearStart() : `${new Date().getFullYear()}-01-01`);
+  const [to, setTo] = useState(today());
+  const ok = /^\d{1,20}$/.test(account);
+  const r = useResource((signal) => (ok ? api<{ opening: string; closing: string; rows: { voucherId: string; number: number | null; date: string; account: string; description: string | null; details: (string | null)[]; debit: string; credit: string; balance: string }[] }>('GET', `/finance/entities/${e.id}/ledger?account=${account}&from=${from}&to=${to}`, { signal }) : Promise.resolve(null)), [e.id, account, from, to, ok], ['finance']);
+  const m = (v: string) => money(v, book.decimals, fmt.num);
+  return (
+    <Panel flush title={f.views.ledger} actions={<div className="flex items-end gap-2"><TextField label={f.account} value={account} onChange={(v) => setAccount(v.replace(/\D/g, ''))} dir="ltr" /><Range from={from} to={to} setFrom={setFrom} setTo={setTo} /></div>}>
+      {!ok ? <p className="p-4 text-sm text-fg-2">{f.pickAccount}</p> : <Loaded r={r}>{(d) => d && (
+        <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.date}</th><th>{f.number}</th><th>{f.description}</th><th>{f.debit}</th><th>{f.credit}</th><th>{f.balance}</th></tr></thead>
+          <tbody className="divide-y divide-line"><tr className="bg-surface-2/40 [&>td]:px-3 [&>td]:py-1"><td colSpan={5}>{f.opening}</td><td className="num">{fmt.num(Number(d.opening))}</td></tr>
+            {d.rows.map((x, i) => <tr key={i} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}><td className="num">{fmt.date(x.date)}</td><td className="num">{x.number}</td><td>{x.description ?? '—'}<span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.account}{x.details.filter(Boolean).length > 0 && ` · ${x.details.filter(Boolean).join(' / ')}`}</span></td><td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{fmt.num(Number(x.balance))}</td></tr>)}
+            <tr className="bg-surface-2 font-medium [&>td]:px-3 [&>td]:py-1.5"><td colSpan={5}>{f.closing}</td><td className="num">{fmt.num(Number(d.closing))}</td></tr></tbody></table>
+      )}</Loaded>}
+    </Panel>
+  );
+}
+
+function Statements({ e, book }: { e: Entity; book: Book }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const [at, setAt] = useState(today());
+  const r = useResource((signal) => api<{ assets: string; liabilitiesAndEquity: string; income: string; expense: string; result: string; priorResult: string; balanced: boolean; yearStart: string; classes: { class: string; name: string | null; balance: string }[] }>('GET', `/finance/entities/${e.id}/statements?at=${at}`, { signal }), [e.id, at], ['finance']);
+  const m = (v: string) => fmt.num(Number(D(v).toFixed(book.decimals)));
+  return (
+    <Panel title={f.views.statements} actions={<TextField label={f.at} type="date" dir="ltr" value={at} onChange={setAt} />}>
+      <Loaded r={r}>{(d) => (
+        <div className="flex flex-col gap-4">
+          {!d.balanced && <Alert tone="danger">{f.notBalanced}</Alert>}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiTile label={f.assets} value={m(d.assets)} />
+            <KpiTile label={f.liabilitiesEquity} value={m(d.liabilitiesAndEquity)} tone={d.balanced ? undefined : 'danger'} />
+            <KpiTile label={f.income} value={m(d.income)} sub={fill(f.sinceYear, { d: fmt.date(d.yearStart) })} />
+            <KpiTile label={f.result} value={m(d.result)} sub={fill(f.expenseSub, { n: m(d.expense) })} tone={D(d.result).lt(0) ? 'warning' : 'success'} />
+          </div>
+          <table className="w-full text-sm"><thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:text-start"><th>{f.group}</th><th>{f.balance}</th></tr></thead>
+            <tbody className="divide-y divide-line">{d.classes.map((c) => <tr key={c.class} className="[&>td]:py-1"><td><span className="num me-2 text-xs text-fg-2" dir="ltr">{c.class}</span>{c.name}</td><td className="num">{m(c.balance)}</td></tr>)}</tbody></table>
+          <p className="text-2xs text-fg-2">{f.statementsNote}</p>
+        </div>
+      )}</Loaded>
+    </Panel>
+  );
+}
