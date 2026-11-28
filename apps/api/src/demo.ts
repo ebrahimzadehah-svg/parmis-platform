@@ -4,7 +4,7 @@
      node dist/demo.js experiment-fulltext   PR-15: Persian FULLTEXT on this MariaDB (temporary table, removed after)
      node dist/demo.js smtp-check       checks the SMTP connection and login, sends nothing
      node dist/demo.js release-beta <module> [...]   moves business modules from coming soon to beta (staging only)
-     node dist/demo.js owner-roles      gives the owner's account in the demo company the safety officer and site
+     node dist/demo.js owner-roles      gives the owner's account in the demo company the safety officer, quality control and site
                                         manager roles (the owner is the administrator who is not a synthetic person)
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
@@ -172,7 +172,7 @@ async function ownerRoles(database: Database, tid: string) {
     const sys: RequestContext = systemContext('demo-owner', 'demo', tid);
     /* the module roles exist once the company is entitled to the module (the template sync runs every ten minutes) */
     const snap = await app.get<{ snapshot: (t: string) => Promise<{ modules: Record<string, { state: string }> } | null> }>(ENTITLEMENT_SOURCE).snapshot(tid);
-    for (const k of ['site', 'hse-quality']) console.log(`demo: entitlement ${k}: ${snap?.modules[k]?.state ?? 'none'}`);
+    for (const k of ['site', 'hse-quality', 'quality']) console.log(`demo: entitlement ${k}: ${snap?.modules[k]?.state ?? 'none'}`);
     const synced = await app.get(RoleTemplateService).sync(tid);
     console.log(`demo: role templates synced ${JSON.stringify(synced)}`);
     const admins = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
@@ -182,11 +182,11 @@ async function ownerRoles(database: Database, tid: string) {
     const owners = admins.filter((a) => !synthetic.has(fromBin(a.uid)));
     if (owners.length !== 1) { console.error(`demo: expected one owner account, found ${owners.length}`); process.exitCode = 1; return; }
     const o = owners[0]!;
-    for (const roleKey of ['hse-officer', 'site-manager']) {
+    for (const roleKey of ['hse-officer', 'site-manager', 'qc-engineer']) {
       const has = await database.tenant(sys).selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id')
         .select('a.id').where('a.membership_id', '=', o.mid).where('r.key', '=', roleKey).where('a.revoked_at', 'is', null).executeTakeFirst();
       if (has) { console.log(`demo: the owner already has ${roleKey}`); continue; }
-      await company.assignRole(sys, { membershipId: fromBin(o.mid), roleKey, scope: { type: 'company', id: null }, reason: 'Owner tries the site and safety modules on staging' }, fromBin(o.uid));
+      await company.assignRole(sys, { membershipId: fromBin(o.mid), roleKey, scope: { type: 'company', id: null }, reason: 'Owner tries the site, safety and quality modules on staging' }, fromBin(o.uid));
       console.log(`demo: ${roleKey} given to the owner (whole company)`);
     }
   } finally {
