@@ -20,6 +20,11 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### QA/QC is a module of its own (ADR-049) — 2026-11-28 [1405/09/08]
+- Quality assurance and control moves out of health and safety: its own module (`quality`), entitlement, permissions,
+  management profile (independence, client concession, hold points) and API; the step Q-1 records, their corrective
+  actions and files move with it. The HSE officer is back to safety only. An HSE audit section is planned later.
+
 ### Quality control, step Q-1 (ADR-048) — 2026-11-28 [1405/09/08]
 - Inspection and test plans per work with hold, witness, review and internal points; a hold point not accepted stops
   later requests (override by quality control with its reason); inspection requests numbered, linked to points by id,
