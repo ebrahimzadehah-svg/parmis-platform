@@ -2252,7 +2252,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('finance: posting numbers the vouchers permanently and without gaps in the fiscal year', fp1.number === 1 && fp2.number === 2);
     const fown = await fin.createVoucher(ctxOf(pm), le, { date: '2026-04-12', lines: [L('111001', '100', '0'), L('311001', '0', '100')] });
     await fin.step(ctxOf(pm), fown.id, 'check', null, await vv(fown.id));
-    record('finance: nobody posts their fown voucher (Professional)', (await slug(fin.step(ctxOf(pm), fown.id, 'post', null, await vv(fown.id)))) === 'permission-denied');
+    record('finance: nobody posts their own voucher (Professional)', (await slug(fin.step(ctxOf(pm), fown.id, 'post', null, await vv(fown.id)))) === 'permission-denied');
     record('finance: a posted voucher is not changed or voided; it is reversed', (await slug(fin.updateVoucher(ctxOf(planner), fv2.id, { date: '2026-04-10', lines: [L('511101', '1', '0'), L('211001', '0', '1', ['S-001'])] }))) === 'invalid-state'
       && (await slug(fin.step(ctxOf(planner), fv2.id, 'void', null, await vv(fv2.id)))) === 'invalid-state');
     const frv = await fin.step(ctxOf(pm), fv2.id, 'reverse', 'Wrong supplier', await vv(fv2.id));
@@ -2273,6 +2273,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('finance: a period does not close while a voucher in it waits to be posted', (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, true, null))) === 'open-vouchers');
     await fin.step(ctxOf(pm), fown.id, 'uncheck', null, await vv(fown.id));
     await fin.step(ctxOf(pm), fown.id, 'void', null, await vv(fown.id));
+    await fin.step(ctxOf(planner), ffx.id, 'check', null, await vv(ffx.id));
+    await fin.step(ctxOf(pm), ffx.id, 'post', null, await vv(ffx.id));
     await fin.setPeriod(ctxOf(pm), le, fper1.id, true, null);
     const flate = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-15', lines: [L('111001', '10', '0'), L('311001', '0', '10')] });
     record('finance: a closed period takes nothing; it is reopened only with a reason', (await slug(fin.step(ctxOf(planner), flate.id, 'check', null, await vv(flate.id)))) === 'period-closed'
