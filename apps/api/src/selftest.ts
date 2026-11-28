@@ -2185,12 +2185,14 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       { title: 'Formwork', items: [{ id: 'a', text: 'Formwork clean', type: 'pass-fail' as const, required: true, failNote: true }, { id: 'b', text: 'Embedded items present?', type: 'yes-no' as const, required: true, failOn: 'no' as const }, { id: 'c', text: 'Which are missing', type: 'text' as const, required: true, showIf: { itemId: 'b', equals: 'no' } }] },
       { title: 'Rebar', items: [{ id: 'd', text: 'Concrete cover', type: 'number' as const, required: true, min: 45, max: 60, unit: 'mm' }] }] };
     record('checklists: a site supervisor does not write the company\'s templates', (await slug(q2.saveTemplate(ctxOf(sup), null, tplBody))) === 'permission-denied');
-    const tpl = await q2.saveTemplate(ctxOf(admin), null, tplBody);
-    record('checklists: a condition on a later item is refused', (await slug(q2.saveTemplate(ctxOf(admin), null, { ...tplBody, sections: [{ title: 'x', items: [{ id: 'a', text: 'A', type: 'text' as const, required: false, showIf: { itemId: 'z', equals: 'no' } }] }] }))) === 'validation');
+    /* the company's templates are written by quality control of the whole company */
+    await company.assignRole(sys, { membershipId: mid(rep2), roleKey: 'qc-engineer', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
+    const tpl = await q2.saveTemplate(ctxOf(rep2), null, tplBody);
+    record('checklists: a condition on a later item is refused', (await slug(q2.saveTemplate(ctxOf(rep2), null, { ...tplBody, sections: [{ title: 'x', items: [{ id: 'a', text: 'A', type: 'text' as const, required: false, showIf: { itemId: 'z', equals: 'no' } }] }] }))) === 'validation');
     record('checklists: a failed item without its note is not submitted', (await slug(q2.saveChecklist(ctxOf(sup), W, null, { ...work, templateId: tpl.id, answers: { a: { value: 'fail' }, b: { value: 'yes' }, d: { value: '50' } }, submit: true }))) === 'checklist-incomplete');
     const cl1 = await q2.saveChecklist(ctxOf(sup), W, null, { ...work, templateId: tpl.id, answers: { a: { value: 'fail', note: 'Sawdust at the base' }, b: { value: 'yes' }, d: { value: '50' } }, submit: true, raise: [{ itemId: 'a', as: 'ncr' }] });
     record('checklists: a failed item fails the checklist and raises its nonconformity at once', cl1.result === 'fail' && cl1.raised.length === 1 && (await q.ncr(ctxOf(rep2), cl1.raised[0]!.id)).state === 'open');
-    await q2.saveTemplate(ctxOf(admin), tpl.id, { ...tplBody, name: 'Pre-pour check (rev 1)' });
+    await q2.saveTemplate(ctxOf(rep2), tpl.id, { ...tplBody, name: 'Pre-pour check (rev 1)' });
     const cl1v = await q2.checklist(ctxOf(rep2), cl1.id);
     record('checklists: a changed template is a new version; a filled checklist keeps its own', cl1v.templateVersion === 1 && cl1v.state === 'submitted' && cl1v.score === 66.7, String(cl1v.score));
     /* audits */
