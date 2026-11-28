@@ -108,7 +108,8 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
     const tid = await platform.createTenant({ slug: c.slug, displayName: c.name, kind: 'sandbox', country: c.country, locale: c.locale, timezone: c.timezone, currency: c.currency, createdVia: 'test' } as never);
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'demo');
     await platform.activateTenant(tid, 'demo');
-    for (const key of ['hse-quality', 'quality']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: `Demonstration ecosystem (${c.industry}), staging` } as never);
+    /* safety and quality for all; the site and the schedule where the company works in projects */
+    for (const key of ['hse-quality', 'quality', ...(c.projects.length ? ['site', 'project-controls'] : [])]) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: `Demonstration ecosystem (${c.industry}), staging` } as never);
     const { legalEntityId: le0 } = await company.setupCompany(tid, { name: c.name, legalName: c.legalName, country: c.country, currency: c.currency, locale: c.locale, timezone: c.timezone }, ids.admin!);
     /* the roles of the entitled modules (safety officer, quality control…), as the ten-minute sync would make them */
     await roleTemplates.sync(tid);
