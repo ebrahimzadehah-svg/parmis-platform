@@ -61,6 +61,7 @@ function CaseView({ d }: { d: Case }) {
   const c = h.caseUi;
   const me = useReady().ready.user.id;
   const [tab, setTab] = useState('overview');
+  const [invFocus, setInvFocus] = useState<string | null>(null);
   const [procDlg, setProcDlg] = useState<null | { stage: ProcNodeView } | { extend: ProcDeadline } | { decide: string }>(null);
   const [dlg, setDlg] = useState<null | 'details' | 'persons' | 'classify' | 'action' | 'pse' | 'reg' | 'void' | { step: string }>(null);
   /* ADR-047: the procedure the case follows, when it has one */
@@ -101,7 +102,7 @@ function CaseView({ d }: { d: Case }) {
       </div>
 
       {proc.data?.timeline && <ProcedureStrip tl={proc.data.timeline} onOpen={() => setTab('procedure')} />}
-      <Lifecycle d={d} onStep={(step) => setDlg({ step })} onFix={(b) => { if (b === 'classification' && d.can.manage) { setTab('people'); setDlg('persons'); } else setTab(b === 'actions' ? 'actions' : b === 'classification' ? 'people' : 'investigation'); }} />
+      <Lifecycle d={d} onStep={(step) => setDlg({ step })} onFix={(b) => { if (b === 'classification' && d.can.manage) { setTab('people'); setDlg('persons'); } else { setInvFocus(b === 'root-cause' ? 'causes' : null); setTab(b === 'actions' ? 'actions' : b === 'classification' ? 'people' : 'investigation'); } }} />
 
       <div className="mb-4 max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={c.tabs.overview} value={tab} onChange={setTab} options={tabs} /></div>
 
@@ -155,7 +156,7 @@ function CaseView({ d }: { d: Case }) {
         {d.facts.highPotential && <Alert tone="info">{d.facts.reviewWhy ? c.hipoNote : c.hipoNoteNoReview}</Alert>}
       </Panel>}
 
-      {tab === 'investigation' && <InvestigationWorkspace incidentId={d.id} title={d.title} actions={d.actions} canAddAction={d.can.manage && open && d.status !== 'draft'} />}
+      {tab === 'investigation' && <InvestigationWorkspace key={invFocus ?? ''} incidentId={d.id} title={d.title} actions={d.actions} canAddAction={d.can.manage && open && d.status !== 'draft'} focus={invFocus} />}
 
       {tab === 'actions' && <Panel title={h.actions} icon={<ClipboardCheck className="size-4" />} flush actions={d.can.manage && open && d.status !== 'draft' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>
         {d.actions.length === 0 ? <p className="p-3 text-sm text-fg-2">{h.noActions}</p> : <ActionTable rows={d.actions} manage={d.can.manage} me={me} names={d.names} selfVerify={d.controls['hse.independent-verification'] === false} />}

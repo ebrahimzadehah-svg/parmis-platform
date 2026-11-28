@@ -46,19 +46,20 @@ const BARRIER_TONE: Record<Barrier['state'], Tone> = { effective: 'success', deg
 const inp = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2 disabled:text-fg-2';
 const area = 'w-full rounded-md border border-line-input bg-surface px-2 py-1.5 text-sm disabled:bg-surface-2 disabled:text-fg-2';
 
-export function InvestigationWorkspace({ incidentId, title, actions, canAddAction }: { incidentId: string; title: string; actions: HseAction[]; canAddAction: boolean }) {
+export function InvestigationWorkspace({ incidentId, title, actions, canAddAction, focus }: { incidentId: string; title: string; actions: HseAction[]; canAddAction: boolean; focus?: string | null }) {
   const r = useResource((signal) => api<Loaded>('GET', `/hse/incidents/${incidentId}/investigation`, { signal }), [incidentId], ['hse']);
-  return <Loaded r={r}>{(d) => <Editor key={`${incidentId}-${d.version}`} incidentId={incidentId} title={title} d={d} actions={actions} canAddAction={canAddAction} />}</Loaded>;
+  return <Loaded r={r}>{(d) => <Editor key={`${incidentId}-${d.version}`} incidentId={incidentId} title={title} d={d} actions={actions} canAddAction={canAddAction} focus={focus} />}</Loaded>;
 }
 
-function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: string; title: string; d: Loaded; actions: HseAction[]; canAddAction: boolean }) {
+function Editor({ incidentId, title, d, actions, canAddAction, focus }: { incidentId: string; title: string; d: Loaded; actions: HseAction[]; canAddAction: boolean; focus?: string | null }) {
   const { t, fmt } = useT();
   const v = t.hse.inv;
   const toast = useToast();
   const [w, setW] = useState<Workspace>(() => structuredClone(d));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [section, setSection] = useState<Section>('scope');
+  /* opened from a step that waits for something: the section where it is done */
+  const [section, setSection] = useState<Section>(() => (focus && (SECTIONS as readonly string[]).includes(focus) ? focus as Section : d.blocks.includes('root-cause') && d.team.length > 0 ? 'causes' : 'scope'));
   const [meta, setMeta] = useState<Record<string, FileMeta>>(() => Object.fromEntries(d.files.map((f) => [f.id, f])));
   const [toAction, setToAction] = useState<Recommendation | null>(null);
   const [hold, setHold] = useState<{ fileId: string; hold: boolean } | null>(null);
@@ -103,7 +104,10 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
         {!ro && <Button size="sm" disabled={!dirty || busy} onClick={save}><Save className="size-3.5" />{v.save}</Button>}
       </div>
       {ro && <Alert tone="info">{v.readOnly}</Alert>}
-      <Checklist d={d} />
+      {dirty && !ro && <div className="sticky bottom-2 z-10 order-last flex items-center gap-2 rounded-lg border border-warning/50 bg-surface p-2 shadow-md">
+        <span className="flex-1 text-xs text-warning">{v.unsavedLong}</span>
+        <Button size="sm" disabled={busy} onClick={save}><Save className="size-3.5" />{v.save}</Button></div>}
+      <Checklist d={d} onGo={(x) => setSection(x as Section)} />
       <div className="max-w-full overflow-x-auto scroll-thin">
         <Segmented ariaLabel={t.hse.caseUi.tabs.investigation} value={section} onChange={(x) => setSection(x as Section)}
           options={SECTIONS.filter((s) => (s !== 'ft' || w.methods.includes('fault-tree') || (w.faultTree?.length ?? 0) > 0) && (s !== 'eightd' || w.methods.includes('8d'))).map((s) => ({ value: s, label: `${s === 'ft' ? v.sectionsFt : s === 'eightd' ? v.sections8d : v.sections[s]}${count[s] ? ` (${fmt.num(count[s]!)})` : ''}` }))} />
@@ -250,15 +254,24 @@ function Editor({ incidentId, title, d, actions, canAddAction }: { incidentId: s
 }
 
 /* what is still missing before the investigation can be completed */
-function Checklist({ d }: { d: Loaded }) {
+/* what is still needed before the investigation can be completed, each with where and how it is done */
+const BLOCK_SECTION: Record<string, Section> = { 'root-cause': 'causes', 'human-factors': 'causes', 'terms-of-reference': 'scope', team: 'scope', report: 'report' };
+function Checklist({ d, onGo }: { d: Loaded; onGo: (section: string) => void }) {
   const { t } = useT();
   const v = t.hse.inv;
   const items = [...(d.formal ? ['root-cause', 'terms-of-reference', 'team', 'report'] : ['root-cause']), ...(d.blocks.includes('human-factors') ? ['human-factors'] : [])] as (keyof typeof v.blocks)[];
+  const open = items.filter((k) => d.blocks.includes(k));
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
-      <span className="font-medium">{v.checklist}</span>
-      {items.map((k) => { const ok = !d.blocks.includes(k); return <span key={k} className={cn('inline-flex items-center gap-1', ok ? 'text-success' : 'text-fg-2')}>{ok ? <CheckCircle2 className="size-3.5" /> : <Circle className="size-3.5" />}{v.blocks[k]}</span>; })}
-      {d.formal && <span className="text-2xs text-fg-3">{v.formal}</span>}
+    <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-medium">{v.checklist}</span>
+        {items.map((k) => { const ok = !d.blocks.includes(k); return ok
+          ? <span key={k} className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="size-3.5" />{v.blocks[k]}</span>
+          : <button key={k} type="button" onClick={() => onGo(BLOCK_SECTION[k] ?? 'scope')} className="inline-flex items-center gap-1 text-warning underline decoration-dotted underline-offset-2 hover:text-fg"><Circle className="size-3.5" />{v.blocks[k]} ←</button>; })}
+        {d.formal && <span className="text-2xs text-fg-3">{v.formal}</span>}
+      </div>
+      {open.length > 0 ? <ol className="list-decimal ps-5 text-fg-2">{open.map((k) => <li key={k}>{(v.how as Record<string, string>)[k]}</li>)}<li>{v.howFinish}</li></ol>
+        : <p className="text-success">{v.allDone}</p>}
     </div>
   );
 }
@@ -273,6 +286,7 @@ function Causes({ w, d, ro, upd, title, name }: { w: Workspace; d: Loaded; ro: b
       <Segmented ariaLabel={v.sections.causes} value={view} onChange={(x) => setView(x as typeof view)} options={(['list', 'why', 'fishbone', 'tree'] as const).map((k) => ({ value: k, label: v.views[k] }))} />
       {!ro && view === 'list' && <AddBtn onClick={() => upd((y) => { y.causes.push({ id: newId(), level: 'direct', category: 'procedure', text: '', status: 'hypothesis', parentId: null, evidenceIds: [] }); })} />}
     </div>}>
+      {view === 'list' && <p className="mb-2 rounded-md bg-surface-2 px-2 py-1.5 text-xs text-fg-2">{d.can.validate ? v.causesHow : v.causesHowNoValidate}</p>}
       {view === 'list' && (w.causes.length === 0 ? <Empty>{v.noCauses}</Empty> : <div className="flex flex-col gap-2">{w.causes.map((c, i) => {
         const server = d.causes.find((x) => x.id === c.id);
         return (
@@ -534,13 +548,16 @@ function Members({ w, ro, names, upd }: { w: Workspace; ro: boolean; names: Reco
   const set = (u: string, x: Partial<Member>) => upd((y) => { const list = (y.members ??= []); const i = list.findIndex((m) => m.userId === u); const next = { ...of(u), ...x }; if (i >= 0) list[i] = next; else list.push(next); });
   return (
     <fieldset><legend className="mb-1 text-sm font-medium">{v.members}</legend>
+      <p className="mb-2 text-2xs text-fg-2">{v.membersHelp}</p>
+      {w.team.length > 0 && <div className="mb-1 hidden gap-1.5 text-2xs font-medium text-fg-2 sm:grid sm:grid-cols-[1fr_150px_170px_1fr]"><span>{v.person}</span><span>{v.memberRole}</span><span>{v.raci}</span><span>{v.conflict}</span></div>}
       <div className="flex flex-col gap-1.5">{w.team.map((u) => { const m = of(u); return (
-        <div key={u} className="grid items-center gap-1.5 sm:grid-cols-[1fr_150px_70px_1fr]">
+        <div key={u} className="grid items-center gap-1.5 sm:grid-cols-[1fr_150px_170px_1fr]">
           <span className="truncate text-sm">{nameOf(u)}</span>
           <select className={inp} aria-label={v.memberRole} disabled={ro} value={m.role} onChange={(e) => set(u, { role: e.target.value as TeamRole })}>{TEAM_ROLES.map((k) => <option key={k} value={k}>{v.roles[k]}</option>)}</select>
-          <select className={inp} aria-label={v.raci} disabled={ro} value={m.raci} onChange={(e) => set(u, { raci: e.target.value as Member['raci'] })}>{(['R', 'A', 'C', 'I'] as const).map((k) => <option key={k} value={k}>{k}</option>)}</select>
-          <input className={inp} aria-label={v.conflict} placeholder={v.conflict} maxLength={500} disabled={ro} value={m.conflict ?? ''} onChange={(e) => set(u, { conflict: e.target.value || null })} />
-        </div>); })}</div></fieldset>
+          <select className={inp} aria-label={v.raci} disabled={ro} value={m.raci} onChange={(e) => set(u, { raci: e.target.value as Member['raci'] })}>{(['R', 'A', 'C', 'I'] as const).map((k) => <option key={k} value={k}>{v.raciNames[k]}</option>)}</select>
+          <input className={inp} aria-label={v.conflict} placeholder={v.conflictPlaceholder} title={v.conflictHelp} maxLength={500} disabled={ro} value={m.conflict ?? ''} onChange={(e) => set(u, { conflict: e.target.value || null })} />
+        </div>); })}</div>
+      {w.team.length > 0 && <p className="mt-1 text-2xs text-fg-2">{v.raciHelp} {v.conflictHelp}</p>}</fieldset>
   );
 }
 
