@@ -12,7 +12,8 @@
   "scripts": {
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "qa:readiness": "node tools/qa/readiness.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

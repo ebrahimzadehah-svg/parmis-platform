@@ -13,6 +13,7 @@ import { navigate } from '@/lib/router';
 import type { Catalogue } from '@/lib/types';
 import { Shell } from '@/shell';
 import { Loaded, PageHeader, useCatalogue } from './common';
+import { EvidenceView } from './evidence';
 
 const DEV_TONE: Record<DevStatus, Tone> = { planned: 'neutral', foundation: 'neutral', 'in-development': 'info', 'functional-preview': 'accent', 'architecture-defined': 'neutral', 'professional-validation': 'warning', 'specialist-validation': 'warning', 'release-candidate': 'success', commercial: 'success', retired: 'neutral' };
 const loc = (x: Partial<Record<'en' | 'fr' | 'fa', string>> | undefined, lang: string) => (x ? (x as Record<string, string>)[lang] ?? x.en ?? '' : '');
@@ -31,12 +32,15 @@ export function ReadinessPage() {
   const sys = useResource((signal) => api<Adoption>('GET', '/console/system/modules', { signal }), [], ['tenants', 'catalogue']);
   const [scope, setScope] = useState<'business' | 'core'>('business');
   const [stage, setStage] = useState<Stage | ''>('');
+  /* gate 7 of ADR-051: the evidence of real runs next to the module board */
+  const [view, setView] = useState<'modules' | 'evidence'>(() => (location.hash.includes('view=evidence') ? 'evidence' : 'modules'));
   return (
     <Shell crumbs={[{ label: t.nav.readiness }]}>
       <PageHeader title={t.readiness.title} sub={t.readiness.sub} />
-      <Loaded r={cat}>{(c) => (
+      <div className="mb-4"><Segmented ariaLabel={t.readiness.title} value={view} onChange={setView} options={[{ value: 'modules', label: t.qa.views.modules }, { value: 'evidence', label: t.qa.views.evidence }]} /></div>
+      {view === 'evidence' ? <EvidenceView /> : <Loaded r={cat}>{(c) => (
         <Loaded r={sys}>{(s) => <Board c={c} s={s} scope={scope} setScope={setScope} stage={stage} setStage={setStage} lang={lang} t={t} fmt={fmt} fill={fill} />}</Loaded>
-      )}</Loaded>
+      )}</Loaded>}
     </Shell>
   );
 }
