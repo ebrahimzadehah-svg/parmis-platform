@@ -13,6 +13,7 @@ export * from './text';
 export * from './contracts/forms';
 export * from './contracts/site';
 export * from './contracts/hse';
+export * from './contracts/finance';
 export * from './industries';
 export * from './profiles';
 export * from './standards';

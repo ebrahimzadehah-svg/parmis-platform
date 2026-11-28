@@ -1,0 +1,27 @@
+import { defineManifest } from '@pax/shared';
+
+/* Finance and accounting (ADR-050; docs/modules/FINANCE_DESIGN.md): the main accounting of each legal entity, Iran and
+   France. Step F-1: the general ledger (chart, floating details, fiscal years and periods, vouchers, reports). */
+export const manifest = defineManifest({
+  id: 'finance',
+  version: '0.1.0',
+  kind: 'business',
+  tablePrefix: 'fin_',
+  entitlement: 'finance',
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'documents', 'platform'] },
+  permissions: [
+    /* the ledgers, balances and statements of the legal entity */
+    'finance.ledger.view',
+    /* write vouchers (notes and drafts) and mark them checked */
+    'finance.voucher.write',
+    /* post a checked voucher (permanent) and reverse a posted one */
+    'finance.voucher.post',
+    /* the chart of accounts, floating details and the book's settings */
+    'finance.chart.manage',
+    /* open and close periods and fiscal years */
+    'finance.period.manage',
+  ],
+  /* posting fixes the books; closing a period fixes everything in it */
+  sensitivePermissions: ['finance.voucher.post', 'finance.period.manage'],
+  events: { emits: [], consumes: [] },
+});

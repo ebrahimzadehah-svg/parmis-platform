@@ -1,0 +1,2 @@
+/* Public API of finance: nothing yet for other modules (step F-5 adds posting from other modules). */
+export {};

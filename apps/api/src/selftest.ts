@@ -1522,7 +1522,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 /* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
    waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
 async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'project-controls', 'hse-quality', 'quality'];
+  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -2220,6 +2220,63 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const reg3 = await q2.register(ctxOf(rep2), W);
     record('receiving: a rejected lot raises a supplier nonconformity; the supplier\'s acceptance and the cost of poor quality are counted',
       sn.source === 'supplier' && reg3.suppliers.find((x) => x.supplier === 'Steel Co')?.acceptance === 0 && (reg3.copq.EUR ?? 0) >= 1200, JSON.stringify({ s: reg3.suppliers[0], c: reg3.copq }));
+
+    /* ---------- finance F-1: the general ledger (ADR-050; FINANCE_DESIGN.md) ---------- */
+    const { FinanceService } = await import('./modules/finance/application/finance.service');
+    const fin = app.get(FinanceService);
+    const gle = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'legal-entity', id: le }, reason: 'selftest' }, admin);
+    await gle(planner, 'accountant'); await gle(pm, 'chief-accountant');
+    record('finance: someone without a finance role does not see the books', (await slug(fin.chart(ctxOf(outsider), le))) === 'permission-denied');
+    record('finance: an accountant does not set up the books', (await slug(fin.setup(ctxOf(planner), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }))) === 'permission-denied');
+    await fin.setup(ctxOf(pm), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+    const fchart = await fin.chart(ctxOf(planner), le);
+    const fyrs = await fin.years(ctxOf(pm), le);
+    record('finance: the books start from the Iranian chart of the earlier version and a Persian fiscal year of twelve periods',
+      fchart.items.length > 300 && fchart.items.find((a) => a.code === '111001')?.postable === true && fyrs.items[0]?.startsOn === '2026-03-21' && fyrs.items[0]?.periods.length === 12, `${fchart.items.length}`);
+    record('finance: the books are set up once', (await slug(fin.setup(ctxOf(pm), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }))) === 'invalid-state');
+    await fin.saveAccount(ctxOf(pm), le, { code: '211001', name: 'حساب‌های پرداختنی تجاری', details: ['required', 'optional', 'optional', 'optional'] });
+    await fin.saveDetail(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', type: 'party' });
+    const L = (account: string, debit: string, credit: string, details: (string | null)[] = []) => ({ account, debit, credit, details });
+    record('finance: an unbalanced voucher, a parent account or a missing required detail is refused',
+      (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-05', lines: [L('111001', '5000000', '0'), L('311001', '0', '4000000')] }))) === 'voucher-invalid'
+      && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-05', lines: [L('1110', '10', '0'), L('311001', '0', '10')] }))) === 'voucher-invalid'
+      && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-10', lines: [L('511101', '1200000', '0'), L('211001', '0', '1200000')] }))) === 'voucher-invalid');
+    const fv1 = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-05', description: 'Capital', lines: [L('111001', '5000000', '0'), L('311001', '0', '5000000')] });
+    const fv2 = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-10', description: 'Rebar invoice', lines: [L('511101', '1200000', '0'), L('211001', '0', '1200000', ['S-001'])] });
+    const vv = async (id: string) => (await fin.voucher(ctxOf(pm), id)).version;
+    await fin.step(ctxOf(planner), fv1.id, 'check', null, await vv(fv1.id));
+    record('finance: an accountant does not post', (await slug(fin.step(ctxOf(planner), fv1.id, 'post', null, await vv(fv1.id)))) === 'permission-denied');
+    const fp1 = await fin.step(ctxOf(pm), fv1.id, 'post', null, await vv(fv1.id));
+    await fin.step(ctxOf(planner), fv2.id, 'check', null, await vv(fv2.id));
+    const fp2 = await fin.step(ctxOf(pm), fv2.id, 'post', null, await vv(fv2.id));
+    record('finance: posting numbers the vouchers permanently and without gaps in the fiscal year', fp1.number === 1 && fp2.number === 2);
+    const fown = await fin.createVoucher(ctxOf(pm), le, { date: '2026-04-12', lines: [L('111001', '100', '0'), L('311001', '0', '100')] });
+    await fin.step(ctxOf(pm), fown.id, 'check', null, await vv(fown.id));
+    record('finance: nobody posts their fown voucher (Professional)', (await slug(fin.step(ctxOf(pm), fown.id, 'post', null, await vv(fown.id)))) === 'permission-denied');
+    record('finance: a posted voucher is not changed or voided; it is reversed', (await slug(fin.updateVoucher(ctxOf(planner), fv2.id, { date: '2026-04-10', lines: [L('511101', '1', '0'), L('211001', '0', '1', ['S-001'])] }))) === 'invalid-state'
+      && (await slug(fin.step(ctxOf(planner), fv2.id, 'void', null, await vv(fv2.id)))) === 'invalid-state');
+    const frv = await fin.step(ctxOf(pm), fv2.id, 'reverse', 'Wrong supplier', await vv(fv2.id));
+    const fv2r = await fin.voucher(ctxOf(pm), fv2.id);
+    record('finance: the reversal is a new posted voucher with the sides swapped, and the original points at it',
+      frv.number === 3 && fv2r.reversedById === frv.reversalId && (await fin.voucher(ctxOf(pm), frv.reversalId!)).lines[0]?.credit === '1200000');
+    const ffx = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', description: 'EUR deposit', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' }, L('311001', '0', '1300000000')] });
+    record('finance: a foreign-currency line without its rate is refused; with the rate of its date it is kept', !!ffx.id
+      && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000' }, L('311001', '0', '1300000000')] }))) === 'voucher-invalid');
+    const ftb = await fin.trial(ctxOf(pm), le, { from: '2026-03-21', to: '2026-06-30' });
+    const fleaves = ftb.rows.filter((x) => x.level === 3);
+    const ftot = (k: 'closingDebit' | 'closingCredit') => fleaves.reduce((n, x) => n + Number(x[k]), 0);
+    const fst = await fin.statements(ctxOf(pm), le, '2026-06-30');
+    const fled = await fin.ledger(ctxOf(pm), le, { account: '211001', from: '2026-03-21', to: '2026-06-30' });
+    record('finance: from posted vouchers only, the trial balance balances, the balance sheet balances, a ledger runs to zero after the reversal',
+      ftot('closingDebit') === ftot('closingCredit') && ftb.rows.find((x) => x.code === '111001')?.closingDebit === '5000000' && fst.balanced && fled.closing === '0' && fled.rows.length === 2, JSON.stringify({ d: ftot('closingDebit'), c: ftot('closingCredit'), s: fst.balanced }));
+    const fper1 = fyrs.items[0]!.periods[0]!;
+    record('finance: a period does not close while a voucher in it waits to be posted', (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, true, null))) === 'open-vouchers');
+    await fin.step(ctxOf(pm), fown.id, 'uncheck', null, await vv(fown.id));
+    await fin.step(ctxOf(pm), fown.id, 'void', null, await vv(fown.id));
+    await fin.setPeriod(ctxOf(pm), le, fper1.id, true, null);
+    const flate = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-15', lines: [L('111001', '10', '0'), L('311001', '0', '10')] });
+    record('finance: a closed period takes nothing; it is reopened only with a reason', (await slug(fin.step(ctxOf(planner), flate.id, 'check', null, await vv(flate.id)))) === 'period-closed'
+      && (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, false, null))) === 'validation');
 
   } finally {
     await app.close();

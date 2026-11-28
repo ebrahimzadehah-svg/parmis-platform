@@ -29,7 +29,7 @@ export const PROFILE_LEVELS = ['company', 'legal-entity', 'operational-unit', 'p
 export type ProfileLevel = (typeof PROFILE_LEVELS)[number];
 
 /* the modules that take a profile (business modules with behaviour that changes with it) */
-export const PROFILED_MODULES = ['hse-quality', 'quality', 'site', 'project-controls', 'forms'] as const;
+export const PROFILED_MODULES = ['hse-quality', 'quality', 'finance', 'site', 'project-controls', 'forms'] as const;
 export type ProfiledModule = (typeof PROFILED_MODULES)[number];
 
 export type ControlBasis = 'legal' | 'safety' | 'security' | 'governance';
@@ -50,6 +50,9 @@ export interface Control {
 }
 
 export const CONTROLS: readonly Control[] = [
+  /* ---------- finance (ADR-050) ---------- */
+  { id: 'finance.independent-posting', module: 'finance', from: 'professional', enforced: true,
+    name: n('A voucher is posted by someone other than its author', 'Une écriture est validée par une autre personne que son auteur', 'سند را کسی جز نویسنده‌اش قطعی می‌کند') },
   /* ---------- quality assurance and control (ADR-049) ---------- */
   { id: 'quality.independent-verification', module: 'quality', from: 'professional', enforced: true,
     name: n('Someone other than its requester records an inspection result; someone other than its author approves and verifies a nonconformity; someone other than who did it closes a punch item', 'Une autre personne que le demandeur saisit le résultat ; une autre que l\'auteur approuve et vérifie une non-conformité ; une autre que l\'exécutant clôt une réserve', 'نتیجه‌ی بازرسی را کسی جز درخواست‌کننده ثبت می‌کند؛ تصمیم و راستی‌آزمایی عدم انطباق با کسی جز ثبت‌کننده است؛ پانچ را کسی جز انجام‌دهنده می‌بندد') },

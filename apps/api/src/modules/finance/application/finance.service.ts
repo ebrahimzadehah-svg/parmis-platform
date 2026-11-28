@@ -1,0 +1,381 @@
+/* The general ledger of each legal entity, step F-1 (ADR-050; docs/modules/FINANCE_DESIGN.md). A book is set up once per
+   legal entity (standard, calendar, currency, starting chart); vouchers go note → draft → checked → posted, are numbered
+   permanently and gap-free per fiscal year when posted, never change once posted and are corrected by their reversal; a
+   closed period takes nothing; balances, ledgers, the trial balance and the statements come from posted lines only.
+   Rights are checked at the legal entity. Rules: @pax/domain ledger.ts. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import Decimal from 'decimal.js';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import {
+  FR_CHART, IR_CHART, checkChart, checkVoucher, checkVoucherStep, dn2iso, fiscalPeriods, j2dn, jMonthLen, kindOf, levelOf, natureOf, postable, reverseLines, statements, trialBalance, voucherTarget,
+  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep,
+} from '@pax/domain';
+import type { RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, ProfileService } from '../../company-core/public-api';
+import { IdentityService } from '../../identity/public-api';
+
+type Row = Record<string, any>;
+const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
+const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
+const iso = (v: unknown) => (v ? `${String(v).replace(' ', 'T')}Z` : null);
+const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
+const invalid = (m: string, path: string) => new ProblemException(400, 'validation', m, {}, [{ path, message: 'invalid' }]);
+const state = (m: string) => new ProblemException(409, 'invalid-state', m);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const P = { view: 'finance.ledger.view', write: 'finance.voucher.write', post: 'finance.voucher.post', chart: 'finance.chart.manage', period: 'finance.period.manage' } as const;
+const RESULT: Record<ChartStandard, string> = { ir: '311301', fr: '120000' };
+const num = (v: unknown) => new Decimal(v === null || v === undefined ? 0 : String(v));
+
+export interface BookSetup { standard: ChartStandard; calendar: FiscalCalendar; currency: string; decimals: number; firstYear: number; template: 'standard' | 'empty' }
+export interface LineInput { account: string; details?: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null }
+export interface VoucherInput { date: string; description?: string | null; reference?: string | null; lines: LineInput[]; state?: 'note' | 'draft'; expectedVersion?: number }
+
+@Injectable()
+export class FinanceService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(ProfileService) private readonly profiles: ProfileService,
+    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('The books are kept by people'); return ctx.actor.userId; }
+  private async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
+  /* the person's rights on the books of a legal entity */
+  async rights(ctx: RequestContext, le: string) {
+    const me = this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const e = await db.selectFrom('core_legal_entities').select(['id', 'name', 'country', 'currency']).where('id', '=', toBin(le)).executeTakeFirst();
+    if (!e) throw notFound();
+    const scope = { projectId: null, legalEntityId: le, orgUnitId: null } as never;
+    const ok = async (p: string) => (await this.authz.check(ctx, p, scope)).allowed;
+    const [view, write, post, chart, period] = await Promise.all([ok(P.view), ok(P.write), ok(P.post), ok(P.chart), ok(P.period)]);
+    if (!(view || write || post || chart || period)) throw denied('Not on the books of this company');
+    return { me, db, entity: { id: le, name: e.name as string, country: e.country as string, currency: e.currency as string }, view: view || write || post, write, post, chart, period };
+  }
+  private async book(db: Kysely<any>, le: string) {
+    const b = await db.selectFrom('fin_books').selectAll().where('legal_entity_id', '=', toBin(le)).executeTakeFirst();
+    return b ? { standard: b.standard as ChartStandard, calendar: b.calendar as FiscalCalendar, currency: b.currency as string, decimals: Number(b.decimals), resultAccount: b.result_account as string, detailTitles: json<string[]>(b.detail_titles, []) } : null;
+  }
+  private async needBook(db: Kysely<any>, le: string) { const b = await this.book(db, le); if (!b) throw state('The books of this company are not set up yet'); return b; }
+  private async independent(db: Kysely<any>) { return (await this.profiles.effective(db, 'finance', { projectId: null, unitId: null }).catch(() => null))?.active('finance.independent-posting') ?? true; }
+
+  /* ---------------------------------------------------------------- the legal entities and their books */
+  async entities(ctx: RequestContext) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const rows = await db.selectFrom('core_legal_entities').select(['id', 'name', 'country', 'currency']).orderBy('name').execute();
+    const out = [];
+    for (const r of rows) {
+      const le = fromBin(r.id);
+      const ri = await this.rights(ctx, le).catch(() => null);
+      if (!ri) continue;
+      out.push({ id: le, name: r.name as string, country: r.country as string, currency: r.currency as string, book: await this.book(db, le), can: { write: ri.write, post: ri.post, chart: ri.chart, period: ri.period } });
+    }
+    return { items: out };
+  }
+
+  async setup(ctx: RequestContext, le: string, b: BookSetup): Promise<void> {
+    const r = await this.rights(ctx, le);
+    if (!r.chart) throw denied('Setting up the books needs the right to manage the chart of accounts');
+    if (await this.book(r.db, le)) throw state('The books of this company are already set up');
+    const template = b.template === 'empty' ? [] : b.standard === 'ir' ? IR_CHART : FR_CHART;
+    const resultAccount = RESULT[b.standard];
+    await r.db.transaction().execute(async (trx) => {
+      await trx.insertInto('fin_books').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), standard: b.standard, calendar: b.calendar, currency: b.currency, decimals: b.decimals, result_account: resultAccount, detail_titles: JSON.stringify([]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      for (const [code, name] of template) {
+        await trx.insertInto('fin_accounts').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, nature: natureOf(code, b.standard), kind: kindOf(code, b.standard), active: true, details: JSON.stringify(['optional', 'optional', 'optional', 'optional']), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      }
+      await this.insertYear(trx, le, b.firstYear, b.calendar, r.me);
+      await this.audit.record(trx, ctx, { action: 'finance.book.setup', objectModule: 'finance', objectType: 'book', objectId: le, changes: { standard: b.standard, calendar: b.calendar, currency: b.currency, accounts: template.length, firstYear: b.firstYear } });
+    });
+  }
+  private async insertYear(trx: Kysely<any>, le: string, year: number, calendar: FiscalCalendar, me: string) {
+    const periods = fiscalPeriods(year, calendar, { j2iso: (y, m, d) => dn2iso(j2dn(y, m, d)), jMonthLen });
+    const yid = uuidv7();
+    await trx.insertInto('fin_fiscal_years').values({ id: toBin(yid), legal_entity_id: toBin(le), year, starts_on: periods[0]!.from, ends_on: periods[11]!.to, state: 'open', created_by: toBin(me), updated_by: toBin(me) }).execute();
+    for (const p of periods) await trx.insertInto('fin_periods').values({ id: toBin(uuidv7()), fiscal_year_id: toBin(yid), no: p.no, starts_on: p.from, ends_on: p.to, state: 'open', created_by: toBin(me), updated_by: toBin(me) }).execute();
+    return yid;
+  }
+
+  /* ---------------------------------------------------------------- chart and details */
+  async chart(ctx: RequestContext, le: string) {
+    const r = await this.rights(ctx, le);
+    const b = await this.needBook(r.db, le);
+    const rows = await r.db.selectFrom('fin_accounts').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('code').execute();
+    const used = new Set((await r.db.selectFrom('fin_voucher_lines').select('account').distinct().where('legal_entity_id', '=', toBin(le)).execute()).map((x) => x.account as string));
+    return { book: b, items: rows.map((a) => ({ code: a.code as string, name: a.name as string, level: levelOf(a.code, b.standard), postable: postable(a.code, b.standard), nature: a.nature, kind: a.kind, active: Boolean(a.active), details: json<DetailUse[]>(a.details, []), currency: a.currency ?? null, used: used.has(a.code) })), can: { chart: r.chart } };
+  }
+  async saveAccount(ctx: RequestContext, le: string, b: { code: string; name: string; nature?: 'debit' | 'credit' | 'either'; active?: boolean; details?: DetailUse[]; currency?: string | null }): Promise<void> {
+    const r = await this.rights(ctx, le);
+    if (!r.chart) throw denied('Managing the chart of accounts');
+    const book = await this.needBook(r.db, le);
+    const all = (await r.db.selectFrom('fin_accounts').select('code').where('legal_entity_id', '=', toBin(le)).execute()).map((x) => ({ code: x.code as string }));
+    const cur = await r.db.selectFrom('fin_accounts').selectAll().where('legal_entity_id', '=', toBin(le)).where('code', '=', b.code).executeTakeFirst();
+    if (!cur) {
+      const issues = checkChart([...all, { code: b.code }], book.standard).filter((i) => i.code === b.code);
+      if (issues.length) throw new ProblemException(400, 'validation', 'The code does not fit the chart', {}, issues.map((i) => ({ path: 'code', message: i.issue })));
+    }
+    const details = b.details ?? (cur ? json<DetailUse[]>(cur.details, []) : ['optional', 'optional', 'optional', 'optional']);
+    await r.db.transaction().execute(async (trx) => {
+      if (cur) await trx.updateTable('fin_accounts').set((eb) => ({ name: b.name, ...(b.nature ? { nature: b.nature } : {}), ...(b.active !== undefined ? { active: b.active } : {}), details: JSON.stringify(details), currency: b.currency ?? null, updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
+      else await trx.insertInto('fin_accounts').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code: b.code, name: b.name, nature: b.nature ?? natureOf(b.code, book.standard), kind: kindOf(b.code, book.standard), active: b.active ?? true, details: JSON.stringify(details), currency: b.currency ?? null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: cur ? 'finance.account.changed' : 'finance.account.added', objectModule: 'finance', objectType: 'account', changes: { entity: le, code: b.code, name: b.name, active: b.active ?? null, details } });
+    });
+  }
+  async details(ctx: RequestContext, le: string) {
+    const r = await this.rights(ctx, le);
+    const rows = await r.db.selectFrom('fin_details').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('code').execute();
+    return { items: rows.map((d) => ({ code: d.code as string, name: d.name as string, type: d.type as string, nationalId: d.national_id ?? null, active: Boolean(d.active) })), can: { chart: r.chart } };
+  }
+  async saveDetail(ctx: RequestContext, le: string, b: { code: string; name: string; type: string; nationalId?: string | null; active?: boolean }): Promise<void> {
+    const r = await this.rights(ctx, le);
+    if (!(r.chart || r.write)) throw denied('Adding a detail account');
+    const cur = await r.db.selectFrom('fin_details').select(['id']).where('legal_entity_id', '=', toBin(le)).where('code', '=', b.code).executeTakeFirst();
+    if (cur) await r.db.updateTable('fin_details').set((eb) => ({ name: b.name, type: b.type, national_id: b.nationalId ?? null, ...(b.active !== undefined ? { active: b.active } : {}), updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
+    else await r.db.insertInto('fin_details').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code: b.code, name: b.name, type: b.type, national_id: b.nationalId ?? null, active: b.active ?? true, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+  }
+
+  /* ---------------------------------------------------------------- fiscal years and periods */
+  async years(ctx: RequestContext, le: string) {
+    const r = await this.rights(ctx, le);
+    await this.needBook(r.db, le);
+    const ys = await r.db.selectFrom('fin_fiscal_years').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('year', 'desc').execute();
+    const ps = ys.length ? await r.db.selectFrom('fin_periods').selectAll().where('fiscal_year_id', 'in', ys.map((y) => y.id)).orderBy('no').execute() : [];
+    return { items: ys.map((y) => ({ id: fromBin(y.id), year: Number(y.year), startsOn: day(y.starts_on)!, endsOn: day(y.ends_on)!, state: y.state, lastNumber: Number(y.last_number), periods: ps.filter((p) => fromBin(p.fiscal_year_id) === fromBin(y.id)).map((p) => ({ id: fromBin(p.id), no: Number(p.no), from: day(p.starts_on)!, to: day(p.ends_on)!, state: p.state })) })), can: { period: r.period } };
+  }
+  async addYear(ctx: RequestContext, le: string): Promise<{ year: number }> {
+    const r = await this.rights(ctx, le);
+    if (!r.period) throw denied('Opening a fiscal year');
+    const b = await this.needBook(r.db, le);
+    const last = await r.db.selectFrom('fin_fiscal_years').select(['year']).where('legal_entity_id', '=', toBin(le)).orderBy('year', 'desc').executeTakeFirst();
+    const year = Number(last?.year ?? 0) + 1;
+    await r.db.transaction().execute(async (trx) => { await this.insertYear(trx, le, year, b.calendar, r.me); await this.audit.record(trx, ctx, { action: 'finance.year.opened', objectModule: 'finance', objectType: 'fiscal-year', changes: { entity: le, year } }); });
+    return { year };
+  }
+  async setPeriod(ctx: RequestContext, le: string, periodId: string, close: boolean, reason: string | null): Promise<void> {
+    const r = await this.rights(ctx, le);
+    if (!r.period) throw denied('Closing and reopening periods');
+    const p = await r.db.selectFrom('fin_periods as p').innerJoin('fin_fiscal_years as y', 'y.id', 'p.fiscal_year_id').select(['p.id', 'p.state', 'p.no', 'p.starts_on', 'p.ends_on', 'y.state as ystate', 'y.legal_entity_id']).where('p.id', '=', toBin(periodId)).executeTakeFirst();
+    if (!p || fromBin(p.legal_entity_id) !== le) throw notFound();
+    if (p.ystate === 'closed') throw state('The fiscal year is closed');
+    if (!close && !reason?.trim()) throw invalid('Say why the period is reopened', 'reason');
+    if (close) {
+      /* nothing waits half-done in a period that closes */
+      const open = await r.db.selectFrom('fin_vouchers').select((eb: any) => eb.fn.countAll().as('n')).where('legal_entity_id', '=', toBin(le)).where('state', 'in', ['draft', 'checked']).where('date', '>=', day(p.starts_on)).where('date', '<=', day(p.ends_on)).executeTakeFirst() as { n: number };
+      if (Number(open.n) > 0) throw new ProblemException(409, 'open-vouchers', `${open.n} voucher(s) of the period are not posted yet`);
+    }
+    await r.db.transaction().execute(async (trx) => {
+      await trx.updateTable('fin_periods').set({ state: close ? 'closed' : 'open', closed_by: close ? toBin(r.me) : null, closed_at: close ? instant(new Date()) : null, updated_by: toBin(r.me), updated_at: instant(new Date()) }).where('id', '=', p.id).execute();
+      await this.audit.record(trx, ctx, { action: close ? 'finance.period.closed' : 'finance.period.reopened', objectModule: 'finance', objectType: 'period', objectId: periodId, changes: { entity: le, no: Number(p.no), reason } });
+    });
+  }
+  private async yearAt(db: Kysely<any>, le: string, date: string) {
+    const y = await db.selectFrom('fin_fiscal_years').selectAll().where('legal_entity_id', '=', toBin(le)).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
+    if (!y) throw new ProblemException(400, 'no-fiscal-year', 'No fiscal year covers this date', {}, [{ path: 'date', message: 'year' }]);
+    const p = await db.selectFrom('fin_periods').select(['state']).where('fiscal_year_id', '=', y.id).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
+    return { y, open: y.state === 'open' && p?.state === 'open' };
+  }
+
+  /* ---------------------------------------------------------------- vouchers */
+  private async accountsMap(db: Kysely<any>, le: string) {
+    const rows = await db.selectFrom('fin_accounts').selectAll().where('legal_entity_id', '=', toBin(le)).execute();
+    return new Map<string, Account>(rows.map((a) => [a.code as string, { code: a.code, name: a.name, active: Boolean(a.active), details: json<DetailUse[]>(a.details, []), nature: a.nature, kind: a.kind }]));
+  }
+  private lines(b: LineInput[]): VoucherLine[] {
+    return b.map((l) => ({ account: l.account.trim(), details: [0, 1, 2, 3].map((i) => l.details?.[i]?.trim() || null), debit: l.debit || '0', credit: l.credit || '0', currency: l.currency || null, fxAmount: l.fxAmount || null, rate: l.rate || null, description: l.description ?? null }));
+  }
+  private async validate(db: Kysely<any>, le: string, lines: VoucherLine[], book: Awaited<ReturnType<FinanceService['needBook']>>, strict: boolean) {
+    const check = checkVoucher(lines, { accounts: await this.accountsMap(db, le), standard: book.standard, bookCurrency: book.currency, decimals: book.decimals });
+    /* a detail named must exist and be active */
+    const codes = [...new Set(lines.flatMap((l) => l.details.filter((x): x is string => !!x)))];
+    const known = codes.length ? new Set((await db.selectFrom('fin_details').select('code').where('legal_entity_id', '=', toBin(le)).where('code', 'in', codes).where('active', '=', true).execute()).map((x) => x.code as string)) : new Set<string>();
+    const unknownDetails = codes.filter((c) => !known.has(c));
+    const valid = check.lines.length === 0 && check.balanced && check.enough && unknownDetails.length === 0;
+    if (strict && !valid) throw new ProblemException(400, 'voucher-invalid', check.balanced ? 'Some lines are not valid' : `Debits and credits differ by ${check.difference}`, {}, [
+      ...check.lines.map((x) => ({ path: `lines.${x.index}`, message: `${x.issue}${x.level ? `:${x.level}` : ''}` })), ...unknownDetails.map((c) => ({ path: 'details', message: `unknown:${c}` })), ...(!check.enough ? [{ path: 'lines', message: 'two' }] : []), ...(!check.balanced ? [{ path: 'balance', message: check.difference }] : []),
+    ]);
+    return { check, valid, unknownDetails };
+  }
+  private async insertLines(trx: Kysely<any>, vid: string, le: string, lines: VoucherLine[]) {
+    await trx.deleteFrom('fin_voucher_lines').where('voucher_id', '=', toBin(vid)).execute();
+    for (const [i, l] of lines.entries()) await trx.insertInto('fin_voucher_lines').values({ id: toBin(uuidv7()), voucher_id: toBin(vid), legal_entity_id: toBin(le), seq: i + 1, account: l.account, d1: l.details[0] ?? null, d2: l.details[1] ?? null, d3: l.details[2] ?? null, d4: l.details[3] ?? null, debit: l.debit, credit: l.credit, currency: l.currency ?? null, fx_amount: l.fxAmount ?? null, rate: l.rate ?? null, description: l.description ?? null }).execute();
+  }
+  async createVoucher(ctx: RequestContext, le: string, b: VoucherInput): Promise<{ id: string; draftNo: number }> {
+    const r = await this.rights(ctx, le);
+    if (!r.write) throw denied('Writing vouchers');
+    const book = await this.needBook(r.db, le);
+    const lines = this.lines(b.lines);
+    const st = b.state ?? 'draft';
+    const { check } = await this.validate(r.db, le, lines, book, st === 'draft');
+    const id = uuidv7();
+    return r.db.transaction().execute(async (trx) => {
+      const { y } = await this.yearAt(trx, le, b.date);
+      const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_draft']).where('id', '=', y.id).forUpdate().executeTakeFirst();
+      const draftNo = Number(fy!.last_draft) + 1;
+      await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', y.id).execute();
+      await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: y.id, draft_no: draftNo, date: b.date, description: b.description ?? null, reference: b.reference ?? null, state: st, kind: 'manual', author: toBin(r.me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: r.me, step: st, note: null }]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.insertLines(trx, id, le, lines);
+      await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: st, total: check.debit, lines: lines.length } });
+      return { id, draftNo };
+    });
+  }
+  private async voucherRow(ctx: RequestContext, id: string) {
+    const db = this.database.tenant(ctx);
+    const v = await db.selectFrom('fin_vouchers').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!v) throw notFound();
+    const r = await this.rights(ctx, fromBin(v.legal_entity_id)).catch(() => { throw notFound(); });
+    return { v, r, le: fromBin(v.legal_entity_id) };
+  }
+  async updateVoucher(ctx: RequestContext, id: string, b: VoucherInput): Promise<void> {
+    const { v, r, le } = await this.voucherRow(ctx, id);
+    if (!r.write) throw denied('Writing vouchers');
+    if (v.state !== 'note' && v.state !== 'draft') throw state('Only a note or a draft is changed; a posted voucher is reversed');
+    if (v.kind !== 'manual') throw state('A voucher made by the system is not changed by hand');
+    if (b.expectedVersion !== undefined && b.expectedVersion !== Number(v.version)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    const book = await this.needBook(r.db, le);
+    const lines = this.lines(b.lines);
+    const { check } = await this.validate(r.db, le, lines, book, v.state === 'draft');
+    const { y } = await this.yearAt(r.db, le, b.date);
+    if (fromBin(y.id) !== fromBin(v.fiscal_year_id)) throw invalid('A voucher stays in its fiscal year', 'date');
+    await r.db.transaction().execute(async (trx) => {
+      await trx.updateTable('fin_vouchers').set((eb) => ({ date: b.date, description: b.description ?? null, reference: b.reference ?? null, total: check.debit, updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+      await this.insertLines(trx, id, le, lines);
+      await this.audit.record(trx, ctx, { action: 'finance.voucher.changed', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { total: check.debit, lines: lines.length } });
+    });
+  }
+  async step(ctx: RequestContext, id: string, step: VoucherStep, note: string | null, expectedVersion: number): Promise<{ number: number | null; reversalId: string | null }> {
+    const { v, r, le } = await this.voucherRow(ctx, id);
+    if (expectedVersion !== Number(v.version)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    const book = await this.needBook(r.db, le);
+    const lines = await this.storedLines(r.db, id);
+    const { valid } = await this.validate(r.db, le, lines, book, false);
+    /* a reversal is dated on the original's date when its period is open, else today */
+    const today = new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+    const own = await this.yearAt(r.db, le, day(v.date)!).catch(() => ({ open: false }));
+    const todayOpen = step === 'reverse' && !own.open ? (await this.yearAt(r.db, le, today).catch(() => ({ open: false }))).open : false;
+    const open = own.open || todayOpen;
+    const date = own.open ? day(v.date)! : today;
+    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: fromBin(v.author) === r.me, post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' });
+    if (issue === 'not-allowed') throw denied(step === 'post' || step === 'reverse' ? 'Posting needs the right to post vouchers' : 'Writing vouchers');
+    if (issue === 'self-posting') throw denied('Someone other than its author posts it');
+    if (issue === 'period') throw new ProblemException(409, 'period-closed', 'The period of this voucher is closed');
+    if (issue === 'invalid') await this.validate(r.db, le, lines, book, true);
+    if (issue) throw state(`"${step}" is not possible from "${v.state}"`);
+    if (step === 'reverse' && v.reversed_by_id) throw state('This voucher is already reversed');
+    const now = instant(new Date());
+    return r.db.transaction().execute(async (trx) => {
+      let number: number | null = null; let reversalId: string | null = null;
+      const hist = JSON.stringify([...json<unknown[]>(v.history, []), { at: new Date().toISOString(), by: r.me, step, note }].slice(-60));
+      if (step === 'post') {
+        const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_number']).where('id', '=', v.fiscal_year_id).forUpdate().executeTakeFirst();
+        number = Number(fy!.last_number) + 1;
+        await trx.updateTable('fin_fiscal_years').set({ last_number: number }).where('id', '=', v.fiscal_year_id).execute();
+        await trx.updateTable('fin_vouchers').set((eb) => ({ state: 'posted', number, posted_by: toBin(r.me), posted_at: now, history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).where('state', '=', 'checked').execute();
+      } else if (step === 'reverse') {
+        /* the reversal is a new posted voucher dated in an open period (the original's date if open, else today) */
+        const rdate = date;
+        const ry = await this.yearAt(trx, le, rdate);
+        if (!ry.open) throw new ProblemException(409, 'period-closed', 'No open period to post the reversal');
+        const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_number', 'last_draft']).where('id', '=', ry.y.id).forUpdate().executeTakeFirst();
+        number = Number(fy!.last_number) + 1;
+        reversalId = uuidv7();
+        await trx.updateTable('fin_fiscal_years').set({ last_number: number, last_draft: Number(fy!.last_draft) + 1 }).where('id', '=', ry.y.id).execute();
+        await trx.insertInto('fin_vouchers').values({ id: toBin(reversalId), legal_entity_id: toBin(le), fiscal_year_id: ry.y.id, number, draft_no: Number(fy!.last_draft) + 1, date: rdate, description: `↺ ${v.description ?? ''}`.slice(0, 1000), reference: v.number ? String(v.number) : null, state: 'posted', kind: 'reversal', reverses_id: v.id, author: toBin(r.me), posted_by: toBin(r.me), posted_at: now, total: v.total, history: JSON.stringify([{ at: new Date().toISOString(), by: r.me, step: 'reverse', note }]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+        await this.insertLines(trx, reversalId, le, reverseLines(lines));
+        await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(reversalId!), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+      } else {
+        const to = voucherTarget(step);
+        await trx.updateTable('fin_vouchers').set((eb) => ({ state: to, ...(step === 'check' ? { checked_by: toBin(r.me), checked_at: now } : step === 'uncheck' ? { checked_by: null, checked_at: null } : {}), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+      }
+      await this.audit.record(trx, ctx, { action: `finance.voucher.${step}`, objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, from: v.state, number, reversal: reversalId, note } });
+      return { number, reversalId };
+    });
+  }
+  private async storedLines(db: Kysely<any>, id: string): Promise<VoucherLine[]> {
+    const rows = await db.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', toBin(id)).orderBy('seq').execute();
+    return rows.map((l) => ({ account: l.account, details: [l.d1, l.d2, l.d3, l.d4], debit: num(l.debit).toString(), credit: num(l.credit).toString(), currency: l.currency ?? null, fxAmount: l.fx_amount === null ? null : num(l.fx_amount).toString(), rate: l.rate === null ? null : num(l.rate).toString(), description: l.description ?? null }));
+  }
+  async voucher(ctx: RequestContext, id: string) {
+    const { v, r, le } = await this.voucherRow(ctx, id);
+    const book = await this.needBook(r.db, le);
+    const lines = await this.storedLines(r.db, id);
+    const { check, unknownDetails } = await this.validate(r.db, le, lines, book, false);
+    const accounts = await this.accountsMap(r.db, le);
+    const { open } = await this.yearAt(r.db, le, day(v.date)!).catch(() => ({ open: false }));
+    const independent = await this.independent(r.db);
+    const author = fromBin(v.author) === r.me;
+    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open, valid: true, system: v.kind !== 'manual' }) === null && !(s === 'reverse' && v.reversed_by_id));
+    return {
+      id, entity: r.entity, book, number: v.number === null ? null : Number(v.number), draftNo: Number(v.draft_no), date: day(v.date)!, description: v.description ?? null, reference: v.reference ?? null, state: v.state as VoucherState, kind: v.kind as string,
+      reversesId: v.reverses_id ? fromBin(v.reverses_id) : null, reversedById: v.reversed_by_id ? fromBin(v.reversed_by_id) : null, author: fromBin(v.author), checkedBy: v.checked_by ? fromBin(v.checked_by) : null, postedBy: v.posted_by ? fromBin(v.posted_by) : null, postedAt: iso(v.posted_at),
+      lines: lines.map((l) => ({ ...l, accountName: accounts.get(l.account)?.name ?? null })), check, unknownDetails, periodOpen: open, version: Number(v.version), history: json<{ at: string; by: string; step: string; note: string | null }[]>(v.history, []),
+      can: { edit: (v.state === 'note' || v.state === 'draft') && r.write && v.kind === 'manual', steps, selfPosting: independent && author && v.state === 'checked' },
+      names: await this.names([fromBin(v.author), v.checked_by ? fromBin(v.checked_by) : '', v.posted_by ? fromBin(v.posted_by) : '', ...json<{ by: string }[]>(v.history, []).map((h) => h.by)]),
+    };
+  }
+  async vouchers(ctx: RequestContext, le: string, q: { from?: string; to?: string; state?: string; q?: string }) {
+    const r = await this.rights(ctx, le);
+    await this.needBook(r.db, le);
+    let sel = r.db.selectFrom('fin_vouchers').selectAll().where('legal_entity_id', '=', toBin(le));
+    if (q.from) sel = sel.where('date', '>=', q.from);
+    if (q.to) sel = sel.where('date', '<=', q.to);
+    if (q.state) sel = sel.where('state', '=', q.state);
+    if (q.q) sel = sel.where((eb) => eb.or([eb('description', 'like', `%${q.q}%`), eb('reference', 'like', `%${q.q}%`)]));
+    const rows = await sel.orderBy('date', 'desc').orderBy('draft_no', 'desc').limit(500).execute();
+    return { items: rows.map((v) => ({ id: fromBin(v.id), number: v.number === null ? null : Number(v.number), draftNo: Number(v.draft_no), date: day(v.date)!, description: v.description ?? null, reference: v.reference ?? null, state: v.state, kind: v.kind, total: num(v.total).toString(), author: fromBin(v.author), reversed: !!v.reversed_by_id })), can: { write: r.write, post: r.post }, names: await this.names(rows.map((v) => fromBin(v.author))) };
+  }
+
+  /* ---------------------------------------------------------------- reports (posted lines only) */
+  private async posted(db: Kysely<any>, le: string, to: string): Promise<PostedLine[]> {
+    const rows = await db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').select(['l.account', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'v.date'])
+      .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('v.date', '<=', to).execute();
+    return rows.map((x) => ({ account: x.account, date: day(x.date)!, debit: num(x.debit).toString(), credit: num(x.credit).toString(), details: [x.d1, x.d2, x.d3, x.d4] }));
+  }
+  async trial(ctx: RequestContext, le: string, q: { from: string; to: string; level?: number; detail?: number }) {
+    const r = await this.rights(ctx, le);
+    if (!r.view) throw denied('Reading the books');
+    const book = await this.needBook(r.db, le);
+    const rows = trialBalance(await this.posted(r.db, le, q.to), book.standard, q.from, q.to, { level: q.level, decimals: book.decimals, detailLevel: q.detail });
+    const names = new Map((await r.db.selectFrom('fin_accounts').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a) => [a.code as string, a.name as string]));
+    const dnames = new Map((await r.db.selectFrom('fin_details').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a) => [a.code as string, a.name as string]));
+    return { book, from: q.from, to: q.to, rows: rows.map((x) => { const [code, det] = x.account.split('|'); return { ...x, code: code!, detail: det ?? null, name: names.get(code!) ?? null, detailName: det ? dnames.get(det) ?? null : null }; }) };
+  }
+  async ledger(ctx: RequestContext, le: string, q: { account: string; from: string; to: string; detail?: string }) {
+    const r = await this.rights(ctx, le);
+    if (!r.view) throw denied('Reading the books');
+    const book = await this.needBook(r.db, le);
+    let sel = r.db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id')
+      .select(['v.id', 'v.number', 'v.date', 'v.description as vdesc', 'l.description', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'l.account', 'l.currency', 'l.fx_amount'])
+      .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('l.account', 'like', `${q.account}%`).where('v.date', '<=', q.to);
+    if (q.detail) sel = sel.where((eb) => eb.or([eb('l.d1', '=', q.detail!), eb('l.d2', '=', q.detail!), eb('l.d3', '=', q.detail!), eb('l.d4', '=', q.detail!)]));
+    const rows = await sel.orderBy('v.date').orderBy('v.number').execute();
+    let opening = new Decimal(0);
+    let run = new Decimal(0);
+    const out = [];
+    for (const x of rows) {
+      const v = num(x.debit).minus(num(x.credit));
+      if (day(x.date)! < q.from) { opening = opening.plus(v); continue; }
+      if (!out.length) run = opening;
+      run = run.plus(v);
+      out.push({ voucherId: fromBin(x.id), number: x.number === null ? null : Number(x.number), date: day(x.date)!, account: x.account, description: x.description ?? x.vdesc ?? null, details: [x.d1, x.d2, x.d3, x.d4], debit: num(x.debit).toFixed(book.decimals), credit: num(x.credit).toFixed(book.decimals), balance: run.toFixed(book.decimals), currency: x.currency ?? null, fxAmount: x.fx_amount === null ? null : num(x.fx_amount).toString() });
+    }
+    return { book, account: q.account, opening: opening.toFixed(book.decimals), closing: (out.length ? run : opening).toFixed(book.decimals), rows: out };
+  }
+  async statements(ctx: RequestContext, le: string, at: string) {
+    const r = await this.rights(ctx, le);
+    if (!r.view) throw denied('Reading the books');
+    const book = await this.needBook(r.db, le);
+    const { y } = await this.yearAt(r.db, le, at);
+    const s = statements(await this.posted(r.db, le, at), book.standard, day(y.starts_on)!, at, book.decimals);
+    const names = new Map((await r.db.selectFrom('fin_accounts').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).where('code', 'in', s.classes.map((c) => c.class).concat(['0'])).execute()).map((a) => [a.code as string, a.name as string]));
+    return { book, at, yearStart: day(y.starts_on)!, ...s, classes: s.classes.map((c) => ({ ...c, name: names.get(c.class) ?? null })) };
+  }
+}

@@ -79,6 +79,18 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'hse-quality')].filter((p) => all.includes(p)),
   },
   {
+    /* Finance (ADR-050): writes vouchers and reads the books of the companies of its scope */
+    key: 'accountant', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
+    name: { fa: 'حسابدار', en: 'Accountant', fr: 'Comptable' },
+    permissions: (all) => ['finance.ledger.view', 'finance.voucher.write'].filter((p) => all.includes(p)),
+  },
+  {
+    /* Finance (ADR-050): posts and reverses vouchers, keeps the chart and closes periods */
+    key: 'chief-accountant', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
+    name: { fa: 'رئیس حسابداری', en: 'Chief accountant', fr: 'Chef comptable' },
+    permissions: (all) => ofModule(all, 'finance'),
+  },
+  {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
     key: 'project-controller', version: 7, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
     name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },
