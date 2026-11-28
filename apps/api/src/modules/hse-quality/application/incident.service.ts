@@ -173,7 +173,7 @@ export class IncidentService {
       persons: persons.length, unclassified: persons.filter((p) => !p.injuryClass).length, natureConflicts: persons.filter(belowNature).length,
       toVerify: r.to_verify ? json<string[]>(r.to_verify).length : 0,
       investigationMissing: r.status === 'investigating' ? investigationBlocks((await this.investigations.load(db, r)).w, f.formal) : [],
-      stagesOpen: { rca: live && r.status === 'investigating' ? await this.stagesBefore(db, r.id, 'rca') : null, closure: live && r.status !== 'investigating' ? await this.stagesBefore(db, r.id, 'closure') : null },
+      stagesOpen: { rca: live && r.status === 'investigating' ? await this.stagesBefore(db, fromBin(r.id), 'rca') : null, closure: live && r.status !== 'investigating' ? await this.stagesBefore(db, fromBin(r.id), 'closure') : null },
       actions: { inWork: inWork.length, toVerify: acts.filter((x) => x.status === 'implemented').length, toReview: acts.filter((x) => x.status === 'verified').length, total: acts.filter((x) => x.status !== 'cancelled').length },
     });
     const dues = inWork.map((x) => day(x.due_on)).filter((x): x is string => !!x).sort();
