@@ -272,7 +272,7 @@ export class LessonService {
 
   private async recordOf(db: Kysely<any>, p: Place) {
     if (p.projectId) {
-      const x = await db.selectFrom('core_projects').select(['id', 'legal_entity_id', 'org_unit_id', 'operational_unit_id']).where('id', '=', toBin(p.projectId)).executeTakeFirst();
+      const x = await db.selectFrom('core_projects').select(['id', 'legal_entity_id', 'responsible_org_unit_id as org_unit_id', 'operational_unit_id']).where('id', '=', toBin(p.projectId)).executeTakeFirst();
       if (!x) return null;
       return { projectId: p.projectId, legalEntityId: fromBin(x.legal_entity_id), orgUnitId: x.org_unit_id ? fromBin(x.org_unit_id) : null, operationalUnitId: x.operational_unit_id ? fromBin(x.operational_unit_id) : null };
     }
