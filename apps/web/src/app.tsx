@@ -41,6 +41,7 @@ import { BuilderListPage, BuilderPage } from '@/pages/forms/builder';
 import { LessonPage, LessonsPage } from '@/pages/hse/lessons';
 import { ValidationPage } from '@/pages/hse/validation';
 import { CalendarsPage } from '@/pages/company/calendars';
+import { NcrPage } from '@/pages/quality/quality';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
 import { ObservationPage } from '@/pages/hse/record';
@@ -124,6 +125,7 @@ function Router() {
           case 'company': return <CompanyProfilePage />;
           case 'profiles': return <ProfilesPage />;
           case 'calendars': return <CalendarsPage />;
+          case 'quality': return second === 'ncr' && route.segments[2] ? <NcrPage key={route.segments[2]} id={route.segments[2]} /> : <NotFound />;
           case 'account': return second === 'access' ? <MyAccessPage /> : <AccountPage />;
           default: return <NotFound />;
         }

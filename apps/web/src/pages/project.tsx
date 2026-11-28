@@ -20,6 +20,7 @@ import { LookaheadPage } from './schedule/lookahead';
 import { FormsRegister } from './forms/register';
 import { SitePage } from './site/site';
 import { HsePage } from './hse/hse';
+import { QualityPage } from './quality/quality';
 import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
@@ -64,6 +65,7 @@ export function ProjectPage({ id }: { id: string }) {
             {pages.some((pg) => pg.path === 'changes') && <TabsContent value="changes"><ChangesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'daily') && <TabsContent value="daily"><SitePage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'hse') && <TabsContent value="hse"><HsePage projectId={id} projectCode={p.code} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'quality') && <TabsContent value="quality"><QualityPage kind="projects" id={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'report') && <TabsContent value="report"><ReportPage projectId={id} project={{ code: p.code, name: p.name }} /></TabsContent>}
             {formsOn && <TabsContent value="forms"><FormsRegister projectId={id} /></TabsContent>}
             <TabsContent value="modules"><ProjectModules id={id} scope={p.contractScope} /></TabsContent>

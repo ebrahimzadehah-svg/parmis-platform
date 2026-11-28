@@ -37,6 +37,7 @@ export const BUSINESS_MODULES: WebModule[] = [
   { key: 'equipment', icon: Wrench, scope: 'hybrid', pages: [] },
   { key: 'hse-quality', icon: ShieldCheck, scope: 'hybrid', pages: [
     { path: 'hse', labelKey: 'hse', permission: ['hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage'], scope: 'project' },
+    { path: 'quality', labelKey: 'quality', permission: ['hse-quality.quality.view', 'hse-quality.quality.request', 'hse-quality.quality.manage'], scope: 'project' },
   ] },
   { key: 'risk', icon: ShieldAlert, scope: 'hybrid', pages: [] },
   { key: 'energy', icon: Leaf, scope: 'hybrid', pages: [] },

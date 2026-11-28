@@ -19,6 +19,7 @@ import { navigate as go, useRoute } from '@/lib/router';
 import { FormsRegister } from '../forms/register';
 import { Shell } from '@/shell/shell';
 import { Exposure, IncidentRegister, QuickReport } from '../hse/hse';
+import { QualityPage } from '../quality/quality';
 import { Loaded, PageHeader, StatusBadge } from '../common';
 
 const STAGE_TONE: Record<string, 'info' | 'success' | 'warning' | 'neutral'> = { operation: 'success', maintenance: 'warning', decommissioning: 'neutral' };
@@ -173,6 +174,7 @@ export function UnitPage({ id }: { id: string }) {
   const tab = route.query.get('tab') ?? 'overview';
   /* ADR-047: a site, factory or plant reports and follows its own incidents, without a project */
   const safety = ready.access.modules.includes('hse-quality') && (can('hse-quality.report.create') || can('hse-quality.record.view'));
+  const quality = ready.access.modules.includes('hse-quality') && (can('hse-quality.quality.view') || can('hse-quality.quality.request') || can('hse-quality.quality.manage'));
   return (
     <Shell crumbs={[{ label: o.title, path: '/operations' }, { label: r.data ? `${r.data.code} — ${r.data.name}` : '…' }]}>
       <Loaded r={r}>{(u) => {
@@ -190,8 +192,9 @@ export function UnitPage({ id }: { id: string }) {
             </PageHeader>
             <Tabs value={tab} onValueChange={(v) => go(`/u/${id}`, { tab: v }, { replace: true })}>
             <TabsList><TabsTrigger value="overview">{t.project.overview}</TabsTrigger>{can('forms.entry.create') && <TabsTrigger value="forms">{t.forms.tab}</TabsTrigger>}
-              {safety && <TabsTrigger value="hse">{t.hse.tab}</TabsTrigger>}</TabsList>
+              {safety && <TabsTrigger value="hse">{t.hse.tab}</TabsTrigger>}{quality && <TabsTrigger value="quality">{t.quality.tab}</TabsTrigger>}</TabsList>
             {safety && <TabsContent value="hse" className="pt-4"><SiteSafety unitId={id} code={u.code} /></TabsContent>}
+            {quality && <TabsContent value="quality" className="pt-4"><QualityPage kind="units" id={id} /></TabsContent>}
             {can('forms.entry.create') && <TabsContent value="forms" className="pt-4"><FormsRegister projectId={null} unitId={id} /></TabsContent>}
             <TabsContent value="overview" className="pt-4">
             <div className="flex flex-col gap-4">

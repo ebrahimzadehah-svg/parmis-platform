@@ -20,6 +20,15 @@ every change on the host: [docs/ops/SERVER_CHANGELOG.md](docs/ops/SERVER_CHANGEL
   width). Design guide with audit and library evaluation: docs/design/VISUALIZATION_SYSTEM.md. ADR-046 records the
   enterprise-grade standard and the management profiles to come.
 
+### Quality control, step Q-1 (ADR-048) — 2026-11-28 [1405/09/08]
+- Inspection and test plans per work with hold, witness, review and internal points; a hold point not accepted stops
+  later requests (override by quality control with its reason); inspection requests numbered, linked to points by id,
+  results accepted, accepted with comments or rejected, new rounds; the requester does not record their own result.
+- Nonconformities: containment, disposition approved by someone other than its author, client agreement for use as is
+  and repair, cause, corrective actions on the shared register, closed only when verified with its actions closed.
+- Punch list A/B/C closed by quality control, not by who did it; dossier of each work; first-time pass and other
+  indicators. Quality tab in projects and sites. Selftest 514/514.
+
 ### Procedure-driven platform, phases 5b and 6: lessons and alerts, follow-up of actions, specialist validation (ADR-047) — 2026-11-28 [1405/09/08]
 - Lessons learned and safety alerts: drafted (also from an incident), reviewed, published by a manager other than the
   author where independence applies, who confirms nobody can be recognised; numbered (SA-, LL-), sent to the company or

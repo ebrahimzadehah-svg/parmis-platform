@@ -1,6 +1,6 @@
 # ماژول `hse-quality` — ایمنی، بهداشت، محیط زیست و کیفیت
 
-وضعیت: **H-1 ساخته شد** (PHASE6_PLAN 6.3a، ۱۴۰۵/۰۹/۰۶؛ Migrationهای `0041` و `0042`). فهرست امکانات قدیمی: [LEGACY_HSE_QUALITY_INVENTORY](LEGACY_HSE_QUALITY_INVENTORY.md).
+وضعیت: **H-1 ساخته شد؛ H-2 (کیفیت، گام Q-1) ساخته شد ۱۴۰۵/۰۹/۰۸، طراحی: [QUALITY_DESIGN](QUALITY_DESIGN.md)**؛ (PHASE6_PLAN 6.3a، ۱۴۰۵/۰۹/۰۶؛ Migrationهای `0041` و `0042`). فهرست امکانات قدیمی: [LEGACY_HSE_QUALITY_INVENTORY](LEGACY_HSE_QUALITY_INVENTORY.md).
 
 ## ۱. جایگاه
 
