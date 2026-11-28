@@ -482,6 +482,8 @@ function NcrHeader({ d, onStep, onEdit }: { d: NcrDetail; onStep: (s: string) =>
     { key: 'actions', label: nx.checks.actions, done: d.blockers.openActions === 0, blocking: true, how: d.blockers.openActions ? fill(q.openActions, { n: fmt.num(d.blockers.openActions) }) : undefined },
   ] : [];
   const ready = checks.every((c) => c.done);
+  /* as on the incident: when the step waits for something, the large button opens the place where it is done */
+  const fix = checks.find((c) => !c.done && c.onGo) ?? null;
   const others = d.can.steps.filter((s) => s !== main);
   return (
     <>
@@ -499,7 +501,8 @@ function NcrHeader({ d, onStep, onEdit }: { d: NcrDetail; onStep: (s: string) =>
       {d.state === 'void' ? <div className="mb-4"><Alert tone="warning">{fill(q.voided, { r: d.voidReason ?? '' })}</Alert></div> : <>
         <StageRail label={nx.rail} tone={canMain || d.state === 'closed' ? 'accent' : 'warning'} stages={flow.map((s, i) => ({ key: s, label: q.ncrStates[s], state: d.state === 'closed' || i < at ? 'done' : i === at ? 'current' : 'todo', hint: i === at && d.state !== 'closed' ? nx.now : undefined }))} />
         <NextActionCard kicker={nx.kicker} title={nx.titles[d.state]} body={`${nx.bodies[d.state]}${d.can.selfApproval && main && (main === 'approve' || main === 'verify') ? ` ${q.selfApproval}` : !canMain && d.state !== 'closed' && !others.length ? ` ${nx.waiting}` : ''}`} ready={ready || d.state === 'closed'} tone={d.state === 'closed' ? 'success' : undefined} checks={checks}
-          primary={canMain && <Button size="xl" variant="primary" disabled={!ready} onClick={() => onStep(main!)}>{(q.ncrSteps as Record<string, string>)[main!]}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button>}
+          primary={canMain ? <Button size="xl" variant="primary" disabled={!ready} onClick={() => onStep(main!)}>{(q.ncrSteps as Record<string, string>)[main!]}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button>
+            : fix ? <Button size="xl" variant="primary" data-testid="next-primary" onClick={fix.onGo}>{nx.fixCause}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button> : null}
           secondary={others.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-fg-2">{nx.others}:</span>{others.map((s) => <Button key={s} size="sm" variant="ghost" disabled={(s === 'approve' || s === 'verify') && d.can.selfApproval} onClick={() => onStep(s)}>{(q.ncrSteps as Record<string, string>)[s]}</Button>)}</div>}
           />
       </>}

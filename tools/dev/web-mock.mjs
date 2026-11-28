@@ -3,6 +3,7 @@
    PAX_API_DEV=http://127.0.0.1:3998 npm run dev -w @pax/web. Routes not listed answer an empty list or 204. */
 import http from 'node:http';
 import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
+import { ncrRoutes } from './mock-ncr-scenario.mjs';
 
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
@@ -222,7 +223,7 @@ const routes = [
   ['GET', /./, () => [200, { items: [] }]],
   ['POST', /./, () => [200, { ok: true }]], ['PUT', /./, () => [204, null]], ['DELETE', /./, () => [204, null]],
 ];
-routes.unshift(...scenarioRoutes);
+routes.unshift(...scenarioRoutes, ...ncrRoutes);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
     const path = req.url.replace(/^\/v1/, '');
