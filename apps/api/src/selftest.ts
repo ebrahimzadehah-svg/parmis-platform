@@ -2275,6 +2275,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await q2.auditStep(ctxOf(rep2), au.id, { step: 'start', expectedVersion: await av() });
     const fnd1 = await q2.addFinding(ctxOf(rep2), au.id, { grade: 'minor', clause: '8.5.1', statement: 'Two inspection requests were raised after the pour' });
     await q2.addFinding(ctxOf(rep2), au.id, { grade: 'observation', statement: 'Calibration labels hard to read on two gauges' });
+    const many = await Promise.allSettled([1, 2, 3, 4].map((i) => q2.addFinding(ctxOf(rep2), au.id, { grade: 'observation', statement: `Selftest observation ${i}, recorded at the same moment` })));
+    const auF = (await q2.auditGet(ctxOf(rep2), au.id)) as unknown as { findings?: { seq?: number }[] };
+    const fSeqs = (auF.findings ?? []).map((f) => f.seq);
+    record('audits: four findings recorded at the same moment each get their own number (DEF-022 review)', many.every((r) => r.status === 'fulfilled') && fSeqs.length === 6 && new Set(fSeqs).size === 6,
+      many.filter((r) => r.status === 'rejected').map((r) => String((r as PromiseRejectedResult).reason?.code ?? (r as PromiseRejectedResult).reason)).join(',') || JSON.stringify(fSeqs));
     record('audits: a report gives its summary', (await slug(q2.auditStep(ctxOf(rep2), au.id, { step: 'report', expectedVersion: await av() }))) === 'validation');
     await q2.auditStep(ctxOf(rep2), au.id, { step: 'report', summary: 'Inspection discipline needs attention', expectedVersion: await av() });
     record('audits: not closed while a nonconformity found has no corrective action', (await slug(q2.auditStep(ctxOf(rep2), au.id, { step: 'close', expectedVersion: await av() }))) === 'actions-missing');
