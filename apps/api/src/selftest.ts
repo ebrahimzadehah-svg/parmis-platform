@@ -2002,6 +2002,14 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       tl4.status === 'completed' && tl4.deadlines.filter((d) => d.kind === 'internal').every((d) => d.status !== 'open') && tl4.deadlines.find((d) => d.kind === 'statutory')?.status === 'open'
       && !(await proc.myTasks(ctxOf(officer))).items.some((i) => i.subject.id === subj.id));
 
+    /* DEF-022: several writers on one run at once each get their own history number */
+    const subj3 = { module: 'hse-quality', type: 'incident', id: uuidv7() };
+    await tdb.transaction().execute((trx) => proc.start(trx, ctxOf(officer), { procedureKey: 'hse-quality.incident.essentials', subject: { ...subj3, title: 'Selftest concurrent history' }, place: { projectId: pA }, context: { ...hipoCtx, investigationRequired: false, formal: false, reviewRequired: false, highPotential: false, category: 4 }, people: { reporter: [rep] }, triggers: { occurrence: Date.now() } }));
+    const together = await Promise.allSettled([0, 1, 2, 3, 4].map((i) => tdb.transaction().execute((trx) => proc.addDeadline(trx, ctxOf(officer), subj3, { kind: 'statutory', label: `Selftest concurrent ${i}`, source: 'selftest', trigger: 'employer-awareness', triggerAt: Date.now(), due: Date.now() + 240 * H, owners: [officer] }))));
+    const seqs = ((await proc.timeline(tdb, subj3))?.events ?? []).map((e) => (e as { seq?: number }).seq);
+    record('procedure: five writers on one run at once each get their own history number (DEF-022)', together.every((r) => r.status === 'fulfilled') && new Set(seqs).size === seqs.length,
+      together.filter((r) => r.status === 'rejected').map((r) => String((r as PromiseRejectedResult).reason?.code ?? (r as PromiseRejectedResult).reason)).join(',') || `${seqs.length} events`);
+
     /* a reclassification names the stages that now apply instead of rewriting the run */
     const subj2 = { module: 'hse-quality', type: 'incident', id: uuidv7() };
     await tdb.transaction().execute(async (trx) => {
