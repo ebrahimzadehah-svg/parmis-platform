@@ -245,10 +245,15 @@ export class QualityRecordsService {
     const auditor = !!r.auditor_user_id && fromBin(r.auditor_user_id) === a.me;
     if (!(a.manage || auditor)) throw denied('The auditor or quality control records the findings');
     if (!findingsOpen(r.state)) throw state('Findings are recorded while the audit is done or reported');
-    const seq = Number((await a.db.selectFrom('qc_audit_findings').select((eb: any) => eb.fn.max('seq').as('m')).where('audit_id', '=', r.id).executeTakeFirst() as { m?: number } | undefined)?.m ?? 0) + 1;
     const fid = uuidv7();
-    await a.db.insertInto('qc_audit_findings').values({ id: toBin(fid), audit_id: r.id, seq, grade: b.grade, clause: b.clause ?? null, statement: b.statement, evidence: b.evidence ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
-    await this.audit.record(a.db, ctx, { action: 'quality.audit.finding', objectModule: 'quality', objectType: 'audit', objectId: id, changes: { grade: b.grade, clause: b.clause ?? null } });
+    /* Two auditors adding findings at once took the same number (DEF-022 review): the audit row is locked first and the
+       last number read with a locking read, in one transaction */
+    await a.db.transaction().execute(async (trx: any) => {
+      await trx.selectFrom('qc_audits').select('id').where('id', '=', r.id).forUpdate().executeTakeFirst();
+      const seq = Number((await trx.selectFrom('qc_audit_findings').select((eb: any) => eb.fn.max('seq').as('m')).where('audit_id', '=', r.id).forUpdate().executeTakeFirst() as { m?: number } | undefined)?.m ?? 0) + 1;
+      await trx.insertInto('qc_audit_findings').values({ id: toBin(fid), audit_id: r.id, seq, grade: b.grade, clause: b.clause ?? null, statement: b.statement, evidence: b.evidence ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'quality.audit.finding', objectModule: 'quality', objectType: 'audit', objectId: id, changes: { grade: b.grade, clause: b.clause ?? null } });
+    });
     return { id: fid };
   }
   async findingAction(ctx: RequestContext, findingId: string, b: HseActionBody): Promise<{ id: string }> {
