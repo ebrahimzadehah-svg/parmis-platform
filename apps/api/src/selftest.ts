@@ -141,6 +141,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
       () => app.tenant(ctxA).selectFrom('plat_tenants').selectAll().execute(), ['TenantScopeError']);
 
     /* 6. Identity end to end */
+    await rateLimitSelftest(app);
     await identitySelftest(app, selftestEmails);
 
     /* 7. Company core and permissions */
@@ -203,6 +204,27 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 })();
 
 /* ---------- 6. identity over HTTP ---------- */
+/* Request limit across processes (kernel/rate-limit, DEF-020 follow-up): on the host Passenger runs several processes,
+   so the strict limit must hold when the requests are spread over two apps sharing only the database */
+async function rateLimitSelftest(database: Database) {
+  const mk = () => createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest', rateLimit: { auth: 3, general: 10_000 }, trustProxy: 1 });
+  const [{ app: one }, { app: two }] = await Promise.all([mk(), mk()]);
+  try {
+    const h1 = one.getHttpAdapter().getInstance(); const h2 = two.getHttpAdapter().getInstance();
+    await Promise.all([h1.ready(), h2.ready()]);
+    const addr = `198.51.100.${Math.floor(Math.random() * 200) + 20}`; /* a documentation address, new each run */
+    const step = (h: typeof h1, forwarded = addr) => h.inject({ method: 'POST', url: '/api/v1/identity/sessions/current/mfa', headers: { 'x-forwarded-for': forwarded, 'content-type': 'application/json' }, payload: { code: '000000' } });
+    const codes = [await step(h1), await step(h2), await step(h1), await step(h2)].map((r) => r.statusCode);
+    record('rate limit: the sign-in steps of one address are counted across processes (4th of 3 refused, on the other process)', codes.slice(0, 3).every((c) => c !== 429) && codes[3] === 429, codes.join(','));
+    const forged = await step(h1, `203.0.113.${Math.floor(Math.random() * 200) + 20}, ${addr}`);
+    record('rate limit: a forged X-Forwarded-For before the proxy entry does not reset the window', forged.statusCode === 429, String(forged.statusCode));
+    const other = await step(h2, `198.51.100.${Math.floor(Math.random() * 10) + 5}`);
+    record('rate limit: another address is not affected', other.statusCode !== 429, String(other.statusCode));
+    const left = await database.platform().selectFrom('plat_rate_windows').select((eb) => eb.fn.countAll().as('n')).executeTakeFirst();
+    record('rate limit: the shared windows hold hashes only, and are few', Number(left?.n ?? 0) < 10_000, String(left?.n));
+  } finally { await Promise.all([one.close(), two.close()]); }
+}
+
 async function identitySelftest(database: Database, emails: string[]) {
   const mailer = new MemoryMailer();
   const { app } = await createApp({ modules: MODULES, database, mailer, logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });

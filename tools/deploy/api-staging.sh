@@ -36,13 +36,16 @@ NODE_BIN="/opt/alt/alt-nodejs24/root/usr/bin/node"
 HEALTH_URL="https://staging.pax-parmis.fr/api/v1/platform/health"
 KEEP=5
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# Staging asks for a password before anything (owner decision 1405/09/08, replaces the owner-IP rule): the local copy
+# lives in ~/.pax/staging-curl.conf (mode 600, never in the repository); curl reads it with -K
+STG_AUTH=(); [[ -f ~/.pax/staging-curl.conf ]] && STG_AUTH=(-K "$HOME/.pax/staging-curl.conf")
 
 remote() { ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "$@" 2> >(grep -v -e 'post-quantum' -e 'store now' -e 'server may need' >&2); }
 
 smoke() {
   local want="$1" body
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    body="$(curl -fsS --max-time 10 "$HEALTH_URL" 2>/dev/null || true)"
+    body="$(curl "${STG_AUTH[@]}" -fsS --max-time 10 "$HEALTH_URL" 2>/dev/null || true)"
     if [[ "$body" == *"\"release\":\"$want\""* && "$body" == "{\"ok\":true"* ]]; then echo "smoke ok: $body"; return 0; fi
     sleep 2
   done
@@ -115,7 +118,7 @@ REMOTE
   local want; want="$(remote "cat ~/$CONSOLE/.switched-to 2>/dev/null || true")"
   [[ -z "$want" ]] && return 0
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    body="$(curl -fsS --max-time 10 "$CONSOLE_HEALTH" 2>/dev/null || true)"
+    body="$(curl "${STG_AUTH[@]}" -fsS --max-time 10 "$CONSOLE_HEALTH" 2>/dev/null || true)"
     if [[ "$body" == *"\"release\":\"$want\""* ]]; then echo "console smoke ok"; return 0; fi
     sleep 2
   done
@@ -186,11 +189,11 @@ REMOTE
 set -euo pipefail
 W="$1"
 cd ~/"$(dirname "$W")"; b="$(basename "$W")"
-grep -q 'Require ip' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+grep -qE 'Require (ip|valid-user)' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
 rm -rf "$b.prev"; [[ -d "$b" ]] && mv "$b" "$b.prev"; mv "$b.next" "$b"
 echo "web published to /app/ (previous copy in $b.prev)"
 REMOTE
-  curl -fsS -o /dev/null -w 'web: /app/ answers %{http_code}\n' --max-time 10 "https://staging.pax-parmis.fr/app/" || true
+  curl "${STG_AUTH[@]}" -fsS -o /dev/null -w 'web: /app/ answers %{http_code}\n' --max-time 10 "https://staging.pax-parmis.fr/app/" || true
 }
 
 # Design review 2 (docs/design/DESIGN_REVIEW.md): apps/design-review at /preview/app-design/ (owner IP only, inherited from
@@ -204,11 +207,11 @@ cmd_design_review() {
   remote bash -s -- "$DESIGN_DIR" <<'REMOTE'
 set -euo pipefail
 D=~/"$1"
-grep -q 'Require ip' "$(dirname "$D")/.htaccess" || { echo "access rule missing on /preview: not publishing" >&2; exit 1; }
+grep -qE 'Require (ip|valid-user)' "$(dirname "$D")/.htaccess" || { echo "access rule missing on /preview: not publishing" >&2; exit 1; }
 mkdir -p "$D"
 REMOTE
   rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/design-review/dist/ "$HOST:$DESIGN_DIR/"
-  curl -sS -o /dev/null -w 'design-review: /preview/app-design/ answers %{http_code} (403 from outside the owner IP is expected)\n' --max-time 10 "https://staging.pax-parmis.fr/preview/app-design/" || true
+  curl "${STG_AUTH[@]}" -sS -o /dev/null -w 'design-review: /preview/app-design/ answers %{http_code} (401 without the staging password is expected)\n' --max-time 10 "https://staging.pax-parmis.fr/preview/app-design/" || true
 }
 
 CONSOLE_PUB="sites/admin-staging/public"
@@ -231,7 +234,7 @@ cmd_console_web() {
   remote bash -s -- "$CONSOLE_PUB" <<'REMOTE'
 set -euo pipefail
 P=~/"$1"
-grep -q 'Require ip' "$P/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+grep -qE 'Require (ip|valid-user)' "$P/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
 if grep -q "default-src 'none'; style-src 'unsafe-inline'" "$P/.htaccess"; then
   cp "$P/.htaccess" "$P/../htaccess.bak-$(date +%Y%m%d-%H%M%S)"
   sed -i "s|Header always set Content-Security-Policy \"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\"|Header always set Content-Security-Policy \"frame-ancestors 'none'\"|" "$P/.htaccess"
@@ -254,12 +257,12 @@ REMOTE
       const sum=(c)=>c?{passed:c.passed,total:c.total}:null;
       const runs=files.map((f)=>{const e=JSON.parse(fs.readFileSync(\"runs/\"+f,\"utf8\"));return {file:f,generatedAt:e.generatedAt,commit:e.commit,dirty:e.dirty,unit:sum(e.unit),browser:e.browser.map((b)=>({label:b.label,passed:b.passed,total:b.total})),selftest:sum(e.selftest),defectsOpen:e.defects.open,gatesMet:e.gates.filter((g)=>g.status===\"met\").length,gates:e.gates.length};});
       fs.writeFileSync(\"history.json\",JSON.stringify({runs},null,1));'"
-    curl -fsS -o /dev/null -w 'console-web: readiness evidence answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/readiness.json" || true
-    curl -fsS -o /dev/null -w 'console-web: evidence history answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/history.json" || true
+    curl "${STG_AUTH[@]}" -fsS -o /dev/null -w 'console-web: readiness evidence answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/readiness.json" || true
+    curl "${STG_AUTH[@]}" -fsS -o /dev/null -w 'console-web: evidence history answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/qa/history.json" || true
   else
     echo "console-web: no readiness evidence in this build (run: npm run qa:readiness)"
   fi
-  curl -fsS -o /dev/null -w 'console-web: / answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/" || true
+  curl "${STG_AUTH[@]}" -fsS -o /dev/null -w 'console-web: / answers %{http_code}\n' --max-time 10 "https://admin.staging.pax-parmis.fr/" || true
 }
 
 cmd_backup() {

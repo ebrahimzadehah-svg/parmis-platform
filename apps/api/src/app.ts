@@ -14,7 +14,7 @@ import { storageFromEnv, type FileStorage } from './kernel/storage';
 import { ProblemFilter, toProblem, type ErrorLogger } from './kernel/problem';
 import type { Logger } from './kernel/logger';
 import { attachContext, contextOf } from './kernel/request-context';
-import { rateLimitHook, type RateLimitConfig } from './kernel/rate-limit';
+import { rateLimitHook, SharedWindows, type RateLimitConfig } from './kernel/rate-limit';
 import { CONTROLLER_ENTITLEMENTS, ENTITLEMENT_SOURCE, FILE_STORAGE, MAILER, MODULE_REQUIREMENTS, PERMISSION_CATALOGUE, PERMISSION_ENGINE, REGISTRY, SESSION_RESOLVER, type Mailer, type SessionResolver } from './kernel/tokens';
 
 export interface AppOptions {
@@ -31,6 +31,8 @@ export interface AppOptions {
   sessionResolver?: SessionResolver;
   /* Requests per client address (kernel/rate-limit); main.ts turns it on, tests and the selftest pass their own */
   rateLimit?: RateLimitConfig | false;
+  /* false: the strict limit counts in memory only (tests without a database) */
+  rateLimitShared?: boolean;
   /* Which X-Forwarded-For hops to believe for the client address: true = all (default), a number = that many proxies */
   trustProxy?: boolean | number;
 }
@@ -91,7 +93,11 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   /* File uploads (documents): the raw bytes, never parsed; the service checks size, type and quota (SECURITY_ARCHITECTURE 7-5) */
   fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 52_428_800 }, (_req, body, done) => done(null, body));
   /* First hook: a flood of one address is answered before any session or database work */
-  if (opts.rateLimit) fastify.addHook('onRequest', rateLimitHook(opts.rateLimit, (rule) => opts.logger?.warn({ rule }, 'rate limited')) as never);
+  if (opts.rateLimit) {
+    const database = app.get(Database);
+    const shared = opts.rateLimitShared === false ? undefined : new SharedWindows(() => database.platform(), opts.rateLimit);
+    fastify.addHook('onRequest', rateLimitHook(opts.rateLimit, (rule) => opts.logger?.warn({ rule }, rule === 'shared-store-down' ? 'rate limit store unavailable' : 'rate limited'), undefined, shared) as never);
+  }
   const sessions = app.get<SessionResolver>(SESSION_RESOLVER);
   /* Errors here happen before Nest's filters run, so the hook answers with the problem itself */
   fastify.addHook('onRequest', async (req, reply) => {

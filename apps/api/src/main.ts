@@ -20,7 +20,9 @@ process.on('uncaughtException', (e) => { log.fatal({ err: e }, 'uncaught excepti
 async function bootstrap() {
   /* PAX_APP=console: the Platform Owner Console build on its own host (ADR-028) */
   const modules = process.env.PAX_APP === 'console' ? CONSOLE_MODULES : MODULES;
-  const hops = Number(process.env.PAX_TRUST_PROXY_HOPS);
+  /* Client address: on the host, Apache is the one proxy in front of Passenger, so only its X-Forwarded-For entry is
+     believed (DEF-020: believing every hop let anyone choose their own address). PAX_TRUST_PROXY_HOPS overrides. */
+  const hops = Number(process.env.PAX_TRUST_PROXY_HOPS || (passenger ? 1 : NaN));
   const { app } = await createApp({ modules, release: releaseId(), logger: log, rateLimit: rateLimitFromEnv(), trustProxy: Number.isInteger(hops) && hops > 0 ? hops : true, logError: (requestId, err) => log.error({ requestId, err }, 'request failed') });
   const fastify = app.getHttpAdapter().getInstance();
   if (passenger) {

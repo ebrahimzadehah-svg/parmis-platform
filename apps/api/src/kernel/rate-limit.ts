@@ -3,10 +3,14 @@
      - sign-in and the other public account steps (password, MFA, reset, invitation): few, because a person does them
        rarely; the per-account and per-address failure counters of identity still apply behind it;
      - every other request: many, so a company behind one shared address works normally.
-   Answered before the session is read, so a flood never reaches the database. In memory, per process: on shared
-   hosting one process serves the app; a restart forgets the counters, which only errs towards letting requests in.
-   The address is never logged (kernel/logger rule). */
-import { randomUUID } from 'node:crypto';
+   Answered before the session is read. The sign-in steps are counted in the database (plat_rate_windows), because on
+   shared hosting Passenger runs and recycles several processes and a counter in memory is split and forgotten (found on
+   staging 1405/09/08); the address is kept there only inside a SHA-256 key. The general limit stays in memory per
+   process: it is loose, and a database write for every request would cost more than it protects. If the database
+   cannot be reached the strict limit falls back to memory instead of refusing everyone. The address is never logged
+   (kernel/logger rule). */
+import { createHash, randomUUID } from 'node:crypto';
+import { sql, type Kysely } from 'kysely';
 import { PROBLEM_TYPES } from '@pax/shared';
 
 export interface RateLimitConfig {
@@ -70,14 +74,38 @@ export function rateLimitFromEnv(env: NodeJS.ProcessEnv = process.env): RateLimi
 type Req = { ip?: string; method: string; url: string };
 type Reply = { status(code: number): Reply; header(name: string, value: string): Reply; send(body: string): unknown };
 
-/** The Fastify onRequest hook: answers 429 (problem details, Retry-After) once an address passes its limit */
-export function rateLimitHook(config: RateLimitConfig, onLimited?: (rule: 'auth' | 'general') => void, now?: () => number) {
+/** Windows shared by all processes: one row per limit, address and minute (plat_rate_windows) */
+export class SharedWindows {
+  constructor(private readonly db: () => Kysely<any>, private readonly config: RateLimitConfig, private readonly now: () => number = Date.now) {}
+
+  /** Same answer as RateLimiter.hit, counted in the database */
+  async hit(address: string, rule: 'auth' | 'general'): Promise<number | null> {
+    const t = this.now(); const start = Math.floor(t / 60_000) * 60_000; const end = start + 60_000;
+    const key = createHash('sha256').update(`${rule}|${address}|${start}`).digest();
+    const db = this.db();
+    await db.insertInto('plat_rate_windows').values({ key_hash: key, hits: 1, expires_at: instantOf(end) })
+      .onDuplicateKeyUpdate({ hits: sql`hits + 1` }).execute();
+    const row = await db.selectFrom('plat_rate_windows').select('hits').where('key_hash', '=', key).executeTakeFirst();
+    /* Now and then, windows ended more than five minutes ago go */
+    if (Math.random() < 0.02) await db.deleteFrom('plat_rate_windows').where('expires_at', '<', instantOf(t - 300_000)).execute();
+    return Number(row?.hits ?? 0) > this.config[rule] ? Math.max(1, Math.ceil((end - t) / 1000)) : null;
+  }
+}
+const instantOf = (ms: number) => new Date(ms).toISOString().slice(0, 23).replace('T', ' ');
+
+/** The Fastify onRequest hook: answers 429 (problem details, Retry-After) once an address passes its limit.
+    With `shared`, the strict limit is counted across processes; without it (tests), in memory. */
+export function rateLimitHook(config: RateLimitConfig, onLimited?: (rule: 'auth' | 'general' | 'shared-store-down') => void, now?: () => number, shared?: SharedWindows) {
   const limiter = new RateLimiter(config, now);
   const warned = new Set<string>();
   return async (req: Req, reply: Reply) => {
     const rule = ruleOf(req.method, req.url);
     const address = req.ip || 'unknown';
-    const wait = limiter.hit(address, rule);
+    let wait: number | null;
+    if (rule === 'auth' && shared) {
+      try { wait = await shared.hit(address, rule); }
+      catch { onLimited?.('shared-store-down'); wait = limiter.hit(address, rule); }
+    } else wait = limiter.hit(address, rule);
     if (wait === null) { warned.delete(`${rule}|${address}`); return; }
     /* One warning per address and burst, without the address */
     if (!warned.has(`${rule}|${address}`)) { warned.add(`${rule}|${address}`); onLimited?.(rule); if (warned.size > 10_000) warned.clear(); }

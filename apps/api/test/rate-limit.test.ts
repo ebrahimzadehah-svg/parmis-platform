@@ -91,6 +91,9 @@ describe('HTTP: an address past its limit gets 429 before anything else runs', (
     for (let i = 0; i < 6; i++) expect((await health()).statusCode).not.toBe(429);
     expect((await health()).statusCode).toBe(429);
     expect(warned).toContainEqual({ rule: 'general' });
+  });
+  it('when the shared store (database) cannot be reached, the strict limit still holds in memory and says so', async () => {
+    expect(warned).toContainEqual({ rule: 'shared-store-down' });
     expect(JSON.stringify(warned)).not.toMatch(/198\.51/);
   });
 });

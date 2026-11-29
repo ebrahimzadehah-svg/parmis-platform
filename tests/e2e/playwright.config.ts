@@ -2,8 +2,17 @@
    download) and the synthetic demo accounts of the staging demo company (tools/deploy/api-staging.sh demo seed), whose
    passwords stay on the host: the run reads them over SSH into memory and never prints or stores them.
    Run: npx playwright test -c tests/e2e
-   Status (1405/09/08): runs; the owner switched the host bot protection off for the staging hosts only (OA-5.2). Scenarios 7, 8 and 11 are covered at API level by the selftest. */
+   Status (1405/09/08): runs; the owner switched the host bot protection off for the staging hosts only (OA-5.2), and staging asks for its password (read here from ~/.pax/staging-access). Scenarios 7, 8 and 11 are covered at API level by the selftest. */
 import { defineConfig } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+/* Staging asks for a password first (owner decision 1405/09/08); the local copy is ~/.pax/staging-access (user:password,
+   mode 600, never in the repository) */
+const accessFile = join(homedir(), '.pax', 'staging-access');
+const access = existsSync(accessFile) ? readFileSync(accessFile, 'utf8').trim() : '';
+const httpCredentials = access ? { username: access.split(':')[0]!, password: access.slice(access.indexOf(':') + 1) } : undefined; // sent after the 401 challenge, as a browser does
 
 export default defineConfig({
   testDir: '.',
@@ -11,5 +20,5 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   reporter: [['list']],
-  use: { channel: 'chrome', baseURL: process.env.PAX_E2E_BASE ?? 'https://staging.pax-parmis.fr', locale: 'en-GB', trace: 'off', screenshot: 'off', video: 'off' },
+  use: { channel: 'chrome', baseURL: process.env.PAX_E2E_BASE ?? 'https://staging.pax-parmis.fr', locale: 'en-GB', httpCredentials, trace: 'off', screenshot: 'off', video: 'off' },
 });
