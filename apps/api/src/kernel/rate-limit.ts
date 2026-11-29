@@ -71,7 +71,20 @@ export function rateLimitFromEnv(env: NodeJS.ProcessEnv = process.env): RateLimi
   return { auth: n(env.PAX_RATE_LIMIT_AUTH, DEFAULT_RATE_LIMIT.auth), general: n(env.PAX_RATE_LIMIT_GENERAL, DEFAULT_RATE_LIMIT.general) };
 }
 
-type Req = { ip?: string; method: string; url: string };
+type RawBody = { readableEnded?: boolean; complete?: boolean; resume(): unknown; on(e: string, f: () => void): unknown };
+type Req = { ip?: string; method: string; url: string; raw?: RawBody };
+
+/* The body of a refused request is read and dropped before the answer: on the host, a reply sent while the body is
+   still unread over HTTP/2 left some requests hanging at the front proxy (staging 1405/09/09). At most two seconds. */
+function drain(raw: RawBody | undefined): Promise<void> {
+  if (!raw || raw.readableEnded || raw.complete) return Promise.resolve();
+  return new Promise((done) => {
+    const t = setTimeout(done, 2000);
+    const end = () => { clearTimeout(t); done(); };
+    raw.on('end', end); raw.on('error', end); raw.on('close', end);
+    raw.resume();
+  });
+}
 type Reply = { status(code: number): Reply; header(name: string, value: string): Reply; send(body: string): unknown };
 
 /** Windows shared by all processes: one row per limit, address and minute (plat_rate_windows) */
@@ -109,6 +122,7 @@ export function rateLimitHook(config: RateLimitConfig, onLimited?: (rule: 'auth'
     if (wait === null) { warned.delete(`${rule}|${address}`); return; }
     /* One warning per address and burst, without the address */
     if (!warned.has(`${rule}|${address}`)) { warned.add(`${rule}|${address}`); onLimited?.(rule); if (warned.size > 10_000) warned.clear(); }
+    await drain(req.raw);
     const problem = { type: PROBLEM_TYPES.rateLimited, title: 'Too many requests', status: 429, detail: 'Too many requests from this address; try again shortly.', requestId: randomUUID() };
     return reply.status(429).header('retry-after', String(wait)).header('content-type', 'application/problem+json').send(JSON.stringify(problem));
   };
