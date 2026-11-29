@@ -505,8 +505,12 @@ export class ProcedureService {
   private async save(db: Kysely<any>, run: Row, state: RunState): Promise<void> {
     await db.updateTable('wf_procedure_runs').set((eb) => ({ state: JSON.stringify(state), version: eb('version', '+', 1) })).where('id', '=', run.id).execute();
   }
+  /* The next number of a run's history. Two writers on one run at once (a person's step and the deadline sweep) took
+     the same number and the second failed (DEF-022, staging selftest 1405/09/09): the run row is locked first and the
+     last number read with a locking read, so they wait for each other; locking reads see the latest committed rows. */
   private async event(db: Kysely<any>, run: Row, kind: string, nodeId: string | null, actor: string | null, data: unknown): Promise<void> {
-    const last = await db.selectFrom('wf_run_events').select((eb) => eb.fn.max('seq').as('s')).where('run_id', '=', run.id).executeTakeFirst();
+    await db.selectFrom('wf_procedure_runs').select('id').where('id', '=', run.id).forUpdate().executeTakeFirst();
+    const last = await db.selectFrom('wf_run_events').select((eb) => eb.fn.max('seq').as('s')).where('run_id', '=', run.id).forUpdate().executeTakeFirst();
     await db.insertInto('wf_run_events').values({ id: toBin(uuidv7()), run_id: run.id, seq: Number(last?.s ?? 0) + 1, at: instant(Date.now()), kind, node_id: nodeId, actor_id: actor ? toBin(actor) : null, data: data === null ? null : JSON.stringify(data) }).execute();
   }
   private actor(ctx: RequestContext): string | null { return ctx.actor.kind === 'user' ? ctx.actor.userId : null; }
