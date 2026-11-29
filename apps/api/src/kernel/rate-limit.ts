@@ -3,7 +3,9 @@
      - sign-in and the other public account steps (password, MFA, reset, invitation): few, because a person does them
        rarely; the per-account and per-address failure counters of identity still apply behind it;
      - every other request: many, so a company behind one shared address works normally.
-   Answered before the session is read. The sign-in steps are counted in the database (plat_rate_windows), because on
+   Answered once the request body is read (preValidation) and before any controller, guard or service runs: on the
+   host, a 429 sent over HTTP/2 while the body was still unread hung at the front proxy (staging 1405/09/09); after
+   the body is read it does not. The sign-in steps are counted in the database (plat_rate_windows), because on
    shared hosting Passenger runs and recycles several processes and a counter in memory is split and forgotten (found on
    staging 1405/09/08); the address is kept there only inside a SHA-256 key. The general limit stays in memory per
    process: it is loose, and a database write for every request would cost more than it protects. If the database
@@ -71,20 +73,7 @@ export function rateLimitFromEnv(env: NodeJS.ProcessEnv = process.env): RateLimi
   return { auth: n(env.PAX_RATE_LIMIT_AUTH, DEFAULT_RATE_LIMIT.auth), general: n(env.PAX_RATE_LIMIT_GENERAL, DEFAULT_RATE_LIMIT.general) };
 }
 
-type RawBody = { readableEnded?: boolean; complete?: boolean; resume(): unknown; on(e: string, f: () => void): unknown };
-type Req = { ip?: string; method: string; url: string; raw?: RawBody };
-
-/* The body of a refused request is read and dropped before the answer: on the host, a reply sent while the body is
-   still unread over HTTP/2 left some requests hanging at the front proxy (staging 1405/09/09). At most two seconds. */
-function drain(raw: RawBody | undefined): Promise<void> {
-  if (!raw || raw.readableEnded || raw.complete) return Promise.resolve();
-  return new Promise((done) => {
-    const t = setTimeout(done, 2000);
-    const end = () => { clearTimeout(t); done(); };
-    raw.on('end', end); raw.on('error', end); raw.on('close', end);
-    raw.resume();
-  });
-}
+type Req = { ip?: string; method: string; url: string };
 type Reply = { status(code: number): Reply; header(name: string, value: string): Reply; send(body: string): unknown };
 
 /** Windows shared by all processes: one row per limit, address and minute (plat_rate_windows) */
@@ -106,7 +95,7 @@ export class SharedWindows {
 }
 const instantOf = (ms: number) => new Date(ms).toISOString().slice(0, 23).replace('T', ' ');
 
-/** The Fastify onRequest hook: answers 429 (problem details, Retry-After) once an address passes its limit.
+/** The Fastify preValidation hook: answers 429 (problem details, Retry-After) once an address passes its limit.
     With `shared`, the strict limit is counted across processes; without it (tests), in memory. */
 export function rateLimitHook(config: RateLimitConfig, onLimited?: (rule: 'auth' | 'general' | 'shared-store-down') => void, now?: () => number, shared?: SharedWindows) {
   const limiter = new RateLimiter(config, now);
@@ -122,7 +111,6 @@ export function rateLimitHook(config: RateLimitConfig, onLimited?: (rule: 'auth'
     if (wait === null) { warned.delete(`${rule}|${address}`); return; }
     /* One warning per address and burst, without the address */
     if (!warned.has(`${rule}|${address}`)) { warned.add(`${rule}|${address}`); onLimited?.(rule); if (warned.size > 10_000) warned.clear(); }
-    await drain(req.raw);
     const problem = { type: PROBLEM_TYPES.rateLimited, title: 'Too many requests', status: 429, detail: 'Too many requests from this address; try again shortly.', requestId: randomUUID() };
     return reply.status(429).header('retry-after', String(wait)).header('content-type', 'application/problem+json').send(JSON.stringify(problem));
   };

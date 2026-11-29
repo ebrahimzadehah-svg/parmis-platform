@@ -92,11 +92,11 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const fastify = app.getHttpAdapter().getInstance();
   /* File uploads (documents): the raw bytes, never parsed; the service checks size, type and quota (SECURITY_ARCHITECTURE 7-5) */
   fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 52_428_800 }, (_req, body, done) => done(null, body));
-  /* First hook: a flood of one address is answered before any session or database work */
+  /* A flood of one address is answered before any controller or guard runs (after the body is read: see kernel/rate-limit) */
   if (opts.rateLimit) {
     const database = app.get(Database);
     const shared = opts.rateLimitShared === false ? undefined : new SharedWindows(() => database.platform(), opts.rateLimit);
-    fastify.addHook('onRequest', rateLimitHook(opts.rateLimit, (rule) => opts.logger?.warn({ rule }, rule === 'shared-store-down' ? 'rate limit store unavailable' : 'rate limited'), undefined, shared) as never);
+    fastify.addHook('preValidation', rateLimitHook(opts.rateLimit, (rule) => opts.logger?.warn({ rule }, rule === 'shared-store-down' ? 'rate limit store unavailable' : 'rate limited'), undefined, shared) as never);
   }
   const sessions = app.get<SessionResolver>(SESSION_RESOLVER);
   /* Errors here happen before Nest's filters run, so the hook answers with the problem itself */

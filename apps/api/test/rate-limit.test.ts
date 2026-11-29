@@ -55,7 +55,7 @@ describe('the limiter', () => {
 /* Database that always fails: the limit answers before any database work */
 const offline = new Database(() => { throw new Error('no database in tests'); });
 
-describe('HTTP: an address past its limit gets 429 before anything else runs', () => {
+describe('HTTP: an address past its limit gets 429 before any controller runs', () => {
   let app: NestFastifyApplication;
   const warned: unknown[] = [];
   beforeAll(async () => {
@@ -70,7 +70,7 @@ describe('HTTP: an address past its limit gets 429 before anything else runs', (
   const inject = (opts: any) => app.getHttpAdapter().getInstance().inject(opts);
   const signIn = (forwarded: string) => inject({ method: 'POST', url: '/api/v1/identity/sessions', headers: { 'x-forwarded-for': forwarded, 'content-type': 'application/json' }, payload: { email: 'nobody@example.invalid', password: 'x' } });
 
-  it('the fourth sign-in of one address in a minute is refused with Retry-After, without reaching the database', async () => {
+  it('the fourth sign-in of one address in a minute is refused with Retry-After, before any controller runs', async () => {
     for (let i = 0; i < 3; i++) expect((await signIn('198.51.100.1')).statusCode).not.toBe(429);
     const r = await signIn('198.51.100.1');
     expect(r.statusCode).toBe(429);
