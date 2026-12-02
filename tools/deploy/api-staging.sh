@@ -224,6 +224,14 @@ cmd_release() {
   cmd_web
   node tools/qa/readiness.mjs --selftest
   cmd_console_web
+  check_main_domain
+}
+
+# DEF-019 regression: the main domain never lists its folder (Options -Indexes in ~/public_html/.htaccess)
+check_main_domain() {
+  local body; body="$(curl -sS --max-time 10 https://pax-parmis.fr/ 2>/dev/null || true)"
+  if grep -q 'Index of' <<<"$body"; then echo "main domain: FOLDER LISTING IS SHOWN (DEF-019)" >&2; exit 1; fi
+  echo "main domain: no folder listing"
 }
 
 cmd_console_web() {
@@ -302,6 +310,7 @@ case "${1:-}" in
   demo) cmd_demo "${2:-}" "${3:-}" "${4:-}" ;;
   console-web) cmd_console_web ;;
   release) cmd_release ;;
+  check-main-domain) check_main_domain ;;
   web) cmd_web ;;
   design-review) cmd_design_review ;;
   console) cmd_console ;;
