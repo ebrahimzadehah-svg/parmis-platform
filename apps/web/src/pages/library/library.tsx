@@ -18,7 +18,7 @@ type ShownValidity = 'draft' | 'source-read' | 'tested' | 'specialist-confirmed'
 type UpdateState = 'current' | 'update-available' | 'update-available-customized' | 'retired-upstream';
 interface Offered {
   key: string; category: string; module: string; title: L3; summary: L3 | null; tags: string[]; industries: string[]; countries: string[];
-  versionNo: number; changeNote: L3 | null; validity: ShownValidity; references: { standard: string; edition?: string | null; clause?: string | null }[]; jurisdictions: string[];
+  versionNo: number; changeNote: L3 | null; validity: ShownValidity; validityBy: 'base' | 'local' | 'international'; validityJurisdiction: string | null; references: { standard: string; edition?: string | null; clause?: string | null }[]; jurisdictions: string[];
   adopted: { versionNo: number; state: UpdateState } | null;
 }
 interface Catalog { categories: { key: string; module: string; status: 'available' | 'planned'; entitled: boolean }[]; items: Offered[]; can: { manage: boolean } }
@@ -95,7 +95,7 @@ function OfferedView() {
                     </div>
                     {i.summary && <p className="text-sm text-fg-2">{i.summary[lang] || i.summary.en}</p>}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={VALIDITY_TONE[i.validity]}>{L.validity[i.validity]}</Badge>
+                      <Badge tone={VALIDITY_TONE[i.validity]}>{L.validity[i.validity]}{i.validityBy === 'international' ? ` · ${L.validityIntl}` : i.validityBy === 'local' && i.validityJurisdiction ? ` · ${i.validityJurisdiction}` : ''}</Badge>
                       {i.references.map((ref) => <span key={ref.standard} dir="ltr" className="rounded bg-surface-2 px-1.5 py-0.5 text-2xs text-fg-2">{[ref.standard, ref.edition, ref.clause && `§${ref.clause}`].filter(Boolean).join(' ')}</span>)}
                     </div>
                     <div className="mt-auto flex flex-wrap justify-end gap-2 pt-1">

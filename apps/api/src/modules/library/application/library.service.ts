@@ -5,7 +5,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { installPlan, shownValidity, updateState } from '@pax/domain';
+import { installPlan, shownValidity, updateState, validityIn, type SpecialistReview, type Validity } from '@pax/domain';
 import { hasEntitlement, LIBRARY_CATEGORIES, libraryCategory, type LibraryAdoptBody, type LibraryUpdateBody, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -38,22 +38,27 @@ export class LibraryService {
   }
   private me(ctx: RequestContext): string { return ctx.actor.kind === 'user' ? ctx.actor.userId : 'system'; }
   private today(): string { return new Date().toISOString().slice(0, 10); }
+  /* The validity shown to this company: its own country's specialist reviews first, an international one only where
+     there is none, never another country's (AUD-LIB-009); then the review and validity dates */
+  private shown(base: Validity, reviews: readonly SpecialistReview[], country: string | null, meta: { reviewDueOn?: string | null; validUntil?: string | null }) {
+    const v = validityIn(base, reviews, country);
+    return { validity: shownValidity(v.validity, v.review?.nextReviewOn ?? meta.reviewDueOn ?? null, meta.validUntil ?? null, this.today()), validityBy: v.by, validityJurisdiction: v.review?.jurisdiction ?? null };
+  }
 
   /* ---------------------------------------------------------------- what PAX offers this company */
   async catalog(ctx: RequestContext) {
     const db = this.database.tenant(ctx);
-    const [entitled, items, versions, mine, canManage] = await Promise.all([
+    const [entitled, items, versions, mine, canManage, reviews, country] = await Promise.all([
       this.entitled(ctx), this.global.publishedItems(), this.global.publishedVersions(), db.selectFrom('lib_items').selectAll().execute(),
-      this.authz.check(ctx, 'library.template.manage', COMPANY).then((d) => d.allowed),
+      this.authz.check(ctx, 'library.template.manage', COMPANY).then((d) => d.allowed), this.global.reviewsOf(), this.global.countryOf(ctx.tenantId!),
     ]);
-    const today = this.today();
     const categories = LIBRARY_CATEGORIES.map((c) => ({ key: c.key, module: c.module, status: c.status, entitled: c.module === 'library' || entitled.has(c.module) }));
     const offered = items.filter((i) => i.status === 'active' && libraryCategory(i.category)?.status === 'available' && entitled.has(i.module)).map((i) => {
       const cur = versions.find((v) => v.key === i.key && v.versionNo === i.currentVersionNo)!;
       const adopted = mine.find((m) => m.origin === 'pax' && m.origin_key === i.key);
       return {
         key: i.key, category: i.category, module: i.module, title: i.title, summary: i.summary, tags: i.tags, industries: i.industries, countries: i.countries,
-        versionNo: i.currentVersionNo!, changeNote: cur?.changeNote ?? null, validity: cur ? shownValidity(cur.validity, cur.meta.reviewDueOn, cur.meta.validUntil, today) : 'draft',
+        versionNo: i.currentVersionNo!, changeNote: cur?.changeNote ?? null, ...(cur ? this.shown(cur.validity, reviews.get(`${i.key}@${i.currentVersionNo}`) ?? [], country, cur.meta) : { validity: 'draft' as const, validityBy: 'base' as const, validityJurisdiction: null }),
         references: cur?.meta.references ?? [], jurisdictions: cur?.meta.jurisdictions ?? [],
         adopted: adopted ? { versionNo: Number(adopted.origin_version_no), state: updateState(Math.max(Number(adopted.origin_version_no), Number(adopted.declined_version_no ?? 0)), i.currentVersionNo, Boolean(adopted.customized), false) } : null,
       };
@@ -66,7 +71,7 @@ export class LibraryService {
     const r = await this.global.readForCompanies(key, versionNo);
     const entitled = await this.entitled(ctx);
     if (!entitled.has(r.item.module) || libraryCategory(r.item.category)?.status !== 'available') throw notFound();
-    return { ...r, validity: shownValidity(r.version.validity, r.version.meta.reviewDueOn, r.version.meta.validUntil, this.today()) };
+    return { ...r, ...this.shown(r.version.validity, r.reviewsForValidity, await this.global.countryOf(ctx.tenantId!), r.version.meta) };
   }
 
   /* ---------------------------------------------------------------- adopting a PAX version */

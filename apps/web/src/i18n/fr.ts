@@ -771,6 +771,7 @@ export const fr: Dict = {
     take: 'Prendre la version {v}', keep: 'Garder la mienne', takeTitle: 'Prendre la version {v} de PAX ?', takeHelp: 'Votre modèle reçoit une nouvelle version avec le contenu de PAX. Les check-lists déjà remplies gardent leur version.',
     takeCustomized: 'Vos propres modifications de ce modèle seront remplacées par le contenu de PAX. Pour les garder, choisissez « Garder la mienne ».', keepHelp: 'Votre modèle reste tel quel, et cette version de PAX ne vous est plus proposée.', taken: 'Version prise', kept: 'Votre version est gardée',
     customizedValidity: 'Vos modifications ne sont couvertes ni par la validité de PAX ni par une revue de spécialiste de la version PAX.',
+    validityIntl: 'international — pas une approbation locale',
     fromLibrary: 'Depuis la bibliothèque', fromLibraryHint: 'Partez d’un modèle prêt de la bibliothèque PAX et adaptez-le.',
   },
   moduleNames: {

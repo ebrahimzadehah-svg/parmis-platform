@@ -29,7 +29,7 @@ import { envHome, loadEnv, readEnvFile } from './kernel/env';
 import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
-import { buildEcosystem, removeEcosystem, topUpEcosystemRoles } from './demo-ecosystem';
+import { buildEcosystem, removeEcosystem, resetE2eLibraryCompany, topUpEcosystemRoles } from './demo-ecosystem';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -41,6 +41,7 @@ const creds = (e: Record<string, string>): DbCredentials => ({ host: e.DB_HOST!,
 const SLUG = 'demo-parmis';
 const CREDENTIALS = resolve(home, '.pax-demo-credentials');
 const ECOSYSTEM_CREDENTIALS = resolve(home, '.pax-demo-ecosystem-credentials');
+const E2E_CREDENTIALS = resolve(home, '.pax-e2e-credentials');
 const PEOPLE = [
   { key: 'admin', email: 'demo.admin@example.invalid', name: 'نگار رحیمی (مدیر سامانه)' },
   { key: 'manager', email: 'demo.manager@example.invalid', name: 'کاوه سعیدی (مدیرعامل)' },
@@ -76,6 +77,11 @@ const PEOPLE = [
       const { LIBRARY_SEED } = await import('./library-seed');
       const r = await new GlobalLibraryService(database).importSeed(LIBRARY_SEED);
       console.log(`library: created ${r.created.length} (${r.created.join(', ') || '—'}), kept ${r.kept.length}`);
+      return;
+    }
+    if (cmd === 'e2e-library-reset') {
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try { await resetE2eLibraryCompany(app, database, mig, appEnv.AUDIT_DB_NAME, E2E_CREDENTIALS); } finally { await app.close(); }
       return;
     }
     if (cmd === 'ecosystem-roles') {

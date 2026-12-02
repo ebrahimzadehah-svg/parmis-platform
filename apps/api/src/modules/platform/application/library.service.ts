@@ -11,7 +11,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { canonicalJson, checkLibraryStep, LIBRARY_CONTENT_CHECKS, libraryTarget, validityFromReviews, type GovernanceState, type LibraryStep, type StaffRank, type Validity } from '@pax/domain';
+import { canonicalJson, checkLibraryStep, LIBRARY_CONTENT_CHECKS, libraryTarget, type GovernanceState, type LibraryStep, type SpecialistReview, type StaffRank, type Validity } from '@pax/domain';
 import { LIBRARY_PAYLOAD_MAX_BYTES, LIBRARY_PAYLOADS, libraryCategory, libraryMeta, type LibraryDraftBody, type LibraryGlobalItemBody, type LibraryMeta, type LibrarySpecialistReviewBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { sha256 } from '../../../kernel/crypto';
@@ -136,7 +136,8 @@ export class GlobalLibraryService {
     });
   }
 
-  /* A specialist's review is only ever added; the version's validity follows the latest review */
+  /* A specialist's review is only ever added. It never overwrites the version's base validity: what it means for a
+     company is computed for the company's own country (validityIn, AUD-LIB-009) */
   async recordReview(key: string, b: LibrarySpecialistReviewBody, staffId: string) {
     const i = await this.db.selectFrom('plat_lib_items').selectAll().where('item_key', '=', key).executeTakeFirst();
     if (!i) throw notFound();
@@ -147,12 +148,25 @@ export class GlobalLibraryService {
       id: toBin(uuidv7()), version_id: v.id, reviewer_name: b.reviewerName, qualification: b.qualification, organisation: b.organisation ?? null, jurisdiction: b.jurisdiction, verdict: b.verdict,
       remarks: b.remarks ?? null, reviewed_on: b.reviewedOn, next_review_on: b.nextReviewOn ?? null, recorded_by: toBin(staffId), recorded_at: now(),
     }).execute();
-    const all = await this.db.selectFrom('plat_lib_reviews').select(['jurisdiction', 'verdict', 'reviewed_on', 'next_review_on']).where('version_id', '=', v.id).execute();
-    const validity = validityFromReviews(v.validity as Validity, all.map((r) => ({ jurisdiction: r.jurisdiction, verdict: r.verdict, reviewedOn: String(r.reviewed_on).slice(0, 10) })));
-    const meta = json<LibraryMeta>(v.meta, {} as LibraryMeta);
-    /* the review dates live beside the content's own metadata, never inside the hashed payload */
-    await this.db.updateTable('plat_lib_versions').set({ validity, meta: JSON.stringify({ ...meta, reviewDueOn: b.nextReviewOn ?? meta.reviewDueOn ?? null }), updated_at: now() }).where('id', '=', v.id).execute();
-    return { validity };
+    return { recorded: true };
+  }
+
+  /* The specialist reviews of published versions, by item key and version, for the companies' view */
+  async reviewsOf(keys?: string[]): Promise<Map<string, SpecialistReview[]>> {
+    let q = this.db.selectFrom('plat_lib_reviews as r').innerJoin('plat_lib_versions as v', 'v.id', 'r.version_id').innerJoin('plat_lib_items as i', 'i.id', 'v.item_id')
+      .select(['i.item_key', 'v.version_no', 'r.jurisdiction', 'r.verdict', 'r.reviewed_on', 'r.recorded_at', 'r.next_review_on']);
+    if (keys?.length) q = q.where('i.item_key', 'in', keys);
+    const out = new Map<string, SpecialistReview[]>();
+    for (const r of await q.execute()) {
+      const k = `${r.item_key}@${r.version_no}`;
+      out.set(k, [...(out.get(k) ?? []), { jurisdiction: r.jurisdiction, verdict: r.verdict, reviewedOn: String(r.reviewed_on).slice(0, 10), recordedAt: String(r.recorded_at), nextReviewOn: r.next_review_on ? String(r.next_review_on).slice(0, 10) : null }]);
+    }
+    return out;
+  }
+  /* The country of a company (its jurisdiction for the library's validity) */
+  async countryOf(tenantId: string): Promise<string | null> {
+    const t = await this.db.selectFrom('plat_tenants').select('country').where('id', '=', toBin(tenantId)).executeTakeFirst();
+    return t?.country ?? null;
   }
 
   /* ---------------------------------------------------------------- the first content (one-off, labelled) */
@@ -203,7 +217,7 @@ export class GlobalLibraryService {
     const payload = json(v.payload, null);
     if (this.hashOf(payload) !== v.payload_hash) throw new ProblemException(500, 'integrity', 'Library content failed its integrity check');
     const reviews = await this.db.selectFrom('plat_lib_reviews').selectAll().where('version_id', '=', v.id).orderBy('reviewed_on').execute();
-    return { item: this.itemView(i), version: { ...this.versionView(v), payload }, reviews: reviews.map((r) => this.reviewView(r)) };
+    return { item: this.itemView(i), version: { ...this.versionView(v), payload }, reviews: reviews.map((r) => this.reviewView(r)), reviewsForValidity: reviews.map((r): SpecialistReview => ({ jurisdiction: r.jurisdiction, verdict: r.verdict, reviewedOn: String(r.reviewed_on).slice(0, 10), recordedAt: String(r.recorded_at), nextReviewOn: r.next_review_on ? String(r.next_review_on).slice(0, 10) : null })) };
   }
 
   /* ---------------------------------------------------------------- views */

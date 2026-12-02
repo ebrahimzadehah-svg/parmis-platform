@@ -54,12 +54,24 @@ export function shownValidity(v: Validity, reviewDueOn: string | null | undefine
   if (v !== 'draft' && reviewDueOn && today > reviewDueOn) return 'review-due';
   return v;
 }
-/* The validity a set of specialist reviews gives, for one jurisdiction: the latest review decides */
-export function validityFromReviews(base: Validity, reviews: { jurisdiction: string; verdict: 'confirmed' | 'confirmed-with-remarks' | 'rejected'; reviewedOn: string }[], jurisdiction?: string): Validity {
-  const rs = reviews.filter((r) => !jurisdiction || r.jurisdiction === jurisdiction || r.jurisdiction === 'INTL').sort((a, b) => a.reviewedOn.localeCompare(b.reviewedOn));
-  const last = rs.at(-1);
-  if (!last) return base;
-  return last.verdict === 'confirmed' ? 'specialist-confirmed' : last.verdict;
+/* The validity specialist reviews give in one jurisdiction (AUD-LIB-009). Precedence:
+   1. the reviews of that jurisdiction itself decide (the latest one);
+   2. only where it has none, an international (INTL) review applies, and says it is international, not local;
+   3. another country's review never applies;
+   4. on the same day, the review recorded later wins;
+   5. no applicable review, or no known jurisdiction: the version's own base validity (draft, source read, tested).
+   The base validity of a version is never overwritten by a review. */
+export interface SpecialistReview { jurisdiction: string; verdict: 'confirmed' | 'confirmed-with-remarks' | 'rejected'; reviewedOn: string; recordedAt?: string; nextReviewOn?: string | null }
+export interface ValidityIn { validity: Validity; by: 'base' | 'local' | 'international'; review: SpecialistReview | null }
+export function validityIn(base: Validity, reviews: readonly SpecialistReview[], jurisdiction: string | null | undefined): ValidityIn {
+  const order = (a: SpecialistReview, b: SpecialistReview) => a.reviewedOn.localeCompare(b.reviewedOn) || (a.recordedAt ?? '').localeCompare(b.recordedAt ?? '');
+  const pick = (rs: SpecialistReview[]) => rs.sort(order).at(-1) ?? null;
+  const asValidity = (r: SpecialistReview): Validity => (r.verdict === 'confirmed' ? 'specialist-confirmed' : r.verdict);
+  const local = jurisdiction && jurisdiction !== 'INTL' ? pick(reviews.filter((r) => r.jurisdiction === jurisdiction)) : null;
+  if (local) return { validity: asValidity(local), by: 'local', review: local };
+  const intl = pick(reviews.filter((r) => r.jurisdiction === 'INTL'));
+  if (intl) return { validity: asValidity(intl), by: 'international', review: intl };
+  return { validity: base, by: 'base', review: null };
 }
 
 /* ---------------------------------------------------------------- dependencies and the plan of an installation */

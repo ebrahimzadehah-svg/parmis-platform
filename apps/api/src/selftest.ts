@@ -2370,13 +2370,47 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         record('library: a template the company changed is customised, and a newer PAX version says so', mine3.customized && mine3.update?.state === 'update-available-customized');
         await L.decide(ctxOf(rep2), LKEY, { decision: 'keep-mine', versionNo: 3 });
         record('library: keeping its own version keeps the company\'s content and the offer is not repeated', (await q2.template(ctxOf(rep2), ad.engineKey)).sections?.[0]?.items.length === 4 && (await L.mine(ctxOf(rep2))).items.find((i) => i.key === LKEY)!.update?.state === 'current');
-        /* specialist review: only added, it sets the validity */
-        await G.recordReview(LKEY, { versionNo: 3, reviewerName: 'Selftest Specialist', qualification: 'Quality engineer (selftest)', organisation: null, jurisdiction: 'FR', verdict: 'confirmed-with-remarks', remarks: 'selftest', reviewedOn: '2026-12-01', nextReviewOn: '2027-12-01' }, sB);
-        record('library: a recorded specialist review sets the validity of that version, by jurisdiction', (await G.readForCompanies(LKEY, 3)).version.validity === 'confirmed-with-remarks' && (await G.readForCompanies(LKEY, 2)).version.validity === 'draft');
+        /* specialist reviews (AUD-LIB-009): added only; the company's own country decides, an international review only
+           where the country has none, another country's never; the version's base validity is never overwritten */
+        const country = (await G.countryOf(sys.tenantId!)) ?? 'FR';
+        const other = country === 'DE' ? 'FR' : 'DE';
+        const rv = (jurisdiction: string, verdict: 'confirmed' | 'confirmed-with-remarks' | 'rejected', reviewedOn: string) => G.recordReview(LKEY, { versionNo: 3, reviewerName: 'Selftest Specialist', qualification: 'Quality engineer (selftest)', organisation: null, jurisdiction, verdict, remarks: 'selftest', reviewedOn, nextReviewOn: '2027-12-01' }, sB);
+        await rv(other, 'confirmed', '2026-12-01');
+        const p0 = await L.preview(ctxOf(rep2), LKEY, 3);
+        record('library: another country\'s specialist review does not apply to this company (AUD-LIB-009)', p0.validity === 'draft' && p0.validityBy === 'base', `${p0.validity}/${p0.validityBy}`);
+        await rv('INTL', 'confirmed', '2026-12-01');
+        const p1 = await L.preview(ctxOf(rep2), LKEY, 3);
+        record('library: an international review applies only where the country has none, and is shown as international', p1.validity === 'specialist-confirmed' && p1.validityBy === 'international', `${p1.validity}/${p1.validityBy}`);
+        await rv(country, 'confirmed-with-remarks', '2026-11-01');
+        await rv('INTL', 'confirmed', '2026-12-02');
+        const p2 = await L.preview(ctxOf(rep2), LKEY, 3);
+        record('library: the company\'s own country decides even against a newer international review; the base validity is not overwritten',
+          p2.validity === 'confirmed-with-remarks' && p2.validityBy === 'local' && p2.validityJurisdiction === country && (await G.readForCompanies(LKEY, 3)).version.validity === 'draft', `${p2.validity}/${p2.validityBy}/${p2.validityJurisdiction}`);
+        /* AUD-LIB-011: dependencies are enforced by the adoption API itself */
+        const DKEY = `${LKEY}-dep`;
+        await G.createItem({ key: DKEY, category: 'checklist', title: l3('Selftest dependent checklist'), summary: null, tags: [], industries: [], countries: ['INTL'] }, sA);
+        const depDraft = async (deps: { modules: string[]; items: { key: string; minVersion: number; maxVersion?: number | null }[] }, no: number) => {
+          await G.saveDraft(DKEY, { changeKind: 'major', changeNote: l3('dep'), payload: { sections: secs(1) }, meta: { ...lmeta, dependencies: deps } }, sA); await G.step(DKEY, no, 'submit', sA, 'operator', null); await G.step(DKEY, no, 'accept-review', sB, 'operator', null); await G.step(DKEY, no, 'publish', sC, 'owner', null);
+        };
+        await depDraft({ modules: ['quality', 'risk'], items: [{ key: LKEY, minVersion: 4 }] }, 1);
+        const depErr = await L.adopt(ctxOf(rep2), DKEY, { versionNo: 1 }).then(() => null, (e) => e as { slug?: string; errors?: { path: string; message: string }[] });
+        record('library: adoption is refused while a required module or template version is missing, and names them (AUD-LIB-011)', depErr?.slug === 'dependencies'
+          && !!depErr.errors?.some((x) => x.message === 'risk') && !!depErr.errors?.some((x) => x.message.startsWith(LKEY)), JSON.stringify(depErr?.errors ?? depErr));
+        await depDraft({ modules: ['quality'], items: [{ key: LKEY, minVersion: 1, maxVersion: 3 }] }, 2);
+        /* AUD-LIB-003: the Library Manager installs, and gains no right to edit in the engine */
+        await company.assignRole(sys, { membershipId: mid(sup), roleKey: 'library-manager', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
+        const supAd = await L.adopt(ctxOf(sup), DKEY, { versionNo: 2 }).catch((e) => e as { slug?: string });
+        const supKey = (supAd as { engineKey?: string }).engineKey;
+        record('library: with its requirements met the template is adopted (AUD-LIB-011)', !!supKey, JSON.stringify(supAd));
+        record('library: the Library Manager installs but cannot edit the template in quality (no privilege escalation, AUD-LIB-003)',
+          !!supKey && (await slug(q2.saveTemplate(ctxOf(sup), supKey, { name: 'Changed', tags: [], sections: secs(2) }))) === 'permission-denied');
+        const { libraryAdoptBody } = await import('@pax/shared');
+        record('library: the adoption request takes no scope: operational scopes are not exposed yet (AUD-LIB-003)', !libraryAdoptBody.safeParse({ versionNo: 2, scope: { type: 'project', id: pA } }).success && libraryAdoptBody.safeParse({ versionNo: 2 }).success);
       } finally {
         /* global selftest content does not stay */
-        const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', LKEY).executeTakeFirst();
-        if (it) {
+        for (const k of [LKEY, `${LKEY}-dep`]) {
+          const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', k).executeTakeFirst();
+          if (!it) continue;
           const vs = await mig.selectFrom('plat_lib_versions').select('id').where('item_id', '=', it.id).execute();
           if (vs.length) await mig.deleteFrom('plat_lib_reviews').where('version_id', 'in', vs.map((v) => v.id)).execute();
           await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute();

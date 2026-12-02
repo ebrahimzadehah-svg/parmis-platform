@@ -212,3 +212,41 @@ export async function topUpEcosystemRoles(app: INestApplicationContext, database
     }
   }
 }
+
+/* A synthetic company only for the staging browser test of the library (AUD-LIB-010): rebuilt before each run, so the
+   test always covers a first adoption and a template nobody adopted. Only this synthetic company and its three
+   synthetic people are removed; nothing else is touched. */
+export const E2E_LIBRARY_SLUG = 'e2e-library';
+export async function resetE2eLibraryCompany(app: INestApplicationContext, database: Database, mig: Kysely<any>, auditDb: string | undefined, credentialsFile: string) {
+  const people = ['admin', 'qc', 'ops'].map((k) => ({ key: k, email: `${E2E_LIBRARY_SLUG}.${k}@example.invalid`, name: `${k === 'qc' ? 'Quality engineer' : k === 'ops' ? 'Site supervisor' : 'Admin'} (synthetic e2e)` }));
+  const old = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', E2E_LIBRARY_SLUG).executeTakeFirst();
+  if (old) await purgeTenant(mig, fromBin(old.id), auditDb);
+  for (const p of people) await purgeUser(mig, p.email);
+  const { IdentityService } = await import('./modules/identity/public-api');
+  const { PlatformService } = await import('./modules/platform/public-api');
+  const { CompanyService } = await import('./modules/company-core/public-api');
+  const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+  const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService); const roleTemplates = app.get(RoleTemplateService);
+  const ids: Record<string, string> = {}; const lines: string[] = [];
+  for (const p of people) { const pw = `${randomToken(15)}-${randomToken(6)}`; ids[p.key] = await identity.createUser(p.email, p.name, pw, { verified: true }); lines.push(`${p.email}\t${pw}`); }
+  const tid = await platform.createTenant({ slug: E2E_LIBRARY_SLUG, displayName: 'E2E library (synthetic)', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' } as never);
+  await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'e2e');
+  await platform.activateTenant(tid, 'e2e');
+  for (const key of ['quality', 'site']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'Staging browser test of the library (synthetic)' } as never, 'e2e');
+  await company.setupCompany(tid, { name: 'E2E library (synthetic)', legalName: 'E2E library (synthetic)', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, ids.admin!);
+  await roleTemplates.sync(tid);
+  const sys: RequestContext = systemContext('e2e-library', 'demo', tid);
+  for (const key of ['qc', 'ops']) { await platform.reserve(tid, 'users_full'); await company.activate(tid, ids[key]!, []); }
+  const members = await company.listMembers(sys);
+  const mid = (key: string) => members.find((m) => m.userId === ids[key])!.id;
+  const le = (await database.tenant(sys).selectFrom('core_legal_entities').select('id').executeTakeFirstOrThrow()).id;
+  await platform.reserve(tid, 'active_projects');
+  const as = (key: string): RequestContext => ({ requestId: 'e2e-library', actor: { kind: 'user', userId: ids[key]!, channel: 'ui' }, tenantId: tid, locale: 'en', startedAt: Date.now() });
+  const pid = await company.createProject(as('admin'), { code: 'E2E-01', name: 'E2E library project (synthetic)', legalEntityId: fromBin(le), orgUnitId: null, startDate: '2026-01-01', endDate: '2027-12-31' }, ids.admin!);
+  await database.tenant(sys).updateTable('core_projects').set({ status: 'active' }).where('code', '=', 'E2E-01').execute();
+  await company.assignRole(sys, { membershipId: mid('qc'), roleKey: 'qc-engineer', scope: { type: 'company', id: null }, reason: 'e2e' }, ids.admin!);
+  await company.assignRole(sys, { membershipId: mid('qc'), roleKey: 'library-manager', scope: { type: 'company', id: null }, reason: 'e2e' }, ids.admin!);
+  await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'site-supervisor', scope: { type: 'project', id: pid }, reason: 'e2e' }, ids.admin!);
+  writeFileSync(credentialsFile, `# PAX staging e2e library company (synthetic), rebuilt before each run\n${lines.join('\n')}\n`, { mode: 0o600 }); chmodSync(credentialsFile, 0o600);
+  console.log(`e2e-library: rebuilt (${people.length} people, project E2E-01)`);
+}

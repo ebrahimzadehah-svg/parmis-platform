@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, checkLibraryStep, installPlan, libraryTarget, shownValidity, updateState, validityFromReviews, type GovernanceFacts } from '../src/library';
+import { canonicalJson, checkLibraryStep, installPlan, libraryTarget, shownValidity, updateState, validityIn, type GovernanceFacts } from '../src/library';
 
 const f = (o: Partial<GovernanceFacts>): GovernanceFacts => ({ state: 'draft', actor: 'a', actorRank: 'operator', author: 'a', reviewer: null, contentOk: true, ...o });
 
@@ -42,14 +42,30 @@ describe('library validity: published is not confirmed; dates and reviews decide
     expect(shownValidity('draft', '2026-01-01', null, '2026-12-02')).toBe('draft');
     expect(shownValidity('rejected', null, '2020-01-01', '2026-12-02')).toBe('rejected');
   });
-  it('the latest specialist review of the jurisdiction decides; a confirmation in Iran is not one in France', () => {
+  it('the jurisdiction\'s own review decides; another country\'s never applies (AUD-LIB-009)', () => {
     const reviews = [
       { jurisdiction: 'IR', verdict: 'confirmed' as const, reviewedOn: '2026-10-01' },
       { jurisdiction: 'FR', verdict: 'rejected' as const, reviewedOn: '2026-11-01' },
     ];
-    expect(validityFromReviews('draft', reviews, 'IR')).toBe('specialist-confirmed');
-    expect(validityFromReviews('draft', reviews, 'FR')).toBe('rejected');
-    expect(validityFromReviews('source-read', [], 'FR')).toBe('source-read');
+    expect(validityIn('draft', reviews, 'IR')).toMatchObject({ validity: 'specialist-confirmed', by: 'local' });
+    expect(validityIn('draft', reviews, 'FR')).toMatchObject({ validity: 'rejected', by: 'local' });
+    expect(validityIn('source-read', reviews, 'DE')).toMatchObject({ validity: 'source-read', by: 'base' });
+  });
+  it('an international review applies only where the country has none, and says it is international; a newer one does not override a local review', () => {
+    const reviews = [
+      { jurisdiction: 'FR', verdict: 'rejected' as const, reviewedOn: '2026-10-01' },
+      { jurisdiction: 'INTL', verdict: 'confirmed' as const, reviewedOn: '2026-12-01' },
+    ];
+    expect(validityIn('draft', reviews, 'FR')).toMatchObject({ validity: 'rejected', by: 'local' });
+    expect(validityIn('draft', reviews, 'IR')).toMatchObject({ validity: 'specialist-confirmed', by: 'international' });
+    expect(validityIn('draft', reviews, null)).toMatchObject({ validity: 'specialist-confirmed', by: 'international' });
+    expect(validityIn('draft', [], 'IR')).toMatchObject({ validity: 'draft', by: 'base' });
+  });
+  it('on the same day the review recorded later wins, whatever the order given', () => {
+    const a = { jurisdiction: 'IR', verdict: 'confirmed' as const, reviewedOn: '2026-12-01', recordedAt: '2026-12-01 09:00:00.000' };
+    const b = { jurisdiction: 'IR', verdict: 'rejected' as const, reviewedOn: '2026-12-01', recordedAt: '2026-12-01 10:00:00.000' };
+    expect(validityIn('draft', [b, a], 'IR').validity).toBe('rejected');
+    expect(validityIn('draft', [a, b], 'IR').validity).toBe('rejected');
   });
 });
 
