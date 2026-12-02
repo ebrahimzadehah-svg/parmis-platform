@@ -182,6 +182,7 @@ function MineView() {
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{title}</p>
                   <p className="text-2xs text-fg-2">{(L.categories as Record<string, string>)[i.category]} · {i.origin === 'pax' ? fill(L.origin.pax, { v: String(i.originVersionNo ?? '') }) : L.origin.company}{i.customized && ` · ${L.customized}`}</p>
+                  {i.customized && <p className="mt-1 text-2xs text-warning" data-customized-note>{L.customizedValidity}</p>}
                 </div>
                 {st && <Badge tone={UPDATE_TONE[st]}>{fill(L.update[st], { v: String(i.update?.latest ?? '') })}</Badge>}
                 {i.engineKey && OPEN[i.category] && <Button size="sm" variant="ghost" onClick={() => OPEN[i.category]!(i.engineKey!)}>{L.open}</Button>}

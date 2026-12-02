@@ -2332,7 +2332,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         record('library: the company sees the published template of its modules', (await L.catalog(ctxOf(rep2))).items.some((i) => i.key === LKEY && i.versionNo === 1 && i.adopted === null));
         record('library: someone without the Library Manager role does not adopt', (await slug(L.adopt(ctxOf(rep2), LKEY, { versionNo: 1 }))) === 'permission-denied');
         await company.assignRole(sys, { membershipId: mid(rep2), roleKey: 'library-manager', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
-        const ad = await L.adopt(ctxOf(rep2), LKEY, { versionNo: 1, reason: 'selftest' });
+        /* AUD-LIB-006: two adoptions at the same moment make one template, never two */
+        const both = await Promise.allSettled([L.adopt(ctxOf(rep2), LKEY, { versionNo: 1, reason: 'selftest' }), L.adopt(ctxOf(rep2), LKEY, { versionNo: 1, reason: 'selftest' })]);
+        const made = both.filter((x) => x.status === 'fulfilled' && (x as PromiseFulfilledResult<{ created: boolean }>).value.created);
+        const ad = await L.adopt(ctxOf(rep2), LKEY, { versionNo: 1 });
+        record('library: two adoptions at the same moment make one company template (AUD-LIB-006)', made.length === 1 && (await database.tenant(sys).selectFrom('lib_items').select('id').where('item_key', '=', LKEY).execute()).length === 1
+          && (await q2.templates(ctxOf(rep2))).items.filter((x) => x.name === 'Selftest checklist').length === 1, both.map((x) => x.status === 'fulfilled' ? `ok:${(x as PromiseFulfilledResult<{ created: boolean }>).value.created}` : (x as PromiseRejectedResult).reason?.slug).join(','));
         const tplA = await q2.template(ctxOf(rep2), ad.engineKey);
         record('library: adopting makes the company checklist template, with the content of the version adopted', ad.created && tplA.version === 1 && tplA.sections?.[0]?.items.length === 2);
         record('library: adopting again creates nothing', (await L.adopt(ctxOf(rep2), LKEY, { versionNo: 1 })).created === false && (await q2.templates(ctxOf(rep2))).items.filter((t) => t.id === ad.engineKey).length === 1);
@@ -2345,6 +2350,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         record('library: a newer PAX version is offered and nothing changes by itself', mine2.update?.state === 'update-available' && (await q2.template(ctxOf(rep2), ad.engineKey)).version === 1);
         await L.decide(ctxOf(rep2), LKEY, { decision: 'take-new', versionNo: 2 });
         const tplB = await q2.template(ctxOf(rep2), ad.engineKey);
+        /* AUD-LIB-001: the company's library history is appended, never rewritten */
+        const hist = await database.tenant(sys).selectFrom('lib_versions as v').innerJoin('lib_items as i', 'i.id', 'v.item_id').select(['v.version_no', 'v.origin_version_no', 'v.engine_ref']).where('i.item_key', '=', LKEY).orderBy('v.version_no').execute();
+        const ref = (x: unknown) => (typeof x === 'string' ? JSON.parse(x) : x) as { version?: number };
+        record('library: each adopted version keeps its own row and engine version; taking a newer one appends (AUD-LIB-001)', hist.length === 2 && hist[0]!.origin_version_no === 1 && ref(hist[0]!.engine_ref).version === 1 && hist[1]!.origin_version_no === 2 && ref(hist[1]!.engine_ref).version === 2, JSON.stringify(hist.map((h) => [h.version_no, h.origin_version_no, ref(h.engine_ref).version])));
         record('library: taking it makes the next version of the same template; the checklist filled before keeps its version', tplB.version === 2 && tplB.sections?.[0]?.items.length === 3 && (await q2.checklist(ctxOf(rep2), clA.id)).templateVersion === 1);
         /* the company's own changes are kept and named */
         await q2.saveTemplate(ctxOf(rep2), ad.engineKey, { name: tplB.name, tags: [], sections: secs(4) });

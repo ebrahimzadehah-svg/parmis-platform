@@ -768,6 +768,7 @@ export const en = {
     update: { current: 'Up to date', 'update-available': 'PAX version {v} available', 'update-available-customized': 'PAX version {v} available — you adapted yours', 'retired-upstream': 'Withdrawn by PAX' },
     take: 'Take version {v}', keep: 'Keep mine', takeTitle: 'Take PAX version {v}?', takeHelp: 'Your template gets a new version with the PAX content. Checklists filled before keep the version they were filled with.',
     takeCustomized: 'Your own changes to this template will be replaced by the PAX content. To keep them, choose “Keep mine”.', keepHelp: 'Your template stays as it is, and this PAX version is not offered again.', taken: 'Version taken', kept: 'Your version is kept',
+    customizedValidity: 'Your changes are not covered by PAX’s validity or by any specialist review of the PAX version.',
     fromLibrary: 'From the library', fromLibraryHint: 'Start from a ready template of the PAX library and adapt it.',
   },
   moduleNames: {
