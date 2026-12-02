@@ -232,7 +232,7 @@ export async function resetE2eLibraryCompany(app: INestApplicationContext, datab
   const tid = await platform.createTenant({ slug: E2E_LIBRARY_SLUG, displayName: 'E2E library (synthetic)', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' } as never);
   await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'e2e');
   await platform.activateTenant(tid, 'e2e');
-  for (const key of ['quality', 'site']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'Staging browser test of the library (synthetic)' } as never, 'e2e');
+  for (const key of ['quality', 'site']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'Staging browser test of the library (synthetic)' } as never);
   await company.setupCompany(tid, { name: 'E2E library (synthetic)', legalName: 'E2E library (synthetic)', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, ids.admin!);
   await roleTemplates.sync(tid);
   const sys: RequestContext = systemContext('e2e-library', 'demo', tid);
