@@ -12,7 +12,7 @@
 
 ## وضعیت
 
-**Phase 0:** ✅ کامل ([گزارش نهایی](docs/phase0/PHASE0_FINAL_REPORT.md)). **Phase 1 (Target SaaS Architecture):** در جریان ([برنامه](docs/phase1/PHASE1_PLAN.md)). جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md).
+همه‌چیز روی Staging است و هیچ چیز در Production نیست. هر ۹ دروازه‌ی کیفیت ADR-051 گذشته‌اند و توسعه دوباره باز است (ADR-053). کار جاری: کتابخانه‌ی PAX (ADR-054). جزئیات در [PROJECT_STATUS.md](PROJECT_STATUS.md)، قاعده‌های توسعه و ممیزی مستقل در [CLAUDE.md](CLAUDE.md)، و راهنمای کاربر در [docs/USER_MANUAL_FA.md](docs/USER_MANUAL_FA.md).
 
 ## چهار مسیر کار
 
