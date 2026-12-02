@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { crawl } from '../support/crawl';
 
-const PAGES = ['/', '/companies', '/companies/t1', '/catalogue', '/catalogue/items/demo-suite', '/readiness', '/industries', '/system', '/flags', '/standards', '/activity', '/staff', '/viz-lab'];
+const PAGES = ['/', '/companies', '/companies/t1', '/catalogue', '/catalogue/items/demo-suite', '/readiness', '/industries', '/system', '/flags', '/standards', '/activity', '/staff', '/viz-lab', '/library', '/library/checklist.concrete-pour-readiness'];
 async function open(page: Page, path: string, lang = 'en') {
   await page.goto(`/?lang=${lang}#${path}`);
   await page.waitForLoadState('networkidle');

@@ -9,7 +9,7 @@ import { crawl, type Problem } from '../support/crawl';
 
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const PAGES = ['/hse/inc/e1', '/hse/inc/i1', '/hse', '/hse/lessons', '/hse/lessons/l1', '/hse/lessons/l2', '/hse/validation', '/quality', '/quality/ncr/n1', '/quality/audit/a1',
-  '/quality/checklist/c1', '/quality/template/new', '/finance', '/finance/voucher/v2', '/finance/voucher/new', '/tasks', '/calendars', `/p/${P1}?tab=hse`, `/p/${P1}?tab=quality`];
+  '/quality/checklist/c1', '/quality/template/new', '/library', '/library?view=mine', '/finance', '/finance/voucher/v2', '/finance/voucher/new', '/tasks', '/calendars', `/p/${P1}?tab=hse`, `/p/${P1}?tab=quality`];
 const report: { page: string; controls: number; problems: Problem[] }[] = [];
 
 async function open(page: Page, path: string) {

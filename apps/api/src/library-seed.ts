@@ -7,7 +7,7 @@ import type { SeedItem } from './modules/platform/public-api';
 type Item = { id: string; text: string; type: 'pass-fail' | 'yes-no' | 'number' | 'text'; required: boolean; failNote?: boolean; failPhoto?: boolean; failOn?: 'yes' | 'no'; unit?: string | null };
 const pf = (id: string, text: string, photo = false): Item => ({ id, text, type: 'pass-fail', required: true, failNote: true, failPhoto: photo });
 const note = (id: string, text: string): Item => ({ id, text, type: 'text', required: false });
-const meta = (o: Partial<SeedItem['meta']> = {}): SeedItem['meta'] => ({ references: [], jurisdictions: ['INTL'], industries: [], languages: ['en', 'fr', 'fa'], dependencies: { modules: ['quality'], items: [] }, reviewDueOn: null, validUntil: null, ...o });
+const meta = (o: Partial<SeedItem['meta']> = {}): SeedItem['meta'] => ({ references: [], jurisdictions: ['INTL'], industries: [], languages: ['en'], dependencies: { modules: ['quality'], items: [] }, reviewDueOn: null, validUntil: null, ...o });
 const first = { en: 'First version (initial import, not reviewed by a specialist)', fr: 'Première version (import initial, non revue par un spécialiste)', fa: 'نسخه‌ی نخست (ورود اولیه، بازبینی‌نشده توسط متخصص)' };
 
 export const LIBRARY_SEED: readonly SeedItem[] = [
