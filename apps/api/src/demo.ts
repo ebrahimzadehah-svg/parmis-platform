@@ -29,7 +29,7 @@ import { envHome, loadEnv, readEnvFile } from './kernel/env';
 import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
-import { buildEcosystem, removeEcosystem } from './demo-ecosystem';
+import { buildEcosystem, removeEcosystem, topUpEcosystemRoles } from './demo-ecosystem';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -68,6 +68,11 @@ const PEOPLE = [
     if (cmd === 'ecosystem') {
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
       try { await buildEcosystem(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
+      return;
+    }
+    if (cmd === 'ecosystem-roles') {
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try { await topUpEcosystemRoles(app, database, mig); } finally { await app.close(); }
       return;
     }
     if (cmd === 'smtp-check') {

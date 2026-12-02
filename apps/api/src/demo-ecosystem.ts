@@ -141,6 +141,9 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
       await database.tenant(sys).updateTable('core_projects').set({ status: 'active' }).where('code', '=', p.code).execute();
       if (p.unit) await structure.setProjectUnit(as('admin'), projectIds[p.code]!, unitIds[p.unit]!);
     }
+    /* the operations manager supervises the first project's site: they report nonconformities there, quality control
+       decides them (someone other than the author approves: ADR-049) */
+    if (c.projects.length) await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'site-supervisor', scope: { type: 'project', id: projectIds[c.projects[0]!.code]! }, reason: 'Supervises the site of the first project (demonstration)' }, ids.admin!);
     if (c.portfolio) {
       await structure.createPortfolio(as('admin'), { code: c.portfolio.code, name: c.portfolio.name, type: c.portfolio.type } as never);
       const pf = await database.tenant(sys).selectFrom('core_portfolios').select('id').where('code', '=', c.portfolio.code).executeTakeFirstOrThrow();
@@ -171,4 +174,30 @@ export async function removeEcosystem(mig: Kysely<any>, auditDb: string | undefi
     console.log(`ecosystem: ${c.slug} removed`);
   }
   writeFileSync(credentialsFile, ''); chmodSync(credentialsFile, 0o600);
+}
+
+/* Existing ecosystems: gives the operations manager the site-supervisor role on the first project where it is missing
+   (idempotent; synthetic companies only). Used by the staging browser scenario of the nonconformity (ADR-051 gate 3). */
+export async function topUpEcosystemRoles(app: INestApplicationContext, database: Database, mig: Kysely<any>) {
+  const { CompanyService } = await import('./modules/company-core/public-api');
+  const company = app.get(CompanyService);
+  for (const c of ECOSYSTEM) {
+    if (!c.projects.length) continue;
+    const t = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', c.slug).executeTakeFirst();
+    if (!t) { console.log(`ecosystem roles: ${c.slug} not built, skipped`); continue; }
+    const tid = fromBin(t.id);
+    const sys: RequestContext = systemContext('demo-ecosystem', 'demo', tid);
+    const members = await company.listMembers(sys);
+    const byEmail = async (email: string) => { const u = await mig.selectFrom('idn_users').select('id').where('email_normalized', '=', email).executeTakeFirst(); return u ? fromBin(u.id) : null; };
+    const ops = await byEmail(`${c.slug}.ops@example.invalid`); const admin = await byEmail(`${c.slug}.admin@example.invalid`);
+    const m = members.find((x) => x.userId === ops);
+    if (!ops || !admin || !m) { console.log(`ecosystem roles: ${c.slug} has no operations manager, skipped`); continue; }
+    const p = await database.tenant(sys).selectFrom('core_projects').select('id').where('code', '=', c.projects[0]!.code).executeTakeFirst();
+    if (!p) continue;
+    const pid = fromBin(p.id);
+    const has = (await company.listAssignments(sys, m.id)).some((a) => a.roleKey === 'site-supervisor' && a.scope.type === 'project' && a.scope.id === pid);
+    if (has) { console.log(`ecosystem roles: ${c.slug} kept`); continue; }
+    await company.assignRole(sys, { membershipId: m.id, roleKey: 'site-supervisor', scope: { type: 'project', id: pid }, reason: 'Supervises the site of the first project (demonstration)' }, admin);
+    console.log(`ecosystem roles: ${c.slug} operations manager is site supervisor of ${c.projects[0]!.code}`);
+  }
 }
