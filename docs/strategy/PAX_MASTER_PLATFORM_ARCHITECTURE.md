@@ -138,7 +138,7 @@
 | PAX_INTELLIGENCE_INTEGRATION_ARCHITECTURE | `docs/ai/*`، به‌اضافه‌ی بخش ۶ |
 | PAX_SMART_EMPTY_STATE_GUIDELINES | بخش ۷ |
 | PAX_IMPLEMENTATION_ROADMAP | بخش ۱۰ |
-| PAX_LIBRARY_ARCHITECTURE، PAX_CONTENT_REGISTRY_SCHEMA، PAX_TEMPLATE_VERSIONING_POLICY، PAX_CONTENT_GOVERNANCE، PAX_CONTENT_VALIDATION_MATRIX، PAX_SOLUTION_PACK_SPECIFICATION، PAX_LIBRARY_COMMERCIAL_ARCHITECTURE | **[PAX_LIBRARY_ARCHITECTURE](PAX_LIBRARY_ARCHITECTURE.md)** (ADR-054، پیشنهادی، ۱۴۰۵/۰۹/۱۱). همه‌ی این موضوع‌ها در بخش‌های ت-۲ تا ت-۱۰ آن آمده‌اند. پیش از آن: **فاز B**، پس از خروج از توقف. اکنون فقط مدل هدف بخش ۴ و یافته‌های L-1 تا L-5 نوشته شده است. نوشتن مشخصات کامل پیش از تصویب مدل، کار دوباره است |
+| PAX_LIBRARY_ARCHITECTURE، PAX_CONTENT_REGISTRY_SCHEMA، PAX_TEMPLATE_VERSIONING_POLICY، PAX_CONTENT_GOVERNANCE، PAX_CONTENT_VALIDATION_MATRIX، PAX_SOLUTION_PACK_SPECIFICATION، PAX_LIBRARY_COMMERCIAL_ARCHITECTURE | **[PAX_LIBRARY_ARCHITECTURE](PAX_LIBRARY_ARCHITECTURE.md)** (ADR-054، تصویب‌شده، ۱۴۰۵/۰۹/۱۱). همه‌ی این موضوع‌ها در بخش‌های ت-۱ تا ت-۱۲ آن آمده‌اند. پیش از آن: **فاز B**، پس از خروج از توقف. اکنون فقط مدل هدف بخش ۴ و یافته‌های L-1 تا L-5 نوشته شده است. نوشتن مشخصات کامل پیش از تصویب مدل، کار دوباره است |
 
 ## ۱۰. نقشه‌ی راه، در امتداد دروازه‌ی کیفیت
 
