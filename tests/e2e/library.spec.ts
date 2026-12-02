@@ -63,11 +63,14 @@ test('the library offers PAX checklists with their validity; the Library Manager
 
   /* the operations manager may look, not adopt */
   const ops = await signedIn(browser, OPS);
+  /* on a template the company has not adopted (where the Library Manager would see "Adopt") */
+  const OTHER = 'checklist.scaffold-inspection';
   await ops.goto('/app/?lang=en#/library');
-  await ops.locator(`[data-library-item="${KEY}"]`).getByRole('button', { name: 'Preview' }).click();
-  await expect(ops.locator(`[data-library-preview="${KEY}"]`).getByRole('heading', { name: /^Formwork/ })).toBeVisible({ timeout: 30_000 });
+  await ops.locator(`[data-library-item="${OTHER}"]`).getByRole('button', { name: 'Preview' }).click();
+  await expect(ops.locator(`[data-library-preview="${OTHER}"]`).getByRole('heading', { name: /^Foundation and structure/ })).toBeVisible({ timeout: 30_000 });
+  await expect(ops.locator(`[data-library-preview="${OTHER}"]`).getByText('Only the Library Manager adopts templates.')).toBeVisible();
   await expect(ops.getByTestId('library-adopt')).toHaveCount(0);
-  const refused = await (await apiOf(ops)).raw('post', `/library/items/checklist.scaffold-inspection/adopt`, { versionNo: 1 });
+  const refused = await (await apiOf(ops)).raw('post', `/library/items/${OTHER}/adopt`, { versionNo: 1 });
   expect(refused.status()).toBe(403);
   await qc.context().close(); await ops.context().close();
 });
