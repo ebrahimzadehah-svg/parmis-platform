@@ -247,6 +247,8 @@ export async function resetE2eLibraryCompany(app: INestApplicationContext, datab
   await company.assignRole(sys, { membershipId: mid('qc'), roleKey: 'qc-engineer', scope: { type: 'company', id: null }, reason: 'e2e' }, ids.admin!);
   await company.assignRole(sys, { membershipId: mid('qc'), roleKey: 'library-manager', scope: { type: 'company', id: null }, reason: 'e2e' }, ids.admin!);
   await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'site-supervisor', scope: { type: 'project', id: pid }, reason: 'e2e' }, ids.admin!);
+  /* reads the company's records, the library included, and adopts nothing (the negative path of the test) */
+  await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'read-only', scope: { type: 'company', id: null }, reason: 'e2e' }, ids.admin!);
   writeFileSync(credentialsFile, `# PAX staging e2e library company (synthetic), rebuilt before each run\n${lines.join('\n')}\n`, { mode: 0o600 }); chmodSync(credentialsFile, 0o600);
   console.log(`e2e-library: rebuilt (${people.length} people, project E2E-01)`);
 }
