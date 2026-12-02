@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, Library } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -58,6 +58,8 @@ function useNav() {
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
     ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : m.key === 'quality' && can('quality.record.view') ? '/quality' : m.key === 'finance' && (can('finance.ledger.view') || can('finance.voucher.write') || can('finance.chart.manage')) ? '/finance' : `/m/${m.key}`, active: (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && (!route.segments[1] || ['lessons', 'validation'].includes(route.segments[1]!))) || (m.key === 'quality' && first === 'quality' && (!route.segments[1] || route.segments[1] === 'template')) || (m.key === 'finance' && first === 'finance') })),
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
+    /* ADR-054: the library, a shared service of the platform */
+    ...(can('library.template.view') ? [{ key: 'library', label: t.library.nav, icon: Library, path: '/library', active: first === 'library' }] : []),
     ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),
   ];
   const project: Item[] = projectId ? [

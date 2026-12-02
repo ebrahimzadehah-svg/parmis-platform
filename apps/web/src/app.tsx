@@ -44,6 +44,7 @@ import { CalendarsPage } from '@/pages/company/calendars';
 import { FinancePage, VoucherPage } from '@/pages/finance/finance';
 import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
+import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
 import { ObservationPage } from '@/pages/hse/record';
@@ -137,6 +138,7 @@ function Router() {
             if (second === 'template' && qid) return <TemplateEditorPage key={qid} id={qid === 'new' ? null : qid} />;
             return <NotFound />;
           }
+          case 'library': return <LibraryPage />;
           case 'account': return second === 'access' ? <MyAccessPage /> : <AccountPage />;
           default: return <NotFound />;
         }

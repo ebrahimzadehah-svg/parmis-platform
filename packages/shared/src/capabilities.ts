@@ -78,6 +78,7 @@ const core: [ModuleId, L3, DevStatus, string[]?][] = [
   ['company-core', n('Company core: organization, operational units, projects, portfolios, members, roles', 'Socle société : organisation, unités opérationnelles, projets, portefeuilles, membres, rôles', 'هسته‌ی شرکت: سازمان، واحدهای عملیاتی، پروژه، پورتفولیو، اعضا و نقش‌ها'), 'functional-preview', ['legal-entity', 'org-unit', 'operational-unit', 'project', 'portfolio', 'membership', 'role']],
   ['console', n('Owner console', 'Console propriétaire', 'کنسول مالک'), 'functional-preview'],
   ['workflow', n('Workflow and approvals', 'Workflows et approbations', 'گردش کار و تأیید'), 'functional-preview', ['approval-request', 'delegation', 'authority-rule']],
+  ['library', n('Library: templates, checklists, forms, procedures and solution packs', 'Bibliothèque : modèles, check-lists, formulaires, procédures et packs', 'کتابخانه: الگو، چک‌لیست، فرم، رویه و بسته‌ی راه‌حل'), 'in-development', ['library-item', 'library-version']],
   ['forms', n('Forms engine', 'Moteur de formulaires', 'موتور فرم'), 'in-development', ['form-definition', 'form-submission']],
   ['numbering', n('Numbering', 'Numérotation', 'شماره‌گذاری'), 'functional-preview', ['number-series', 'issued-number']],
   ['notification', n('Notifications and e-mail', 'Notifications et e-mail', 'اعلان و ایمیل'), 'functional-preview', ['notification']],

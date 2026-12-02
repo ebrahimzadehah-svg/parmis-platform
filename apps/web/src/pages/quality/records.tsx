@@ -17,6 +17,7 @@ import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { FilesInput } from '../forms/files';
 import { ActionTable, NewActionDialog, type HseAction } from '../hse/hse';
+import { FromLibraryButton } from '../library/library';
 
 type AuditState = 'planned' | 'in-progress' | 'reported' | 'closed' | 'cancelled';
 const AUDIT_TONE: Record<AuditState, Tone> = { planned: 'neutral', 'in-progress': 'info', reported: 'warning', closed: 'success', cancelled: 'neutral' };
@@ -419,9 +420,9 @@ function TemplateLibrary() {
   const r = useResource((signal) => api<{ items: { id: string; name: string; description: string | null; tags: string[]; status: 'active' | 'retired'; version: number; updatedAt: string | null }[]; can: { manage: boolean } }>('GET', '/quality/templates', { signal }), [], ['quality']);
   return (
     <Loaded r={r}>{(d) => (
-      <Panel flush title={q.templates} icon={<ClipboardList className="size-4" />} actions={d.can.manage && <Button size="sm" variant="secondary" onClick={() => navigate('/quality/template/new')}><Plus className="size-3.5" />{q.newTemplate}</Button>}>
+      <Panel flush title={q.templates} icon={<ClipboardList className="size-4" />} actions={d.can.manage && <div className="flex gap-2"><FromLibraryButton category="checklist" /><Button size="sm" variant="secondary" onClick={() => navigate('/quality/template/new')}><Plus className="size-3.5" />{q.newTemplate}</Button></div>}>
         <p className="border-b border-line px-3 py-2 text-xs text-fg-2">{q.templatesHelp}</p>
-        {d.items.length === 0 ? <EmptyState title={q.noTemplates} /> : (
+        {d.items.length === 0 ? <EmptyState title={q.noTemplates} hint={t.library.fromLibraryHint}><FromLibraryButton category="checklist" variant="primary" /></EmptyState> : (
           <ul className="divide-y divide-line">{d.items.map((x) => (
             <li key={x.id} className={cn('flex flex-wrap items-center gap-2 px-3 py-2 text-sm', x.status === 'retired' && 'opacity-60')}>
               <span className="flex-1 font-medium">{x.name}<span className="ms-2 text-2xs font-normal text-fg-2">v{x.version}{x.updatedAt && ` · ${fmt.date(x.updatedAt.slice(0, 10))}`}</span></span>

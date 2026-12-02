@@ -26,6 +26,9 @@ export const MODULE_CATALOGUE = {
   audit: { kind: 'shared-service', prefix: 'aud_' },
   localization: { kind: 'shared-service', prefix: 'loc_' },
   jobs: { kind: 'shared-service', prefix: 'job_' },
+  /* ADR-054: the library (templates, checklists, forms, procedures… and industry solution packs); its global content is
+     control-plane data of the platform module (plat_lib_*), its company content is lib_ */
+  library: { kind: 'shared-service', prefix: 'lib_' },
   /* ADR-019: shared AI layer; reserved now (PR-09), built in the AI stages */
   ai: { kind: 'shared-service', prefix: 'ai_' },
 

@@ -1,7 +1,7 @@
 /* Console shell (DESIGN.md 5, same design system as the web app): sidebar with the console name, navigation by role and
    the staff menu (language, theme, sign out); breadcrumbs on top; drawer below 768 px. */
 import type { ReactNode } from 'react';
-import { ChartColumnBig, Activity, Boxes, Building2, Factory, Flag, Gauge, HeartPulse, Languages, LayoutDashboard, LogOut, Moon, PanelLeft, ShieldCheck, Sun, UsersRound, X, ScrollText } from 'lucide-react';
+import { ChartColumnBig, Activity, Boxes, Building2, Factory, Flag, Gauge, HeartPulse, Languages, LayoutDashboard, LogOut, Moon, PanelLeft, ShieldCheck, Sun, UsersRound, X, ScrollText, Library } from 'lucide-react';
 import {
   AppShell, Avatar, Badge, Breadcrumbs, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, Logo, MobileTopBar, NavItem,
@@ -77,6 +77,7 @@ function SideNav({ collapsed, inDrawer }: { collapsed: boolean; inDrawer: boolea
         {item('/industries', <Factory />, t.nav.industries)}
         {item('/viz-lab', <ChartColumnBig />, t.nav.vizLab)}
         {item('/standards', <ScrollText />, t.nav.standards)}
+        {item('/library', <Library />, t.lib.nav)}
         {item('/flags', <Flag />, t.nav.flags)}
         {item('/system', <HeartPulse />, t.nav.systemPage)}
         {item('/activity', <Activity />, t.nav.activity)}

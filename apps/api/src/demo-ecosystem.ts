@@ -123,7 +123,7 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
     for (const key of ['hse', 'qc', 'ops']) { await platform.reserve(tid, 'users_full'); await company.activate(tid, ids[key]!, []); }
     const members = await company.listMembers(sys);
     const mid = (key: string) => members.find((m) => m.userId === ids[key])!.id;
-    for (const [key, role, why] of [['hse', 'hse-officer', 'Safety officer of the company'], ['qc', 'qc-engineer', 'Quality control of the company'], ['ops', 'executive', 'Operations management']] as const) {
+    for (const [key, role, why] of [['hse', 'hse-officer', 'Safety officer of the company'], ['qc', 'qc-engineer', 'Quality control of the company'], ['qc', 'library-manager', 'Adopts the library templates (ADR-054)'], ['ops', 'executive', 'Operations management']] as const) {
       await company.assignRole(sys, { membershipId: mid(key), roleKey: role, scope: { type: 'company', id: null }, reason: why }, ids.admin!);
     }
     /* operational units, parents first */
@@ -180,12 +180,15 @@ export async function removeEcosystem(mig: Kysely<any>, auditDb: string | undefi
    (idempotent; synthetic companies only). Used by the staging browser scenario of the nonconformity (ADR-051 gate 3). */
 export async function topUpEcosystemRoles(app: INestApplicationContext, database: Database, mig: Kysely<any>) {
   const { CompanyService } = await import('./modules/company-core/public-api');
-  const company = app.get(CompanyService);
+  const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+  const company = app.get(CompanyService); const roleTemplates = app.get(RoleTemplateService);
   for (const c of ECOSYSTEM) {
     if (!c.projects.length) continue;
     const t = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', c.slug).executeTakeFirst();
     if (!t) { console.log(`ecosystem roles: ${c.slug} not built, skipped`); continue; }
     const tid = fromBin(t.id);
+    /* the roles of new templates (library-manager), as the ten-minute sync would make them */
+    await roleTemplates.sync(tid);
     const sys: RequestContext = systemContext('demo-ecosystem', 'demo', tid);
     const members = await company.listMembers(sys);
     const byEmail = async (email: string) => { const u = await mig.selectFrom('idn_users').select('id').where('email_normalized', '=', email).executeTakeFirst(); return u ? fromBin(u.id) : null; };
@@ -196,8 +199,16 @@ export async function topUpEcosystemRoles(app: INestApplicationContext, database
     if (!p) continue;
     const pid = fromBin(p.id);
     const has = (await company.listAssignments(sys, m.id)).some((a) => a.roleKey === 'site-supervisor' && a.scope.type === 'project' && a.scope.id === pid);
-    if (has) { console.log(`ecosystem roles: ${c.slug} kept`); continue; }
-    await company.assignRole(sys, { membershipId: m.id, roleKey: 'site-supervisor', scope: { type: 'project', id: pid }, reason: 'Supervises the site of the first project (demonstration)' }, admin);
-    console.log(`ecosystem roles: ${c.slug} operations manager is site supervisor of ${c.projects[0]!.code}`);
+    if (has) console.log(`ecosystem roles: ${c.slug} site supervisor kept`);
+    else {
+      await company.assignRole(sys, { membershipId: m.id, roleKey: 'site-supervisor', scope: { type: 'project', id: pid }, reason: 'Supervises the site of the first project (demonstration)' }, admin);
+      console.log(`ecosystem roles: ${c.slug} operations manager is site supervisor of ${c.projects[0]!.code}`);
+    }
+    /* ADR-054: quality control also manages the library */
+    const qc = await byEmail(`${c.slug}.qc@example.invalid`); const mq = members.find((x) => x.userId === qc);
+    if (mq) {
+      if ((await company.listAssignments(sys, mq.id)).some((a) => a.roleKey === 'library-manager')) console.log(`ecosystem roles: ${c.slug} library manager kept`);
+      else { await company.assignRole(sys, { membershipId: mq.id, roleKey: 'library-manager', scope: { type: 'company', id: null }, reason: 'Adopts the library templates (ADR-054)' }, admin); console.log(`ecosystem roles: ${c.slug} quality control is library manager`); }
+    }
   }
 }

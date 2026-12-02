@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { canonicalJson, checkLibraryStep, installPlan, libraryTarget, shownValidity, updateState, validityFromReviews, type GovernanceFacts } from '../src/library';
+
+const f = (o: Partial<GovernanceFacts>): GovernanceFacts => ({ state: 'draft', actor: 'a', actorRank: 'operator', author: 'a', reviewer: null, contentOk: true, ...o });
+
+describe('library governance: written, reviewed by someone else, published by a third person', () => {
+  it('only the author submits a draft, and only valid content', () => {
+    expect(checkLibraryStep('submit', f({}))).toBeNull();
+    expect(checkLibraryStep('submit', f({ actor: 'b' }))).toBe('not-allowed');
+    expect(checkLibraryStep('submit', f({ contentOk: false }))).toBe('invalid-content');
+    expect(checkLibraryStep('submit', f({ state: 'in-review' }))).toBe('state');
+    expect(libraryTarget('submit')).toBe('in-review');
+  });
+  it('the author does not review their own content; a viewer does not review', () => {
+    expect(checkLibraryStep('accept-review', f({ state: 'in-review', actor: 'a' }))).toBe('own-work');
+    expect(checkLibraryStep('accept-review', f({ state: 'in-review', actor: 'b' }))).toBeNull();
+    expect(checkLibraryStep('accept-review', f({ state: 'in-review', actor: 'b', actorRank: 'viewer' }))).toBe('not-allowed');
+    expect(checkLibraryStep('return', f({ state: 'reviewed', actor: 'b' }))).toBeNull();
+    expect(libraryTarget('return')).toBe('draft');
+  });
+  it('a third person, an owner, publishes: neither the author nor the reviewer', () => {
+    const r = f({ state: 'reviewed', author: 'a', reviewer: 'b', actorRank: 'owner' });
+    expect(checkLibraryStep('publish', { ...r, actor: 'a' })).toBe('own-work');
+    expect(checkLibraryStep('publish', { ...r, actor: 'b' })).toBe('own-work');
+    expect(checkLibraryStep('publish', { ...r, actor: 'c' })).toBeNull();
+    expect(checkLibraryStep('publish', { ...r, actor: 'c', actorRank: 'operator' })).toBe('not-allowed');
+    expect(checkLibraryStep('publish', { ...r, actor: 'c', state: 'in-review' })).toBe('state');
+    expect(checkLibraryStep('publish', { ...r, actor: 'c', contentOk: false })).toBe('invalid-content');
+  });
+  it('only a published version is retired, by an owner', () => {
+    expect(checkLibraryStep('retire', f({ state: 'published', actorRank: 'owner' }))).toBeNull();
+    expect(checkLibraryStep('retire', f({ state: 'draft', actorRank: 'owner' }))).toBe('state');
+    expect(checkLibraryStep('retire', f({ state: 'published' }))).toBe('not-allowed');
+  });
+});
+
+describe('library validity: published is not confirmed; dates and reviews decide what is shown', () => {
+  it('a confirmed version past its review date asks for a review; past its validity it has expired', () => {
+    expect(shownValidity('specialist-confirmed', '2027-01-01', '2028-01-01', '2026-12-02')).toBe('specialist-confirmed');
+    expect(shownValidity('specialist-confirmed', '2026-11-01', '2028-01-01', '2026-12-02')).toBe('review-due');
+    expect(shownValidity('specialist-confirmed', '2026-11-01', '2026-11-30', '2026-12-02')).toBe('expired');
+    expect(shownValidity('draft', '2026-01-01', null, '2026-12-02')).toBe('draft');
+    expect(shownValidity('rejected', null, '2020-01-01', '2026-12-02')).toBe('rejected');
+  });
+  it('the latest specialist review of the jurisdiction decides; a confirmation in Iran is not one in France', () => {
+    const reviews = [
+      { jurisdiction: 'IR', verdict: 'confirmed' as const, reviewedOn: '2026-10-01' },
+      { jurisdiction: 'FR', verdict: 'rejected' as const, reviewedOn: '2026-11-01' },
+    ];
+    expect(validityFromReviews('draft', reviews, 'IR')).toBe('specialist-confirmed');
+    expect(validityFromReviews('draft', reviews, 'FR')).toBe('rejected');
+    expect(validityFromReviews('source-read', [], 'FR')).toBe('source-read');
+  });
+});
+
+describe('library dependencies: the plan of an installation names what is missing', () => {
+  const c = { entitledModules: new Set(['quality']), adopted: new Map([['checklist.base', 2]]), published: new Map([['checklist.base', [1, 2, 3]]]) };
+  it('a module not in the subscription, or a required item outside its range, stops the installation', () => {
+    const p = installPlan({ modules: ['quality', 'site'], items: [{ key: 'checklist.base', minVersion: 3 }, { key: 'checklist.other', minVersion: 1 }] }, c);
+    expect(p.ok).toBe(false);
+    expect(p.missingModules).toEqual(['site']);
+    expect(p.missingItems.map((m) => [m.key, m.have])).toEqual([['checklist.base', 2], ['checklist.other', null]]);
+  });
+  it('everything in place: the plan is ok and lists what is satisfied', () => {
+    const p = installPlan({ modules: ['quality'], items: [{ key: 'checklist.base', minVersion: 1, maxVersion: 2 }] }, c);
+    expect(p).toMatchObject({ ok: true, satisfied: ['checklist.base'] });
+  });
+});
+
+describe('library updates: nothing changes by itself', () => {
+  it('a newer PAX version is offered; a customised one says so; a retired upstream says so', () => {
+    expect(updateState(2, 2, false, false)).toBe('current');
+    expect(updateState(2, 3, false, false)).toBe('update-available');
+    expect(updateState(2, 3, true, false)).toBe('update-available-customized');
+    expect(updateState(2, 3, false, true)).toBe('retired-upstream');
+  });
+  it('the content hash input does not depend on the order of keys', () => {
+    expect(canonicalJson({ b: 1, a: [{ y: 2, x: 1 }] })).toBe(canonicalJson({ a: [{ x: 1, y: 2 }], b: 1 }));
+    expect(canonicalJson({ a: 1, b: undefined })).toBe('{"a":1}');
+  });
+});

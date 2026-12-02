@@ -1,0 +1,216 @@
+/* The company's library (ADR-054; docs/strategy/PAX_LIBRARY_ARCHITECTURE.md): the templates PAX publishes for the
+   company's modules, each with its honest validity (published is not confirmed by a specialist), a preview, and
+   adoption by the Library Manager; and the company's adopted templates with the newer PAX versions it decides on.
+   Nothing changes by itself. Planned categories are shown as coming, never adopted. */
+import { useState } from 'react';
+import { BookOpenCheck, ClipboardCheck, Library, Search, Sparkles } from 'lucide-react';
+import { Badge, Button, cn, Dialog, DialogContent, EmptyState, Panel, Segmented, type Tone } from '@pax/ui';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { navigate, useRoute } from '@/lib/router';
+import { Alert, FormDialog, TextField, useToast } from '@/lib/ui';
+import { Shell } from '@/shell/shell';
+import { Loaded, PageHeader } from '../common';
+
+type L3 = { fa: string; en: string; fr: string };
+type ShownValidity = 'draft' | 'source-read' | 'tested' | 'specialist-confirmed' | 'confirmed-with-remarks' | 'rejected' | 'review-due' | 'expired';
+type UpdateState = 'current' | 'update-available' | 'update-available-customized' | 'retired-upstream';
+interface Offered {
+  key: string; category: string; module: string; title: L3; summary: L3 | null; tags: string[]; industries: string[]; countries: string[];
+  versionNo: number; changeNote: L3 | null; validity: ShownValidity; references: { standard: string; edition?: string | null; clause?: string | null }[]; jurisdictions: string[];
+  adopted: { versionNo: number; state: UpdateState } | null;
+}
+interface Catalog { categories: { key: string; module: string; status: 'available' | 'planned'; entitled: boolean }[]; items: Offered[]; can: { manage: boolean } }
+interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; update: { state: UpdateState; latest: number | null } | null }[] }
+interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[] } } }
+
+export const VALIDITY_TONE: Record<ShownValidity, Tone> = { draft: 'warning', 'source-read': 'info', tested: 'info', 'specialist-confirmed': 'success', 'confirmed-with-remarks': 'success', rejected: 'danger', 'review-due': 'warning', expired: 'danger' };
+const UPDATE_TONE: Record<UpdateState, Tone> = { current: 'success', 'update-available': 'info', 'update-available-customized': 'warning', 'retired-upstream': 'neutral' };
+/* where the engine shows an adopted template (one per available category) */
+const OPEN: Record<string, (engineKey: string) => void> = { checklist: (k) => navigate(`/quality/template/${k}`) };
+
+export function LibraryPage() {
+  const { t } = useT();
+  const L = t.library;
+  const route = useRoute();
+  const view = route.query.get('view') === 'mine' ? 'mine' : 'offered';
+  return (
+    <Shell crumbs={[{ label: L.title }]}>
+      <PageHeader title={L.title} sub={L.sub} icon={<Library />}>
+        <Segmented ariaLabel={L.title} value={view} onChange={(v) => navigate('/library', { view: v === 'mine' ? 'mine' : undefined, category: route.query.get('category') ?? undefined }, { replace: true })}
+          options={[{ value: 'offered', label: L.tabs.offered }, { value: 'mine', label: L.tabs.mine }]} />
+      </PageHeader>
+      {view === 'mine' ? <MineView /> : <OfferedView />}
+    </Shell>
+  );
+}
+
+function OfferedView() {
+  const { t, lang } = useT();
+  const L = t.library;
+  const route = useRoute();
+  const category = route.query.get('category') ?? 'all';
+  const [query, setQuery] = useState('');
+  const [preview, setPreview] = useState<Offered | null>(null);
+  const r = useResource((signal) => api<Catalog>('GET', '/library/catalog', { signal }), [], ['library']);
+  const pick = (c: string) => navigate('/library', { category: c === 'all' ? undefined : c }, { replace: true });
+  return (
+    <Loaded r={r}>{(d) => {
+      const cat = d.categories.find((c) => c.key === category);
+      const q = query.trim().toLowerCase();
+      const items = d.items.filter((i) => (category === 'all' || i.category === category)
+        && (!q || [i.title.fa, i.title.en, i.title.fr, i.summary?.[lang] ?? '', ...i.tags].some((s) => s.toLowerCase().includes(q))));
+      return (
+        <div className="flex flex-col gap-4">
+          <div role="radiogroup" aria-label={L.title} className="flex flex-wrap gap-1.5">
+            {[{ key: 'all', status: 'available' as const, entitled: true }, ...d.categories].map((c) => {
+              const on = c.key === category;
+              const off = c.status === 'planned' || !c.entitled;
+              return (
+                <button key={c.key} type="button" role="radio" aria-checked={on} onClick={() => pick(c.key)}
+                  className={cn('flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors', on ? 'border-accent bg-accent text-accent-fg' : 'border-line bg-surface hover:bg-surface-2', off && !on && 'text-fg-2')}>
+                  {c.key === 'all' ? L.all : (L.categories as Record<string, string>)[c.key] ?? c.key}
+                  {c.status === 'planned' && <span className={cn('rounded-full px-1.5 text-2xs', on ? 'bg-white/20' : 'bg-surface-2')}>{L.soon}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="max-w-md"><TextField label={L.search} value={query} onChange={setQuery} placeholder={L.search} /></div>
+          <Alert tone="info">{L.validityHelp}</Alert>
+          {cat && cat.status === 'planned' ? <Panel><EmptyState icon={<Sparkles />} title={L.soon} hint={L.emptyHint} /></Panel>
+            : cat && !cat.entitled ? <Panel><EmptyState title={L.notInPlan} /></Panel>
+            : items.length === 0 ? <Panel><EmptyState icon={<BookOpenCheck />} title={L.empty} hint={L.emptyHint} /></Panel>
+            : (
+              <ul className="grid gap-3 md:grid-cols-2" data-library-items>
+                {items.map((i) => (
+                  <li key={i.key} data-library-item={i.key} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm">
+                    <div className="flex items-start gap-2">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text"><ClipboardCheck className="size-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold leading-snug">{i.title[lang] || i.title.en}</p>
+                        <p className="text-2xs text-fg-2">{(L.categories as Record<string, string>)[i.category]} · {fill(L.version, { v: String(i.versionNo) })}</p>
+                      </div>
+                      {i.adopted && <Badge tone={UPDATE_TONE[i.adopted.state]}>{fill(L.adopted, { v: String(i.adopted.versionNo) })}</Badge>}
+                    </div>
+                    {i.summary && <p className="text-sm text-fg-2">{i.summary[lang] || i.summary.en}</p>}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={VALIDITY_TONE[i.validity]}>{L.validity[i.validity]}</Badge>
+                      {i.references.map((ref) => <span key={ref.standard} dir="ltr" className="rounded bg-surface-2 px-1.5 py-0.5 text-2xs text-fg-2">{[ref.standard, ref.edition, ref.clause && `§${ref.clause}`].filter(Boolean).join(' ')}</span>)}
+                    </div>
+                    <div className="mt-auto flex flex-wrap justify-end gap-2 pt-1">
+                      <Button size="sm" variant="secondary" onClick={() => setPreview(i)}>{L.preview}</Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          {preview && <PreviewDialog item={preview} canManage={d.can.manage} onClose={() => setPreview(null)} />}
+        </div>
+      );
+    }}</Loaded>
+  );
+}
+
+function PreviewDialog({ item, canManage, onClose }: { item: Offered; canManage: boolean; onClose: () => void }) {
+  const { t, lang } = useT();
+  const L = t.library;
+  const toast = useToast();
+  const [adopting, setAdopting] = useState(false);
+  const [reason, setReason] = useState('');
+  const r = useResource((signal) => api<Preview>('GET', `/library/items/${item.key}?version=${item.versionNo}`, { signal }), [item.key, item.versionNo]);
+  const title = item.title[lang] || item.title.en;
+  return (
+    <>
+      <Dialog open={!adopting} onOpenChange={(o) => { if (!o) onClose(); }}>
+        <DialogContent title={title} description={fill(L.version, { v: String(item.versionNo) })} closeLabel={t.common.close} className="w-[min(680px,calc(100vw-32px))]">
+          <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto p-5 pt-3" data-library-preview={item.key}>
+            <div className="flex flex-wrap gap-1.5"><Badge tone={VALIDITY_TONE[item.validity]}>{L.validity[item.validity]}</Badge></div>
+            <p className="text-xs text-fg-2">{L.validityHelp}</p>
+            <Loaded r={r}>{(p) => (
+              <div className="flex flex-col gap-3">
+                {p.version.changeNote && <p className="text-sm"><span className="font-semibold">{L.changeNote}: </span>{p.version.changeNote[lang] || p.version.changeNote.en}</p>}
+                {(p.version.payload.sections ?? []).map((s, si) => (
+                  <section key={si} className="rounded-xl border border-line">
+                    <h3 className="border-b border-line bg-surface-2 px-3 py-2 text-sm font-semibold">{s.title} <span className="text-2xs font-normal text-fg-2">· {fill(L.items, { n: String(s.items.length) })}</span></h3>
+                    <ol className="divide-y divide-line">{s.items.map((it) => <li key={it.id} className="px-3 py-1.5 text-sm">{it.text}</li>)}</ol>
+                  </section>
+                ))}
+              </div>
+            )}</Loaded>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {!canManage && !item.adopted && <span className="me-auto text-xs text-fg-2">{L.manageOnly}</span>}
+              {item.adopted ? <Badge tone={UPDATE_TONE[item.adopted.state]}>{fill(L.adopted, { v: String(item.adopted.versionNo) })}</Badge>
+                : canManage && <Button variant="primary" data-testid="library-adopt" onClick={() => setAdopting(true)}>{L.adopt}</Button>}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <FormDialog open={adopting} onOpenChange={(o) => { if (!o) setAdopting(false); }} title={fill(L.adoptTitle, { t: title })} description={fill(L.adoptHelp, { v: String(item.versionNo) })} submitLabel={L.adopt}
+        onSubmit={async () => {
+          const res = await api<{ engineKey: string; created: boolean }>('POST', `/library/items/${item.key}/adopt`, { body: { versionNo: item.versionNo, reason: reason.trim() || null } });
+          invalidate('library'); invalidate('quality');
+          toast(L.adoptedToast, 'success');
+          onClose();
+          OPEN[item.category]?.(res.engineKey);
+        }}>
+        <TextField label={L.adoptReason} value={reason} onChange={setReason} optional maxLength={500} />
+      </FormDialog>
+    </>
+  );
+}
+
+function MineView() {
+  const { t, lang } = useT();
+  const L = t.library;
+  const toast = useToast();
+  const r = useResource((signal) => api<Mine>('GET', '/library/mine', { signal }), [], ['library']);
+  const cat = useResource((signal) => api<Catalog>('GET', '/library/catalog', { signal }), [], ['library']);
+  const [deciding, setDeciding] = useState<{ key: string; title: string; latest: number; customized: boolean; take: boolean } | null>(null);
+  const canManage = cat.data?.can.manage ?? false;
+  return (
+    <Loaded r={r}>{(d) => d.items.length === 0 ? (
+      <Panel><EmptyState icon={<Library />} title={L.mineEmpty} hint={L.mineEmptyHint}><Button variant="primary" onClick={() => navigate('/library')}>{L.tabs.offered}</Button></EmptyState></Panel>
+    ) : (
+      <Panel flush title={L.tabs.mine}>
+        <ul className="divide-y divide-line" data-library-mine>
+          {d.items.map((i) => {
+            const title = i.title[lang] || i.title.en;
+            const st = i.update?.state;
+            return (
+              <li key={i.key} data-library-mine-item={i.key} className="flex flex-wrap items-center gap-2 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{title}</p>
+                  <p className="text-2xs text-fg-2">{(L.categories as Record<string, string>)[i.category]} · {i.origin === 'pax' ? fill(L.origin.pax, { v: String(i.originVersionNo ?? '') }) : L.origin.company}{i.customized && ` · ${L.customized}`}</p>
+                </div>
+                {st && <Badge tone={UPDATE_TONE[st]}>{fill(L.update[st], { v: String(i.update?.latest ?? '') })}</Badge>}
+                {i.engineKey && OPEN[i.category] && <Button size="sm" variant="ghost" onClick={() => OPEN[i.category]!(i.engineKey!)}>{L.open}</Button>}
+                {canManage && (st === 'update-available' || st === 'update-available-customized') && i.update?.latest && <>
+                  <Button size="sm" variant="primary" onClick={() => setDeciding({ key: i.key, title, latest: i.update!.latest!, customized: i.customized, take: true })}>{fill(L.take, { v: String(i.update.latest) })}</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setDeciding({ key: i.key, title, latest: i.update!.latest!, customized: i.customized, take: false })}>{L.keep}</Button>
+                </>}
+              </li>
+            );
+          })}
+        </ul>
+        {deciding && (
+          <FormDialog open onOpenChange={(o) => { if (!o) setDeciding(null); }} title={deciding.take ? fill(L.takeTitle, { v: String(deciding.latest) }) : L.keep} submitLabel={deciding.take ? fill(L.take, { v: String(deciding.latest) }) : L.keep}
+            onSubmit={async () => {
+              await api('POST', `/library/mine/${deciding.key}/update`, { body: { decision: deciding.take ? 'take-new' : 'keep-mine', versionNo: deciding.latest } });
+              invalidate('library'); invalidate('quality');
+              toast(deciding.take ? L.taken : L.kept, 'success');
+            }}>
+            <p className="text-sm">{deciding.take ? L.takeHelp : L.keepHelp}</p>
+            {deciding.take && deciding.customized && <Alert tone="warning">{L.takeCustomized}</Alert>}
+          </FormDialog>
+        )}
+      </Panel>
+    )}</Loaded>
+  );
+}
+
+/* For the engines' empty states: "start from the library" (ADR-054 T-12) */
+export function FromLibraryButton({ category, variant = 'secondary' }: { category: string; variant?: 'primary' | 'secondary' }) {
+  const { t } = useT();
+  return <Button size="sm" variant={variant} onClick={() => navigate('/library', { category })}><Search className="size-3.5" />{t.library.fromLibrary}</Button>;
+}

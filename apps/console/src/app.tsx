@@ -20,6 +20,7 @@ import { SystemPage } from '@/pages/system';
 import { ReadinessPage } from '@/pages/readiness';
 import { VizLabPage } from '@/pages/viz-lab';
 import { StandardsPage } from '@/pages/standards';
+import { LibraryItemPage, LibraryPage } from '@/pages/library';
 import { Shell } from '@/shell';
 
 function NotFound() {
@@ -48,6 +49,7 @@ function Router() {
     case 'readiness': return <ReadinessPage />;
     case 'viz-lab': return <VizLabPage />;
     case 'standards': return <StandardsPage />;
+    case 'library': return second ? <LibraryItemPage key={second} itemKey={second} /> : <LibraryPage />;
     case 'activity': return <ActivityPage />;
     case 'staff': return state.staff.role === 'owner' ? <StaffPage /> : <NotFound />;
     default: return <NotFound />;

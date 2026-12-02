@@ -2289,6 +2289,84 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await q.actionStep(ctxOf(rep2), fa.id, { step: 'verify', note: 'Checked' });
     await q2.auditStep(ctxOf(rep2), au.id, { step: 'close', expectedVersion: await av() });
     record('audits: with the actions of its nonconformities verified, it closes; an observation needs no action', (await q2.auditGet(ctxOf(rep2), au.id)).state === 'closed');
+    /* ---------- the library (ADR-054): global content governed by three people; adopted, never changed by itself ---------- */
+    {
+      const { GlobalLibraryService } = await import('./modules/platform/public-api');
+      const { LibraryService } = await import('./modules/library/public-api');
+      const G = app.get(GlobalLibraryService); const L = app.get(LibraryService);
+      const LKEY = `checklist.selftest-${Date.now().toString(36)}`;
+      const [sA, sB, sC] = [uuidv7(), uuidv7(), uuidv7()];
+      const l3 = (t: string) => ({ en: t, fr: t, fa: t });
+      const lmeta = { references: [{ standard: 'ISO 9001', edition: '2015', clause: '8.6' }], jurisdictions: ['INTL'], industries: ['construction'], languages: ['en' as const], dependencies: { modules: ['quality'], items: [] }, reviewDueOn: null, validUntil: null };
+      const secs = (n: number) => [{ title: 'Checks', items: Array.from({ length: n }, (_, i) => ({ id: `i${i + 1}`, text: `Check number ${i + 1}`, type: 'pass-fail' as const, required: true, failNote: true })) }];
+      const draft = (n: number, by: string) => G.saveDraft(LKEY, { changeKind: 'minor', changeNote: l3(`v with ${n} items`), payload: { sections: secs(n) }, meta: lmeta }, by);
+      const publish3 = async (no: number) => { await G.step(LKEY, no, 'submit', sA, 'operator', null); await G.step(LKEY, no, 'accept-review', sB, 'operator', null); await G.step(LKEY, no, 'publish', sC, 'owner', null); };
+      try {
+        await G.createItem({ key: LKEY, category: 'checklist', title: l3('Selftest checklist'), summary: null, tags: ['selftest'], industries: ['construction'], countries: ['INTL'] }, sA);
+        const bad = await G.saveDraft(LKEY, { changeKind: 'major', changeNote: l3('bad'), payload: { sections: secs(1), script: 'alert(1)' }, meta: lmeta }, sA);
+        record('library: content is data only: an unknown key in a template (e.g. a script) is refused by its contract', bad.issues.some((i) => i.path === 'payload'));
+        record('library: a draft that does not pass its contract is not submitted', (await slug(G.step(LKEY, 1, 'submit', sA, 'operator', null))) === 'validation');
+        await draft(2, sA);
+        record('library: only the author submits the draft', (await slug(G.step(LKEY, 1, 'submit', sB, 'operator', null))) === 'permission-denied');
+        await G.step(LKEY, 1, 'submit', sA, 'operator', null);
+        record('library: the author does not review their own content', (await slug(G.step(LKEY, 1, 'accept-review', sA, 'operator', null))) === 'self-approval');
+        await G.step(LKEY, 1, 'accept-review', sB, 'operator', null);
+        record('library: the reviewer does not publish; an operator does not publish; a third person, an owner, does',
+          (await slug(G.step(LKEY, 1, 'publish', sB, 'owner', null))) === 'self-approval' && (await slug(G.step(LKEY, 1, 'publish', sC, 'operator', null))) === 'permission-denied'
+          && (await G.step(LKEY, 1, 'publish', sC, 'owner', null)).state === 'published');
+        const v1 = await G.readForCompanies(LKEY, 1);
+        record('library: publishing is not a specialist confirmation: a published version is still a draft for validity', v1.version.validity === 'draft');
+        /* integrity: content changed behind the service is never handed to a company */
+        const row = await mig.selectFrom('plat_lib_versions as v').innerJoin('plat_lib_items as i', 'i.id', 'v.item_id').select(['v.id', 'v.payload']).where('i.item_key', '=', LKEY).where('v.version_no', '=', 1).executeTakeFirstOrThrow();
+        await mig.updateTable('plat_lib_versions').set({ payload: JSON.stringify({ sections: secs(3) }) }).where('id', '=', row.id).execute();
+        const tampered = await slug(G.readForCompanies(LKEY, 1));
+        await mig.updateTable('plat_lib_versions').set({ payload: typeof row.payload === 'string' ? row.payload : JSON.stringify(row.payload) }).where('id', '=', row.id).execute();
+        record('library: a published version whose content was changed fails its integrity check and is not served', tampered === 'integrity' && (await G.readForCompanies(LKEY, 1)).version.payload !== null);
+        /* a planned category cannot be written yet */
+        const fkey = `form.selftest-${Date.now().toString(36)}`;
+        await G.createItem({ key: fkey, category: 'form', title: l3('Selftest form'), summary: null, tags: [], industries: [], countries: [] }, sA);
+        record('library: a planned category (forms, until C-2) is shown but cannot be written or adopted', (await slug(G.saveDraft(fkey, { changeKind: 'major', changeNote: l3('x'), payload: {}, meta: lmeta }, sA))) === 'category-planned');
+        await mig.deleteFrom('plat_lib_items').where('item_key', '=', fkey).execute();
+
+        /* the company: library manager adopts; quality control fills a checklist with it */
+        record('library: the company sees the published template of its modules', (await L.catalog(ctxOf(rep2))).items.some((i) => i.key === LKEY && i.versionNo === 1 && i.adopted === null));
+        record('library: someone without the Library Manager role does not adopt', (await slug(L.adopt(ctxOf(rep2), LKEY, { versionNo: 1 }))) === 'permission-denied');
+        await company.assignRole(sys, { membershipId: mid(rep2), roleKey: 'library-manager', scope: { type: 'company', id: null }, reason: 'selftest' }, admin);
+        const ad = await L.adopt(ctxOf(rep2), LKEY, { versionNo: 1, reason: 'selftest' });
+        const tplA = await q2.template(ctxOf(rep2), ad.engineKey);
+        record('library: adopting makes the company checklist template, with the content of the version adopted', ad.created && tplA.version === 1 && tplA.sections?.[0]?.items.length === 2);
+        record('library: adopting again creates nothing', (await L.adopt(ctxOf(rep2), LKEY, { versionNo: 1 })).created === false && (await q2.templates(ctxOf(rep2))).items.filter((t) => t.id === ad.engineKey).length === 1);
+        record('library: another company sees nothing of this company\'s library', (await database.tenant(systemContext('selftest', 'library', uuidv7())).selectFrom('lib_items').select('id').execute()).length === 0);
+        const clA = await q2.saveChecklist(ctxOf(sup), W, null, { workLabel: 'Library check', templateId: ad.engineKey, answers: { i1: { value: 'pass' }, i2: { value: 'pass' } }, submit: true });
+
+        /* a newer PAX version: offered, never applied by itself */
+        await draft(3, sA); await publish3(2);
+        const mine2 = (await L.mine(ctxOf(rep2))).items.find((i) => i.key === LKEY)!;
+        record('library: a newer PAX version is offered and nothing changes by itself', mine2.update?.state === 'update-available' && (await q2.template(ctxOf(rep2), ad.engineKey)).version === 1);
+        await L.decide(ctxOf(rep2), LKEY, { decision: 'take-new', versionNo: 2 });
+        const tplB = await q2.template(ctxOf(rep2), ad.engineKey);
+        record('library: taking it makes the next version of the same template; the checklist filled before keeps its version', tplB.version === 2 && tplB.sections?.[0]?.items.length === 3 && (await q2.checklist(ctxOf(rep2), clA.id)).templateVersion === 1);
+        /* the company's own changes are kept and named */
+        await q2.saveTemplate(ctxOf(rep2), ad.engineKey, { name: tplB.name, tags: [], sections: secs(4) });
+        await draft(5, sA); await publish3(3);
+        const mine3 = (await L.mine(ctxOf(rep2))).items.find((i) => i.key === LKEY)!;
+        record('library: a template the company changed is customised, and a newer PAX version says so', mine3.customized && mine3.update?.state === 'update-available-customized');
+        await L.decide(ctxOf(rep2), LKEY, { decision: 'keep-mine', versionNo: 3 });
+        record('library: keeping its own version keeps the company\'s content and the offer is not repeated', (await q2.template(ctxOf(rep2), ad.engineKey)).sections?.[0]?.items.length === 4 && (await L.mine(ctxOf(rep2))).items.find((i) => i.key === LKEY)!.update?.state === 'current');
+        /* specialist review: only added, it sets the validity */
+        await G.recordReview(LKEY, { versionNo: 3, reviewerName: 'Selftest Specialist', qualification: 'Quality engineer (selftest)', organisation: null, jurisdiction: 'FR', verdict: 'confirmed-with-remarks', remarks: 'selftest', reviewedOn: '2026-12-01', nextReviewOn: '2027-12-01' }, sB);
+        record('library: a recorded specialist review sets the validity of that version, by jurisdiction', (await G.readForCompanies(LKEY, 3)).version.validity === 'confirmed-with-remarks' && (await G.readForCompanies(LKEY, 2)).version.validity === 'draft');
+      } finally {
+        /* global selftest content does not stay */
+        const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', LKEY).executeTakeFirst();
+        if (it) {
+          const vs = await mig.selectFrom('plat_lib_versions').select('id').where('item_id', '=', it.id).execute();
+          if (vs.length) await mig.deleteFrom('plat_lib_reviews').where('version_id', 'in', vs.map((v) => v.id)).execute();
+          await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute();
+          await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute();
+        }
+      }
+    }
     /* incoming materials */
     const mi = await q2.receive(ctxOf(sup), W, { supplier: 'Steel Co', material: 'Rebar B500B Ø16', poRef: 'PO-118', quantity: 12, unit: 't', certificateRequired: true, certificateRef: 'MTC-4471' });
     record('receiving: a material needing its certificate is not accepted before the certificate is checked', (await slug(q2.receivingResult(ctxOf(rep2), mi.id, { result: 'accepted', certificateOk: false }))) === 'certificate-required');

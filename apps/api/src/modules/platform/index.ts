@@ -16,10 +16,12 @@ import { platformFlexibleCatalogue } from './migrations/0017_platform_flexible_c
 import { platformEnterpriseCatalogue } from './migrations/0030_platform_enterprise_catalogue';
 import { platformReleases } from './migrations/0035_platform_releases';
 import { platformRateWindows } from './migrations/0060_platform_rate_windows';
+import { platformLibrary } from './migrations/0061_platform_library';
+import { GlobalLibraryService } from './application/library.service';
 
 export const platformModule: PaxModule = {
   manifest,
   controllers: [HealthController],
-  providers: [PlatformService, CatalogueService, StaffService, { provide: ENTITLEMENT_SOURCE, useExisting: PlatformService }],
-  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn, '0017_platform_flexible_catalogue': platformFlexibleCatalogue, '0030_platform_enterprise_catalogue': platformEnterpriseCatalogue, '0035_platform_releases': platformReleases, '0055_platform_quality': platformQuality, '0060_platform_rate_windows': platformRateWindows },
+  providers: [PlatformService, CatalogueService, StaffService, GlobalLibraryService, { provide: ENTITLEMENT_SOURCE, useExisting: PlatformService }],
+  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn, '0017_platform_flexible_catalogue': platformFlexibleCatalogue, '0030_platform_enterprise_catalogue': platformEnterpriseCatalogue, '0035_platform_releases': platformReleases, '0055_platform_quality': platformQuality, '0060_platform_rate_windows': platformRateWindows, '0061_platform_library': platformLibrary },
 };

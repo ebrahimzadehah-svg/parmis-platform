@@ -2,7 +2,8 @@
    checklists filled from them (a failed item may raise a nonconformity or a punch item at once), quality audits of a place
    or of the company with graded findings and their corrective actions, and inspection of incoming materials (a rejected
    lot raises a supplier nonconformity). Places and rights are QualityService's. Rules: @pax/domain quality-audit.ts. */
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   auditTarget, checkAuditStep, checkReceiving, checkTemplate, costOfPoorQuality, evaluateChecklist, findingNeedsAction, findingsOpen, supplierScores,
@@ -11,6 +12,7 @@ import {
 import type { AuditBody, AuditStepBody, ChecklistBody, ChecklistTemplateBody, FindingBody, HseActionBody, ReceivingBody, ReceivingResultBody, RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
+import { LibraryService, LibraryTargets, type MaterializeInput } from '../../library/public-api';
 import { NotificationService } from '../../notification/public-api';
 import { CapaService } from '../../workflow/public-api';
 import { QualityService, type Access, type Where } from './quality.service';
@@ -27,13 +29,42 @@ const state = (m: string) => new ProblemException(409, 'invalid-state', m);
 const CLOSED = ['effective', 'partially-effective', 'completed', 'superseded', 'cancelled'];
 
 @Injectable()
-export class QualityRecordsService {
+export class QualityRecordsService implements OnModuleInit {
   constructor(
     @Inject(QualityService) private readonly q: QualityService,
     @Inject(CapaService) private readonly capa: CapaService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(LibraryTargets) private readonly libraryTargets: LibraryTargets,
+    @Inject(LibraryService) private readonly library: LibraryService,
   ) {}
+
+  /* ADR-054: quality runs the library's checklists. An adopted version becomes a company checklist template (or the next
+     version of the one adopted before); the template's own rules apply, as when quality control writes one. */
+  onModuleInit(): void {
+    this.libraryTargets.register({ category: 'checklist', module: 'quality', payloadType: 'checklist@1', materialize: (trx, ctx, actor, input) => this.materializeTemplate(trx, ctx, actor, input) });
+  }
+  private async materializeTemplate(trx: Kysely<any>, ctx: RequestContext, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }> {
+    const sections = (input.payload as { sections: ChecklistTemplateBody['sections'] }).sections;
+    const issues = checkTemplate({ sections });
+    if (issues.length) throw new ProblemException(400, 'validation', 'The template is not valid', {}, issues.map((i) => ({ path: i.path, message: i.code })));
+    const t = instant(new Date());
+    const name = (input.title[ctx.locale as 'fa' | 'en' | 'fr'] || input.title.en || input.title.fa || input.title.fr).slice(0, 200);
+    let tid = input.engineKey; let version = 1;
+    if (tid) {
+      const r = await trx.selectFrom('qc_checklist_templates').selectAll().where('id', '=', toBin(tid)).forUpdate().executeTakeFirst();
+      if (!r) throw notFound();
+      version = Number(r.current_version) + 1;
+      /* the company's own name for it is kept; the content becomes the next version */
+      await trx.updateTable('qc_checklist_templates').set({ current_version: version, status: 'active', updated_by: toBin(actor), updated_at: t }).where('id', '=', r.id).execute();
+    } else {
+      tid = uuidv7();
+      const summary = input.summary ? (input.summary[ctx.locale as 'fa' | 'en' | 'fr'] || input.summary.en || input.summary.fa) : null;
+      await trx.insertInto('qc_checklist_templates').values({ id: toBin(tid), name, description: summary ? summary.slice(0, 1000) : null, tags: JSON.stringify(input.tags.slice(0, 20)), status: 'active', current_version: 1, created_by: toBin(actor), updated_by: toBin(actor) }).execute();
+    }
+    await trx.insertInto('qc_checklist_template_versions').values({ id: toBin(uuidv7()), template_id: toBin(tid), version, sections: JSON.stringify(sections), created_by: toBin(actor), created_at: t }).execute();
+    return { engineKey: tid, ref: { templateId: tid, version } };
+  }
 
   /* ---------------------------------------------------------------- checklist templates (company) */
   private templateView(r: Row, v?: Row) {
@@ -68,6 +99,8 @@ export class QualityRecordsService {
         tid = uuidv7();
         await trx.insertInto('qc_checklist_templates').values({ id: toBin(tid), name: b.name, description: b.description ?? null, tags: JSON.stringify(b.tags), status: 'active', current_version: 1, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       }
+      /* an adopted library template edited by the company is now its own (a newer PAX version will say so) */
+      if (id) await this.library.noteEngineEdit(trx, 'quality', tid);
       /* a filled checklist keeps the version it was filled with: a change makes a new version */
       await trx.insertInto('qc_checklist_template_versions').values({ id: toBin(uuidv7()), template_id: toBin(tid), version, sections: JSON.stringify(b.sections), created_by: toBin(a.me), created_at: now }).execute();
       await this.audit.record(trx, ctx, { action: 'quality.template.saved', objectModule: 'quality', objectType: 'checklist-template', objectId: tid, changes: { name: b.name, version, items: b.sections.reduce((n, s) => n + s.items.length, 0) } });

@@ -1,0 +1,164 @@
+/* A company's library (ADR-054 T-4): what PAX offers for the company's modules, adopting a version, the company's
+   templates and the newer PAX versions it decides on. Nothing changes by itself: a newer version is offered, and only
+   the Library Manager takes it or declines it; a version taken becomes the engine's next version, so records already
+   made keep the version they were made with. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import { installPlan, shownValidity, updateState } from '@pax/domain';
+import { hasEntitlement, LIBRARY_CATEGORIES, libraryCategory, type LibraryAdoptBody, type LibraryUpdateBody, type RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { ENTITLEMENT_SOURCE, type EntitlementSource } from '../../../kernel/tokens';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService } from '../../company-core/public-api';
+import { GlobalLibraryService } from '../../platform/public-api';
+import { LibraryTargets } from './targets';
+
+type Row = Record<string, any>;
+const COMPANY = { projectId: null, legalEntityId: null, orgUnitId: null };
+const now = () => new Date().toISOString().slice(0, 23).replace('T', ' ');
+const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : (typeof v === 'string' ? JSON.parse(v) : v) as T);
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+
+@Injectable()
+export class LibraryService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(GlobalLibraryService) private readonly global: GlobalLibraryService,
+    @Inject(LibraryTargets) private readonly targets: LibraryTargets,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ENTITLEMENT_SOURCE) private readonly entitlements: EntitlementSource,
+  ) {}
+
+  private async entitled(ctx: RequestContext): Promise<Set<string>> {
+    const snap = await this.entitlements.snapshot(ctx.tenantId!);
+    return new Set(LIBRARY_CATEGORIES.map((c) => c.module).filter((m) => snap !== null && hasEntitlement(snap, m)));
+  }
+  private me(ctx: RequestContext): string { return ctx.actor.kind === 'user' ? ctx.actor.userId : 'system'; }
+  private today(): string { return new Date().toISOString().slice(0, 10); }
+
+  /* ---------------------------------------------------------------- what PAX offers this company */
+  async catalog(ctx: RequestContext) {
+    const db = this.database.tenant(ctx);
+    const [entitled, items, versions, mine, canManage] = await Promise.all([
+      this.entitled(ctx), this.global.publishedItems(), this.global.publishedVersions(), db.selectFrom('lib_items').selectAll().execute(),
+      this.authz.check(ctx, 'library.template.manage', COMPANY).then((d) => d.allowed),
+    ]);
+    const today = this.today();
+    const categories = LIBRARY_CATEGORIES.map((c) => ({ key: c.key, module: c.module, status: c.status, entitled: c.module === 'library' || entitled.has(c.module) }));
+    const offered = items.filter((i) => i.status === 'active' && libraryCategory(i.category)?.status === 'available' && entitled.has(i.module)).map((i) => {
+      const cur = versions.find((v) => v.key === i.key && v.versionNo === i.currentVersionNo)!;
+      const adopted = mine.find((m) => m.origin === 'pax' && m.origin_key === i.key);
+      return {
+        key: i.key, category: i.category, module: i.module, title: i.title, summary: i.summary, tags: i.tags, industries: i.industries, countries: i.countries,
+        versionNo: i.currentVersionNo!, changeNote: cur?.changeNote ?? null, validity: cur ? shownValidity(cur.validity, cur.meta.reviewDueOn, cur.meta.validUntil, today) : 'draft',
+        references: cur?.meta.references ?? [], jurisdictions: cur?.meta.jurisdictions ?? [],
+        adopted: adopted ? { versionNo: Number(adopted.origin_version_no), state: updateState(Math.max(Number(adopted.origin_version_no), Number(adopted.declined_version_no ?? 0)), i.currentVersionNo, Boolean(adopted.customized), false) } : null,
+      };
+    });
+    return { categories, items: offered, can: { manage: canManage } };
+  }
+
+  /* One global version with its content, for the preview (the company's modules only) */
+  async preview(ctx: RequestContext, key: string, versionNo?: number) {
+    const r = await this.global.readForCompanies(key, versionNo);
+    const entitled = await this.entitled(ctx);
+    if (!entitled.has(r.item.module) || libraryCategory(r.item.category)?.status !== 'available') throw notFound();
+    return { ...r, validity: shownValidity(r.version.validity, r.version.meta.reviewDueOn, r.version.meta.validUntil, this.today()) };
+  }
+
+  /* ---------------------------------------------------------------- adopting a PAX version */
+  async adopt(ctx: RequestContext, key: string, b: LibraryAdoptBody): Promise<{ key: string; engineKey: string; created: boolean }> {
+    await this.authz.assert(ctx, 'library.template.manage', COMPANY);
+    const src = await this.global.readForCompanies(key, b.versionNo);
+    if (src.version.state !== 'published') throw new ProblemException(409, 'not-current', 'Only the current published version is adopted');
+    const cat = libraryCategory(src.item.category);
+    const target = this.targets.get(src.item.category);
+    if (!cat || cat.status !== 'available' || !target) throw new ProblemException(409, 'category-planned', 'This category cannot be adopted yet');
+    const entitled = await this.entitled(ctx);
+    if (!entitled.has(src.item.module)) throw notFound();
+    const db = this.database.tenant(ctx);
+    const existing = await db.selectFrom('lib_items').selectAll().where('origin', '=', 'pax').where('origin_key', '=', key).executeTakeFirst();
+    /* adopting again what is already adopted creates nothing */
+    if (existing) {
+      if (Number(existing.origin_version_no) === b.versionNo) return { key: existing.item_key, engineKey: existing.engine_key, created: false };
+      throw new ProblemException(409, 'adopted', 'This template is adopted already: take its newer version from the library');
+    }
+    /* dependencies: modules of the subscription and required templates in their range (T-9) */
+    const mine = await db.selectFrom('lib_items').select(['origin_key', 'origin_version_no']).where('origin', '=', 'pax').execute();
+    const plan = installPlan(src.version.meta.dependencies ?? { modules: [], items: [] }, {
+      entitledModules: entitled, adopted: new Map(mine.map((m) => [m.origin_key as string, Number(m.origin_version_no)])), published: new Map(),
+    });
+    if (!plan.ok) throw new ProblemException(409, 'dependencies', 'Something this template needs is missing', {}, [
+      ...plan.missingModules.map((m) => ({ path: 'modules', message: m })), ...plan.missingItems.map((m) => ({ path: 'items', message: `${m.key}@${m.minVersion}${m.maxVersion ? `-${m.maxVersion}` : '+'}` })),
+    ]);
+    const me = this.me(ctx);
+    return db.transaction().execute(async (trx) => {
+      const made = await target.materialize(trx, ctx, me, { title: src.item.title, summary: src.item.summary, tags: src.item.tags, payload: src.version.payload, engineKey: null });
+      const id = toBin(uuidv7()); const t = now();
+      try {
+        await trx.insertInto('lib_items').values({
+          id, item_key: key, category: src.item.category, target_module: src.item.module, title: JSON.stringify(src.item.title), scope_type: 'company', scope_id: null, origin: 'pax', origin_key: key,
+          origin_version_no: b.versionNo, declined_version_no: null, customized: false, engine_key: made.engineKey, status: 'active', current_version_no: 1, created_by: toBin(me), updated_by: toBin(me),
+        }).execute();
+      } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'adopted', 'This template is adopted already'); throw e; }
+      await trx.insertInto('lib_versions').values({ id: toBin(uuidv7()), item_id: id, version_no: 1, origin_version_no: b.versionNo, payload_type: src.version.payloadType, payload: JSON.stringify(src.version.payload), payload_hash: src.version.hash, engine_ref: JSON.stringify(made.ref), note: b.reason ?? null, created_by: toBin(me), created_at: t }).execute();
+      await this.audit.record(trx, ctx, { action: 'library.adopted', objectModule: 'library', objectType: 'item', objectId: fromBin(id), changes: { key, version: b.versionNo, engine: made.ref } });
+      return { key, engineKey: made.engineKey, created: true };
+    });
+  }
+
+  /* ---------------------------------------------------------------- a newer PAX version: taken or declined */
+  async decide(ctx: RequestContext, key: string, b: LibraryUpdateBody): Promise<{ versionNo: number }> {
+    await this.authz.assert(ctx, 'library.template.manage', COMPANY);
+    const db = this.database.tenant(ctx);
+    const item = await db.selectFrom('lib_items').selectAll().where('item_key', '=', key).executeTakeFirst();
+    if (!item || item.origin !== 'pax') throw notFound();
+    const src = await this.global.readForCompanies(item.origin_key, b.versionNo);
+    if (src.version.state !== 'published') throw new ProblemException(409, 'not-current', 'Only the current published version is taken');
+    if (b.versionNo <= Number(item.origin_version_no)) throw new ProblemException(409, 'invalid-state', 'This version is not newer than the adopted one');
+    const me = this.me(ctx);
+    if (b.decision === 'keep-mine') {
+      await db.updateTable('lib_items').set({ declined_version_no: b.versionNo, updated_by: toBin(me), updated_at: now() }).where('id', '=', item.id).execute();
+      await this.audit.record(db, ctx, { action: 'library.update-declined', objectModule: 'library', objectType: 'item', objectId: fromBin(item.id), changes: { key, version: b.versionNo } });
+      return { versionNo: Number(item.current_version_no) };
+    }
+    const target = this.targets.get(item.category);
+    if (!target) throw new ProblemException(409, 'category-planned', 'This category cannot be adopted yet');
+    return db.transaction().execute(async (trx) => {
+      const cur = await trx.selectFrom('lib_items').selectAll().where('id', '=', item.id).forUpdate().executeTakeFirstOrThrow();
+      /* the engine makes its next version of the same record: what was filled before keeps its own version */
+      const made = await target.materialize(trx, ctx, me, { title: src.item.title, summary: src.item.summary, tags: src.item.tags, payload: src.version.payload, engineKey: cur.engine_key ?? null });
+      const versionNo = Number(cur.current_version_no) + 1;
+      await trx.insertInto('lib_versions').values({ id: toBin(uuidv7()), item_id: cur.id, version_no: versionNo, origin_version_no: b.versionNo, payload_type: src.version.payloadType, payload: JSON.stringify(src.version.payload), payload_hash: src.version.hash, engine_ref: JSON.stringify(made.ref), note: null, created_by: toBin(me), created_at: now() }).execute();
+      await trx.updateTable('lib_items').set({ current_version_no: versionNo, origin_version_no: b.versionNo, declined_version_no: null, customized: false, engine_key: made.engineKey, updated_by: toBin(me), updated_at: now() }).where('id', '=', cur.id).execute();
+      await this.audit.record(trx, ctx, { action: 'library.update-taken', objectModule: 'library', objectType: 'item', objectId: fromBin(cur.id), changes: { key, from: Number(cur.origin_version_no), to: b.versionNo, customizedReplaced: Boolean(cur.customized) } });
+      return { versionNo };
+    });
+  }
+
+  /* ---------------------------------------------------------------- the company's templates */
+  async mine(ctx: RequestContext) {
+    const db = this.database.tenant(ctx);
+    const [rows, items] = await Promise.all([db.selectFrom('lib_items').selectAll().orderBy('category').orderBy('item_key').execute(), this.global.publishedItems()]);
+    return {
+      items: rows.map((r: Row) => {
+        const g = r.origin === 'pax' ? items.find((i) => i.key === r.origin_key) : undefined;
+        const seen = Math.max(Number(r.origin_version_no ?? 0), Number(r.declined_version_no ?? 0));
+        return {
+          key: r.item_key as string, category: r.category as string, module: r.target_module as string, title: json(r.title, { fa: '', en: '', fr: '' }), origin: r.origin as 'pax' | 'company',
+          originVersionNo: r.origin_version_no === null ? null : Number(r.origin_version_no), versionNo: Number(r.current_version_no), customized: Boolean(r.customized), engineKey: r.engine_key ?? null,
+          update: r.origin === 'pax' ? { state: updateState(seen, g?.currentVersionNo ?? null, Boolean(r.customized), g?.status === 'retired'), latest: g?.currentVersionNo ?? null } : null,
+        };
+      }),
+    };
+  }
+
+  /* The engine tells the library its record of an adopted template was edited by the company: it is now customised,
+     and a newer PAX version will say so (T-4) */
+  async noteEngineEdit(trx: Kysely<any>, module: string, engineKey: string): Promise<void> {
+    await trx.updateTable('lib_items').set({ customized: true, updated_at: now() }).where('target_module', '=', module).where('engine_key', '=', engineKey).where('origin', '=', 'pax').execute();
+  }
+}

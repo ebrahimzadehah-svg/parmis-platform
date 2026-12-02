@@ -3,3 +3,4 @@ export { CatalogueError, PlatformService, QuotaExceededError, TenantStateError, 
 export { CatalogueService, type I18nText, type ItemInput } from './application/catalogue.service';
 export { aiEnabled, checkAccess, hasEntitlement, type EntitlementSnapshot } from '@pax/shared';
 export { StaffError, StaffService, STAFF_IDLE_MS, type StaffClient, type StaffRole } from './application/staff.service';
+export { GlobalLibraryService, type SeedItem } from './application/library.service';

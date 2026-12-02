@@ -70,6 +70,14 @@ const PEOPLE = [
       try { await buildEcosystem(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
       return;
     }
+    if (cmd === 'library-import') {
+      /* the first global library content, once, labelled system-import (ADR-054 T-7); existing items are kept */
+      const { GlobalLibraryService } = await import('./modules/platform/public-api');
+      const { LIBRARY_SEED } = await import('./library-seed');
+      const r = await new GlobalLibraryService(database).importSeed(LIBRARY_SEED);
+      console.log(`library: created ${r.created.length} (${r.created.join(', ') || '—'}), kept ${r.kept.length}`);
+      return;
+    }
     if (cmd === 'ecosystem-roles') {
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
       try { await topUpEcosystemRoles(app, database, mig); } finally { await app.close(); }

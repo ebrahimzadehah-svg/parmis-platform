@@ -223,7 +223,9 @@ const checklistItem = z.strictObject({
   failNote: z.boolean().optional(), failPhoto: z.boolean().optional(), failOn: z.enum(['yes', 'no']).optional(), min: z.number().nullable().optional(), max: z.number().nullable().optional(), unit: text(20),
   showIf: z.strictObject({ itemId: z.string().max(40), equals: z.string().max(40) }).nullable().optional(),
 });
-export const checklistTemplateBody = z.strictObject({ name: z.string().trim().min(3).max(200), description: text(1000), tags: z.array(z.string().trim().min(1).max(60)).max(20), sections: z.array(z.strictObject({ title: z.string().trim().min(1).max(200), items: z.array(checklistItem).max(100) })).min(1).max(30) });
+/* the sections of a checklist template (also the library's checklist@1 payload) */
+export const checklistSections = z.array(z.strictObject({ title: z.string().trim().min(1).max(200), items: z.array(checklistItem).max(100) })).min(1).max(30);
+export const checklistTemplateBody = z.strictObject({ name: z.string().trim().min(3).max(200), description: text(1000), tags: z.array(z.string().trim().min(1).max(60)).max(20), sections: checklistSections });
 const answer = z.strictObject({ value: z.string().max(500).nullable(), note: text(1000), fileIds: z.array(uuid).max(5).optional() });
 export const checklistBody = z.strictObject({ ...work, templateId: uuid, location: text(300), answers: z.record(z.string().max(40), answer), submit: z.boolean(), raise: z.array(z.strictObject({ itemId: z.string().max(40), as: z.enum(['ncr', 'punch']) })).max(50).optional(), expectedVersion: z.number().int().optional() });
 export const auditBody = z.strictObject({ title: z.string().trim().min(3).max(300), standard: text(120), scope: text(2000), criteria: text(2000), area: text(200), plannedOn: date,

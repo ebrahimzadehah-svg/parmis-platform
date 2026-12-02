@@ -1,0 +1,89 @@
+/* The PAX library (ADR-054; docs/strategy/PAX_LIBRARY_ARCHITECTURE.md): the category registry and the contracts of its
+   content. A category names the module that runs its templates and the versioned contract of their content; adding a
+   category is a row here, a contract and a library target in the running module (no new table). */
+import { z } from 'zod';
+import { checklistSections } from './contracts/hse';
+import type { ModuleId } from './catalogue';
+
+export type LibraryCategoryStatus = 'available' | 'planned';
+export interface LibraryCategoryDef { key: string; module: ModuleId; payload: string | null; status: LibraryCategoryStatus }
+
+/* Honest status: a planned category is shown as coming, never adopted */
+export const LIBRARY_CATEGORIES = [
+  { key: 'checklist', module: 'quality', payload: 'checklist@1', status: 'available' },
+  { key: 'form', module: 'forms', payload: null, status: 'planned' },
+  { key: 'procedure', module: 'workflow', payload: null, status: 'planned' },
+  { key: 'report-template', module: 'reporting', payload: null, status: 'planned' },
+  { key: 'dashboard-template', module: 'reporting', payload: null, status: 'planned' },
+  { key: 'kpi-template', module: 'hse-quality', payload: null, status: 'planned' },
+  { key: 'schedule-template', module: 'project-controls', payload: null, status: 'planned' },
+  { key: 'wbs-template', module: 'project-controls', payload: null, status: 'planned' },
+  { key: 'risk-template', module: 'risk', payload: null, status: 'planned' },
+  { key: 'calculation-model', module: 'library', payload: null, status: 'planned' },
+  { key: 'knowledge', module: 'library', payload: null, status: 'planned' },
+  { key: 'solution-pack', module: 'library', payload: null, status: 'planned' },
+] as const satisfies readonly LibraryCategoryDef[];
+export type LibraryCategory = (typeof LIBRARY_CATEGORIES)[number]['key'];
+export const LIBRARY_CATEGORY_KEYS = LIBRARY_CATEGORIES.map((c) => c.key) as unknown as readonly [LibraryCategory, ...LibraryCategory[]];
+export const libraryCategory = (key: string): LibraryCategoryDef | undefined => LIBRARY_CATEGORIES.find((c) => c.key === key);
+
+/* Validity, apart from publication: publishing is not a specialist's confirmation nor legal compliance */
+export const LIBRARY_VALIDITY = ['draft', 'source-read', 'tested', 'specialist-confirmed', 'confirmed-with-remarks', 'rejected'] as const;
+export type LibraryValidity = (typeof LIBRARY_VALIDITY)[number];
+/* Global versions: written, reviewed by someone else, published by a third person (ADR-054, owner 1405/09/11) */
+export const LIBRARY_PUBLICATION = ['draft', 'in-review', 'reviewed', 'published', 'superseded', 'retired'] as const;
+export type LibraryPublication = (typeof LIBRARY_PUBLICATION)[number];
+
+/* ---------------------------------------------------------------- content contracts (data only, never code) */
+export const LIBRARY_PAYLOADS = {
+  'checklist@1': z.strictObject({ sections: checklistSections }),
+} as const;
+export type LibraryPayloadType = keyof typeof LIBRARY_PAYLOADS;
+/* Ceiling of a payload once serialised (a template is data, not a document store) */
+export const LIBRARY_PAYLOAD_MAX_BYTES = 200_000;
+
+const l3 = (n: number) => z.strictObject({ fa: z.string().trim().max(n), en: z.string().trim().max(n), fr: z.string().trim().max(n) })
+  .refine((v) => v.fa.length + v.en.length + v.fr.length > 0, 'one language at least');
+const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const key = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/).max(80);
+
+export const libraryReference = z.strictObject({ standard: z.string().trim().min(2).max(120), edition: z.string().trim().max(40).nullable().optional(), clause: z.string().trim().max(60).nullable().optional() });
+export const libraryDependencies = z.strictObject({
+  modules: z.array(z.string().max(40)).max(10),
+  items: z.array(z.strictObject({ key, minVersion: z.number().int().min(1), maxVersion: z.number().int().min(1).nullable().optional() })).max(20),
+});
+/* Provenance and validity metadata of a version (references only: never the text of a standard) */
+export const libraryMeta = z.strictObject({
+  references: z.array(libraryReference).max(20),
+  jurisdictions: z.array(z.string().regex(/^([A-Z]{2}|INTL)$/)).max(20),
+  industries: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/).max(40)).max(20),
+  languages: z.array(z.enum(['fa', 'en', 'fr'])).min(1).max(3),
+  dependencies: libraryDependencies,
+  reviewDueOn: dateStr.nullable().optional(),
+  validUntil: dateStr.nullable().optional(),
+});
+export type LibraryMeta = z.infer<typeof libraryMeta>;
+
+/* ---------------------------------------------------------------- console (global content, PAX staff) */
+export const libraryGlobalItemBody = z.strictObject({
+  key, category: z.enum(LIBRARY_CATEGORY_KEYS), title: l3(200), summary: l3(1000).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(60)).max(20), industries: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/).max(40)).max(20),
+  countries: z.array(z.string().regex(/^([A-Z]{2}|INTL)$/)).max(20),
+});
+export const libraryDraftBody = z.strictObject({ changeKind: z.enum(['major', 'minor']), changeNote: l3(1000), payload: z.unknown(), meta: libraryMeta });
+export const libraryStepBody = z.strictObject({ step: z.enum(['submit', 'accept-review', 'return', 'publish', 'retire']), note: z.string().trim().max(1000).nullable().optional() });
+export const librarySpecialistReviewBody = z.strictObject({
+  versionNo: z.number().int().min(1), reviewerName: z.string().trim().min(3).max(200), qualification: z.string().trim().min(3).max(300), organisation: z.string().trim().max(200).nullable().optional(),
+  jurisdiction: z.string().regex(/^([A-Z]{2}|INTL)$/), verdict: z.enum(['confirmed', 'confirmed-with-remarks', 'rejected']), remarks: z.string().trim().max(8000).nullable().optional(),
+  reviewedOn: dateStr, nextReviewOn: dateStr.nullable().optional(),
+});
+export type LibraryGlobalItemBody = z.infer<typeof libraryGlobalItemBody>;
+export type LibraryDraftBody = z.infer<typeof libraryDraftBody>;
+export type LibraryStepBody = z.infer<typeof libraryStepBody>;
+export type LibrarySpecialistReviewBody = z.infer<typeof librarySpecialistReviewBody>;
+
+/* ---------------------------------------------------------------- company */
+export const libraryAdoptBody = z.strictObject({ versionNo: z.number().int().min(1), reason: z.string().trim().max(500).nullable().optional() });
+export const libraryUpdateBody = z.strictObject({ decision: z.enum(['take-new', 'keep-mine']), versionNo: z.number().int().min(1) });
+export type LibraryAdoptBody = z.infer<typeof libraryAdoptBody>;
+export type LibraryUpdateBody = z.infer<typeof libraryUpdateBody>;
