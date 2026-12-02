@@ -125,6 +125,14 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     const s1 = await platform.activateTenant(platformTenant, 'selftest');
     record('platform: active tenant with a subscription has full access', s1.accessMode === 'full', s1.accessMode);
     record('platform: core and shared services are always entitled (S-1)', s1.modules['company-core']?.state === 'enabled' && s1.modules.workflow?.state === 'enabled');
+    /* DEF-024: every module this build registers has its catalogue row, and every shared service of the build is in the
+       base of every company (a module that depends on one missing from the catalogue lost its entitlement) */
+    {
+      const rows = await mig.selectFrom('plat_modules').select(['key', 'kind', 'sold']).execute();
+      const missing = MODULES.map((m) => m.manifest.id).filter((k) => k !== 'console' && !rows.some((r) => r.key === k));
+      const baseMissing = MODULES.filter((m) => m.manifest.kind !== 'business' && !rows.find((r) => r.key === m.manifest.id)?.sold).map((m) => m.manifest.id).filter((k) => k !== 'console' && s1.modules[k]?.state !== 'enabled');
+      record('platform: every module of the build is in the catalogue, and its unsold shared services are entitled to every company (DEF-024)', missing.length === 0 && baseMissing.length === 0, `${missing.join(',')}|${baseMissing.join(',')}`);
+    }
     record('platform: coming-soon business modules are not entitled, even in Full Suite', s1.modules.finance === undefined);
     record('platform: PAX Intelligence is off (not entitled, kill switch off)', !aiEnabled(s1) && !s1.flags.includes('ai.enabled'));
     const s2 = await platform.addOverride(platformTenant, { kind: 'set_limit', key: 'users_full', value: 1, expiresAt: null, reason: 'selftest' });
