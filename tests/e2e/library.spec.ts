@@ -59,7 +59,8 @@ test('first adoption by the Library Manager, refused to others, then a whole che
   /* a whole checklist from the adopted template, on the company's project */
   const project = ((await api.get('/company-core/projects')) as { items: { id: string; code: string }[] }).items.find((p) => p.code === 'E2E-01')!;
   await qc.goto(`/app/?lang=en#/p/${project.id}?tab=quality`);
-  await qc.getByRole('button', { name: /New checklist/ }).click();
+  await qc.getByRole('radio', { name: 'Checklists' }).click();
+  await qc.getByRole('button', { name: 'Fill a checklist' }).click();
   const start = qc.getByRole('dialog');
   await expect(start.getByLabel('Template')).toContainText('Concrete pour readiness (v1)');
   await start.getByRole('button', { name: 'Start' }).click();
