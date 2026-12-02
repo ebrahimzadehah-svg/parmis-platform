@@ -501,8 +501,10 @@ function NcrHeader({ d, onStep, onEdit }: { d: NcrDetail; onStep: (s: string) =>
       {d.state === 'void' ? <div className="mb-4"><Alert tone="warning">{fill(q.voided, { r: d.voidReason ?? '' })}</Alert></div> : <>
         <StageRail label={nx.rail} tone={canMain || d.state === 'closed' ? 'accent' : 'warning'} stages={flow.map((s, i) => ({ key: s, label: q.ncrStates[s], state: d.state === 'closed' || i < at ? 'done' : i === at ? 'current' : 'todo', hint: i === at && d.state !== 'closed' ? nx.now : undefined }))} />
         <NextActionCard kicker={nx.kicker} title={nx.titles[d.state]} body={`${nx.bodies[d.state]}${d.can.selfApproval && main && (main === 'approve' || main === 'verify') ? ` ${q.selfApproval}` : !canMain && d.state !== 'closed' && !others.length ? ` ${nx.waiting}` : ''}`} ready={ready || d.state === 'closed'} tone={d.state === 'closed' ? 'success' : undefined} checks={checks}
-          primary={canMain ? <Button size="xl" variant="primary" disabled={!ready} onClick={() => onStep(main!)}>{(q.ncrSteps as Record<string, string>)[main!]}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button>
-            : fix ? <Button size="xl" variant="primary" data-testid="next-primary" onClick={fix.onGo}>{nx.fixCause}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button> : null}
+          /* DEF-023: while the step waits for something it can fix, the large button opens that place (the server lists
+             the step as possible and checks the condition when it is taken, so "can" alone is not enough) */
+          primary={fix ? <Button size="xl" variant="primary" data-testid="next-primary" onClick={fix.onGo}>{nx.fixCause}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button>
+            : canMain ? <Button size="xl" variant="primary" disabled={!ready} onClick={() => onStep(main!)}>{(q.ncrSteps as Record<string, string>)[main!]}<ArrowRight className="rtl:hidden" /><ArrowLeft className="hidden rtl:block" /></Button> : null}
           secondary={others.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-fg-2">{nx.others}:</span>{others.map((s) => <Button key={s} size="sm" variant="ghost" disabled={(s === 'approve' || s === 'verify') && d.can.selfApproval} onClick={() => onStep(s)}>{(q.ncrSteps as Record<string, string>)[s]}</Button>)}</div>}
           />
       </>}

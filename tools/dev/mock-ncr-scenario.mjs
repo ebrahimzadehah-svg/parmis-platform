@@ -15,7 +15,9 @@ let N = fresh();
 const STEPS = ['propose', 'approve', 'reject-proposal', 'implement', 'verify', 'close', 'reopen', 'void'];
 const facts = (disposition = N.disposition) => ({ state: N.state, author: N.raisedBy === U1, manage: true, request: true, independent: true, disposition, clientApproval: N.clientApproval, openActions: 0, hasCause: !!N.cause?.trim() });
 const view = () => ({ ...N, inspectionId: null, voidReason: null, projectId: P1, unitId: null, place: { code: 'A', name: 'برج مسکونی الف' }, work: null, workLabel: 'Slab level 4', actions: [], files: [], names,
-  can: { manage: true, request: true, edit: true, addAction: true, selfApproval: N.raisedBy === U1, steps: STEPS.filter((s) => s === 'propose' ? N.state === 'open' : !dom.checkNcrStep(s, facts())) },
+  can: { manage: true, request: true, edit: true, addAction: true, selfApproval: N.raisedBy === U1, /* as the server lists them (quality.service.ts): possible steps assume the cause and actions are in place; the
+     step itself checks them when taken (DEF-023: the mock used to hide "close" and so missed the card's defect) */
+  steps: STEPS.filter((s) => !dom.checkNcrStep(s, { ...facts(), disposition: N.disposition ?? 'rework', clientApproval: N.clientApproval ?? 'x', hasCause: true, openActions: 0 })) },
   blockers: { openActions: 0, cause: !!N.cause?.trim() } });
 const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const problem = (status, slug, title) => [status, { type: `https://pax/problems/${slug}`, title, status, slug }];
