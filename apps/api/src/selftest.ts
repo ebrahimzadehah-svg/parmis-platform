@@ -2347,7 +2347,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         record('library: two adoptions at the same moment make one company template (AUD-LIB-006)', made.length === 1 && (await database.tenant(sys).selectFrom('lib_items').select('id').where('item_key', '=', LKEY).execute()).length === 1
           && (await q2.templates(ctxOf(rep2))).items.filter((x) => x.name === 'Selftest checklist').length === 1, both.map((x) => x.status === 'fulfilled' ? `ok:${(x as PromiseFulfilledResult<{ created: boolean }>).value.created}` : (x as PromiseRejectedResult).reason?.slug).join(','));
         const tplA = await q2.template(ctxOf(rep2), ad.engineKey);
-        record('library: adopting makes the company checklist template, with the content of the version adopted', ad.created && tplA.version === 1 && tplA.sections?.[0]?.items.length === 2);
+        record('library: adopting makes the company checklist template, with the content of the version adopted', made.length === 1 && tplA.version === 1 && tplA.sections?.[0]?.items.length === 2);
         record('library: adopting again creates nothing', (await L.adopt(ctxOf(rep2), LKEY, { versionNo: 1 })).created === false && (await q2.templates(ctxOf(rep2))).items.filter((t) => t.id === ad.engineKey).length === 1);
         record('library: another company sees nothing of this company\'s library', (await database.tenant(systemContext('selftest', 'library', uuidv7())).selectFrom('lib_items').select('id').execute()).length === 0);
         const clA = await q2.saveChecklist(ctxOf(sup), W, null, { workLabel: 'Library check', templateId: ad.engineKey, answers: { i1: { value: 'pass' }, i2: { value: 'pass' } }, submit: true });

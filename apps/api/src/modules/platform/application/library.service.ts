@@ -45,7 +45,7 @@ export class GlobalLibraryService {
     if (!schema) return { payload, issues: [{ path: 'payloadType', message: 'unknown-contract' }] };
     if (Buffer.byteLength(JSON.stringify(payload ?? null), 'utf8') > LIBRARY_PAYLOAD_MAX_BYTES) return { payload, issues: [{ path: 'payload', message: 'too-large' }] };
     const parsed = schema.safeParse(payload);
-    if (!parsed.success) return { payload, issues: parsed.error.issues.map((i) => ({ path: `payload.${i.path.join('.')}`, message: i.message })) };
+    if (!parsed.success) return { payload, issues: parsed.error.issues.map((i) => ({ path: i.path.length ? `payload.${i.path.join('.')}` : 'payload', message: i.message })) };
     const engine = (LIBRARY_CONTENT_CHECKS[payloadType] ?? (() => []))(parsed.data);
     return { payload: parsed.data, issues: engine.map((i) => ({ path: `payload.${i.path}`, message: i.code })) };
   }
