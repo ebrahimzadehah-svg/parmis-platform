@@ -46,7 +46,7 @@ used; ask for a reset instead (section 7).
 | Departments | Engineering, Operations, HSE, Quality, Finance, Procurement. |
 | Operational units | `SITE-LYS`: Lyon logistics hub, construction site, FR. `FAC-TBZ`: Tabriz pump factory, IR. |
 | Projects | **QA-P1** Lyon logistics hub extension: active, French entity, on SITE-LYS. **QA-P2** Tabriz pump station rehabilitation: active, Iranian entity, title in Persian. **QA-P3** Warehouse solar roof, phase 2: planned. |
-| Modules on | Core (company, members, roles, structure), approvals, forms, library, notifications, documents. Beta: health and safety (`hse-quality`), quality, site (daily reports), project controls (schedule, progress, costs). |
+| Modules on | Core (company, members, roles, structure), approvals, forms, library, notifications, documents. Beta: health and safety (`hse-quality`), quality, site (daily reports), project controls (schedule, progress, costs), finance (general ledger). |
 
 ## 4. Accounts and permissions
 
@@ -58,7 +58,7 @@ The table gives each person's e-mail, the PAX role or roles and their scope, and
 | Project Manager | `qa.pm@example.invalid` | Project manager (QA-P1, QA-P2); project controls (QA-P1) | Both projects: schedule (plans and edits on QA-P1), costs, daily reports (approve), forms (PM stage), safety and quality records (read), action items | See QA-P3. Administer members. Edit the QA-P2 schedule |
 | HSE Manager | `qa.hse@example.invalid` | HSE officer (company) | Every incident and observation: classify, investigate, assign and verify actions, private cases, HSE dashboards | Quality records. Members |
 | Quality Manager | `qa.quality@example.invalid` | Quality control engineer (company); library manager (company) | Nonconformities, checklists, audits, receiving inspection, quality registers. **Adopt** PAX library templates and decide on newer versions | Safety investigations. Members |
-| Finance Manager | `qa.finance@example.invalid` | Finance officer (company) | Every project, project costs, finance stages of forms (petty cash statement, salary advance, trip expenses) | The general ledger: not released on staging (section 8). Safety or quality records of others |
+| Finance Manager | `qa.finance@example.invalid` | Chief accountant (company); finance officer (company) | The books of both legal entities: chart, details, fiscal years and periods, vouchers (write, check, post, reverse), trial balance, ledgers, statements. Project costs, finance stages of forms | Post a voucher it wrote itself (segregation of duties: a second finance person is needed, see S16). Safety or quality records of others |
 | Procurement Manager | `qa.procurement@example.invalid` | Storekeeper (company) | Every project, the store stage of forms, report incidents and observations | Quality records, library. Approve purchase requests (that is the supervisor then the PM). No procurement module exists (section 8) |
 | Employee | `qa.employee@example.invalid` | Project member (QA-P1) | QA-P1 only: submit general requests, fill forms (purchase request, leave…), write daily reports, report incidents, see their own reports and requests | See QA-P2 or QA-P3 (a typed address shows "not found"). Approve anything |
 | Read-only Auditor | `qa.auditor@example.invalid` | Read only (company) | Read every project, structure, schedule and released modules' registers | Change anything. Members and roles, costs, forms of others, safety records. This role may be given to outsiders, so it excludes them by design |
@@ -77,6 +77,7 @@ The table gives each person's e-mail, the PAX role or roles and their scope, and
   - "Anchor bolts of column C4 out of position", major, on QA-P1;
   - a Persian-language supplier NCR at FAC-TBZ, minor.
 - **Library:** four PAX checklists offered, **none adopted**. The first adoption is a scenario.
+- **Finance:** the French entity's books set up by the finance manager (French chart, calendar year 2026, EUR) with two vouchers written but **not posted**: share capital (QA-CAP-01) and a supplier invoice for QA-P1 rebar (F-2026-118, with VAT). The Iranian entity's books are **not** set up.
 - **Empty on purpose:** schedules, daily report units, forms, checklists and audits. Creating them is part of the scenarios.
 
 ## 6. Test scenarios and expected outcomes
@@ -98,6 +99,8 @@ The table gives each person's e-mail, the PAX role or roles and their scope, and
 | S13 | Permissions: try each "cannot" of section 4 in the interface and through the API | The interface hides or disables the action; the API answers 403 (or 404 outside the scope) |
 | S14 | Members: the admin gives the employee QA-P2 as well, then removes it | The employee's project list follows at the next request. Every change is in the activity history |
 | S15 | Print layouts: print a form, an incident and an NCR in each language | Readable A4. FA right to left. No interface chrome |
+| S16 | Segregation of duties in the books: the finance manager tries to post the voucher it wrote; then the admin gives the procurement manager the *Accountant* role on the French entity, who writes a voucher that the finance manager checks and posts | Posting one's own voucher is refused (403). The other person's voucher is posted, numbered permanently without gaps, and never changes; a correction is a reversal |
+| S17 | Iranian books: the finance manager sets up the Iranian entity's books (Iranian chart, Persian calendar, IRR) and writes a voucher in Persian | Twelve Persian periods from 1 Farvardin; dates and amounts shown in the Persian calendar and IRR; a closed period takes nothing |
 
 ## 7. Reset
 
@@ -118,7 +121,7 @@ tools/deploy/api-staging.sh demo qa-reset --new-passwords
 
 ## 8. Known limitations
 
-- **Finance:** the general ledger module is built but still "coming soon" in the staging catalogue. The Finance Manager therefore has the finance officer role (costs and finance stages of forms). Turning the ledger on for this company is an owner decision.
+- **Finance:** the general ledger is in beta on staging (since 2026-12-03). Only one finance person exists: posting needs a second one, whom the administrator appoints (S16). No sales, purchasing, payroll or bank import yet: step F-1 is the general ledger only.
 - **Procurement:** no procurement module yet. Purchasing runs through the purchase request form and approvals.
 - **No HR officer** in this company: forms with an HR stage (leave, salary advance, clearance) wait at that stage.
 - **Read-only:** this role never shows safety records, forms of others, costs or member administration. That is by design, because it may be given to outsiders.

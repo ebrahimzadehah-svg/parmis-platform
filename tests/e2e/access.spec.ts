@@ -34,7 +34,9 @@ test('a subcontractor limited to one project sees only that project, in the list
   await expect(page.getByText('PS-1405-01')).toHaveCount(0);
   // the company's project list shows it alone
   await nav.getByRole('button', { name: 'Projects', exact: true }).click();
-  await expect(page.getByRole('main').getByRole('button', { name: /PS-1405-02/ }).first()).toBeVisible();
+  // the list is a table on a desktop screen (cards only on a phone): the project's own row, and no other row
+  await expect(page.getByRole('main').getByRole('row', { name: /PS-1405-02/ })).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole('main').getByRole('rowgroup').last().getByRole('row')).toHaveCount(1);
   await expect(page.getByText('PS-1405-01')).toHaveCount(0);
   await nav.getByRole('button', { name: /PS-1405-02/ }).click();
   await expect(page).toHaveURL(/#\/p\/[0-9a-f-]{36}/);

@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { demoPassword, forgetDemoPasswords } from './demo-accounts';
+import { apiOf } from './session';
 
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(120_000);
@@ -94,8 +95,16 @@ test('finance manager: the books of both legal entities, the French ones set up 
   expect(fr.book).toBeTruthy();
   expect(ents.find((e) => e.country === 'IR')!.book).toBeFalsy();
   expect(fr.can.post).toBe(true);
-  const v = JSON.stringify(await (await page.request.get(`/api/v1/finance/entities/${fr.id}/vouchers`)).json());
-  expect(v).toContain('F-2026-118');
+  const list = (await (await page.request.get(`/api/v1/finance/entities/${fr.id}/vouchers`)).json()).items as { id: string; reference: string | null }[];
+  const inv = list.find((x) => x.reference === 'F-2026-118')!;
+  expect(inv).toBeTruthy();
+  /* segregation of duties: it checks its own voucher, but does not post it */
+  const api = await apiOf(page);
+  const ver = async () => ((await api.get(`/finance/vouchers/${inv.id}`)) as { version: number }).version;
+  await api.post(`/finance/vouchers/${inv.id}/step`, { step: 'check', expectedVersion: await ver() });
+  const own = await api.raw('post', `/finance/vouchers/${inv.id}/step`, { step: 'post', expectedVersion: await ver() });
+  expect(own.status(), await own.text()).toBe(403);
+  await api.post(`/finance/vouchers/${inv.id}/step`, { step: 'uncheck', expectedVersion: await ver() });
   await close(page);
 });
 
