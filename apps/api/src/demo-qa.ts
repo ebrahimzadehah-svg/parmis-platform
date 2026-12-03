@@ -132,9 +132,10 @@ export async function resetQaCompany(app: INestApplicationContext, database: Dat
     await company.addProjectMember(as('admin'), pid, mid(k), title);
   }
 
-  /* 4. records in each released module, through the services and their rules */
+  /* 4. records in each released module, through the services and their rules. General requests go to executives and,
+     with none in this company, to the company administrator (the route's fallback) */
   const r1 = await wf.submitGeneral(as('employee'), { title: 'Rent a 50 t mobile crane for two weeks (synthetic)', description: 'Roof steel erection, grid lines C–F. Three quotes attached later.', projectId: P1 });
-  await wf.act(as('pm'), { requestId: r1.requestId, expectedRound: 1, stage: 'approval', action: 'approve', comment: 'Approved; book the crane from a certified supplier.' });
+  await wf.act(as('admin'), { requestId: r1.requestId, expectedRound: 1, stage: 'approval', action: 'approve', comment: 'Approved; book the crane from a certified supplier.' });
   await wf.submitGeneral(as('employee'), { title: 'Extra night shift for the slab pour on level 2 (synthetic)', description: 'Pour window 22:00–06:00; lighting and security to be arranged.', projectId: P1 });
   await wf.submitGeneral(as('pm'), { title: 'Approve the revised look-ahead schedule for QA-P2 (synthetic)', projectId: P2 });
 
