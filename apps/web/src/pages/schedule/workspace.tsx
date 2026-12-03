@@ -919,7 +919,7 @@ function ProgressPanel({ a, r, edit, plan, dataDate, onChange }: { a: Row; r?: S
   if (!dataDate) return <p className="text-sm text-fg-2">{pg.setDataDate}</p>;
   const date = (label: string, v: string | null, set: (v: string | null) => void) => (
     <div><dt className="text-2xs text-fg-2">{label}</dt><dd className="flex items-center gap-1">
-      {edit ? <input type="date" value={v ?? ''} max={dataDate} onChange={(e) => set(e.target.value || null)} className={cn('num h-7 rounded-md border bg-surface px-2 text-sm', bad(v) ? 'border-danger' : 'border-line-input')} dir="ltr" /> : <span className="num text-sm">{fmt.date(v)}</span>}
+      {edit ? <input type="date" aria-label={label} value={v ?? ''} max={dataDate} onChange={(e) => set(e.target.value || null)} className={cn('num h-7 rounded-md border bg-surface px-2 text-sm', bad(v) ? 'border-danger' : 'border-line-input')} dir="ltr" /> : <span className="num text-sm">{fmt.date(v)}</span>}
       {edit && !v && <button type="button" className="text-2xs text-accent-text" onClick={() => set(dataDate)}>{pg.fillToday}</button>}
     </dd></div>
   );
