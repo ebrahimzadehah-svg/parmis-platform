@@ -340,7 +340,7 @@ export class ProcedureService implements OnModuleInit {
     const now = new Set(await this.recipients(db, run, resolvers, null, []));
     /* only people who were asked at the start and still answer to the stage now (no newcomer gains a stage by this) */
     const asked = (await db.selectFrom('wf_stage_assignees').select('user_id').where('stage_id', '=', d.stage_id).execute()).map((a) => fromBin(a.user_id));
-    void now; return asked; // MUTATION PROBE: the stored list alone
+    return asked.filter((u) => now.has(u));
   }
 
   /* who decides on more time: the managers the deadline escalates to (the roles of its ladder), and the administrators */
