@@ -11,14 +11,15 @@ import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { ClockPanel } from './clock';
 import { ExceptionsPanel } from './exceptions';
+import { AllocationPanel, ShiftsPanel } from './shifts';
 
 type Status = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
 interface DayView { status: Status; hours: number | null; conflict: string | null; restDay: boolean; sources: string[] }
 interface Month { month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }
 interface Line { ref: string; name: string; kind: 'present' | 'absent' | 'sick'; hours: number | null; fromReport: boolean }
-type View = 'mine' | 'team' | 'all' | 'entry' | 'months' | 'clock' | 'exceptions';
+type View = 'mine' | 'team' | 'all' | 'entry' | 'months' | 'clock' | 'exceptions' | 'shifts' | 'allocation';
 interface Summary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number }
-interface MonthLine { ref: string; name: string; summary: Summary; approved: { by: string; at: string; summary: Summary } | null; changedSinceApproval: boolean; canApprove: boolean }
+interface MonthLine { ref: string; name: string; summary: Summary; approved: { by: string; at: string; summary: Summary } | null; changedSinceApproval: boolean; canApprove: boolean; certified: { by: string; at: string; summary: Summary } | null; canCertify: boolean }
 
 const TONE: Record<Status, string> = {
   present: 'bg-success-soft text-success', absent: 'bg-danger-soft text-danger', sick: 'bg-warning-soft text-warning', leave: 'bg-info-soft text-info',
@@ -34,23 +35,23 @@ export function AttendancePage() {
   const route = useRoute();
   const { can } = useReady();
   const q = route.query.get('view');
-  const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' || q === 'exceptions' || (q === 'clock' && can('hr.clock.import')) ? q : 'mine';
+  const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' || q === 'exceptions' || (q === 'shifts' && can('hr.attendance.manage')) || (q === 'allocation' && can('hr.attendance.view')) || (q === 'clock' && can('hr.clock.import')) ? q : 'mine';
   const month = route.query.get('month') ?? new Date().toISOString().slice(0, 7);
   const manage = can('hr.attendance.manage');
-  const r = useResource((signal) => (view === 'entry' || view === 'months' || view === 'clock' || view === 'exceptions' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
+  const r = useResource((signal) => (view === 'entry' || view === 'months' || view === 'clock' || view === 'exceptions' || view === 'shifts' || view === 'allocation' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
   const go = (v: View, m = month) => navigate('/attendance', { view: v === 'mine' ? undefined : v, month: m }, { replace: true });
-  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : []), { value: 'exceptions' as View, label: A.exceptions.tab }, { value: 'months' as View, label: A.months }, ...(can('hr.clock.import') ? [{ value: 'clock' as View, label: A.clock.tab }] : [])];
+  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : []), { value: 'exceptions' as View, label: A.exceptions.tab }, { value: 'months' as View, label: A.months }, ...(can('hr.clock.import') ? [{ value: 'clock' as View, label: A.clock.tab }] : []), ...(manage ? [{ value: 'shifts' as View, label: A.shifts.tab }] : []), ...(can('hr.attendance.view') ? [{ value: 'allocation' as View, label: A.shifts.allocationTab }] : [])];
   return (
     <Shell crumbs={[{ label: A.title }]}>
       <PageHeader title={A.title} sub={A.sub}>
         <Segmented ariaLabel={A.title} value={view} onChange={(v) => go(v)} options={opts} />
       </PageHeader>
-      {view === 'clock' ? <ClockPanel /> : view === 'exceptions' ? <ExceptionsPanel month={month} onMonth={(m2) => go('exceptions', m2)} /> : view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
+      {view === 'shifts' ? <ShiftsPanel /> : view === 'allocation' ? <AllocationPanel month={month} onMonth={(m2) => go('allocation', m2)} /> : view === 'clock' ? <ClockPanel /> : view === 'exceptions' ? <ExceptionsPanel month={month} onMonth={(m2) => go('exceptions', m2)} /> : view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
         <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && go(view, e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" />}>
           <Loaded r={r}>{(d) => !d || d.people.length === 0 ? <p className="p-4 text-sm text-fg-2" data-attendance-empty>{view === 'team' ? A.noTeam : A.none}</p> : <MonthGrid d={d} />}</Loaded>
         </Panel>
       )}
-      {view !== 'clock' && view !== 'exceptions' && <Legend />}
+      {!['clock', 'exceptions', 'shifts', 'allocation'].includes(view) && <Legend />}
     </Shell>
   );
 }
@@ -157,7 +158,7 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
   const download = async () => {
     const res = await fetch(`${API_BASE}/hr/months/export?month=${month}`, { credentials: 'same-origin' });
     if (!res.ok) { toast(t.errors.generic, 'danger'); return; }
-    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = `attendance-${month}.csv`; a.click(); URL.revokeObjectURL(url);
+    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = `attendance-${month}.csv`; a.click(); URL.revokeObjectURL(url); invalidate('attendance');
   };
   const n = (v: number) => (v ? fmt.qty(v) : '—');
   return (
@@ -180,16 +181,37 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
                   <td>{x.name}</td><td className="num">{n(x.summary.worked)}</td><td className="num">{n(x.summary.hours)}</td><td className="num">{n(x.summary.restDayHours)}</td>
                   <td className="num">{n(x.summary.absent)}</td><td className="num">{n(x.summary.sick)}</td><td className="num">{n(x.summary.leave)}</td><td className="num">{n(x.summary.mission)}</td>
                   <td className="num">{n(x.summary.unrecorded)}</td><td className={cn('num', x.summary.conflicts && 'font-semibold text-danger')}>{n(x.summary.conflicts)}</td>
-                  <td>{x.approved ? <Badge tone={x.changedSinceApproval ? 'warning' : 'success'}>{x.changedSinceApproval ? A.changed : A.approved}</Badge> : <span className="text-xs text-fg-3">{A.notApproved}</span>}</td>
-                  <td className="text-end">{x.canApprove && !d.locked && (!x.approved || x.changedSinceApproval) && <Button size="sm" variant="secondary" disabled={x.summary.conflicts > 0} title={x.summary.conflicts ? A.settleFirst : undefined} onClick={() => void act(() => api('POST', '/hr/months/approve', { body: { month, person: x.ref } }))}>{A.approve}</Button>}</td>
+                  <td><span className="flex flex-wrap items-center gap-1">
+                    <span className="text-2xs text-fg-3">{A.stage1}:</span>{x.approved ? <Badge tone={x.changedSinceApproval ? 'warning' : 'success'}>{x.changedSinceApproval ? A.changed : A.approved}</Badge> : <span className="text-xs text-fg-3">{A.notApproved}</span>}
+                    <span className="ms-1 text-2xs text-fg-3">{A.stage2}:</span>{x.certified && !x.changedSinceApproval ? <span data-certified><Badge tone="success">{A.certified}</Badge></span> : <span className="text-xs text-fg-3">{A.notCertified}</span>}
+                  </span></td>
+                  <td className="whitespace-nowrap text-end">{x.canApprove && !d.locked && (!x.approved || x.changedSinceApproval) && <Button size="sm" variant="secondary" disabled={x.summary.conflicts > 0} title={x.summary.conflicts ? A.settleFirst : undefined} onClick={() => void act(() => api('POST', '/hr/months/approve', { body: { month, person: x.ref } }))}>{A.approve}</Button>}
+                    {x.canCertify && <Button size="sm" variant="secondary" className="ms-1" data-certify onClick={() => void act(() => api('POST', '/hr/months/certify', { body: { month, person: x.ref } }))}>{A.certify}</Button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="border-t border-line px-4 py-2 text-xs text-fg-2">{A.twoStageHint}</p>
+        {d.canLock && <Exports month={month} />}
         {unlocking && <UnlockDialog month={month} onClose={() => setUnlocking(false)} />}
       </Panel>
     )}</Loaded>
+  );
+}
+
+/* ADR-062: the payroll exports of the month, each a numbered version */
+function Exports({ month }: { month: string }) {
+  const { t, fmt } = useT();
+  const A = t.attendance;
+  const r = useResource((signal) => api<{ items: { no: number; at: string; people: number }[] }>('GET', `/hr/months/exports?month=${month}`, { signal }), [month], ['attendance']);
+  return (
+    <div className="border-t border-line px-4 py-2" data-exports>
+      <h3 className="mb-1 text-xs font-semibold">{A.exports}</h3>
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="text-xs text-fg-3">{A.noExports}</p> : (
+        <ul className="space-y-0.5 text-xs">{d.items.map((x) => <li key={x.no} data-export-no={x.no}>{A.exportNo} <b className="num">{fmt.qty(x.no)}</b> · {fmt.dateTime(x.at)} · {fmt.qty(x.people)} {A.exportPeople}</li>)}</ul>
+      )}</Loaded>
+    </div>
   );
 }
 

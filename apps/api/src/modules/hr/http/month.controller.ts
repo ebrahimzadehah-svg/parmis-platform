@@ -26,6 +26,13 @@ export class MonthController {
   @Post('unlock') @Authenticated() @HttpCode(204)
   async unlock(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ month, reason: z.string().trim().min(5).max(500) }))) b: { month: string; reason: string }) { await this.months.unlock(ctx, b.month, b.reason); }
 
+  /* ADR-062 stage 2: HR certifies a month for payroll */
+  @Post('certify') @Authenticated() @HttpCode(204)
+  async certify(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ month, person: ref }))) b: { month: string; person: string }) { await this.months.certify(ctx, b.month, b.person); }
+
+  @Get('exports') @Authenticated()
+  exports(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ month }))) q: { month: string }) { return this.months.exports(ctx, q.month); }
+
   /* the locked month for payroll */
   @Get('export') @Authenticated() @Header('content-type', 'text/csv; charset=utf-8')
   export(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ month }))) q: { month: string }) { return this.months.export(ctx, q.month); }

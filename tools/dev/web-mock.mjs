@@ -215,8 +215,9 @@ const routes = [
   /* ADR-059: monthly time */
   ['GET', /^\/hr\/months\?/, () => { const z = { worked: 0, hours: 0, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 0, unrecorded: 0, conflicts: 0 };
     return [200, { month: '2027-03', locked: false, canLock: true, items: [
-      { ref: 'u2', name: 'Sara Karimi', summary: { ...z, worked: 20, hours: 160, leave: 1, off: 9, conflicts: 1 }, approved: null, changedSinceApproval: false, canApprove: true },
-      { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', summary: { ...z, worked: 18, hours: 150, restDayHours: 6, absent: 1, off: 9, unrecorded: 3 }, approved: null, changedSinceApproval: false, canApprove: true },
+      { ref: 'u2', name: 'Sara Karimi', summary: { ...z, worked: 20, hours: 160, leave: 1, off: 9, conflicts: 1 }, approved: null, changedSinceApproval: false, canApprove: true, certified: null, canCertify: false },
+      { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', summary: { ...z, worked: 18, hours: 150, restDayHours: 6, absent: 1, off: 9, unrecorded: 3 }, approved: null, changedSinceApproval: false, canApprove: true, certified: null, canCertify: false },
+      { ref: 'u3', name: 'Ali Rahimi', summary: { ...z, worked: 21, hours: 168, off: 9 }, approved: { by: 'u2', at: '2027-04-01 09:00:00.000', summary: { ...z, worked: 21, hours: 168, off: 9 } }, changedSinceApproval: false, canApprove: true, certified: null, canCertify: true },
     ] }]; }],
   /* ADR-060: time-clock file import (the result depends on the file: a line "BAD" is rejected, badge 999 is unknown) */
   ['POST', /^\/hr\/clock\/(preview|imports)$/, (u, raw) => { const b = JSON.parse(raw || '{}'); const lines = String(b.text ?? '').split(/\r?\n/).filter(Boolean).slice(b.mapping?.header ? 1 : 0);
@@ -238,6 +239,13 @@ const routes = [
     ];
     if (u.includes('settled=1')) items.push({ ref: 'u2', name: 'Sara Karimi', date: '2027-03-12', reasons: [], status: 'absent', hours: null, resolved: true, stale: false, sources: src({ groupEntry: { kind: 'absent', hours: null }, reports: { count: 1, hours: 8 } }), explanation: null, decision: { status: 'absent', hours: null, reason: 'Report named the wrong person', by: 'u1', at: '2027-03-13 09:00:00.000' }, canExplain: false, canDecide: true });
     return [200, { month: '2027-03', locked: false, items }]; }],
+  ['GET', /^\/hr\/months\/exports\?/, () => [200, { items: [{ no: 2, at: '2027-04-06 10:00:00.000', by: 'u1', people: 3 }, { no: 1, at: '2027-04-02 10:00:00.000', by: 'u1', people: 3 }] }]],
+  /* ADR-063: shifts, assignments, allocation */
+  ['GET', /^\/hr\/shifts$/, () => [200, { canManage: true, items: [{ id: '00000000-0000-7000-8000-0000000000s1', code: 'D', name: 'Day', start: '08:00', end: '16:30', breakMinutes: 30, active: true, version: 1 }, { id: '00000000-0000-7000-8000-0000000000s2', code: 'N', name: 'Night', start: '22:00', end: '06:00', breakMinutes: 0, active: true, version: 1 }] }]],
+  ['GET', /^\/hr\/assignments\?/, () => [200, { projects: [{ id: '00000000-0000-7000-8000-0000000000p1', code: 'EPC-01' }], people: [
+    { ref: 'u2', name: 'Sara Karimi', current: { ref: 'u2', from: '2027-03-01', shiftId: '00000000-0000-7000-8000-0000000000s1', shiftCode: 'D', projectId: '00000000-0000-7000-8000-0000000000p1', projectCode: 'EPC-01', costCenter: null }, history: [{}, {}] },
+    { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', current: null, history: [] }] }]],
+  ['GET', /^\/hr\/allocation\?/, () => [200, { month: '2027-03', items: [{ ref: 'u2', name: 'Sara Karimi', planned: 176, actual: 182, lines: [{ key: 'project:00000000-0000-7000-8000-0000000000p1', label: 'EPC-01', hours: 150 }, { key: 'cc:WS', label: 'WS', hours: 32 }] }, { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', planned: 0, actual: 40, lines: [{ key: 'unassigned', label: 'unassigned', hours: 40 }] }] }]],
   /* ADR-058: daily attendance */
   ['GET', /^\/hr\/attendance\/month/, () => { const dates = Array.from({ length: 31 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`); const d = (s, extra = {}) => ({ status: s, hours: s === 'present' ? 8 : null, conflict: null, restDay: false, sources: [], ...extra });
     const sara = Object.fromEntries(dates.map((x, i) => [x, i === 4 ? d('present', { conflict: 'absent-but-reported' }) : i % 7 === 5 ? d('off') : i === 9 ? d('leave') : d('present')]));

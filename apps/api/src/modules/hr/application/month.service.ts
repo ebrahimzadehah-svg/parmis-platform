@@ -19,7 +19,15 @@ const COMPANY = { projectId: null, legalEntityId: null, orgUnitId: null };
 const now = () => new Date().toISOString().slice(0, 23).replace('T', ' ');
 const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) as T;
 
-export interface MonthLine { ref: string; name: string; summary: MonthSummary; approved: { by: string; at: string; summary: MonthSummary } | null; changedSinceApproval: boolean; canApprove: boolean }
+/* ADR-062: stage 1, the operational approval (line manager or HR); stage 2, the payroll-input certification (HR, never
+   for their own month), on exactly the approved summary */
+export interface MonthLine {
+  ref: string; name: string; summary: MonthSummary;
+  approved: { by: string; at: string; summary: MonthSummary } | null; changedSinceApproval: boolean; canApprove: boolean;
+  certified: { by: string; at: string; summary: MonthSummary } | null; canCertify: boolean;
+}
+export interface ExportLine { ref: string; name: string; summary: MonthSummary }
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 @Injectable()
 export class MonthService {
@@ -50,14 +58,18 @@ export class MonthService {
     const db = this.db(ctx);
     const m = await this.attendance.month(ctx, month, view);
     const rows = await db.selectFrom('hr_month_sheets').selectAll().where('month', '=', month).execute();
+    const canLock = (await this.authz.check(ctx, 'hr.month.lock', COMPANY)).allowed;
+    const isLocked = await this.locked(db, month);
     const items: MonthLine[] = [];
     for (const p of m.people) {
       const summary = monthSummary(m.dates.map((d) => p.days[d]!));
       const a = rows.find((r: Row) => r.person_ref === p.ref);
       const approved = a ? { by: fromBin(a.approved_by), at: String(a.approved_at), summary: json<MonthSummary>(a.summary) } : null;
-      items.push({ ref: p.ref, name: p.name, summary, approved, changedSinceApproval: !!approved && JSON.stringify(approved.summary) !== JSON.stringify(summary), canApprove: await this.mayApprove(ctx, db, p.ref) });
+      const changed = !!approved && !same(approved.summary, summary);
+      const certified = a?.payroll_summary ? { by: fromBin(a.payroll_by), at: String(a.payroll_at), summary: json<MonthSummary>(a.payroll_summary) } : null;
+      items.push({ ref: p.ref, name: p.name, summary, approved, changedSinceApproval: changed, canApprove: await this.mayApprove(ctx, db, p.ref), certified, canCertify: canLock && !isLocked && !!approved && !changed && !certified && p.ref !== this.me(ctx) });
     }
-    return { month, locked: await this.locked(db, month), canLock: (await this.authz.check(ctx, 'hr.month.lock', COMPANY)).allowed, items };
+    return { month, locked: isLocked, canLock, items };
   }
 
   /* the month of one person, approved as it stands now */
@@ -82,10 +94,18 @@ export class MonthService {
     await this.authz.assert(ctx, 'hr.month.lock', COMPANY);
     const db = this.db(ctx);
     if (await this.locked(db, month)) throw new ProblemException(409, 'month-locked', 'This month is already locked');
-    const people = await this.attendance.peopleOf(ctx);
-    const approved = new Set((await db.selectFrom('hr_month_sheets').select('person_ref').where('month', '=', month).execute()).map((r) => r.person_ref as string));
-    const missing = people.filter((p) => !approved.has(p.ref));
+    /* ADR-062: every active employee's month approved, unchanged since, and certified for payroll on that summary */
+    const m = await this.attendance.month(ctx, month, 'all');
+    const people = m.people;
+    const sheets = await db.selectFrom('hr_month_sheets').selectAll().where('month', '=', month).execute();
+    const sheetOf = (ref: string) => sheets.find((r: Row) => r.person_ref === ref);
+    const nowOf = (p: (typeof people)[number]) => monthSummary(m.dates.map((d) => p.days[d]!));
+    const missing = people.filter((p) => !sheetOf(p.ref));
     if (missing.length) throw new ProblemException(409, 'months-not-approved', 'Every month must be approved before the lock', {}, missing.slice(0, 50).map((p) => ({ path: 'people', message: p.name })));
+    const changed = people.filter((p) => !same(json(sheetOf(p.ref)!.summary), nowOf(p)));
+    if (changed.length) throw new ProblemException(409, 'months-changed', 'Some months changed after their approval: approve them again', {}, changed.slice(0, 50).map((p) => ({ path: 'people', message: p.name })));
+    const uncertified = people.filter((p) => { const r = sheetOf(p.ref)!; return !r.payroll_summary || !same(json(r.payroll_summary), json(r.summary)); });
+    if (uncertified.length) throw new ProblemException(409, 'months-not-certified', 'Every month must be certified for payroll before the lock', {}, uncertified.slice(0, 50).map((p) => ({ path: 'people', message: p.name })));
     await db.transaction().execute(async (trx) => {
       await trx.deleteFrom('hr_month_locks').where('month', '=', month).execute();
       await trx.insertInto('hr_month_locks').values({ id: toBin(uuidv7()), month, state: 'locked', locked_by: toBin(this.me(ctx)), locked_at: now(), created_by: toBin(this.me(ctx)) }).execute();
@@ -103,22 +123,61 @@ export class MonthService {
     });
   }
 
-  /* the locked month for payroll: the approved summaries, one line per person (CSV) */
+  /* ADR-062 stage 2: HR certifies a person's month for payroll, on exactly the approved summary; never their own */
+  async certify(ctx: RequestContext, month: string, ref: string): Promise<void> {
+    await this.authz.assert(ctx, 'hr.month.lock', COMPANY);
+    const db = this.db(ctx); const me = this.me(ctx);
+    if (ref === me) throw new ProblemException(403, 'permission-denied', 'Nobody certifies their own month');
+    if (await this.locked(db, month)) throw new ProblemException(409, 'month-locked', 'This month is locked');
+    const r = await db.selectFrom('hr_month_sheets').selectAll().where('person_ref', '=', ref).where('month', '=', month).executeTakeFirst();
+    if (!r) throw new ProblemException(409, 'not-approved', 'The month is approved by the line manager first');
+    const days = await this.attendance.monthFor(ctx, month, ref);
+    if (!days || !same(json(r.summary), monthSummary(days))) throw new ProblemException(409, 'changed-since-approval', 'The month changed after its approval: it is approved again first');
+    await db.transaction().execute(async (trx) => {
+      await trx.updateTable('hr_month_sheets').set((eb) => ({ payroll_summary: JSON.stringify(json(r.summary)), payroll_by: toBin(me), payroll_at: now(), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'hr.month.certified', objectModule: 'hr', objectType: 'month-sheet', objectId: uuidv7(), changes: { person: ref, month, summary: json(r.summary) } });
+    });
+  }
+
+  /* the payroll export of a locked month: a numbered version of the certified summaries. The same content again is the
+     same version; a different one (a late correction after an unlock) is the next version, each line marked new,
+     changed or same against the previous one, with the previous values (ADR-062) */
   async export(ctx: RequestContext, month: string): Promise<string> {
     await this.authz.assert(ctx, 'hr.month.lock', COMPANY);
-    const db = this.db(ctx);
+    const db = this.db(ctx); const me = this.me(ctx);
     if (!(await this.locked(db, month))) throw new ProblemException(409, 'month-not-locked', 'Lock the month before exporting it');
     const people = await this.attendance.peopleOf(ctx);
     const rows = await db.selectFrom('hr_month_sheets').selectAll().where('month', '=', month).execute();
-    const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const head = ['month', 'person', 'name', 'worked_days', 'hours', 'rest_day_hours', 'absent_days', 'sick_days', 'leave_days', 'trip_days', 'unrecorded_days'];
-    const lines = [head.join(',')];
-    for (const p of people) {
-      const r = rows.find((x: Row) => x.person_ref === p.ref);
-      if (!r) continue;
-      const s = json<MonthSummary>(r.summary);
-      lines.push([month, q(p.ref), q(p.name), s.worked, s.hours, s.restDayHours, s.absent, s.sick, s.leave, s.mission, s.unrecorded].join(','));
+    const lines: ExportLine[] = [];
+    for (const p of people) { const r = rows.find((x: Row) => x.person_ref === p.ref); if (r?.payroll_summary) lines.push({ ref: p.ref, name: p.name, summary: json<MonthSummary>(r.payroll_summary) }); }
+    const prevRows = await db.selectFrom('hr_month_exports').select(['export_no', 'rows']).where('month', '=', month).orderBy('export_no', 'desc').limit(2).execute();
+    let no: number; let before: ExportLine[] = [];
+    const last = prevRows[0];
+    if (last && same(json(last.rows), lines)) { no = Number(last.export_no); before = prevRows[1] ? json<ExportLine[]>(prevRows[1].rows) : []; }
+    else {
+      no = last ? Number(last.export_no) + 1 : 1; before = last ? json<ExportLine[]>(last.rows) : [];
+      await db.transaction().execute(async (trx) => {
+        await trx.insertInto('hr_month_exports').values({ id: toBin(uuidv7()), month, export_no: no, rows: JSON.stringify(lines), created_by: toBin(me), updated_by: toBin(me) }).execute();
+        await this.audit.record(trx, ctx, { action: 'hr.month.exported', objectModule: 'hr', objectType: 'month', objectId: uuidv7(), changes: { month, exportNo: no, people: lines.length } });
+      });
     }
-    return `${lines.join('\n')}\n`;
+    const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const head = ['month', 'export_no', 'change', 'person', 'name', 'worked_days', 'hours', 'rest_day_hours', 'absent_days', 'sick_days', 'leave_days', 'trip_days', 'unrecorded_days', 'previous_worked_days', 'previous_hours'];
+    const out = [head.join(',')];
+    for (const l of lines) {
+      const p = before.find((b) => b.ref === l.ref); const s = l.summary;
+      const change = no === 1 || !p ? (no === 1 ? 'first' : 'new') : same(p.summary, s) ? 'same' : 'changed';
+      out.push([month, no, change, q(l.ref), q(l.name), s.worked, s.hours, s.restDayHours, s.absent, s.sick, s.leave, s.mission, s.unrecorded, p && change === 'changed' ? p.summary.worked : '', p && change === 'changed' ? p.summary.hours : ''].join(','));
+    }
+    /* people of the previous version no longer exported (ended, or not certified now) */
+    for (const p of before) if (!lines.some((l) => l.ref === p.ref)) out.push([month, no, 'removed', q(p.ref), q(p.name), '', '', '', '', '', '', '', '', p.summary.worked, p.summary.hours].join(','));
+    return `${out.join('\n')}\n`;
+  }
+
+  /* the exports of a month, newest first */
+  async exports(ctx: RequestContext, month: string): Promise<{ items: { no: number; at: string; by: string | null; people: number }[] }> {
+    await this.authz.assert(ctx, 'hr.month.lock', COMPANY);
+    const rows = await this.db(ctx).selectFrom('hr_month_exports').select(['export_no', 'created_at', 'created_by', 'rows']).where('month', '=', month).orderBy('export_no', 'desc').execute();
+    return { items: rows.map((r: Row) => ({ no: Number(r.export_no), at: String(r.created_at), by: r.created_by ? fromBin(r.created_by) : null, people: json<unknown[]>(r.rows).length })) };
   }
 }

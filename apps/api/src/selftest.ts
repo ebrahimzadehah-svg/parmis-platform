@@ -1403,15 +1403,42 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       for (const x of lm.items) if (x.ref !== emp && x.ref !== hr) await months.approve(ctxOf(hr), M, x.ref);
       await company.setManager(sys, mid(hr), mid(mate), admin);
       await months.approve(ctxOf(mate), M, hr);
+      /* ADR-062: approved is not enough; HR certifies each month for payroll, never their own (a second HR officer does) */
+      const notCert = await slug(months.lock(ctxOf(hr), M));
+      const ownCert = await slug(months.certify(ctxOf(hr), M, hr));
+      const empCert = await slug(months.certify(ctxOf(emp), M, mate));
+      for (const x of lm.items) if (x.ref !== hr) await months.certify(ctxOf(hr), M, x.ref);
+      await grant(admin, 'hr-officer', null);
+      await months.certify(ctxOf(admin), M, hr);
+      const certLine = (await months.list(ctxOf(hr), M, 'all')).items.find((x) => x.ref === emp);
+      record('months: the payroll certification is a second stage: the lock waits for it; nobody certifies their own month; only HR certifies (ADR-062)',
+        notCert === 'months-not-certified' && ownCert === 'permission-denied' && empCert === 'permission-denied' && !!certLine?.certified && JSON.stringify(certLine.certified.summary) === JSON.stringify(certLine.approved?.summary),
+        `${notCert} ${ownCert} ${empCert}`);
       const locked = await slug(months.lock(ctxOf(hr), M));
       const entryLocked = await slug(att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 8 }]));
       const csv = await months.export(ctxOf(hr), M);
       record('months: locked only when every month is approved; a locked month refuses the daily entry; the export has every person (ADR-059)',
-        notAll === 'months-not-approved' && locked === 'ok' && entryLocked === 'month-locked' && csv.startsWith('month,person,name,worked_days') && csv.includes(emp) && csv.split('\n').filter(Boolean).length === lm.items.length + 1,
+        notAll === 'months-not-approved' && locked === 'ok' && entryLocked === 'month-locked' && csv.startsWith('month,export_no,change,person,name,worked_days') && csv.includes(emp) && csv.split('\n').filter(Boolean).length === lm.items.length + 1,
         `${notAll} ${locked} ${entryLocked} ${csv.split('\n').length}`);
       const noReason = await slug(months.export(ctxOf(emp), M));
       await months.unlock(ctxOf(hr), M, 'A daily report of June was corrected');
       record('months: only HR exports; unlocking (with its reason) lets the entry change again (ADR-059)', noReason === 'permission-denied' && (await slug(att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 8 }]))) === 'ok');
+      /* ADR-062: a late correction after the export: the change undoes nothing silently; approved and certified again,
+         locked, the next export is version 2 and names the changed line with its previous values */
+      await att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 9 }]);
+      await att.saveSheet(ctxOf(hr), '2027-06-08', [{ ref: emp, kind: 'present', hours: 8 }]);
+      const csvAgain = await slug(months.export(ctxOf(hr), M));
+      const relock = await slug(months.lock(ctxOf(hr), M));
+      await months.approve(ctxOf(mate), M, emp);
+      const stage1Only = (await months.list(ctxOf(hr), M, 'all')).items.find((x) => x.ref === emp);
+      await months.certify(ctxOf(hr), M, emp);
+      await months.lock(ctxOf(hr), M);
+      const csv2 = await months.export(ctxOf(hr), M); const csv2b = await months.export(ctxOf(hr), M);
+      const line2 = csv2.split('\n').find((l) => l.includes(emp)) ?? '';
+      const ex = await months.exports(ctxOf(hr), M);
+      record('months: a late correction is a new export version naming what changed and its previous values; the same content is the same version (ADR-062)',
+        csvAgain === 'month-not-locked' && relock === 'months-changed' && stage1Only?.certified === null && line2.startsWith(`${M},2,changed,`) && line2.endsWith(',1,9') && csv2b === csv2 && ex.items.map((x) => x.no).join() === '2,1',
+        `${csvAgain} ${relock} ${line2} ${ex.items.map((x) => x.no)}`);
       /* ---------- ADR-060 H-2b: time-clock file import ---------- */
       const { ClockService } = await import('./modules/hr/public-api');
       const clock = app.get(ClockService);
@@ -1467,6 +1494,23 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const s08 = (await att.month(ctxOf(hr), '2027-07', 'all')).people.find((x) => x.ref === emp)!.days['2027-07-08'];
       record('exceptions: a source changed after the decision makes it stale; the day is an exception again (ADR-061)', s08?.resolved === false && s08.stale === true && s08.conflicts.includes('changed-after-decision'), JSON.stringify(s08));
       record('exceptions: a locked month takes neither an explanation nor a decision (ADR-061)', (await slug(exc.explain(ctxOf(emp), emp, '2027-08-03', 'late file'))) === 'month-locked' && (await slug(exc.decide(ctxOf(mate), emp, '2027-08-03', 'absent', null, 'Locked month test'))) === 'month-locked');
+      /* ---------- ADR-063 H-2b: shifts and allocation ---------- */
+      const { ShiftService } = await import('./modules/hr/public-api');
+      const sh = app.get(ShiftService);
+      const shiftIn = { id: null, code: 'D', name: 'Day', start: '08:00', end: '16:30', breakMinutes: 30, active: true, expectedVersion: null };
+      const empShift = await slug(sh.saveShift(ctxOf(emp), shiftIn));
+      const badShift = await slug(sh.saveShift(ctxOf(hr), { ...shiftIn, end: '08:00', breakMinutes: 0 }));
+      const dShift = await sh.saveShift(ctxOf(hr), shiftIn);
+      const dupShift = await slug(sh.saveShift(ctxOf(hr), { ...shiftIn, name: 'Again' }));
+      record('shifts: HR defines a shift (8 h with its break); a shift over 16 h or a code used twice is refused; an employee cannot (ADR-063)',
+        empShift === 'permission-denied' && badShift === 'validation' && dupShift === 'duplicate' && (await sh.shifts(ctxOf(hr))).items.some((x) => x.code === 'D' && x.id === dShift.id), `${empShift} ${badShift} ${dupShift}`);
+      await sh.assign(ctxOf(hr), { ref: emp, from: '2027-06-01', shiftId: dShift.id, projectId: null, costCenter: 'WS' });
+      await sh.assign(ctxOf(hr), { ref: emp, from: '2027-06-08', shiftId: dShift.id, projectId: pA, costCenter: null });
+      const asg = (await sh.assignments(ctxOf(hr), '2027-06-07')).people.find((x) => x.ref === emp);
+      const alloc = (await sh.allocation(ctxOf(hr), '2027-06')).items.find((x) => x.ref === emp);
+      record('allocation: the assignment in force on a date; the month\'s hours go to the cost centre, then to the project from its date; planned hours from the shift (ADR-063)',
+        asg?.current?.costCenter === 'WS' && asg.history.length === 2 && alloc?.actual === 17 && JSON.stringify(alloc.lines.map((l) => [l.key, l.hours])) === JSON.stringify([['cc:WS', 9], [`project:${pA}`, 8]]) && alloc.planned > 0 && alloc.planned % 8 === 0 && (await slug(sh.allocation(ctxOf(emp), '2027-06'))) === 'permission-denied',
+        JSON.stringify({ asg: asg?.current, alloc }));
       record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
         (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }

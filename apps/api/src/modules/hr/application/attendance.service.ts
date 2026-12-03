@@ -109,8 +109,14 @@ export class AttendanceService {
     const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
     const resolutions = new Map<string, DayResolution>(res.map((r: Row) => [`${r.person_ref}|${day(r.on_date)}`, { status: r.status, hours: r.hours === null ? null : Number(r.hours), signature: String(r.signature) }]));
     const factsOf = (ref: string, d: string): AttendanceFact[] => facts.filter((x: Row) => x.person_ref === ref && day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source, incomplete: x.note === 'incomplete' }));
+    /* ADR-063: the hours of the approved daily reports of a day, by their project */
+    const siteByProject = (ref: string, d: string): Record<string, number> => {
+      const o: Record<string, number> = {};
+      for (const x of facts as Row[]) if (x.person_ref === ref && day(x.on_date) === d && x.source === 'site-report' && x.project_id && x.hours !== null) { const k = fromBin(x.project_id); o[k] = (o[k] ?? 0) + Number(x.hours); }
+      return o;
+    };
     return {
-      factsOf, onLeave: (ref: string, d: string) => leaveSet.has(`${ref}|${d}`), onMission: (ref: string, d: string) => missionSet.has(`${ref}|${d}`),
+      factsOf, siteByProject, onLeave: (ref: string, d: string) => leaveSet.has(`${ref}|${d}`), onMission: (ref: string, d: string) => missionSet.has(`${ref}|${d}`),
       resolution: (ref: string, d: string) => resolutions.get(`${ref}|${d}`) ?? null,
     };
   }

@@ -214,3 +214,53 @@ test('exceptions: every reason, the sources, a decision with its reason, an expl
   await page.getByRole('radiogroup', { name: 'Attendance exceptions' }).getByRole('radio', { name: 'My days' }).click();
   await expect.poll(() => urls.some((u) => u.includes('view=mine') && u.includes('settled=1'))).toBe(true);
 });
+
+/* ADR-062: the two stages of the month: the manager's approval and HR's payroll certification (sent); the export versions */
+test('monthly time: a month approved by the manager is certified for payroll; the export versions are listed', async ({ page }) => {
+  await page.goto('/?lang=en#/attendance?view=months&month=2027-03');
+  const ali = page.locator('[data-month-row="Ali Rahimi"]');
+  await expect(ali).toContainText('Approved');
+  await expect(ali).toContainText('Not certified');
+  await expect(page.locator('[data-month-row="Sara Karimi"] [data-certify]')).toHaveCount(0);
+  let sent: unknown = null;
+  await page.route('**/v1/hr/months/certify', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await ali.locator('[data-certify]').click();
+  await expect.poll(() => sent).toEqual({ month: '2027-03', person: 'u3' });
+  await expect(page.locator('[data-exports] [data-export-no]')).toHaveCount(2);
+  await expect(page.locator('[data-export-no="2"]')).toContainText('Version 2');
+});
+
+/* ADR-063: shifts (a night shift's planned hours), an assignment from a date to a cost centre (sent), the allocation */
+test('shifts: a new night shift, an assignment to a cost centre from a date, the month\'s allocation', async ({ page }) => {
+  await page.goto('/?lang=en#/attendance?view=shifts');
+  await expect(page.locator('[data-shift-row="N"]')).toContainText('8');
+  let shift: unknown = null;
+  await page.route('**/v1/hr/shifts', async (r) => { if (r.request().method() === 'POST') { shift = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"id":"x"}', contentType: 'application/json' }); } else await r.fallback(); });
+  await page.locator('[data-new-shift]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Code').fill('E');
+  await dlg.getByLabel('Name').fill('Evening');
+  await dlg.getByLabel('Start').fill('14:00');
+  await dlg.getByLabel('End').fill('23:00');
+  await dlg.getByLabel('Break (min)').fill('60');
+  await expect(dlg).toContainText('Planned hours: 8');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => shift).toEqual({ id: null, code: 'E', name: 'Evening', start: '14:00', end: '23:00', breakMinutes: 60, active: true, expectedVersion: null });
+  let asg: unknown = null;
+  await page.route('**/v1/hr/assignments', async (r) => { if (r.request().method() === 'PUT') { asg = r.request().postDataJSON(); await r.fulfill({ status: 204 }); } else await r.fallback(); });
+  await expect(page.locator('[data-assignment-row="Sara Karimi"]')).toContainText('EPC-01');
+  await page.locator('[data-assignment-row="Reza Ahmadi (site worker)"]').getByRole('button', { name: 'Assign' }).click();
+  const a = page.getByRole('dialog');
+  await a.getByLabel('From').fill('2027-04-01');
+  await a.getByLabel('Shift').selectOption({ label: 'N · Night' });
+  await a.getByLabel('Hours go to').selectOption('cc');
+  await expect(a.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await a.getByLabel('Cost centre').fill('WORKSHOP');
+  await a.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => asg).toEqual({ ref: 'emp:00000000-0000-7000-8000-0000000000e1', from: '2027-04-01', shiftId: '00000000-0000-7000-8000-0000000000s2', projectId: null, costCenter: 'WORKSHOP' });
+  await page.getByRole('radio', { name: 'Allocation' }).click();
+  const sara = page.locator('[data-allocation-row="Sara Karimi"]');
+  await expect(sara).toContainText('+6');
+  await expect(sara.locator('[data-line="cc:WS"]')).toContainText('32');
+  await expect(page.locator('[data-allocation-row="Reza Ahmadi (site worker)"] [data-line="unassigned"]')).toContainText('Unassigned');
+});

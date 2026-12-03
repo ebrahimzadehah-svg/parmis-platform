@@ -6,7 +6,7 @@ import { defineManifest } from '@pax/shared';
    settle. Monthly time records and payroll are the next steps. */
 export const manifest = defineManifest({
   id: 'hr',
-  version: '0.3.0',
+  version: '0.4.0',
   kind: 'business',
   tablePrefix: 'hr_',
   entitlement: 'hr',
