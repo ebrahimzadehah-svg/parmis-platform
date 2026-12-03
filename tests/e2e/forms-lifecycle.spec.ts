@@ -1,8 +1,8 @@
 /* Gate 5 on STAGING (ADR-051) for the forms module: a company-wide business trip order goes from its draft to its
    approval on the real server and database, by two real (synthetic) people of the demonstration company demo-epc:
-     - the safety officer writes the order and sends it for approval in the page;
-     - the operations manager, who supervises the company-wide staff requests, approves it from the inbox (the
-       administrator is not used: his role requires two-step sign-in, as it should).
+     - the operations manager writes the order and sends it for approval in the page;
+     - the safety officer, who supervises the company-wide staff requests in this demonstration, approves it from the
+       inbox (the administrator is not used: that role requires two-step sign-in, as it should).
    A company-wide request skips the project manager's stage (ADR-055); the test checks that too. The draft's fields
    are written through the API with the requester's own session (the editor itself is covered by the local suite and
    the page crawler); sending, deciding and the result are done in the page. Each run leaves one approved order
@@ -17,7 +17,7 @@ const HSE = 'demo-epc.hse@example.invalid';
 const OPS = 'demo-epc.ops@example.invalid';
 
 test('a business trip order on the real server: written, sent for approval, approved by the person the route names, and shown approved to its requester', async ({ browser }) => {
-  const requester = await signedIn(browser, HSE);
+  const requester = await signedIn(browser, OPS);
   const api = await apiOf(requester);
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -42,8 +42,8 @@ test('a business trip order on the real server: written, sent for approval, appr
   expect(sent.status).toBe('in_approval');
   expect(sent.number, 'a sent order is numbered').toBeTruthy();
 
-  /* 2. the operations manager finds it in the inbox and approves it */
-  const approver = await signedIn(browser, OPS);
+  /* 2. the safety officer finds it in the inbox and approves it */
+  const approver = await signedIn(browser, HSE);
   await approver.goto('/app/?lang=en#/inbox');
   const item = approver.getByRole('button').filter({ hasText: place });
   await expect(item).toBeVisible({ timeout: 30_000 });
