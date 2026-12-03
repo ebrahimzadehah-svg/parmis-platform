@@ -15,6 +15,7 @@ import { companyCoreProfiles } from './migrations/0043_company-core_profiles';
 import { ProfileService } from './application/profile.service';
 import { ProfileController } from './http/profile.controller';
 import { CalendarService } from './application/calendar.service';
+import { PeopleDirectory } from './application/people-directory';
 import { CalendarController } from './http/calendar.controller';
 import { companyWorkCalendars } from './migrations/0047_company-core_work_calendars';
 import { companyLineManager } from './migrations/0068_company-core_line_manager';
@@ -23,7 +24,7 @@ export const companyCoreModule: PaxModule = {
   manifest,
   controllers: [CompanyController, StructureController, ProfileController, CalendarController],
   providers: [
-    AuthzService, CompanyService, RoleTemplateService, StructureService, ProfileService, CalendarService,
+    AuthzService, CompanyService, RoleTemplateService, StructureService, ProfileService, CalendarService, PeopleDirectory,
     { provide: PERMISSION_ENGINE, useExisting: AuthzService },
     { provide: MEMBERSHIP_SINK, useExisting: CompanyService },
     { provide: MEMBERSHIP_DIRECTORY, useExisting: CompanyService },

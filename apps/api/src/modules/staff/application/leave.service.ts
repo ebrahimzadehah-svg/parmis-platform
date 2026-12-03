@@ -8,7 +8,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { AuditService } from '../../audit/public-api';
-import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { AuthzService, CompanyService, PeopleDirectory } from '../../company-core/public-api';
 import { FormsService } from '../../forms/public-api';
 import { IdentityService } from '../../identity/public-api';
 
@@ -32,6 +32,7 @@ export class LeaveService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PeopleDirectory) private readonly directory: PeopleDirectory,
   ) {}
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
 
@@ -44,6 +45,8 @@ export class LeaveService {
     const to = typeof s.data.to === 'string' && DATE_RE.test(s.data.to) ? s.data.to : null;
     const p = typeof s.data.p === 'string' ? s.data.p : null;
     const userId = p && UUID_RE.test(p) ? p : null;
+    /* ADR-057: an employee without an account */
+    const employeeId = p && !userId && this.directory.isRef(p) && p.startsWith('emp:') ? p.slice(4) : null;
     const days = typeof s.data.days === 'number' ? s.data.days : to ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 1;
     const db = this.db(ctx);
     const done = await db.selectFrom('stf_leave').select('id').where('submission_id', '=', toBin(submissionId)).executeTakeFirst();
@@ -51,7 +54,7 @@ export class LeaveService {
     const id = uuidv7();
     await db.transaction().execute(async (trx) => {
       await trx.insertInto('stf_leave').values({
-        id: toBin(id), person_user_id: userId ? toBin(userId) : null, person_name: userId ? null : (p ?? '').slice(0, 200) || null, leave_type: typeof s.data.type === 'string' ? s.data.type.slice(0, 30) : null,
+        id: toBin(id), person_user_id: userId ? toBin(userId) : null, person_employee_id: employeeId ? toBin(employeeId) : null, person_name: userId || employeeId ? null : (p ?? '').slice(0, 200) || null, leave_type: typeof s.data.type === 'string' ? s.data.type.slice(0, 30) : null,
         from_date: from, to_date: to, days, submission_id: toBin(submissionId), number: s.number, status: 'approved', approved_at: now(),
       }).execute();
       await this.audit.record(trx, ctx, { action: 'staff.leave.recorded', objectModule: 'staff', objectType: 'leave', objectId: id, changes: { submission: submissionId, number: s.number, from, to, days } });
@@ -76,20 +79,27 @@ export class LeaveService {
     const db = this.db(ctx);
     const canAll = (await this.authz.check(ctx, 'staff.leave.view', { projectId: null, legalEntityId: null, orgUnitId: null })).allowed;
     const team = await this.company.reportsOf(db, me);
+    /* ADR-057: the employees without an account who report to me */
+    const teamEmp = (await db.selectFrom('stf_employees').select('id').where('manager_user_id', '=', toBin(me)).where('user_id', 'is', null).execute()).map((r) => r.id as Buffer);
     let q = db.selectFrom('stf_leave').selectAll();
     if (view === 'mine') q = q.where('person_user_id', '=', toBin(me));
-    else if (view === 'team') { if (!team.length) return { items: [], names: {}, canAll, hasTeam: false }; q = q.where('person_user_id', 'in', team.map(toBin)); }
+    else if (view === 'team') {
+      if (!team.length && !teamEmp.length) return { items: [], names: {}, canAll, hasTeam: false };
+      q = q.where((eb) => eb.or([...(team.length ? [eb('person_user_id', 'in', team.map(toBin))] : []), ...(teamEmp.length ? [eb('person_employee_id', 'in', teamEmp)] : [])]));
+    }
     else if (!canAll) await this.authz.assert(ctx, 'staff.leave.view', { projectId: null, legalEntityId: null, orgUnitId: null });
     const rows = await q.orderBy('from_date', 'desc').limit(1000).execute();
     const people = [...new Set(rows.map((r: Row) => (r.person_user_id ? fromBin(r.person_user_id) : null)).filter((x): x is string => !!x))];
     const names = await this.identity.namesOf(people);
+    const empRefs = [...new Set(rows.map((r: Row) => (r.person_employee_id ? `emp:${fromBin(r.person_employee_id)}` : null)).filter((x): x is string => !!x))];
+    const empNames = await this.directory.namesOf(db, empRefs);
     return {
       items: rows.map((r: Row) => ({
-        id: fromBin(r.id), person: { userId: r.person_user_id ? fromBin(r.person_user_id) : null, name: r.person_name ?? null }, type: r.leave_type ?? null,
+        id: fromBin(r.id), person: { userId: r.person_user_id ? fromBin(r.person_user_id) : null, name: r.person_employee_id ? empNames.get(`emp:${fromBin(r.person_employee_id)}`) ?? null : r.person_name ?? null }, type: r.leave_type ?? null,
         from: day(r.from_date)!, to: day(r.to_date), days: r.days === null ? null : Number(r.days), submission: { id: fromBin(r.submission_id), number: r.number ?? null },
         status: r.status, approvedAt: String(r.approved_at),
       })),
-      names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])), canAll, hasTeam: team.length > 0,
+      names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])), canAll, hasTeam: team.length + teamEmp.length > 0,
     };
   }
 }

@@ -154,7 +154,8 @@ export class WorkflowService {
       else if (r.startsWith('manager-of:')) {
         const [head, alt] = r.slice(11).split('?') as [string, string | undefined];
         const v = input.context.fields?.[head];
-        const subject = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : requester;
+        /* a member (user id) or a person without an account (emp:…, ADR-057) */
+        const subject = typeof v === 'string' && /^([a-z]+:)?[0-9a-f-]{36}$/i.test(v) ? v : requester;
         const mgr = subject ? await this.company.managerOfUser(db, subject) : null;
         members.set(r, mgr ? [mgr] : alt?.startsWith('role:') ? await this.company.holdersOf(db, alt.slice(5), scope) : []);
       }
@@ -329,7 +330,7 @@ export class WorkflowService {
     if (!g) return false;
     const field = g.resolver.slice(11).split('?')[0]!;
     const v = json<{ fields?: Record<string, unknown> }>(r.context)?.fields?.[field];
-    const subject = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : requester;
+    const subject = typeof v === 'string' && /^([a-z]+:)?[0-9a-f-]{36}$/i.test(v) ? v : requester;
     return (await this.company.managerOfUser(db, subject)) === actor;
   }
 

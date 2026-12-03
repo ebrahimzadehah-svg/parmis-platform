@@ -1,6 +1,7 @@
 /* Company Core (DATA_MODEL 4; PERMISSION_MODEL 6, 8-1, 8-4; ADR-005, ADR-006): company setup from role templates,
    memberships, role assignments, legal entities, org units, the project register. All tenant data goes through the
    tenant-scoped handle; the only cross-tenant read is the membership directory (one query, user's own rows). */
+import { PeopleDirectory } from './people-directory';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
@@ -39,6 +40,7 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(PeopleDirectory) private readonly people: PeopleDirectory,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -168,8 +170,10 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     });
   }
 
-  /* the user id of the active line manager of the member with this user id, or null (ADR-056) */
+  /* the user id of the active line manager of the member with this user id, or null (ADR-056); for a person without an
+     account ("emp:…", ADR-057) the source that keeps them answers */
   async managerOfUser(db: Kysely<any>, userId: string): Promise<string | null> {
+    if (this.people.isRef(userId)) return this.people.managerOf(db, userId);
     const r = await db.selectFrom('core_memberships as m').innerJoin('core_memberships as g', 'g.id', 'm.manager_membership_id')
       .select('g.user_id').where('m.user_id', '=', toBin(userId)).where('m.status', '=', 'active').where('g.status', '=', 'active').executeTakeFirst();
     return r ? fromBin(r.user_id) : null;

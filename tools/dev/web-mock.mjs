@@ -8,7 +8,7 @@ import { ncrRoutes } from './mock-ncr-scenario.mjs';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
-const perms = ['company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+const perms = ['staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
@@ -212,6 +212,12 @@ const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
+  /* ADR-057: employee records */
+  ['GET', /^\/staff\/employees\/picker$/, () => [200, { items: [{ ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)' }] }]],
+  ['GET', /^\/staff\/employees$/, () => [200, { canManage: true, items: [
+    { id: 'e1', ref: 'u2', userId: 'u2', fullName: 'Sara Karimi', staffCode: 'P-104', hireDate: '2024-03-01', endDate: null, position: 'Planner', managerUserId: 'u1', status: 'active', version: 2 },
+    { id: '00000000-0000-7000-8000-0000000000e1', ref: 'emp:00000000-0000-7000-8000-0000000000e1', userId: null, fullName: 'Reza Ahmadi (site worker)', staffCode: 'W-017', hireDate: '2025-01-06', endDate: null, position: 'Welder', managerUserId: 'u2', status: 'active', version: 1 },
+  ] }]],
   /* ADR-056: the leave register */
   ['GET', /^\/staff\/leave/, () => [200, { canAll: true, hasTeam: true, names: { u2: 'Sara Karimi' }, items: [
     { id: 'lv1', person: { userId: 'u2', name: null }, type: 'annual', from: '2027-03-01', to: '2027-03-03', days: 3, submission: { id: 'f-lv1', number: 'LV-0007' }, status: 'approved', approvedAt: '2027-02-20 09:00:00' },

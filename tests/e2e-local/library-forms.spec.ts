@@ -68,3 +68,19 @@ test('the leave register lists approved leave with its form, a cancelled one mar
   await page.getByRole('button', { name: 'LV-0007' }).click();
   await expect(page).toHaveURL(/#\/forms\/f-lv1/);
 });
+
+/* ADR-057: the employee records: with and without an account, the line manager, adding a worker without an account */
+test('the employee records list people with and without an account; HR adds a worker without one', async ({ page }) => {
+  await page.goto('/?lang=en#/employees');
+  const table = page.locator('[data-employees]');
+  await expect(table.locator('[data-employee="Reza Ahmadi (site worker)"]')).toContainText('No account');
+  await expect(table.locator('[data-employee="Sara Karimi"]')).toContainText('Has an account');
+  await page.locator('[data-add-employee]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Full name').fill('Ali Rostami');
+  await dlg.getByLabel(/Staff code/).fill('W-018');
+  let sent: unknown = null;
+  await page.route('**/v1/staff/employees', async (r) => { if (r.request().method() === 'POST') { sent = r.request().postDataJSON(); await r.fulfill({ status: 201, contentType: 'application/json', body: '{"id":"x"}' }); } else await r.fallback(); });
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent).toMatchObject({ fullName: 'Ali Rostami', staffCode: 'W-018' });
+});

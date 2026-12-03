@@ -32,7 +32,14 @@ export function useActivities(projectId: string | null, needed: boolean) {
 }
 
 export function usePeopleList() {
-  return useResource((signal) => api<{ items: { userId: string; displayName: string | null }[] }>('GET', '/company-core/people', { signal }), [], ['members']);
+  /* the members, and (ADR-057) the employees without an account, for those who file forms for others ("emp:…") */
+  return useResource(async (signal) => {
+    const [m, e] = await Promise.all([
+      api<{ items: { userId: string; displayName: string | null }[] }>('GET', '/company-core/people', { signal }),
+      api<{ items: { ref: string; name: string }[] }>('GET', '/staff/employees/picker', { signal, quiet: true }).catch(() => ({ items: [] as { ref: string; name: string }[] })),
+    ]);
+    return { items: [...m.items, ...e.items.map((x) => ({ userId: x.ref, displayName: x.name }))] };
+  }, [], ['members', 'employees']);
 }
 
 const INPUT = 'h-9 w-full rounded-lg border bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:bg-surface-2 disabled:text-fg-2';
@@ -49,7 +56,7 @@ function PersonInput({ value, onChange, bad, id, people }: { value: unknown; onC
   const { t } = useT();
   const { ready } = useReady();
   const me = ready.user.id;
-  const member = isUuid(value);
+  const member = isUuid(value) || (typeof value === 'string' && /^emp:[0-9a-f-]{36}$/i.test(value));
   const other = typeof value === 'string' && !member;
   const list = [...people].sort((a, b) => (a.userId === me ? -1 : b.userId === me ? 1 : (a.displayName ?? '').localeCompare(b.displayName ?? '')));
   return (
@@ -191,7 +198,7 @@ export function useValueText(ctx: { names: Record<string, string | null>; activi
   return (f: FieldDef, v: unknown): string => {
     if (v === undefined || v === null || v === '') return '—';
     switch (f.type) {
-      case 'person': return isUuid(v) ? ctx.names[v] ?? people(v) ?? '—' : String(v);
+      case 'person': return isUuid(v) || /^emp:/.test(String(v)) ? ctx.names[String(v)] ?? people(String(v)) ?? '—' : String(v);
       case 'select': return loc(f.options?.find((o) => o.value === v)?.label, lang) || String(v);
       case 'multiselect': return (v as string[]).map((x) => loc(f.options?.find((o) => o.value === x)?.label, lang) || x).join(lang === 'fa' ? '، ' : ', ');
       case 'date': return fmt.date(v as string);

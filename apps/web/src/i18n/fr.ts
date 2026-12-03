@@ -105,6 +105,11 @@ export const fr: Dict = {
     empty: 'Aucun projet, ou aucun dans votre périmètre.', addMember: 'Ajouter au projet', projectTitle: 'Fonction dans le projet', member: 'Membre',
     viewActive: 'Actifs', viewPlanned: 'Prévus', viewAll: 'Tous les projets', created: 'Projet créé.',
   },
+  employees: {
+    title: 'Salariés', sub: 'Toutes les personnes qui travaillent pour la société, avec ou sans compte', add: 'Ajouter un salarié sans compte', addHint: 'Pour une personne sans compte, comme un ouvrier de chantier : les RH saisissent ses congés, et son responsable les approuve.',
+    name: 'Nom complet', code: 'Matricule', position: 'Poste', hired: 'Embauché le', account: 'Compte', hasAccount: 'A un compte', noAccount: 'Sans compte', manager: 'Responsable hiérarchique', noManager: '— aucun —',
+    status: 'État', statuses: { active: 'Actif', ended: 'Parti' }, edit: 'Modifier', end: 'Fin de contrat', endHint: 'La fiche et son historique restent.', endDate: 'Dernier jour',
+  },
   leave: {
     title: 'Congés', sub: 'Les demandes de congé approuvées, enregistrées aussitôt avec leur formulaire', request: 'Demander un congé', mine: 'Mes congés', team: 'Mon équipe', all: 'Toute la société',
     person: 'Personne', type: 'Type', from: 'Du', to: 'Au', days: 'Jours', form: 'Formulaire', status: 'État', open: 'Ouvrir', none: 'Aucun congé enregistré.', noneMine: 'Vous n’avez pas encore de congé approuvé.',

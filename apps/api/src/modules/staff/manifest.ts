@@ -14,7 +14,10 @@ export const manifest = defineManifest({
   permissions: [
     /* the whole leave register of the scope (HR, administration); one's own and one's team's are always visible */
     'staff.leave.view',
+    /* the employee records (ADR-057): see them; add the people without an account, edit, end */
+    'staff.employee.view',
+    'staff.employee.manage',
   ],
-  sensitivePermissions: ['staff.leave.view'],
+  sensitivePermissions: ['staff.leave.view', 'staff.employee.manage'],
   events: { emits: [], consumes: ['forms.submission.decided', 'forms.submission.voided'] },
 });

@@ -19,7 +19,7 @@ import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { DocumentsService } from '../../documents/public-api';
-import { AuthzService, CompanyService, StructureService, applyScope } from '../../company-core/public-api';
+import { AuthzService, CompanyService, PeopleDirectory, StructureService, applyScope } from '../../company-core/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { NumberingService } from '../../numbering/public-api';
@@ -60,6 +60,7 @@ export class FormsService implements OnModuleInit {
     @Inject(Database) private readonly database: Database,
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(PeopleDirectory) private readonly directory: PeopleDirectory,
     @Inject(StructureService) private readonly structure: StructureService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
@@ -304,6 +305,9 @@ export class FormsService implements OnModuleInit {
     const files = await this.documents.list(db, this.owner(id));
     const people = new Set<string>([s.createdBy, ...actions.flatMap((a) => (a.owner.userId ? [a.owner.userId] : [])), ...(trail ? [...trail.history.map((h) => h.actor), ...trail.route.flatMap((x) => x.groups.flatMap((g) => g.members))] : [])]);
     const names = await this.identity.namesOf([...people].filter(Boolean));
+    /* ADR-057: people without an account named in the form (emp:…) */
+    const others = await this.directory.namesOf(db, Object.values(json<FormValues>(r.data)).filter((v): v is string => this.directory.isRef(v)));
+    for (const [k, v] of others) names.set(k, { displayName: v } as never);
     const editable = own && (r.status === 'draft' || r.status === 'returned');
     return {
       ...s, data: json<FormValues>(r.data), schema: await this.schemaOf(db, r.version_id), returnReason: r.return_reason ?? null, voidReason: r.void_reason ?? null,
@@ -365,12 +369,13 @@ export class FormsService implements OnModuleInit {
     return values;
   }
 
-  private async titleOf(t: FormTemplate, schema: FormDefinition, v: FormValues): Promise<string> {
+  private async titleOf(t: FormTemplate, schema: FormDefinition, v: FormValues, db?: Kysely<any>): Promise<string> {
     const parts: string[] = [];
     for (const k of t.titleFields) {
       const x = v[k]; const field = schema.fields.find((f) => f.key === k);
       if (x === undefined || x === null || x === '') continue;
       if (field?.type === 'person' && typeof x === 'string' && UUID_RE.test(x)) parts.push((await this.identity.namesOf([x])).get(x)?.displayName ?? '');
+      else if (field?.type === 'person' && db && this.directory.isRef(x)) parts.push((await this.directory.namesOf(db, [x])).get(x) ?? '');
       else if (field?.type === 'select') parts.push(field.options?.find((o) => o.value === x)?.label.fa ?? String(x));
       else parts.push(String(x).slice(0, 120));
     }
@@ -389,7 +394,7 @@ export class FormsService implements OnModuleInit {
       await trx.insertInto('frm_submissions').values({
         id: toBin(id), definition_id: d.definitionId, version_id: d.versionId, form_key: t.key, project_id: scope.projectId && toBin(scope.projectId), operational_unit_id: scope.operationalUnitId && toBin(scope.operationalUnitId),
         legal_entity_id: scope.legalEntityId && toBin(scope.legalEntityId), org_unit_id: scope.orgUnitId && toBin(scope.orgUnitId),
-        title: await this.titleOf(t, d.schema, values), data: JSON.stringify(values), amount: formAmount(d.schema, values), currency: typeof values.cur === 'string' ? values.cur : null,
+        title: await this.titleOf(t, d.schema, values, trx), data: JSON.stringify(values), amount: formAmount(d.schema, values), currency: typeof values.cur === 'string' ? values.cur : null,
         status: 'draft', created_by: toBin(me), updated_by: toBin(me),
       }).execute();
       await this.documents.sync(trx, ctx, this.owner(id), 'attachment', fileIdsOf(d.schema, values));
@@ -410,7 +415,7 @@ export class FormsService implements OnModuleInit {
       const t = await versionForm(trx, r.form_key, r.version_id);
       const schema = await this.schemaOf(trx, r.version_id);
       const values = this.selfData(await this.filing(ctx, t, this.scopeOf(r)), this.check(schema, data, false), me);
-      const title = await this.titleOf(t, schema, values);
+      const title = await this.titleOf(t, schema, values, trx);
       await trx.updateTable('frm_submissions').set((eb) => ({
         data: JSON.stringify(values), title, amount: formAmount(schema, values), currency: typeof values.cur === 'string' ? values.cur : null, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1),
       })).where('id', '=', r.id).execute();

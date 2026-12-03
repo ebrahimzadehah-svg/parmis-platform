@@ -103,6 +103,11 @@ export const en = {
     empty: 'No projects yet, or none in your scope.', addMember: 'Add to project', projectTitle: 'Title in the project', member: 'Member',
     viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
   },
+  employees: {
+    title: 'Employees', sub: 'Everyone who works for the company, with or without an account', add: 'Add an employee without an account', addHint: 'For someone with no account, such as a site worker: HR can then enter their leave, and their manager approves it.',
+    name: 'Full name', code: 'Staff code', position: 'Position', hired: 'Hired on', account: 'Account', hasAccount: 'Has an account', noAccount: 'No account', manager: 'Line manager', noManager: '— none —',
+    status: 'Status', statuses: { active: 'Active', ended: 'Left' }, edit: 'Edit', end: 'End of employment', endHint: 'The record and its history stay.', endDate: 'Last day',
+  },
   leave: {
     title: 'Leave', sub: 'Approved leave requests, recorded at once with their form', request: 'Request leave', mine: 'My leave', team: 'My team', all: 'Whole company',
     person: 'Person', type: 'Type', from: 'From', to: 'To', days: 'Days', form: 'Form', status: 'Status', open: 'Open', none: 'No leave recorded.', noneMine: 'You have no approved leave yet.',

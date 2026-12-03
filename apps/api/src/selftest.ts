@@ -1308,6 +1308,36 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       await forms.void(ctxOf(emp), own.id, 'Plans changed, the trip is cancelled');
       await leave.onVoided(sys, own.id);
       record('leave register: a voided leave stays in the register, marked cancelled (ADR-056)', (await leave.list(ctxOf(emp), 'mine')).items[0]?.status === 'cancelled');
+
+      /* ---------- ADR-057 H-0: employee records; a site worker without an account ---------- */
+      const { EmployeeService } = await import('./modules/staff/public-api');
+      const staff = app.get(EmployeeService);
+      const listed = await staff.list(ctxOf(hr));
+      record('employees: every active employee member has a record; HR manages them, an employee does not see them (ADR-057)',
+        listed.canManage && [emp, mate, hr].every((u) => listed.items.some((x) => x.userId === u)) && (await slug(staff.list(ctxOf(emp)))) === 'permission-denied');
+      const w = await staff.create(ctxOf(hr), { fullName: 'Selftest Site Worker', staffCode: `W-${stamp}`, hireDate: '2025-01-06', position: 'Welder', managerUserId: mate });
+      record('employees: a staff code is unique in the company (ADR-057)', (await slug(staff.create(ctxOf(hr), { fullName: 'Another Worker', staffCode: `W-${stamp}` }))) === 'duplicate-code');
+      const wRef = `emp:${w.id}`;
+      const picked = await staff.picker(ctxOf(hr));
+      const wPrev = await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } });
+      record('employees: HR picks a worker without an account; the leave goes to the worker\'s line manager (ADR-057)',
+        picked.items.some((x) => x.ref === wRef) && wPrev.stages[0]!.groups[0]!.members.includes(mate), JSON.stringify(wPrev.stages[0]).slice(0, 200));
+      const wl = await forms.create(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef, type: 'annual', from: '2027-05-03', to: '2027-05-04' }, submit: true });
+      const wd = await forms.get(ctxOf(hr), wl.id);
+      record('employees: the worker\'s name is the form\'s title and on its page (ADR-057)', wd.title.includes('Selftest Site Worker') && wd.names[wRef] === 'Selftest Site Worker', `${wd.title} ${String(wd.names[wRef])}`);
+      const wMgr = await slug(act(mate, wl.id)); const wHr = await slug(act(admin, wl.id));
+      await forms.get(ctxOf(hr), wl.id);
+      await leave.onDecided(sys, wl.id);
+      const wTeam = await leave.list(ctxOf(mate), 'team');
+      record('employees: approved by the manager, the worker\'s leave is in the register under their name, in the manager\'s team (ADR-057)',
+        wMgr === 'ok' && wTeam.items.some((x) => x.submission.id === wl.id && x.person.name === 'Selftest Site Worker'), `${wMgr} ${wHr} ${JSON.stringify(wTeam.items.map((x) => x.person))}`.slice(0, 240));
+      /* an employee with an account: the manager edited in the record is the membership's (one source of truth) */
+      const eRec = (await staff.list(ctxOf(hr))).items.find((x) => x.userId === dcc)!;
+      await staff.update(ctxOf(hr), eRec.id, { fullName: eRec.fullName, position: 'Document controller', managerUserId: mate, expectedVersion: eRec.version });
+      record('employees: the manager of an employee with an account is set on their membership (ADR-057)', (await company.listMembers(sys)).find((m) => m.userId === dcc)?.managerId === mid(mate));
+      await staff.end(ctxOf(hr), w.id, '2027-06-30');
+      record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
+        (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }
   } finally {
     await app.close();
