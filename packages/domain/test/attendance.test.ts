@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { attendanceDay, monthDates } from '../src/attendance';
+
+const cal = { timeZone: 'Asia/Tehran', workDays: [6, 0, 1, 2, 3], hours: [{ start: '08:00', end: '16:00' }], holidays: ['2027-03-21'], extraWorkdays: [] };
+const site = (hours: number | null = 8) => ({ kind: 'present' as const, hours, source: 'site-report' as const });
+const group = (kind: 'present' | 'absent' | 'sick', hours: number | null = 8) => ({ kind, hours, source: 'group-entry' as const });
+
+describe('daily attendance (ADR-058)', () => {
+  it('a working day without a fact is unrecorded; a day off is off', () => {
+    expect(attendanceDay('2027-03-20', cal, [], false, false).status).toBe('unrecorded'); /* Saturday, worked */
+    expect(attendanceDay('2027-03-19', cal, [], false, false).status).toBe('off'); /* Friday */
+    expect(attendanceDay('2027-03-21', cal, [], false, false).status).toBe('off'); /* holiday */
+  });
+  it('leave and trip orders come from their registers', () => {
+    expect(attendanceDay('2027-03-20', cal, [], true, false)).toMatchObject({ status: 'leave', conflict: null });
+    expect(attendanceDay('2027-03-20', cal, [], false, true)).toMatchObject({ status: 'mission', conflict: null });
+  });
+  it('present: the largest hours of the sources, never their sum', () => {
+    expect(attendanceDay('2027-03-20', cal, [site(6), group('present', 8)], false, false)).toMatchObject({ status: 'present', hours: 8, conflict: null });
+  });
+  it('two sources that do not agree make a conflict; nothing is picked', () => {
+    expect(attendanceDay('2027-03-20', cal, [site()], true, false).conflict).toBe('present-on-leave');
+    expect(attendanceDay('2027-03-20', cal, [site()], false, true).conflict).toBe('present-on-mission');
+    const c = attendanceDay('2027-03-20', cal, [site(), group('absent')], false, false);
+    expect(c).toMatchObject({ status: 'present', conflict: 'absent-but-reported' });
+    expect(attendanceDay('2027-03-20', cal, [site(), group('sick')], false, false).conflict).toBe('sick-but-reported');
+  });
+  it('an exception of the group entry stands when no report says otherwise', () => {
+    expect(attendanceDay('2027-03-20', cal, [group('absent')], false, false)).toMatchObject({ status: 'absent', hours: null, conflict: null });
+    expect(attendanceDay('2027-03-20', cal, [group('sick')], false, false).status).toBe('sick');
+  });
+  it('work on a day off is present on a rest day', () => {
+    expect(attendanceDay('2027-03-19', cal, [site(4)], false, false)).toMatchObject({ status: 'present', restDay: true, hours: 4 });
+  });
+  it('the days of a month', () => {
+    expect(monthDates('2027-02')).toHaveLength(28);
+    expect(monthDates('2028-02')).toHaveLength(29);
+    expect(monthDates('2027-12').at(-1)).toBe('2027-12-31');
+  });
+});

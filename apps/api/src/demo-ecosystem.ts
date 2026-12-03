@@ -320,7 +320,7 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
   const as = (userId: string): RequestContext => ({ requestId: 'demo-ecosystem', actor: { kind: 'user', userId, channel: 'ui' }, tenantId: tid, locale: 'en', startedAt: Date.now() });
 
   /* the new people */
-  const newPeople = [{ key: 'planner', name: 'Planner (synthetic)' }, { key: 'acc', name: 'Accountant (synthetic)' }, { key: 'chief', name: 'Chief accountant (synthetic)' }];
+  const newPeople = [{ key: 'planner', name: 'Planner (synthetic)' }, { key: 'acc', name: 'Accountant (synthetic)' }, { key: 'chief', name: 'Chief accountant (synthetic)' }, { key: 'hrm', name: 'HR officer (synthetic)' }];
   const ids: Record<string, string> = {};
   for (const p of newPeople) {
     const email = `${slug}.${p.key}@example.invalid`;
@@ -336,9 +336,10 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
   }
   /* finance: beta on staging, granted to this demonstration company (its roles appear with the module) */
   const snap = await platform.snapshot(tid);
-  if (!snap?.modules.finance || snap.modules.finance.state !== 'enabled') {
-    await platform.addOverride(tid, { kind: 'grant', key: 'finance', expiresAt: null, reason: 'Demonstration company: finance tested on staging (synthetic)' } as never);
-    console.log('ecosystem operations: finance granted');
+  for (const key of ['finance', 'hr']) {
+    if (snap?.modules[key]?.state === 'enabled') continue;
+    await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: `Demonstration company: ${key} tested on staging (synthetic)` } as never);
+    console.log(`ecosystem operations: ${key} granted`);
   }
   const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
   await app.get(RoleTemplateService).sync(tid);
@@ -354,6 +355,7 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
   await ensureRole(ids.planner!, 'project-controller', { type: 'project', id: pid }, 'Plans and follows the schedule of EPC-01 (demonstration)');
   await ensureRole(ids.acc!, 'accountant', { type: 'company', id: null }, 'Writes the vouchers (demonstration)');
   await ensureRole(ids.chief!, 'chief-accountant', { type: 'company', id: null }, 'Checks and posts the vouchers (demonstration)');
+  await ensureRole(ids.hrm!, 'hr-officer', { type: 'company', id: null }, 'Employees, leave and attendance (demonstration)');
 
   /* the site unit: the operations manager (site manager of EPC-01) sets it up; the quality engineer reports, he approves */
   const qc = (await byEmail(`${slug}.qc@example.invalid`))!; const ops = (await byEmail(`${slug}.ops@example.invalid`))!;

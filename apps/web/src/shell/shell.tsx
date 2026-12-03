@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, Library } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, CalendarCheck2, Library } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -52,6 +52,8 @@ function useNav() {
     ...(can('forms.entry.create') || ready.access.selfService ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' && route.segments[1] !== 'actions' && route.segments[1] !== 'builder' }] : []),
     /* ADR-056: the leave register (my leave, my team's, the whole register for HR) */
     { key: 'leave', label: t.leave.title, icon: CalendarDays, path: '/leave', active: first === 'leave' },
+    /* ADR-058: daily attendance (the HR module) */
+    ...(ready.access.modules.includes('hr') ? [{ key: 'attendance', label: t.attendance.title, icon: CalendarCheck2, path: '/attendance', active: first === 'attendance' }] : []),
     { key: 'actions', label: t.actions.nav, icon: ListTodo, path: '/forms/actions', query: { mine: '1' }, active: first === 'forms' && route.segments[1] === 'actions' },
   ];
   const company: Item[] = [

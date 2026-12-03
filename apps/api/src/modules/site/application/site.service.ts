@@ -147,6 +147,26 @@ export class SiteService {
     return { items: (await this.withSchedule(ctx)) ? await this.schedule.siteActivities(ctx, projectId) : [] };
   }
 
+  /* ADR-058: the people an approved daily report names as at work that day (crews' foremen and workers, the people and
+     office lists), with their hours; for the attendance of the HR module. Only members and employees on record
+     (user ids or "emp:…"); names typed freely are counted apart. Never shown to a person. */
+  async approvedAttendance(db: Kysely<any>, reportId: string): Promise<{ date: string; projectId: string; people: { ref: string; hours: number | null }[]; unnamed: number } | null> {
+    const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id', 'status', 'content']).where('id', '=', toBin(reportId)).executeTakeFirst();
+    if (!r || r.status !== 'approved') return null;
+    const c = json<DailyReportContent>(r.content);
+    const REF = /^(emp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const hours = new Map<string, number>(); let unnamed = 0;
+    const add = (p: string | null | undefined, h: number | null | undefined) => {
+      if (!p) return;
+      if (!REF.test(p)) { unnamed++; return; }
+      hours.set(p, Math.max(hours.get(p) ?? 0, typeof h === 'number' && h > 0 ? h : 8));
+    };
+    for (const w of c.work) { if (w.kind !== 'crew') continue; add(w.foreman, w.hours); for (const x of w.helpers ?? []) add(x, w.hours); }
+    for (const a of c.attendance) add(a.person, a.hours);
+    for (const o of c.office) if (o.status === 'P') add(o.person, o.hours);
+    return { date: String(r.report_date instanceof Date ? r.report_date.toISOString() : r.report_date).slice(0, 10), projectId: fromBin(r.project_id), people: [...hours].map(([ref, h]) => ({ ref, hours: h })), unnamed };
+  }
+
   async saveUnit(ctx: RequestContext, projectId: string, b: UnitBody): Promise<{ id: string }> {
     const me = this.me(ctx);
     const { scope } = await this.project(ctx, projectId);

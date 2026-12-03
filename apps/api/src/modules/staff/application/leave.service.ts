@@ -67,6 +67,18 @@ export class LeaveService {
     return true;
   }
 
+  /* ADR-058: the approved (not cancelled) leave of a period, by person ref, for the attendance of the HR module */
+  async approvedRanges(db: Kysely<any>, from: string, to: string): Promise<{ ref: string; from: string; to: string }[]> {
+    const rows = await db.selectFrom('stf_leave').select(['person_user_id', 'person_employee_id', 'from_date', 'to_date']).where('status', '=', 'approved').where('from_date', '<=', to).execute();
+    const out: { ref: string; from: string; to: string }[] = [];
+    for (const r of rows) {
+      const a = day(r.from_date)!; const b = day(r.to_date) ?? a;
+      const ref = r.person_user_id ? fromBin(r.person_user_id) : r.person_employee_id ? `emp:${fromBin(r.person_employee_id)}` : null;
+      if (ref && b >= from) out.push({ ref, from: a, to: b });
+    }
+    return out;
+  }
+
   /* the form was voided: its leave stays in the register, marked cancelled */
   async onVoided(ctx: RequestContext, submissionId: string): Promise<void> {
     const db = this.db(ctx);

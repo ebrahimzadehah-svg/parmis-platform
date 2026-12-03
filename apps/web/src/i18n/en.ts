@@ -103,6 +103,15 @@ export const en = {
     empty: 'No projects yet, or none in your scope.', addMember: 'Add to project', projectTitle: 'Title in the project', member: 'Member',
     viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
   },
+  attendance: {
+    title: 'Attendance', sub: 'Each day of each person, from approved daily site reports, the daily entry, the calendar, leave and trip orders', mine: 'My days', team: 'My team', all: 'Whole company', entry: 'Daily entry',
+    month: 'Month', person: 'Person', conflicts: 'Conflicts', none: 'No one to show.', noTeam: 'No one reports to you.', date: 'Date', save: 'Save the day', status: 'Status', hours: 'Hours', report: 'Daily report',
+    inReport: 'In an approved daily report', entryHint: 'Everyone is present by default: change only the exceptions. Approved daily site reports, leave and trip orders are added on their own.',
+    statuses: { present: 'Present', absent: 'Absent', sick: 'Sick', leave: 'Leave', mission: 'Trip', off: 'Day off', unrecorded: 'Not recorded' },
+    codes: { present: 'P', absent: 'A', sick: 'S', leave: 'L', mission: 'T', off: '·', unrecorded: '?' },
+    conflictKinds: { 'present-on-leave': 'present while on leave', 'present-on-mission': 'present while on a trip', 'absent-but-reported': 'absent in the entry, present in a daily report', 'sick-but-reported': 'sick in the entry, present in a daily report' },
+    conflictLegend: 'Two sources do not agree: a person settles it',
+  },
   employees: {
     title: 'Employees', sub: 'Everyone who works for the company, with or without an account', add: 'Add an employee without an account', addHint: 'For someone with no account, such as a site worker: HR can then enter their leave, and their manager approves it.',
     name: 'Full name', code: 'Staff code', position: 'Position', hired: 'Hired on', account: 'Account', hasAccount: 'Has an account', noAccount: 'No account', manager: 'Line manager', noManager: '— none —',

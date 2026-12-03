@@ -234,6 +234,19 @@ export class FormsService implements OnModuleInit {
     }
   }
 
+  /* ADR-058: approved requests of a form whose person and dates fall in a period (trip orders for the attendance of the
+     HR module): the person field "p" and the "from"/"to" dates. Never shown to a person. */
+  async approvedRanges(db: Kysely<any>, formKey: string, from: string, to: string): Promise<{ ref: string; from: string; to: string }[]> {
+    const rows = await db.selectFrom('frm_submissions').select(['data']).where('form_key', '=', formKey).where('status', 'in', ['approved', 'final']).execute();
+    const out: { ref: string; from: string; to: string }[] = [];
+    for (const r of rows) {
+      const d = json<FormValues>(r.data);
+      const a = typeof d.from === 'string' ? d.from : null; const b = typeof d.to === 'string' && d.to >= (a ?? '') ? d.to : a;
+      if (typeof d.p === 'string' && a && b && a <= to && b >= from) out.push({ ref: d.p, from: a, to: b });
+    }
+    return out;
+  }
+
   /* ADR-056: a form's record for the modules that act on a decision (the leave register): never shown to a person */
   async decidedRecord(ctx: RequestContext, id: string): Promise<{ form: string; status: FormStatus; number: string | null; data: FormValues; createdBy: string | null } | null> {
     if (!UUID_RE.test(id)) return null;

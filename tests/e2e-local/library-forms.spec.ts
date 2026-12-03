@@ -103,3 +103,20 @@ test('leave balances: mine, everyone\'s for HR with a correction, and the draft 
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => sent).toMatchObject({ person: 'emp:00000000-0000-7000-8000-0000000000e1', type: 'annual', kind: 'opening', days: 6, reason: 'Balance from the paper register' });
 });
+
+/* ADR-058: the attendance month (statuses, a conflict marked) and the daily entry (exceptions only, sent) */
+test('attendance: the month shows each day and marks a conflict; the daily entry sends the exceptions', async ({ page }) => {
+  await page.goto('/?lang=en#/attendance?view=all&month=2027-03');
+  const sara = page.locator('[data-attendance-row="Sara Karimi"]');
+  await expect(sara.locator('[data-day="2027-03-05"]')).toHaveAttribute('data-conflict', 'absent-but-reported');
+  await expect(sara.locator('[data-day="2027-03-10"]')).toHaveAttribute('data-status', 'leave');
+  await expect(page.locator('[data-attendance-row="Reza Ahmadi (site worker)"] [data-day="2027-03-03"]')).toHaveAttribute('data-status', 'absent');
+  await page.goto('/?lang=en#/attendance?view=entry');
+  let sent: unknown = null;
+  await page.route('**/v1/hr/attendance/sheet', async (r) => { if (r.request().method() === 'PUT') { sent = r.request().postDataJSON(); await r.fulfill({ status: 204 }); } else await r.fallback(); });
+  await page.getByLabel('Status · Reza Ahmadi (site worker)').selectOption('sick');
+  await page.locator('[data-save-attendance]').click();
+  await expect.poll(() => (sent as { lines?: { ref: string; kind: string; hours: number | null }[] } | null)?.lines).toEqual([
+    { ref: 'u2', kind: 'present', hours: 8 }, { ref: 'emp:00000000-0000-7000-8000-0000000000e1', kind: 'sick', hours: null },
+  ]);
+});

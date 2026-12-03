@@ -1,0 +1,22 @@
+import { defineManifest } from '@pax/shared';
+
+/* Human resources (ADR-058; docs/strategy/HR_ATTENDANCE_PLAN.md): the business module sold apart (owner's decision,
+   ADR-057). Step H-2: daily attendance from approved daily site reports and the administration's group entry; the day
+   of each person computed with the calendar, the leave register and approved trip orders; conflicts for a person to
+   settle. Monthly time records and payroll are the next steps. */
+export const manifest = defineManifest({
+  id: 'hr',
+  version: '0.1.0',
+  kind: 'business',
+  tablePrefix: 'hr_',
+  entitlement: 'hr',
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'staff', 'forms', 'site'] },
+  permissions: [
+    /* the attendance of everyone in the company (one's own and one's team's are always visible) */
+    'hr.attendance.view',
+    /* the group entry of a day: present by default, absent or sick as exceptions */
+    'hr.attendance.manage',
+  ],
+  sensitivePermissions: ['hr.attendance.manage'],
+  events: { emits: [], consumes: ['site.report.approved', 'site.report.returned'] },
+});

@@ -1356,6 +1356,26 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const accepted = await slug(forms.submit(ctxOf(emp), short.id, (await forms.get(ctxOf(emp), short.id)).version));
       record('balance: with the rule set to block, a leave beyond the balance cannot be sent; one within it can (ADR-057)', refused === 'insufficient-leave' && accepted === 'ok', `${refused} ${accepted}`);
       record('balance: a rule the company confirmed is no longer a draft (ADR-057)', (await bal.listPolicies(ctxOf(hr))).items.find((p) => p.type === 'annual')?.draft === false);
+      /* ---------- ADR-058 H-2: daily attendance (the HR module, granted to this company) ---------- */
+      await platform.addOverride(tid, { kind: 'grant', key: 'hr', expiresAt: null, reason: 'selftest' } as never);
+      const { RoleTemplateService: RTS } = await import('./modules/company-core/application/role-template.service');
+      await app.get(RTS).sync(tid);
+      const { AttendanceService } = await import('./modules/hr/public-api');
+      const att = app.get(AttendanceService);
+      const D = '2027-06-07';
+      const sheet0 = await att.sheet(ctxOf(hr), D);
+      record('attendance: the group entry lists every active employee, present by default; an employee cannot open it (ADR-058)',
+        [emp, mate].every((u) => sheet0.items.some((x) => x.ref === u && x.kind === 'present')) && (await slug(att.sheet(ctxOf(emp), D))) === 'permission-denied');
+      await att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'absent', hours: null }, { ref: mate, kind: 'present', hours: 7 }]);
+      /* a daily report of that day names the employee at work (its fact, as the report's approval writes it) */
+      await database.tenant(sys).insertInto('hr_attendance_facts').values({ id: toBin(uuidv7()), person_ref: emp, on_date: D, kind: 'present', hours: 9, source: 'site-report', source_ref: uuidv7() }).execute();
+      const monthAll = await att.month(ctxOf(hr), '2027-06', 'all');
+      const eDay = monthAll.people.find((x) => x.ref === emp)?.days[D]; const mDay = monthAll.people.find((x) => x.ref === mate)?.days[D];
+      record('attendance: the day is computed; a report against the group entry is a conflict for a person to settle (ADR-058)',
+        eDay?.status === 'present' && eDay.conflict === 'absent-but-reported' && mDay?.status === 'present' && mDay.hours === 7 && monthAll.people.find((x) => x.ref === emp)?.conflicts === 1, JSON.stringify({ eDay, mDay }));
+      const mine = await att.month(ctxOf(emp), '2027-06', 'mine'); const team = await att.month(ctxOf(mate), '2027-06', 'team');
+      record('attendance: one\'s own days, the line manager their team\'s; the whole company needs the right (ADR-058)',
+        mine.people.length === 1 && mine.people[0]!.ref === emp && team.people.some((x) => x.ref === emp) && (await slug(att.month(ctxOf(emp), '2027-06', 'all'))) === 'permission-denied');
       record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
         (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }

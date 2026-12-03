@@ -1,0 +1,134 @@
+/* Daily attendance (ADR-058, H-2). Facts come from approved daily site reports (on their approval event; withdrawn when
+   the report is returned) and from the administration's group entry. The day of each person is computed from them, the
+   company's calendar, the leave register and approved trip orders (packages/domain/src/attendance.ts); a conflict is
+   shown, never settled by itself. Who sees what: one's own days, a line manager their team's, whoever holds
+   hr.attendance.view everyone's; the group entry needs hr.attendance.manage. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import { attendanceDay, monthDates, type AttendanceFact, type DayView } from '@pax/domain';
+import type { RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, CalendarService, CompanyService } from '../../company-core/public-api';
+import { FormsService } from '../../forms/public-api';
+import { SiteService } from '../../site/public-api';
+import { EmployeeService, LeaveService } from '../../staff/public-api';
+
+type Row = Record<string, any>;
+const COMPANY = { projectId: null, legalEntityId: null, orgUnitId: null };
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const day = (v: unknown) => String(v instanceof Date ? v.toISOString() : v).slice(0, 10);
+const addDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const spread = (ranges: { ref: string; from: string; to: string }[], from: string, to: string) => {
+  const s = new Set<string>();
+  for (const r of ranges) for (let d = r.from < from ? from : r.from, g = 0; d <= r.to && d <= to && g < 400; d = addDay(d), g++) s.add(`${r.ref}|${d}`);
+  return s;
+};
+
+export interface GroupLine { ref: string; name: string; kind: 'present' | 'absent' | 'sick'; hours: number | null; fromReport: boolean }
+
+@Injectable()
+export class AttendanceService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(CalendarService) private readonly calendars: CalendarService,
+    @Inject(EmployeeService) private readonly employees: EmployeeService,
+    @Inject(LeaveService) private readonly leave: LeaveService,
+    @Inject(FormsService) private readonly forms: FormsService,
+    @Inject(SiteService) private readonly site: SiteService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+  private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+  private me(ctx: RequestContext): string { return ctx.actor.kind === 'user' ? ctx.actor.userId : ''; }
+
+  /* an approved daily report: its people are present that day (its own facts replaced, so an approval after a return
+     does not count twice) */
+  async onReportApproved(ctx: RequestContext, reportId: string): Promise<number> {
+    const db = this.db(ctx);
+    const a = await this.site.approvedAttendance(db, reportId);
+    if (!a) return 0;
+    await db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('hr_attendance_facts').where('source', '=', 'site-report').where('source_ref', '=', reportId).execute();
+      for (const p of a.people) {
+        await trx.insertInto('hr_attendance_facts').values({ id: toBin(uuidv7()), person_ref: p.ref, on_date: a.date, kind: 'present', hours: p.hours, source: 'site-report', source_ref: reportId, project_id: toBin(a.projectId) }).execute();
+      }
+    });
+    return a.people.length;
+  }
+  /* a report returned after its approval: its facts are withdrawn */
+  async onReportReturned(ctx: RequestContext, reportId: string): Promise<void> {
+    await this.db(ctx).deleteFrom('hr_attendance_facts').where('source', '=', 'site-report').where('source_ref', '=', reportId).execute();
+  }
+
+  /* the group entry of a day: every active employee, present by default; what the reports already say is shown */
+  async sheet(ctx: RequestContext, date: string): Promise<{ date: string; items: GroupLine[] }> {
+    if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
+    await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
+    const db = this.db(ctx);
+    const people = await this.employees.activePeople(db);
+    const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('on_date', '=', date).execute();
+    return {
+      date,
+      items: people.map((p) => {
+        const g = facts.find((f: Row) => f.person_ref === p.ref && f.source === 'group-entry');
+        const rep = facts.find((f: Row) => f.person_ref === p.ref && f.source === 'site-report');
+        return { ref: p.ref, name: p.name, kind: (g?.kind ?? 'present') as GroupLine['kind'], hours: g?.hours !== undefined && g?.hours !== null ? Number(g.hours) : rep?.hours ? Number(rep.hours) : 8, fromReport: !!rep };
+      }),
+    };
+  }
+
+  /* the group entry is saved for the day: one fact per person (replaced), audited */
+  async saveSheet(ctx: RequestContext, date: string, lines: { ref: string; kind: 'present' | 'absent' | 'sick'; hours: number | null }[]): Promise<void> {
+    if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
+    await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
+    const db = this.db(ctx);
+    const known = new Set((await this.employees.activePeople(db)).map((p) => p.ref));
+    const bad = lines.filter((l) => !known.has(l.ref));
+    if (bad.length) throw new ProblemException(400, 'validation', 'Only active employees', {}, bad.map((b) => ({ path: 'lines', message: b.ref })));
+    await db.transaction().execute(async (trx) => {
+      for (const l of lines) {
+        await trx.deleteFrom('hr_attendance_facts').where('person_ref', '=', l.ref).where('on_date', '=', date).where('source', '=', 'group-entry').execute();
+        await trx.insertInto('hr_attendance_facts').values({ id: toBin(uuidv7()), person_ref: l.ref, on_date: date, kind: l.kind, hours: l.kind === 'present' ? l.hours : null, source: 'group-entry', source_ref: 'group', created_by: toBin(this.me(ctx)), updated_by: toBin(this.me(ctx)) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'hr.attendance.group-entry', objectModule: 'hr', objectType: 'attendance-day', objectId: uuidv7(), changes: { date, lines: lines.length, absent: lines.filter((l) => l.kind !== 'present').map((l) => ({ ref: l.ref, kind: l.kind })) } });
+    });
+  }
+
+  /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */
+  async month(ctx: RequestContext, month: string, view: 'mine' | 'team' | 'all'): Promise<{ month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }> {
+    const dates = monthDates(month);
+    if (!dates.length) throw new ProblemException(400, 'validation', 'A month (YYYY-MM)');
+    const db = this.db(ctx); const me = this.me(ctx);
+    const canAll = (await this.authz.check(ctx, 'hr.attendance.view', COMPANY)).allowed;
+    const all = await this.employees.activePeople(db);
+    const team = new Set(await this.company.reportsOf(db, me));
+    const teamEmp = new Set((await this.employees.reportsWithoutAccount(db, me)).map((id) => `emp:${id}`));
+    const hasTeam = team.size + teamEmp.size > 0;
+    const people = view === 'mine' ? all.filter((p) => p.ref === me) : view === 'team' ? all.filter((p) => team.has(p.ref) || teamEmp.has(p.ref)) : canAll ? all : null;
+    if (!people) throw new ProblemException(403, 'permission-denied', 'You do not have this permission');
+    const from = dates[0]!; const to = dates.at(-1)!;
+    const cal = await this.calendars.company(db);
+    const refs = people.map((p) => p.ref);
+    const facts = refs.length ? await db.selectFrom('hr_attendance_facts').selectAll().where('person_ref', 'in', refs).where('on_date', '>=', from).where('on_date', '<=', to).execute() : [];
+    const leaveSet = spread(await this.leave.approvedRanges(db, from, to), from, to);
+    const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
+    return {
+      month, dates, canAll, hasTeam,
+      people: people.map((p) => {
+        const days: Record<string, DayView> = {};
+        let conflicts = 0;
+        for (const d of dates) {
+          const f: AttendanceFact[] = facts.filter((x: Row) => x.person_ref === p.ref && day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source }));
+          const v = attendanceDay(d, cal, f, leaveSet.has(`${p.ref}|${d}`), missionSet.has(`${p.ref}|${d}`));
+          if (v.conflict) conflicts++;
+          days[d] = v;
+        }
+        return { ref: p.ref, name: p.name, days, conflicts };
+      }),
+    };
+  }
+}

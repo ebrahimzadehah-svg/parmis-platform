@@ -23,6 +23,7 @@ import { MembersPage } from '@/pages/company/members';
 import { MyTasksPage } from '@/pages/workflow/procedure';
 import { LeavePage } from '@/pages/staff/leave';
 import { EmployeesPage } from '@/pages/staff/employees';
+import { AttendancePage } from '@/pages/hr/attendance';
 import { SafetyOverviewPage } from '@/pages/hse/overview';
 import { MemberAccessPage, MyAccessPage } from '@/pages/company/access';
 import { ProjectsPage } from '@/pages/company/projects';
@@ -99,6 +100,7 @@ function Router() {
           case 'tasks': return <MyTasksPage />;
           case 'leave': return <LeavePage />;
           case 'employees': return <EmployeesPage />;
+          case 'attendance': return <AttendancePage />;
           case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
           case 'forms':
             if (second === 'actions') return <ActionsPage />;

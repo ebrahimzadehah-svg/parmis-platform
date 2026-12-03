@@ -105,6 +105,15 @@ export const fr: Dict = {
     empty: 'Aucun projet, ou aucun dans votre périmètre.', addMember: 'Ajouter au projet', projectTitle: 'Fonction dans le projet', member: 'Membre',
     viewActive: 'Actifs', viewPlanned: 'Prévus', viewAll: 'Tous les projets', created: 'Projet créé.',
   },
+  attendance: {
+    title: 'Présences', sub: 'Chaque jour de chaque personne, d’après les rapports journaliers approuvés, la saisie du jour, le calendrier, les congés et les missions', mine: 'Mes jours', team: 'Mon équipe', all: 'Toute la société', entry: 'Saisie du jour',
+    month: 'Mois', person: 'Personne', conflicts: 'Écarts', none: 'Personne à afficher.', noTeam: 'Personne ne vous est rattaché.', date: 'Date', save: 'Enregistrer la journée', status: 'État', hours: 'Heures', report: 'Rapport journalier',
+    inReport: 'Dans un rapport journalier approuvé', entryHint: 'Tout le monde est présent par défaut : ne changez que les exceptions. Les rapports journaliers approuvés, les congés et les missions s’ajoutent d’eux-mêmes.',
+    statuses: { present: 'Présent', absent: 'Absent', sick: 'Malade', leave: 'Congé', mission: 'Mission', off: 'Repos', unrecorded: 'Non saisi' },
+    codes: { present: 'P', absent: 'A', sick: 'M', leave: 'C', mission: 'D', off: '·', unrecorded: '?' },
+    conflictKinds: { 'present-on-leave': 'présent pendant un congé', 'present-on-mission': 'présent pendant une mission', 'absent-but-reported': 'absent dans la saisie, présent dans un rapport', 'sick-but-reported': 'malade dans la saisie, présent dans un rapport' },
+    conflictLegend: 'Deux sources ne concordent pas : une personne tranche',
+  },
   employees: {
     title: 'Salariés', sub: 'Toutes les personnes qui travaillent pour la société, avec ou sans compte', add: 'Ajouter un salarié sans compte', addHint: 'Pour une personne sans compte, comme un ouvrier de chantier : les RH saisissent ses congés, et son responsable les approuve.',
     name: 'Nom complet', code: 'Matricule', position: 'Poste', hired: 'Embauché le', account: 'Compte', hasAccount: 'A un compte', noAccount: 'Sans compte', manager: 'Responsable hiérarchique', noManager: '— aucun —',

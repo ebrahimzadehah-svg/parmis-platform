@@ -8,7 +8,7 @@ import { ncrRoutes } from './mock-ncr-scenario.mjs';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
-const perms = ['staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+const perms = ['hr.attendance.view', 'hr.attendance.manage', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
@@ -212,6 +212,12 @@ const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
+  /* ADR-058: daily attendance */
+  ['GET', /^\/hr\/attendance\/month/, () => { const dates = Array.from({ length: 31 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`); const d = (s, extra = {}) => ({ status: s, hours: s === 'present' ? 8 : null, conflict: null, restDay: false, sources: [], ...extra });
+    const sara = Object.fromEntries(dates.map((x, i) => [x, i === 4 ? d('present', { conflict: 'absent-but-reported' }) : i % 7 === 5 ? d('off') : i === 9 ? d('leave') : d('present')]));
+    const reza = Object.fromEntries(dates.map((x, i) => [x, i % 7 === 5 ? d('off') : i === 2 ? d('absent') : d('unrecorded')]));
+    return [200, { month: '2027-03', dates, canAll: true, hasTeam: true, people: [{ ref: 'u2', name: 'Sara Karimi', days: sara, conflicts: 1 }, { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', days: reza, conflicts: 0 }] }]; }],
+  ['GET', /^\/hr\/attendance\/sheet/, () => [200, { date: '2027-03-05', items: [{ ref: 'u2', name: 'Sara Karimi', kind: 'present', hours: 8, fromReport: true }, { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', kind: 'present', hours: 8, fromReport: false }] }]],
   /* ADR-057 H-1: leave balances and rules */
   ['GET', /^\/staff\/leave\/balance(\?|$)/, () => [200, { person: 'u1', items: [{ type: 'annual', annualDays: 26, earned: 13, ledger: -4, balance: 9, draft: true, enforce: 'warn' }] }]],
   ['GET', /^\/staff\/leave\/balances$/, () => [200, { canManage: true, items: [
@@ -230,7 +236,7 @@ const routes = [
     { id: 'lv1', person: { userId: 'u2', name: null }, type: 'annual', from: '2027-03-01', to: '2027-03-03', days: 3, submission: { id: 'f-lv1', number: 'LV-0007' }, status: 'approved', approvedAt: '2027-02-20 09:00:00' },
     { id: 'lv2', person: { userId: null, name: 'Reza Ahmadi (site worker)' }, type: 'sick', from: '2027-02-10', to: null, days: 1, submission: { id: 'f-lv2', number: 'LV-0005' }, status: 'cancelled', approvedAt: '2027-02-09 09:00:00' },
   ] }]],
-  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance'] }]],
+  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr'] }]],
   ['GET', /^\/company-core\/projects$/, () => [200, { items: [project] }]],
   ['GET', /^\/company-core\/projects\/[^/]+$/, () => [200, project]],
   ['GET', /^\/company-core\/people$/, () => [200, { items: [{ userId: U1, displayName: names[U1] }, { userId: U2, displayName: names[U2] }] }]],

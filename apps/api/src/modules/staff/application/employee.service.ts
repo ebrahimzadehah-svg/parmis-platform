@@ -86,6 +86,19 @@ export class EmployeeService implements OnModuleInit {
     return { items: rows.map((r) => this.view(r, mgr)), canManage: (await this.authz.check(ctx, 'staff.employee.manage', COMPANY)).allowed };
   }
 
+  /* ADR-058: the active employees, for the attendance of the HR module (with or without an account). Never shown as is. */
+  async activePeople(db: Kysely<any>): Promise<{ ref: string; name: string; userId: string | null }[]> {
+    const rows = await db.selectFrom('stf_employees').select(['id', 'user_id', 'full_name']).where('status', '=', 'active').orderBy('full_name').execute();
+    return rows.map((r) => ({ ref: r.user_id ? fromBin(r.user_id) : `emp:${fromBin(r.id)}`, name: r.full_name as string, userId: r.user_id ? fromBin(r.user_id) : null }));
+  }
+
+  /* ADR-058: the employees without an account whose line manager is this user */
+  async reportsWithoutAccount(db: Kysely<any>, userId: string): Promise<string[]> {
+    if (!userId) return [];
+    const rows = await db.selectFrom('stf_employees').select('id').where('manager_user_id', '=', toBin(userId)).where('user_id', 'is', null).where('status', '=', 'active').execute();
+    return rows.map((r) => fromBin(r.id));
+  }
+
   /* for the person field of forms: the active employees without an account, to whoever may file forms for others */
   async picker(ctx: RequestContext): Promise<{ items: { ref: string; name: string }[] }> {
     const may = (await this.authz.check(ctx, 'forms.entry.create')).allowed || (await this.authz.check(ctx, 'staff.employee.view', COMPANY)).allowed;
