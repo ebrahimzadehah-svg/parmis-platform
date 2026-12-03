@@ -22,6 +22,17 @@ export async function crawl(page: Page, path: string, open: (p: Page, path: stri
     els.map((e) => `${e.getAttribute('role') ?? e.tagName.toLowerCase()}:${e.getAttribute('aria-label') ?? ''}`).filter((k) => !k.endsWith(':')));
   for (const k of new Set(landmarks.filter((k, i) => landmarks.indexOf(k) !== i)))
     problems.push({ page: path, control: '(page)', problem: `two landmarks share the name ${k}` });
+  /* AUD-002: accessibility basics on the page as it opens: every visible button and link has a name a screen reader
+     can say; every image says what it is (or is marked decorative with alt=""); every field has a label; the page
+     says its language */
+  const a11ySeen = new Set<string>();
+  const a11y = async (after: string) => {
+    for (const a of await accessibility(page)) {
+      const k = `${a.problem}|${a.control}`;
+      if (!a11ySeen.has(k)) { a11ySeen.add(k); problems.push({ page: path, control: after ? `${a.control} (after ${after})` : a.control, problem: a.problem }); }
+    }
+  };
+  await a11y('');
   const controls = await page.locator('main').evaluate((m) => {
     const out: { role: string; name: string }[] = [];
     const seen = new Set<string>();
@@ -46,6 +57,8 @@ export async function crawl(page: Page, path: string, open: (p: Page, path: stri
     await page.waitForTimeout(300);
     if (errors.length) problems.push({ page: path, control: c.name, problem: `browser error: ${errors.join(' | ').slice(0, 200)}` });
     if (await failed()) { problems.push({ page: path, control: c.name, problem: `a part of the page fails to draw: ${crashes.at(-1) ?? ''}` }); await open(page, path); continue; }
+    /* what a press reveals (a tab, a dialog, a panel) is checked too */
+    await a11y(c.name);
     const dlg = page.getByRole('dialog');
     if (await dlg.count()) {
       const title = (await dlg.first().getByRole('heading').first().innerText().catch(() => '')).trim();
@@ -57,4 +70,34 @@ export async function crawl(page: Page, path: string, open: (p: Page, path: stri
     if (page.url() !== before) await open(page, path);
   }
   return { controls: controls.length, problems };
+}
+
+export async function accessibility(page: Page): Promise<{ control: string; problem: string }[]> {
+  return page.evaluate(() => {
+    const out: { control: string; problem: string }[] = [];
+    const visible = (e: Element) => (e as HTMLElement).offsetParent !== null || getComputedStyle(e).position === 'fixed';
+    const byIds = (ids: string | null) => (ids ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+    const labelOf = (e: Element) => ((e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.textContent) || e.closest('label')?.textContent || '').trim();
+    const nameOf = (e: Element) => (e.getAttribute('aria-label') ?? '').trim() || byIds(e.getAttribute('aria-labelledby')) || labelOf(e)
+      || ((e as HTMLElement).innerText ?? '').trim() || (e.getAttribute('title') ?? '').trim()
+      || Array.from(e.querySelectorAll('img[alt], svg[aria-label]')).map((i) => i.getAttribute('alt') ?? i.getAttribute('aria-label') ?? '').join(' ').trim();
+    const describe = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${e.getAttribute('data-testid') ? `[data-testid=${e.getAttribute('data-testid')}]` : ''} ${((e as HTMLElement).outerHTML ?? '').slice(0, 90)}`;
+    if (!document.documentElement.lang) out.push({ control: '(page)', problem: 'the page does not say its language (html lang)' });
+    for (const e of Array.from(document.querySelectorAll('button, a[href], [role="button"], [role="link"], [role="tab"], [role="radio"], [role="menuitem"], [role="checkbox"], [role="switch"]'))) {
+      if (!visible(e) || e.closest('[aria-hidden="true"]')) continue;
+      if (!nameOf(e)) out.push({ control: describe(e), problem: 'a control without a name a screen reader can say' });
+    }
+    for (const e of Array.from(document.querySelectorAll('img'))) {
+      if (!visible(e) || e.closest('[aria-hidden="true"]')) continue;
+      if (!e.hasAttribute('alt')) out.push({ control: describe(e), problem: 'an image without alt (alt="" if it is only decorative)' });
+    }
+    for (const e of Array.from(document.querySelectorAll('input, select, textarea'))) {
+      const t = (e.getAttribute('type') ?? '').toLowerCase();
+      if (['hidden', 'submit', 'button', 'reset', 'image'].includes(t) || !visible(e) || e.closest('[aria-hidden="true"]')) continue;
+      const labelled = (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest('label') || (e.getAttribute('aria-label') ?? '').trim()
+        || byIds(e.getAttribute('aria-labelledby')) || (e.getAttribute('title') ?? '').trim();
+      if (!labelled) out.push({ control: describe(e), problem: 'a field without a label' });
+    }
+    return out.slice(0, 40);
+  });
 }

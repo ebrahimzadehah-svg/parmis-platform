@@ -48,7 +48,7 @@ export function ProductMap({ c }: { c: Catalogue }) {
         <select value={type} onChange={(e) => setType(e.target.value)} className="h-7 rounded-md border border-line-input bg-surface px-2" aria-label={pm.type}>
           <option value="">{pm.allTypes}</option>{CAPABILITY_TYPES.map((x) => <option key={x} value={x}>{(pm.types as Record<string, string>)[x]}</option>)}
         </select>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={pm.search} className="ms-auto h-7 w-56 rounded-md border border-line-input bg-surface px-2" />
+        <input type="search" aria-label={pm.search} value={q} onChange={(e) => setQ(e.target.value)} placeholder={pm.search} className="ms-auto h-7 w-56 rounded-md border border-line-input bg-surface px-2" />
       </div>
       {(Object.keys(CAPABILITY_GROUPS) as CapabilityGroup[]).map((g) => {
         const list = shown.filter((x) => x.group === g);
