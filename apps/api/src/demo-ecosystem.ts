@@ -334,6 +334,14 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
     } else console.log(`ecosystem operations: ${p.key} kept`);
     ids[p.key] = u;
   }
+  /* finance: beta on staging, granted to this demonstration company (its roles appear with the module) */
+  const snap = await platform.snapshot(tid);
+  if (!snap?.modules.finance || snap.modules.finance.state !== 'enabled') {
+    await platform.addOverride(tid, { kind: 'grant', key: 'finance', expiresAt: null, reason: 'Demonstration company: finance tested on staging (synthetic)' } as never);
+    console.log('ecosystem operations: finance granted');
+  }
+  const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+  await app.get(RoleTemplateService).sync(tid);
   const members = await company.listMembers(sys);
   const mid = (u: string) => members.find((m) => m.userId === u)!.id;
   const p = await database.tenant(sys).selectFrom('core_projects').select('id').where('code', '=', 'EPC-01').executeTakeFirst();
@@ -371,12 +379,7 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
     console.log('ecosystem operations: schedule of EPC-01 set up');
   } else console.log('ecosystem operations: schedule kept');
 
-  /* finance: beta on staging, granted to this demonstration company; the Iranian books set up by the chief accountant */
-  const snap = await platform.snapshot(tid);
-  if (!snap?.modules.finance || snap.modules.finance.state !== 'enabled') {
-    await platform.addOverride(tid, { kind: 'grant', key: 'finance', expiresAt: null, reason: 'Demonstration company: finance tested on staging (synthetic)' } as never);
-    console.log('ecosystem operations: finance granted');
-  }
+  /* the Iranian books, set up by the chief accountant */
   const le = (await company.listLegalEntities(sys))[0]!.id;
   try { await fin.setup(as(ids.chief!), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }); console.log('ecosystem operations: books set up'); }
   catch (e) { console.log(`ecosystem operations: books kept (${(e as { slug?: string }).slug ?? (e as Error).message})`); }
