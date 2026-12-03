@@ -45,7 +45,7 @@ export class BalanceService implements OnModuleInit {
       const ref = typeof v.p === 'string' ? v.p : null; const type = typeof v.type === 'string' ? v.type : null; const from = typeof v.from === 'string' ? v.from : null;
       if (!ref || !type || !from) return;
       const p = (await this.policies(db)).find((x) => x.type === type);
-      if (!p || p.enforce !== 'block' || p) return; // MUTATION PROBE H-1: the balance is never checked
+      if (!p || p.enforce !== 'block') return;
       const asked = await this.daysOf(db, p, from, typeof v.to === 'string' ? v.to : null);
       /* the balance today, approved future leave included (taken on its approval date) */
       const b = await this.lineFor(db, ref, p);

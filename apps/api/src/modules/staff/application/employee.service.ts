@@ -50,7 +50,7 @@ export class EmployeeService implements OnModuleInit {
         const r = await db.selectFrom('stf_employees').select(['manager_user_id', 'status']).where('id', '=', toBin(id)).executeTakeFirst();
         if (!r?.manager_user_id || r.status !== 'active') return null;
         const m = await db.selectFrom('core_memberships').select('id').where('user_id', '=', r.manager_user_id).where('status', '=', 'active').executeTakeFirst();
-        void m; return null; // MUTATION PROBE H-0: no manager for a person without an account
+        return m ? fromBin(r.manager_user_id) : null;
       },
     });
   }
