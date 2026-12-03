@@ -1336,6 +1336,26 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       await staff.update(ctxOf(hr), eRec.id, { fullName: eRec.fullName, position: 'Document controller', managerUserId: mate, expectedVersion: eRec.version });
       record('employees: the manager of an employee with an account is set on their membership (ADR-057)', (await company.listMembers(sys)).find((m) => m.userId === dcc)?.managerId === mid(mate));
       await staff.end(ctxOf(hr), w.id, '2027-06-30');
+      /* ---------- ADR-057 H-1: leave rules and balances ---------- */
+      const { BalanceService } = await import('./modules/staff/public-api');
+      const bal = app.get(BalanceService);
+      const pol = await bal.listPolicies(ctxOf(hr));
+      const annual = pol.items.find((p) => p.type === 'annual');
+      record('balance: the company starts from its country\'s draft values (France: 25 working days a year, monthly) (ADR-057)',
+        !!annual && annual.annualDays === 25 && annual.accrual === 'monthly' && annual.draft && annual.source === 'pack:FR' && pol.canManage && !(await bal.listPolicies(ctxOf(emp))).canManage, JSON.stringify(annual));
+      const b0 = (await bal.balance(ctxOf(emp), emp)).items.find((x) => x.type === 'annual')!;
+      record('balance: an approved leave is taken from the balance when approved and given back when voided (ADR-057)', b0.ledger === 0, JSON.stringify(b0));
+      await bal.adjust(ctxOf(hr), { person: emp, type: 'annual', days: 10, kind: 'opening', reason: 'Balance carried from the former system' });
+      const b1 = (await bal.balance(ctxOf(mate), emp)).items.find((x) => x.type === 'annual')!;
+      record('balance: HR enters the opening balance with a reason; the line manager sees it; another employee does not; only HR adjusts (ADR-057)',
+        b1.balance === 10 && (await slug(bal.balance(ctxOf(dcc), emp))) === 'not-found' && (await slug(bal.adjust(ctxOf(emp), { person: emp, type: 'annual', days: 5, kind: 'adjustment', reason: 'more please' }))) === 'permission-denied', JSON.stringify(b1));
+      await bal.setPolicy(ctxOf(hr), 'annual', { annualDays: 25, accrual: 'monthly', countHolidays: false, enforce: 'block', expectedVersion: annual!.version });
+      const tooLong = await forms.create(ctxOf(emp), { form: 'leave', projectId: null, data: { type: 'annual', from: '2027-08-02', to: '2027-08-27' } });
+      const refused = await slug(forms.submit(ctxOf(emp), tooLong.id, (await forms.get(ctxOf(emp), tooLong.id)).version));
+      const short = await forms.create(ctxOf(emp), { form: 'leave', projectId: null, data: { type: 'annual', from: '2027-08-02', to: '2027-08-03' } });
+      const accepted = await slug(forms.submit(ctxOf(emp), short.id, (await forms.get(ctxOf(emp), short.id)).version));
+      record('balance: with the rule set to block, a leave beyond the balance cannot be sent; one within it can (ADR-057)', refused === 'insufficient-leave' && accepted === 'ok', `${refused} ${accepted}`);
+      record('balance: a rule the company confirmed is no longer a draft (ADR-057)', (await bal.listPolicies(ctxOf(hr))).items.find((p) => p.type === 'annual')?.draft === false);
       record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
         (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }

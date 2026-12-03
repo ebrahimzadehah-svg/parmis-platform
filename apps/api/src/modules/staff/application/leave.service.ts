@@ -11,6 +11,7 @@ import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService, PeopleDirectory } from '../../company-core/public-api';
 import { FormsService } from '../../forms/public-api';
 import { IdentityService } from '../../identity/public-api';
+import { BalanceService } from './balance.service';
 
 type Row = Record<string, any>;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,6 +34,7 @@ export class LeaveService {
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PeopleDirectory) private readonly directory: PeopleDirectory,
+    @Inject(BalanceService) private readonly balances: BalanceService,
   ) {}
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
 
@@ -57,6 +59,9 @@ export class LeaveService {
         id: toBin(id), person_user_id: userId ? toBin(userId) : null, person_employee_id: employeeId ? toBin(employeeId) : null, person_name: userId || employeeId ? null : (p ?? '').slice(0, 200) || null, leave_type: typeof s.data.type === 'string' ? s.data.type.slice(0, 30) : null,
         from_date: from, to_date: to, days, submission_id: toBin(submissionId), number: s.number, status: 'approved', approved_at: now(),
       }).execute();
+      /* ADR-057: taken from the balance (working days by the rule), once */
+      const ref = userId ?? (employeeId ? `emp:${employeeId}` : null);
+      if (ref) await this.balances.taken(trx, submissionId, ref, typeof s.data.type === 'string' ? s.data.type : null, from, to);
       await this.audit.record(trx, ctx, { action: 'staff.leave.recorded', objectModule: 'staff', objectType: 'leave', objectId: id, changes: { submission: submissionId, number: s.number, from, to, days } });
     });
     return true;
@@ -69,6 +74,7 @@ export class LeaveService {
     if (!r || r.status === 'cancelled') return;
     await db.transaction().execute(async (trx) => {
       await trx.updateTable('stf_leave').set({ status: 'cancelled', cancelled_at: now(), updated_at: now() }).where('id', '=', r.id).execute();
+      await this.balances.returned(trx, submissionId);
       await this.audit.record(trx, ctx, { action: 'staff.leave.cancelled', objectModule: 'staff', objectType: 'leave', objectId: fromBin(r.id), changes: { submission: submissionId } });
     });
   }

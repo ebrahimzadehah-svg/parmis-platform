@@ -158,6 +158,7 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
       </PageHeader>
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="flex min-w-0 flex-col gap-4">
+          {c.key === 'leave' && <LeaveBalanceHint person={typeof values.p === 'string' ? values.p : null} type={typeof values.type === 'string' ? values.type : null} days={typeof values.days === 'number' ? values.days : null} />}
           {detail?.status === 'returned' && detail.returnReason && <Alert tone="info">{t.forms.returnedBy}: {detail.returnReason}</Alert>}
           <Panel>
             <div className="flex flex-col gap-4">
@@ -190,5 +191,22 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
         </div>
       </div>
     </>
+  );
+}
+
+/* ADR-057 H-1: the person's balance of the chosen leave type, before sending (the server checks it again when the rule
+   blocks a leave beyond the balance) */
+function LeaveBalanceHint({ person, type, days }: { person: string | null; type: string | null; days: number | null }) {
+  const { t, fmt } = useT();
+  const r = useResource((signal) => (person ? api<{ items: { type: string; balance: number }[] }>('GET', `/staff/leave/balance?person=${encodeURIComponent(person)}`, { signal, quiet: true }) : Promise.resolve({ items: [] })), [person], ['leave']);
+  const line = r.data?.items.find((x) => x.type === type);
+  if (!line) return null;
+  const left = Math.round(line.balance * 10) / 10;
+  return (
+    <div data-leave-balance>
+      <Alert tone={days !== null && days > line.balance ? 'danger' : 'info'}>
+        {fill(t.leave.balanceHint, { t: (t.leave.types as Record<string, string>)[line.type] ?? line.type, n: fmt.qty(left) })}{days !== null && days > line.balance ? ` ${t.leave.beyond}` : ''}
+      </Alert>
+    </div>
   );
 }

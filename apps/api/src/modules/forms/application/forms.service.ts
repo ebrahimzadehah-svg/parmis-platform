@@ -6,6 +6,7 @@
    Who sees what: one's own forms always; the approvers of a form while it is theirs to decide or after; everyone else
    with forms.submission.view on the project (or company), and personnel forms (leave, penalty, advance...) only with
    forms.personnel.view. Nobody approves his own form (the engine refuses it). */
+import { FormGuards } from './guards';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Kysely } from 'kysely';
@@ -61,6 +62,7 @@ export class FormsService implements OnModuleInit {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(PeopleDirectory) private readonly directory: PeopleDirectory,
+    @Inject(FormGuards) private readonly guards: FormGuards,
     @Inject(StructureService) private readonly structure: StructureService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
@@ -441,6 +443,8 @@ export class FormsService implements OnModuleInit {
     const mode = await this.filing(ctx, t, scope);
     const schema = await this.schemaOf(trx, r.version_id);
     const values = this.selfData(mode, this.check(schema, json<FormValues>(r.data), true), me);
+    /* ADR-057: the checks of the modules a form leads to (a leave beyond the balance, when the company's rule blocks it) */
+    await this.guards.check(trx, ctx, t.key, values);
     /* the number on the first sending (D-74); kept when it comes back and in every revision */
     let number: string | null = r.number ?? null;
     if (!number) {

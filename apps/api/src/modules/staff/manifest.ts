@@ -17,7 +17,9 @@ export const manifest = defineManifest({
     /* the employee records (ADR-057): see them; add the people without an account, edit, end */
     'staff.employee.view',
     'staff.employee.manage',
+    /* the leave rules, opening balances and corrections (ADR-057 H-1) */
+    'staff.leave.manage',
   ],
-  sensitivePermissions: ['staff.leave.view', 'staff.employee.manage'],
+  sensitivePermissions: ['staff.leave.view', 'staff.employee.manage', 'staff.leave.manage'],
   events: { emits: [], consumes: ['forms.submission.decided', 'forms.submission.voided'] },
 });

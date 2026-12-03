@@ -84,3 +84,22 @@ test('the employee records list people with and without an account; HR adds a wo
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => sent).toMatchObject({ fullName: 'Ali Rostami', staffCode: 'W-018' });
 });
+
+/* ADR-057 H-1: my balance; HR's balances (a negative one marked), a correction with its reason; the draft rule */
+test('leave balances: mine, everyone\'s for HR with a correction, and the draft leave rule', async ({ page }) => {
+  await page.goto('/?lang=en#/leave');
+  await expect(page.locator('[data-balance="annual"]')).toContainText('9');
+  await expect(page.locator('[data-my-balance]')).toContainText('not confirmed this rule yet');
+  await page.goto('/?lang=en#/leave?view=balances');
+  const worker = page.locator('[data-balance-row="Reza Ahmadi (site worker)"]');
+  await expect(worker.locator('td.text-danger')).toContainText('-2.8');
+  await expect(page.locator('[data-rule="annual"]')).toContainText('Draft');
+  let sent: unknown = null;
+  await page.route('**/v1/staff/leave/adjustments', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await worker.getByRole('button', { name: 'Opening balance or correction' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel(/Days/).fill('6');
+  await dlg.getByLabel('Reason').fill('Balance from the paper register');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent).toMatchObject({ person: 'emp:00000000-0000-7000-8000-0000000000e1', type: 'annual', kind: 'opening', days: 6, reason: 'Balance from the paper register' });
+});

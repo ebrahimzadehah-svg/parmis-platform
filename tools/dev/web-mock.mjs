@@ -212,6 +212,13 @@ const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
+  /* ADR-057 H-1: leave balances and rules */
+  ['GET', /^\/staff\/leave\/balance(\?|$)/, () => [200, { person: 'u1', items: [{ type: 'annual', annualDays: 26, earned: 13, ledger: -4, balance: 9, draft: true, enforce: 'warn' }] }]],
+  ['GET', /^\/staff\/leave\/balances$/, () => [200, { canManage: true, items: [
+    { ref: 'u2', name: 'Sara Karimi', lines: [{ type: 'annual', annualDays: 26, earned: 13, ledger: -4, balance: 9, draft: true, enforce: 'warn' }] },
+    { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', lines: [{ type: 'annual', annualDays: 26, earned: 2.17, ledger: -5, balance: -2.83, draft: true, enforce: 'warn' }] },
+  ] }]],
+  ['GET', /^\/staff\/leave\/policies$/, () => [200, { canManage: true, items: [{ type: 'annual', annualDays: 26, accrual: 'monthly', countHolidays: false, enforce: 'warn', startDate: '2026-12-01', draft: true, source: 'pack:IR', version: 1 }] }]],
   /* ADR-057: employee records */
   ['GET', /^\/staff\/employees\/picker$/, () => [200, { items: [{ ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)' }] }]],
   ['GET', /^\/staff\/employees$/, () => [200, { canManage: true, items: [
@@ -219,7 +226,7 @@ const routes = [
     { id: '00000000-0000-7000-8000-0000000000e1', ref: 'emp:00000000-0000-7000-8000-0000000000e1', userId: null, fullName: 'Reza Ahmadi (site worker)', staffCode: 'W-017', hireDate: '2025-01-06', endDate: null, position: 'Welder', managerUserId: 'u2', status: 'active', version: 1 },
   ] }]],
   /* ADR-056: the leave register */
-  ['GET', /^\/staff\/leave/, () => [200, { canAll: true, hasTeam: true, names: { u2: 'Sara Karimi' }, items: [
+  ['GET', /^\/staff\/leave(\?|$)/, () => [200, { canAll: true, hasTeam: true, names: { u2: 'Sara Karimi' }, items: [
     { id: 'lv1', person: { userId: 'u2', name: null }, type: 'annual', from: '2027-03-01', to: '2027-03-03', days: 3, submission: { id: 'f-lv1', number: 'LV-0007' }, status: 'approved', approvedAt: '2027-02-20 09:00:00' },
     { id: 'lv2', person: { userId: null, name: 'Reza Ahmadi (site worker)' }, type: 'sick', from: '2027-02-10', to: null, days: 1, submission: { id: 'f-lv2', number: 'LV-0005' }, status: 'cancelled', approvedAt: '2027-02-09 09:00:00' },
   ] }]],

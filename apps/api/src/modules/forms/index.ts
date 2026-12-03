@@ -4,6 +4,7 @@ import { ActionsService } from './application/actions.service';
 import { BuilderService } from './application/builder.service';
 import { FormsService } from './application/forms.service';
 import { FormsController } from './http/forms.controller';
+import { FormGuards } from './application/guards';
 import { manifest } from './manifest';
 import { formsCore } from './migrations/0029_forms_core';
 import { formsUnits } from './migrations/0034_forms_units';
@@ -19,7 +20,7 @@ const follow: EventHandler = async (e, c) => {
 export const formsModule: PaxModule = {
   manifest,
   controllers: [FormsController],
-  providers: [FormsService, BuilderService, ActionsService],
+  providers: [FormGuards, FormsService, BuilderService, ActionsService],
   migrations: { '0029_forms_core': formsCore, '0034_forms_units': formsUnits, '0036_forms_builder': formsBuilder, '0038_forms_archive': formsArchive },
   /* one request type per ready-made form that is approved; the company changes the route in the workflow definitions */
   requestTypes: [...FORM_TEMPLATES.filter((t) => t.approval).map((t) => ({
