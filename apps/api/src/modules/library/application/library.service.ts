@@ -5,13 +5,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { installPlan, shownValidity, updateState, validityIn, type SpecialistReview, type Validity } from '@pax/domain';
+import { installPlan, libraryDiff, libraryRequiredRoles, shownValidity, updateState, validityIn, type SpecialistReview, type Validity } from '@pax/domain';
 import { hasEntitlement, LIBRARY_CATEGORIES, libraryCategory, type LibraryAdoptBody, type LibraryUpdateBody, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { ENTITLEMENT_SOURCE, type EntitlementSource } from '../../../kernel/tokens';
 import { AuditService } from '../../audit/public-api';
-import { AuthzService } from '../../company-core/public-api';
+import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { GlobalLibraryService } from '../../platform/public-api';
 import { LibraryTargets } from './targets';
 
@@ -30,6 +30,7 @@ export class LibraryService {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ENTITLEMENT_SOURCE) private readonly entitlements: EntitlementSource,
+    @Inject(CompanyService) private readonly company: CompanyService,
   ) {}
 
   private async entitled(ctx: RequestContext): Promise<Set<string>> {
@@ -99,6 +100,8 @@ export class LibraryService {
     if (!plan.ok) throw new ProblemException(409, 'dependencies', 'Something this template needs is missing', {}, [
       ...plan.missingModules.map((m) => ({ path: 'modules', message: m })), ...plan.missingItems.map((m) => ({ path: 'items', message: `${m.key}@${m.minVersion}${m.maxVersion ? `-${m.maxVersion}` : '+'}` })),
     ]);
+    const missingRoles = await this.missingRoles(ctx, src.version.payloadType, src.version.payload);
+    if (missingRoles.length) throw new ProblemException(409, 'unbound-roles', 'This template needs roles your company does not have', {}, missingRoles.map((r) => ({ path: 'roles', message: r })));
     const me = this.me(ctx);
     return db.transaction().execute(async (trx) => {
       const made = await target.materialize(trx, ctx, me, { title: src.item.title, summary: src.item.summary, tags: src.item.tags, payload: src.version.payload, engineKey: null });
@@ -162,6 +165,31 @@ export class LibraryService {
     await this.audit.record(trx, ctx, { action: how === 'first-use' ? 'library.adopted-on-first-use' : 'library.linked-on-evidence', objectModule: 'library', objectType: 'item', objectId: fromBin(id), changes: { key, version: src.version.versionNo, engine: made.ref } });
   }
 
+  /* ---------------------------------------------------------------- C-3b: before taking a newer version */
+  /* The roles a version needs that the company does not have (an active role of that key), read through company-core */
+  private async missingRoles(ctx: RequestContext, payloadType: string, payload: unknown): Promise<string[]> {
+    const needed = libraryRequiredRoles(payloadType, payload);
+    if (!needed.length) return [];
+    const have = new Set((await this.company.listRoles(ctx)).map((r) => r.key as string));
+    return needed.filter((r) => !have.has(r));
+  }
+
+  /* What taking a newer PAX version would change in the company's template (added, removed, changed parts) and the
+     roles it needs that the company lacks: the Library Manager sees it before deciding. Writes nothing. */
+  async updatePreview(ctx: RequestContext, key: string, versionNo: number) {
+    const db = this.database.tenant(ctx);
+    const item = await db.selectFrom('lib_items').selectAll().where('item_key', '=', key).executeTakeFirst();
+    if (!item || item.origin !== 'pax') throw notFound();
+    const mine = await db.selectFrom('lib_versions').select(['payload', 'payload_type', 'version_no']).where('item_id', '=', item.id).orderBy('version_no', 'desc').executeTakeFirstOrThrow();
+    const src = await this.global.readForCompanies(item.origin_key, versionNo);
+    const missing = await this.missingRoles(ctx, src.version.payloadType, src.version.payload);
+    return {
+      key, from: Number(item.origin_version_no), to: versionNo, customized: Boolean(item.customized),
+      diff: libraryDiff(src.version.payloadType, json(mine.payload, null), src.version.payload),
+      missingRoles: missing, can: { take: missing.length === 0 && versionNo > Number(item.origin_version_no) },
+    };
+  }
+
   /* ---------------------------------------------------------------- a newer PAX version: taken or declined */
   async decide(ctx: RequestContext, key: string, b: LibraryUpdateBody): Promise<{ versionNo: number }> {
     await this.authz.assert(ctx, 'library.template.manage', COMPANY);
@@ -179,6 +207,9 @@ export class LibraryService {
     }
     const target = this.targets.get(item.category);
     if (!target) throw new ProblemException(409, 'category-planned', 'This category cannot be adopted yet');
+    /* C-3b: a version that needs a role the company does not have is not taken; nothing is written */
+    const missing = await this.missingRoles(ctx, src.version.payloadType, src.version.payload);
+    if (missing.length) throw new ProblemException(409, 'unbound-roles', 'This version needs roles your company does not have', {}, missing.map((r) => ({ path: 'roles', message: r })));
     return db.transaction().execute(async (trx) => {
       const cur = await trx.selectFrom('lib_items').selectAll().where('id', '=', item.id).forUpdate().executeTakeFirstOrThrow();
       /* the engine makes its next version of the same record: what was filled before keeps its own version */

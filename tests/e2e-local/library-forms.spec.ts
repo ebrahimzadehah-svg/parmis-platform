@@ -24,3 +24,14 @@ for (const [lang, title, field, note, kind] of [
     await page.screenshot({ path: test.info().outputPath(`library-form-${lang}.png`) });
   });
 }
+
+/* C-3b: before taking a newer PAX version, the Library Manager sees what it changes */
+test('taking a newer version shows what it adds and changes before confirming', async ({ page }) => {
+  await page.goto('/?lang=en#/library?view=mine');
+  await page.getByRole('button', { name: /Take version 2/ }).first().click();
+  const pv = page.locator('[data-library-update-preview]');
+  await expect(pv.locator('[data-diff="added"]')).toContainText('Surface porosity within the acceptance level');
+  await expect(pv.locator('[data-diff="changed"]')).toContainText('Undercut within the acceptance level');
+  await expect(pv.locator('[data-missing-roles]')).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Take version 2/ })).toBeEnabled();
+});

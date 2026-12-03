@@ -155,3 +155,33 @@ export const LIBRARY_CONTENT_CHECKS: Readonly<Record<string, (payload: unknown) 
 export const LIBRARY_PROCEDURE_CONTROLS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
   (['essentials', 'professional', 'enterprise'] as const).map((k) => [`hse-quality.incident.${k}`, HSE_PROCEDURE_CONTROLS]),
 );
+
+/* ---------------------------------------------------------------- C-3b: what taking a newer version would change */
+/* The parts of a payload a person recognises (checklist items, form fields, procedure steps), by their stable id, so
+   the Library Manager sees before taking a version what is added, removed or changed. */
+export type PartLabel = string | Partial<Record<'fa' | 'en' | 'fr', string>>;
+export interface LibraryPart { id: string; label: PartLabel; body: string }
+export function libraryParts(payloadType: string, payload: unknown): LibraryPart[] {
+  const p = payload as Record<string, any>;
+  if (payloadType === 'checklist@1') return ((p?.sections ?? []) as { title: string; items: { id: string; text: string }[] }[]).flatMap((s) => s.items.map((i) => ({ id: i.id, label: i.text, body: canonicalJson({ ...i, section: s.title }) })));
+  if (payloadType === 'form@1') return ((p?.definition?.fields ?? []) as { key: string; label?: PartLabel }[]).map((f) => ({ id: f.key, label: f.label ?? f.key, body: canonicalJson(f) }));
+  if (payloadType === 'procedure@1') return ((p?.graph?.nodes ?? []) as { id: string; name?: PartLabel }[]).map((n) => ({ id: n.id, label: n.name ?? n.id, body: canonicalJson(n) }));
+  return [];
+}
+export interface LibraryDiff { added: { id: string; label: PartLabel }[]; removed: { id: string; label: PartLabel }[]; changed: { id: string; label: PartLabel }[] }
+export function libraryDiff(payloadType: string, before: unknown, after: unknown): LibraryDiff {
+  const a = new Map(libraryParts(payloadType, before).map((x) => [x.id, x]));
+  const b = libraryParts(payloadType, after);
+  const bIds = new Set(b.map((x) => x.id));
+  return {
+    added: b.filter((x) => !a.has(x.id)).map(({ id, label }) => ({ id, label })),
+    removed: [...a.values()].filter((x) => !bIds.has(x.id)).map(({ id, label }) => ({ id, label })),
+    changed: b.filter((x) => a.has(x.id) && a.get(x.id)!.body !== x.body).map(({ id, label }) => ({ id, label })),
+  };
+}
+/* The company roles a version needs to run (a procedure's steps name roles; checklists and forms carry none here) */
+export function libraryRequiredRoles(payloadType: string, payload: unknown): string[] {
+  if (payloadType !== 'procedure@1') return [];
+  const nodes = ((payload as { graph?: { nodes?: { responsible?: string[] }[] } })?.graph?.nodes ?? []);
+  return [...new Set(nodes.flatMap((n) => (n.responsible ?? []).filter((r) => r.startsWith('role:')).map((r) => r.slice(5))))].sort();
+}

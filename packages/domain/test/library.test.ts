@@ -169,3 +169,27 @@ describe('library validity in every jurisdiction case (AUD-LIB-009 verification 
     expect(validityIn('draft', [R('IR', 'rejected', '2026-10-01'), R('INTL', 'confirmed', '2026-12-01')], 'IR')).toMatchObject({ validity: 'rejected', by: 'local' });
   });
 });
+
+describe('library C-3b: what taking a newer version would change, and the roles it needs', () => {
+  it('a procedure with a renamed step, a new step and a removed one; the roles its steps name', async () => {
+    const { hseIncidentProcedure } = await import('../src/hse-procedures');
+    const { libraryDiff, libraryRequiredRoles } = await import('../src/library');
+    const g = hseIncidentProcedure('essentials');
+    const v2 = { ...g, nodes: [...g.nodes.filter((n) => n.id !== g.nodes[2]!.id).map((n, i) => (i === 1 ? { ...n, name: { ...n.name, en: `${n.name.en} (v2)` } } : n)), { ...g.nodes[1]!, id: 'new-step', name: { en: 'New step', fr: 'Nouvelle étape', fa: 'مرحله‌ی تازه' } }] };
+    const d = libraryDiff('procedure@1', { procKey: 'k', graph: g }, { procKey: 'k', graph: v2 });
+    expect(d.added.map((x) => x.id)).toEqual(['new-step']);
+    expect(d.removed.map((x) => x.id)).toEqual([g.nodes[2]!.id]);
+    expect(d.changed.map((x) => x.id)).toEqual([g.nodes[1]!.id]);
+    const roles = libraryRequiredRoles('procedure@1', { procKey: 'k', graph: g });
+    expect(roles.length).toBeGreaterThan(0);
+    expect(roles.every((r) => /^[a-z][a-z-]*$/.test(r))).toBe(true);
+  });
+  it('a form: fields by key; nothing changed gives an empty diff', async () => {
+    const { FORM_TEMPLATES } = await import('../src/form-templates');
+    const { libraryDiff } = await import('../src/library');
+    const t = FORM_TEMPLATES.find((x) => x.key === 'leave')!;
+    expect(libraryDiff('form@1', { templateKey: 'leave', definition: t.definition }, { templateKey: 'leave', definition: t.definition })).toEqual({ added: [], removed: [], changed: [] });
+    const more = { ...t.definition, fields: [...t.definition.fields, { key: 'extra', type: 'text', label: { fa: 'ب', en: 'b', fr: 'b' } }] };
+    expect(libraryDiff('form@1', { templateKey: 'leave', definition: t.definition }, { templateKey: 'leave', definition: more }).added).toEqual([{ id: 'extra', label: { fa: 'ب', en: 'b', fr: 'b' } }]);
+  });
+});

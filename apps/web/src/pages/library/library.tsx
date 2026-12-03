@@ -2,7 +2,7 @@
    company's modules, each with its honest validity (published is not confirmed by a specialist), a preview, and
    adoption by the Library Manager; and the company's adopted templates with the newer PAX versions it decides on.
    Nothing changes by itself. Planned categories are shown as coming, never adopted. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpenCheck, ClipboardCheck, Library, Search, Sparkles } from 'lucide-react';
 import { Badge, Button, cn, Dialog, DialogContent, EmptyState, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
@@ -171,6 +171,7 @@ function MineView() {
   const r = useResource((signal) => api<Mine>('GET', '/library/mine', { signal }), [], ['library']);
   const cat = useResource((signal) => api<Catalog>('GET', '/library/catalog', { signal }), [], ['library']);
   const [deciding, setDeciding] = useState<{ key: string; title: string; latest: number; customized: boolean; take: boolean } | null>(null);
+  const [takeOk, setTakeOk] = useState(false);
   const canManage = cat.data?.can.manage ?? false;
   return (
     <Loaded r={r}>{(d) => d.items.length === 0 ? (
@@ -199,7 +200,7 @@ function MineView() {
           })}
         </ul>
         {deciding && (
-          <FormDialog open onOpenChange={(o) => { if (!o) setDeciding(null); }} title={deciding.take ? fill(L.takeTitle, { v: String(deciding.latest) }) : L.keep} submitLabel={deciding.take ? fill(L.take, { v: String(deciding.latest) }) : L.keep}
+          <FormDialog open onOpenChange={(o) => { if (!o) setDeciding(null); }} canSubmit={!deciding.take || takeOk} title={deciding.take ? fill(L.takeTitle, { v: String(deciding.latest) }) : L.keep} submitLabel={deciding.take ? fill(L.take, { v: String(deciding.latest) }) : L.keep}
             onSubmit={async () => {
               await api('POST', `/library/mine/${deciding.key}/update`, { body: { decision: deciding.take ? 'take-new' : 'keep-mine', versionNo: deciding.latest } });
               invalidate('library'); invalidate('quality');
@@ -207,6 +208,7 @@ function MineView() {
             }}>
             <p className="text-sm">{deciding.take ? L.takeHelp : L.keepHelp}</p>
             {deciding.take && deciding.customized && <Alert tone="warning">{L.takeCustomized}</Alert>}
+            {deciding.take && <UpdatePreview itemKey={deciding.key} version={deciding.latest} onReady={setTakeOk} />}
           </FormDialog>
         )}
       </Panel>
@@ -248,5 +250,31 @@ function ProcedureStages({ nodes }: { nodes: { id: string; kind: string; name: P
       <h3 className="border-b border-line bg-surface-2 px-3 py-2 text-sm font-semibold">{fill(L.stages, { n: String(stages.length) })}</h3>
       <ol className="divide-y divide-line">{stages.map((n, i) => <li key={n.id} className="flex gap-2 px-3 py-1.5 text-sm"><span className="num w-5 shrink-0 text-fg-3">{i + 1}</span><span>{n.name[lang] || n.name.en || n.id}</span></li>)}</ol>
     </section>
+  );
+}
+
+/* C-3b: what taking the newer PAX version would change, and the roles it needs that the company lacks (read only) */
+interface Preview3b { diff: Record<'added' | 'removed' | 'changed', { id: string; label: string | Partial<L3> }[]>; missingRoles: string[]; can: { take: boolean } }
+function UpdatePreview({ itemKey, version, onReady }: { itemKey: string; version: number; onReady: (ok: boolean) => void }) {
+  const { t, lang } = useT();
+  const L = t.library;
+  const r = useResource((signal) => api<Preview3b>('GET', `/library/mine/${itemKey}/preview?version=${version}`, { signal }), [itemKey, version]);
+  const label = (x: string | Partial<L3>) => (typeof x === 'string' ? x : x[lang] || x.en || x.fa || '');
+  useEffect(() => { onReady(!!r.data?.can.take); }, [r.data, onReady]);
+  return (
+    <Loaded r={r}>{(p) => {
+      const none = !p.diff.added.length && !p.diff.removed.length && !p.diff.changed.length;
+      return (
+        <div className="flex flex-col gap-2" data-library-update-preview>
+          {p.missingRoles.length > 0 && <Alert tone="danger" data-missing-roles>{fill(L.missingRoles, { r: p.missingRoles.join('، ') })}</Alert>}
+          {none ? <p className="text-xs text-fg-2">{L.noChange}</p> : (['added', 'changed', 'removed'] as const).filter((k) => p.diff[k].length).map((k) => (
+            <section key={k} className="rounded-lg border border-line" data-diff={k}>
+              <h4 className="border-b border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold">{L.diff[k]} · {p.diff[k].length}</h4>
+              <ul className="max-h-40 divide-y divide-line overflow-y-auto">{p.diff[k].map((x) => <li key={x.id} className="px-3 py-1 text-sm">{label(x.label)}</li>)}</ul>
+            </section>
+          ))}
+        </div>
+      );
+    }}</Loaded>
   );
 }

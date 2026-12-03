@@ -2541,7 +2541,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         if (runRow) {
           try {
             const g0 = (await tdb2.selectFrom('wf_procedure_versions').select('graph').where('id', '=', runRow.current_version_id).executeTakeFirstOrThrow()).graph;
-            const curGraph = (typeof g0 === 'string' ? JSON.parse(g0) : g0) as { nodes: { kind: string; name: Record<string, string>; control?: string }[]; edges: unknown[] };
+            const curGraph = (typeof g0 === 'string' ? JSON.parse(g0) : g0) as { nodes: { id: string; kind: string; name: Record<string, string>; control?: string; responsible?: string[] }[]; edges: unknown[] };
             const pmeta = { ...lmeta, dependencies: { modules: ['hse-quality'], items: [] } };
             await G.createItem({ key: PKEY, category: 'procedure', title: l3('Selftest incident procedure'), summary: null, tags: [], industries: [], countries: ['INTL'] }, sA);
             const dropped = { ...curGraph, nodes: curGraph.nodes.map((n) => ({ ...n, control: undefined })) };
@@ -2568,6 +2568,25 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             const auditsBefore = await takenAudits(); const versBefore = await verCount();
             const retry = await slug(L.decide(ctxOf(sup), PKEY, { decision: 'take-new', versionNo: 2 }));
             record('procedures: taking the same version again changes nothing: no new revision, no new audit entry (C-3)', retry === 'invalid-state' && (await verCount()) === versBefore && (await takenAudits()) === auditsBefore, retry);
+            /* C-3b: before taking, a preview names what changes and the roles the company lacks; with a missing role the
+               version is not taken and nothing is written; once the role question is gone, one revision and one audit entry */
+            const stepId = curGraph.nodes[1]!.id;
+            const unbound = { ...relabel, nodes: relabel.nodes.map((n, k) => (k === 1 ? { ...n, responsible: ['role:selftest-no-such-role'] } : n)) };
+            await G.saveDraft(PKEY, { changeKind: 'minor', changeNote: l3('v3: a step for a role the company lacks'), payload: { procKey: runRow.proc_key, graph: unbound }, meta: pmeta }, sA);
+            await ppub(3);
+            const pv = await L.updatePreview(ctxOf(sup), PKEY, 3);
+            const v3Audits = await takenAudits(); const v3Vers = await verCount();
+            const take3 = await L.decide(ctxOf(sup), PKEY, { decision: 'take-new', versionNo: 3 }).then(() => null, (e) => e as { slug?: string; errors?: { message: string }[] });
+            record('procedures: the preview names the changed step and the missing role; with a role missing the version is not taken and nothing is written (C-3b)',
+              pv.diff.changed.some((x) => x.id === stepId) && JSON.stringify(pv.missingRoles) === JSON.stringify(['selftest-no-such-role']) && pv.can.take === false
+              && take3?.slug === 'unbound-roles' && !!take3.errors?.some((x) => x.message === 'selftest-no-such-role') && (await verCount()) === v3Vers && (await takenAudits()) === v3Audits,
+              JSON.stringify({ diff: pv.diff, missing: pv.missingRoles, take: take3?.slug }));
+            await G.saveDraft(PKEY, { changeKind: 'minor', changeNote: l3('v4: roles of the company only'), payload: { procKey: runRow.proc_key, graph: relabel }, meta: pmeta }, sA);
+            await ppub(4);
+            const pv4 = await L.updatePreview(ctxOf(sup), PKEY, 4);
+            await L.decide(ctxOf(sup), PKEY, { decision: 'take-new', versionNo: 4 });
+            record('procedures: once no role is missing, taking the version writes exactly one revision and one audit entry (C-3b)',
+              pv4.missingRoles.length === 0 && pv4.can.take && (await verCount()) === v3Vers + 1 && (await takenAudits()) === v3Audits + 1, JSON.stringify({ m: pv4.missingRoles }));
           } finally {
             const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', PKEY).executeTakeFirst();
             if (it) { await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute(); }

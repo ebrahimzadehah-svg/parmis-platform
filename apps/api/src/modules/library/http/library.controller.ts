@@ -28,6 +28,10 @@ export class LibraryController {
   @Get('mine') @RequirePermission('library.template.view')
   mine(@Ctx() ctx: RequestContext) { return this.library.mine(ctx); }
 
+  /* C-3b: what taking a newer PAX version would change, and the company roles it needs that do not exist (read only) */
+  @Get('mine/:key/preview') @RequirePermission('library.template.view')
+  updatePreview(@Ctx() ctx: RequestContext, @Param('key', key) k: string, @Query(new ZodPipe(z.strictObject({ version: z.coerce.number().int().min(1) }))) q: { version: number }) { return this.library.updatePreview(ctx, k, q.version); }
+
   @Post('mine/:key/update') @RequirePermission('library.template.manage') @HttpCode(200)
   decide(@Ctx() ctx: RequestContext, @Param('key', key) k: string, @Body(new ZodPipe(libraryUpdateBody)) b: LibraryUpdateBody) { return this.library.decide(ctx, k, b); }
 }
