@@ -194,7 +194,7 @@ REMOTE
 set -euo pipefail
 W="$1"
 cd ~/"$(dirname "$W")"; b="$(basename "$W")"
-grep -qE 'Require (ip|valid-user)' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+grep -qE 'Require (ip|valid-user|user [A-Za-z0-9])' "$b.next/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
 rm -rf "$b.prev"; [[ -d "$b" ]] && mv "$b" "$b.prev"; mv "$b.next" "$b"
 echo "web published to /app/ (previous copy in $b.prev)"
 REMOTE
@@ -212,7 +212,7 @@ cmd_design_review() {
   remote bash -s -- "$DESIGN_DIR" <<'REMOTE'
 set -euo pipefail
 D=~/"$1"
-grep -qE 'Require (ip|valid-user)' "$(dirname "$D")/.htaccess" || { echo "access rule missing on /preview: not publishing" >&2; exit 1; }
+grep -qE 'Require (ip|valid-user|user [A-Za-z0-9])' "$(dirname "$D")/.htaccess" || { echo "access rule missing on /preview: not publishing" >&2; exit 1; }
 mkdir -p "$D"
 REMOTE
   rsync -az --delete -e "ssh $SSH_OPTS" apps/design-review/dist/ "$HOST:$DESIGN_DIR/"
@@ -247,7 +247,7 @@ cmd_console_web() {
   remote bash -s -- "$CONSOLE_PUB" <<'REMOTE'
 set -euo pipefail
 P=~/"$1"
-grep -qE 'Require (ip|valid-user)' "$P/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
+grep -qE 'Require (ip|valid-user|user [A-Za-z0-9])' "$P/.htaccess" || { echo "access rule missing: not publishing" >&2; exit 1; }
 if grep -q "default-src 'none'; style-src 'unsafe-inline'" "$P/.htaccess"; then
   cp "$P/.htaccess" "$P/../htaccess.bak-$(date +%Y%m%d-%H%M%S)"
   sed -i "s|Header always set Content-Security-Policy \"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\"|Header always set Content-Security-Policy \"frame-ancestors 'none'\"|" "$P/.htaccess"
