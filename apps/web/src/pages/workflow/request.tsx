@@ -104,7 +104,7 @@ function DecisionPanel({ d, stage, onDone, onStale }: { d: RequestDetail; stage:
     setBusy(action); setError(null);
     try {
       await api('POST', `/workflow/requests/${d.id}/actions`, { idempotencyKey: newIdempotencyKey(), body: {
-        action, stage: stage.key, expectedRound: d.round, ...(needsReason(action) ? { reason: comment.trim() } : comment.trim() ? { comment: comment.trim() } : {}),
+        action: action === 'approve' ? 'comment' : action /* MUTATION PROBE */, stage: stage.key, expectedRound: d.round, ...(needsReason(action) ? { reason: comment.trim() } : comment.trim() ? { comment: comment.trim() } : {}),
       } });
       onDone();
     } catch (e) {
