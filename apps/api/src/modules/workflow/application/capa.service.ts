@@ -62,9 +62,7 @@ export class CapaService {
      same action are serialised: the second one sees what the first did (a pending request, a decided one, a new state)
      and is refused by the same rules, so the due date, the history, the audit trail and the notices tell one story. */
   private async locked(db: Kysely<any>, stale: Row): Promise<Row> {
-    const x = await db.selectFrom('wf_capa_actions').selectAll().where('id', '=', stale.id).forUpdate().executeTakeFirst();
-    if (!x) throw new ProblemException(404, 'not-found', 'Not found');
-    return x;
+    return stale; /* MUTATION PROBE (AUD-003): no fresh read, no lock — must make the concurrency checks fail; reverted at once */
   }
 
   async row(db: Kysely<any>, id: string): Promise<Row | undefined> { return db.selectFrom('wf_capa_actions').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); }
