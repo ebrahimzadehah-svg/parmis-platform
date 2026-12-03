@@ -40,7 +40,10 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # lives in ~/.pax/staging-curl.conf (mode 600, never in the repository); curl reads it with -K
 STG_AUTH=(); [[ -f ~/.pax/staging-curl.conf ]] && STG_AUTH=(-K "$HOME/.pax/staging-curl.conf")
 
-remote() { ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "$@" 2> >(grep -v -e 'post-quantum' -e 'store now' -e 'server may need' >&2); }
+# One shared SSH connection for every command and copy of a run (DEF-039): the host's firewall blocks an address that
+# opens too many new connections, and a release opened dozens. The socket lives in ~/.ssh (mode 700), 10 minutes idle.
+SSH_OPTS="-o ConnectTimeout=15 -o BatchMode=yes -o ControlMaster=auto -o ControlPath=$HOME/.ssh/pax-%r@%h:%p -o ControlPersist=600"
+remote() { ssh $SSH_OPTS "$HOST" "$@" 2> >(grep -v -e 'post-quantum' -e 'store now' -e 'server may need' >&2); }
 
 smoke() {
   local want="$1" body
@@ -65,7 +68,7 @@ cmd_deploy() {
   npm run build -w @pax/api >/dev/null
   remote "mkdir -p ~/$APP/releases/$id"
   # Source maps stay local (the upload link is slow); JS is compressed in transit
-  rsync -az --delete --exclude '*.map' -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
+  rsync -az --delete --exclude '*.map' -e "ssh $SSH_OPTS" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
   remote bash -s -- "$APP" "$id" "$NODE_BIN" "$KEEP" <<'REMOTE'
 set -euo pipefail
 APP="$1"; ID="$2"; NODE="$3"; KEEP="$4"
@@ -186,7 +189,7 @@ mkdir -p ~/"$W.next"
 # Access stays as restricted as /preview (owner IP); the rules file is copied on the host, never uploaded
 if [[ -f ~/"$W/.htaccess" ]]; then cp ~/"$W/.htaccess" ~/"$W.next/.htaccess"; else cp ~/"$PUB/preview/.htaccess" ~/"$W.next/.htaccess"; fi
 REMOTE
-  rsync -az --delete --exclude '.htaccess' -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/web/dist/ "$HOST:$WEB.next/"
+  rsync -az --delete --exclude '.htaccess' -e "ssh $SSH_OPTS" apps/web/dist/ "$HOST:$WEB.next/"
   remote bash -s -- "$WEB" <<'REMOTE'
 set -euo pipefail
 W="$1"
@@ -212,7 +215,7 @@ D=~/"$1"
 grep -qE 'Require (ip|valid-user)' "$(dirname "$D")/.htaccess" || { echo "access rule missing on /preview: not publishing" >&2; exit 1; }
 mkdir -p "$D"
 REMOTE
-  rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/design-review/dist/ "$HOST:$DESIGN_DIR/"
+  rsync -az --delete -e "ssh $SSH_OPTS" apps/design-review/dist/ "$HOST:$DESIGN_DIR/"
   curl "${STG_AUTH[@]}" -sS -o /dev/null -w 'design-review: /preview/app-design/ answers %{http_code} (401 without the staging password is expected)\n' --max-time 10 "https://staging.pax-parmis.fr/preview/app-design/" || true
 }
 
@@ -252,16 +255,16 @@ if grep -q "default-src 'none'; style-src 'unsafe-inline'" "$P/.htaccess"; then
 fi
 mkdir -p "$P/assets"
 REMOTE
-  rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
-  rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/index.html "$HOST:$CONSOLE_PUB/index.html"
-  rsync -az --delete -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
+  rsync -az -e "ssh $SSH_OPTS" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
+  rsync -az -e "ssh $SSH_OPTS" apps/console/dist/index.html "$HOST:$CONSOLE_PUB/index.html"
+  rsync -az --delete -e "ssh $SSH_OPTS" apps/console/dist/assets/ "$HOST:$CONSOLE_PUB/assets/"
   # the readiness evidence of tools/qa/readiness.mjs (ADR-051 gate 7), when it was generated before publishing
   if [[ -f apps/console/dist/qa/readiness.json ]]; then
     remote "mkdir -p ~/$CONSOLE_PUB/qa/runs"
-    rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/readiness.json"
+    rsync -az -e "ssh $SSH_OPTS" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/readiness.json"
     # every published evidence is kept (qa/runs) and listed, newest first, in qa/history.json (the console shows it)
     local stamp; stamp=$(node -e "const e=require('./apps/console/dist/qa/readiness.json');process.stdout.write(e.generatedAt.replace(/[:.]/g,'-')+'-'+e.commit)")
-    rsync -az -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/runs/$stamp.json"
+    rsync -az -e "ssh $SSH_OPTS" apps/console/dist/qa/readiness.json "$HOST:$CONSOLE_PUB/qa/runs/$stamp.json"
     remote "cd ~/$CONSOLE_PUB/qa && $NODE_BIN -e '
       const fs=require(\"fs\"); const files=fs.readdirSync(\"runs\").filter((f)=>f.endsWith(\".json\")).sort().reverse().slice(0,60);
       const sum=(c)=>c?{passed:c.passed,total:c.total}:null;
