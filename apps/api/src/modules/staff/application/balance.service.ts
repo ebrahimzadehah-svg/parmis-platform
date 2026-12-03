@@ -79,14 +79,15 @@ export class BalanceService implements OnModuleInit {
     await this.authz.assert(ctx, 'staff.leave.manage', COMPANY);
     const db = this.db(ctx);
     const r = await db.selectFrom('stf_leave_policies').selectAll().where('leave_type', '=', type).executeTakeFirst();
+    const pid = r ? fromBin(r.id) : uuidv7();
     await db.transaction().execute(async (trx) => {
       if (r) {
         if (Number(r.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The rule was changed meanwhile; reload');
         await trx.updateTable('stf_leave_policies').set((eb) => ({ annual_days: b.annualDays, accrual: b.accrual, count_holidays: b.countHolidays, enforce: b.enforce, draft: false, source: 'company', updated_by: toBin(this.me(ctx)), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       } else {
-        await trx.insertInto('stf_leave_policies').values({ id: toBin(uuidv7()), leave_type: type, annual_days: b.annualDays, accrual: b.accrual, count_holidays: b.countHolidays, enforce: b.enforce, start_date: `${today().slice(0, 7)}-01`, draft: false, source: 'company', created_by: toBin(this.me(ctx)), updated_by: toBin(this.me(ctx)) }).execute();
+        await trx.insertInto('stf_leave_policies').values({ id: toBin(pid), leave_type: type, annual_days: b.annualDays, accrual: b.accrual, count_holidays: b.countHolidays, enforce: b.enforce, start_date: `${today().slice(0, 7)}-01`, draft: false, source: 'company', created_by: toBin(this.me(ctx)), updated_by: toBin(this.me(ctx)) }).execute();
       }
-      await this.audit.record(trx, ctx, { action: 'staff.leave.policy-set', objectModule: 'staff', objectType: 'leave-policy', objectId: type, changes: { from: r ? { annualDays: Number(r.annual_days), accrual: r.accrual, countHolidays: !!r.count_holidays, enforce: r.enforce } : null, to: { annualDays: b.annualDays, accrual: b.accrual, countHolidays: b.countHolidays, enforce: b.enforce } } });
+      await this.audit.record(trx, ctx, { action: 'staff.leave.policy-set', objectModule: 'staff', objectType: 'leave-policy', objectId: pid, changes: { type, from: r ? { annualDays: Number(r.annual_days), accrual: r.accrual, countHolidays: !!r.count_holidays, enforce: r.enforce } : null, to: { annualDays: b.annualDays, accrual: b.accrual, countHolidays: b.countHolidays, enforce: b.enforce } } });
     });
   }
 
