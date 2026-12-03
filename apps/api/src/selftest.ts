@@ -1296,6 +1296,8 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       if (hrAct !== 'ok') record('leave register: HR approves the leave (ADR-056)', false, hrAct);
       const { LeaveService } = await import('./modules/staff/public-api');
       const leave = app.get(LeaveService);
+      /* the form follows the decision when it is read (in the app: the workflow event), then publishes forms.submission.decided */
+      await forms.get(ctxOf(emp), own.id);
       const first = await leave.onDecided(sys, own.id); const again = await leave.onDecided(sys, own.id);
       const mineL = await leave.list(ctxOf(emp), 'mine'); const teamL = await leave.list(ctxOf(mate), 'team'); const allL = await leave.list(ctxOf(hr), 'all');
       record('leave register: an approved leave is recorded once, with its dates and its form (ADR-056)',
