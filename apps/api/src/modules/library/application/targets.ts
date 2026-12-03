@@ -17,8 +17,10 @@ export interface InFlight { total: number; items: { label: string; link: string 
 export interface LibraryTarget {
   category: string; module: string; payloadType: string;
   materialize(trx: Kysely<any>, ctx: RequestContext, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }>;
-  /* the records in progress on the revision this ref names (at most a few listed; total counts them all) */
-  inFlight?(db: Kysely<any>, ref: Record<string, unknown>): Promise<InFlight>;
+  /* the records in progress on the engine version this ref names and on the company's own later versions built on it,
+     up to (not including) engine version `before` (the next version taken from PAX), or all later ones when null; at most
+     a few are listed, total counts them all */
+  inFlight?(db: Kysely<any>, ref: Record<string, unknown>, before: number | null): Promise<InFlight>;
 }
 
 @Injectable()

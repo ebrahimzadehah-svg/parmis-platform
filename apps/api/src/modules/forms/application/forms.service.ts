@@ -76,10 +76,12 @@ export class FormsService implements OnModuleInit {
   onModuleInit(): void {
     this.libraryTargets.register({ category: 'form', module: 'forms', payloadType: 'form@1', materialize: (trx, _ctx, actor, input) => this.materializeForm(trx, actor, input),
       /* forms still open (draft, in approval or returned) on that version of the company's definition */
-      inFlight: async (db, ref) => {
-        const v = await db.selectFrom('frm_versions as v').innerJoin('frm_definitions as d', 'd.id', 'v.definition_id').select('v.id').where('d.key', '=', String(ref.form)).where('v.version_no', '=', Number(ref.version)).executeTakeFirst();
-        if (!v) return { total: 0, items: [] };
-        const q = db.selectFrom('frm_submissions').where('version_id', '=', v.id).where('status', 'in', ['draft', 'in_approval', 'returned']);
+      inFlight: async (db, ref, before) => {
+        let vq = db.selectFrom('frm_versions as v').innerJoin('frm_definitions as d', 'd.id', 'v.definition_id').select('v.id').where('d.key', '=', String(ref.form)).where('v.version_no', '>=', Number(ref.version));
+        if (before !== null) vq = vq.where('v.version_no', '<', before);
+        const vs = await vq.execute();
+        if (!vs.length) return { total: 0, items: [] };
+        const q = db.selectFrom('frm_submissions').where('version_id', 'in', vs.map((v) => v.id)).where('status', 'in', ['draft', 'in_approval', 'returned']);
         const [n, rows] = await Promise.all([q.select((eb) => eb.fn.countAll().as('n')).executeTakeFirst(), q.select(['id', 'number', 'title']).orderBy('created_at').limit(20).execute()]);
         return { total: Number(n?.n ?? 0), items: rows.map((r) => ({ label: String(r.number ?? r.title), link: `/forms/${fromBin(r.id)}` })) };
       } });

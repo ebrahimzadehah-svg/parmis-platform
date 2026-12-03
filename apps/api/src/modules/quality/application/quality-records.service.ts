@@ -44,8 +44,9 @@ export class QualityRecordsService implements OnModuleInit {
   onModuleInit(): void {
     this.libraryTargets.register({ category: 'checklist', module: 'quality', payloadType: 'checklist@1', materialize: (trx, ctx, actor, input) => this.materializeTemplate(trx, ctx, actor, input),
       /* checklists still in draft on that template version */
-      inFlight: async (db, ref) => {
-        const q = db.selectFrom('qc_checklists').where('template_id', '=', toBin(String(ref.templateId))).where('template_version', '=', Number(ref.version)).where('state', '=', 'draft');
+      inFlight: async (db, ref, before) => {
+        let q = db.selectFrom('qc_checklists').where('template_id', '=', toBin(String(ref.templateId))).where('template_version', '>=', Number(ref.version)).where('state', '=', 'draft');
+        if (before !== null) q = q.where('template_version', '<', before);
         const [n, rows] = await Promise.all([q.select((eb) => eb.fn.countAll().as('n')).executeTakeFirst(), q.select(['id', 'number', 'title']).orderBy('created_at').limit(20).execute()]);
         return { total: Number(n?.n ?? 0), items: rows.map((r) => ({ label: String(r.number ?? r.title), link: `/quality/checklist/${fromBin(r.id)}` })) };
       } });

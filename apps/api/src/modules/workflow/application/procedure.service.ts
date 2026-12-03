@@ -74,10 +74,12 @@ export class ProcedureService implements OnModuleInit {
   onModuleInit(): void {
     this.libraryTargets.register({ category: 'procedure', module: 'workflow', payloadType: 'procedure@1', materialize: (trx, _ctx, actor, input) => this.materializeProcedure(trx, actor, input),
       /* runs still active on that version: each keeps the version it started with until it ends */
-      inFlight: async (db, ref) => {
-        const v = await db.selectFrom('wf_procedure_versions as v').innerJoin('wf_procedures as p', 'p.id', 'v.procedure_id').select('v.id').where('p.proc_key', '=', String(ref.procedure)).where('v.version_no', '=', Number(ref.version)).executeTakeFirst();
-        if (!v) return { total: 0, items: [] };
-        const q = db.selectFrom('wf_procedure_runs').where('version_id', '=', v.id).where('status', '=', 'active');
+      inFlight: async (db, ref, before) => {
+        let vq = db.selectFrom('wf_procedure_versions as v').innerJoin('wf_procedures as p', 'p.id', 'v.procedure_id').select('v.id').where('p.proc_key', '=', String(ref.procedure)).where('v.version_no', '>=', Number(ref.version));
+        if (before !== null) vq = vq.where('v.version_no', '<', before);
+        const vs = await vq.execute();
+        if (!vs.length) return { total: 0, items: [] };
+        const q = db.selectFrom('wf_procedure_runs').where('version_id', 'in', vs.map((v) => v.id)).where('status', '=', 'active');
         const [n, rows] = await Promise.all([q.select((eb) => eb.fn.countAll().as('n')).executeTakeFirst(), q.select(['subject_title', 'subject_link']).orderBy('created_at').limit(20).execute()]);
         return { total: Number(n?.n ?? 0), items: rows.map((r) => ({ label: String(r.subject_title), link: (r.subject_link as string | null) ?? null })) };
       } });

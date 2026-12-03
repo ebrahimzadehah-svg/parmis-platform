@@ -237,13 +237,19 @@ export class LibraryService {
     const inFlight = new Map<string, { total: number; items: { label: string; link: string | null }[] }>();
     const hit = rows.filter((r: Row) => r.origin === 'pax' && recalled.some((x) => x.key === r.origin_key));
     if (hit.length) {
-      const revs = await db.selectFrom('lib_versions').select(['item_id', 'origin_version_no', 'engine_ref']).where('item_id', 'in', hit.map((r: Row) => r.id)).execute();
+      const revs = await db.selectFrom('lib_versions').select(['item_id', 'version_no', 'origin_version_no', 'engine_ref']).where('item_id', 'in', hit.map((r: Row) => r.id)).orderBy('version_no').execute();
       for (const r of hit) {
         const target = this.targets.get(r.category as string);
         if (!target?.inFlight) continue;
         const acc = { total: 0, items: [] as { label: string; link: string | null }[] };
-        for (const v of revs.filter((x: Row) => Buffer.compare(x.item_id, r.id) === 0 && recalled.some((y) => y.key === r.origin_key && y.versionNo === Number(x.origin_version_no)))) {
-          const f = await target.inFlight(db, json<Record<string, unknown>>(v.engine_ref, {}));
+        /* a revision taken from a recalled version, and the company's own engine versions built on it until the next
+           revision taken from PAX */
+        const own = revs.filter((x: Row) => Buffer.compare(x.item_id, r.id) === 0);
+        for (const [k, v] of own.entries()) {
+          if (!recalled.some((y) => y.key === r.origin_key && y.versionNo === Number(v.origin_version_no))) continue;
+          const next = own[k + 1];
+          const nextRef = next ? json<Record<string, unknown>>(next.engine_ref, {}) : null;
+          const f = await target.inFlight(db, json<Record<string, unknown>>(v.engine_ref, {}), nextRef && typeof nextRef.version === 'number' ? nextRef.version : null);
           acc.total += f.total; acc.items.push(...f.items);
         }
         if (acc.total) inFlight.set(r.item_key as string, { total: acc.total, items: acc.items.slice(0, 20) });
