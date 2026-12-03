@@ -2477,7 +2477,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           const lv = await versionsOf('leave'); const ll = await libOf('form.leave');
           const cat = (await F.catalogue(ctxOf(rep2))).find((x) => x.key === 'leave');
           record('forms: the first use of a ready-made form adopts the library\'s current version and records it (C-2)',
-            lv.length === 1 && ll?.note === 'first-use' && Number(ll.origin_version_no) === leaveLib.version.versionNo && cj(JSON.parse(String(lv[0]!.schema))) === cj((leaveLib.version.payload as unknown as { definition: unknown }).definition)
+            lv.length === 1 && ll?.note === 'first-use' && Number(ll.origin_version_no) === leaveLib.version.versionNo && cj(typeof lv[0]!.schema === "string" ? JSON.parse(lv[0]!.schema) : lv[0]!.schema) === cj((leaveLib.version.payload as unknown as { definition: unknown }).definition)
             && cj(cat?.definition) === cj((leaveLib.version.payload as unknown as { definition: unknown }).definition), JSON.stringify({ n: lv.length, note: ll?.note }));
           await F.create(ctxOf(rep2), { form: 'leave', projectId: pA, data: { p: rep2, from: '2026-12-02' } });
           record('forms: later uses add no version by themselves (C-2)', (await versionsOf('leave')).length === 1);
