@@ -302,7 +302,7 @@ export class ProcedureService implements OnModuleInit {
     if (await db.selectFrom('wf_deadline_extensions').select('id').where('deadline_id', '=', d.id).where('status', '=', 'pending').executeTakeFirst()) throw new ProblemException(409, 'extension-pending', 'A request is already waiting');
     const me = this.actor(ctx);
     const runRow = await db.selectFrom('wf_procedure_runs').selectAll().where('id', '=', d.run_id).executeTakeFirstOrThrow();
-    const assignees = d.stage_id ? (await db.selectFrom('wf_stage_assignees').select('user_id').where('stage_id', '=', d.stage_id).execute()).map((a) => fromBin(a.user_id)) : [];
+    const assignees = await this.stagePeopleNow(db, runRow, d);
     if (!me || !(assignees.includes(me) || (await this.deciders(db, runRow, d)).includes(me))) throw new ProblemException(403, 'permission-denied', 'The people of the stage or their managers ask for more time');
     const id = uuidv7();
     await db.insertInto('wf_deadline_extensions').values({ id: toBin(id), deadline_id: d.id, from_due: d.due, to_due: instant(toDue), reason: reason.trim(), requested_by: this.actorBin(ctx), status: 'pending' }).execute();
@@ -329,6 +329,20 @@ export class ProcedureService implements OnModuleInit {
     await this.event(db, run, approve ? 'extension-approved' : 'extension-rejected', d.node_id, this.actor(ctx), { label: d.label, to: iso(x.to_due), note });
   }
 
+  /* the people of a deadline's stage as they are NOW: its roles resolved again in the run's scope, and the people the run
+     names. The list stored when the stage started records who was asked; it never keeps a right someone has since lost
+     (a role taken away stops acting at once, PROCEDURE_CONTRACT 3) */
+  private async stagePeopleNow(db: Kysely<any>, run: Row, d: Row): Promise<string[]> {
+    if (!d.stage_id) return [];
+    const node = (await this.graphOf(db, run)).nodes.find((n) => n.id === d.node_id);
+    const resolvers = (node?.responsible ?? []).filter((r) => r !== 'responsible');
+    if (!resolvers.length) return [];
+    const now = new Set(await this.recipients(db, run, resolvers, null, []));
+    /* only people who were asked at the start and still answer to the stage now (no newcomer gains a stage by this) */
+    const asked = (await db.selectFrom('wf_stage_assignees').select('user_id').where('stage_id', '=', d.stage_id).execute()).map((a) => fromBin(a.user_id));
+    return asked.filter((u) => now.has(u));
+  }
+
   /* who decides on more time: the managers the deadline escalates to (the roles of its ladder), and the administrators */
   private async deciders(db: Kysely<any>, run: Row, d: Row): Promise<string[]> {
     const roles = [...new Set((json<LadderStep[]>(d.ladder) ?? []).flatMap((s) => s.to).filter((r) => r.startsWith('role:')))];
@@ -338,7 +352,7 @@ export class ProcedureService implements OnModuleInit {
     const d = await db.selectFrom('wf_deadlines').selectAll().where('id', '=', toBin(deadlineId)).executeTakeFirst();
     if (!d || d.status !== 'open' || LAW.includes(d.kind)) return { ask: false, decide: false };
     const run = await db.selectFrom('wf_procedure_runs').selectAll().where('id', '=', d.run_id).executeTakeFirstOrThrow();
-    const assignees = d.stage_id ? (await db.selectFrom('wf_stage_assignees').select('user_id').where('stage_id', '=', d.stage_id).execute()).map((a) => fromBin(a.user_id)) : [];
+    const assignees = await this.stagePeopleNow(db, run, d);
     const deciders = await this.deciders(db, run, d);
     return { ask: assignees.includes(userId) || deciders.includes(userId), decide: deciders.includes(userId) };
   }

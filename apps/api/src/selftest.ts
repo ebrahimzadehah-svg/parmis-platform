@@ -2027,6 +2027,19 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       !!tl2.nodes.find((n) => n.id === 'prelim')!.deadlines[0]!.breachedAt && breachNotes.length >= 1 && tl2.events.filter((e) => e.kind === 'breach').length === 1 && tl2.events.filter((e) => e.kind === 'escalation').length === 1);
 
     /* more time: asked by the stage's people, decided by another manager; the original date and the breach stay */
+    /* a person of the stage whose role is taken away mid-run stops acting at once; given back, acts again (PROCEDURE_CONTRACT 3) */
+    {
+      const pmAsk0 = (await proc.extensionRights(tdb, prelimD.id, pm)).ask;
+      const pmRole = await tdb.selectFrom('core_role_assignments as a').innerJoin('core_roles as r', 'r.id', 'a.role_id').innerJoin('core_memberships as m', 'm.id', 'a.membership_id')
+        .select('a.id').where('m.user_id', '=', toBin(pm)).where('r.key', '=', 'hse-officer').where('a.revoked_at', 'is', null).execute();
+      for (const a of pmRole) await company.revokeAssignment(sys, fromBinId(a.id), admin);
+      const pmAsk1 = (await proc.extensionRights(tdb, prelimD.id, pm)).ask;
+      const pmTry = await slug(tdb.transaction().execute((trx) => proc.requestExtension(trx, ctxOf(pm), prelimD.id, Date.now() + 48 * H, 'Waiting for the crane logs')));
+      await company.assignRole(sys, { membershipId: mid(pm), roleKey: 'hse-officer', scope: { type: 'project', id: pA }, reason: 'selftest' }, admin);
+      const pmAsk2 = (await proc.extensionRights(tdb, prelimD.id, pm)).ask;
+      record('procedure: a person of the stage whose role is taken away mid-run cannot ask for more time; given back, can again',
+        pmAsk0 && pmRole.length >= 1 && !pmAsk1 && pmTry === 'permission-denied' && pmAsk2, JSON.stringify({ pmAsk0, roles: pmRole.length, pmAsk1, pmTry, pmAsk2 }));
+    }
     record('procedure: someone outside the stage cannot ask for more time (403)', (await slug(tdb.transaction().execute((trx) => proc.requestExtension(trx, ctxOf(rep), prelimD.id, Date.now() + 48 * H, 'Waiting for the crane logs')))) === 'permission-denied');
     const extId = await tdb.transaction().execute((trx) => proc.requestExtension(trx, ctxOf(officer), prelimD.id, Date.now() + 48 * H, 'Waiting for the crane logs'));
     record('procedure: nobody decides on their own request for more time (403)', (await slug(tdb.transaction().execute((trx) => proc.decideExtension(trx, ctxOf(officer), extId, true, null)))) === 'permission-denied');

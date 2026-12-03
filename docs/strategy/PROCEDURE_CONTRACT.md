@@ -27,7 +27,7 @@ A procedure version is a graph of **steps** (nodes) and **transitions** (edges),
 
 `responsible` names **roles** (`role:<key>`, resolved in the record's scope at each step) or **people named in the run** (`field:<key>`).
 
-Reusable library content never names one company's person (`user:<id>`); such content is refused (`company-person`). Permissions are checked again at every action, so a revoked role stops acting at once.
+Reusable library content never names one company's person (`user:<id>`); such content is refused (`company-person`). Permissions are checked again at every action, so a revoked role stops acting at once. The people stored when a step started are a record of who was asked; asking for more time on a step also needs the role now (DEF-036, selftest check).
 
 ## 4. Not supported (refused or not expressible)
 
@@ -53,6 +53,6 @@ A graph with a transition to a step that does not exist, a second start, an unre
 ## 6. Not done yet
 
 - A **binding snapshot per revision**: which company role answered each symbolic role when the version was taken. Today this is recorded **per run**. When a step of a run starts, the people its roles resolved to in the record's scope are stored with that step (`wf_stage_assignees`), and a step's history shows who acted. A snapshot at revision level would add the role-to-role mapping at activation, which matters only once companies can rename or map roles.
-- The browser variant of a run whose approver loses the role mid-run.
+- The browser variant of a run whose approver loses the role mid-run. The server check exists (DEF-036): a person whose role is taken away cannot ask for more time, and gets the right back with the role. The page shows the button from the same rights.
 
 Both are tracked under C-3b in `docs/strategy/PAX_LIBRARY_ARCHITECTURE.md`.
