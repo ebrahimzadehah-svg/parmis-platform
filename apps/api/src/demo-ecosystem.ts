@@ -355,27 +355,28 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
   await ensureRole(ids.acc!, 'accountant', { type: 'company', id: null }, 'Writes the vouchers (demonstration)');
   await ensureRole(ids.chief!, 'chief-accountant', { type: 'company', id: null }, 'Checks and posts the vouchers (demonstration)');
 
-  /* the site unit: the quality engineer reports, the operations manager approves */
+  /* the site unit: the operations manager (site manager of EPC-01) sets it up; the quality engineer reports, he approves */
   const qc = (await byEmail(`${slug}.qc@example.invalid`))!; const ops = (await byEmail(`${slug}.ops@example.invalid`))!;
+  await ensureRole(ops, 'site-manager', { type: 'project', id: pid }, 'Manages the site of EPC-01: report units, reporters and approvers (demonstration)');
   const unitRow = await database.tenant(sys).selectFrom('site_report_units').select('id').where('project_id', '=', p.id).where('unit_key', '=', 'C.MAIN').executeTakeFirst().catch(() => undefined);
   if (!unitRow) {
-    const u = await site.saveUnit(as(admin), pid, { key: 'C.MAIN', name: 'Main construction site', phase: 'C' });
-    await site.setMembers(as(admin), pid, u.id, [{ userId: qc, role: 'reporter' }, { userId: ops, role: 'approver' }]);
+    const u = await site.saveUnit(as(ops), pid, { key: 'C.MAIN', name: 'Main construction site', phase: 'C' });
+    await site.setMembers(as(ops), pid, u.id, [{ userId: qc, role: 'reporter' }, { userId: ops, role: 'approver' }]);
     console.log('ecosystem operations: site unit C.MAIN set up');
   } else console.log('ecosystem operations: site unit kept');
 
   /* a short schedule for EPC-01 */
-  const sched = await schedule.get(as(admin), pid).catch(() => null);
+  const sched = await schedule.get(as(ids.planner!), pid).catch(() => null);
   if (!sched?.activities.length) {
     const a1 = uuidv7(); const a2 = uuidv7(); const a3 = uuidv7();
-    await schedule.save(as(admin), pid, {
+    await schedule.save(as(ids.planner!), pid, {
       version: sched?.schedule?.version ?? null, startDate: '2026-09-01', calendar: 'fri', holidays: [], deadline: null, dataDate: null,
       activities: [
         { id: a1, parentId: null, code: 'A100', name: 'Foundations of the pipe rack', durationDays: 30, milestone: false, predecessors: [] },
         { id: a2, parentId: null, code: 'A200', name: 'Steel erection of the pipe rack', durationDays: 45, milestone: false, predecessors: [{ id: a1, type: 'FS', lagDays: 0 }] },
         { id: a3, parentId: null, code: 'M900', name: 'Pipe rack ready for piping', durationDays: 0, milestone: true, predecessors: [{ id: a2, type: 'FS', lagDays: 0 }] },
       ],
-    } as never, admin);
+    } as never, ids.planner!);
     console.log('ecosystem operations: schedule of EPC-01 set up');
   } else console.log('ecosystem operations: schedule kept');
 
