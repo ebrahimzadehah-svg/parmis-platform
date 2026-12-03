@@ -231,7 +231,7 @@ function FormFields({ fields }: { fields: FormField[] }) {
       <ol className="divide-y divide-line">
         {fields.map((f) => f.type === 'section'
           ? <li key={f.key} className="bg-surface-2/50 px-3 py-1.5 text-xs font-semibold text-fg-2">{label(f)}</li>
-          : <li key={f.key} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm"><span>{label(f)}</span><span className="shrink-0 text-2xs text-fg-2">{f.type}{f.required ? ` · ${L.required}` : ''}</span></li>)}
+          : <li key={f.key} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm"><span>{label(f)}</span><span className="shrink-0 text-2xs text-fg-2">{(t.builder.types as Record<string, string>)[f.type] ?? f.type}{f.required ? ` · ${L.required}` : ''}</span></li>)}
       </ol>
     </section>
   );
