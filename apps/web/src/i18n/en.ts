@@ -398,7 +398,7 @@ export const en = {
     err: { noStage: 'Add a stage', name: 'Stage {n} needs a name', who: 'Stage {n}: choose who approves' },
     stageName: 'Name of the stage', kind: 'What they do', kinds: { approve: 'Approve', review: 'Review (no decision)', notify: 'Only informed' },
     up: 'Move up', down: 'Move down', remove: 'Remove', who: 'Who', whoMany: 'Who (several groups: each one approves)', byWhat: 'Chosen by',
-    byRole: 'Role in the project or unit', byPerson: 'A named person', byField: 'The person named in the form', choose: 'Choose…', addGroup: 'Add another group',
+    byRole: 'Role in the project or unit', byPerson: 'A named person', byManager: 'Line manager of', byField: 'The person named in the form', choose: 'Choose…', addGroup: 'Add another group',
     completion: 'Enough when', one: 'one of them approves', all: 'all of them approve', min: 'a number of them approve', minN: 'How many', sla: 'Days to decide (0 = no deadline)',
     when: 'Applies', always: 'always', amountGe: 'when the amount is at least', amountLt: 'when the amount is below', fieldEq: 'when a field is', amount: 'Amount', fieldKey: 'field key', fieldValue: 'value',
     advanced: 'An advanced condition (kept as it is)', clear: 'Remove', skipSelf: 'Skip this stage when the person who sent it holds this role',

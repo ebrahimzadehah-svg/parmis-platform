@@ -400,7 +400,7 @@ export const fr: Dict = {
     err: { noStage: 'Ajoutez une étape', name: 'L’étape {n} n’a pas de nom', who: 'Étape {n} : choisissez qui approuve' },
     stageName: 'Nom de l’étape', kind: 'Rôle de l’étape', kinds: { approve: 'Approuver', review: 'Examiner (sans décision)', notify: 'Seulement informé' },
     up: 'Monter', down: 'Descendre', remove: 'Supprimer', who: 'Qui', whoMany: 'Qui (plusieurs groupes : chacun approuve)', byWhat: 'Choisi par',
-    byRole: 'Rôle dans le projet ou l’unité', byPerson: 'Une personne nommée', byField: 'La personne nommée dans le formulaire', choose: 'Choisir…', addGroup: 'Ajouter un groupe',
+    byRole: 'Rôle dans le projet ou l’unité', byPerson: 'Une personne nommée', byManager: 'Responsable hiérarchique de', byField: 'La personne nommée dans le formulaire', choose: 'Choisir…', addGroup: 'Ajouter un groupe',
     completion: 'Suffisant quand', one: 'l’un d’eux approuve', all: 'tous approuvent', min: 'un nombre d’entre eux approuve', minN: 'Combien', sla: 'Jours pour décider (0 = sans délai)',
     when: 'S’applique', always: 'toujours', amountGe: 'si le montant atteint', amountLt: 'si le montant est inférieur à', fieldEq: 'si un champ vaut', amount: 'Montant', fieldKey: 'clé du champ', fieldValue: 'valeur',
     advanced: 'Une condition avancée (conservée telle quelle)', clear: 'Supprimer', skipSelf: 'Sauter cette étape si l’émetteur détient ce rôle',

@@ -98,9 +98,11 @@ function personFieldsOf(rt: string, cat: { key: string; definition: { fields: { 
 
 /* ---------------------------------------------------------------- editor */
 
-type Kind = 'role' | 'user' | 'field';
-const kindOf = (resolver: string): Kind => (resolver.startsWith('user:') ? 'user' : resolver.startsWith('field:') ? 'field' : 'role');
-const refOf = (resolver: string) => resolver.slice(resolver.indexOf(':') + 1);
+type Kind = 'role' | 'user' | 'field' | 'manager';
+const kindOf = (resolver: string): Kind => (resolver.startsWith('user:') ? 'user' : resolver.startsWith('field:') ? 'field' : resolver.startsWith('manager-of:') ? 'manager' : 'role');
+/* manager-of:<field>?role:<key> (ADR-056): the person field; the role used without a manager is kept as it is */
+const refOf = (resolver: string) => (resolver.startsWith('manager-of:') ? resolver.slice(11).split('?')[0]! : resolver.slice(resolver.indexOf(':') + 1));
+const managerAlt = (resolver: string) => (resolver.startsWith('manager-of:') && resolver.includes('?') ? resolver.slice(resolver.indexOf('?')) : '?role:site-supervisor');
 
 /* the simple conditions the editor writes; anything else is kept as it is and shown as "advanced" */
 type Simple = { mode: 'always' } | { mode: 'amount-ge' | 'amount-lt'; value: number } | { mode: 'field-eq'; field: string; value: string };
@@ -196,22 +198,25 @@ export function RouteEditor({ requestType, title, personFields = [], embedded }:
                       return (
                         <div key={gi} className="flex flex-wrap items-center gap-2">
                           <select value={kind} disabled={!canEdit} aria-label={t.routes.byWhat} className={cn(INPUT, 'w-auto')}
-                            onChange={(e) => set((x) => { x.stages[i]!.groups[gi] = { label: '', resolver: `${e.target.value}:` }; })}>
+                            onChange={(e) => set((x) => { x.stages[i]!.groups[gi] = { label: '', resolver: e.target.value === 'manager' ? 'manager-of:' : `${e.target.value}:` }; })}>
                             <option value="role">{t.routes.byRole}</option><option value="user">{t.routes.byPerson}</option>
                             {(personFields.length > 0 || kind === 'field') && <option value="field">{t.routes.byField}</option>}
+                            {(personFields.length > 0 || kind === 'manager') && <option value="manager">{t.routes.byManager}</option>}
                           </select>
                           <select value={ref} disabled={!canEdit} aria-label={t.routes.who} className={cn(INPUT, 'min-w-[200px] flex-1')}
                             onChange={(e) => set((x) => {
                               const v = e.target.value;
                               const label = kind === 'role' ? roleName(v) : kind === 'user' ? personName(v) : personFields.find((f) => f.key === v)?.label ?? v;
-                              x.stages[i]!.groups[gi] = { label: label || v, resolver: `${kind}:${v}` };
+                              x.stages[i]!.groups[gi] = kind === 'manager'
+                                ? { label: `${t.routes.byManager}: ${label || v}`, resolver: `manager-of:${v}${managerAlt(g.resolver)}` }
+                                : { label: label || v, resolver: `${kind}:${v}` };
                             })}>
                             <option value="">{t.routes.choose}</option>
                             {kind === 'role' && (roles.data?.items ?? []).map((r) => <option key={r.key} value={r.key}>{roleName(r.key)}</option>)}
                             {kind === 'role' && ref && !(roles.data?.items ?? []).some((r) => r.key === ref) && <option value={ref}>{ref}</option>}
                             {kind === 'user' && (people.data?.items ?? []).map((p) => <option key={p.userId} value={p.userId}>{p.displayName ?? p.userId.slice(0, 8)}</option>)}
-                            {kind === 'field' && personFields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-                            {kind === 'field' && ref && !personFields.some((f) => f.key === ref) && <option value={ref}>{ref}</option>}
+                            {(kind === 'field' || kind === 'manager') && personFields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                            {(kind === 'field' || kind === 'manager') && ref && !personFields.some((f) => f.key === ref) && <option value={ref}>{ref}</option>}
                           </select>
                           {canEdit && s.groups.length > 1 && <Button size="icon-sm" variant="ghost" aria-label={t.routes.remove} onClick={() => set((x) => { x.stages[i]!.groups.splice(gi, 1); })}><Trash2 className="size-3.5" /></Button>}
                         </div>

@@ -590,7 +590,8 @@ export function validateDefinition(v: DefinitionVersion): void {
     if (!/^[a-z0-9-]{1,60}$/.test(s.key) || keys.has(s.key)) throw problem(400, 'validation', `Invalid or repeated stage key ${s.key}`);
     keys.add(s.key);
     if (!s.groups.length) throw problem(400, 'validation', `Stage ${s.key} needs at least one group`);
-    for (const g of s.groups) if (!/^(role|user|field):[A-Za-z0-9._-]+$/.test(g.resolver)) throw problem(400, 'validation', `Unknown participant resolver ${g.resolver}`);
+    /* manager-of:<field>[?role:<key>] (ADR-056): the line manager of the form's person, with the role used when there is none */
+    for (const g of s.groups) if (!/^((role|user|field):[A-Za-z0-9._-]+|manager-of:[A-Za-z0-9._-]+(\?role:[A-Za-z0-9._-]+)?)$/.test(g.resolver)) throw problem(400, 'validation', `Unknown participant resolver ${g.resolver}`);
     if (typeof s.completion === 'object' && !(s.completion.min >= 1)) throw problem(400, 'validation', `Stage ${s.key}: quorum must be at least 1`);
   }
   const ths = Object.values(v.thresholds ?? {});
