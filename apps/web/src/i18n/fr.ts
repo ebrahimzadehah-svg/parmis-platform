@@ -34,7 +34,7 @@ export const fr: Dict = {
     'project-required': 'Choisissez le projet concerné par cette demande.',
     generic: 'Une erreur est survenue. Réessayez ; si elle persiste, prévenez votre administrateur.', network: 'Pas de connexion au serveur. Vérifiez le réseau et réessayez.',
     'not-found': 'Introuvable, ou vous n\'y avez pas accès.', 'permission-denied': 'Vous n\'avez pas l\'autorisation pour cette action.',
-    'invalid-credentials': 'L\'e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',
+    'no-answer': 'Le serveur n’a pas répondu. Si vous avez essayé plusieurs fois, attendez une minute puis réessayez.', 'invalid-credentials': 'L\'e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',
     'invalid-code': 'Le code est incorrect.', 'mfa-required': 'Saisissez le code de votre application d\'authentification.',
     'password-policy': 'Le mot de passe ne respecte pas la politique.', 'invalid-or-expired-token': 'Le lien est invalide ou a expiré. Demandez-en un nouveau.',
     'mfa-enrolment-required': 'Cette société exige la connexion en deux étapes pour votre rôle. Activez-la d\'abord dans votre compte.', busy: 'Le serveur est occupé. Réessayez dans un instant.',

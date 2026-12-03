@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeFmt, toInstant } from '../src/lib/format';
 import { routeForLink } from '../src/lib/links';
 import { loadPrefs } from '../src/lib/prefs';
@@ -107,5 +107,24 @@ describe('reading again what the network dropped (staging finding of 1405/09/12)
       globalThis.fetch = (async () => new Response(null, { status: 429, headers: { 'x-problem-code': 'throttled', 'retry-after': '60' } })) as typeof fetch;
       await expect(api('POST', '/identity/sessions', { body: {}, quiet: true })).rejects.toMatchObject({ status: 429, code: 'throttled', retryAfterS: 60 });
     } finally { globalThis.fetch = real; }
+  });
+
+  it('DEF-021: a sign-in step with no answer ends after the deadline with its own message, not a wait for ever', async () => {
+    const { api, NO_ANSWER_MS } = await import('../src/lib/api');
+    const real = globalThis.fetch;
+    vi.useFakeTimers();
+    try {
+      /* the host's proxy holds the answer: the request only ends when it is aborted */
+      globalThis.fetch = ((_u: unknown, init?: RequestInit) => new Promise((_ok, ko) => init?.signal?.addEventListener('abort', () => ko(new DOMException('aborted', 'AbortError'))))) as typeof fetch;
+      const p = api('POST', '/identity/sessions', { body: {}, quiet: true });
+      const seen = expect(p).rejects.toMatchObject({ code: 'no-answer' });
+      await vi.advanceTimersByTimeAsync(NO_ANSWER_MS + 10);
+      await seen;
+      /* the caller's own cancel stays a cancel */
+      const c = new AbortController();
+      const q = api('POST', '/identity/sessions', { body: {}, quiet: true, signal: c.signal });
+      c.abort();
+      await expect(q).rejects.toMatchObject({ name: 'AbortError' });
+    } finally { vi.useRealTimers(); globalThis.fetch = real; }
   });
 });

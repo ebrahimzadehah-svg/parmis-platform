@@ -75,9 +75,10 @@ describe('HTTP: an address past its limit gets 429 before any controller runs', 
     const r = await signIn('198.51.100.1');
     expect(r.statusCode).toBe(429);
     expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
-    expect(r.headers['content-type']).toContain('application/problem+json');
-    expect(r.json()).toMatchObject({ status: 429, title: 'Too many requests' });
-    expect(JSON.stringify(r.json())).not.toContain('198.51.100.1');
+    /* DEF-021: no body (the host's HTTP/2 proxy holds a 429 that has one); the code is in a header */
+    expect(r.body).toBe('');
+    expect(r.headers['x-problem-code']).toBe('rate-limited');
+    expect(JSON.stringify(r.headers)).not.toContain('198.51.100.1');
   });
   it('another address is not affected', async () => {
     expect((await signIn('198.51.100.2')).statusCode).not.toBe(429);

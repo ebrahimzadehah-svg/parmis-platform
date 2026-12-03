@@ -32,7 +32,7 @@ export const en = {
     'project-required': 'Choose the project this request is about.',
     generic: 'Something went wrong. Try again; if it keeps happening, tell your administrator.', network: 'No connection to the server. Check your network and try again.',
     'not-found': 'Not found, or you do not have access to it.', 'permission-denied': 'You do not have permission for this action.',
-    'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
+    'no-answer': 'The server did not answer. If you tried several times, wait a minute and try again.', 'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
     'invalid-code': 'The code is not correct.', 'mfa-required': 'Enter the code from your authenticator app.',
     'password-policy': 'The password does not meet the policy.', 'invalid-or-expired-token': 'The link is invalid or has expired. Ask for a new one.',
     'mfa-enrolment-required': 'This company requires two-step sign-in for your role. Turn it on in your account first.', busy: 'The server is busy. Try again in a moment.',

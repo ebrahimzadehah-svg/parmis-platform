@@ -17,6 +17,7 @@ export function errorText(t: Dict, e: unknown): string {
   /* the user closed the password confirmation: nothing to report */
   if (e.code === 'reauthentication-cancelled') return '';
   if (e.code === 'network') return t.errors.network;
+  if (e.code === 'no-answer') return t.errors['no-answer'];
   if (e.code === 'throttled') return e.retryAfterS ? fill(t.errors.throttled, { s: e.retryAfterS }) : t.errors.throttledNoTime;
   if (e.code === 'password-policy') {
     const issues = e.errors.map((i) => (t.policy as Record<string, string>)[i.message]).filter(Boolean);

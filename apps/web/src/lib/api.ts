@@ -30,6 +30,17 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, ko) =
   signal?.addEventListener('abort', () => { clearTimeout(t); ko(new DOMException('aborted', 'AbortError')); }, { once: true });
 });
 
+/* DEF-021: a sign-in step that gets no answer is given up after this long, with a message, instead of waiting for ever:
+   the host's HTTP/2 proxy holds a 429 (too many attempts) and the browser would otherwise wait minutes */
+export const NO_ANSWER_MS = 15_000;
+function withDeadline(signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; expired: () => boolean; done: () => void } {
+  const c = new AbortController(); let fired = false;
+  const t = setTimeout(() => { fired = true; c.abort(); }, ms);
+  const relay = () => c.abort();
+  signal?.addEventListener('abort', relay, { once: true });
+  return { signal: c.signal, expired: () => fired, done: () => { clearTimeout(t); signal?.removeEventListener('abort', relay); } };
+}
+
 export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json, application/problem+json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
@@ -41,8 +52,9 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   const key = opts.idempotencyKey ?? (replayable ? newIdempotencyKey() : undefined);
   if (key) headers['idempotency-key'] = key;
   const retryable = method === 'GET' || (replayable && !!key);
+  const deadline = !retryable ? withDeadline(opts.signal, NO_ANSWER_MS) : null;
   const send = () => fetch(`${API_BASE}${path}`, {
-    method, headers, credentials: 'same-origin', cache: 'no-store', signal: opts.signal,
+    method, headers, credentials: 'same-origin', cache: 'no-store', signal: deadline?.signal ?? opts.signal,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   let res: Response;
@@ -53,6 +65,8 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE'
        person retries it, with its idempotency key */
     if (retryable && GATEWAY.has(res.status)) { await pause(400, opts.signal); res = await send(); }
   } catch (e) {
+    deadline?.done();
+    if (deadline?.expired()) throw new ApiError(0, 'no-answer', 'no-answer');
     if ((e as Error).name === 'AbortError') throw e;
     if (!retryable) throw new ApiError(0, 'network', 'network');
     try { await pause(400, opts.signal); res = await send(); }
@@ -63,7 +77,8 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE'
     const peek = await res.clone().json().catch(() => null) as { type?: string } | null;
     if (String(peek?.type ?? '').endsWith('idempotency-in-progress')) { await pause(Math.min(5, Number(res.headers.get('retry-after')) || 2) * 1000, opts.signal); res = await send(); }
   }
-  const text = await res.text();
+  let text: string;
+  try { text = await res.text(); } catch (e) { if (deadline?.expired()) throw new ApiError(0, 'no-answer', 'no-answer'); throw e; } finally { deadline?.done(); }
   let data: unknown = null;
   if (text) { try { data = JSON.parse(text); } catch { data = null; } }
   if (!res.ok) {

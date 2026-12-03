@@ -10,7 +10,7 @@ export const fr: Dict = {
   errors: {
     generic: 'Une erreur est survenue. Réessayez.', network: 'Pas de connexion au serveur. Vérifiez le réseau et réessayez.',
     'not-found': 'Introuvable.', 'permission-denied': 'Votre rôle dans la console ne le permet pas.', unauthenticated: 'Reconnectez-vous.',
-    'invalid-credentials': 'L’e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',
+    'no-answer': 'Le serveur n’a pas répondu. Si vous avez essayé plusieurs fois, attendez une minute puis réessayez.', 'invalid-credentials': 'L’e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',
     'invalid-code': 'Le code est incorrect.', 'password-policy': 'Le mot de passe ne respecte pas la règle.', 'invalid-or-expired-token': 'Le lien est invalide, déjà utilisé ou expiré. Demandez-en un nouveau à un propriétaire de la console.',
     busy: 'Le serveur est occupé. Réessayez dans un instant.', conflict: 'Cela existe déjà.', validation: 'Certains champs ne sont pas valides.', csrf: 'La page n’est plus à jour. Rechargez-la et réessayez.',
     'invalid-state': 'Impossible dans l’état actuel', 'invalid-content': 'Le contenu n’est pas valide', 'not-released': 'Pas encore vendable : une partie n’est pas publiée',

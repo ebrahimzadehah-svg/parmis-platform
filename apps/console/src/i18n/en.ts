@@ -8,7 +8,7 @@ export const en = {
   errors: {
     generic: 'Something went wrong. Try again.', network: 'No connection to the server. Check your network and try again.',
     'not-found': 'Not found.', 'permission-denied': 'Your console role does not allow this.', unauthenticated: 'Sign in again.',
-    'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
+    'no-answer': 'The server did not answer. If you tried several times, wait a minute and try again.', 'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
     'invalid-code': 'The code is not correct.', 'password-policy': 'The password does not meet the policy.', 'invalid-or-expired-token': 'The link is invalid, already used or expired. Ask an owner for a new one.',
     busy: 'The server is busy. Try again in a moment.', conflict: 'This already exists.', validation: 'Some fields are not valid.', csrf: 'The page is out of date. Reload it and try again.',
     'invalid-state': 'Not possible in the current state', 'invalid-content': 'The content is not valid', 'not-released': 'Not sellable yet: something in it is not released',
