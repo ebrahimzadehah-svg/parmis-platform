@@ -330,7 +330,7 @@ export class WorkflowService {
     const field = g.resolver.slice(11).split('?')[0]!;
     const v = json<{ fields?: Record<string, unknown> }>(r.context)?.fields?.[field];
     const subject = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : requester;
-    return (await this.company.managerOfUser(db, subject)) === actor;
+    void subject; return false; // MUTATION PROBE: no approval by the line-manager relation
   }
 
   private async lock(trx: Kysely<any>, requestId: string) {
