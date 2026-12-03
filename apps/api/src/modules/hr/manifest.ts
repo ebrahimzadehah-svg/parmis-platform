@@ -6,7 +6,7 @@ import { defineManifest } from '@pax/shared';
    settle. Monthly time records and payroll are the next steps. */
 export const manifest = defineManifest({
   id: 'hr',
-  version: '0.1.0',
+  version: '0.2.0',
   kind: 'business',
   tablePrefix: 'hr_',
   entitlement: 'hr',
@@ -19,7 +19,9 @@ export const manifest = defineManifest({
     'hr.attendance.manage',
     /* lock and unlock the company's month, export it for payroll (ADR-059) */
     'hr.month.lock',
+    /* import time-clock files and map badges to people (ADR-060) */
+    'hr.clock.import',
   ],
-  sensitivePermissions: ['hr.attendance.manage', 'hr.month.lock'],
+  sensitivePermissions: ['hr.attendance.manage', 'hr.month.lock', 'hr.clock.import'],
   events: { emits: [], consumes: ['site.report.approved', 'site.report.returned'] },
 });

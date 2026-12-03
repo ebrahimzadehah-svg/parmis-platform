@@ -8,7 +8,7 @@ import { ncrRoutes } from './mock-ncr-scenario.mjs';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
-const perms = ['hr.attendance.view', 'hr.attendance.manage', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+const perms = ['hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
@@ -218,6 +218,18 @@ const routes = [
       { ref: 'u2', name: 'Sara Karimi', summary: { ...z, worked: 20, hours: 160, leave: 1, off: 9, conflicts: 1 }, approved: null, changedSinceApproval: false, canApprove: true },
       { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', summary: { ...z, worked: 18, hours: 150, restDayHours: 6, absent: 1, off: 9, unrecorded: 3 }, approved: null, changedSinceApproval: false, canApprove: true },
     ] }]; }],
+  /* ADR-060: time-clock file import (the result depends on the file: a line "BAD" is rejected, badge 999 is unknown) */
+  ['POST', /^\/hr\/clock\/(preview|imports)$/, (u, raw) => { const b = JSON.parse(raw || '{}'); const lines = String(b.text ?? '').split(/\r?\n/).filter(Boolean).slice(b.mapping?.header ? 1 : 0);
+    const bad = lines.map((l, i) => ({ l, line: i + (b.mapping?.header ? 2 : 1) })).filter((x) => x.l.includes('BAD'));
+    const unknown = [...new Set(lines.map((l) => l.split(b.mapping?.delimiter ?? ',')[0]).filter((x) => x === '999'))];
+    return [u.endsWith('preview') ? 200 : 201, { ...(u.endsWith('imports') ? { id: 'imp2' } : {}),
+      summary: { lines: lines.length, punches: lines.length - bad.length, newPunches: lines.length - bad.length, duplicates: 0, rejected: bad.length, unknownBadges: unknown, intervals: 2, incomplete: 1, people: 1, days: 2, afterLock: 0, from: '2027-03-20', to: '2027-03-21' },
+      days: [{ ref: 'u2', name: 'Sara Karimi', date: '2027-03-20', hours: 8.5, incomplete: false }, { ref: 'u2', name: 'Sara Karimi', date: '2027-03-21', hours: 0, incomplete: true }],
+      loose: [{ badge: '101', workDate: '2027-03-21', local: '2027-03-21T08:00:00', reason: 'in-without-out', name: 'Sara Karimi' }],
+      rejects: bad.map((x) => ({ line: x.line, raw: x.l, reason: 'date' })), afterLock: [] }]; }],
+  ['GET', /^\/hr\/clock\/imports$/, () => [200, { items: [{ id: 'imp1', fileName: 'february.csv', at: '2027-03-01 09:00:00.000', by: 'u1', summary: { lines: 120, punches: 118, newPunches: 118, duplicates: 0, rejected: 2, unknownBadges: [], intervals: 59, incomplete: 0, people: 3, days: 59, afterLock: 0, from: '2027-02-01', to: '2027-02-28' }, mapping: { delimiter: ';', header: true, badgeColumn: 1, dateColumn: 2, timeColumn: 3, directionColumn: 4, dateFormat: 'DD/MM/YYYY', inCode: 'E', outCode: 'S', timeZone: 'Asia/Tehran' } }] }]],
+  ['GET', /^\/hr\/clock\/imports\/[^/]+\/rejects$/, () => [200, { items: [{ line: 14, raw: '101;31/02/2027;08:00;E', reason: 'date' }, { line: 77, raw: '102;12/02/2027;8h;E', reason: 'time' }] }]],
+  ['GET', /^\/hr\/clock\/badges$/, () => [200, { items: [{ badge: '101', ref: 'u2', name: 'Sara Karimi', punches: 80 }, { badge: '999', ref: null, name: null, punches: 4 }], people: [{ ref: 'u2', name: 'Sara Karimi' }, { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)' }] }]],
   /* ADR-058: daily attendance */
   ['GET', /^\/hr\/attendance\/month/, () => { const dates = Array.from({ length: 31 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`); const d = (s, extra = {}) => ({ status: s, hours: s === 'present' ? 8 : null, conflict: null, restDay: false, sources: [], ...extra });
     const sara = Object.fromEntries(dates.map((x, i) => [x, i === 4 ? d('present', { conflict: 'absent-but-reported' }) : i % 7 === 5 ? d('off') : i === 9 ? d('leave') : d('present')]));

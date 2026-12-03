@@ -9,12 +9,13 @@ import { useReady } from '@/lib/session';
 import { FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
+import { ClockPanel } from './clock';
 
 type Status = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
 interface DayView { status: Status; hours: number | null; conflict: string | null; restDay: boolean; sources: string[] }
 interface Month { month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }
 interface Line { ref: string; name: string; kind: 'present' | 'absent' | 'sick'; hours: number | null; fromReport: boolean }
-type View = 'mine' | 'team' | 'all' | 'entry' | 'months';
+type View = 'mine' | 'team' | 'all' | 'entry' | 'months' | 'clock';
 interface Summary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number }
 interface MonthLine { ref: string; name: string; summary: Summary; approved: { by: string; at: string; summary: Summary } | null; changedSinceApproval: boolean; canApprove: boolean }
 
@@ -32,23 +33,23 @@ export function AttendancePage() {
   const route = useRoute();
   const { can } = useReady();
   const q = route.query.get('view');
-  const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' ? q : 'mine';
+  const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' || (q === 'clock' && can('hr.clock.import')) ? q : 'mine';
   const month = route.query.get('month') ?? new Date().toISOString().slice(0, 7);
   const manage = can('hr.attendance.manage');
-  const r = useResource((signal) => (view === 'entry' || view === 'months' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
+  const r = useResource((signal) => (view === 'entry' || view === 'months' || view === 'clock' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
   const go = (v: View, m = month) => navigate('/attendance', { view: v === 'mine' ? undefined : v, month: m }, { replace: true });
-  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : []), { value: 'months' as View, label: A.months }];
+  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : []), { value: 'months' as View, label: A.months }, ...(can('hr.clock.import') ? [{ value: 'clock' as View, label: A.clock.tab }] : [])];
   return (
     <Shell crumbs={[{ label: A.title }]}>
       <PageHeader title={A.title} sub={A.sub}>
         <Segmented ariaLabel={A.title} value={view} onChange={(v) => go(v)} options={opts} />
       </PageHeader>
-      {view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
+      {view === 'clock' ? <ClockPanel /> : view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
         <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && go(view, e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" />}>
           <Loaded r={r}>{(d) => !d || d.people.length === 0 ? <p className="p-4 text-sm text-fg-2" data-attendance-empty>{view === 'team' ? A.noTeam : A.none}</p> : <MonthGrid d={d} />}</Loaded>
         </Panel>
       )}
-      <Legend />
+      {view !== 'clock' && <Legend />}
     </Shell>
   );
 }

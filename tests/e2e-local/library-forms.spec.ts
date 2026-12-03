@@ -131,3 +131,47 @@ test('monthly time: a month with conflicts cannot be approved; another month is 
   await expect.poll(() => sent).toEqual({ month: '2027-03', person: 'emp:00000000-0000-7000-8000-0000000000e1' });
   await expect(page.locator('[data-month-row="Reza Ahmadi (site worker)"]')).toContainText('6');
 });
+
+/* ADR-060: time-clock import: the last mapping is the starting point; the file is previewed (rows rejected with their
+   line, the unknown badge named), then imported with the same mapping; a changed mapping needs a new preview; a badge
+   is assigned; an earlier import shows its rejected rows */
+test('time clock: preview, then import; a changed mapping needs a new preview; badges and rejected rows', async ({ page }) => {
+  await page.goto('/?lang=en#/attendance?view=clock');
+  await expect(page.getByLabel('Separator')).toHaveValue(';');
+  await expect(page.getByLabel('Code for in')).toHaveValue('E');
+  await expect(page.locator('[data-clock-import]')).toBeDisabled();
+  await page.locator('[data-clock-file]').setInputFiles({ name: 'march.csv', mimeType: 'text/csv', buffer: Buffer.from('badge;date;time;dir\n101;20/03/2027;08:00;E\n101;20/03/2027;16:30;S\n999;20/03/2027;08:00;E\n101;BAD;08:00;E\n') });
+  await expect(page.locator('[data-clock-head]')).toContainText('march.csv');
+  const bodies: { url: string; body: { fileName: string; mapping: { delimiter: string; inCode: string } } }[] = [];
+  page.on('request', (r) => { if (r.url().includes('/hr/clock/') && r.method() === 'POST') bodies.push({ url: r.url(), body: r.postDataJSON() }); });
+  await page.locator('[data-clock-preview]').click();
+  await expect(page.locator('[data-clock-result="preview"]')).toBeVisible();
+  await expect(page.locator('[data-clock-rejects]')).toContainText('unreadable date');
+  await expect(page.locator('[data-clock-rejects]')).toContainText('5');
+  await expect(page.locator('[data-clock-unknown]')).toContainText('999');
+  await expect(page.locator('[data-clock-loose]')).toContainText('in without out');
+  /* a changed mapping: the preview no longer stands */
+  await page.getByLabel('Code for in').fill('I');
+  await expect(page.locator('[data-clock-import]')).toBeDisabled();
+  await page.getByLabel('Code for in').fill('E');
+  await page.locator('[data-clock-preview]').click();
+  await page.locator('[data-clock-import]').click();
+  await expect(page.locator('[data-clock-result="imported"]')).toBeVisible();
+  await expect(page.locator('[data-clock-import]')).toBeDisabled();
+  expect(bodies.map((b) => b.url.replace(/.*\/hr\/clock\//, ''))).toEqual(['preview', 'preview', 'imports']);
+  expect(bodies[2]!.body).toMatchObject({ fileName: 'march.csv', mapping: { delimiter: ';', inCode: 'E' } });
+  /* the unknown badge is assigned */
+  let badge: unknown = null;
+  await page.route('**/v1/hr/clock/badges', async (r) => { if (r.request().method() === 'PUT') { badge = r.request().postDataJSON(); await r.fulfill({ status: 204 }); } else await r.fallback(); });
+  await page.getByLabel('Person · 999').selectOption({ label: 'Reza Ahmadi (site worker)' });
+  await expect.poll(() => badge).toEqual({ badge: '999', ref: 'emp:00000000-0000-7000-8000-0000000000e1' });
+  /* a new badge */
+  await page.getByLabel('New badge', { exact: true }).fill('A-7');
+  await page.getByLabel('Person · New badge').selectOption({ label: 'Sara Karimi' });
+  await expect.poll(() => badge).toEqual({ badge: 'A-7', ref: 'u2' });
+  /* an earlier import's rejected rows */
+  await page.locator('[data-import-row="february.csv"]').getByRole('button', { name: 'Rejected rows' }).click();
+  await expect(page.locator('[data-import-rejects]')).toContainText('31/02/2027');
+  await page.locator('[data-import-row="february.csv"]').getByRole('button', { name: 'Hide' }).click();
+  await expect(page.locator('[data-import-rejects]')).toHaveCount(0);
+});

@@ -1412,6 +1412,37 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const noReason = await slug(months.export(ctxOf(emp), M));
       await months.unlock(ctxOf(hr), M, 'A daily report of June was corrected');
       record('months: only HR exports; unlocking (with its reason) lets the entry change again (ADR-059)', noReason === 'permission-denied' && (await slug(att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 8 }]))) === 'ok');
+      /* ---------- ADR-060 H-2b: time-clock file import ---------- */
+      const { ClockService } = await import('./modules/hr/public-api');
+      const clock = app.get(ClockService);
+      const map60 = { delimiter: ',' as const, header: true, badgeColumn: 1, dateColumn: 2, timeColumn: 3, directionColumn: 4, dateFormat: 'YYYY-MM-DD' as const, inCode: 'I', outCode: 'O', timeZone: 'Europe/Paris' };
+      const file60 = 'badge,date,time,dir\nB1,2027-07-05,08:00,I\nB1,2027-07-05,16:30,O\nB1,2027-07-06,22:00,I\nB1,2027-07-07,06:00,O\nB1,2027-07-08,08:00,I\nB2,2027-07-05,08:00,I\nB1,2027-07-32,08:00,I\n';
+      const kept60 = async () => Number((await database.tenant(sys).selectFrom('hr_clock_punches').select((e) => e.fn.countAll().as('n')).executeTakeFirst())?.n ?? 0);
+      const empDenied = await slug(clock.preview(ctxOf(emp), file60, map60));
+      await clock.setBadge(ctxOf(hr), 'B1', emp);
+      const pv = await clock.preview(ctxOf(hr), file60, map60);
+      record('clock: only HR imports; the preview reads the file, rejects the bad row by line, names the unknown badge and stores nothing (ADR-060)',
+        empDenied === 'permission-denied' && pv.summary.punches === 6 && pv.summary.rejected === 1 && pv.rejects[0]?.line === 8 && pv.rejects[0]?.reason === 'date' && pv.summary.unknownBadges.join() === 'B2' && pv.summary.intervals === 2 && pv.summary.incomplete === 2 && pv.summary.days === 3 && (await kept60()) === 0,
+        JSON.stringify(pv.summary));
+      const im1 = await clock.import(ctxOf(hr), 'july.csv', file60, map60);
+      const jul = (await att.month(ctxOf(hr), '2027-07', 'all')).people.find((x) => x.ref === emp)!.days;
+      record('clock: imported, the punches give the days: 8.5 h; a night shift belongs to the day it started; an unpaired punch holds the day (ADR-060)',
+        im1.summary.newPunches === 6 && jul['2027-07-05']?.hours === 8.5 && jul['2027-07-06']?.hours === 8 && jul['2027-07-07']?.status !== 'present' && jul['2027-07-08']?.conflict === 'clock-incomplete' && (await kept60()) === 6,
+        JSON.stringify({ a: jul['2027-07-05'], b: jul['2027-07-06'], c: jul['2027-07-07'], d: jul['2027-07-08'] }));
+      const im2 = await clock.import(ctxOf(hr), 'july-again.csv', file60, map60);
+      const devFacts = async (ref: string) => Number((await database.tenant(sys).selectFrom('hr_attendance_facts').select((e) => e.fn.countAll().as('n')).where('source', '=', 'device').where('person_ref', '=', ref).executeTakeFirst())?.n ?? 0);
+      record('clock: the same file imported again changes nothing (ADR-060)', im2.summary.newPunches === 0 && im2.summary.duplicates === 6 && (await kept60()) === 6 && (await devFacts(emp)) === 3, JSON.stringify(im2.summary));
+      await att.saveSheet(ctxOf(hr), '2027-07-05', [{ ref: emp, kind: 'absent', hours: null }]);
+      const c60 = (await att.month(ctxOf(hr), '2027-07', 'all')).people.find((x) => x.ref === emp)!.days['2027-07-05']?.conflict;
+      await clock.setBadge(ctxOf(hr), 'B2', mate);
+      const mate60 = (await att.month(ctxOf(hr), '2027-07', 'all')).people.find((x) => x.ref === mate)!.days['2027-07-05'];
+      record('clock: absent in the entry but clocked in is a conflict; a badge mapped later counts its kept punches (ADR-060)', c60 === 'absent-but-clocked' && mate60?.conflict === 'clock-incomplete', `${c60} ${JSON.stringify(mate60)}`);
+      await database.tenant(sys).insertInto('hr_month_locks').values({ id: toBin(uuidv7()), month: '2027-08', state: 'locked', locked_by: toBin(hr), locked_at: '2027-09-01 00:00:00.000' }).execute();
+      const im3 = await clock.import(ctxOf(hr), 'august.csv', 'badge,date,time,dir\nB1,2027-08-03,08:00,I\nB1,2027-08-03,16:00,O\n', map60);
+      const aug = (await att.month(ctxOf(hr), '2027-08', 'all')).people.find((x) => x.ref === emp)!.days['2027-08-03'];
+      record('clock: a locked month is not changed; its days are listed as after the lock (ADR-060)', im3.summary.afterLock === 1 && im3.afterLock[0]?.date === '2027-08-03' && im3.summary.newPunches === 2 && aug?.status !== 'present', `${JSON.stringify(im3.summary)} ${JSON.stringify(aug)}`);
+      const hist = await clock.imports(ctxOf(hr));
+      record('clock: each import is kept with its summary and its rejected rows (ADR-060)', hist.items.length === 3 && (await clock.rejectsOf(ctxOf(hr), im1.id)).items[0]?.reason === 'date');
       record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
         (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }

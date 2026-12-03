@@ -5,10 +5,11 @@
 import { isWorkday, type WorkCalendar } from './calendar';
 
 export type AttendanceFactKind = 'present' | 'absent' | 'sick';
-export type AttendanceSource = 'site-report' | 'group-entry';
-export interface AttendanceFact { kind: AttendanceFactKind; hours: number | null; source: AttendanceSource }
+export type AttendanceSource = 'site-report' | 'group-entry' | 'device';
+/* incomplete: a time-clock punch that could not be paired (ADR-060): the person was there, the hours are unknown */
+export interface AttendanceFact { kind: AttendanceFactKind; hours: number | null; source: AttendanceSource; incomplete?: boolean }
 export type DayStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
-export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported' | 'hours-differ';
+export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported' | 'absent-but-clocked' | 'hours-differ' | 'clock-incomplete';
 /* two sources that both say present differ by at least this many hours: a conflict, never silently certified (AUD-006) */
 export const HOURS_TOLERANCE = 0.25;
 export interface DayView { status: DayStatus; hours: number | null; conflict: DayConflict | null; restDay: boolean; sources: AttendanceSource[] }
@@ -18,22 +19,30 @@ export function attendanceDay(date: string, cal: WorkCalendar | null, facts: rea
   const sources = [...new Set(facts.map((f) => f.source))];
   const present = facts.filter((f) => f.kind === 'present');
   const reported = present.some((f) => f.source === 'site-report');
+  const device = present.filter((f) => f.source === 'device');
+  const clocked = device.length > 0;
   const absent = facts.find((f) => f.kind === 'absent' || f.kind === 'sick');
   /* hours (AUD-006): each approved daily report is its own assignment, so reports add up; the group entry is another
      observation of the same day, so it is compared with them, never added: when both say present and differ, it is a
-     conflict for a person to settle; nothing is certified silently */
+     conflict for a person to settle; nothing is certified silently. The time clock (ADR-060) is a third observation:
+     its hours stand when there is no report, and it is compared with the group entry, never added */
   const siteHours = present.filter((f) => f.source === 'site-report').reduce((a, f) => a + (f.hours ?? 0), 0);
+  const deviceHours = device.reduce((a, f) => a + (f.hours ?? 0), 0);
   const group = present.find((f) => f.source === 'group-entry');
-  const hasSite = present.some((f) => f.source === 'site-report');
-  const hours = !present.length ? null : hasSite ? (siteHours || null) : (group?.hours ?? null);
-  const differ = hasSite && !!group && group.hours !== null && Math.abs((group.hours ?? 0) - siteHours) >= HOURS_TOLERANCE;
+  const hasSite = reported;
+  const hours = !present.length ? null : hasSite ? (siteHours || null) : clocked ? (deviceHours || null) : (group?.hours ?? null);
+  const far = (a: number, b: number) => Math.abs(a - b) >= HOURS_TOLERANCE;
+  const groupHours = group && group.hours !== null ? group.hours : null;
+  const differ = groupHours !== null && ((hasSite && far(groupHours, siteHours)) || (clocked && !device.some((f) => f.incomplete) && far(groupHours, deviceHours)));
   let conflict: DayConflict | null = null;
   if (present.length && onLeave) conflict = 'present-on-leave';
   else if (present.length && onMission) conflict = 'present-on-mission';
   else if (absent && reported) conflict = absent.kind === 'sick' ? 'sick-but-reported' : 'absent-but-reported';
+  else if (absent && clocked) conflict = 'absent-but-clocked';
+  else if (device.some((f) => f.incomplete)) conflict = 'clock-incomplete';
   else if (differ) conflict = 'hours-differ';
   let status: DayStatus;
-  if (present.length && !(absent && !reported)) status = 'present';
+  if (present.length && !(absent && !reported && !clocked)) status = 'present';
   else if (absent) status = absent.kind;
   else if (onLeave) status = 'leave';
   else if (onMission) status = 'mission';

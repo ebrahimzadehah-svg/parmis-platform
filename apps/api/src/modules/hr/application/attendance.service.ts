@@ -112,7 +112,7 @@ export class AttendanceService {
     const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('person_ref', '=', ref).where('on_date', '>=', from).where('on_date', '<=', to).execute();
     const leaveSet = spread(await this.leave.approvedRanges(db, from, to), from, to);
     const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
-    return dates.map((d) => attendanceDay(d, cal, facts.filter((x: Row) => day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source })), leaveSet.has(`${ref}|${d}`), missionSet.has(`${ref}|${d}`)));
+    return dates.map((d) => attendanceDay(d, cal, facts.filter((x: Row) => day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source, incomplete: x.note === 'incomplete' })), leaveSet.has(`${ref}|${d}`), missionSet.has(`${ref}|${d}`)));
   }
 
   /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */
@@ -139,7 +139,7 @@ export class AttendanceService {
         const days: Record<string, DayView> = {};
         let conflicts = 0;
         for (const d of dates) {
-          const f: AttendanceFact[] = facts.filter((x: Row) => x.person_ref === p.ref && day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source }));
+          const f: AttendanceFact[] = facts.filter((x: Row) => x.person_ref === p.ref && day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source, incomplete: x.note === 'incomplete' }));
           const v = attendanceDay(d, cal, f, leaveSet.has(`${p.ref}|${d}`), missionSet.has(`${p.ref}|${d}`));
           if (v.conflict) conflicts++;
           days[d] = v;
