@@ -46,6 +46,36 @@ const LEAVE = {
   names, can: { edit: false, submit: false, withdraw: false, void: false, remove: false, send: false, answer: false, revise: false, archive: false },
 };
 
+/* a long purchase request (90 items) for the multi-page print test (AUD-002 P2) */
+const PR_FORM = {
+  key: 'purchase-request', code: 'PR', group: 'internal', owner: 'procurement', scope: 'either', name: Lz('درخواست خرید کالا', 'Purchase request', "Demande d'achat"), approval: true, client: null, incoming: false, personnel: false,
+  requester: Lz('درخواست‌کننده', 'Requester', 'Demandeur'),
+  stages: [{ key: 'supervisor', label: Lz('سرپرست واحد', 'Unit supervisor', "Responsable d'unité") }, { key: 'pm', label: Lz('مدیر پروژه', 'Project manager', 'Chef de projet') }],
+  extraSignatures: [], titleFields: ['u'],
+  definition: { schemaVersion: 1, fields: [
+    { key: 'u', type: 'text', label: Lz('واحد درخواست‌کننده', 'Requesting unit', 'Service demandeur'), required: true },
+    { key: 'it', type: 'table', label: Lz('اقلام درخواستی', 'Items', 'Articles'), required: true, columns: [
+      { key: 'item', type: 'text', label: Lz('شرح کالا', 'Item', 'Article'), required: true },
+      { key: 'qty', type: 'number', label: Lz('مقدار', 'Quantity', 'Quantité'), required: true },
+      { key: 'unit', type: 'text', label: Lz('واحد', 'Unit', 'Unité') },
+    ] },
+    { key: 'why', type: 'textarea', label: Lz('علت درخواست', 'Reason', 'Motif') },
+  ] },
+};
+const LONG_PR = {
+  ...LEAVE, id: 's-long', form: 'purchase-request', code: 'PR', number: 'A-PR-1405-0042', title: 'درخواست خرید — مصالح سقف مخزن', projectId: P1,
+  data: { u: 'کارگاه شمال', why: 'تأمین مصالح سقف مخزن برای سه ماه آینده', it: Array.from({ length: 90 }, (_, i) => ({ item: `قلم شماره‌ی ${i + 1} — میلگرد آجدار`, qty: 10 + i, unit: 'تن' })) },
+  schema: PR_FORM.definition, formInfo: { custom: false, name: PR_FORM.name, approval: true, requester: PR_FORM.requester },
+  request: { ...LEAVE.request, route: [
+    { key: 'supervisor', name: 'Unit supervisor', kind: 'approve', skipped: null, groups: [{ label: 'supervisor', members: [U1], fallback: false }] },
+    { key: 'pm', name: 'Project manager', kind: 'approve', skipped: null, groups: [{ label: 'pm', members: [U1], fallback: false }] },
+  ], history: [
+    { seq: 1, round: 1, stage: null, action: 'submit', actor: U2, onBehalfOf: null, comment: null, reason: null, at: '2026-11-20T08:05:00Z' },
+    { seq: 2, round: 1, stage: 'supervisor', action: 'approve', actor: U1, onBehalfOf: null, comment: null, reason: null, at: '2026-11-20T12:00:00Z' },
+    { seq: 3, round: 1, stage: 'pm', action: 'approve', actor: U1, onBehalfOf: null, comment: null, reason: null, at: '2026-11-21T10:00:00Z' },
+  ] },
+};
+
 const HINC = [
   { id: 'i3', number: 'A-INC-003', kind: 'near-miss', occurredOn: '2026-11-21', occurredTime: '14:10', title: 'سقوط تخته از طبقه‌ی پنجم کنار مسیر تردد', location: 'ضلع شرقی', potential: 'critical', injuryClass: null, category: 6, daysAway: 0, daysRestricted: 0, status: 'review', reportedBy: U2, openActions: 1, overdueActions: 0, actualSeverity: 0, potentialSeverity: 4, highPotential: true, verified: true, eventTypes: ['near-miss', 'dropped-object'] },
   { id: 'i2', number: 'A-INC-002', kind: 'injury', occurredOn: '2026-11-09', occurredTime: '10:00', title: 'بریدگی انگشت هنگام برش', location: 'کارگاه نجاری', potential: 'medium', injuryClass: 'first-aid', category: 4, daysAway: 0, daysRestricted: 0, status: 'closed', reportedBy: U1, openActions: 0, overdueActions: 0, actualSeverity: 1, potentialSeverity: 2, verified: true, eventTypes: ['injury'] },
@@ -235,7 +265,8 @@ const routes = [
      (no project) and whose HR stage went to the fallback (no HR officer), so the print shows only the stages taken */
   ['GET', /^\/company-core\/letterhead$/, () => [200, { company: { name: 'PAX Demo', legalName: 'شرکت نمونه سازه (سهامی خاص)' }, entities: [{ id: 'le1', name: 'شرکت نمونه سازه (سهامی خاص)', nameLatin: 'Nemouneh Sazeh Co. (sample)', registrationNo: 'DEMO-12345', country: 'IR' }] }]],
   ['GET', /^\/company-core\/legal-entities$/, () => [200, { items: [{ id: 'le1', name: 'شرکت نمونه سازه (سهامی خاص)', nameLatin: 'Nemouneh Sazeh Co. (sample)', registrationNo: 'DEMO-12345', country: 'IR', currency: 'IRR', status: 'active' }] }]],
-  ['GET', /^\/forms\/catalogue$/, () => [200, { items: [LEAVE_FORM] }]],
+  ['GET', /^\/forms\/catalogue$/, () => [200, { items: [LEAVE_FORM, PR_FORM] }]],
+  ['GET', /^\/forms\/submissions\/s-long$/, () => [200, LONG_PR]],
   ['GET', /^\/forms\/submissions\/s-leave$/, () => [200, LEAVE]],
   /* shapes the real API returns, so the auditor's crawl reports only real problems */
   ['GET', /^\/company-core\/management-profiles$/, () => [200, { settings: [], modules: ['hse-quality', 'quality', 'finance', 'site', 'project-controls', 'forms'], can: { manage: true } }]],
