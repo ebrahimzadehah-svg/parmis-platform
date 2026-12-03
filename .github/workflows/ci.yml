@@ -44,7 +44,7 @@ jobs:
         run: npm run build
 
       - name: Dependency gate tests (pass, blocked, no scan; exceptions)
-        run: node --test tools/qa/test
+        run: node --test tools/qa/test/deps-gate.test.mjs
 
       # AUD-005, docs/security/DEPENDENCY_POLICY.md: a high or critical advisory in a production dependency fails the build
       # unless a valid, time-limited exception is on file; a scan that cannot run fails it too (it is not "no findings").

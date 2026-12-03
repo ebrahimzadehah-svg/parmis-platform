@@ -1,5 +1,6 @@
 /* The dependency gate's three outcomes (AUD-005), on fixed audit answers: a scan that fails is never "no findings", a
-   high advisory blocks, a valid exception lets it pass, an expired one does not. Run: node --test tools/qa/test */
+   high advisory blocks, a valid exception lets it pass, an expired one does not. Run: node --test tools/qa/test/deps-gate.test.mjs
+   (the file, not the folder: Node 24 on CI does not take a folder) */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
