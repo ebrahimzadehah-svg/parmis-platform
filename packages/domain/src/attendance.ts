@@ -8,7 +8,9 @@ export type AttendanceFactKind = 'present' | 'absent' | 'sick';
 export type AttendanceSource = 'site-report' | 'group-entry';
 export interface AttendanceFact { kind: AttendanceFactKind; hours: number | null; source: AttendanceSource }
 export type DayStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
-export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported';
+export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported' | 'hours-differ';
+/* two sources that both say present differ by at least this many hours: a conflict, never silently certified (AUD-006) */
+export const HOURS_TOLERANCE = 0.25;
 export interface DayView { status: DayStatus; hours: number | null; conflict: DayConflict | null; restDay: boolean; sources: AttendanceSource[] }
 
 export function attendanceDay(date: string, cal: WorkCalendar | null, facts: readonly AttendanceFact[], onLeave: boolean, onMission: boolean): DayView {
@@ -17,12 +19,19 @@ export function attendanceDay(date: string, cal: WorkCalendar | null, facts: rea
   const present = facts.filter((f) => f.kind === 'present');
   const reported = present.some((f) => f.source === 'site-report');
   const absent = facts.find((f) => f.kind === 'absent' || f.kind === 'sick');
-  /* hours: the largest any source gives, never the sum (one day is not counted twice) */
-  const hours = present.length ? Math.max(0, ...present.map((f) => f.hours ?? 0)) || null : null;
+  /* hours (AUD-006): each approved daily report is its own assignment, so reports add up; the group entry is another
+     observation of the same day, so it is compared with them, never added: when both say present and differ, it is a
+     conflict for a person to settle; nothing is certified silently */
+  const siteHours = present.filter((f) => f.source === 'site-report').reduce((a, f) => a + (f.hours ?? 0), 0);
+  const group = present.find((f) => f.source === 'group-entry');
+  const hasSite = present.some((f) => f.source === 'site-report');
+  const hours = !present.length ? null : hasSite ? (siteHours || null) : (group?.hours ?? null);
+  const differ = hasSite && !!group && group.hours !== null && Math.abs((group.hours ?? 0) - siteHours) >= HOURS_TOLERANCE;
   let conflict: DayConflict | null = null;
   if (present.length && onLeave) conflict = 'present-on-leave';
   else if (present.length && onMission) conflict = 'present-on-mission';
   else if (absent && reported) conflict = absent.kind === 'sick' ? 'sick-but-reported' : 'absent-but-reported';
+  else if (differ) conflict = 'hours-differ';
   let status: DayStatus;
   if (present.length && !(absent && !reported)) status = 'present';
   else if (absent) status = absent.kind;

@@ -6,7 +6,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { DEFAULT_LEAVE_PACK, LEAVE_PACKS, leaveBalance, leaveDays, type LeavePolicy } from '@pax/domain';
+import { DEFAULT_LEAVE_PACK, LEAVE_PACKS, MAX_LEAVE_SPAN_DAYS, leaveBalance, leaveDays, type LeavePolicy } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -44,6 +44,9 @@ export class BalanceService implements OnModuleInit {
     this.guards.register('leave', async (db, _ctx, v) => {
       const ref = typeof v.p === 'string' ? v.p : null; const type = typeof v.type === 'string' ? v.type : null; const from = typeof v.from === 'string' ? v.from : null;
       if (!ref || !type || !from) return;
+      /* AUD-006: a range longer than a year is refused, whatever the rule (never counted short) */
+      const to = typeof v.to === 'string' ? v.to : null;
+      try { leaveDays(from, to, null, true); } catch { throw new ProblemException(400, 'leave-span', `A leave request covers at most ${MAX_LEAVE_SPAN_DAYS} days`); }
       const p = (await this.policies(db)).find((x) => x.type === type);
       if (!p || p.enforce !== 'block') return;
       const asked = await this.daysOf(db, p, from, typeof v.to === 'string' ? v.to : null);

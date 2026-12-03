@@ -34,7 +34,7 @@ export const fr: Dict = {
     'project-required': 'Choisissez le projet concerné par cette demande.',
     generic: 'Une erreur est survenue. Réessayez ; si elle persiste, prévenez votre administrateur.', network: 'Pas de connexion au serveur. Vérifiez le réseau et réessayez.',
     'not-found': 'Introuvable, ou vous n\'y avez pas accès.', 'permission-denied': 'Vous n\'avez pas l\'autorisation pour cette action.',
-    'insufficient-leave': 'Ce congé dépasse votre solde ; la règle de la société ne le permet pas.', 'month-locked': 'Ce mois est clôturé.', 'month-conflicts': 'Ce mois a des écarts : réglez-les d’abord.', 'months-not-approved': 'Le mois de chaque personne doit être approuvé avant la clôture.', 'no-answer': 'Le serveur n’a pas répondu. Si vous avez essayé plusieurs fois, attendez une minute puis réessayez.', 'invalid-credentials': 'L\'e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',
+    'insufficient-leave': 'Ce congé dépasse votre solde ; la règle de la société ne le permet pas.', 'month-locked': 'Ce mois est clôturé.', 'month-conflicts': 'Ce mois a des écarts : réglez-les d’abord.', 'months-not-approved': 'Le mois de chaque personne doit être approuvé avant la clôture.', 'leave-span': 'Une demande de congé couvre au plus un an : divisez-la.', 'no-answer': 'Le serveur n’a pas répondu. Si vous avez essayé plusieurs fois, attendez une minute puis réessayez.', 'invalid-credentials': 'L\'e-mail ou le mot de passe est incorrect.', throttled: 'Trop de tentatives. Réessayez dans {s} secondes.', throttledNoTime: 'Trop de tentatives. Réessayez plus tard.',
     'invalid-code': 'Le code est incorrect.', 'mfa-required': 'Saisissez le code de votre application d\'authentification.',
     'password-policy': 'Le mot de passe ne respecte pas la politique.', 'invalid-or-expired-token': 'Le lien est invalide ou a expiré. Demandez-en un nouveau.',
     'mfa-enrolment-required': 'Cette société exige la connexion en deux étapes pour votre rôle. Activez-la d\'abord dans votre compte.', busy: 'Le serveur est occupé. Réessayez dans un instant.',
@@ -112,7 +112,7 @@ export const fr: Dict = {
     inReport: 'Dans un rapport journalier approuvé', entryHint: 'Tout le monde est présent par défaut : ne changez que les exceptions. Les rapports journaliers approuvés, les congés et les missions s’ajoutent d’eux-mêmes.',
     statuses: { present: 'Présent', absent: 'Absent', sick: 'Malade', leave: 'Congé', mission: 'Mission', off: 'Repos', unrecorded: 'Non saisi' },
     codes: { present: 'P', absent: 'A', sick: 'M', leave: 'C', mission: 'D', off: '·', unrecorded: '?' },
-    conflictKinds: { 'present-on-leave': 'présent pendant un congé', 'present-on-mission': 'présent pendant une mission', 'absent-but-reported': 'absent dans la saisie, présent dans un rapport', 'sick-but-reported': 'malade dans la saisie, présent dans un rapport' },
+    conflictKinds: { 'hours-differ': 'la saisie du jour et les rapports donnent des heures différentes', 'present-on-leave': 'présent pendant un congé', 'present-on-mission': 'présent pendant une mission', 'absent-but-reported': 'absent dans la saisie, présent dans un rapport', 'sick-but-reported': 'malade dans la saisie, présent dans un rapport' },
     conflictLegend: 'Deux sources ne concordent pas : une personne tranche',
   },
   employees: {

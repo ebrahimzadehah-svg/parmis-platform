@@ -1355,6 +1355,8 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const short = await forms.create(ctxOf(emp), { form: 'leave', projectId: null, data: { type: 'annual', from: '2027-08-02', to: '2027-08-03' } });
       const accepted = await slug(forms.submit(ctxOf(emp), short.id, (await forms.get(ctxOf(emp), short.id)).version));
       record('balance: with the rule set to block, a leave beyond the balance cannot be sent; one within it can (ADR-057)', refused === 'insufficient-leave' && accepted === 'ok', `${refused} ${accepted}`);
+      const yearPlus = await forms.create(ctxOf(emp), { form: 'leave', projectId: null, data: { type: 'annual', from: '2027-01-04', to: '2028-02-08' } });
+      record('balance: a leave longer than a year is refused, never counted short (AUD-006)', (await slug(forms.submit(ctxOf(emp), yearPlus.id, (await forms.get(ctxOf(emp), yearPlus.id)).version))) === 'leave-span');
       record('balance: a rule the company confirmed is no longer a draft (ADR-057)', (await bal.listPolicies(ctxOf(hr))).items.find((p) => p.type === 'annual')?.draft === false);
       /* ---------- ADR-058 H-2: daily attendance (the HR module, granted to this company) ---------- */
       const { AuthzService: AZ } = await import('./modules/company-core/public-api');

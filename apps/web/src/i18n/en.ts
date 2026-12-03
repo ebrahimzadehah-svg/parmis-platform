@@ -32,7 +32,7 @@ export const en = {
     'project-required': 'Choose the project this request is about.',
     generic: 'Something went wrong. Try again; if it keeps happening, tell your administrator.', network: 'No connection to the server. Check your network and try again.',
     'not-found': 'Not found, or you do not have access to it.', 'permission-denied': 'You do not have permission for this action.',
-    'insufficient-leave': 'This leave is more than your balance; the company’s rule does not allow it.', 'month-locked': 'This month is locked.', 'month-conflicts': 'This month has conflicts: settle them first.', 'months-not-approved': 'Every person’s month must be approved before the lock.', 'no-answer': 'The server did not answer. If you tried several times, wait a minute and try again.', 'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
+    'insufficient-leave': 'This leave is more than your balance; the company’s rule does not allow it.', 'month-locked': 'This month is locked.', 'month-conflicts': 'This month has conflicts: settle them first.', 'months-not-approved': 'Every person’s month must be approved before the lock.', 'leave-span': 'A leave request covers at most a year: split a longer one.', 'no-answer': 'The server did not answer. If you tried several times, wait a minute and try again.', 'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
     'invalid-code': 'The code is not correct.', 'mfa-required': 'Enter the code from your authenticator app.',
     'password-policy': 'The password does not meet the policy.', 'invalid-or-expired-token': 'The link is invalid or has expired. Ask for a new one.',
     'mfa-enrolment-required': 'This company requires two-step sign-in for your role. Turn it on in your account first.', busy: 'The server is busy. Try again in a moment.',
@@ -110,7 +110,7 @@ export const en = {
     inReport: 'In an approved daily report', entryHint: 'Everyone is present by default: change only the exceptions. Approved daily site reports, leave and trip orders are added on their own.',
     statuses: { present: 'Present', absent: 'Absent', sick: 'Sick', leave: 'Leave', mission: 'Trip', off: 'Day off', unrecorded: 'Not recorded' },
     codes: { present: 'P', absent: 'A', sick: 'S', leave: 'L', mission: 'T', off: '·', unrecorded: '?' },
-    conflictKinds: { 'present-on-leave': 'present while on leave', 'present-on-mission': 'present while on a trip', 'absent-but-reported': 'absent in the entry, present in a daily report', 'sick-but-reported': 'sick in the entry, present in a daily report' },
+    conflictKinds: { 'hours-differ': 'the daily entry and the daily reports give different hours', 'present-on-leave': 'present while on leave', 'present-on-mission': 'present while on a trip', 'absent-but-reported': 'absent in the entry, present in a daily report', 'sick-but-reported': 'sick in the entry, present in a daily report' },
     conflictLegend: 'Two sources do not agree: a person settles it',
   },
   employees: {

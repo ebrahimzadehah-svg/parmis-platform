@@ -15,8 +15,16 @@ describe('daily attendance (ADR-058)', () => {
     expect(attendanceDay('2027-03-20', cal, [], true, false)).toMatchObject({ status: 'leave', conflict: null });
     expect(attendanceDay('2027-03-20', cal, [], false, true)).toMatchObject({ status: 'mission', conflict: null });
   });
-  it('present: the largest hours of the sources, never their sum', () => {
-    expect(attendanceDay('2027-03-20', cal, [site(6), group('present', 8)], false, false)).toMatchObject({ status: 'present', hours: 8, conflict: null });
+  it('hours (AUD-006): the same day seen twice is not doubled; reports add up; a difference is a conflict', () => {
+    /* (1) the same 8-hour day from the entry and a report: 8 h, no conflict */
+    expect(attendanceDay('2027-03-20', cal, [site(8), group('present', 8)], false, false)).toMatchObject({ status: 'present', hours: 8, conflict: null });
+    /* (2) entry 8 h, report 7 h: the difference is shown, 8 h is not certified */
+    expect(attendanceDay('2027-03-20', cal, [site(7), group('present', 8)], false, false)).toMatchObject({ status: 'present', conflict: 'hours-differ' });
+    /* (3) two approved reports (two assignments) of 4 h: 8 h */
+    expect(attendanceDay('2027-03-20', cal, [site(4), site(4)], false, false)).toMatchObject({ status: 'present', hours: 8, conflict: null });
+    expect(attendanceDay('2027-03-20', cal, [site(4), site(4), group('present', 8)], false, false).conflict).toBeNull();
+    /* a quarter of an hour apart or less is the same day */
+    expect(attendanceDay('2027-03-20', cal, [site(8), group('present', 8.2)], false, false).conflict).toBeNull();
   });
   it('two sources that do not agree make a conflict; nothing is picked', () => {
     expect(attendanceDay('2027-03-20', cal, [site()], true, false).conflict).toBe('present-on-leave');
