@@ -149,7 +149,7 @@ export class FormsService implements OnModuleInit {
     if (!d.current_version_id) {
       /* first use: the company adopts PAX's current library version of this form (recorded); a build whose library has
          no such item keeps the built-in fields, as before the library */
-      /* MUTATION PROBE (C-2): no adoption on first use */
+      await this.library.adoptOnFirstUse(trx, ctx, `form.${t.key}`);
       d = (await lockDef())!;
       if (!d.current_version_id) {
         const vid = toBin(uuidv7());
