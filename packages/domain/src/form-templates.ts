@@ -348,11 +348,17 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
 export const formTemplate = (key: string) => FORM_TEMPLATES.find((t) => t.key === key) ?? null;
 
 /* the shipped approval route of a form: one stage per signature, two days each; a stage whose role the requester holds
-   is skipped (legacy: the project manager does not approve his own leave twice) */
+   is skipped (legacy: the project manager does not approve his own leave twice). The project manager's stage applies
+   only to a form about a project: a company request (leave, advance…) has no project manager, and nobody else signs in
+   that role's place (owner's decision 1405/09/12, AUD-002) */
+export const PROJECT_ONLY_RESOLVERS: ReadonlySet<string> = new Set(['role:project-manager']);
 export function formRoute(t: FormTemplate): DefinitionVersion {
   return {
     thresholds: {}, options: { merge: true, same: true, allowSelfWhenNoOther: false },
-    stages: t.stages.map((s) => ({ key: s.key, name: s.label.en, kind: 'approve' as const, completion: 'one' as const, groups: [{ label: s.label.en, resolver: s.resolver }], slaDays: 2, skipIfRequesterInRole: s.resolver.startsWith('role:') })),
+    stages: t.stages.map((s) => ({
+      key: s.key, name: s.label.en, kind: 'approve' as const, completion: 'one' as const, groups: [{ label: s.label.en, resolver: s.resolver }], slaDays: 2, skipIfRequesterInRole: s.resolver.startsWith('role:'),
+      ...(t.scope === 'either' && PROJECT_ONLY_RESOLVERS.has(s.resolver) ? { condition: { not: { field: 'project_id', op: 'is_null' as const } } } : {}),
+    })),
   };
 }
 

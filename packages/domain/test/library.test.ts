@@ -110,3 +110,21 @@ describe('library forms (C-2): the ready-made forms are library content that pas
     expect(LIBRARY_CONTENT_CHECKS['form@1']!({ templateKey: 'leave', definition: { schemaVersion: 1, fields: [{ key: 'Bad Key', type: 'text', label: { fa: 'a', en: 'a', fr: 'a' } }] } }).length).toBeGreaterThan(0);
   });
 });
+
+describe('form routes: the project manager signs only forms about a project (owner 1405/09/12)', () => {
+  it('a company request skips the project manager; a project request keeps it; no company form is left without an approver', async () => {
+    const { FORM_TEMPLATES, formRoute } = await import('../src/form-templates');
+    const { resolveRoute } = await import('../src/workflow');
+    const people = (r: string) => (r === 'role:requester' ? [] : [`${r}-holder`]);
+    const leave = FORM_TEMPLATES.find((t) => t.key === 'leave')!;
+    const company = resolveRoute(formRoute(leave), { project_id: null }, 'requester', people, ['admin']);
+    const project = resolveRoute(formRoute(leave), { project_id: 'p1' }, 'requester', people, ['admin']);
+    expect(company.stages.find((s) => s.key === 'pm')?.skipped).toBe('condition');
+    expect(project.stages.find((s) => s.key === 'pm')?.skipped).toBeNull();
+    for (const t of FORM_TEMPLATES.filter((x) => x.scope === 'either' && x.approval)) {
+      const r = resolveRoute(formRoute(t), { project_id: null }, 'requester', people, ['admin']);
+      expect(r.error, t.key).toBeFalsy();
+      expect(r.stages.some((s) => !s.skipped && s.kind !== 'notify'), t.key).toBe(true);
+    }
+  });
+});

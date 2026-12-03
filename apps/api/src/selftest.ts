@@ -1103,6 +1103,11 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     /* company-wide form: company number; a project-only member is asked for a project */
     const c1 = await forms.create(ctxOf(hr), { form: 'advance', projectId: null, data: { p: hr, amt: 1500, cur: 'EUR' }, submit: true });
     record('forms: a company form gets a company number', /^AD-\d{4}-0001$/.test(c1.number ?? ''), c1.number ?? '');
+    /* owner 1405/09/12: a company request has no project manager stage, so nobody signs in that role's place */
+    const c1r = (await forms.get(ctxOf(hr), c1.id)).request;
+    const c1pm = c1r?.route.find((x: { key: string }) => x.key === 'pm');
+    record('forms: a company request skips the project manager\'s stage (no stand-in signs it); the other stages stay', !!c1pm && !!c1pm.skipped && !!c1r?.route.some((x: { key: string; skipped: unknown }) => x.key !== 'pm' && !x.skipped),
+      JSON.stringify(c1r?.route.map((x: { key: string; skipped: unknown }) => [x.key, x.skipped])));
     record('forms: a project member filing a company form is asked for a project', (await slug(forms.create(ctxOf(emp), { form: 'advance', projectId: null, data: {} }))) === 'project-required');
     record('forms: a project form needs its project', (await slug(forms.create(ctxOf(dcc), { form: 'transmittal', projectId: null, data: {} }))) === 'project-required');
 
