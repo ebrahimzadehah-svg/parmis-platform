@@ -52,7 +52,7 @@ A graph with a transition to a step that does not exist, a second start, an unre
 
 ## 6. Not done yet
 
-- A recorded **binding snapshot** per revision (which company role answered each symbolic role at activation). Today roles resolve live at each step.
+- A **binding snapshot per revision**: which company role answered each symbolic role when the version was taken. Today this is recorded **per run**. When a step of a run starts, the people its roles resolved to in the record's scope are stored with that step (`wf_stage_assignees`), and a step's history shows who acted. A snapshot at revision level would add the role-to-role mapping at activation, which matters only once companies can rename or map roles.
 - The browser variant of a run whose approver loses the role mid-run.
 
 Both are tracked under C-3b in `docs/strategy/PAX_LIBRARY_ARCHITECTURE.md`.
