@@ -183,7 +183,7 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
     } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
   const step = async (s: string) => {
-    try { const x = await api<{ number: number | null; reversalId: string | null }>('POST', `/finance/vouchers/${d!.id}/step`, { body: { step: s === 'post' ? 'uncheck' : s /* MUTATION PROBE */, note: note.trim() || null, expectedVersion: d!.version } }); invalidate('finance'); if (s === 'reverse' && x.reversalId) navigate(`/finance/voucher/${x.reversalId}`); }
+    try { const x = await api<{ number: number | null; reversalId: string | null }>('POST', `/finance/vouchers/${d!.id}/step`, { body: { step: s, note: note.trim() || null, expectedVersion: d!.version } }); invalidate('finance'); if (s === 'reverse' && x.reversalId) navigate(`/finance/voucher/${x.reversalId}`); }
     catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
   const issueOf = (i: number) => d?.check.lines.filter((x) => x.index === i).map((x) => (f.issues as Record<string, string>)[x.issue] ?? x.issue).join('، ');
