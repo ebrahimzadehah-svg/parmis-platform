@@ -12,7 +12,8 @@ import { ProblemException } from '../../../kernel/problem';
 import { ENTITLEMENT_SOURCE, type EntitlementSource } from '../../../kernel/tokens';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
-import { GlobalLibraryService } from '../../platform/public-api';
+import { GlobalLibraryService, type RecallNotice } from '../../platform/public-api';
+import { QueueService } from '../../jobs/public-api';
 import { NotificationService } from '../../notification/public-api';
 import { LibraryTargets } from './targets';
 
@@ -33,7 +34,10 @@ export class LibraryService {
     @Inject(ENTITLEMENT_SOURCE) private readonly entitlements: EntitlementSource,
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
-  ) {}
+    @Inject(QueueService) private readonly queue: QueueService,
+  ) {
+    this.global.onRecall((tenantId, n) => this.queueRecallNotice(tenantId, n));
+  }
 
   private async entitled(ctx: RequestContext): Promise<Set<string>> {
     const snap = await this.entitlements.snapshot(ctx.tenantId!);
@@ -243,27 +247,30 @@ export class LibraryService {
     };
   }
 
-  /* AUD-LIB-004: after PAX recalls a version, every company that adopted it is told: its Library Managers and its
-     administrators get a notice with the reason, and the company's audit trail records it. Nothing the company made is
-     changed: a person reviews it. Returns how many companies were told. */
-  async notifyRecall(key: string, versionNo: number, reason: string): Promise<{ companies: number; people: number }> {
-    const tenants = await this.database.platform().selectFrom('plat_tenants').select('id').where('status', '!=', 'deleted').execute();
-    let companies = 0; let people = 0;
-    for (const t of tenants) {
-      const tid = fromBin(t.id);
-      const ctx: RequestContext = systemContext('library-recall', 'library', tid);
-      const db = this.database.tenant(ctx);
-      const hit = await db.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select(['i.id', 'i.item_key']).where('i.origin', '=', 'pax').where('i.origin_key', '=', key).where('v.origin_version_no', '=', versionNo).executeTakeFirst();
-      if (!hit) continue;
-      const company = { legalEntityId: null, orgUnitId: null, projectId: null };
-      const to = new Set([...(await this.company.holdersOf(db, 'library-manager', company)), ...(await this.company.holdersOf(db, 'company-admin', company))]);
-      await db.transaction().execute(async (trx) => {
-        for (const u of to) if (await this.notifications.notify(trx, { recipientUserId: u, kind: 'library.recalled', title: `PAX recalled ${key} v${versionNo}`, body: reason.slice(0, 500), link: '/library?view=mine' })) people++;
-        await this.audit.record(trx, ctx, { action: 'library.recall-notified', objectModule: 'library', objectType: 'item', objectId: fromBin(hit.id), changes: { key, version: versionNo, reason: reason.slice(0, 500), told: to.size } });
-      });
-      companies++;
-    }
-    return { companies, people };
+  /* AUD-LIB-004: after PAX recalls a version, a company that adopted it gets a queued notice job (retried if it fails;
+     one per company and version). Returns false for a company that never adopted that version. */
+  async queueRecallNotice(tenantId: string, n: RecallNotice): Promise<boolean> {
+    const ctx: RequestContext = systemContext('library-recall', 'library', tenantId);
+    const db = this.database.tenant(ctx);
+    const hit = await db.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select('i.id').where('i.origin', '=', 'pax').where('i.origin_key', '=', n.key).where('v.origin_version_no', '=', n.versionNo).executeTakeFirst();
+    if (!hit) return false;
+    await this.queue.enqueue(db, 'library.recall-notify', n, { dedupKey: `lib-recall:${n.key}:${n.versionNo}` });
+    return true;
+  }
+
+  /* The queued job: the company's Library Managers and administrators get a notice with the reason, and the company's
+     audit trail records it. Nothing the company made is changed: a person reviews it. */
+  async notifyRecall(ctx: RequestContext, n: RecallNotice): Promise<{ people: number }> {
+    const db = this.database.tenant(ctx);
+    const hit = await db.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select(['i.id']).where('i.origin', '=', 'pax').where('i.origin_key', '=', n.key).where('v.origin_version_no', '=', n.versionNo).executeTakeFirst();
+    if (!hit) return { people: 0 };
+    const to = new Set([...(await this.company.holdersOf(db, 'library-manager', COMPANY)), ...(await this.company.holdersOf(db, 'company-admin', COMPANY))]);
+    let people = 0;
+    await db.transaction().execute(async (trx) => {
+      for (const u of to) if (await this.notifications.notify(trx, { recipientUserId: u, kind: 'library.recalled', title: `PAX recalled ${n.key} v${n.versionNo}`, body: n.reason.slice(0, 500), link: '/library?view=mine' })) people++;
+      await this.audit.record(trx, ctx, { action: 'library.recall-notified', objectModule: 'library', objectType: 'item', objectId: fromBin(hit.id), changes: { key: n.key, version: n.versionNo, reason: n.reason.slice(0, 500), told: to.size } });
+    });
+    return { people };
   }
 
   /* The engine tells the library its record of an adopted template was edited by the company: it is now customised,

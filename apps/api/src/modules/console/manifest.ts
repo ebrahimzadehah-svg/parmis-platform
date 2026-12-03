@@ -8,6 +8,6 @@ export const manifest = defineManifest({
   kind: 'platform',
   tablePrefix: 'cns_',
   entitlement: null,
-  dependsOn: { required: ['platform', 'identity', 'company-core', 'jobs', 'audit', 'library'] },
+  dependsOn: { required: ['platform', 'identity', 'company-core', 'jobs', 'audit'] },
   permissions: [],
 });

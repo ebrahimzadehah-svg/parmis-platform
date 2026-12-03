@@ -30,6 +30,10 @@ const GOVERNANCE_TITLES: Record<string, [number, string]> = {
   'invalid-content': [400, 'The content does not pass its contract or its engine\'s rules'],
 };
 
+export interface RecallNotice { key: string; versionNo: number; reason: string }
+/* true when the company had adopted the recalled version and its notice is queued */
+export type RecallListener = (tenantId: string, n: RecallNotice) => Promise<boolean>;
+
 export interface SeedItem extends LibraryGlobalItemBody { payloadType: string; payload: unknown; meta: LibraryMeta; validity: Validity; changeNote: { fa: string; en: string; fr: string } }
 
 @Injectable()
@@ -155,6 +159,19 @@ export class GlobalLibraryService {
       if (wasCurrent) await trx.updateTable('plat_lib_items').set({ current_version_no: null, updated_at: t }).where('id', '=', i.id).execute();
       return { state: 'recalled' as const, wasCurrent };
     });
+  }
+
+  /* AUD-LIB-004: the platform owns the list of companies, so it hands a recall to each of them; what a company does with
+     it is the library module's work inside that company only (it registers here, never reads the platform database) */
+  private readonly recallListeners: RecallListener[] = [];
+  onRecall(l: RecallListener): void { this.recallListeners.push(l); }
+  async announceRecall(n: RecallNotice): Promise<{ companies: number; failed: number }> {
+    const tenants = await this.db.selectFrom('plat_tenants').select('id').where('status', '!=', 'deleted').execute();
+    let companies = 0; let failed = 0;
+    for (const t of tenants) for (const l of this.recallListeners) {
+      try { if (await l(fromBin(t.id), n)) companies++; } catch { failed++; }
+    }
+    return { companies, failed };
   }
 
   /* the recalled versions, for the companies' view of what they adopted */
