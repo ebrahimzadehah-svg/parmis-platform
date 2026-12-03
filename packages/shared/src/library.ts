@@ -12,7 +12,7 @@ export interface LibraryCategoryDef { key: string; module: ModuleId; payload: st
 export const LIBRARY_CATEGORIES = [
   { key: 'checklist', module: 'quality', payload: 'checklist@1', status: 'available' },
   { key: 'form', module: 'forms', payload: 'form@1', status: 'available' },
-  { key: 'procedure', module: 'workflow', payload: null, status: 'planned' },
+  { key: 'procedure', module: 'workflow', payload: 'procedure@1', status: 'available' },
   { key: 'report-template', module: 'reporting', payload: null, status: 'planned' },
   { key: 'dashboard-template', module: 'reporting', payload: null, status: 'planned' },
   { key: 'kpi-template', module: 'hse-quality', payload: null, status: 'planned' },
@@ -42,6 +42,12 @@ export const LIBRARY_PAYLOADS = {
   'form@1': z.strictObject({
     templateKey: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/),
     definition: z.strictObject({ schemaVersion: z.literal(1), fields: z.array(z.record(z.string(), z.unknown())).min(1).max(120) }),
+  }),
+  /* ADR-054 C-3: the graph of a ready-made PAX procedure (stages, deadlines, escalation, controls). Its subject and its
+     controls that may never be dropped come with the procedure in the running build (workflow registry) */
+  'procedure@1': z.strictObject({
+    procKey: z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+){2}$/).max(80),
+    graph: z.strictObject({ nodes: z.array(z.record(z.string(), z.unknown())).min(2).max(80), edges: z.array(z.record(z.string(), z.unknown())).min(1).max(200) }),
   }),
 } as const;
 export type LibraryPayloadType = keyof typeof LIBRARY_PAYLOADS;

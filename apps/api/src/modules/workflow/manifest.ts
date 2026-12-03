@@ -7,7 +7,7 @@ export const manifest = defineManifest({
   kind: 'shared-service',
   tablePrefix: 'wf_',
   entitlement: null,
-  dependsOn: { required: ['company-core', 'jobs', 'notification', 'audit', 'identity', 'documents'] },
+  dependsOn: { required: ['company-core', 'jobs', 'notification', 'audit', 'identity', 'documents', 'library'] },
   permissions: [
     'workflow.definition.view', 'workflow.definition.manage',
     'workflow.request.view', 'workflow.request.override', 'workflow.request.reassign',

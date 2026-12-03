@@ -2390,9 +2390,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         await mig.updateTable('plat_lib_versions').set({ payload: typeof row.payload === 'string' ? row.payload : JSON.stringify(row.payload) }).where('id', '=', row.id).execute();
         record('library: a published version whose content was changed fails its integrity check and is not served', tampered === 'integrity' && (await G.readForCompanies(LKEY, 1)).version.payload !== null);
         /* a planned category cannot be written yet */
-        const fkey = `procedure.selftest-${Date.now().toString(36)}`;
-        await G.createItem({ key: fkey, category: 'procedure', title: l3('Selftest procedure'), summary: null, tags: [], industries: [], countries: [] }, sA);
-        record('library: a planned category (procedures, until C-3) is shown but cannot be written or adopted', (await slug(G.saveDraft(fkey, { changeKind: 'major', changeNote: l3('x'), payload: {}, meta: lmeta }, sA))) === 'category-planned');
+        const fkey = `report-template.selftest-${Date.now().toString(36)}`;
+        await G.createItem({ key: fkey, category: 'report-template', title: l3('Selftest report template'), summary: null, tags: [], industries: [], countries: [] }, sA);
+        record('library: a planned category (report templates) is shown but cannot be written or adopted', (await slug(G.saveDraft(fkey, { changeKind: 'major', changeNote: l3('x'), payload: {}, meta: lmeta }, sA))) === 'category-planned');
         await mig.deleteFrom('plat_lib_items').where('item_key', '=', fkey).execute();
 
         /* the company: library manager adopts; quality control fills a checklist with it */
@@ -2530,6 +2530,44 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', FKEY).executeTakeFirst();
           if (it) { await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute(); }
         }
+        /* ---------- ADR-054 C-3: procedures are library content ---------- */
+        const procItems = [...(await G.currentContents('procedure')).keys()];
+        record('procedures: the ready-made incident procedures are in the library (C-3)', procItems.filter((k) => k.startsWith('procedure.hse-quality.incident.')).length === 3, procItems.join(','));
+        const firstProc = await tdb2.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select(['i.origin_key', 'v.note', 'i.engine_key']).where('i.category', '=', 'procedure').where('v.note', '=', 'first-use').executeTakeFirst();
+        record('procedures: the company\'s first incident adopted the library\'s procedure for its profile and recorded it (C-3)', !!firstProc && String(firstProc.origin_key) === `procedure.${firstProc.engine_key}`, JSON.stringify(firstProc ?? null));
+        const runRow = await tdb2.selectFrom('wf_procedure_runs as r').innerJoin('wf_procedures as p', 'p.id', 'r.procedure_id').select(['r.id', 'r.version_id', 'p.proc_key', 'p.id as pid', 'p.current_version_id']).orderBy('r.started_at').executeTakeFirst();
+        const PKEY = `procedure.selftest-${Date.now().toString(36)}`;
+        const ppub = async (no: number) => { await G.step(PKEY, no, 'submit', sA, 'operator', null); await G.step(PKEY, no, 'accept-review', sB, 'operator', null); await G.step(PKEY, no, 'publish', sC, 'owner', null); };
+        if (runRow) {
+          try {
+            const g0 = (await tdb2.selectFrom('wf_procedure_versions').select('graph').where('id', '=', runRow.current_version_id).executeTakeFirstOrThrow()).graph;
+            const curGraph = (typeof g0 === 'string' ? JSON.parse(g0) : g0) as { nodes: { kind: string; name: Record<string, string>; control?: string }[]; edges: unknown[] };
+            const pmeta = { ...lmeta, dependencies: { modules: ['hse-quality'], items: [] } };
+            await G.createItem({ key: PKEY, category: 'procedure', title: l3('Selftest incident procedure'), summary: null, tags: [], industries: [], countries: ['INTL'] }, sA);
+            const dropped = { ...curGraph, nodes: curGraph.nodes.map((n) => ({ ...n, control: undefined })) };
+            const badProc = await G.saveDraft(PKEY, { changeKind: 'major', changeNote: l3('bad'), payload: { procKey: runRow.proc_key, graph: dropped }, meta: pmeta }, sA);
+            record('procedures: a library procedure that drops a mandatory control is not accepted (C-3)', badProc.issues.some((x) => x.message === 'mandatory-control'), JSON.stringify(badProc.issues.slice(0, 3)));
+            await G.saveDraft(PKEY, { changeKind: 'major', changeNote: l3('v1'), payload: { procKey: runRow.proc_key, graph: curGraph }, meta: pmeta }, sA);
+            await ppub(1);
+            await L.adopt(ctxOf(sup), PKEY, { versionNo: 1 });
+            const relabel = { ...curGraph, nodes: curGraph.nodes.map((n, k) => (k === 1 ? { ...n, name: { ...n.name, en: `${n.name.en} (selftest v2)` } } : n)) };
+            await G.saveDraft(PKEY, { changeKind: 'minor', changeNote: l3('v2'), payload: { procKey: runRow.proc_key, graph: relabel }, meta: pmeta }, sA);
+            await ppub(2);
+            const verCount = async () => Number((await tdb2.selectFrom('wf_procedure_versions').select((eb) => eb.fn.countAll().as('n')).where('procedure_id', '=', runRow.pid).executeTakeFirstOrThrow()).n);
+            const before = await verCount();
+            const offeredP = (await L.mine(ctxOf(sup))).items.find((x) => x.key === PKEY);
+            record('procedures: a newer PAX version of a procedure is offered and changes nothing by itself (C-3)', offeredP?.update?.state === 'update-available' && (await verCount()) === before, JSON.stringify(offeredP?.update));
+            await L.decide(ctxOf(sup), PKEY, { decision: 'take-new', versionNo: 2 });
+            const nowP = await tdb2.selectFrom('wf_procedures').select('current_version_id').where('id', '=', runRow.pid).executeTakeFirstOrThrow();
+            const nowG = await tdb2.selectFrom('wf_procedure_versions').select('graph').where('id', '=', nowP.current_version_id).executeTakeFirstOrThrow();
+            const stillRun = await tdb2.selectFrom('wf_procedure_runs').select('version_id').where('id', '=', runRow.id).executeTakeFirstOrThrow();
+            record('procedures: taking it makes the procedure\'s next version; a run already started keeps the version it started with (C-3)',
+              (await verCount()) === before + 1 && JSON.stringify(nowG.graph).includes('(selftest v2)') && fromBinId(stillRun.version_id) === fromBinId(runRow.version_id) && fromBinId(nowP.current_version_id) !== fromBinId(runRow.version_id));
+          } finally {
+            const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', PKEY).executeTakeFirst();
+            if (it) { await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute(); }
+          }
+        } else record('procedures: a run exists in the selftest company to show its version is kept (C-3)', false, 'no run');
       } finally {
         /* global selftest content does not stay */
         for (const k of [LKEY, `${LKEY}-dep`]) {

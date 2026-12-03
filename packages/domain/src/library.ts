@@ -4,6 +4,8 @@
 import { checkTemplate, type ChecklistTemplate } from './quality-audit';
 import { checkFormDefinition, type FormDefinition } from './forms';
 import { formTemplate } from './form-templates';
+import { checkProcedure, type ProcedureGraph } from './procedure';
+import { HSE_PROCEDURE_CONTROLS } from './hse-procedures';
 
 /* ---------------------------------------------------------------- governance of global content (console) */
 export type LibraryStep = 'submit' | 'accept-review' | 'return' | 'publish' | 'retire';
@@ -136,4 +138,16 @@ export const LIBRARY_CONTENT_CHECKS: Readonly<Record<string, (payload: unknown) 
       ...checkFormDefinition(f.definition).map((m) => ({ path: `definition.${m.split(':')[0]}`, code: (m.split(': ')[1] ?? m).trim() })),
     ];
   },
+  /* the procedure engine's own rules on the graph, with the controls its procedure may never drop */
+  'procedure@1': (p) => {
+    const x = p as { procKey: string; graph: ProcedureGraph };
+    const controls = LIBRARY_PROCEDURE_CONTROLS[x.procKey];
+    if (!controls) return [{ path: 'procKey', code: 'unknown-procedure' }];
+    return checkProcedure(x.graph, controls).map((i) => ({ path: `graph.${i.path}`, code: i.code }));
+  },
 };
+
+/* The ready-made procedures of the build a library procedure may stand for, with their mandatory controls (C-3) */
+export const LIBRARY_PROCEDURE_CONTROLS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  (['essentials', 'professional', 'enterprise'] as const).map((k) => [`hse-quality.incident.${k}`, HSE_PROCEDURE_CONTROLS]),
+);

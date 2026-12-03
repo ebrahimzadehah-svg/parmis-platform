@@ -762,7 +762,7 @@ export const en = {
     validityHelp: 'Published by PAX does not mean confirmed by a specialist, nor legal compliance. Acceptance values come from your project specification.',
     version: 'Version {v}', references: 'References', industries: 'Industries', preview: 'Preview', adopt: 'Adopt', adopted: 'Adopted (v{v})',
     adoptTitle: 'Adopt “{t}”', adoptHelp: 'A template is created in your company from version {v}. You can then adapt it; newer PAX versions are offered to you, never applied by themselves.', adoptReason: 'Reason (optional)', adoptedToast: 'Adopted: the template is in your company', open: 'Open the template',
-    items: '{n} items', changeNote: 'What changed', manageOnly: 'Only the Library Manager adopts templates.', fields: '{n} fields', required: 'required', formFirstUse: 'A ready-made form is adopted from PAX automatically the first time someone in your company fills it in; newer PAX versions are then offered here.',
+    items: '{n} items', changeNote: 'What changed', manageOnly: 'Only the Library Manager adopts templates.', stages: '{n} stages', fields: '{n} fields', required: 'required', formFirstUse: 'A ready-made form is adopted from PAX automatically the first time someone in your company fills it in; newer PAX versions are then offered here.',
     empty: 'No template in this category yet', emptyHint: 'PAX publishes templates after review. Coming categories are shown with their status.',
     mineEmpty: 'Your company has not adopted any template yet', mineEmptyHint: 'Adopt one from the PAX library.',
     origin: { pax: 'From PAX v{v}', company: 'Your company' }, customized: 'Adapted by your company',

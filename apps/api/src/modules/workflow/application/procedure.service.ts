@@ -5,11 +5,11 @@
    warning, breach, escalation) as queued jobs, which run from Cron whether or not anyone is signed in, and do nothing
    once the deadline is met, moved or cancelled. An original due date is never rewritten: an extension is a row with a
    reason and a decision by someone other than the requester; a deadline the law sets is never extended here. */
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  clock, completeStage, deadlineFor, evalCondition, isHuman, ladderTimes, reopenAt, startRun,
+  canonicalJson, checkProcedure, clock, completeStage, deadlineFor, evalCondition, isHuman, ladderTimes, reopenAt, startRun,
   type DeadlineKind, type DeadlineTrigger, type Effect, type LadderStep, type ProcedureGraph, type ProcNode, type RouteContext, type RunState, type Text,
 } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
@@ -21,6 +21,7 @@ import { CalendarService, CompanyService } from '../../company-core/public-api';
 import { OutboxService, QueueService } from '../../jobs/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { NotificationService } from '../../notification/public-api';
+import { LibraryService, LibraryTargets, type MaterializeInput } from '../../library/public-api';
 
 type Row = Record<string, any>;
 const instant = (t: number) => new Date(t).toISOString().slice(0, 23).replace('T', ' ');
@@ -53,7 +54,7 @@ const OBLIGATION_LADDER: LadderStep[] = [
 ];
 
 @Injectable()
-export class ProcedureService {
+export class ProcedureService implements OnModuleInit {
   constructor(
     @Inject(Database) private readonly database: Database,
     @Inject(REGISTRY) private readonly registry: RegistryRef,
@@ -64,25 +65,62 @@ export class ProcedureService {
     @Inject(QueueService) private readonly queue: QueueService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(LibraryTargets) private readonly libraryTargets: LibraryTargets,
+    @Inject(LibraryService) private readonly library: LibraryService,
   ) {}
+
+  /* ADR-054 C-3: the ready-made procedures are library content; the procedure engine turns an adopted version into the
+     company's next version of that procedure. A run keeps the version it started with. */
+  onModuleInit(): void {
+    this.libraryTargets.register({ category: 'procedure', module: 'workflow', payloadType: 'procedure@1', materialize: (trx, _ctx, actor, input) => this.materializeProcedure(trx, actor, input) });
+  }
+
+  private async materializeProcedure(trx: Kysely<any>, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }> {
+    const p = input.payload as { procKey: string; graph: ProcedureGraph };
+    const spec = this.registry.procedures.get(p.procKey);
+    if (!spec) throw new ProblemException(409, 'unknown-procedure', 'This build has no such procedure');
+    const issues = checkProcedure(p.graph, spec.mandatoryControls ?? []);
+    if (issues.length) throw new ProblemException(400, 'validation', 'The procedure is not valid', {}, issues.map((i) => ({ path: i.path, message: i.code })));
+    const row = await this.procedureRow(trx, p.procKey, spec);
+    const last = await trx.selectFrom('wf_procedure_versions').select((eb) => eb.fn.max('version_no').as('n')).where('procedure_id', '=', row.id).executeTakeFirst();
+    const versionNo = Number(last?.n ?? 0) + 1; const vid = uuidv7();
+    await trx.insertInto('wf_procedure_versions').values({ id: toBin(vid), procedure_id: row.id, version_no: versionNo, status: 'published', graph: JSON.stringify(p.graph), note: 'PAX library', published_at: instant(Date.now()), approved_by: /^[0-9a-f-]{36}$/i.test(actor) ? toBin(actor) : null }).execute();
+    await trx.updateTable('wf_procedures').set({ current_version_id: toBin(vid) }).where('id', '=', row.id).execute();
+    return { engineKey: p.procKey, ref: { procedure: p.procKey, version: versionNo } };
+  }
+
+  /* the company's row of a procedure, made if needed, then locked: two first uses at once wait for each other */
+  private async procedureRow(db: Kysely<any>, key: string, spec: { subject: { module: string; type: string }; name: unknown }) {
+    await db.insertInto('wf_procedures').values({ id: toBin(uuidv7()), proc_key: key, subject_module: spec.subject.module, subject_type: spec.subject.type, name: JSON.stringify(spec.name), status: 'active', origin: 'shipped' })
+      .onDuplicateKeyUpdate({ proc_key: key }).execute();
+    return db.selectFrom('wf_procedures').selectAll().where('proc_key', '=', key).forUpdate().executeTakeFirstOrThrow();
+  }
 
   /* ---------------------------------------------------------------- versions */
 
-  /* the published version of a procedure; the shipped one is installed in the company the first time */
-  async published(db: Kysely<any>, key: string): Promise<{ procedureId: string; versionId: string; versionNo: number; graph: ProcedureGraph }> {
+  /* the published version of a procedure. The first time, the company adopts PAX's current library version of it
+     (recorded); a build whose library has no such item installs its shipped graph, as before the library. A procedure
+     installed before the library is linked to library version 1 only when its graph is exactly that version's. */
+  async published(db: Kysely<any>, key: string, ctx?: RequestContext): Promise<{ procedureId: string; versionId: string; versionNo: number; graph: ProcedureGraph }> {
     let p = await db.selectFrom('wf_procedures').selectAll().where('proc_key', '=', key).executeTakeFirst();
-    if (!p) {
+    if (!p?.current_version_id) {
       const spec = this.registry.procedures.get(key);
       if (!spec) throw new ProblemException(400, 'validation', `Unknown procedure ${key}`);
-      const pid = uuidv7(); const vid = uuidv7();
-      await db.insertInto('wf_procedures').values({ id: toBin(pid), proc_key: key, subject_module: spec.subject.module, subject_type: spec.subject.type, name: JSON.stringify(spec.name), status: 'active', origin: 'shipped' })
-        .onDuplicateKeyUpdate({ proc_key: key }).execute();
-      p = await db.selectFrom('wf_procedures').selectAll().where('proc_key', '=', key).executeTakeFirstOrThrow();
+      p = await this.procedureRow(db, key, spec);
+      if (!p.current_version_id && ctx) {
+        await this.library.adoptOnFirstUse(db, ctx, `procedure.${key}`);
+        p = await this.procedureRow(db, key, spec);
+      }
       if (!p.current_version_id) {
+        const vid = uuidv7();
         await db.insertInto('wf_procedure_versions').values({ id: toBin(vid), procedure_id: p.id, version_no: 1, status: 'published', graph: JSON.stringify(spec.graph), note: 'PAX starter template', published_at: instant(Date.now()) }).execute();
         await db.updateTable('wf_procedures').set({ current_version_id: toBin(vid) }).where('id', '=', p.id).execute();
         p = await db.selectFrom('wf_procedures').selectAll().where('proc_key', '=', key).executeTakeFirstOrThrow();
       }
+    } else if (ctx) {
+      const cur = await db.selectFrom('wf_procedure_versions').select('graph').where('id', '=', p.current_version_id).executeTakeFirstOrThrow();
+      const mine = canonicalJson(json<ProcedureGraph>(cur.graph));
+      await this.library.linkOnEvidence(db, ctx, `procedure.${key}`, 1, key, (payload) => canonicalJson((payload as { graph: unknown }).graph) === mine);
     }
     const v = await db.selectFrom('wf_procedure_versions').select(['id', 'version_no', 'graph']).where('id', '=', p.current_version_id).executeTakeFirstOrThrow();
     return { procedureId: fromBin(p.id), versionId: fromBin(v.id), versionNo: Number(v.version_no), graph: json<ProcedureGraph>(v.graph) };
@@ -100,7 +138,7 @@ export class ProcedureService {
   async start(db: Kysely<any>, ctx: RequestContext, input: StartRunInput): Promise<string> {
     const open = await this.runOf(db, input.subject);
     if (open?.status === 'active') throw new ProblemException(409, 'run-open', 'This record already follows a procedure');
-    const v = await this.published(db, input.procedureKey);
+    const v = await this.published(db, input.procedureKey, ctx);
     const cal = await this.calendars.forPlace(db, input.place);
     const now = Date.now();
     const id = uuidv7();

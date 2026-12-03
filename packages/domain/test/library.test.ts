@@ -128,3 +128,16 @@ describe('form routes: the project manager signs only forms about a project (own
     }
   });
 });
+
+describe('library procedures (C-3): the ready-made incident procedures are library content checked by the procedure engine', () => {
+  it('each profile\'s procedure passes; an unknown procedure or one that drops a mandatory control is refused', async () => {
+    const { hseIncidentProcedure } = await import('../src/hse-procedures');
+    const { LIBRARY_CONTENT_CHECKS } = await import('../src/library');
+    const check = LIBRARY_CONTENT_CHECKS['procedure@1']!;
+    for (const k of ['essentials', 'professional', 'enterprise'] as const) expect(check({ procKey: `hse-quality.incident.${k}`, graph: hseIncidentProcedure(k) }), k).toEqual([]);
+    expect(check({ procKey: 'quality.ncr.unknown', graph: hseIncidentProcedure('essentials') }).map((x) => x.code)).toEqual(['unknown-procedure']);
+    const g = hseIncidentProcedure('essentials');
+    const dropped = { ...g, nodes: g.nodes.map((n) => ({ ...n, control: undefined })) };
+    expect(check({ procKey: 'hse-quality.incident.essentials', graph: dropped }).length).toBeGreaterThan(0);
+  });
+});

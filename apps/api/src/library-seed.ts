@@ -2,7 +2,7 @@
    `demo.js library-import` and labelled "system-import". Every one is a DRAFT for validity: no specialist reviewed it,
    it gives no acceptance value of its own (the project's specification or procedure decides) and it names standards
    by reference only, never their text. Later changes go through the owner console and its three people. */
-import { FORM_TEMPLATES } from '@pax/domain';
+import { FORM_TEMPLATES, hseIncidentProcedure } from '@pax/domain';
 import type { SeedItem } from './modules/platform/public-api';
 
 type Item = { id: string; text: string; type: 'pass-fail' | 'yes-no' | 'number' | 'text'; required: boolean; failNote?: boolean; failPhoto?: boolean; failOn?: 'yes' | 'no'; unit?: string | null };
@@ -76,4 +76,25 @@ export const LIBRARY_FORMS_SEED: readonly SeedItem[] = FORM_TEMPLATES.map((t): S
   tags: [t.group, t.owner], industries: [], countries: ['INTL'],
   meta: meta({ languages: ['fa', 'en', 'fr'], dependencies: { modules: ['forms'], items: [] } }),
   payload: { templateKey: t.key, definition: t.definition },
+}));
+
+/* ADR-054 C-3: the ready-made incident procedures of PAX, one per management profile (procedure.<key>), version 1.
+   A company's first incident under a profile adopts its version (recorded); a later version is offered, never applied. */
+const PROFILE_NAME = {
+  essentials: { en: 'essentials', fr: 'essentiel', fa: 'پایه' },
+  professional: { en: 'professional', fr: 'professionnel', fa: 'حرفه‌ای' },
+  enterprise: { en: 'enterprise', fr: 'entreprise', fa: 'سازمانی' },
+} as const;
+const procFirst = { en: 'First version (the ready-made procedure of PAX, not reviewed by a specialist)', fr: 'Première version (procédure prête à l’emploi de PAX, non revue par un spécialiste)', fa: 'نسخه‌ی نخست (رویه‌ی آماده‌ی PAX، بازبینی‌نشده توسط متخصص)' };
+export const LIBRARY_PROCEDURES_SEED: readonly SeedItem[] = (['essentials', 'professional', 'enterprise'] as const).map((k): SeedItem => ({
+  key: `procedure.hse-quality.incident.${k}`, category: 'procedure', payloadType: 'procedure@1', validity: 'draft', changeNote: procFirst,
+  title: { en: `Incident management (${PROFILE_NAME[k].en})`, fr: `Gestion des incidents (${PROFILE_NAME[k].fr})`, fa: `مدیریت حادثه (${PROFILE_NAME[k].fa})` },
+  summary: {
+    en: 'From the report to closure: assessment, containment, notification duties, investigation to the root cause, actions and their effectiveness, with deadlines and escalation. Deadlines that the law sets are checked against your country.',
+    fr: 'Du signalement à la clôture : évaluation, mesures conservatoires, obligations de déclaration, analyse des causes, actions et leur efficacité, avec délais et escalade. Les délais légaux sont à vérifier pour votre pays.',
+    fa: 'از گزارش تا بستن: ارزیابی، کنترل فوری، تکلیف‌های گزارش‌دهی، بررسی تا علت ریشه‌ای، اقدام‌ها و اثربخشی آن‌ها، با مهلت و ارجاع. مهلت‌های قانونی را برای کشور خود بررسی کنید.',
+  },
+  tags: ['incident', 'hse', k], industries: [], countries: ['INTL'],
+  meta: meta({ languages: ['fa', 'en', 'fr'], dependencies: { modules: ['hse-quality'], items: [] } }),
+  payload: { procKey: `hse-quality.incident.${k}`, graph: hseIncidentProcedure(k) },
 }));
