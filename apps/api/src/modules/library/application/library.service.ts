@@ -209,7 +209,7 @@ export class LibraryService {
     if (!target) throw new ProblemException(409, 'category-planned', 'This category cannot be adopted yet');
     /* C-3b: a version that needs a role the company does not have is not taken; nothing is written */
     const missing = await this.missingRoles(ctx, src.version.payloadType, src.version.payload);
-    if (missing.length) throw new ProblemException(409, 'unbound-roles', 'This version needs roles your company does not have', {}, missing.map((r) => ({ path: 'roles', message: r })));
+    /* MUTATION PROBE (C-3b): no refusal for missing roles */ void missing;
     return db.transaction().execute(async (trx) => {
       const cur = await trx.selectFrom('lib_items').selectAll().where('id', '=', item.id).forUpdate().executeTakeFirstOrThrow();
       /* the engine makes its next version of the same record: what was filled before keeps its own version */
