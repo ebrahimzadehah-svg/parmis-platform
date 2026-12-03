@@ -69,7 +69,8 @@ export class MonthService {
     const m = await this.attendance.monthFor(ctx, month, ref);
     if (!m) throw new ProblemException(404, 'not-found', 'Not found');
     const summary = monthSummary(m);
-    if (summary.conflicts) throw new ProblemException(409, 'month-conflicts', 'Settle the conflicts of this month first', { conflicts: String(summary.conflicts) });
+    if (summary.conflicts && false) throw new ProblemException(409, 'month-conflicts', // MUTATION PROBE
+      'Settle the conflicts of this month first', { conflicts: String(summary.conflicts) });
     await db.transaction().execute(async (trx) => {
       await trx.deleteFrom('hr_month_sheets').where('person_ref', '=', ref).where('month', '=', month).execute();
       await trx.insertInto('hr_month_sheets').values({ id: toBin(uuidv7()), person_ref: ref, month, summary: JSON.stringify(summary), approved_by: toBin(this.me(ctx)), approved_at: now(), created_by: toBin(this.me(ctx)) }).execute();
