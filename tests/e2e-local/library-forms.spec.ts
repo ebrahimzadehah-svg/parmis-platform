@@ -41,6 +41,13 @@ test('taking a newer version shows what it adds and changes before confirming', 
 test('a version that needs a missing role cannot be taken, and a recalled template says so with its reason', async ({ page }) => {
   await page.goto('/?lang=en#/library?view=mine');
   await expect(page.locator('[data-recalled]')).toContainText('Guardrail height check was wrong');
+  const flight = page.locator('[data-in-flight]');
+  await expect(flight).toContainText('(23)');
+  await expect(flight.getByRole('button')).toHaveCount(20);
+  await expect(flight).toContainText('and 3 more');
+  await flight.getByRole('button', { name: 'QC-CHK-001' }).click();
+  await expect(page).toHaveURL(/#\/quality\/checklist\/c1/);
+  await page.goto('/?lang=en#/library?view=mine');
   await page.getByRole('button', { name: /Take version 2/ }).nth(1).click();
   const dlg = page.getByRole('dialog');
   await expect(dlg.locator('[data-missing-roles]')).toContainText('legal-counsel');

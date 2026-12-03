@@ -2551,6 +2551,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             const notesBefore = (await tdb2.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(sup)).where('kind', '=', 'library.recalled').execute()).length;
             record('library: only an owner recalls a published version, and never without a reason (AUD-LIB-004)',
               (await slug(G.recall(LKEY, rv, sB, 'operator', 'Selftest reason long enough'))) === 'permission-denied' && (await slug(G.recall(LKEY, rv, sC, 'owner', '  '))) === 'validation');
+            /* a checklist still in draft on the adopted revision: after the recall it is listed for review */
+            const draft = await q2.saveChecklist(ctxOf(sup), W, null, { workLabel: 'Recall check', templateId: String(adopted.engine_key), answers: {}, submit: false });
             const rec = await G.recall(LKEY, rv, sC, 'owner', 'Selftest: an acceptance value was found unsafe');
             const notice = { key: LKEY, versionNo: rv, reason: 'Selftest: an acceptance value was found unsafe' };
             const ann = await G.announceRecall(notice);
@@ -2561,10 +2563,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             const notesAfter = (await tdb2.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(sup)).where('kind', '=', 'library.recalled').execute()).length;
             const mineRec = (await L.mine(ctxOf(sup))).items.find((x) => x.key === LKEY);
             const templateStill = !!adopted.engine_key && !!(await tdb2.selectFrom('qc_checklist_templates').select('id').where('id', '=', toBin(String(adopted.engine_key))).executeTakeFirst());
-            record('library: a recalled version is never served again; the companies that adopted it are told, see the reason, and keep what they made for review (AUD-LIB-004)',
+            record('library: a recalled version is never served again; the companies that adopted it are told, see the reason, and the work still in progress on it is listed for review (AUD-LIB-004)',
               rec.state === 'recalled' && (await slug(G.readForCompanies(LKEY, rv))) === 'not-found' && told.companies >= 1 && told.failed === 0 && told.queued === 1 && told.queuedAgain === 1 && notesAfter === notesBefore + 1
-              && mineRec?.recall?.reason === 'Selftest: an acceptance value was found unsafe' && templateStill,
-              JSON.stringify({ told, notes: [notesBefore, notesAfter], recall: mineRec?.recall ?? null, templateStill }));
+              && mineRec?.recall?.reason === 'Selftest: an acceptance value was found unsafe' && templateStill
+              && (mineRec?.inFlight?.total ?? 0) >= 1 && !!mineRec?.inFlight?.items.some((x) => x.link === `/quality/checklist/${draft.id}`),
+              JSON.stringify({ told, notes: [notesBefore, notesAfter], recall: mineRec?.recall ?? null, templateStill, inFlight: mineRec?.inFlight?.total ?? null }));
           } else record('library: a company adopted the selftest checklist so its recall can be shown (AUD-LIB-004)', false, 'not adopted');
         }
 

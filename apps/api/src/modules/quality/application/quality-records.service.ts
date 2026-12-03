@@ -42,7 +42,13 @@ export class QualityRecordsService implements OnModuleInit {
   /* ADR-054: quality runs the library's checklists. An adopted version becomes a company checklist template (or the next
      version of the one adopted before); the template's own rules apply, as when quality control writes one. */
   onModuleInit(): void {
-    this.libraryTargets.register({ category: 'checklist', module: 'quality', payloadType: 'checklist@1', materialize: (trx, ctx, actor, input) => this.materializeTemplate(trx, ctx, actor, input) });
+    this.libraryTargets.register({ category: 'checklist', module: 'quality', payloadType: 'checklist@1', materialize: (trx, ctx, actor, input) => this.materializeTemplate(trx, ctx, actor, input),
+      /* checklists still in draft on that template version */
+      inFlight: async (db, ref) => {
+        const q = db.selectFrom('qc_checklists').where('template_id', '=', toBin(String(ref.templateId))).where('template_version', '=', Number(ref.version)).where('state', '=', 'draft');
+        const [n, rows] = await Promise.all([q.select((eb) => eb.fn.countAll().as('n')).executeTakeFirst(), q.select(['id', 'number', 'title']).orderBy('created_at').limit(20).execute()]);
+        return { total: Number(n?.n ?? 0), items: rows.map((r) => ({ label: String(r.number ?? r.title), link: `/quality/checklist/${fromBin(r.id)}` })) };
+      } });
   }
   private async materializeTemplate(trx: Kysely<any>, ctx: RequestContext, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }> {
     const sections = (input.payload as { sections: ChecklistTemplateBody['sections'] }).sections;

@@ -232,6 +232,23 @@ export class LibraryService {
   async mine(ctx: RequestContext) {
     const db = this.database.tenant(ctx);
     const [rows, items, recalled] = await Promise.all([db.selectFrom('lib_items').selectAll().orderBy('category').orderBy('item_key').execute(), this.global.publishedItems(), this.global.recalledVersions()]);
+    /* AUD-LIB-004: for each template with a revision taken from a recalled PAX version, the engine's records still in
+       progress on that revision, for a person to review (a run keeps its version, so a later update does not end them) */
+    const inFlight = new Map<string, { total: number; items: { label: string; link: string | null }[] }>();
+    const hit = rows.filter((r: Row) => r.origin === 'pax' && recalled.some((x) => x.key === r.origin_key));
+    if (hit.length) {
+      const revs = await db.selectFrom('lib_versions').select(['item_id', 'origin_version_no', 'engine_ref']).where('item_id', 'in', hit.map((r: Row) => r.id)).execute();
+      for (const r of hit) {
+        const target = this.targets.get(r.category as string);
+        if (!target?.inFlight) continue;
+        const acc = { total: 0, items: [] as { label: string; link: string | null }[] };
+        for (const v of revs.filter((x: Row) => Buffer.compare(x.item_id, r.id) === 0 && recalled.some((y) => y.key === r.origin_key && y.versionNo === Number(x.origin_version_no)))) {
+          const f = await target.inFlight(db, json<Record<string, unknown>>(v.engine_ref, {}));
+          acc.total += f.total; acc.items.push(...f.items);
+        }
+        if (acc.total) inFlight.set(r.item_key as string, { total: acc.total, items: acc.items.slice(0, 20) });
+      }
+    }
     return {
       items: rows.map((r: Row) => {
         const g = r.origin === 'pax' ? items.find((i) => i.key === r.origin_key) : undefined;
@@ -242,6 +259,7 @@ export class LibraryService {
           update: r.origin === 'pax' ? { state: updateState(seen, g?.currentVersionNo ?? null, Boolean(r.customized), g?.status === 'retired'), latest: g?.currentVersionNo ?? null } : null,
           /* AUD-LIB-004: the PAX version this template came from was recalled: review what was made with it */
           recall: r.origin === 'pax' ? (recalled.find((x) => x.key === r.origin_key && x.versionNo === Number(r.origin_version_no)) ?? null) : null,
+          inFlight: inFlight.get(r.item_key as string) ?? null,
         };
       }),
     };

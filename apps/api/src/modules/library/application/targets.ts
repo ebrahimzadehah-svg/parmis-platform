@@ -12,9 +12,13 @@ export interface MaterializeInput {
   /* the engine's record of an earlier version of the same template: a newer version becomes its next version */
   engineKey: string | null;
 }
+/* AUD-LIB-004: the engine's own records still in progress on one adopted revision, for a person to review after a recall */
+export interface InFlight { total: number; items: { label: string; link: string | null }[] }
 export interface LibraryTarget {
   category: string; module: string; payloadType: string;
   materialize(trx: Kysely<any>, ctx: RequestContext, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }>;
+  /* the records in progress on the revision this ref names (at most a few listed; total counts them all) */
+  inFlight?(db: Kysely<any>, ref: Record<string, unknown>): Promise<InFlight>;
 }
 
 @Injectable()

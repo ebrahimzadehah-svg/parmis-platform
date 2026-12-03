@@ -22,7 +22,7 @@ interface Offered {
   adopted: { versionNo: number; state: UpdateState } | null;
 }
 interface Catalog { categories: { key: string; module: string; status: 'available' | 'planned'; entitled: boolean }[]; items: Offered[]; can: { manage: boolean } }
-interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; recall?: { reason: string | null; at: string | null } | null; update: { state: UpdateState; latest: number | null } | null }[] }
+interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; recall?: { reason: string | null; at: string | null } | null; inFlight?: { total: number; items: { label: string; link: string | null }[] } | null; update: { state: UpdateState; latest: number | null } | null }[] }
 interface FormField { key: string; type: string; label?: Partial<L3>; required?: boolean; columns?: FormField[] }
 interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[]; definition?: { fields: FormField[] }; graph?: { nodes: { id: string; kind: string; name: Partial<L3> }[] } } } }
 
@@ -189,6 +189,15 @@ function MineView() {
                   <p className="text-2xs text-fg-2">{(L.categories as Record<string, string>)[i.category]} · {i.origin === 'pax' ? fill(L.origin.pax, { v: String(i.originVersionNo ?? '') }) : L.origin.company}{i.customized && ` · ${L.customized}`}</p>
                   {i.customized && <p className="mt-1 text-2xs text-warning" data-customized-note>{L.customizedValidity}</p>}
                   {i.recall && <div className="mt-2" data-recalled><Alert tone="danger">{fill(L.recalled, { v: String(i.originVersionNo ?? ''), r: i.recall.reason ?? '' })}</Alert></div>}
+                  {i.inFlight && i.inFlight.total > 0 && (
+                    <div className="mt-2 text-sm" data-in-flight>
+                      <p className="font-medium">{fill(L.inFlight, { n: String(i.inFlight.total) })}</p>
+                      <ul className="mt-1 list-disc ps-5">
+                        {i.inFlight.items.map((x, k) => <li key={k}>{x.link ? <button type="button" className="text-accent underline" onClick={() => navigate(x.link!)}>{x.label}</button> : x.label}</li>)}
+                      </ul>
+                      {i.inFlight.total > i.inFlight.items.length && <p className="text-xs text-fg-2">{fill(L.inFlightMore, { n: String(i.inFlight.total - i.inFlight.items.length) })}</p>}
+                    </div>
+                  )}
                 </div>
                 {st && <Badge tone={UPDATE_TONE[st]}>{fill(L.update[st], { v: String(i.update?.latest ?? '') })}</Badge>}
                 {i.engineKey && OPEN[i.category] && <Button size="sm" variant="ghost" onClick={() => OPEN[i.category]!(i.engineKey!)}>{L.open}</Button>}
