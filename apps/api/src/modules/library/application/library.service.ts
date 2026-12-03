@@ -6,13 +6,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { installPlan, libraryDiff, libraryRequiredRoles, shownValidity, updateState, validityIn, type SpecialistReview, type Validity } from '@pax/domain';
-import { hasEntitlement, LIBRARY_CATEGORIES, libraryCategory, type LibraryAdoptBody, type LibraryUpdateBody, type RequestContext } from '@pax/shared';
+import { hasEntitlement, LIBRARY_CATEGORIES, libraryCategory, systemContext, type LibraryAdoptBody, type LibraryUpdateBody, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { ENTITLEMENT_SOURCE, type EntitlementSource } from '../../../kernel/tokens';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { GlobalLibraryService } from '../../platform/public-api';
+import { NotificationService } from '../../notification/public-api';
 import { LibraryTargets } from './targets';
 
 type Row = Record<string, any>;
@@ -31,6 +32,7 @@ export class LibraryService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ENTITLEMENT_SOURCE) private readonly entitlements: EntitlementSource,
     @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
   ) {}
 
   private async entitled(ctx: RequestContext): Promise<Set<string>> {
@@ -225,7 +227,7 @@ export class LibraryService {
   /* ---------------------------------------------------------------- the company's templates */
   async mine(ctx: RequestContext) {
     const db = this.database.tenant(ctx);
-    const [rows, items] = await Promise.all([db.selectFrom('lib_items').selectAll().orderBy('category').orderBy('item_key').execute(), this.global.publishedItems()]);
+    const [rows, items, recalled] = await Promise.all([db.selectFrom('lib_items').selectAll().orderBy('category').orderBy('item_key').execute(), this.global.publishedItems(), this.global.recalledVersions()]);
     return {
       items: rows.map((r: Row) => {
         const g = r.origin === 'pax' ? items.find((i) => i.key === r.origin_key) : undefined;
@@ -234,9 +236,34 @@ export class LibraryService {
           key: r.item_key as string, category: r.category as string, module: r.target_module as string, title: json(r.title, { fa: '', en: '', fr: '' }), origin: r.origin as 'pax' | 'company',
           originVersionNo: r.origin_version_no === null ? null : Number(r.origin_version_no), versionNo: Number(r.current_version_no), customized: Boolean(r.customized), engineKey: r.engine_key ?? null,
           update: r.origin === 'pax' ? { state: updateState(seen, g?.currentVersionNo ?? null, Boolean(r.customized), g?.status === 'retired'), latest: g?.currentVersionNo ?? null } : null,
+          /* AUD-LIB-004: the PAX version this template came from was recalled: review what was made with it */
+          recall: r.origin === 'pax' ? (recalled.find((x) => x.key === r.origin_key && x.versionNo === Number(r.origin_version_no)) ?? null) : null,
         };
       }),
     };
+  }
+
+  /* AUD-LIB-004: after PAX recalls a version, every company that adopted it is told: its Library Managers and its
+     administrators get a notice with the reason, and the company's audit trail records it. Nothing the company made is
+     changed: a person reviews it. Returns how many companies were told. */
+  async notifyRecall(key: string, versionNo: number, reason: string): Promise<{ companies: number; people: number }> {
+    const tenants = await this.database.platform().selectFrom('plat_tenants').select('id').where('status', '!=', 'deleted').execute();
+    let companies = 0; let people = 0;
+    for (const t of tenants) {
+      const tid = fromBin(t.id);
+      const ctx: RequestContext = systemContext('library-recall', 'library', tid);
+      const db = this.database.tenant(ctx);
+      const hit = await db.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select(['i.id', 'i.item_key']).where('i.origin', '=', 'pax').where('i.origin_key', '=', key).where('v.origin_version_no', '=', versionNo).executeTakeFirst();
+      if (!hit) continue;
+      const company = { legalEntityId: null, orgUnitId: null, projectId: null };
+      const to = new Set([...(await this.company.holdersOf(db, 'library-manager', company)), ...(await this.company.holdersOf(db, 'company-admin', company))]);
+      await db.transaction().execute(async (trx) => {
+        for (const u of to) if (await this.notifications.notify(trx, { recipientUserId: u, kind: 'library.recalled', title: `PAX recalled ${key} v${versionNo}`, body: reason.slice(0, 500), link: '/library?view=mine' })) people++;
+        await this.audit.record(trx, ctx, { action: 'library.recall-notified', objectModule: 'library', objectType: 'item', objectId: fromBin(hit.id), changes: { key, version: versionNo, reason: reason.slice(0, 500), told: to.size } });
+      });
+      companies++;
+    }
+    return { companies, people };
   }
 
   /* The engine tells the library its record of an adopted template was edited by the company: it is now customised,

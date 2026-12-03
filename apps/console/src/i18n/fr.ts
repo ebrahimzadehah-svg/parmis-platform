@@ -191,7 +191,7 @@ export const fr: Dict = {
     nav: 'Bibliothèque', title: 'Bibliothèque PAX', sub: 'Les modèles globaux que PAX publie pour toutes les entreprises, gouvernés ici, indépendamment des mises en production : écrits par une personne, revus par une autre, publiés par une troisième (un propriétaire). Publier n’est pas une confirmation par un spécialiste.',
     newItem: 'Nouvel élément', key: 'Clé', category: 'Catégorie', titleF: 'Titre', summaryF: 'Résumé', tags: 'Étiquettes (séparées par des virgules)', industries: 'Secteurs (séparés par des virgules)', countries: 'Pays (codes ISO ou INTL, séparés par des virgules)',
     latest: 'Dernière version', none: 'Pas encore de version', versions: 'Versions', state: 'État', validity: 'Validité', author: 'Écrit par', reviewer: 'Revu par', publisher: 'Publié par', systemImport: 'Import initial (système)',
-    states: { draft: 'Brouillon', 'in-review': 'En revue', reviewed: 'Revu', published: 'Publié', superseded: 'Remplacé', retired: 'Retiré' },
+    states: { draft: 'Brouillon', 'in-review': 'En revue', reviewed: 'Revu', published: 'Publié', superseded: 'Remplacé', retired: 'Retiré', recalled: 'Rappelée' },
     validities: { draft: 'Brouillon — non revu par un spécialiste', 'source-read': 'Source lue par PAX', tested: 'Testé', 'specialist-confirmed': 'Confirmé par un spécialiste', 'confirmed-with-remarks': 'Confirmé avec remarques', rejected: 'Rejeté' },
     steps: { submit: 'Soumettre à la revue', 'accept-review': 'Valider la revue', return: 'Renvoyer à l’auteur', publish: 'Publier', retire: 'Retirer l’élément' },
     draft: 'Écrire un brouillon', editDraft: 'Modifier le brouillon', changeKind: 'Nature du changement', major: 'Majeur (la forme change)', minor: 'Mineur (textes et consignes)', changeNote: 'Ce qui a changé (anglais)', payload: 'Contenu (JSON, données uniquement)',
@@ -199,7 +199,7 @@ export const fr: Dict = {
     issues: 'Le contenu ne respecte pas son contrat ou les règles de son moteur :', saved: 'Brouillon enregistré', planned: 'Cette catégorie est prévue : son contenu ne peut pas encore être écrit.',
     review: 'Enregistrer une revue de spécialiste', reviewerName: 'Spécialiste', qualification: 'Qualification', organisation: 'Organisme', jurisdiction: 'Juridiction', verdict: 'Avis', remarks: 'Remarques', reviewedOn: 'Revu le', nextReview: 'Prochaine revue le',
     verdicts: { confirmed: 'Confirmé', 'confirmed-with-remarks': 'Confirmé avec remarques', rejected: 'Rejeté' }, reviews: 'Revues de spécialistes', noReviews: 'Aucune revue de spécialiste enregistrée',
-    note: 'Note', returnReason: 'Motif du renvoi', threePeople: 'Trois personnes : l’auteur soumet, une autre personne revoit, un propriétaire qui ne l’a ni écrit ni revu publie.', hash: 'Empreinte du contenu',
+    note: 'Note', recall: 'Rappeler cette version', recallReason: 'Motif du rappel', recallWarn: 'Chaque société qui a adopté cette version est prévenue aussitôt, avec ce motif. Un rappel est définitif ; une version corrigée est publiée comme nouvelle version.', returnReason: 'Motif du renvoi', threePeople: 'Trois personnes : l’auteur soumet, une autre personne revoit, un propriétaire qui ne l’a ni écrit ni revu publie.', hash: 'Empreinte du contenu',
   },
   qa: {
     views: { modules: 'Maturité des modules', evidence: 'Preuves de qualité' },

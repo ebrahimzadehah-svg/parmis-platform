@@ -136,6 +136,33 @@ export class GlobalLibraryService {
     });
   }
 
+  /* AUD-LIB-004: an urgent recall, by an owner, with its reason. Unlike retiring, it is meant for content found wrong
+     or unsafe: the version is never offered or adopted again (companies read only published, superseded or retired
+     versions), and when it was the current one, the item is offered no more until a new version is published. Its
+     content, hash and history stay; the companies that adopted it are told by the library (LibraryService). */
+  async recall(key: string, versionNo: number, staffId: string, rank: StaffRank, reason: string): Promise<{ state: 'recalled'; wasCurrent: boolean }> {
+    if (rank !== 'owner') throw new ProblemException(403, 'permission-denied', 'Only an owner recalls a published version');
+    if (!reason.trim()) throw bad('A recall gives its reason');
+    const i = await this.db.selectFrom('plat_lib_items').selectAll().where('item_key', '=', key).executeTakeFirst();
+    if (!i) throw notFound();
+    return this.db.transaction().execute(async (trx) => {
+      const v = await trx.selectFrom('plat_lib_versions').selectAll().where('item_id', '=', i.id).where('version_no', '=', versionNo).forUpdate().executeTakeFirst();
+      if (!v) throw notFound();
+      if (!['published', 'superseded', 'retired'].includes(v.state)) throw conflict('invalid-state', 'Only a version companies could adopt is recalled');
+      const t = now();
+      await trx.updateTable('plat_lib_versions').set({ state: 'recalled', recall_reason: reason.trim().slice(0, 1000), recalled_at: t, recalled_by: toBin(staffId), updated_at: t }).where('id', '=', v.id).execute();
+      const wasCurrent = Number(i.current_version_no) === versionNo;
+      if (wasCurrent) await trx.updateTable('plat_lib_items').set({ current_version_no: null, updated_at: t }).where('id', '=', i.id).execute();
+      return { state: 'recalled' as const, wasCurrent };
+    });
+  }
+
+  /* the recalled versions, for the companies' view of what they adopted */
+  async recalledVersions(): Promise<{ key: string; versionNo: number; reason: string | null; at: string | null }[]> {
+    const rows = await this.db.selectFrom('plat_lib_versions as v').innerJoin('plat_lib_items as i', 'i.id', 'v.item_id').select(['i.item_key', 'v.version_no', 'v.recall_reason', 'v.recalled_at']).where('v.state', '=', 'recalled').execute();
+    return rows.map((r) => ({ key: r.item_key as string, versionNo: Number(r.version_no), reason: (r.recall_reason as string | null) ?? null, at: r.recalled_at ? String(r.recalled_at) : null }));
+  }
+
   /* A specialist's review is only ever added. It never overwrites the version's base validity: what it means for a
      company is computed for the company's own country (validityIn, AUD-LIB-009) */
   async recordReview(key: string, b: LibrarySpecialistReviewBody, staffId: string) {
@@ -247,6 +274,7 @@ export class GlobalLibraryService {
       meta: json<LibraryMeta>(v.meta, {} as LibraryMeta), validity: v.validity as Validity, state: v.state as GovernanceState,
       author: v.author_id ? fromBin(v.author_id) : null, authorLabel: v.author_label ?? null, reviewer: v.reviewer_id ? fromBin(v.reviewer_id) : null, reviewedAt: v.reviewed_at ?? null,
       publisher: v.publisher_id ? fromBin(v.publisher_id) : null, publishedAt: v.published_at ?? null, note: v.note ?? null,
+      recallReason: v.recall_reason ?? null, recalledAt: v.recalled_at ?? null,
     };
   }
   private reviewView(r: Row) {

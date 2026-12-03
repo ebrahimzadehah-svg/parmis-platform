@@ -22,7 +22,7 @@ interface Offered {
   adopted: { versionNo: number; state: UpdateState } | null;
 }
 interface Catalog { categories: { key: string; module: string; status: 'available' | 'planned'; entitled: boolean }[]; items: Offered[]; can: { manage: boolean } }
-interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; update: { state: UpdateState; latest: number | null } | null }[] }
+interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; recall?: { reason: string | null; at: string | null } | null; update: { state: UpdateState; latest: number | null } | null }[] }
 interface FormField { key: string; type: string; label?: Partial<L3>; required?: boolean; columns?: FormField[] }
 interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[]; definition?: { fields: FormField[] }; graph?: { nodes: { id: string; kind: string; name: Partial<L3> }[] } } } }
 
@@ -188,6 +188,7 @@ function MineView() {
                   <p className="font-medium">{title}</p>
                   <p className="text-2xs text-fg-2">{(L.categories as Record<string, string>)[i.category]} · {i.origin === 'pax' ? fill(L.origin.pax, { v: String(i.originVersionNo ?? '') }) : L.origin.company}{i.customized && ` · ${L.customized}`}</p>
                   {i.customized && <p className="mt-1 text-2xs text-warning" data-customized-note>{L.customizedValidity}</p>}
+                  {i.recall && <div className="mt-2" data-recalled><Alert tone="danger">{fill(L.recalled, { v: String(i.originVersionNo ?? ''), r: i.recall.reason ?? '' })}</Alert></div>}
                 </div>
                 {st && <Badge tone={UPDATE_TONE[st]}>{fill(L.update[st], { v: String(i.update?.latest ?? '') })}</Badge>}
                 {i.engineKey && OPEN[i.category] && <Button size="sm" variant="ghost" onClick={() => OPEN[i.category]!(i.engineKey!)}>{L.open}</Button>}
@@ -266,7 +267,7 @@ function UpdatePreview({ itemKey, version, onReady }: { itemKey: string; version
       const none = !p.diff.added.length && !p.diff.removed.length && !p.diff.changed.length;
       return (
         <div className="flex flex-col gap-2" data-library-update-preview>
-          {p.missingRoles.length > 0 && <Alert tone="danger" data-missing-roles>{fill(L.missingRoles, { r: p.missingRoles.join('، ') })}</Alert>}
+          {p.missingRoles.length > 0 && <div data-missing-roles><Alert tone="danger">{fill(L.missingRoles, { r: p.missingRoles.join('، ') })}</Alert></div>}
           {none ? <p className="text-xs text-fg-2">{L.noChange}</p> : (['added', 'changed', 'removed'] as const).filter((k) => p.diff[k].length).map((k) => (
             <section key={k} className="rounded-lg border border-line" data-diff={k}>
               <h4 className="border-b border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold">{L.diff[k]} · {p.diff[k].length}</h4>

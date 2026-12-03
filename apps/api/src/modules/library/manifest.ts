@@ -9,7 +9,7 @@ export const manifest = defineManifest({
   kind: 'shared-service',
   tablePrefix: 'lib_',
   entitlement: null,
-  dependsOn: { required: ['platform', 'identity', 'company-core', 'audit'] },
+  dependsOn: { required: ['platform', 'identity', 'company-core', 'audit', 'notification'] },
   permissions: [
     /* see the library: the global content of the company's modules and its adopted templates */
     'library.template.view',

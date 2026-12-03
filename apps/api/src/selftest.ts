@@ -2541,6 +2541,26 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', FKEY).executeTakeFirst();
           if (it) { await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute(); }
         }
+        /* ---------- AUD-LIB-004: urgent recall of a published version ---------- */
+        {
+          const adopted = await tdb2.selectFrom('lib_items').select(['origin_version_no', 'engine_key']).where('origin_key', '=', LKEY).executeTakeFirst();
+          if (adopted) {
+            const rv = Number(adopted.origin_version_no);
+            const notesBefore = (await tdb2.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(sup)).where('kind', '=', 'library.recalled').execute()).length;
+            record('library: only an owner recalls a published version, and never without a reason (AUD-LIB-004)',
+              (await slug(G.recall(LKEY, rv, sB, 'operator', 'Selftest reason long enough'))) === 'permission-denied' && (await slug(G.recall(LKEY, rv, sC, 'owner', '  '))) === 'validation');
+            const rec = await G.recall(LKEY, rv, sC, 'owner', 'Selftest: an acceptance value was found unsafe');
+            const told = await L.notifyRecall(LKEY, rv, 'Selftest: an acceptance value was found unsafe');
+            const notesAfter = (await tdb2.selectFrom('ntf_notifications').select('id').where('recipient_user_id', '=', toBin(sup)).where('kind', '=', 'library.recalled').execute()).length;
+            const mineRec = (await L.mine(ctxOf(sup))).items.find((x) => x.key === LKEY);
+            const templateStill = !!adopted.engine_key && !!(await tdb2.selectFrom('qc_checklist_templates').select('id').where('id', '=', toBin(String(adopted.engine_key))).executeTakeFirst());
+            record('library: a recalled version is never served again; the companies that adopted it are told, see the reason, and keep what they made for review (AUD-LIB-004)',
+              rec.state === 'recalled' && (await slug(G.readForCompanies(LKEY, rv))) === 'not-found' && told.companies >= 1 && notesAfter === notesBefore + 1
+              && mineRec?.recall?.reason === 'Selftest: an acceptance value was found unsafe' && templateStill,
+              JSON.stringify({ told, notes: [notesBefore, notesAfter], recall: mineRec?.recall ?? null, templateStill }));
+          } else record('library: a company adopted the selftest checklist so its recall can be shown (AUD-LIB-004)', false, 'not adopted');
+        }
+
         /* ---------- ADR-054 C-3: procedures are library content ---------- */
         const procItems = [...(await G.currentContents('procedure')).keys()];
         record('procedures: the ready-made incident procedures are in the library (C-3)', procItems.filter((k) => k.startsWith('procedure.hse-quality.incident.')).length === 3, procItems.join(','));

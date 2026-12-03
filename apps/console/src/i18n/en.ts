@@ -189,7 +189,7 @@ export const en = {
     nav: 'Library', title: 'PAX library', sub: 'The global templates PAX publishes for every company, governed here and independent of software releases: written by one person, reviewed by someone else, published by a third (an owner). Publishing is not a specialist’s confirmation.',
     newItem: 'New item', key: 'Key', category: 'Category', titleF: 'Title', summaryF: 'Summary', tags: 'Tags (comma separated)', industries: 'Industries (comma separated)', countries: 'Countries (ISO codes or INTL, comma separated)',
     latest: 'Latest version', none: 'No version yet', versions: 'Versions', state: 'State', validity: 'Validity', author: 'Written by', reviewer: 'Reviewed by', publisher: 'Published by', systemImport: 'Initial import (system)',
-    states: { draft: 'Draft', 'in-review': 'In review', reviewed: 'Reviewed', published: 'Published', superseded: 'Superseded', retired: 'Retired' },
+    states: { draft: 'Draft', 'in-review': 'In review', reviewed: 'Reviewed', published: 'Published', superseded: 'Superseded', retired: 'Retired', recalled: 'Recalled' },
     validities: { draft: 'Draft — not reviewed by a specialist', 'source-read': 'Source read by PAX', tested: 'Tested', 'specialist-confirmed': 'Confirmed by a specialist', 'confirmed-with-remarks': 'Confirmed with remarks', rejected: 'Rejected' },
     steps: { submit: 'Submit for review', 'accept-review': 'Accept the review', return: 'Return to the author', publish: 'Publish', retire: 'Retire the item' },
     draft: 'Write a draft', editDraft: 'Edit the draft', changeKind: 'Kind of change', major: 'Major (the shape changes)', minor: 'Minor (texts and guidance)', changeNote: 'What changed (English)', payload: 'Content (JSON, data only)',
@@ -197,7 +197,7 @@ export const en = {
     issues: 'The content does not pass its contract or its engine’s rules:', saved: 'Draft saved', planned: 'This category is planned: its content cannot be written yet.',
     review: 'Record a specialist review', reviewerName: 'Specialist', qualification: 'Qualification', organisation: 'Organisation', jurisdiction: 'Jurisdiction', verdict: 'Verdict', remarks: 'Remarks', reviewedOn: 'Reviewed on', nextReview: 'Next review on',
     verdicts: { confirmed: 'Confirmed', 'confirmed-with-remarks': 'Confirmed with remarks', rejected: 'Rejected' }, reviews: 'Specialist reviews', noReviews: 'No specialist review recorded',
-    note: 'Note', returnReason: 'Reason for returning', threePeople: 'Three people: the author submits, someone else reviews, an owner who neither wrote nor reviewed it publishes.', hash: 'Content hash',
+    note: 'Note', recall: 'Recall this version', recallReason: 'Reason for the recall', recallWarn: 'Every company that adopted this version is told at once, with this reason. A recall cannot be undone; a corrected version is published as a new one.', returnReason: 'Reason for returning', threePeople: 'Three people: the author submits, someone else reviews, an owner who neither wrote nor reviewed it publishes.', hash: 'Content hash',
   },
   qa: {
     views: { modules: 'Module readiness', evidence: 'Quality evidence' },

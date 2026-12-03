@@ -8,6 +8,7 @@ import { Authenticated } from '../../../kernel/access';
 import { CurrentSession, type RequestSession } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { GlobalLibraryService, StaffService } from '../../platform/public-api';
+import { LibraryService } from '../../library/public-api';
 import { ConsoleAccess } from '../application/access';
 
 const key = new ZodPipe(z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/).max(80));
@@ -19,6 +20,7 @@ export class LibraryConsoleController {
     @Inject(GlobalLibraryService) private readonly library: GlobalLibraryService,
     @Inject(StaffService) private readonly staff: StaffService,
     @Inject(ConsoleAccess) private readonly access: ConsoleAccess,
+    @Inject(LibraryService) private readonly companies: LibraryService,
   ) {}
 
   @Get() @Authenticated()
@@ -49,6 +51,16 @@ export class LibraryConsoleController {
     const r = await this.library.step(k, no, b.step, s.userId, rank, b.note ?? null);
     await this.staff.record(s.userId, `library-${b.step}`, { key: k, version: no, note: b.note ?? null });
     return r;
+  }
+
+  /* AUD-LIB-004: an urgent recall, by an owner, with its reason; the companies that adopted the version are told at once */
+  @Post(':key/versions/:no/recall') @Authenticated() @HttpCode(200)
+  async recall(@CurrentSession() s: RequestSession, @Param('key', key) k: string, @Param('no', versionNo) no: number, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(10).max(1000) }))) b: { reason: string }) {
+    const rank = await this.access.require(s.userId, 'owner');
+    const r = await this.library.recall(k, no, s.userId, rank, b.reason);
+    const told = await this.companies.notifyRecall(k, no, b.reason);
+    await this.staff.record(s.userId, 'library-recall', { key: k, version: no, reason: b.reason, companies: told.companies, people: told.people });
+    return { ...r, ...told };
   }
 
   @Post(':key/reviews') @Authenticated() @HttpCode(201)

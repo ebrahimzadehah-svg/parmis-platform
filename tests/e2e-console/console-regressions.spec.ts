@@ -37,3 +37,18 @@ test('DEF-016: the evidence page names its columns for what they are, and says n
   await expect(page.getByText(/specialist.?s? review(ed)?$/i)).toHaveCount(0);
   await expect(page.getByText('None of these columns is a specialist\'s validation.', { exact: false })).toBeVisible();
 });
+
+/* AUD-LIB-004: an owner recalls a published version only with a reason of at least ten characters, and the reason is sent */
+test('AUD-LIB-004: recalling a published version needs a reason, which is sent to the server', async ({ page }) => {
+  let sent: unknown = null;
+  await page.route('**/v1/console/library/*/versions/1/recall', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"recalled","wasCurrent":true}' }); });
+  await page.goto('/?lang=en#/library/checklist.concrete-pour-readiness');
+  await page.locator('[data-recall]').click();
+  const dlg = page.getByRole('dialog');
+  const submit = dlg.getByRole('button', { name: /^Recall this version$/ });
+  await dlg.getByLabel('Reason for the recall').fill('too short');
+  await expect(submit).toBeDisabled();
+  await dlg.getByLabel('Reason for the recall').fill('Guardrail height check was wrong');
+  await submit.click();
+  await expect.poll(() => sent).toEqual({ reason: 'Guardrail height check was wrong' });
+});

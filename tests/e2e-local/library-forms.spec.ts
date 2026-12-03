@@ -35,3 +35,15 @@ test('taking a newer version shows what it adds and changes before confirming', 
   await expect(pv.locator('[data-missing-roles]')).toHaveCount(0);
   await expect(page.getByRole('dialog').getByRole('button', { name: /Take version 2/ })).toBeEnabled();
 });
+
+/* C-3b and AUD-LIB-004 in the page: a version that needs a role the company lacks cannot be taken; a recalled version
+   the company adopted says so, with its reason */
+test('a version that needs a missing role cannot be taken, and a recalled template says so with its reason', async ({ page }) => {
+  await page.goto('/?lang=en#/library?view=mine');
+  await expect(page.locator('[data-recalled]')).toContainText('Guardrail height check was wrong');
+  await page.getByRole('button', { name: /Take version 2/ }).nth(1).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-missing-roles]')).toContainText('legal-counsel');
+  await expect(dlg.locator('[data-diff="added"]')).toContainText('Legal review');
+  await expect(dlg.getByRole('button', { name: /Take version 2/ })).toBeDisabled();
+});
