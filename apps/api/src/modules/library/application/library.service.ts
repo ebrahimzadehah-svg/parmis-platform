@@ -254,7 +254,7 @@ export class LibraryService {
     const db = this.database.tenant(ctx);
     const hit = await db.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select('i.id').where('i.origin', '=', 'pax').where('i.origin_key', '=', n.key).where('v.origin_version_no', '=', n.versionNo).executeTakeFirst();
     if (!hit) return false;
-    await this.queue.enqueue(db, 'library.recall-notify', n, { dedupKey: `lib-recall:${n.key}:${n.versionNo}` });
+    void this.queue; // MUTATION PROBE: no notice is queued
     return true;
   }
 
