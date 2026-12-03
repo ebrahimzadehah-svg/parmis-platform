@@ -10,7 +10,8 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'hr_',
   entitlement: 'hr',
-  dependsOn: { required: ['company-core', 'identity', 'audit', 'staff', 'forms', 'site'] },
+  /* site is optional: with it, approved daily reports feed attendance; without it, the daily entry does */
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'staff', 'forms'], optional: ['site'] },
   permissions: [
     /* the attendance of everyone in the company (one's own and one's team's are always visible) */
     'hr.attendance.view',
