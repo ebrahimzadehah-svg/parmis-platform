@@ -154,3 +154,18 @@ describe('library procedures (C-3): what reusable content may not hold (AUD-001 
     expect(check({ procKey: 'hse-quality.incident.essentials', graph: dangling }).map((x) => x.code)).toContain('unknown-node');
   });
 });
+
+describe('library validity in every jurisdiction case (AUD-LIB-009 verification follow-up)', () => {
+  const R = (jurisdiction: string, verdict: 'confirmed' | 'rejected', reviewedOn: string) => ({ jurisdiction, verdict, reviewedOn });
+  it('unknown country: the international review, labelled international; with none, the base; another country never', async () => {
+    const { validityIn } = await import('../src/library');
+    expect(validityIn('draft', [R('INTL', 'confirmed', '2026-11-01'), R('FR', 'rejected', '2026-11-20')], null)).toMatchObject({ validity: 'specialist-confirmed', by: 'international' });
+    expect(validityIn('draft', [R('FR', 'rejected', '2026-11-20')], undefined)).toMatchObject({ validity: 'draft', by: 'base' });
+  });
+  it('known country: its own review; without one the international review; its rejection beats a newer international confirmation', async () => {
+    const { validityIn } = await import('../src/library');
+    expect(validityIn('draft', [R('IR', 'confirmed', '2026-10-01')], 'IR')).toMatchObject({ validity: 'specialist-confirmed', by: 'local' });
+    expect(validityIn('draft', [R('INTL', 'confirmed', '2026-10-01')], 'IR')).toMatchObject({ validity: 'specialist-confirmed', by: 'international' });
+    expect(validityIn('draft', [R('IR', 'rejected', '2026-10-01'), R('INTL', 'confirmed', '2026-12-01')], 'IR')).toMatchObject({ validity: 'rejected', by: 'local' });
+  });
+});

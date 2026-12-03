@@ -60,10 +60,12 @@ export function shownValidity(v: Validity, reviewDueOn: string | null | undefine
 }
 /* The validity specialist reviews give in one jurisdiction (AUD-LIB-009). Precedence:
    1. the reviews of that jurisdiction itself decide (the latest one);
-   2. only where it has none, an international (INTL) review applies, and says it is international, not local;
-   3. another country's review never applies;
+   2. only where it has none, an international (INTL) review applies, and says it is international, not local. A company
+      whose country is not known has no local review, so the international one applies there too, labelled as such;
+   3. another country's review never applies, known country or not;
    4. on the same day, the review recorded later wins;
-   5. no applicable review, or no known jurisdiction: the version's own base validity (draft, source read, tested).
+   5. no applicable review (no local and no international one): the version's own base validity (draft, source read,
+      tested). Policy confirmed after the auditor's follow-up of 1405/09/12 (AUD-LIB-009).
    The base validity of a version is never overwritten by a review. */
 export interface SpecialistReview { jurisdiction: string; verdict: 'confirmed' | 'confirmed-with-remarks' | 'rejected'; reviewedOn: string; recordedAt?: string; nextReviewOn?: string | null }
 export interface ValidityIn { validity: Validity; by: 'base' | 'local' | 'international'; review: SpecialistReview | null }
