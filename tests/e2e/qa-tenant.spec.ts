@@ -86,6 +86,19 @@ test('quality manager: the nonconformities and the library, which only it may ad
   await close(page);
 });
 
+test('finance manager: the books of both legal entities, the French ones set up with two vouchers that it cannot post itself', async ({ browser }) => {
+  const page = await signedIn(browser, 'finance');
+  const ents = (await (await page.request.get('/api/v1/finance/entities')).json()).items as { id: string; country: string; book: unknown; can: { post: boolean } }[];
+  expect(ents.map((e) => e.country).sort()).toEqual(['FR', 'IR']);
+  const fr = ents.find((e) => e.country === 'FR')!;
+  expect(fr.book).toBeTruthy();
+  expect(ents.find((e) => e.country === 'IR')!.book).toBeFalsy();
+  expect(fr.can.post).toBe(true);
+  const v = JSON.stringify(await (await page.request.get(`/api/v1/finance/entities/${fr.id}/vouchers`)).json());
+  expect(v).toContain('F-2026-118');
+  await close(page);
+});
+
 test('finance manager: every project, only its own incident reports (none), no member administration', async ({ browser }) => {
   const page = await signedIn(browser, 'finance');
   expect(await codes(page)).toEqual(['QA-P1', 'QA-P2', 'QA-P3']);
@@ -102,6 +115,7 @@ test('procurement manager: every project, no quality records, no library', async
   expect(await codes(page)).toEqual(['QA-P1', 'QA-P2', 'QA-P3']);
   expect(await status(page, `/quality/projects/${await idOf(page, 'QA-P1')}`)).toBe(403);
   expect(await status(page, '/library/catalog')).toBe(403);
+  expect(((await (await page.request.get('/api/v1/finance/entities')).json()).items as unknown[]).length).toBe(0);
   await close(page);
 });
 

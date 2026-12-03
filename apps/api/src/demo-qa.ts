@@ -75,8 +75,8 @@ export async function resetQaCompany(app: INestApplicationContext, database: Dat
   const tid = await platform.createTenant({ slug: QA_SLUG, displayName: 'PAX QA — Atlas Industries (synthetic)', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' } as never);
   await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'qa');
   await platform.activateTenant(tid, 'qa');
-  /* the business modules released on staging (beta); finance and procurement are not released (docs/qa/QA_TENANT.md) */
-  for (const key of ['hse-quality', 'quality', 'site', 'project-controls']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'QA company for the independent auditor (staging, synthetic)' } as never);
+  /* the business modules released on staging (beta; finance since 1405/09/12); procurement is not built (docs/qa/QA_TENANT.md) */
+  for (const key of ['hse-quality', 'quality', 'site', 'project-controls', 'finance']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'QA company for the independent auditor (staging, synthetic)' } as never);
   const { legalEntityId: leFr } = await company.setupCompany(tid, { name: 'Atlas Industries (synthetic)', legalName: 'Atlas Industries SAS (synthetic)', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, ids.admin);
   await roleTemplates.sync(tid);
   const sys: RequestContext = systemContext('qa-reset', 'demo', tid);
@@ -121,7 +121,8 @@ export async function resetQaCompany(app: INestApplicationContext, database: Dat
     ['hse', 'hse-officer', whole, 'HSE manager of the company'],
     ['quality', 'qc-engineer', whole, 'Quality manager of the company'],
     ['quality', 'library-manager', whole, 'Adopts PAX library templates (ADR-054)'],
-    ['finance', 'finance-officer', whole, 'Finance manager: project costs and finance forms (the ledger module is not released on staging)'],
+    ['finance', 'chief-accountant', whole, 'Finance manager: the books of both legal entities (sets up, posts, closes periods)'],
+    ['finance', 'finance-officer', whole, 'Finance manager: project costs and the finance stages of forms'],
     ['procurement', 'storekeeper', whole, 'Procurement manager: store stage of material and purchase forms (no procurement module yet)'],
     ['employee', 'project-member', project(P1), 'Site engineer on QA-P1'],
     ['auditor', 'read-only', whole, 'Internal auditor: reads the company, changes nothing'],
@@ -144,6 +145,15 @@ export async function resetQaCompany(app: INestApplicationContext, database: Dat
   await incidents.quickReport(as('hse'), { unitId: unitIds['FAC-TBZ']! }, { occurredOn: '2026-11-18', occurredTime: '14:05', title: 'دست‌کش گیر کرده در دستگاه تراش (نمونه)', location: 'خط ماشین‌کاری', description: 'اپراتور دست را به‌موقع بیرون کشید؛ آسیب سطحی.',
     immediateAction: 'دستگاه متوقف شد', eventTypes: ['injury'] as never, persons: [{ person: 'Operator A (synthetic)', employer: 'own', employerName: null }], potential: 'medium', photos: [], privacy: true });
 
+  /* the French books, set up by the finance manager, with two vouchers written and not posted: nobody posts their own
+     voucher, so posting needs a second finance person (scenario S16). The Iranian books are left to set up (S17). */
+  const { FinanceService } = await import('./modules/finance/application/finance.service');
+  const fin = app.get(FinanceService);
+  await fin.setup(as('finance'), leFr, { standard: 'fr', calendar: 'gregorian', currency: 'EUR', decimals: 2, firstYear: 2026, template: 'standard' });
+  const line = (account: string, debit: string, credit: string) => ({ account, details: [], debit, credit });
+  await fin.createVoucher(as('finance'), leFr, { date: '2026-03-02', description: 'Share capital paid in (synthetic)', reference: 'QA-CAP-01', lines: [line('512000', '500000.00', '0'), line('101000', '0', '500000.00')] });
+  await fin.createVoucher(as('finance'), leFr, { date: '2026-04-15', description: 'Rebar for QA-P1, supplier invoice F-2026-118 (synthetic)', reference: 'F-2026-118', lines: [line('601000', '18400.00', '0'), line('445660', '3680.00', '0'), line('401000', '0', '22080.00')] });
+
   await quality.raiseNcr(as('quality'), { projectId: P1 }, { source: 'site', severity: 'major', title: 'Anchor bolts of column C4 out of position (synthetic)', description: 'Offset 18 mm against the drawing; base plate cannot be set.', requirement: 'Drawing S-102 rev. C: tolerance ±6 mm', containment: 'Column C4 erection on hold', workLabel: null } as never);
   await quality.raiseNcr(as('quality'), { unitId: unitIds['FAC-TBZ']! }, { source: 'supplier', severity: 'minor', title: 'پوسته‌ی پمپ با گواهی ناقص تحویل شد (نمونه)', description: 'گواهی ۳.۱ برای ۲ قطعه از ۱۰ قطعه نیست.', requirement: null, containment: 'قطعه‌ها قرنطینه شدند', workLabel: null } as never);
 
@@ -153,5 +163,5 @@ export async function resetQaCompany(app: INestApplicationContext, database: Dat
   const kind = (await mig.selectFrom('plat_tenants').select('kind').where('slug', '=', QA_SLUG).executeTakeFirstOrThrow()).kind;
   if (elsewhere.length || memberships.length !== QA_PEOPLE.length || kind !== 'sandbox') throw new Error(`qa: isolation check failed (other companies ${elsewhere.length}, memberships ${memberships.length}, kind ${kind})`);
   console.log(`qa: isolation checked — ${memberships.length} people, each a member of ${QA_SLUG} only; tenant kind ${kind}`);
-  console.log(`qa: company "${QA_SLUG}" rebuilt — 2 legal entities, 2 units, 3 projects, ${QA_PEOPLE.length} people (${kept} kept with their password, ${QA_PEOPLE.length - kept} new), 3 requests, 2 incidents, 2 nonconformities; credentials in ${credentialsFile} (mode 600)`);
+  console.log(`qa: company "${QA_SLUG}" rebuilt — 2 legal entities, 2 units, 3 projects, ${QA_PEOPLE.length} people (${kept} kept with their password, ${QA_PEOPLE.length - kept} new), 3 requests, 2 incidents, 2 nonconformities, French books with 2 vouchers; credentials in ${credentialsFile} (mode 600)`);
 }
