@@ -223,6 +223,19 @@ export async function topUpEcosystemRoles(app: INestApplicationContext, database
       if (x.managerId === m.id) console.log(`ecosystem roles: ${c.slug} line manager kept`);
       else { await company.setManager(sys, x.id, m.id, admin); console.log(`ecosystem roles: ${c.slug} reports to the operations manager`); }
     }
+    /* ADR-056: a company keeps its own copy of a form's route; in these demonstration companies the personal requests
+       take the shipped route again (line manager first), as their administrator would with "back to the original route" */
+    {
+      const { WorkflowService } = await import('./modules/workflow/public-api');
+      const { FORM_TEMPLATES, formRequestType, formRoute } = await import('@pax/domain');
+      const wf = app.get(WorkflowService);
+      for (const t of FORM_TEMPLATES.filter((x) => x.selfService)) {
+        const d = await wf.getDefinition(sys, formRequestType(t.key));
+        if (JSON.stringify(d.definition) === JSON.stringify(formRoute(t))) continue;
+        await wf.publish(sys, formRequestType(t.key), d.name, formRoute(t), admin);
+        console.log(`ecosystem roles: ${c.slug} ${t.key} back to the shipped route`);
+      }
+    }
     if (mh) {
       if ((await company.listAssignments(sys, mh.id)).some((a) => a.roleKey === 'site-supervisor' && a.scope.type === 'company')) console.log(`ecosystem roles: ${c.slug} company-wide supervisor kept`);
       else {

@@ -278,8 +278,11 @@ export class WorkflowService {
         if (!m) throw problem(403, 'not-a-participant', 'You are not a participant of this stage');
         onBehalfOf = m.onBehalfOf;
         if (onBehalfOf) delegationId = delegations.find((d) => d.principal === onBehalfOf && d.delegate === actor && d.from <= now && now < d.to)?.id ?? null;
-        /* permission on the subject: the principal's when acting as a delegate (2-6) */
-        await this.authz.assert(ctx, spec.approvePermission, record).catch(async (e) => { if (!onBehalfOf) throw e; });
+        /* permission on the subject: the principal's when acting as a delegate (2-6). ADR-056: a line manager decides on
+           the personal request of the person who reports to them by that relation, checked again now (DEF-036), not by
+           a forms role in the company's scope */
+        const asManager = !onBehalfOf && await this.isLineManagerNow(trx, stage, r, actor, requester);
+        if (!asManager) await this.authz.assert(ctx, spec.approvePermission, record).catch(async (e) => { if (!onBehalfOf) throw e; });
         if ((input.action === 'return' || input.action === 'reject') && !input.reason?.trim()) throw problem(400, 'validation', 'A reason is required');
         if (input.action === 'approve' && stage.requiresAuthority && r.amount !== null) {
           authority = await this.authorityFor(trx, onBehalfOf ?? actor, r.request_type, Number(r.amount), r.currency ?? '', record);
@@ -319,6 +322,16 @@ export class WorkflowService {
   }
 
   /* ---------- state, tasks, events ---------- */
+
+  /* the actor is named in a line-manager group of this stage and is, now, the line manager of the person it is for */
+  private async isLineManagerNow(db: Kysely<any>, stage: ResolvedRoute['stages'][number], r: Record<string, any>, actor: string, requester: string): Promise<boolean> {
+    const g = stage.groups.find((x) => x.resolver.startsWith('manager-of:') && !x.fallback && x.members.includes(actor));
+    if (!g) return false;
+    const field = g.resolver.slice(11).split('?')[0]!;
+    const v = json<{ fields?: Record<string, unknown> }>(r.context)?.fields?.[field];
+    const subject = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : requester;
+    return (await this.company.managerOfUser(db, subject)) === actor;
+  }
 
   private async lock(trx: Kysely<any>, requestId: string) {
     const r = await trx.selectFrom('wf_requests').selectAll().where('id', '=', toBin(requestId)).forUpdate().executeTakeFirst();
