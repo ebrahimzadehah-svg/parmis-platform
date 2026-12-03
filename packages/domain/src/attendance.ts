@@ -9,12 +9,24 @@ export type AttendanceSource = 'site-report' | 'group-entry' | 'device';
 /* incomplete: a time-clock punch that could not be paired (ADR-060): the person was there, the hours are unknown */
 export interface AttendanceFact { kind: AttendanceFactKind; hours: number | null; source: AttendanceSource; incomplete?: boolean }
 export type DayStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
-export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported' | 'absent-but-clocked' | 'hours-differ' | 'clock-incomplete';
+export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported' | 'absent-but-clocked' | 'hours-differ' | 'clock-incomplete' | 'changed-after-decision';
 /* two sources that both say present differ by at least this many hours: a conflict, never silently certified (AUD-006) */
 export const HOURS_TOLERANCE = 0.25;
-export interface DayView { status: DayStatus; hours: number | null; conflict: DayConflict | null; restDay: boolean; sources: AttendanceSource[] }
+/* conflict: the first reason (kept for the grid); conflicts: every reason of the day at once (ADR-061). resolved: a
+   decision with a reason settled the day; stale: a decision exists but a source changed after it, so it no longer
+   applies and the day is an exception again */
+export interface DayView { status: DayStatus; hours: number | null; conflict: DayConflict | null; conflicts: DayConflict[]; restDay: boolean; sources: AttendanceSource[]; resolved: boolean; stale: boolean }
+/* ADR-061: the decision of a line manager or HR on a day, bound to the sources it was taken on */
+export type ResolvedStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off';
+export interface DayResolution { status: ResolvedStatus; hours: number | null; signature: string }
 
-export function attendanceDay(date: string, cal: WorkCalendar | null, facts: readonly AttendanceFact[], onLeave: boolean, onMission: boolean): DayView {
+/* the fingerprint of what a day's sources say (order-free): a decision taken on it holds while it stays the same */
+export function daySignature(facts: readonly AttendanceFact[], onLeave: boolean, onMission: boolean): string {
+  const f = facts.map((x) => `${x.source}:${x.kind}:${x.hours ?? '-'}:${x.incomplete ? 'i' : ''}`).sort();
+  return `${f.join('|')}#L${onLeave ? 1 : 0}M${onMission ? 1 : 0}`;
+}
+
+export function attendanceDay(date: string, cal: WorkCalendar | null, facts: readonly AttendanceFact[], onLeave: boolean, onMission: boolean, resolution: DayResolution | null = null): DayView {
   const workday = cal ? isWorkday(date, cal) : true;
   const sources = [...new Set(facts.map((f) => f.source))];
   const present = facts.filter((f) => f.kind === 'present');
@@ -34,20 +46,31 @@ export function attendanceDay(date: string, cal: WorkCalendar | null, facts: rea
   const far = (a: number, b: number) => Math.abs(a - b) >= HOURS_TOLERANCE;
   const groupHours = group && group.hours !== null ? group.hours : null;
   const differ = groupHours !== null && ((hasSite && far(groupHours, siteHours)) || (clocked && !device.some((f) => f.incomplete) && far(groupHours, deviceHours)));
-  let conflict: DayConflict | null = null;
-  if (present.length && onLeave) conflict = 'present-on-leave';
-  else if (present.length && onMission) conflict = 'present-on-mission';
-  else if (absent && reported) conflict = absent.kind === 'sick' ? 'sick-but-reported' : 'absent-but-reported';
-  else if (absent && clocked) conflict = 'absent-but-clocked';
-  else if (device.some((f) => f.incomplete)) conflict = 'clock-incomplete';
-  else if (differ) conflict = 'hours-differ';
+  const conflicts: DayConflict[] = [];
+  if (present.length && onLeave) conflicts.push('present-on-leave');
+  if (present.length && onMission) conflicts.push('present-on-mission');
+  if (absent && reported) conflicts.push(absent.kind === 'sick' ? 'sick-but-reported' : 'absent-but-reported');
+  if (absent && clocked) conflicts.push('absent-but-clocked');
+  if (device.some((f) => f.incomplete)) conflicts.push('clock-incomplete');
+  if (differ) conflicts.push('hours-differ');
+  /* ADR-061: a decision taken on exactly these sources settles the day; once a source changes it no longer applies */
+  if (resolution) {
+    if (resolution.signature === daySignature(facts, onLeave, onMission)) {
+      const st = resolution.status;
+      return { status: st, hours: st === 'present' ? resolution.hours : null, conflict: null, conflicts: [], restDay: st === 'present' && !workday, sources, resolved: true, stale: false };
+    }
+  }
+  const stale = !!resolution;
+  if (stale) conflicts.push('changed-after-decision');
+  const conflict: DayConflict | null = conflicts[0] ?? null;
   let status: DayStatus;
   if (present.length && !(absent && !reported && !clocked)) status = 'present';
   else if (absent) status = absent.kind;
   else if (onLeave) status = 'leave';
   else if (onMission) status = 'mission';
   else status = workday ? 'unrecorded' : 'off';
-  return { status, hours: status === 'present' ? hours : null, conflict, restDay: status === 'present' && !workday, sources };
+  /* a stale decision makes the day an exception again, even when the sources alone would not conflict */
+  return { status, hours: status === 'present' ? hours : null, conflict, conflicts, restDay: status === 'present' && !workday, sources, resolved: false, stale };
 }
 
 /* the dates of a month (YYYY-MM), for the monthly sheet */

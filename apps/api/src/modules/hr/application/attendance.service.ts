@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { attendanceDay, monthDates, type AttendanceFact, type DayView } from '@pax/domain';
+import { attendanceDay, monthDates, type AttendanceFact, type DayResolution, type DayView } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -101,6 +101,20 @@ export class AttendanceService {
     });
   }
 
+  /* everything a day is computed from, for these people over [from, to] (ADR-058, ADR-061) */
+  async inputs(db: Kysely<any>, refs: string[], from: string, to: string) {
+    const facts = refs.length ? await db.selectFrom('hr_attendance_facts').selectAll().where('person_ref', 'in', refs).where('on_date', '>=', from).where('on_date', '<=', to).execute() : [];
+    const res = refs.length ? await db.selectFrom('hr_day_resolutions').select(['person_ref', 'on_date', 'status', 'hours', 'signature']).where('person_ref', 'in', refs).where('on_date', '>=', from).where('on_date', '<=', to).execute() : [];
+    const leaveSet = spread(await this.leave.approvedRanges(db, from, to), from, to);
+    const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
+    const resolutions = new Map<string, DayResolution>(res.map((r: Row) => [`${r.person_ref}|${day(r.on_date)}`, { status: r.status, hours: r.hours === null ? null : Number(r.hours), signature: String(r.signature) }]));
+    const factsOf = (ref: string, d: string): AttendanceFact[] => facts.filter((x: Row) => x.person_ref === ref && day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source, incomplete: x.note === 'incomplete' }));
+    return {
+      factsOf, onLeave: (ref: string, d: string) => leaveSet.has(`${ref}|${d}`), onMission: (ref: string, d: string) => missionSet.has(`${ref}|${d}`),
+      resolution: (ref: string, d: string) => resolutions.get(`${ref}|${d}`) ?? null,
+    };
+  }
+
   /* ADR-059: the active employees, and the days of one person's month (for the month's approval, whoever approves) */
   async peopleOf(ctx: RequestContext): Promise<{ ref: string; name: string }[]> { return this.employees.activePeople(ctx, this.db(ctx)); }
   async monthFor(ctx: RequestContext, month: string, ref: string): Promise<DayView[] | null> {
@@ -109,10 +123,8 @@ export class AttendanceService {
     if (!dates.length || !(await this.employees.activePeople(ctx, db)).some((p) => p.ref === ref)) return null;
     const from = dates[0]!; const to = dates.at(-1)!;
     const cal = await this.calendars.company(db);
-    const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('person_ref', '=', ref).where('on_date', '>=', from).where('on_date', '<=', to).execute();
-    const leaveSet = spread(await this.leave.approvedRanges(db, from, to), from, to);
-    const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
-    return dates.map((d) => attendanceDay(d, cal, facts.filter((x: Row) => day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source, incomplete: x.note === 'incomplete' })), leaveSet.has(`${ref}|${d}`), missionSet.has(`${ref}|${d}`)));
+    const i = await this.inputs(db, [ref], from, to);
+    return dates.map((d) => attendanceDay(d, cal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)));
   }
 
   /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */
@@ -130,17 +142,14 @@ export class AttendanceService {
     const from = dates[0]!; const to = dates.at(-1)!;
     const cal = await this.calendars.company(db);
     const refs = people.map((p) => p.ref);
-    const facts = refs.length ? await db.selectFrom('hr_attendance_facts').selectAll().where('person_ref', 'in', refs).where('on_date', '>=', from).where('on_date', '<=', to).execute() : [];
-    const leaveSet = spread(await this.leave.approvedRanges(db, from, to), from, to);
-    const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
+    const i = await this.inputs(db, refs, from, to);
     return {
       month, dates, canAll, hasTeam,
       people: people.map((p) => {
         const days: Record<string, DayView> = {};
         let conflicts = 0;
         for (const d of dates) {
-          const f: AttendanceFact[] = facts.filter((x: Row) => x.person_ref === p.ref && day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source, incomplete: x.note === 'incomplete' }));
-          const v = attendanceDay(d, cal, f, leaveSet.has(`${p.ref}|${d}`), missionSet.has(`${p.ref}|${d}`));
+          const v = attendanceDay(d, cal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d));
           if (v.conflict) conflicts++;
           days[d] = v;
         }

@@ -175,3 +175,42 @@ test('time clock: preview, then import; a changed mapping needs a new preview; b
   await page.locator('[data-import-row="february.csv"]').getByRole('button', { name: 'Hide' }).click();
   await expect(page.locator('[data-import-rejects]')).toHaveCount(0);
 });
+
+/* ADR-061: attendance exceptions: every reason of a day and what each source says; the line manager decides with a
+   reason (sent with the hours); the person's explanation is saved; a stale decision is marked; settled days on request */
+test('exceptions: every reason, the sources, a decision with its reason, an explanation, a stale decision, settled days', async ({ page }) => {
+  const urls: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/hr/exceptions?')) urls.push(r.url()); });
+  await page.goto('/?lang=en#/attendance?view=exceptions&month=2027-03');
+  const sara = page.locator('[data-exception="Sara Karimi|2027-03-05"]');
+  await expect(sara.locator('[data-reason]')).toHaveCount(2);
+  await expect(sara.locator('[data-reason="hours-differ"]')).toBeVisible();
+  await expect(sara.locator('[data-sources]')).toContainText('Present · 8 h');
+  await expect(sara.locator('[data-sources]')).toContainText('1 · 6 h');
+  await expect(sara.locator('[data-explanation]')).toContainText('Called in for the pour');
+  await expect(sara.getByRole('button', { name: 'Explain' })).toHaveCount(0);
+  let decided: unknown = null;
+  await page.route('**/v1/hr/exceptions/decision', async (r) => { decided = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await sara.getByRole('button', { name: 'Decide' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Hours').fill('7');
+  const submit = dlg.getByRole('button', { name: 'Decide' });
+  await expect(submit).toBeDisabled();
+  await dlg.getByLabel('Reason (required)').fill('Worked the pour, confirmed by the foreman');
+  await submit.click();
+  await expect.poll(() => decided).toEqual({ ref: 'u2', date: '2027-03-05', status: 'present', hours: 7, reason: 'Worked the pour, confirmed by the foreman' });
+  /* the stale decision and the person's explanation */
+  const reza = page.locator('[data-exception="Reza Ahmadi (site worker)|2027-03-09"]');
+  await expect(reza.locator('[data-decision]')).toContainText('no longer applies');
+  let explained: unknown = null;
+  await page.route('**/v1/hr/exceptions/explanation', async (r) => { explained = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await reza.getByRole('button', { name: 'Explain' }).click();
+  await page.getByRole('dialog').getByLabel('Explanation').fill('Left by the back gate, no reader there');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => explained).toEqual({ ref: 'emp:00000000-0000-7000-8000-0000000000e1', date: '2027-03-09', text: 'Left by the back gate, no reader there' });
+  /* settled days on request; my own scope */
+  await page.locator('[data-show-settled]').check();
+  await expect(page.locator('[data-exception="Sara Karimi|2027-03-12"] [data-settled]')).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'Attendance exceptions' }).getByRole('radio', { name: 'My days' }).click();
+  await expect.poll(() => urls.some((u) => u.includes('view=mine') && u.includes('settled=1'))).toBe(true);
+});

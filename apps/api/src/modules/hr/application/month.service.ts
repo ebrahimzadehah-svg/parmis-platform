@@ -39,7 +39,7 @@ export class MonthService {
   }
 
   /* who may approve this person's month: HR, or their line manager now; never the person */
-  private async mayApprove(ctx: RequestContext, db: Kysely<any>, ref: string): Promise<boolean> {
+  async mayApprove(ctx: RequestContext, db: Kysely<any>, ref: string): Promise<boolean> {
     const me = this.me(ctx);
     if (!me || ref === me) return false;
     if ((await this.authz.check(ctx, 'hr.attendance.manage', COMPANY)).allowed) return true;

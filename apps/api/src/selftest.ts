@@ -1443,6 +1443,30 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       record('clock: a locked month is not changed; its days are listed as after the lock (ADR-060)', im3.summary.afterLock === 1 && im3.afterLock[0]?.date === '2027-08-03' && im3.summary.newPunches === 2 && aug?.status !== 'present', `${JSON.stringify(im3.summary)} ${JSON.stringify(aug)}`);
       const hist = await clock.imports(ctxOf(hr));
       record('clock: each import is kept with its summary and its rejected rows (ADR-060)', hist.items.length === 3 && (await clock.rejectsOf(ctxOf(hr), im1.id)).items[0]?.reason === 'date');
+      /* ---------- ADR-061 H-2b: attendance exceptions ---------- */
+      const { ExceptionService } = await import('./modules/hr/public-api');
+      const exc = app.get(ExceptionService);
+      const inbox = await exc.list(ctxOf(mate), '2027-07', 'team', false);
+      const e05 = inbox.items.find((x) => x.ref === emp && x.date === '2027-07-05'); const e08 = inbox.items.find((x) => x.ref === emp && x.date === '2027-07-08');
+      record('exceptions: the line manager sees each day of the team with its reasons and what each source says (ADR-061)',
+        e05?.reasons.join() === 'absent-but-clocked' && e05.sources.groupEntry?.kind === 'absent' && e05.sources.device?.hours === 8.5 && e08?.reasons.join() === 'clock-incomplete' && e08.sources.device?.incomplete === true && e08.canDecide && !e08.canExplain,
+        JSON.stringify({ e05, e08 }).slice(0, 400));
+      const ownDecide = await slug(exc.decide(ctxOf(emp), emp, '2027-07-08', 'present', 8, 'I was there all day'));
+      const otherExplain = await slug(exc.explain(ctxOf(dcc), emp, '2027-07-08', 'Not mine to say'));
+      await exc.explain(ctxOf(emp), emp, '2027-07-08', 'The card reader was down when I left at 16:00');
+      record('exceptions: the person explains their day; nobody decides their own day or explains someone else\'s (ADR-061)', ownDecide === 'permission-denied' && otherExplain === 'permission-denied', `${ownDecide} ${otherExplain}`);
+      const noHours = await slug(exc.decide(ctxOf(mate), emp, '2027-07-08', 'present', null, 'Reader down, confirmed by the guard'));
+      await exc.decide(ctxOf(mate), emp, '2027-07-08', 'present', 8, 'Reader down, confirmed by the guard');
+      const d08 = (await att.month(ctxOf(hr), '2027-07', 'all')).people.find((x) => x.ref === emp)!.days['2027-07-08'];
+      const rawKept = (await database.tenant(sys).selectFrom('hr_attendance_facts').select('note').where('person_ref', '=', emp).where('on_date', '=', '2027-07-08').where('source', '=', 'device').executeTakeFirst())?.note;
+      const after61 = (await exc.list(ctxOf(mate), '2027-07', 'team', true)).items.find((x) => x.ref === emp && x.date === '2027-07-08');
+      record('exceptions: the line manager decides with a reason (a present day needs its hours); the day is settled, the sources stay as they were (ADR-061)',
+        noHours === 'validation' && d08?.resolved === true && d08.hours === 8 && d08.conflict === null && rawKept === 'incomplete' && after61?.decision?.reason === 'Reader down, confirmed by the guard' && after61.explanation?.text.startsWith('The card reader') === true,
+        `${noHours} ${JSON.stringify(d08)} ${rawKept}`);
+      await att.saveSheet(ctxOf(hr), '2027-07-08', [{ ref: emp, kind: 'present', hours: 6 }]);
+      const s08 = (await att.month(ctxOf(hr), '2027-07', 'all')).people.find((x) => x.ref === emp)!.days['2027-07-08'];
+      record('exceptions: a source changed after the decision makes it stale; the day is an exception again (ADR-061)', s08?.resolved === false && s08.stale === true && s08.conflicts.includes('changed-after-decision'), JSON.stringify(s08));
+      record('exceptions: a locked month takes neither an explanation nor a decision (ADR-061)', (await slug(exc.explain(ctxOf(emp), emp, '2027-08-03', 'late file'))) === 'month-locked' && (await slug(exc.decide(ctxOf(mate), emp, '2027-08-03', 'absent', null, 'Locked month test'))) === 'month-locked');
       record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
         (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }

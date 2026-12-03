@@ -55,3 +55,35 @@ describe('monthly time records (ADR-059)', () => {
     expect(s).toEqual({ worked: 4, hours: 27.5, restDayHours: 4, absent: 1, sick: 1, leave: 1, mission: 1, off: 1, unrecorded: 1, conflicts: 1 });
   });
 });
+
+describe('exceptions (ADR-061)', () => {
+  const cal = { timeZone: 'Asia/Tehran', workDays: [6, 0, 1, 2, 3], hours: [{ start: '08:00', end: '16:00' }], holidays: [], extraWorkdays: [] };
+  const site = (hours: number | null = 8) => ({ kind: 'present' as const, hours, source: 'site-report' as const });
+  const group = (kind: 'present' | 'absent' | 'sick', hours: number | null = 8) => ({ kind, hours, source: 'group-entry' as const });
+  it('every reason of a day at once, the first kept for the grid', async () => {
+    const { attendanceDay } = await import('../src/attendance');
+    const v = attendanceDay('2027-03-20', cal, [site(6), group('present', 8)], true, false);
+    expect(v.conflicts).toEqual(['present-on-leave', 'hours-differ']);
+    expect(v.conflict).toBe('present-on-leave');
+  });
+  it('a decision on exactly these sources settles the day with its status and hours', async () => {
+    const { attendanceDay, daySignature } = await import('../src/attendance');
+    const facts = [site(6), group('present', 8)];
+    const v = attendanceDay('2027-03-20', cal, facts, false, false, { status: 'present', hours: 7, signature: daySignature(facts, false, false) });
+    expect(v).toMatchObject({ status: 'present', hours: 7, conflict: null, conflicts: [], resolved: true, stale: false });
+    const off = attendanceDay('2027-03-20', cal, facts, false, false, { status: 'absent', hours: 5, signature: daySignature(facts, false, false) });
+    expect(off).toMatchObject({ status: 'absent', hours: null, resolved: true });
+  });
+  it('the order of the sources does not change the fingerprint; the leave register does', async () => {
+    const { daySignature } = await import('../src/attendance');
+    expect(daySignature([site(6), group('present', 8)], false, false)).toBe(daySignature([group('present', 8), site(6)], false, false));
+    expect(daySignature([site(6)], true, false)).not.toBe(daySignature([site(6)], false, false));
+  });
+  it('a source changed after the decision: it no longer applies and the day is an exception again', async () => {
+    const { attendanceDay, daySignature } = await import('../src/attendance');
+    const sig = daySignature([site(6), group('present', 8)], false, false);
+    const v = attendanceDay('2027-03-20', cal, [site(6), site(2), group('present', 8)], false, false, { status: 'present', hours: 7, signature: sig });
+    expect(v).toMatchObject({ resolved: false, stale: true, hours: 8 });
+    expect(v.conflicts).toEqual(['changed-after-decision']);
+  });
+});
