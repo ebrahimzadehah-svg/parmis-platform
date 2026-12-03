@@ -50,7 +50,7 @@ export class AttendanceService {
   async onReportApproved(ctx: RequestContext, reportId: string): Promise<number> {
     const db = this.db(ctx);
     const a = await this.site.approvedAttendance(db, reportId);
-    if (!a || a) return 0; // MUTATION PROBE: approved reports never reach attendance
+    if (!a) return 0;
     await db.transaction().execute(async (trx) => {
       await trx.deleteFrom('hr_attendance_facts').where('source', '=', 'site-report').where('source_ref', '=', reportId).execute();
       for (const p of a.people) {
