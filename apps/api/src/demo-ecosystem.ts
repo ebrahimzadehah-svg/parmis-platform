@@ -148,6 +148,8 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
        the administrators' fallback (the forms lifecycle on staging, ADR-051 gate 5): the safety officer supervises them
        in this demonstration */
     await company.assignRole(sys, { membershipId: mid('hse'), roleKey: 'site-supervisor', scope: { type: 'company', id: null }, reason: 'Supervises the company-wide staff requests (demonstration)' }, ids.admin!);
+    /* ADR-056: the safety officer and the quality engineer report to the operations manager (line manager) */
+    for (const k of ['hse', 'qc']) await company.setManager(sys, mid(k), mid('ops'), ids.admin!);
     if (c.portfolio) {
       await structure.createPortfolio(as('admin'), { code: c.portfolio.code, name: c.portfolio.name, type: c.portfolio.type } as never);
       const pf = await database.tenant(sys).selectFrom('core_portfolios').select('id').where('code', '=', c.portfolio.code).executeTakeFirstOrThrow();
@@ -214,6 +216,13 @@ export async function topUpEcosystemRoles(app: INestApplicationContext, database
       console.log(`ecosystem roles: ${c.slug} company-wide supervision moved from the operations manager`);
     }
     const hse = await byEmail(`${c.slug}.hse@example.invalid`); const mh = members.find((x) => x.userId === hse);
+    /* ADR-056: the safety officer and the quality engineer report to the operations manager */
+    const qcU = await byEmail(`${c.slug}.qc@example.invalid`);
+    for (const x of [mh, members.find((y) => y.userId === qcU)]) {
+      if (!x) continue;
+      if (x.managerId === m.id) console.log(`ecosystem roles: ${c.slug} line manager kept`);
+      else { await company.setManager(sys, x.id, m.id, admin); console.log(`ecosystem roles: ${c.slug} reports to the operations manager`); }
+    }
     if (mh) {
       if ((await company.listAssignments(sys, mh.id)).some((a) => a.roleKey === 'site-supervisor' && a.scope.type === 'company')) console.log(`ecosystem roles: ${c.slug} company-wide supervisor kept`);
       else {

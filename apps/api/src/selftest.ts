@@ -1111,7 +1111,8 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     const c1pm = c1r?.route.find((x: { key: string }) => x.key === 'pm');
     record('forms: a company request skips the project manager\'s stage (no stand-in signs it); the other stages stay', !!c1pm && !!c1pm.skipped && !!c1r?.route.some((x: { key: string; skipped: unknown }) => x.key !== 'pm' && !x.skipped),
       JSON.stringify(c1r?.route.map((x: { key: string; skipped: unknown }) => [x.key, x.skipped])));
-    record('forms: a project member filing a company form is asked for a project', (await slug(forms.create(ctxOf(emp), { form: 'advance', projectId: null, data: {} }))) === 'project-required');
+    /* a company form that is not a personal request (ADR-056: personal requests may always be filed company-wide, for oneself) */
+    record('forms: a project member filing a company form is asked for a project', (await slug(forms.create(ctxOf(emp), { form: 'purchase-request', projectId: null, data: {} }))) === 'project-required');
     record('forms: a project form needs its project', (await slug(forms.create(ctxOf(dcc), { form: 'transmittal', projectId: null, data: {} }))) === 'project-required');
 
     /* transmittal to the client: approval, sending, code 3, revision with the same number */
@@ -1273,9 +1274,10 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const own = await forms.create(ctxOf(emp), { form: 'leave', projectId: null, data: { p: mate, type: 'annual', from: '2027-03-01', to: '2027-03-03' } });
       const ownD = await forms.get(ctxOf(emp), own.id);
       record('self-service: an employee without a forms role files their own leave; it is about them, whatever name was sent (ADR-056)', ownD.data.p === emp, String(ownD.data.p));
-      record('self-service: only personal requests, only company-wide (ADR-056)',
-        (await slug(forms.create(ctxOf(emp), { form: 'penalty', projectId: null, data: { p: mate } }))) === 'permission-denied'
-        && (await slug(forms.create(ctxOf(hr), { form: 'leave', projectId: null, data: { p: emp, type: 'annual', from: '2027-04-01' } }))) === 'ok');
+      /* a form that is not a personal request is refused company-wide (asked for a project, as before); HR files a leave for someone else */
+      const pen = await slug(forms.create(ctxOf(emp), { form: 'penalty', projectId: null, data: { p: mate } }));
+      const forHr = await slug(forms.create(ctxOf(hr), { form: 'leave', projectId: null, data: { p: emp, type: 'annual', from: '2027-04-01' } }));
+      record('self-service: only personal requests, only company-wide; HR files a leave for someone else (ADR-056)', (pen === 'project-required' || pen === 'permission-denied') && forHr === 'ok', `${pen} ${forHr}`);
       /* the first approval goes to the line manager of the person; without one, to the site supervisor role as before */
       const sent = await forms.submit(ctxOf(emp), own.id, ownD.version);
       const sentD = await forms.get(ctxOf(emp), own.id);
@@ -1286,10 +1288,12 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const noMgr = await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: dcc } });
       record('line manager: a leave entered for someone else follows that person\'s manager; without a manager, the supervisor role as before (ADR-056)',
         forOther.stages[0]!.groups[0]!.members.includes(mate) && !noMgr.stages[0]!.groups[0]!.members.includes(mate), JSON.stringify([forOther.stages[0], noMgr.stages[0]]).slice(0, 240));
-      await act(mate, own.id);
-      record('line manager: the manager approves it from their inbox (ADR-056)', (await forms.get(ctxOf(emp), own.id)).request?.currentStage !== 'supervisor');
+      const seen = await slug(forms.get(ctxOf(mate), own.id));
+      const acted = await slug(act(mate, own.id));
+      record('line manager: the manager reads it and approves it from their inbox (ADR-056)', seen === 'ok' && acted === 'ok' && (await forms.get(ctxOf(emp), own.id)).request?.currentStage !== 'supervisor', `${seen} ${acted}`);
       /* the leave register: the approved leave is recorded once; each person sees what is theirs to see */
-      await act(hr, own.id);
+      const hrAct = await slug(act(hr, own.id));
+      if (hrAct !== 'ok') record('leave register: HR approves the leave (ADR-056)', false, hrAct);
       const { LeaveService } = await import('./modules/staff/public-api');
       const leave = app.get(LeaveService);
       const first = await leave.onDecided(sys, own.id); const again = await leave.onDecided(sys, own.id);
