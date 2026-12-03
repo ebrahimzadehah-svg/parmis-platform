@@ -155,6 +155,8 @@ cmd_selftest() {
 cmd_demo() {
   case "${1:-}" in
     seed|reset|smtp-check|experiment-fulltext|ecosystem|ecosystem-reset|ecosystem-roles|library-import|e2e-library-reset) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js $1" ;;
+    qa-reset) [[ -z "${2:-}" || "${2:-}" == "--new-passwords" ]] || { echo "usage: $0 demo qa-reset [--new-passwords]" >&2; exit 2; }
+      remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js qa-reset ${2:-}" ;;
     owner) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo owner EMAIL" >&2; exit 2; }
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner '$2'" ;;
     staff) [[ "${2:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "usage: $0 demo staff EMAIL [NAME]" >&2; exit 2; }

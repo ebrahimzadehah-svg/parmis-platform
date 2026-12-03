@@ -11,6 +11,8 @@
      node dist/demo.js owner-join <slug>   gives the owner's account (the company administrator of the demo company who is
                                         not a synthetic person) a membership in one company of the demonstration ecosystem,
                                         with the administrator, safety officer, quality control and site manager roles
+     node dist/demo.js qa-reset [--new-passwords]   rebuilds the isolated QA company for the independent auditor
+                                        (demo-qa.ts; docs/qa/QA_TENANT.md); people keep their passwords unless asked
      node dist/demo.js owner <e-mail>   gives the owner an administrator account in the demo company and e-mails a link to
                                         choose the password (the address must be on PAX_MAIL_ALLOWLIST; no password is
                                         created that anyone sees; the address is never written to the repository)
@@ -29,6 +31,7 @@ import { envHome, loadEnv, readEnvFile } from './kernel/env';
 import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv } from './kernel/mailer';
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
+import { resetQaCompany } from './demo-qa';
 import { buildEcosystem, removeEcosystem, resetE2eLibraryCompany, topUpEcosystemRoles } from './demo-ecosystem';
 
 const home = envHome();
@@ -42,6 +45,7 @@ const SLUG = 'demo-parmis';
 const CREDENTIALS = resolve(home, '.pax-demo-credentials');
 const ECOSYSTEM_CREDENTIALS = resolve(home, '.pax-demo-ecosystem-credentials');
 const E2E_CREDENTIALS = resolve(home, '.pax-e2e-credentials');
+const QA_CREDENTIALS = resolve(home, '.pax-qa-credentials');
 const PEOPLE = [
   { key: 'admin', email: 'demo.admin@example.invalid', name: 'نگار رحیمی (مدیر سامانه)' },
   { key: 'manager', email: 'demo.manager@example.invalid', name: 'کاوه سعیدی (مدیرعامل)' },
@@ -82,6 +86,12 @@ const PEOPLE = [
     if (cmd === 'e2e-library-reset') {
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
       try { await resetE2eLibraryCompany(app, database, mig, appEnv.AUDIT_DB_NAME, E2E_CREDENTIALS); } finally { await app.close(); }
+      return;
+    }
+    if (cmd === 'qa-reset') {
+      /* the isolated QA company for the independent auditor (docs/qa/QA_TENANT.md); only that company is rebuilt */
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try { await resetQaCompany(app, database, mig, appEnv.AUDIT_DB_NAME, QA_CREDENTIALS, process.argv.includes('--new-passwords')); } finally { await app.close(); }
       return;
     }
     if (cmd === 'ecosystem-roles') {
