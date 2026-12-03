@@ -116,6 +116,15 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
     if (!reply.hasHeader('content-security-policy')) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     reply.header('x-content-type-options', 'nosniff');
     reply.header('cross-origin-resource-policy', 'same-origin');
+    /* DEF-021: the host's front proxy holds a 429 that carries a body over HTTP/2, so the client waits for nothing. A 429
+       goes out without a body; its problem code is in a header and Retry-After stays, so the apps still say why and
+       how long to wait */
+    if (reply.statusCode === 429 && payload !== null && payload !== undefined && payload !== '') {
+      let code = 'rate-limited';
+      try { code = String((JSON.parse(String(payload)) as { type?: string }).type ?? '').split('/').pop() || code; } catch { /* not a problem body */ }
+      reply.header('x-problem-code', code).removeHeader('content-type');
+      return '';
+    }
     return payload;
   });
   /* One line per request: id, method, path without query, status, duration, company and user ids; never a body or an IP */

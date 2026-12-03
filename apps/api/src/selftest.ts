@@ -318,6 +318,7 @@ async function identitySelftest(database: Database, emails: string[]) {
     for (let i = 0; i < 4; i++) await call('POST', '/v1/identity/sessions', { body: { email, password: `wrong attempt number ${i}` } });
     const limited = await call('POST', '/v1/identity/sessions', { body: { email, password: newPassword } });
     record('identity: five failures in 15 minutes throttle the account (429, Retry-After)', limited.statusCode === 429 && Number(limited.headers['retry-after']) > 0);
+    record('DEF-021: a 429 goes out without a body, its code in X-Problem-Code (the host proxy holds a 429 with a body)', limited.statusCode === 429 && limited.body === '' && limited.headers['x-problem-code'] === 'throttled', `${JSON.stringify(limited.body).slice(0, 80)} ${String(limited.headers['x-problem-code'])}`);
     record('identity: notification mails went to the log mailer only', mailer.sent.some((m) => m.kind === 'mfa-enabled') && mailer.sent.some((m) => m.kind === 'password-changed'));
   } finally {
     await app.close();

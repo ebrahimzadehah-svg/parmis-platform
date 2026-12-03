@@ -68,7 +68,8 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   if (text) { try { data = JSON.parse(text); } catch { data = null; } }
   if (!res.ok) {
     const p = (data ?? {}) as { type?: string; title?: string; errors?: FieldIssue[] };
-    const code = String(p.type ?? '').split('/').pop() || `http-${res.status}`;
+    /* a 429 comes without a body (DEF-021: the host's HTTP/2 proxy holds a 429 that has one); its code is in a header */
+    const code = String(p.type ?? '').split('/').pop() || res.headers.get('x-problem-code') || `http-${res.status}`;
     const retry = Number(res.headers.get('retry-after'));
     const err = new ApiError(res.status, code, p.title ?? res.statusText, p.errors ?? [], Number.isFinite(retry) && retry > 0 ? retry : undefined);
     if (!opts.quiet) listeners.forEach((l) => l(err));

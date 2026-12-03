@@ -103,6 +103,9 @@ describe('reading again what the network dropped (staging finding of 1405/09/12)
       n = 0;
       globalThis.fetch = (async () => { n++; return new Response(JSON.stringify({ type: 'x/permission-denied' }), { status: 403 }); }) as typeof fetch;
       await expect(api('GET', '/x', { quiet: true })).rejects.toMatchObject({ status: 403 }); expect(n).toBe(1);
+      /* DEF-021: a 429 without a body still says why (its header) and how long to wait */
+      globalThis.fetch = (async () => new Response(null, { status: 429, headers: { 'x-problem-code': 'throttled', 'retry-after': '60' } })) as typeof fetch;
+      await expect(api('POST', '/identity/sessions', { body: {}, quiet: true })).rejects.toMatchObject({ status: 429, code: 'throttled', retryAfterS: 60 });
     } finally { globalThis.fetch = real; }
   });
 });
