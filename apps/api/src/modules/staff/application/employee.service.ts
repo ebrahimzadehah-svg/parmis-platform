@@ -87,7 +87,9 @@ export class EmployeeService implements OnModuleInit {
   }
 
   /* ADR-058: the active employees, for the attendance of the HR module (with or without an account). Never shown as is. */
-  async activePeople(db: Kysely<any>): Promise<{ ref: string; name: string; userId: string | null }[]> {
+  async activePeople(ctx: RequestContext, db: Kysely<any>): Promise<{ ref: string; name: string; userId: string | null }[]> {
+    /* every active employee member is on record first (as the employees page does) */
+    await this.sync(ctx, db);
     const rows = await db.selectFrom('stf_employees').select(['id', 'user_id', 'full_name']).where('status', '=', 'active').orderBy('full_name').execute();
     return rows.map((r) => ({ ref: r.user_id ? fromBin(r.user_id) : `emp:${fromBin(r.id)}`, name: r.full_name as string, userId: r.user_id ? fromBin(r.user_id) : null }));
   }

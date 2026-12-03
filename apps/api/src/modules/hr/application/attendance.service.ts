@@ -69,7 +69,7 @@ export class AttendanceService {
     if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
-    const people = await this.employees.activePeople(db);
+    const people = await this.employees.activePeople(ctx, db);
     const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('on_date', '=', date).execute();
     return {
       date,
@@ -86,7 +86,7 @@ export class AttendanceService {
     if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
-    const known = new Set((await this.employees.activePeople(db)).map((p) => p.ref));
+    const known = new Set((await this.employees.activePeople(ctx, db)).map((p) => p.ref));
     const bad = lines.filter((l) => !known.has(l.ref));
     if (bad.length) throw new ProblemException(400, 'validation', 'Only active employees', {}, bad.map((b) => ({ path: 'lines', message: b.ref })));
     await db.transaction().execute(async (trx) => {
@@ -104,7 +104,7 @@ export class AttendanceService {
     if (!dates.length) throw new ProblemException(400, 'validation', 'A month (YYYY-MM)');
     const db = this.db(ctx); const me = this.me(ctx);
     const canAll = (await this.authz.check(ctx, 'hr.attendance.view', COMPANY)).allowed;
-    const all = await this.employees.activePeople(db);
+    const all = await this.employees.activePeople(ctx, db);
     const team = new Set(await this.company.reportsOf(db, me));
     const teamEmp = new Set((await this.employees.reportsWithoutAccount(db, me)).map((id) => `emp:${id}`));
     const hasTeam = team.size + teamEmp.size > 0;
