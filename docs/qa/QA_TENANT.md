@@ -76,7 +76,7 @@ The table gives each person's e-mail, the PAX role or roles and their scope, and
 - **Nonconformities:**
   - "Anchor bolts of column C4 out of position", major, on QA-P1;
   - a Persian-language supplier NCR at FAC-TBZ, minor.
-- **Library:** four PAX checklists offered, **none adopted**. The first adoption is a scenario.
+- **Library:** four PAX checklists (none adopted; the first adoption is a scenario), the 20 ready-made forms and the three incident procedures. A form or procedure is adopted automatically on its first use in the company (recorded in *In my company*); a newer PAX version is offered there and never applied by itself.
 - **Finance:** the French entity's books set up by the finance manager (French chart, calendar year 2026, EUR) with two vouchers written but **not posted**: share capital (QA-CAP-01) and a supplier invoice for QA-P1 rebar (F-2026-118, with VAT). The Iranian entity's books are **not** set up.
 - **Empty on purpose:** schedules, daily report units, forms, checklists and audits. Creating them is part of the scenarios.
 
