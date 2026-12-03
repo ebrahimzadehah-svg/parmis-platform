@@ -1363,6 +1363,9 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const { AttendanceService } = await import('./modules/hr/public-api');
       const att = app.get(AttendanceService);
       const D = '2027-06-07';
+      const snapHr = await platform.snapshot(tid);
+      const hrPerms = (await database.tenant(sys).selectFrom('core_role_permissions as p').innerJoin('core_roles as r', 'r.id', 'p.role_id').select('p.permission_key').where('r.key', '=', 'hr-officer').execute()).map((x) => x.permission_key as string);
+      record('attendance: the HR module is granted and the HR officer holds its rights (ADR-058)', snapHr?.modules.hr?.state === 'enabled' && hrPerms.includes('hr.attendance.manage'), JSON.stringify({ hr: snapHr?.modules.hr ?? null, perms: hrPerms.filter((x) => x.startsWith('hr.')) }));
       const sheet0 = await att.sheet(ctxOf(hr), D);
       record('attendance: the group entry lists every active employee, present by default; an employee cannot open it (ADR-058)',
         [emp, mate].every((u) => sheet0.items.some((x) => x.ref === u && x.kind === 'present')) && (await slug(att.sheet(ctxOf(emp), D))) === 'permission-denied');
