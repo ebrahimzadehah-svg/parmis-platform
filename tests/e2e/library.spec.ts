@@ -25,7 +25,9 @@ test('first adoption by the Library Manager, refused to others, then a whole che
   /* the site supervisor may look, not adopt */
   const ops = await signedIn(browser, OPS);
   await ops.goto('/app/?lang=en#/library');
-  await expect(ops.locator('[data-library-item]')).toHaveCount(4, { timeout: 30_000 });
+  /* the four base checklists and, since C-2, the twenty ready-made forms */
+  await expect(ops.locator('[data-library-item^="checklist."]')).toHaveCount(4, { timeout: 30_000 });
+  await expect(ops.locator('[data-library-item^="form."]')).toHaveCount(20);
   await ops.locator(`[data-library-item="${KEY}"]`).getByRole('button', { name: 'Preview' }).click();
   const opsPreview = ops.locator(`[data-library-preview="${KEY}"]`);
   await expect(opsPreview.getByRole('heading', { name: /^Formwork/ })).toBeVisible();
