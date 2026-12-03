@@ -26,11 +26,17 @@ test('attendance: the daily entry says absent, an approved daily report says pre
   expect(planner, 'the planner exists (demo ecosystem-operations)').toBeTruthy();
 
   /* a past working day whose entry has not marked the planner absent yet (each run takes the next one back) */
-  const month = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 7);
-  const m0 = await api.get(`/hr/attendance/month?month=${month}&view=all`) as Month;
-  const mine = m0.people.find((p) => p.ref === planner.userId)!;
-  const D = [...m0.dates].reverse().find((d) => d < new Date().toISOString().slice(0, 10) && mine.days[d] && !['off', 'absent', 'leave', 'mission'].includes(mine.days[d]!.status) && !mine.days[d]!.conflict);
-  expect(D, 'a free past working day this month').toBeTruthy();
+  /* this month or one of the five before it (early in a month, few past days are left) */
+  const today = new Date().toISOString().slice(0, 10);
+  let month = ''; let D: string | undefined;
+  for (let back = 0; back < 6 && !D; back++) {
+    const first = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - back, 1));
+    month = first.toISOString().slice(0, 7);
+    const m0 = await api.get(`/hr/attendance/month?month=${month}&view=all`) as Month;
+    const mine = m0.people.find((p) => p.ref === planner.userId)!;
+    D = [...m0.dates].reverse().find((d) => d < today && mine.days[d] && !['off', 'absent', 'leave', 'mission'].includes(mine.days[d]!.status) && !mine.days[d]!.conflict);
+  }
+  expect(D, 'a free past working day in the last six months').toBeTruthy();
 
   /* 1. the HR officer's daily entry in the page: the planner absent */
   await hrm.goto('/app/?lang=en#/attendance?view=entry');
