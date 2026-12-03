@@ -15,6 +15,8 @@ export const MODULE_CATALOGUE = {
 
   workflow: { kind: 'shared-service', prefix: 'wf_' },
   forms: { kind: 'shared-service', prefix: 'frm_' },
+  /* ADR-056: staff services (personal requests, line managers, the leave register); the paid HR module builds on it */
+  staff: { kind: 'shared-service', prefix: 'stf_' },
   numbering: { kind: 'shared-service', prefix: 'num_' },
   documents: { kind: 'shared-service', prefix: 'doc_' },
   notification: { kind: 'shared-service', prefix: 'ntf_' },

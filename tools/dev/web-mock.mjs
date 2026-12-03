@@ -212,6 +212,11 @@ const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
+  /* ADR-056: the leave register */
+  ['GET', /^\/staff\/leave/, () => [200, { canAll: true, hasTeam: true, names: { u2: 'Sara Karimi' }, items: [
+    { id: 'lv1', person: { userId: 'u2', name: null }, type: 'annual', from: '2027-03-01', to: '2027-03-03', days: 3, submission: { id: 'f-lv1', number: 'LV-0007' }, status: 'approved', approvedAt: '2027-02-20 09:00:00' },
+    { id: 'lv2', person: { userId: null, name: 'Reza Ahmadi (site worker)' }, type: 'sick', from: '2027-02-10', to: null, days: 1, submission: { id: 'f-lv2', number: 'LV-0005' }, status: 'cancelled', approvedAt: '2027-02-09 09:00:00' },
+  ] }]],
   ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance'] }]],
   ['GET', /^\/company-core\/projects$/, () => [200, { items: [project] }]],
   ['GET', /^\/company-core\/projects\/[^/]+$/, () => [200, project]],

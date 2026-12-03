@@ -105,6 +105,11 @@ export const fr: Dict = {
     empty: 'Aucun projet, ou aucun dans votre périmètre.', addMember: 'Ajouter au projet', projectTitle: 'Fonction dans le projet', member: 'Membre',
     viewActive: 'Actifs', viewPlanned: 'Prévus', viewAll: 'Tous les projets', created: 'Projet créé.',
   },
+  leave: {
+    title: 'Congés', sub: 'Les demandes de congé approuvées, enregistrées aussitôt avec leur formulaire', request: 'Demander un congé', mine: 'Mes congés', team: 'Mon équipe', all: 'Toute la société',
+    person: 'Personne', type: 'Type', from: 'Du', to: 'Au', days: 'Jours', form: 'Formulaire', status: 'État', open: 'Ouvrir', none: 'Aucun congé enregistré.', noneMine: 'Vous n’avez pas encore de congé approuvé.',
+    types: { annual: 'Congé annuel', sick: 'Congé maladie', unpaid: 'Congé sans solde', emergency: 'Congé exceptionnel' }, statuses: { approved: 'Approuvé', cancelled: 'Annulé' },
+  },
   members: {
     manager: 'Responsable hiérarchique', noManager: '— aucun —', title: 'Membres', invite: 'Inviter', inviteTitle: 'Inviter un collègue', inviteSub: 'Il reçoit un lien par e-mail valable 7 jours. Les administrateurs de la société sont nommés à part.',
     initialRoles: 'Rôles à l\'arrivée', invited: 'Invitation envoyée.', memberType: 'Nature', assignments: 'Attributions de rôles', noAssignments: 'Aucun rôle attribué.',

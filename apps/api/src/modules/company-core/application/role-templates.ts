@@ -57,7 +57,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     ['project-manager', { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' },
       ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond', 'forms.action.manage', 'site.report.view', 'site.report.approve', 'site.report.create', 'site.settings.manage', 'hse-quality.record.view', 'quality.record.view']],
     ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.view', 'site.report.approve', 'site.report.create', 'hse-quality.record.view', 'quality.record.view', 'quality.record.request']],
-    ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view']],
+    ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view', 'staff.leave.view']],
     ['finance-officer', { fa: 'مالی و حسابداری', en: 'Finance officer', fr: 'Comptable' }, ['forms.submission.view', 'project-controls.cost.view']],
     ['storekeeper', { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' }, []],
     ['qc-engineer', { fa: 'کنترل کیفیت', en: 'Quality control engineer', fr: 'Ingénieur qualité' }, ['project-controls.schedule.view', 'forms.submission.view', 'forms.client.respond', 'site.report.create', 'site.report.view', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'library.template.view']],
@@ -68,8 +68,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
        project manager v4: follows up the action items of the project (F-2); v5 (all four site roles v4): daily reports (6.3);
        project manager v6, site roles v5, the others v4: report incidents and observations; the project manager and the site supervisor see the safety records (6.3a);
        one more version each: the reporting permission renamed (hse-quality.report.create);
-       project manager v8, site supervisor and quality control v7: quality (Q-1); one more each: quality is its own module (ADR-049) */
-    key, version: key === 'project-manager' ? 9 : key === 'qc-engineer' ? 9 : key === 'site-supervisor' ? 8 : key === 'engineering-lead' ? 6 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
+       project manager v8, site supervisor and quality control v7: quality (Q-1); one more each: quality is its own module (ADR-049); hr officer v6: the leave register (ADR-056) */
+    key, version: key === 'project-manager' ? 9 : key === 'qc-engineer' ? 9 : key === 'site-supervisor' ? 8 : key === 'engineering-lead' ? 6 : key === 'hr-officer' ? 6 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
     permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', 'hse-quality.report.create', ...extra].filter((p) => all.includes(p)),
   })),
   {

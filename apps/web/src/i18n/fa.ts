@@ -105,6 +105,11 @@ export const fa: Dict = {
     empty: 'هنوز پروژه‌ای نیست، یا در محدودهٔ شما نیست.', addMember: 'افزودن به پروژه', projectTitle: 'سمت در پروژه', member: 'عضو',
     viewActive: 'فعال', viewPlanned: 'برنامه‌ریزی‌شده', viewAll: 'همهٔ پروژه‌ها', created: 'پروژه ایجاد شد.',
   },
+  leave: {
+    title: 'مرخصی‌ها', sub: 'درخواست‌های مرخصی تأییدشده، که همان لحظه با فرمشان ثبت می‌شوند', request: 'درخواست مرخصی', mine: 'مرخصی‌های من', team: 'تیم من', all: 'کل شرکت',
+    person: 'شخص', type: 'نوع', from: 'از', to: 'تا', days: 'روز', form: 'فرم', status: 'وضعیت', open: 'باز کردن', none: 'مرخصی‌ای ثبت نشده است.', noneMine: 'هنوز مرخصی تأییدشده‌ای ندارید.',
+    types: { annual: 'استحقاقی', sick: 'استعلاجی', unpaid: 'بدون حقوق', emergency: 'اضطراری' }, statuses: { approved: 'تأییدشده', cancelled: 'لغوشده' },
+  },
   members: {
     manager: 'مدیر مستقیم', noManager: '— ندارد —', title: 'اعضا', invite: 'دعوت', inviteTitle: 'دعوت از همکار', inviteSub: 'پیوندی ایمیلی با اعتبار ۷ روز دریافت می‌کند. مدیران شرکت جداگانه منصوب می‌شوند.',
     initialRoles: 'نقش‌ها هنگام پیوستن', invited: 'دعوت‌نامه فرستاده شد.', memberType: 'نوع', assignments: 'نقش‌های واگذارشده', noAssignments: 'نقشی واگذار نشده است.',

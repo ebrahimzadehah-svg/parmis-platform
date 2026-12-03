@@ -80,6 +80,7 @@ const core: [ModuleId, L3, DevStatus, string[]?][] = [
   ['workflow', n('Workflow and approvals', 'Workflows et approbations', 'گردش کار و تأیید'), 'functional-preview', ['approval-request', 'delegation', 'authority-rule']],
   ['library', n('Library: templates, checklists, forms, procedures and solution packs', 'Bibliothèque : modèles, check-lists, formulaires, procédures et packs', 'کتابخانه: الگو، چک‌لیست، فرم، رویه و بسته‌ی راه‌حل'), 'in-development', ['library-item', 'library-version']],
   ['forms', n('Forms engine', 'Moteur de formulaires', 'موتور فرم'), 'in-development', ['form-definition', 'form-submission']],
+  ['staff', n('Staff services: personal requests, line managers, leave register', 'Services au personnel : demandes, responsables, registre des congés', 'خدمات کارکنان: درخواست شخصی، مدیر مستقیم، دفتر مرخصی'), 'in-development', ['leave-entry']],
   ['numbering', n('Numbering', 'Numérotation', 'شماره‌گذاری'), 'functional-preview', ['number-series', 'issued-number']],
   ['notification', n('Notifications and e-mail', 'Notifications et e-mail', 'اعلان و ایمیل'), 'functional-preview', ['notification']],
   ['audit', n('Audit trail', "Piste d'audit", 'ردپای عملیات'), 'functional-preview', ['audit-event']],

@@ -54,3 +54,17 @@ test('a version that needs a missing role cannot be taken, and a recalled templa
   await expect(dlg.locator('[data-diff="added"]')).toContainText('Legal review');
   await expect(dlg.getByRole('button', { name: /Take version 2/ })).toBeDisabled();
 });
+
+/* ADR-056: the leave register in the page: the views, a person without an account kept by name, a cancelled leave, and
+   the link to its form */
+test('the leave register lists approved leave with its form, a cancelled one marked, by view', async ({ page }) => {
+  await page.goto('/?lang=en#/leave?view=all');
+  const table = page.locator('[data-leave-table]');
+  await expect(table.locator('[data-leave-row]')).toHaveCount(2);
+  await expect(table).toContainText('Sara Karimi');
+  await expect(table).toContainText('Reza Ahmadi (site worker)');
+  await expect(table).toContainText('Annual leave');
+  await expect(table.locator('[data-leave-row]').nth(1)).toContainText('Cancelled');
+  await page.getByRole('button', { name: 'LV-0007' }).click();
+  await expect(page).toHaveURL(/#\/forms\/f-lv1/);
+});

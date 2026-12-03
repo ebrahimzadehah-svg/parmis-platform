@@ -175,6 +175,13 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     return r ? fromBin(r.user_id) : null;
   }
 
+  /* the user ids of the active members whose line manager is this user (ADR-056) */
+  async reportsOf(db: Kysely<any>, userId: string): Promise<string[]> {
+    const rows = await db.selectFrom('core_memberships as m').innerJoin('core_memberships as g', 'g.id', 'm.manager_membership_id')
+      .select('m.user_id').where('g.user_id', '=', toBin(userId)).where('m.status', '=', 'active').execute();
+    return rows.map((r) => fromBin(r.user_id));
+  }
+
   /* an active employee of the company (not an external member): who may use the staff self-service (ADR-056) */
   async isActiveEmployee(ctx: RequestContext, userId: string): Promise<boolean> {
     const r = await this.db(ctx).selectFrom('core_memberships').select('id').where('user_id', '=', toBin(userId)).where('status', '=', 'active').where('member_type', '=', 'employee').executeTakeFirst();

@@ -1288,6 +1288,20 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
         forOther.stages[0]!.groups[0]!.members.includes(mate) && !noMgr.stages[0]!.groups[0]!.members.includes(mate), JSON.stringify([forOther.stages[0], noMgr.stages[0]]).slice(0, 240));
       await act(mate, own.id);
       record('line manager: the manager approves it from their inbox (ADR-056)', (await forms.get(ctxOf(emp), own.id)).request?.currentStage !== 'supervisor');
+      /* the leave register: the approved leave is recorded once; each person sees what is theirs to see */
+      await act(hr, own.id);
+      const { LeaveService } = await import('./modules/staff/public-api');
+      const leave = app.get(LeaveService);
+      const first = await leave.onDecided(sys, own.id); const again = await leave.onDecided(sys, own.id);
+      const mineL = await leave.list(ctxOf(emp), 'mine'); const teamL = await leave.list(ctxOf(mate), 'team'); const allL = await leave.list(ctxOf(hr), 'all');
+      record('leave register: an approved leave is recorded once, with its dates and its form (ADR-056)',
+        (await forms.get(ctxOf(emp), own.id)).status === 'approved' && first && !again && mineL.items.length === 1 && mineL.items[0]!.from === '2027-03-01' && mineL.items[0]!.days === 3 && mineL.items[0]!.submission.id === own.id,
+        JSON.stringify({ first, again, mine: mineL.items }).slice(0, 300));
+      record('leave register: the line manager sees their team, HR the whole register, an employee not (ADR-056)',
+        teamL.items.some((x) => x.submission.id === own.id) && allL.items.some((x) => x.submission.id === own.id) && (await slug(leave.list(ctxOf(emp), 'all'))) === 'permission-denied' && (await leave.list(ctxOf(dcc), 'team')).items.length === 0);
+      await forms.void(ctxOf(emp), own.id, 'Plans changed, the trip is cancelled');
+      await leave.onVoided(sys, own.id);
+      record('leave register: a voided leave stays in the register, marked cancelled (ADR-056)', (await leave.list(ctxOf(emp), 'mine')).items[0]?.status === 'cancelled');
     }
   } finally {
     await app.close();

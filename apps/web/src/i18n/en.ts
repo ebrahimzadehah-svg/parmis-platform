@@ -103,6 +103,11 @@ export const en = {
     empty: 'No projects yet, or none in your scope.', addMember: 'Add to project', projectTitle: 'Title in the project', member: 'Member',
     viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
   },
+  leave: {
+    title: 'Leave', sub: 'Approved leave requests, recorded at once with their form', request: 'Request leave', mine: 'My leave', team: 'My team', all: 'Whole company',
+    person: 'Person', type: 'Type', from: 'From', to: 'To', days: 'Days', form: 'Form', status: 'Status', open: 'Open', none: 'No leave recorded.', noneMine: 'You have no approved leave yet.',
+    types: { annual: 'Annual leave', sick: 'Sick leave', unpaid: 'Unpaid leave', emergency: 'Emergency leave' }, statuses: { approved: 'Approved', cancelled: 'Cancelled' },
+  },
   members: {
     manager: 'Line manager', noManager: '— none —', title: 'Members', invite: 'Invite', inviteTitle: 'Invite a colleague', inviteSub: 'They receive an e-mail link valid for 7 days. Company administrators are appointed separately.',
     initialRoles: 'Roles on joining', invited: 'Invitation sent.', memberType: 'Kind', assignments: 'Role assignments', noAssignments: 'No roles assigned.',

@@ -231,6 +231,13 @@ export class FormsService implements OnModuleInit {
     }
   }
 
+  /* ADR-056: a form's record for the modules that act on a decision (the leave register): never shown to a person */
+  async decidedRecord(ctx: RequestContext, id: string): Promise<{ form: string; status: FormStatus; number: string | null; data: FormValues; createdBy: string | null } | null> {
+    if (!UUID_RE.test(id)) return null;
+    const r = await this.db(ctx).selectFrom('frm_submissions').select(['form_key', 'status', 'number', 'data', 'created_by']).where('id', '=', toBin(id)).executeTakeFirst();
+    return r ? { form: r.form_key as string, status: r.status as FormStatus, number: (r.number as string | null) ?? null, data: json<FormValues>(r.data), createdBy: r.created_by ? fromBin(r.created_by) : null } : null;
+  }
+
   private summary(r: Row, codes: Map<string, string>): SubmissionSummary {
     const due = day(r.client_due_on);
     return {
@@ -345,7 +352,8 @@ export class FormsService implements OnModuleInit {
     }
     if (t.scope === 'project') throw new ProblemException(400, 'project-required', 'Choose the project or unit this form is about');
     const d = await this.authz.check(ctx, 'forms.entry.create', { projectId: null, legalEntityId: null, orgUnitId: null });
-    if (!d.allowed && d.reason !== 'no-grant') throw new ProblemException(400, 'project-required', 'Choose the project or unit this form is about');
+    /* a personal request may always be filed company-wide (ADR-056): filing() then decides, for oneself only */
+    if (!d.allowed && d.reason !== 'no-grant' && !t.selfService) throw new ProblemException(400, 'project-required', 'Choose the project or unit this form is about');
     return { projectId: null, operationalUnitId: null, legalEntityId: null, orgUnitId: null };
   }
 
