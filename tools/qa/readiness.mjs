@@ -83,6 +83,14 @@ function selftest() {
   return { environment: 'staging (real server and database)', total: checks.length, passed: checks.filter((c) => c.ok).length, failures: checks.filter((c) => !c.ok).map((c) => c.title), byModule };
 }
 
+/* ---------- the dependency-security gate (AUD-005): pass, blocked or no scan; recorded, never assumed */
+function dependencies() {
+  log('dependency-security gate');
+  const r = sh('node', ['tools/qa/deps-gate.mjs']);
+  let d = null; try { d = JSON.parse(readFileSync(join(ROOT, 'test-results/deps-gate.json'), 'utf8')); } catch { /* recorded below as no scan */ }
+  return { verdict: d?.verdict ?? 'no-scan', counts: d?.counts ?? null, blocking: d?.blocking ?? [], excepted: d?.excepted ?? [], exit: r.status ?? null };
+}
+
 /* ---------- registers ---------- */
 function defects() {
   const md = readFileSync(join(ROOT, 'docs/quality/DEFECT_REGISTER.md'), 'utf8');
@@ -123,9 +131,9 @@ const evidence = {
   browser: args.has('--no-browser') ? [] : [browser('tests/e2e-local', 'web'), browser('tests/e2e-console', 'console'),
     ...(args.has('--selftest') ? [browser('tests/e2e', 'staging', 'staging (real server and database, synthetic demo accounts)')] : [])],
   selftest: args.has('--selftest') ? selftest() : null,
-  defects: defects(), gates: gates(), validation: await validation(),
+  defects: defects(), gates: gates(), dependencies: dependencies(), validation: await validation(),
 };
 evidence.durationS = Math.round((Date.now() - started) / 1000);
 for (const p of ['apps/console/public/qa/readiness.json', 'test-results/readiness.json']) { mkdirSync(join(ROOT, p, '..'), { recursive: true }); writeFileSync(join(ROOT, p), JSON.stringify(evidence, null, 2)); }
 const b = evidence.browser.map((x) => `${x.label} ${x.passed}/${x.total}`).join(', ');
-log(`done in ${evidence.durationS}s — unit ${evidence.unit.passed}/${evidence.unit.total}; browser ${b || 'not run'}; selftest ${evidence.selftest ? `${evidence.selftest.passed}/${evidence.selftest.total}` : 'not run'}; defects open ${evidence.defects.open}`);
+log(`done in ${evidence.durationS}s — unit ${evidence.unit.passed}/${evidence.unit.total}; browser ${b || 'not run'}; selftest ${evidence.selftest ? `${evidence.selftest.passed}/${evidence.selftest.total}` : 'not run'}; defects open ${evidence.defects.open}; dependencies ${evidence.dependencies.verdict}`);

@@ -57,6 +57,16 @@ export class CapaService {
     @Inject(CalendarService) private readonly calendars: CalendarService,
   ) {}
 
+  /* AUD-003: every change decides on the row as it is now, read again inside the caller's transaction and locked until
+     it commits, never on the copy the caller read before. Two requests for more time, two decisions or two steps on the
+     same action are serialised: the second one sees what the first did (a pending request, a decided one, a new state)
+     and is refused by the same rules, so the due date, the history, the audit trail and the notices tell one story. */
+  private async locked(db: Kysely<any>, stale: Row): Promise<Row> {
+    const x = await db.selectFrom('wf_capa_actions').selectAll().where('id', '=', stale.id).forUpdate().executeTakeFirst();
+    if (!x) throw new ProblemException(404, 'not-found', 'Not found');
+    return x;
+  }
+
   async row(db: Kysely<any>, id: string): Promise<Row | undefined> { return db.selectFrom('wf_capa_actions').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); }
   async ofSource(db: Kysely<any>, s: { module: string; type?: string; id: string }): Promise<Row[]> {
     let q = db.selectFrom('wf_capa_actions').selectAll().where('source_module', '=', s.module).where('source_id', '=', toBin(s.id));
@@ -111,7 +121,8 @@ export class CapaService {
   }
 
   /* a step of the action; the source module passes who manages it and its policy */
-  async step(db: Kysely<any>, ctx: RequestContext, x: Row, step: CapaStep, r: CapaRights, policy: CapaPolicy, o: { note?: string | null; outcome?: 'effective' | 'partially-effective' | 'ineffective'; residualRisk?: Residual | null; link?: string } = {}): Promise<CapaState> {
+  async step(db: Kysely<any>, ctx: RequestContext, stale: Row, step: CapaStep, r: CapaRights, policy: CapaPolicy, o: { note?: string | null; outcome?: 'effective' | 'partially-effective' | 'ineffective'; residualRisk?: Residual | null; link?: string } = {}): Promise<CapaState> {
+    const x = await this.locked(db, stale);
     const note = o.note?.trim() || null;
     const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === r.me;
     const files = await this.documents.list(db, CAPA_OWNER(fromBin(x.id)), 'attachment');
@@ -147,7 +158,8 @@ export class CapaService {
     return to;
   }
 
-  async update(db: Kysely<any>, ctx: RequestContext, x: Row, b: CapaDetails, me: string): Promise<void> {
+  async update(db: Kysely<any>, ctx: RequestContext, stale: Row, b: CapaDetails, me: string): Promise<void> {
+    const x = await this.locked(db, stale);
     if (isClosed(x.status as CapaState)) throw state('A closed action does not change');
     await db.updateTable('wf_capa_actions').set((eb) => ({
       title: b.title.slice(0, 500), kind: b.kind, priority: b.priority, control_level: b.controlLevel ?? null, cause_id: b.causeId ?? null, risk_objective: b.riskObjective ?? null, responsible_org: b.responsibleOrg ?? null, resources: b.resources ?? null,
@@ -160,7 +172,8 @@ export class CapaService {
   }
 
   /* more time: high and critical actions wait for someone other than the requester; others apply at once when a manager asks */
-  async requestExtension(db: Kysely<any>, ctx: RequestContext, x: Row, to: string, reason: string, r: CapaRights): Promise<{ ext: Extension; direct: boolean }> {
+  async requestExtension(db: Kysely<any>, ctx: RequestContext, stale: Row, to: string, reason: string, r: CapaRights): Promise<{ ext: Extension; direct: boolean }> {
+    const x = await this.locked(db, stale);
     const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === r.me;
     if (!owner && !r.manage) throw denied('The owner of the action or a manager asks for more time');
     if (!['assigned', 'in-progress'].includes(x.status)) throw state('Only an open action gets more time');
@@ -175,7 +188,8 @@ export class CapaService {
     await this.audit.record(db, ctx, { action: 'workflow.capa.extension', objectModule: 'workflow', objectType: 'capa-action', objectId: fromBin(x.id), projectId: x.project_id ? fromBin(x.project_id) : undefined, changes: { from: ext.from, to, status: ext.status, reason } });
     return { ext, direct };
   }
-  async decideExtension(db: Kysely<any>, ctx: RequestContext, x: Row, approve: boolean, note: string | null, r: CapaRights, link?: string): Promise<void> {
+  async decideExtension(db: Kysely<any>, ctx: RequestContext, stale: Row, approve: boolean, note: string | null, r: CapaRights, link?: string): Promise<void> {
+    const x = await this.locked(db, stale);
     if (!r.manage) throw denied('A manager decides on more time');
     const extensions = x.extensions ? json<Extension[]>(x.extensions) ?? [] : [];
     const p = extensions.find((e) => e.status === 'pending');
@@ -187,7 +201,8 @@ export class CapaService {
     if (p.by !== r.me) await this.notifications.notify(db, { recipientUserId: p.by, kind: `${x.source_module === 'hse-quality' ? 'hse' : x.source_module}.action`, title: x.title, body: approve ? `→ ${p.to}` : note ?? undefined, link });
   }
 
-  async setEvidence(db: Kysely<any>, ctx: RequestContext, x: Row, fileIds: string[], note: string | null, r: CapaRights): Promise<void> {
+  async setEvidence(db: Kysely<any>, ctx: RequestContext, stale: Row, fileIds: string[], note: string | null, r: CapaRights): Promise<void> {
+    const x = await this.locked(db, stale);
     const owner = !!x.owner_user_id && fromBin(x.owner_user_id) === r.me;
     if (!owner && !r.manage) throw denied('The owner of the action or a manager adds its evidence');
     if (isClosed(x.status as CapaState)) throw state('A closed action does not change');
@@ -209,7 +224,8 @@ export class CapaService {
 
   /* a simple follow-up item (no verification): its owner or a manager opens, completes or cancels it, changes its
      owner or due date; each change is in its history */
-  async updateSimple(db: Kysely<any>, ctx: RequestContext, x: Row, b: { status?: 'assigned' | 'completed' | 'cancelled'; note?: string | null; due?: string | null; owner?: { userId: string | null; name: string | null } }, me: string): Promise<void> {
+  async updateSimple(db: Kysely<any>, ctx: RequestContext, stale: Row, b: { status?: 'assigned' | 'completed' | 'cancelled'; note?: string | null; due?: string | null; owner?: { userId: string | null; name: string | null } }, me: string): Promise<void> {
+    const x = await this.locked(db, stale);
     if (x.verification) throw state('This action is verified: it follows its steps');
     const now = instant(new Date());
     const set: Record<string, unknown> = { updated_by: toBin(me), updated_at: now };

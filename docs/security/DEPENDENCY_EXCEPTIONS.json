@@ -1,0 +1,4 @@
+{
+  "_doc": "Time-limited exceptions to the dependency-security gate (docs/security/DEPENDENCY_POLICY.md). One entry per advisory and package: id (GHSA or advisory number), package, reason (why it is not exploitable here, or what mitigates it), owner (the accountable person), approvedOn and until (YYYY-MM-DD, at most 90 days apart). Expired or incomplete entries cover nothing.",
+  "exceptions": []
+}

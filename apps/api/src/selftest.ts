@@ -1892,6 +1892,32 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const actL = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Update the flange inspection sheet', kind: 'preventive', owner: rep, dueOn: '2026-02-01', priority: 'low' });
     record('capa: a safety officer gives more time on a low-priority action at once', (await hse.requestExtension(ctxOf(officer), actL.id, { to: '2026-02-10', reason: 'Shutdown moved' })).status === 'approved' && (await hse.action(ctxOf(officer), actL.id)).dueOn === '2026-02-10');
 
+    /* AUD-003: requests for more time and decisions on them, at the same moment, on one action: one wins, the other is
+       refused by the rules on the state the first one left; the due date, the history and the audit trail agree */
+    const audOf = async (id: string, prefix: string) => (await tdb.withSchema(AUDIT!).selectFrom('aud_events').select('action').where('object_id', '=', toBin(id)).execute()).filter((r) => String(r.action).startsWith(prefix)).length;
+    const actR = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Selftest concurrent requests for more time', kind: 'corrective', owner: rep, dueOn: '2026-03-01', priority: 'critical' });
+    const twoAsks = await Promise.allSettled([
+      hse.requestExtension(ctxOf(officer), actR.id, { to: '2026-03-20', reason: 'Parts on order' }),
+      hse.requestExtension(ctxOf(rep), actR.id, { to: '2026-04-10', reason: 'Crew on another job' }),
+    ]);
+    const actRv = await hse.action(ctxOf(officer), actR.id);
+    const refusedAsk = twoAsks.find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined;
+    record('capa: two requests for more time at the same moment leave one pending request; the other is refused as already pending (AUD-003)',
+      twoAsks.filter((x) => x.status === 'fulfilled').length === 1 && (refusedAsk?.reason as { slug?: string })?.slug === 'extension-pending'
+      && actRv.extensions.length === 1 && actRv.extensions.filter((e) => e.status === 'pending').length === 1 && (await audOf(actR.id, 'workflow.capa.extension')) === 1,
+      JSON.stringify({ r: twoAsks.map((x) => x.status), n: actRv.extensions.length }));
+    const twoDecisions = await Promise.allSettled([
+      hse.decideExtension(ctxOf(pm), actR.id, true, 'Approved'),
+      hse.decideExtension(ctxOf(pm), actR.id, false, 'Rejected'),
+    ]);
+    const actRd = await hse.action(ctxOf(officer), actR.id);
+    const won = twoDecisions[0]!.status === 'fulfilled' ? 'approved' : 'rejected';
+    const decidedAudits = (await audOf(actR.id, 'workflow.capa.extension-approved')) + (await audOf(actR.id, 'workflow.capa.extension-rejected'));
+    record('capa: two decisions at the same moment on one request: exactly one decides it; the due date and the audit trail follow that one (AUD-003)',
+      twoDecisions.filter((x) => x.status === 'fulfilled').length === 1 && actRd.extensions.length === 1 && actRd.extensions[0]!.status === won
+      && actRd.dueOn === (won === 'approved' ? actRd.extensions[0]!.to : '2026-03-01') && decidedAudits === 1,
+      JSON.stringify({ r: twoDecisions.map((x) => x.status), e: actRd.extensions.map((e) => e.status), due: actRd.dueOn, a: decidedAudits }));
+
     /* ADR-047 phase 4: the shared action register — implementation, verification and effectiveness are separate steps */
     const actE2 = await hse.addAction(ctxOf(officer), 'incident', incP.id, { title: 'Install a drip tray under the flange', kind: 'corrective', owner: rep, dueOn: '2026-02-05', priority: 'medium', effectivenessCriteria: 'No hydrocarbon on the ground for three months' });
     await hse.actionStep(ctxOf(rep), actE2.id, { step: 'done', note: 'Tray installed' });
@@ -2255,6 +2281,22 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await q.ncrStep(ctxOf(rep2), n1.id, { step: 'verify', expectedVersion: await nv() });
     record('nonconformity: it is not closed without its cause', (await slug(q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() }))) === 'cause-required');
     await q.updateNcr(ctxOf(rep2), n1.id, { cause: 'Vibration skipped at the corner', expectedVersion: await nv() });
+    /* AUD-003 through quality's entry points: two requests for more time, then the same step twice at once */
+    const qa2 = await q.ncrAction(ctxOf(rep2), n1.id, { title: 'Selftest concurrent changes on a quality action', owner: sup, dueOn: '2026-02-12', kind: 'corrective' });
+    const qAsks = await Promise.allSettled([
+      q.requestExtension(ctxOf(sup), qa2.id, { to: '2026-02-20', reason: 'Crew busy' }),
+      q.requestExtension(ctxOf(sup), qa2.id, { to: '2026-02-25', reason: 'Crew busy, second click' }),
+    ]);
+    const qa2v = await q.action(ctxOf(rep2), qa2.id);
+    record('quality: two requests for more time on one action at the same moment leave one pending request (AUD-003)',
+      qAsks.filter((x) => x.status === 'fulfilled').length === 1 && qa2v.extensions.length === 1 && qa2v.extensions[0]!.status === 'pending', JSON.stringify(qAsks.map((x) => x.status)));
+    await q.decideExtension(ctxOf(rep2), qa2.id, true, 'Agreed');
+    const qDone = await Promise.allSettled([q.actionStep(ctxOf(sup), qa2.id, { step: 'done', note: 'Done' }), q.actionStep(ctxOf(sup), qa2.id, { step: 'done', note: 'Done, second click' })]);
+    const qa2d = await q.action(ctxOf(rep2), qa2.id);
+    record('quality: the same step twice at the same moment is taken once; the history shows it once (AUD-003)',
+      qDone.filter((x) => x.status === 'fulfilled').length === 1 && qa2d.history.filter((h) => h.step === 'implement').length === 1 && qa2d.dueOn === '2026-02-20',
+      JSON.stringify({ r: qDone.map((x) => x.status), h: qa2d.history.map((h) => h.step), due: qa2d.dueOn }));
+    await q.actionStep(ctxOf(rep2), qa2.id, { step: 'verify', note: 'Checked' });
     const na = await q.ncrAction(ctxOf(rep2), n1.id, { title: 'Brief the pour crew on vibration', owner: sup, dueOn: '2026-02-10', kind: 'corrective' });
     record('nonconformity: it is not closed while its corrective action is open', (await slug(q.ncrStep(ctxOf(rep2), n1.id, { step: 'close', expectedVersion: await nv() }))) === 'actions-open');
     await q.actionStep(ctxOf(sup), na.id, { step: 'done', note: 'Briefing held' });
@@ -2498,6 +2540,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const flate = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-15', lines: [L('111001', '10', '0'), L('311001', '0', '10')] });
     record('finance: a closed period takes nothing; it is reopened only with a reason', (await slug(fin.step(ctxOf(planner), flate.id, 'check', null, await vv(flate.id)))) === 'period-closed'
       && (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, false, null))) === 'validation');
+
+    /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
+    const rawLine = (voucherId: string, legalEntityId: string) => mig.insertInto('fin_voucher_lines').values({ tenant_id: toBin(tid), id: toBin(uuidv7()), voucher_id: toBin(voucherId), legal_entity_id: toBin(legalEntityId), seq: 99, account: '111001', debit: 1, credit: 0 }).execute();
+    await expectFailure('finance: a voucher line without its voucher (or with another company\'s voucher) is refused by the database (AUD-004)', () => rawLine(uuidv7(), le), ['ER_NO_REFERENCED_ROW_2', 'ER_NO_REFERENCED_ROW']);
+    await expectFailure('finance: a voucher line of another legal entity than its voucher is refused by the database (AUD-004)', () => rawLine(fv1.id, uuidv7()), ['ER_NO_REFERENCED_ROW_2', 'ER_NO_REFERENCED_ROW']);
+    await expectFailure('finance: a voucher that still has lines cannot be deleted from under them (AUD-004)', () => mig.deleteFrom('fin_vouchers').where('tenant_id', '=', toBin(tid)).where('id', '=', toBin(fv1.id)).execute(), ['ER_ROW_IS_REFERENCED_2', 'ER_ROW_IS_REFERENCED']);
 
   } finally {
     await app.close();

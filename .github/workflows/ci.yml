@@ -43,8 +43,22 @@ jobs:
       - name: Build API bundle
         run: npm run build
 
-      - name: Dependency audit (report only)
-        run: npm audit --omit=dev --audit-level=high || true
+      - name: Dependency gate tests (pass, blocked, no scan; exceptions)
+        run: node --test tools/qa/test
+
+      # AUD-005, docs/security/DEPENDENCY_POLICY.md: a high or critical advisory in a production dependency fails the build
+      # unless a valid, time-limited exception is on file; a scan that cannot run fails it too (it is not "no findings").
+      - name: Dependency-security gate
+        run: node tools/qa/deps-gate.mjs
+
+      - name: Keep the dependency gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deps-gate
+          path: test-results/deps-gate.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   # ADR-051: the browser tests of the web app on the local synthetic environment (tests/e2e-local): the real web app
   # in the runner's Google Chrome, against tools/dev/web-mock.mjs whose incident scenario runs the real domain rules.
