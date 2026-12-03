@@ -2563,6 +2563,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             const stillRun = await tdb2.selectFrom('wf_procedure_runs').select('version_id').where('id', '=', runRow.id).executeTakeFirstOrThrow();
             record('procedures: taking it makes the procedure\'s next version; a run already started keeps the version it started with (C-3)',
               (await verCount()) === before + 1 && JSON.stringify(nowG.graph).includes('(selftest v2)') && fromBinId(stillRun.version_id) === fromBinId(runRow.version_id) && fromBinId(nowP.current_version_id) !== fromBinId(runRow.version_id));
+            /* taking the same version again (a retried click or a repeated request) adds no revision and no audit entry */
+            const takenAudits = async () => (await tdb2.withSchema(AUDIT!).selectFrom('aud_events').select('id').where('action', '=', 'library.update-taken').execute()).length;
+            const auditsBefore = await takenAudits(); const versBefore = await verCount();
+            const retry = await slug(L.decide(ctxOf(sup), PKEY, { decision: 'take-new', versionNo: 2 }));
+            record('procedures: taking the same version again changes nothing: no new revision, no new audit entry (C-3)', retry === 'invalid-state' && (await verCount()) === versBefore && (await takenAudits()) === auditsBefore, retry);
           } finally {
             const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', PKEY).executeTakeFirst();
             if (it) { await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute(); }
@@ -2654,6 +2659,34 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await expectFailure('finance: a voucher line without its voucher (or with another company\'s voucher) is refused by the database (AUD-004)', () => rawLine(uuidv7(), le), ['ER_NO_REFERENCED_ROW_2', 'ER_NO_REFERENCED_ROW']);
     await expectFailure('finance: a voucher line of another legal entity than its voucher is refused by the database (AUD-004)', () => rawLine(fv1.id, uuidv7()), ['ER_NO_REFERENCED_ROW_2', 'ER_NO_REFERENCED_ROW']);
     await expectFailure('finance: a voucher that still has lines cannot be deleted from under them (AUD-004)', () => mig.deleteFrom('fin_vouchers').where('tenant_id', '=', toBin(tid)).where('id', '=', toBin(fv1.id)).execute(), ['ER_ROW_IS_REFERENCED_2', 'ER_ROW_IS_REFERENCED']);
+    /* AUD-004 follow-up: the migration recovers from a run stopped half-way (MariaDB commits each DDL on its own), on
+       disposable copies of the two tables, never on the real ones */
+    {
+      const { ensureLineIntegrity } = await import('./modules/finance/migrations/0064_finance_line_integrity');
+      const sfx = Date.now().toString(36);
+      const t = { vouchers: `sys_st_vch_${sfx}`, lines: `sys_st_lin_${sfx}`, names: { index: `uq_st_vch_${sfx}`, voucherKey: `fk_st_lin_v_${sfx}`, entityKey: `fk_st_lin_e_${sfx}` } };
+      const T = (n: string) => sql.table(n);
+      try {
+        await sql`CREATE TABLE ${T(t.vouchers)} (tenant_id BINARY(16) NOT NULL, id BINARY(16) NOT NULL, legal_entity_id BINARY(16) NOT NULL, PRIMARY KEY (tenant_id, id)) ENGINE=InnoDB`.execute(mig);
+        await sql`CREATE TABLE ${T(t.lines)} (tenant_id BINARY(16) NOT NULL, id BINARY(16) NOT NULL, voucher_id BINARY(16) NOT NULL, legal_entity_id BINARY(16) NOT NULL, PRIMARY KEY (tenant_id, id), KEY ix (tenant_id, voucher_id)) ENGINE=InnoDB`.execute(mig);
+        const [tn, v1, le1, l1] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()].map(toBin);
+        await sql`INSERT INTO ${T(t.vouchers)} VALUES (${tn}, ${v1}, ${le1})`.execute(mig);
+        await sql`INSERT INTO ${T(t.lines)} VALUES (${tn}, ${l1}, ${v1}, ${le1})`.execute(mig);
+        /* an interrupted run: the index and the first key were made, the second was not */
+        await mig.schema.createIndex(t.names.index).on(t.vouchers).columns(['tenant_id', 'id', 'legal_entity_id']).unique().execute();
+        await mig.schema.alterTable(t.lines).addForeignKeyConstraint(t.names.voucherKey, ['tenant_id', 'voucher_id'], t.vouchers, ['tenant_id', 'id']).execute();
+        const retry = await ensureLineIntegrity(mig, t);
+        const again = await ensureLineIntegrity(mig, t);
+        const keys = (await sql<{ n: string }>`SELECT CONSTRAINT_NAME AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ${t.lines} AND CONSTRAINT_TYPE = 'FOREIGN KEY'`.execute(mig)).rows.map((r) => r.n).sort();
+        const rows = Number((await sql<{ n: number }>`SELECT (SELECT COUNT(*) FROM ${T(t.vouchers)}) + (SELECT COUNT(*) FROM ${T(t.lines)}) AS n`.execute(mig)).rows[0]!.n);
+        record('finance: the line-integrity migration finishes after a run stopped half-way, makes only what is missing, can run again, and keeps every row (AUD-004)',
+          JSON.stringify(retry.created) === JSON.stringify([t.names.entityKey]) && again.created.length === 0 && JSON.stringify(keys) === JSON.stringify([t.names.entityKey, t.names.voucherKey].sort()) && rows === 2,
+          JSON.stringify({ retry: retry.created, again: again.created, keys, rows }));
+      } finally {
+        await sql`DROP TABLE IF EXISTS ${T(t.lines)}`.execute(mig);
+        await sql`DROP TABLE IF EXISTS ${T(t.vouchers)}`.execute(mig);
+      }
+    }
 
   } finally {
     await app.close();

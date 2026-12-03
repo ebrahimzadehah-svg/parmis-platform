@@ -74,3 +74,25 @@ describe('printed documents: the signature block (AUD-002)', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map(signatureColumns)).toEqual([1, 2, 3, 4, 3, 3, 4, 4, 3]);
   });
 });
+
+describe('reading again what the network dropped (staging finding of 1405/09/12)', () => {
+  it('a GET the network or a gateway dropped is asked once more; a write is never repeated by itself', async () => {
+    const { api } = await import('../src/lib/api');
+    const real = globalThis.fetch;
+    const ok = () => new Response(JSON.stringify({ items: [1] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    try {
+      let n = 0;
+      globalThis.fetch = (async () => { n++; if (n === 1) throw new TypeError('Failed to fetch'); return ok(); }) as typeof fetch;
+      expect(await api('GET', '/x')).toEqual({ items: [1] }); expect(n).toBe(2);
+      n = 0;
+      globalThis.fetch = (async () => { n++; return n === 1 ? new Response('bad gateway', { status: 502 }) : ok(); }) as typeof fetch;
+      expect(await api('GET', '/x')).toEqual({ items: [1] }); expect(n).toBe(2);
+      n = 0;
+      globalThis.fetch = (async () => { n++; throw new TypeError('Failed to fetch'); }) as typeof fetch;
+      await expect(api('POST', '/x', { body: {} })).rejects.toMatchObject({ code: 'network' }); expect(n).toBe(1);
+      n = 0;
+      globalThis.fetch = (async () => { n++; return new Response(JSON.stringify({ type: 'x/permission-denied' }), { status: 403 }); }) as typeof fetch;
+      await expect(api('GET', '/x', { quiet: true })).rejects.toMatchObject({ status: 403 }); expect(n).toBe(1);
+    } finally { globalThis.fetch = real; }
+  });
+});

@@ -141,3 +141,16 @@ describe('library procedures (C-3): the ready-made incident procedures are libra
     expect(check({ procKey: 'hse-quality.incident.essentials', graph: dropped }).length).toBeGreaterThan(0);
   });
 });
+
+describe('library procedures (C-3): what reusable content may not hold (AUD-001 C-3 advisory)', () => {
+  it('a step assigned to one company\'s person, or a transition to a step that does not exist, is refused', async () => {
+    const { hseIncidentProcedure } = await import('../src/hse-procedures');
+    const { LIBRARY_CONTENT_CHECKS } = await import('../src/library');
+    const check = LIBRARY_CONTENT_CHECKS['procedure@1']!;
+    const g = hseIncidentProcedure('essentials');
+    const withPerson = { ...g, nodes: g.nodes.map((n, i) => (i === 1 ? { ...n, responsible: ['user:0193aaaa-0000-7000-8000-0000000000a1'] } : n)) };
+    expect(check({ procKey: 'hse-quality.incident.essentials', graph: withPerson }).map((x) => x.code)).toContain('company-person');
+    const dangling = { ...g, edges: [...g.edges, { from: g.nodes[1]!.id, to: 'no-such-step' }] };
+    expect(check({ procKey: 'hse-quality.incident.essentials', graph: dangling }).map((x) => x.code)).toContain('unknown-node');
+  });
+});

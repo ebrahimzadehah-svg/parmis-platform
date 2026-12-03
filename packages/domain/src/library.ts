@@ -143,7 +143,9 @@ export const LIBRARY_CONTENT_CHECKS: Readonly<Record<string, (payload: unknown) 
     const x = p as { procKey: string; graph: ProcedureGraph };
     const controls = LIBRARY_PROCEDURE_CONTROLS[x.procKey];
     if (!controls) return [{ path: 'procKey', code: 'unknown-procedure' }];
-    return checkProcedure(x.graph, controls).map((i) => ({ path: `graph.${i.path}`, code: i.code }));
+    /* reusable content names roles and fields of the run, never a person of one company (AUD-001 C-3 advisory) */
+    const people = x.graph.nodes.flatMap((n, i) => (n.responsible ?? []).filter((r) => r.startsWith('user:')).map(() => ({ path: `graph.nodes.${i}.responsible`, code: 'company-person' })));
+    return [...people, ...checkProcedure(x.graph, controls).map((i) => ({ path: `graph.${i.path}`, code: i.code }))];
   },
 };
 

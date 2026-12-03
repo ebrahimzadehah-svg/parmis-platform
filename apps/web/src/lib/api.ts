@@ -24,20 +24,33 @@ export function onApiError(l: Listener): () => void { listeners.add(l); return (
 
 export interface RequestOptions { body?: unknown; idempotencyKey?: string; signal?: AbortSignal; quiet?: boolean }
 
+const GATEWAY = new Set([502, 503, 504]);
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, ko) => {
+  const t = setTimeout(ok, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); ko(new DOMException('aborted', 'AbortError')); }, { once: true });
+});
+
 export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json, application/problem+json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (method !== 'GET' && csrf) headers['x-csrf-token'] = csrf;
   if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
+  const send = () => fetch(`${API_BASE}${path}`, {
+    method, headers, credentials: 'same-origin', cache: 'no-store', signal: opts.signal,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method, headers, credentials: 'same-origin', cache: 'no-store', signal: opts.signal,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
+    res = await send();
+    /* a read that the network or the host's proxy dropped before it reached PAX (no answer, or a gateway error) is
+       asked once more after a short pause: reading twice changes nothing. A write is never repeated by itself; the
+       person retries it, with its idempotency key */
+    if (method === 'GET' && GATEWAY.has(res.status)) { await pause(400, opts.signal); res = await send(); }
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
-    throw new ApiError(0, 'network', 'network');
+    if (method !== 'GET') throw new ApiError(0, 'network', 'network');
+    try { await pause(400, opts.signal); res = await send(); }
+    catch (e2) { if ((e2 as Error).name === 'AbortError') throw e2; throw new ApiError(0, 'network', 'network'); }
   }
   const text = await res.text();
   let data: unknown = null;
