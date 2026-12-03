@@ -34,7 +34,13 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   const headers: Record<string, string> = { accept: 'application/json, application/problem+json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (method !== 'GET' && csrf) headers['x-csrf-token'] = csrf;
-  if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
+  /* every write on a company route carries an Idempotency-Key (one per call: one intention), so it may be sent again
+     when the network drops it; the server runs it once and answers a repeat with the stored response. Sign-in routes
+     (identity) do not keep keys, so their writes are never repeated */
+  const replayable = method !== 'GET' && !path.startsWith('/identity/');
+  const key = opts.idempotencyKey ?? (replayable ? newIdempotencyKey() : undefined);
+  if (key) headers['idempotency-key'] = key;
+  const retryable = method === 'GET' || (replayable && !!key);
   const send = () => fetch(`${API_BASE}${path}`, {
     method, headers, credentials: 'same-origin', cache: 'no-store', signal: opts.signal,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -45,12 +51,17 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE'
     /* a read that the network or the host's proxy dropped before it reached PAX (no answer, or a gateway error) is
        asked once more after a short pause: reading twice changes nothing. A write is never repeated by itself; the
        person retries it, with its idempotency key */
-    if (method === 'GET' && GATEWAY.has(res.status)) { await pause(400, opts.signal); res = await send(); }
+    if (retryable && GATEWAY.has(res.status)) { await pause(400, opts.signal); res = await send(); }
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
-    if (method !== 'GET') throw new ApiError(0, 'network', 'network');
+    if (!retryable) throw new ApiError(0, 'network', 'network');
     try { await pause(400, opts.signal); res = await send(); }
     catch (e2) { if ((e2 as Error).name === 'AbortError') throw e2; throw new ApiError(0, 'network', 'network'); }
+  }
+  /* the first attempt reached the server and is still running: wait for it, then take its stored answer */
+  if (retryable && method !== 'GET' && res.status === 409 && (res.headers.get('content-type') ?? '').includes('json')) {
+    const peek = await res.clone().json().catch(() => null) as { type?: string } | null;
+    if (String(peek?.type ?? '').endsWith('idempotency-in-progress')) { await pause(Math.min(5, Number(res.headers.get('retry-after')) || 2) * 1000, opts.signal); res = await send(); }
   }
   const text = await res.text();
   let data: unknown = null;

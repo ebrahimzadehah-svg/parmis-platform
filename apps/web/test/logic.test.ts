@@ -76,7 +76,7 @@ describe('printed documents: the signature block (AUD-002)', () => {
 });
 
 describe('reading again what the network dropped (staging finding of 1405/09/12)', () => {
-  it('a GET the network or a gateway dropped is asked once more; a write is never repeated by itself', async () => {
+  it('a read or a keyed company write the network dropped is sent once more; a sign-in write never', async () => {
     const { api } = await import('../src/lib/api');
     const real = globalThis.fetch;
     const ok = () => new Response(JSON.stringify({ items: [1] }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -87,9 +87,19 @@ describe('reading again what the network dropped (staging finding of 1405/09/12)
       n = 0;
       globalThis.fetch = (async () => { n++; return n === 1 ? new Response('bad gateway', { status: 502 }) : ok(); }) as typeof fetch;
       expect(await api('GET', '/x')).toEqual({ items: [1] }); expect(n).toBe(2);
+      /* a sign-in write keeps no key on the server: never repeated */
       n = 0;
       globalThis.fetch = (async () => { n++; throw new TypeError('Failed to fetch'); }) as typeof fetch;
-      await expect(api('POST', '/x', { body: {} })).rejects.toMatchObject({ code: 'network' }); expect(n).toBe(1);
+      await expect(api('POST', '/identity/sessions', { body: {} })).rejects.toMatchObject({ code: 'network' }); expect(n).toBe(1);
+      /* a company write is sent again with the same Idempotency-Key, so the server runs it once */
+      n = 0; const keys: string[] = [];
+      globalThis.fetch = (async (_u: unknown, init?: RequestInit) => { n++; keys.push(String((init?.headers as Record<string, string>)['idempotency-key'])); if (n === 1) throw new TypeError('Failed to fetch'); return ok(); }) as typeof fetch;
+      expect(await api('POST', '/library/items/x/adopt', { body: { versionNo: 1 } })).toEqual({ items: [1] });
+      expect(n).toBe(2); expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/); expect(keys[1]).toBe(keys[0]);
+      /* the first attempt still running: wait, then the stored answer */
+      n = 0;
+      globalThis.fetch = (async () => { n++; if (n === 1) throw new TypeError('Failed to fetch'); if (n === 2) return new Response(JSON.stringify({ type: 'https://pax/problems/idempotency-in-progress' }), { status: 409, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' } }); return ok(); }) as typeof fetch;
+      expect(await api('POST', '/library/items/x/adopt', { body: { versionNo: 1 } })).toEqual({ items: [1] }); expect(n).toBe(3);
       n = 0;
       globalThis.fetch = (async () => { n++; return new Response(JSON.stringify({ type: 'x/permission-denied' }), { status: 403 }); }) as typeof fetch;
       await expect(api('GET', '/x', { quiet: true })).rejects.toMatchObject({ status: 403 }); expect(n).toBe(1);
