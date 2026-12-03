@@ -154,8 +154,9 @@ export class QualityService {
     const works = [...keys.values()].map((k) => {
       const wp = points.filter((p) => p.workKey === k.key);
       const d = dossier(wp, inspections.filter((i) => i.workKey === k.key), ncrList.filter((n) => n.workKey === k.key), punchList.filter((p) => p.workKey === k.key));
-      return { ...k, dossier: d };
-    }).filter((x) => x.dossier.points > 0 || inspections.some((i) => i.workKey === x.key) || ncrList.some((n) => n.workKey === x.key) || punchList.some((p) => p.workKey === x.key) || x.workItemId);
+      /* AUD-002-OBS-02: the records attached to no work are one row, said so, after the works */
+      return { ...k, unassigned: k.key === 'l:', dossier: d };
+    }).sort((x, y) => Number(x.unassigned) - Number(y.unassigned)).filter((x) => x.dossier.points > 0 || inspections.some((i) => i.workKey === x.key) || ncrList.some((n) => n.workKey === x.key) || punchList.some((p) => p.workKey === x.key) || x.workItemId);
     const indicators = qualityIndicators({ inspections, ncrs: ncrList.map((n) => ({ state: n.state, severity: n.severity, raisedAt: n.raisedAt, closedAt: n.closedAt })), punch: punchList, now: new Date().toISOString() });
     return {
       place: a.place, works, points, inspections, ncrs: ncrList.map(({ history, ...n }) => { void history; return n; }), punch: punchList.map(({ history, ...p }) => { void history; return p; }), indicators,

@@ -147,7 +147,7 @@ export function PageHero({ title, sub, icon, children, tone = 'accent', classNam
       <div className="relative flex flex-wrap items-center gap-4 px-5 pb-4 pt-5">
         {icon && <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--hero)] text-white shadow-[0_8px_20px_-10px_var(--hero)] [&_svg]:size-5">{icon}</span>}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-bold leading-tight tracking-[-0.02em] text-fg">{title}</h1>
+          <h1 className="text-balance break-words text-2xl font-bold leading-tight tracking-[-0.02em] text-fg [overflow-wrap:anywhere]">{title}</h1>
           {sub && <div className="mt-1 text-sm text-fg-2">{sub}</div>}
         </div>
         {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}

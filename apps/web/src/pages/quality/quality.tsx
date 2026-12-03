@@ -25,7 +25,7 @@ interface Point { id: string; seq: number; type: PointType; title: string; activ
 interface Inspection { id: string; number: string | null; workKey: string; workItemId: string | null; workLabel: string | null; pointIds: string[]; location: string | null; plannedAt: string | null; state: 'requested' | 'inspected' | 'cancelled'; result: Result | null; round: number; previousId: string | null; holdOverride: string | null; requestedBy: string; requestedAt: string; inspectorName: string | null; inspectorOrg: string | null; inspectedAt: string | null; comments: string | null }
 interface Ncr { id: string; number: string | null; workKey: string; title: string; severity: 'minor' | 'major' | 'critical'; source: string; state: NcrState; raisedBy: string; raisedAt: string; disposition: string | null }
 interface Punch { id: string; number: string | null; workKey: string; area: string | null; category: 'A' | 'B' | 'C'; description: string; owner: string | null; ownerName: string | null; dueOn: string | null; state: PunchState; overdue: boolean }
-interface Work { key: string; workItemId: string | null; label: string; number: string | null; dossier: { points: number; passed: number; failed: number; requested: number; holdsOpen: number; ncrOpen: number; punchOpen: Record<'A' | 'B' | 'C', number>; ready: boolean; missing: string[] } }
+interface Work { key: string; workItemId: string | null; label: string; number: string | null; unassigned?: boolean; dossier: { points: number; passed: number; failed: number; requested: number; holdsOpen: number; ncrOpen: number; punchOpen: Record<'A' | 'B' | 'C', number>; ready: boolean; missing: string[] } }
 interface Register {
   works: Work[]; points: Point[]; inspections: Inspection[]; ncrs: Ncr[]; punch: Punch[]; me: string; names: Record<string, string | null>;
   indicators: { firstTimePass: number | null; inspections: number; awaiting: number; ncrOpen: number; ncrBySeverity: Record<string, number>; ncrMedianDaysOpen: number | null; ncrMedianDaysToClose: number | null; punchOpen: Record<'A' | 'B' | 'C', number>; punchOldestDays: number | null };
@@ -48,7 +48,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
   return (
     <Loaded r={r}>{(d) => {
       const i = d.indicators;
-      const workName = (k: string) => { const w = d.works.find((x) => x.key === k); return w ? `${w.number ? `${w.number} ` : ''}${w.label}` : k.slice(2); };
+      const workName = (k: string) => { const w = d.works.find((x) => x.key === k); return w?.unassigned || k === 'l:' ? q.unassigned : w ? `${w.number ? `${w.number} ` : ''}${w.label}` : k.slice(2); };
       return (
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -71,7 +71,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
               <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{q.work}</th><th>{q.points}</th><th>{q.holds}</th><th>NCR</th><th>{q.punch}</th><th>{q.dossier}</th></tr></thead>
                 <tbody className="divide-y divide-line">{d.works.map((w) => (
                   <tr key={w.key} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-2" onClick={() => setWork(w)}>
-                    <td>{w.number && <span className="num me-1 text-xs text-fg-2" dir="ltr">{w.number}</span>}{w.label}</td>
+                    <td>{w.unassigned ? <span className="italic text-fg-2" title={q.unassignedHint} data-unassigned-work>{q.unassigned}</span> : <>{w.number && <span className="num me-1 text-xs text-fg-2" dir="ltr">{w.number}</span>}{w.label}</>}</td>
                     <td className="num">{w.dossier.points ? `${fmt.num(w.dossier.passed)} / ${fmt.num(w.dossier.points)}` : <span className="text-fg-3">{q.noPlan}</span>}</td>
                     <td>{w.dossier.holdsOpen ? <Badge tone="warning" icon={<Lock className="size-3" />}>{fmt.num(w.dossier.holdsOpen)}</Badge> : '—'}</td>
                     <td className={cn('num', w.dossier.ncrOpen > 0 && 'font-medium text-danger')}>{fmt.num(w.dossier.ncrOpen)}</td>
@@ -186,11 +186,11 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
         <div className="flex items-center justify-between border-b border-line px-4 py-2"><span className="text-sm font-medium">{q.plan}</span>
           <DialogClose aria-label={t.shell.close} className="rounded-md p-1 text-fg-2 hover:bg-surface-2 hover:text-fg"><X className="size-4" /></DialogClose></div>
         <div className="flex-1 overflow-y-auto p-4 scroll-thin">
-          <h2 className="text-lg font-semibold">{work.number && <span className="num me-2 text-sm text-fg-2" dir="ltr">{work.number}</span>}{work.label}</h2>
-          <p className="mb-3 text-xs text-fg-2">{q.planHelp}</p>
+          <h2 className="text-lg font-semibold">{work.unassigned ? q.unassigned : <>{work.number && <span className="num me-2 text-sm text-fg-2" dir="ltr">{work.number}</span>}{work.label}</>}</h2>
+          <p className="mb-3 text-xs text-fg-2">{work.unassigned ? q.unassignedHint : q.planHelp}</p>
           <Loaded r={r}>{(d) => edit ? <PlanEditor base={base} body={body} points={d.points} onDone={() => setEdit(false)} /> : (
             <div className="flex flex-col gap-3">
-              {can.manage && <Button size="sm" variant="secondary" className="self-start" onClick={() => setEdit(true)}><Pencil className="size-3.5" />{d.points.length ? q.editPlan : q.newPlan}</Button>}
+              {can.manage && !work.unassigned && <Button size="sm" variant="secondary" className="self-start" onClick={() => setEdit(true)}><Pencil className="size-3.5" />{d.points.length ? q.editPlan : q.newPlan}</Button>}
               {d.points.length === 0 ? <p className="text-sm text-fg-2">{q.noPoints}</p> : (
                 <ol className="flex flex-col divide-y divide-line rounded-lg border border-line">{d.points.map((p) => (
                   <li key={p.id} className="flex items-start gap-2 p-2 text-sm">
@@ -253,7 +253,7 @@ function PlanEditor({ base, body, points, onDone }: { base: string; body: { work
 function NewWorkDialog({ works, onPick, onClose }: { works: Work[]; onPick: (w: Work) => void; onClose: () => void }) {
   const { t } = useT();
   const q = t.quality;
-  const free = works.filter((w) => w.dossier.points === 0);
+  const free = works.filter((w) => w.dossier.points === 0 && !w.unassigned);
   const [key, setKey] = useState(free[0]?.key ?? '');
   const [label, setLabel] = useState('');
   return (
@@ -265,7 +265,7 @@ function NewWorkDialog({ works, onPick, onClose }: { works: Work[]; onPick: (w: 
   );
 }
 
-function workOptions(works: Work[]) { return works.map((w) => ({ value: w.key, label: `${w.number ?? ''} ${w.label}`.trim() })); }
+function workOptions(works: Work[]) { return works.filter((w) => !w.unassigned).map((w) => ({ value: w.key, label: `${w.number ?? ''} ${w.label}`.trim() })); }
 const workBody = (key: string) => (key.startsWith('i:') ? { workItemId: key.slice(2), workLabel: null } : key ? { workItemId: null, workLabel: key.slice(2) } : { workItemId: null, workLabel: null });
 
 function NcrDialog({ base, works, onClose }: { base: string; works: Work[]; onClose: () => void }) {

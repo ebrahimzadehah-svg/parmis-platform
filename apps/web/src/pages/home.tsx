@@ -41,7 +41,7 @@ export function HomePage() {
   const today = new Date();
   return (
     <Shell crumbs={[{ label: t.home.today }]}>
-      <PageHero icon={<CalendarRange />} title={fill(t.home.greeting, { name: ready.user.displayName })}
+      <PageHero icon={<CalendarRange />} title={<>{t.home.greeting.split('{name}')[0]}<bdi data-greeting-name>{ready.user.displayName}</bdi>{t.home.greeting.split('{name}')[1] ?? ''}</>}
         sub={<><span className="font-medium">{fmt.date(today)}</span> · {counts.inbox ? fill(t.home.summary, { n: fmt.num(counts.inbox), o: fmt.num(overdue) }) : t.home.summaryNone}</>}>
         <div className="flex flex-wrap gap-2">
           {can('workflow.general.submit') && <Button size="sm" variant="secondary" onClick={() => navigate('/inbox', { new: '1' })}><FilePlus2 className="size-3.5" />{t.inbox.newRequest}</Button>}

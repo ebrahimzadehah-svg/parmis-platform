@@ -564,9 +564,9 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
       {m.rows.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-text"><FolderTree className="size-6" /></span>
-          <p className="text-base font-semibold">{w.emptyTitle}</p><p className="max-w-md text-sm text-fg-2">{edit ? w.emptyBody : s.empty}</p>
+          <p className="text-base font-semibold" data-schedule-empty={edit ? 'editor' : 'viewer'}>{edit ? w.emptyTitle : w.emptyViewTitle}</p><p className="max-w-md text-sm text-fg-2">{edit ? w.emptyBody : w.emptyViewBody}</p>
           {edit && <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => add('summary')}><FolderTree className="size-4" />{w.addSummary}</Button><Button variant="secondary" onClick={() => add('activity')}><Plus className="size-4" />{w.addActivity}</Button><Button variant="secondary" onClick={() => setImporting(true)}><Upload className="size-4" />{t.schedule.io.import}</Button><Button variant="ghost" onClick={() => setSettingsOpen(true)}><Settings2 className="size-4" />{w.settings}</Button></div>}
-          <p className="text-xs text-fg-3">{t.schedule.io.formats}</p>
+          {edit && <p className="text-xs text-fg-3">{t.schedule.io.formats}</p>}
         </div>
       ) : pane === 'network' ? (
         <NetworkView rows={rows.map((r) => ({ id: r.id, parentId: r.parentId, code: r.code, name: r.name, milestone: r.milestone, preds: r.preds }))} results={cur?.rows ?? new Map()} kids={kids} sel={sel} setSel={setSel} rtl={rtl} />

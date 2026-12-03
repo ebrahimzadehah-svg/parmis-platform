@@ -3,7 +3,8 @@
    what its role allows. The company is rebuilt first (demo.js qa-reset), so the run also proves the reset is repeatable
    and keeps the accounts' passwords. One sign-in per person; serial (the shared host).
    Runs only on request (PAX_QA_TENANT_TEST=1), never inside a release: the rebuild would wipe the auditor's work.
-     PAX_QA_TENANT_TEST=1 npx playwright test -c tests/e2e qa-tenant */
+     PAX_QA_TENANT_TEST=1 npx playwright test -c tests/e2e qa-tenant
+   While the auditor works in the company, the read-only checks run without the rebuild (PAX_QA_NO_RESET=1 … -g AUD-002-OBS). */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -41,7 +42,8 @@ const close = (p: Page) => p.context().close();
 test.beforeAll(() => {
   test.skip(process.env.PAX_QA_TENANT_TEST !== '1', 'runs on request only: it rebuilds the QA company the auditor works in');
   test.skip(!auditorAccess, 'the auditor\'s staging password is not on this Mac (~/.pax/qa-auditor-access)');
-  execFileSync('tools/deploy/api-staging.sh', ['demo', 'qa-reset'], { stdio: 'ignore', timeout: 300_000 });
+  /* PAX_QA_NO_RESET=1: read-only checks while the auditor is working in the company (its records are left as they are) */
+  if (process.env.PAX_QA_NO_RESET !== '1') execFileSync('tools/deploy/api-staging.sh', ['demo', 'qa-reset'], { stdio: 'ignore', timeout: 300_000 });
   forgetDemoPasswords();
 });
 
@@ -149,6 +151,45 @@ test('read-only auditor: every project, no member administration, no safety reco
     await expect(page.locator('html')).toHaveAttribute('dir', dir);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     await expect(page.getByRole('navigation').getByRole('button', { name: projects, exact: true })).toBeVisible({ timeout: 30_000 });
+  }
+  await close(page);
+});
+
+/* The independent auditor's observations of 2026-12-03 (AUD-002-OBS-01 and OBS-02), repeated as the auditor did them */
+test('auditor: the works of QA-P1 name the row of records without a work; the empty schedule speaks to a viewer (AUD-002-OBS)', async ({ browser }) => {
+  const page = await signedIn(browser, 'auditor');
+  const p1 = await idOf(page, 'QA-P1');
+  await page.goto(`/app/?lang=en#/p/${p1}?tab=quality`);
+  const unassigned = page.locator('[data-unassigned-work]');
+  await expect(unassigned).toHaveText('Not linked to a work', { timeout: 30_000 });
+  await expect(page.getByRole('main').locator('tbody tr td:first-child').filter({ hasText: /^$/ })).toHaveCount(0);
+  await page.goto(`/app/?lang=en#/p/${p1}?tab=schedule`);
+  const empty = page.locator('[data-schedule-empty]');
+  await expect(empty).toHaveAttribute('data-schedule-empty', 'viewer', { timeout: 30_000 });
+  await expect(empty).toHaveText('No schedule yet');
+  await expect(page.getByText('Build the schedule')).toHaveCount(0);
+  await close(page);
+});
+
+test('project manager: the same empty schedule invites the planner to build it (AUD-002-OBS-01, the other role)', async ({ browser }) => {
+  const page = await signedIn(browser, 'pm');
+  await page.goto(`/app/?lang=en#/p/${await idOf(page, 'QA-P1')}?tab=schedule`);
+  await expect(page.locator('[data-schedule-empty]')).toHaveAttribute('data-schedule-empty', 'editor', { timeout: 30_000 });
+  await expect(page.locator('[data-schedule-empty]')).toHaveText('Build the schedule');
+  await close(page);
+});
+
+test('My day at 390 px shows the whole greeting and name, in English and Persian (AUD-002-OBS-02)', async ({ browser }) => {
+  const page = await signedIn(browser, 'auditor');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [lang, word] of [['en', 'Hello'], ['fa', 'سلام']] as const) {
+    await page.goto(`/app/?lang=${lang}#/`);
+    const h1 = page.getByRole('heading', { level: 1 }).first();
+    await expect(h1).toContainText(word, { timeout: 30_000 });
+    await expect(h1.locator('[data-greeting-name]')).toHaveText('Anna Schmidt (QA — Read-only auditor)');
+    /* nothing cut: the heading is as wide as its content, and the name is direction-isolated */
+    expect(await h1.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    expect(await h1.locator('[data-greeting-name]').evaluate((e) => e.tagName)).toBe('BDI');
   }
   await close(page);
 });
