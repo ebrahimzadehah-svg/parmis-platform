@@ -30,9 +30,9 @@ test('an employee files their own leave; their line manager, not a role holder, 
   await emp.getByRole('button', { name: 'Request leave' }).click();
   await expect(emp).toHaveURL(/#\/forms\/new/);
   await emp.getByLabel('Leave type').selectOption('annual');
-  await emp.getByLabel('From').fill(day(20));
-  await emp.getByLabel('To').fill(day(21));
-  await emp.getByLabel('Description').fill(why);
+  await emp.getByRole('textbox', { name: /^From/ }).fill(day(20));
+  await emp.getByLabel('To', { exact: true }).fill(day(21));
+  await emp.getByLabel('Description', { exact: true }).fill(why);
   await emp.getByRole('button', { name: 'Send for approval' }).click();
   await expect(emp.getByText(/^Sent: /).first()).toBeVisible({ timeout: 30_000 });
 
