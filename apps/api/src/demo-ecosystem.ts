@@ -143,7 +143,10 @@ export async function buildEcosystem(app: INestApplicationContext, database: Dat
     }
     /* the operations manager supervises the first project's site: they report nonconformities there, quality control
        decides them (someone other than the author approves: ADR-049) */
-    if (c.projects.length) await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'site-supervisor', scope: { type: 'project', id: projectIds[c.projects[0]!.code]! }, reason: 'Supervises the site of the first project (demonstration)' }, ids.admin!);
+    if (c.projects.length) await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'site-supervisor', scope: { type: 'project', id: projectIds[c.projects[0]!.code]! }, reason: 'Supervises the site of the first project (demonstration)' }, ids.admin!)
+    /* and the company-wide requests of the staff (trip orders, leave): a person approves them, not the administrator's
+       fallback (the forms lifecycle on staging, ADR-051 gate 5) */
+    await company.assignRole(sys, { membershipId: mid('ops'), roleKey: 'site-supervisor', scope: { type: 'company', id: null }, reason: 'Supervises the company-wide staff requests (demonstration)' }, ids.admin!);
     if (c.portfolio) {
       await structure.createPortfolio(as('admin'), { code: c.portfolio.code, name: c.portfolio.name, type: c.portfolio.type } as never);
       const pf = await database.tenant(sys).selectFrom('core_portfolios').select('id').where('code', '=', c.portfolio.code).executeTakeFirstOrThrow();
@@ -203,6 +206,12 @@ export async function topUpEcosystemRoles(app: INestApplicationContext, database
     else {
       await company.assignRole(sys, { membershipId: m.id, roleKey: 'site-supervisor', scope: { type: 'project', id: pid }, reason: 'Supervises the site of the first project (demonstration)' }, admin);
       console.log(`ecosystem roles: ${c.slug} operations manager is site supervisor of ${c.projects[0]!.code}`);
+    }
+    const hasCompany = (await company.listAssignments(sys, m.id)).some((a) => a.roleKey === 'site-supervisor' && a.scope.type === 'company');
+    if (hasCompany) console.log(`ecosystem roles: ${c.slug} company-wide supervisor kept`);
+    else {
+      await company.assignRole(sys, { membershipId: m.id, roleKey: 'site-supervisor', scope: { type: 'company', id: null }, reason: 'Supervises the company-wide staff requests (demonstration)' }, admin);
+      console.log(`ecosystem roles: ${c.slug} operations manager supervises the company-wide requests`);
     }
     /* ADR-054: quality control also manages the library */
     const qc = await byEmail(`${c.slug}.qc@example.invalid`); const mq = members.find((x) => x.userId === qc);
