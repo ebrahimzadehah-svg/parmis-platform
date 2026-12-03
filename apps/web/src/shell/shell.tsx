@@ -49,7 +49,7 @@ function useNav() {
     { key: 'inbox', label: t.nav.inbox, icon: CheckCheck, path: '/inbox', count: counts.inbox || undefined, active: first === 'inbox' || first === 'requests' },
     { key: 'tasks', label: t.proc.myTasks, icon: ListChecks, path: '/tasks', active: first === 'tasks' },
     { key: 'notifications', label: t.nav.notifications, icon: Bell, path: '/notifications', count: counts.unread || undefined, active: first === 'notifications' },
-    ...(can('forms.entry.create') ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' && route.segments[1] !== 'actions' && route.segments[1] !== 'builder' }] : []),
+    ...(can('forms.entry.create') || ready.access.selfService ? [{ key: 'forms', label: t.nav.forms, icon: ClipboardList, path: '/forms', active: first === 'forms' && route.segments[1] !== 'actions' && route.segments[1] !== 'builder' }] : []),
     { key: 'actions', label: t.actions.nav, icon: ListTodo, path: '/forms/actions', query: { mine: '1' }, active: first === 'forms' && route.segments[1] === 'actions' },
   ];
   const company: Item[] = [

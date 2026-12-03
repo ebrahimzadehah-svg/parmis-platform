@@ -149,6 +149,15 @@ export class WorkflowService {
         const ok = new Set(active.map((m) => fromBin(m.user_id)));
         members.set(r, ids.filter((x) => ok.has(x.toLowerCase()) || ok.has(x)));
       }
+      /* manager-of:<field>[?<resolver>]: the line manager of the member the form is for (the field's member, else the
+         requester); without one, the resolver after "?" (ADR-056: the site supervisor role, as before) */
+      else if (r.startsWith('manager-of:')) {
+        const [head, alt] = r.slice(11).split('?') as [string, string | undefined];
+        const v = input.context.fields?.[head];
+        const subject = typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : requester;
+        const mgr = subject ? await this.company.managerOfUser(db, subject) : null;
+        members.set(r, mgr ? [mgr] : alt?.startsWith('role:') ? await this.company.holdersOf(db, alt.slice(5), scope) : []);
+      }
       else members.set(r, []);
     }
     const fallback = await this.company.holdersOf(db, FALLBACK_ROLE, scope);

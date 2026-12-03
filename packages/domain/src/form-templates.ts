@@ -29,6 +29,9 @@ export interface FormTemplate {
   extraSignatures?: Localized[];
   requester: Localized;
   definition: FormDefinition;
+  /* ADR-056: a personal request (leave, trip order…): any active employee files it for themselves, company-wide, without
+     a forms role; whoever holds the forms role files it for anyone (an administration officer for site workers) */
+  selfService?: boolean;
 }
 
 const L = (fa: string, en: string, fr: string): Localized => ({ fa, en, fr });
@@ -58,6 +61,8 @@ const ORG = [
 /* ---------- approvers: the legacy signature roles as company roles ---------- */
 const S = {
   sup: { key: 'supervisor', resolver: 'role:site-supervisor', label: L('سرپرست مستقیم', 'Supervisor', 'Responsable direct') },
+  /* ADR-056: the line manager of the person the request is for; without one, the site supervisor role as before */
+  mgr: { key: 'supervisor', resolver: 'manager-of:p?role:site-supervisor', label: L('مدیر مستقیم', 'Line manager', 'Responsable hiérarchique') },
   unit: { key: 'supervisor', resolver: 'role:site-supervisor', label: L('سرپرست واحد', 'Unit supervisor', "Responsable d'unité") },
   site: { key: 'supervisor', resolver: 'role:site-supervisor', label: L('سرپرست کارگاه', 'Site supervisor', 'Chef de chantier') },
   hr: { key: 'hr', resolver: 'role:hr-officer', label: L('امور اداری', 'HR and administration', 'Ressources humaines') },
@@ -80,8 +85,8 @@ const R = {
 export const FORM_TEMPLATES: readonly FormTemplate[] = [
   /* ---------- internal ---------- */
   {
-    key: 'leave', code: 'LV', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p'], requester: R.req,
-    name: L('درخواست مرخصی', 'Leave request', 'Demande de congé'), stages: [S.sup, S.hr, S.pm],
+    key: 'leave', code: 'LV', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p'], requester: R.req,
+    name: L('درخواست مرخصی', 'Leave request', 'Demande de congé'), stages: [S.mgr, S.hr, S.pm],
     definition: { schemaVersion: 1, fields: [
       person(),
       f('type', 'select', L('نوع مرخصی', 'Leave type', 'Type de congé'), { ...req, options: [o('annual', 'استحقاقی', 'Annual', 'Congé payé'), o('sick', 'استعلاجی', 'Sick', 'Maladie'), o('unpaid', 'بدون حقوق', 'Unpaid', 'Sans solde'), o('emergency', 'اضطراری', 'Emergency', 'Urgence')] }),
@@ -92,8 +97,8 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
     ] },
   },
   {
-    key: 'mission', code: 'MS', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p', 'place'], requester: R.agent,
-    name: L('حکم مأموریت', 'Business trip order', 'Ordre de mission'), stages: [S.sup, S.pm],
+    key: 'mission', code: 'MS', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p', 'place'], requester: R.agent,
+    name: L('حکم مأموریت', 'Business trip order', 'Ordre de mission'), stages: [S.mgr, S.pm],
     definition: { schemaVersion: 1, fields: [
       person(), f('place', 'text', L('محل مأموریت', 'Destination', 'Destination'), req), ...fromTo(), days(),
       f('veh', 'select', L('وسیله‌ی ایاب‌وذهاب', 'Transport', 'Transport'), { options: [o('company', 'خودروی شرکت', 'Company car', 'Véhicule de société'), o('own', 'خودروی شخصی', 'Own car', 'Véhicule personnel'), o('public', 'وسیله‌ی عمومی', 'Public transport', 'Transport public'), o('air', 'هواپیما', 'Flight', 'Avion')] }),
@@ -102,8 +107,8 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
     ] },
   },
   {
-    key: 'mission-report', code: 'MR', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p', 'place'], requester: R.agent,
-    name: L('گزارش مأموریت و صورت هزینه', 'Trip report and expenses', 'Rapport de mission et frais'), stages: [S.sup, S.acc, S.pm],
+    key: 'mission-report', code: 'MR', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p', 'place'], requester: R.agent,
+    name: L('گزارش مأموریت و صورت هزینه', 'Trip report and expenses', 'Rapport de mission et frais'), stages: [S.mgr, S.acc, S.pm],
     definition: { schemaVersion: 1, fields: [
       f('mo', 'text', L('شماره‌ی حکم مأموریت مرتبط', 'Related trip order number', "Numéro de l'ordre de mission"), { maxLength: 60 }),
       person(L('نام مأمور', 'Traveller', 'Missionnaire')), f('place', 'text', L('محل مأموریت', 'Destination', 'Destination'), req),
@@ -121,8 +126,8 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
     ] },
   },
   {
-    key: 'overtime', code: 'OT', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p', 'date'], requester: R.req,
-    name: L('مجوز اضافه‌کار', 'Overtime authorisation', 'Autorisation d’heures supplémentaires'), stages: [S.sup, S.pm],
+    key: 'overtime', code: 'OT', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p', 'date'], requester: R.req,
+    name: L('مجوز اضافه‌کار', 'Overtime authorisation', 'Autorisation d’heures supplémentaires'), stages: [S.mgr, S.pm],
     definition: { schemaVersion: 1, fields: [
       person(), f('date', 'date', L('تاریخ', 'Date', 'Date'), req),
       f('t1', 'time', L('از ساعت', 'From', 'De')), f('t2', 'time', L('تا ساعت', 'To', 'À')),
@@ -131,7 +136,7 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
     ] },
   },
   {
-    key: 'advance', code: 'AD', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p'], requester: R.req,
+    key: 'advance', code: 'AD', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p'], requester: R.req,
     name: L('درخواست مساعده', 'Salary advance request', "Demande d'acompte sur salaire"), stages: [S.hr, S.acc, S.pm],
     definition: { schemaVersion: 1, fields: [
       person(), money('amt', L('مبلغ درخواستی', 'Amount requested', 'Montant demandé'), { ...req, amount: true }), cur(),
@@ -181,14 +186,14 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
     ] },
   },
   {
-    key: 'shift-swap', code: 'SW', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p'], requester: R.req,
-    name: L('درخواست تعویض شیفت', 'Shift swap request', "Demande d'échange de poste"), stages: [S.rep, S.sup, S.hr],
+    key: 'shift-swap', code: 'SW', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p'], requester: R.req,
+    name: L('درخواست تعویض شیفت', 'Shift swap request', "Demande d'échange de poste"), stages: [S.rep, S.mgr, S.hr],
     definition: { schemaVersion: 1, fields: [
       person(L('درخواست‌کننده', 'Requested by', 'Demandeur')), f('p2', 'person', L('جایگزین', 'Replacement', 'Remplaçant'), req), ...fromTo(), why(L('علت', 'Reason', 'Motif')),
     ] },
   },
   {
-    key: 'clearance', code: 'ST', group: 'internal', owner: 'hr', scope: 'either', approval: true, client: null, titleFields: ['p'], requester: R.employee,
+    key: 'clearance', code: 'ST', group: 'internal', owner: 'hr', scope: 'either', selfService: true, approval: true, client: null, titleFields: ['p'], requester: R.employee,
     name: L('برگه‌ی تسویه‌حساب', 'Clearance form', 'Fiche de solde de tout compte'), stages: [S.store, S.acc, S.hr, S.pm],
     definition: { schemaVersion: 1, fields: [
       person(), f('last', 'date', L('آخرین روز کار', 'Last working day', 'Dernier jour travaillé'), req),

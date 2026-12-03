@@ -1262,6 +1262,33 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
     await builder.setStatus(ctxOf(admin), 'c-sv', 'archived', (await builder.get(ctxOf(admin), 'c-sv')).version);
     record('builder: an archived form takes no new submissions and leaves the catalogue; written ones stay', (await slug(forms.create(ctxOf(emp), { form: 'c-sv', projectId: pA, data: { subj: 'x', date: '2026-12-05' } }))) === 'not-found'
       && !(await forms.catalogue(ctxOf(emp))).some((c) => c.key === 'c-sv') && (await forms.get(ctxOf(emp), cf.id)).id === cf.id);
+    /* ---------- ADR-056: staff self-service and the line manager ---------- */
+    {
+      const st0 = await slug(company.setManager(sys, mid(emp), mid(emp), admin));
+      await company.setManager(sys, mid(emp), mid(mate), admin);
+      const loop = await slug(company.setManager(sys, mid(mate), mid(emp), admin));
+      record('members: a line manager is another active member, never the member, never a loop of managers (ADR-056)',
+        st0 === 'validation' && loop === 'validation' && (await company.listMembers(sys)).find((m) => m.id === mid(emp))?.managerId === mid(mate), `${st0} ${loop}`);
+      /* the employee has no forms role for the company: a personal request for themselves, company-wide only */
+      const own = await forms.create(ctxOf(emp), { form: 'leave', projectId: null, data: { p: mate, type: 'annual', from: '2027-03-01', to: '2027-03-03' } });
+      const ownD = await forms.get(ctxOf(emp), own.id);
+      record('self-service: an employee without a forms role files their own leave; it is about them, whatever name was sent (ADR-056)', ownD.data.p === emp, String(ownD.data.p));
+      record('self-service: only personal requests, only company-wide (ADR-056)',
+        (await slug(forms.create(ctxOf(emp), { form: 'penalty', projectId: null, data: { p: mate } }))) === 'permission-denied'
+        && (await slug(forms.create(ctxOf(hr), { form: 'leave', projectId: null, data: { p: emp, type: 'annual', from: '2027-04-01' } }))) === 'ok');
+      /* the first approval goes to the line manager of the person; without one, to the site supervisor role as before */
+      const sent = await forms.submit(ctxOf(emp), own.id, ownD.version);
+      const sentD = await forms.get(ctxOf(emp), own.id);
+      record('line manager: the employee\'s leave goes first to their line manager (ADR-056)', sent.status === 'in_approval' && sentD.request?.route[0]?.key === 'supervisor' && (sentD.request?.route[0]?.groups ?? []).flatMap((g) => g.members).includes(mate),
+        JSON.stringify(sentD.request?.route[0] ?? null).slice(0, 200));
+      /* the administration officer enters the leave of someone else: the route follows that person's manager */
+      const forOther = await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: emp } });
+      const noMgr = await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: dcc } });
+      record('line manager: a leave entered for someone else follows that person\'s manager; without a manager, the supervisor role as before (ADR-056)',
+        forOther.stages[0]!.groups[0]!.members.includes(mate) && !noMgr.stages[0]!.groups[0]!.members.includes(mate), JSON.stringify([forOther.stages[0], noMgr.stages[0]]).slice(0, 240));
+      await act(mate, own.id);
+      record('line manager: the manager approves it from their inbox (ADR-056)', (await forms.get(ctxOf(emp), own.id)).request?.currentStage !== 'supervisor');
+    }
   } finally {
     await app.close();
   }

@@ -50,7 +50,7 @@ export function FormEditPage({ id }: { id: string }) {
 
 function Editor({ c, initialProject, initialUnit = null, detail }: { c: CatalogueForm; initialProject: string | null; initialUnit?: string | null; detail: SubmissionDetail | null }) {
   const { t, lang, fmt } = useT();
-  const { ready } = useReady();
+  const { ready, can } = useReady();
   const toast = useToast();
   const me = ready.user.id;
   const projects = useProjects();
@@ -76,7 +76,9 @@ function Editor({ c, initialProject, initialUnit = null, detail }: { c: Catalogu
   const activities = useActivities(projectId, needsActivities);
   /* files already on the form, and the ones uploaded while editing (F-3) */
   const [fileMeta, setFileMeta] = useState<Record<string, FileMeta>>(() => Object.fromEntries((detail?.files ?? []).map((f) => [f.id, f])));
-  const ctx: RenderCtx = { people: people.data?.items ?? [], activities: activities.data ?? [], currency: '', files: fileMeta, addFile: (m) => setFileMeta((x) => ({ ...x, [m.id]: m })) };
+  /* ADR-056: without the forms role, a personal request is about the person filling it in: the name is fixed */
+  const selfOnly = !!c.selfService && !can('forms.entry.create');
+  const ctx: RenderCtx = { locked: selfOnly ? new Set(['p']) : undefined, people: people.data?.items ?? [], activities: activities.data ?? [], currency: '', files: fileMeta, addFile: (m) => setFileMeta((x) => ({ ...x, [m.id]: m })) };
   const projectOk = c.scope === 'either' || !!projectId || !!unitId;
 
   /* who would approve it now (debounced: the route may depend on the amount and the named people) */

@@ -94,6 +94,7 @@ function Input({ f, value, onChange, bad, id, ctx, dense }: { f: FieldDef; value
     case 'boolean':
       return <Checkbox id={id} checked={value === true} onCheckedChange={(c) => onChange(c === true ? true : undefined)} />;
     case 'person':
+      if (ctx.locked?.has(f.key)) return <div id={id} data-locked-person className="flex h-8 items-center text-sm">{ctx.people.find((p) => p.userId === value)?.displayName ?? '—'}</div>;
       return <PersonInput id={id} value={value} onChange={onChange} bad={bad} people={ctx.people} />;
     case 'activity':
       return ctx.activities.length === 0 ? <div className="flex h-8 items-center text-xs text-fg-3">{t.forms.activity.none}</div> : (
@@ -110,7 +111,7 @@ function Input({ f, value, onChange, bad, id, ctx, dense }: { f: FieldDef; value
   }
 }
 
-export interface RenderCtx { people: { userId: string; displayName: string | null }[]; activities: ActivityRef[]; currency: string; files?: Record<string, FileMeta>; addFile?: (m: FileMeta) => void }
+export interface RenderCtx { /* ADR-056: fields shown but not editable (the person of a self-service request) */ locked?: ReadonlySet<string>; people: { userId: string; displayName: string | null }[]; activities: ActivityRef[]; currency: string; files?: Record<string, FileMeta>; addFile?: (m: FileMeta) => void }
 
 function TableInput({ f, value, onChange, errors, ctx }: { f: FieldDef; value: unknown; onChange: (v: unknown) => void; errors: Errors; ctx: RenderCtx }) {
   const { t, lang, fmt } = useT();

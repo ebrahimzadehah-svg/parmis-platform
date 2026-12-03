@@ -106,7 +106,7 @@ export const fr: Dict = {
     viewActive: 'Actifs', viewPlanned: 'Prévus', viewAll: 'Tous les projets', created: 'Projet créé.',
   },
   members: {
-    title: 'Membres', invite: 'Inviter', inviteTitle: 'Inviter un collègue', inviteSub: 'Il reçoit un lien par e-mail valable 7 jours. Les administrateurs de la société sont nommés à part.',
+    manager: 'Responsable hiérarchique', noManager: '— aucun —', title: 'Membres', invite: 'Inviter', inviteTitle: 'Inviter un collègue', inviteSub: 'Il reçoit un lien par e-mail valable 7 jours. Les administrateurs de la société sont nommés à part.',
     initialRoles: 'Rôles à l\'arrivée', invited: 'Invitation envoyée.', memberType: 'Nature', assignments: 'Attributions de rôles', noAssignments: 'Aucun rôle attribué.',
     assign: 'Attribuer un rôle', assignTitle: 'Attribuer un rôle', role: 'Rôle', scope: 'Périmètre', scopeType: 'Type de périmètre', includeDescendants: 'Inclure les sous-unités',
     validTo: 'Valable jusqu\'au', reason: 'Motif', reasonHint: 'Pourquoi cet accès est nécessaire (conservé dans la piste d\'audit).', revoke: 'Révoquer', revokeConfirm: 'Révoquer cette attribution ?',
@@ -699,7 +699,7 @@ export const fr: Dict = {
   forms: {
     mr: { total: 'Total des frais', advance: 'Avance reçue', pay: 'À payer au missionnaire', refund: 'À rembourser par le missionnaire' },
     tab: 'Formulaires', title: 'Formulaires', sub: 'Congés, missions, achats, RFI, réceptions, procès-verbaux… remplis, approuvés et numérotés au même endroit.',
-    newForm: 'Nouveau formulaire', pick: 'Choisir un formulaire', pickSub: "Formulaires prêts à l'emploi. Chacun part chez les bonnes personnes pour approbation et reçoit son numéro à l'envoi.", search: 'Rechercher…',
+    myRequest: 'Nouvelle demande personnelle', newForm: 'Nouveau formulaire', pick: 'Choisir un formulaire', pickSub: "Formulaires prêts à l'emploi. Chacun part chez les bonnes personnes pour approbation et reçoit son numéro à l'envoi.", search: 'Rechercher…',
     groups: { internal: 'Internes', client: 'Avec le client' }, all: 'Tous les formulaires', allStatuses: 'Tous les états', onlyMine: 'Seulement les miens', companyWide: 'Société (sans projet)', project: 'Projet ou unité', chooseProject: 'Choisissez le projet ou l’unité',
     personnelShort: 'Formulaire du personnel', personnel: 'Formulaire du personnel : seuls vous, ses approbateurs, les RH et la direction le voient.', incoming: 'Reçu du client',
     cols: { number: 'Numéro', title: 'Titre', form: 'Formulaire', status: 'État', client: 'Client', due: 'Réponse attendue', by: 'Rempli par', date: 'Date', stage: 'En attente de', project: 'Projet' },

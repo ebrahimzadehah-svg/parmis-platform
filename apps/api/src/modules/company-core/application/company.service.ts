@@ -140,8 +140,45 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
   }
 
   async listMembers(ctx: RequestContext) {
-    const rows = await this.db(ctx).selectFrom('core_memberships').select(['id', 'user_id', 'member_type', 'status', 'valid_to', 'created_at']).orderBy('created_at').execute();
-    return rows.map((r) => ({ id: fromBin(r.id), userId: fromBin(r.user_id), memberType: r.member_type, status: r.status }));
+    const rows = await this.db(ctx).selectFrom('core_memberships').select(['id', 'user_id', 'member_type', 'status', 'valid_to', 'created_at', 'manager_membership_id']).orderBy('created_at').execute();
+    return rows.map((r) => ({ id: fromBin(r.id), userId: fromBin(r.user_id), memberType: r.member_type, status: r.status, managerId: r.manager_membership_id ? fromBin(r.manager_membership_id) : null }));
+  }
+
+  /* ADR-056: a member's line manager: another active member of the company, never the member, never a loop. Audited. */
+  async setManager(ctx: RequestContext, membershipId: string, managerId: string | null, actorUserId: string): Promise<void> {
+    const db = this.db(ctx);
+    await db.transaction().execute(async (trx) => {
+      const m = await trx.selectFrom('core_memberships').select(['id', 'manager_membership_id']).where('id', '=', toBin(membershipId)).forUpdate().executeTakeFirst();
+      if (!m) throw notFound();
+      if (managerId) {
+        if (managerId === membershipId) throw invalid('A member is not their own manager');
+        const g = await trx.selectFrom('core_memberships').select(['id', 'status']).where('id', '=', toBin(managerId)).executeTakeFirst();
+        if (!g) throw notFound();
+        if (g.status !== 'active') throw invalid('The manager must be an active member');
+        /* no loop: walking up from the new manager never meets the member */
+        let cur: string | null = managerId;
+        for (let i = 0; cur && i < 100; i++) {
+          if (cur === membershipId) throw invalid('This would make a loop of managers');
+          const up: { manager_membership_id: Buffer | null } | undefined = await trx.selectFrom('core_memberships').select('manager_membership_id').where('id', '=', toBin(cur)).executeTakeFirst();
+          cur = up?.manager_membership_id ? fromBin(up.manager_membership_id) : null;
+        }
+      }
+      await trx.updateTable('core_memberships').set({ manager_membership_id: managerId ? toBin(managerId) : null }).where('id', '=', toBin(membershipId)).execute();
+      await this.audit.record(trx, ctx, { action: 'company-core.member.manager-set', objectModule: 'company-core', objectType: 'membership', objectId: membershipId, changes: { from: m.manager_membership_id ? fromBin(m.manager_membership_id) : null, to: managerId } });
+    });
+  }
+
+  /* the user id of the active line manager of the member with this user id, or null (ADR-056) */
+  async managerOfUser(db: Kysely<any>, userId: string): Promise<string | null> {
+    const r = await db.selectFrom('core_memberships as m').innerJoin('core_memberships as g', 'g.id', 'm.manager_membership_id')
+      .select('g.user_id').where('m.user_id', '=', toBin(userId)).where('m.status', '=', 'active').where('g.status', '=', 'active').executeTakeFirst();
+    return r ? fromBin(r.user_id) : null;
+  }
+
+  /* an active employee of the company (not an external member): who may use the staff self-service (ADR-056) */
+  async isActiveEmployee(ctx: RequestContext, userId: string): Promise<boolean> {
+    const r = await this.db(ctx).selectFrom('core_memberships').select('id').where('user_id', '=', toBin(userId)).where('status', '=', 'active').where('member_type', '=', 'employee').executeTakeFirst();
+    return !!r;
   }
 
   async setMemberStatus(ctx: RequestContext, membershipId: string, status: 'active' | 'suspended', actorUserId: string): Promise<void> {

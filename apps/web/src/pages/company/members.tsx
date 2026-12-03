@@ -10,7 +10,7 @@ import { useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
 import { useTableSetup } from '@/lib/table';
 import type { Assignment, LegalEntity, Member, OrgUnit, Project, Role } from '@/lib/types';
-import { ConfirmDialog, FormDialog, SelectField, TextField, useStepUp, useToast } from '@/lib/ui';
+import { ConfirmDialog, FormDialog, SelectField, TextField, errorText, useStepUp, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, Loading, PageHeader, StatusBadge, avatarName, roleName } from '../common';
 
@@ -75,14 +75,14 @@ function MemberTable({ members, roles }: { members: Member[]; roles: Role[] }) {
       views={VIEWS} viewLabel={(v) => (v.builtIn === 'active' ? t.status.active : v.builtIn === 'all' ? t.common.all : v.name ?? '')}
       adapter={adapter} initialSorting={[{ id: 'name', desc: false }]} sortableColumns={['name', 'email', 'status']}
       card={{ title: 'name', subtitle: 'email', status: 'status' }}
-      renderDetail={(m) => <MemberDetail member={m} roles={roles} />} detailTitle={(m) => m.displayName ?? t.common.unknownPerson}
+      renderDetail={(m) => <MemberDetail member={m} roles={roles} all={members} />} detailTitle={(m) => m.displayName ?? t.common.unknownPerson}
       exportFileName="pax-members.csv" enableCsv pagination={{ pageSizes: [25, 50, 100], initialPageSize: 25 }}
       appearance={{ framed: true, headerBg: 'canvas', viewsStyle: 'tabs', toolbar: 'full' }}
     />
   );
 }
 
-function MemberDetail({ member, roles }: { member: Member; roles: Role[] }) {
+function MemberDetail({ member, roles, all }: { member: Member; roles: Role[]; all: Member[] }) {
   const { t, lang, fmt } = useT();
   const { ready, can, refresh } = useReady();
   const stepUp = useStepUp();
@@ -99,6 +99,18 @@ function MemberDetail({ member, roles }: { member: Member; roles: Role[] }) {
         <dt className="text-fg-2">{t.common.email}</dt><dd dir="ltr" className="truncate text-start">{member.email}</dd>
         <dt className="text-fg-2">{t.members.memberType}</dt><dd>{(t.status as Record<string, string>)[member.memberType] ?? member.memberType}</dd>
         <dt className="text-fg-2">{t.common.status}</dt><dd><StatusBadge status={member.status} /></dd>
+        {/* ADR-056: the line manager approves this person's personal requests (leave, trip orders…) */}
+        <dt className="text-fg-2">{t.members.manager}</dt>
+        <dd data-line-manager>{can('company-core.member.manage') && member.status === 'active' ? (
+          <select aria-label={t.members.manager} value={member.managerId ?? ''} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm"
+            onChange={async (e) => {
+              try { await api('PUT', `/company-core/members/${member.id}/manager`, { body: { managerId: e.target.value || null } }); invalidate('members'); toast(t.common.saved); }
+              catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
+            }}>
+            <option value="">{t.members.noManager}</option>
+            {all.filter((m) => m.id !== member.id && m.status === 'active').map((m) => <option key={m.id} value={m.id}>{m.displayName ?? m.email ?? m.id}</option>)}
+          </select>
+        ) : (all.find((m) => m.id === member.managerId)?.displayName ?? t.members.noManager)}</dd>
       </dl>
       {can('company-core.role.view') && (
         <Panel title={t.members.assignments} flush actions={can('company-core.role.assign') && member.status === 'active' ? <Button size="sm" variant="secondary" onClick={() => setAssigning(true)}><Plus className="size-3.5" />{t.members.assign}</Button> : undefined}>

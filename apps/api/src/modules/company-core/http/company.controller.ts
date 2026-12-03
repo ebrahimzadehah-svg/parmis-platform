@@ -42,7 +42,9 @@ export class CompanyController {
     const s = await this.authz.summary(ctx);
     if (!s) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');
     const snapshot = await this.platform.snapshot(ctx.tenantId);
-    return { tenantId: ctx.tenantId, ...s, accessMode: snapshot?.accessMode ?? 'none', modules: snapshot ? Object.entries(snapshot.modules).filter(([, m]) => m.state === 'enabled').map(([k]) => k).sort() : [] };
+    /* ADR-056: an active employee may file their own personal requests (forms module enabled) */
+    const selfService = !!snapshot?.modules.forms && snapshot.modules.forms.state === 'enabled' && ctx.actor.kind === 'user' && (await this.company.isActiveEmployee(ctx, ctx.actor.userId));
+    return { tenantId: ctx.tenantId, ...s, selfService, accessMode: snapshot?.accessMode ?? 'none', modules: snapshot ? Object.entries(snapshot.modules).filter(([, m]) => m.state === 'enabled').map(([k]) => k).sort() : [] };
   }
 
   /* The member's own settings in this company (saved table views); never another member's */
@@ -161,6 +163,12 @@ export class CompanyController {
   @Put('members/:id/status') @RequirePermission('company-core.member.manage') @StepUp() @HttpCode(204)
   async memberStatus(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string, @Body(new ZodPipe(memberStatusBody)) b: z.infer<typeof memberStatusBody>) {
     await this.company.setMemberStatus(ctx, membershipId, b.status, userOf(ctx));
+  }
+
+  /* ADR-056: the member's line manager (or none) */
+  @Put('members/:id/manager') @RequirePermission('company-core.member.manage') @HttpCode(204)
+  async memberManager(@Ctx() ctx: RequestContext, @Param('id', id) membershipId: string, @Body(new ZodPipe(z.strictObject({ managerId: z.string().uuid().nullable() }))) b: { managerId: string | null }) {
+    await this.company.setManager(ctx, membershipId, b.managerId, userOf(ctx));
   }
 
   @Get('roles') @RequirePermission('company-core.role.view')

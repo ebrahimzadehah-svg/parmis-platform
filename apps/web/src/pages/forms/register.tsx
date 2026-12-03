@@ -16,7 +16,7 @@ import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader, usePeople } from '../common';
 import { CLIENT_TONE, loc, numberOf, STATUS_TONE, useFormCatalogue, type CatalogueForm, type FormStatus, type SubmissionSummary } from './model';
 
-interface Register { items: SubmissionSummary[]; canCreate: boolean; canRespond: boolean }
+interface Register { items: SubmissionSummary[]; canCreate: boolean; canRespond: boolean; selfService?: boolean }
 
 /* company page: all the forms the person sees, across projects, plus the company's own */
 export function FormsPage() {
@@ -75,7 +75,7 @@ export function FormsRegister({ projectId, unitId = null }: { projectId: string 
             <KpiTile label={t.forms.kpi.overdue} value={fmt.num(kpis.overdue)} tone="danger" sub={kpis.overdue ? t.forms.overdue : undefined} onClick={() => { setMine('all'); setStatus('overdue'); }} />
           </div>
           <Panel title={t.forms.title} icon={<ClipboardList className="size-4" />} flush actions={
-            d.canCreate ? <Button size="sm" variant="primary" onClick={() => setPick(true)}><Plus className="size-3.5" />{t.forms.newForm}</Button> : undefined
+            d.canCreate || d.selfService ? <Button size="sm" variant="primary" onClick={() => setPick(true)} data-new-form><Plus className="size-3.5" />{d.canCreate ? t.forms.newForm : t.forms.myRequest}</Button> : undefined
           }>
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
               <label className="relative min-w-[200px] flex-1">
@@ -93,7 +93,7 @@ export function FormsRegister({ projectId, unitId = null }: { projectId: string 
               </select>
               <Segmented ariaLabel={t.forms.onlyMine} value={mine} onChange={setMine} options={[{ value: 'all', label: t.forms.all }, { value: 'mine', label: t.forms.onlyMine }]} />
             </div>
-            {!d.canCreate && items.length === 0 ? <div className="p-4"><Alert tone="info">{t.forms.noAccess}</Alert></div>
+            {!d.canCreate && !d.selfService && items.length === 0 ? <div className="p-4"><Alert tone="info">{t.forms.noAccess}</Alert></div>
               : list.length === 0 ? <p className="p-4 text-sm text-fg-2">{items.length ? t.forms.noneFiltered : t.forms.none}</p> : (
               <div className="overflow-x-auto scroll-thin">
                 <table className="w-full min-w-[920px] text-sm">
@@ -125,7 +125,7 @@ export function FormsRegister({ projectId, unitId = null }: { projectId: string 
               </div>
             )}
           </Panel>
-          {pick && cat.data && <PickDialog forms={cat.data} projectId={projectId} unitId={unitId} onClose={() => setPick(false)} />}
+          {pick && cat.data && <PickDialog forms={d.canCreate ? cat.data : cat.data.filter((f) => f.selfService)} projectId={d.canCreate ? projectId : null} unitId={d.canCreate ? unitId : null} onClose={() => setPick(false)} />}
         </div>
       );
     }}</Loaded>

@@ -9,6 +9,8 @@ import { useReady } from '@/lib/session';
 export interface CatalogueForm {
   key: string; code: string; group: FormGroup; owner: string; scope: 'project' | 'either'; name: Localized; approval: boolean;
   client: { kind: ClientKind; dueDays: number } | null; incoming: boolean; personnel: boolean; requester: Localized;
+  /* ADR-056: a personal request any employee files for themselves */
+  selfService?: boolean;
   stages: { key: string; label: Localized }[]; extraSignatures: Localized[]; titleFields: string[]; definition: FormDefinition;
   /* a form the company built (F-2) */
   custom?: boolean;

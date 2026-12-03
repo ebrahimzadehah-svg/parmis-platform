@@ -104,7 +104,7 @@ export const en = {
     viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
   },
   members: {
-    title: 'Members', invite: 'Invite', inviteTitle: 'Invite a colleague', inviteSub: 'They receive an e-mail link valid for 7 days. Company administrators are appointed separately.',
+    manager: 'Line manager', noManager: '— none —', title: 'Members', invite: 'Invite', inviteTitle: 'Invite a colleague', inviteSub: 'They receive an e-mail link valid for 7 days. Company administrators are appointed separately.',
     initialRoles: 'Roles on joining', invited: 'Invitation sent.', memberType: 'Kind', assignments: 'Role assignments', noAssignments: 'No roles assigned.',
     assign: 'Assign role', assignTitle: 'Assign a role', role: 'Role', scope: 'Scope', scopeType: 'Scope type', includeDescendants: 'Include sub-units',
     validTo: 'Valid until', reason: 'Reason', reasonHint: 'Why this access is needed (kept in the audit trail).', revoke: 'Revoke', revokeConfirm: 'Revoke this assignment?',
@@ -697,7 +697,7 @@ export const en = {
   forms: {
     mr: { total: 'Total expenses', advance: 'Advance received', pay: 'To pay the traveller', refund: 'To be refunded by the traveller' },
     tab: 'Forms', title: 'Forms', sub: 'Leave, trips, purchases, RFIs, inspections, minutes… filled in, approved and numbered in one place.',
-    newForm: 'New form', pick: 'Choose a form', pickSub: 'Ready-made forms. Each one goes to the right people for approval and gets its number when sent.', search: 'Search forms…',
+    myRequest: 'New personal request', newForm: 'New form', pick: 'Choose a form', pickSub: 'Ready-made forms. Each one goes to the right people for approval and gets its number when sent.', search: 'Search forms…',
     groups: { internal: 'Internal', client: 'With the client' }, all: 'All forms', allStatuses: 'All statuses', onlyMine: 'Only mine', companyWide: 'Company (no project)', project: 'Project or unit', chooseProject: 'Choose the project or unit',
     personnelShort: 'Personnel form', personnel: 'Personnel form: only you, its approvers, HR and management see it.', incoming: 'Received from the client',
     cols: { number: 'Number', title: 'Title', form: 'Form', status: 'Status', client: 'Client', due: 'Answer due', by: 'Filled in by', date: 'Date', stage: 'Waiting for', project: 'Project' },

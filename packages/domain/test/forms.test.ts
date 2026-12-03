@@ -23,7 +23,13 @@ describe('form templates', () => {
   });
 
   it('maps the legacy signature chains to company roles; the replacement in a shift swap approves it himself', () => {
-    expect(leave.stages.map((s) => s.resolver)).toEqual(['role:site-supervisor', 'role:hr-officer', 'role:project-manager']);
+    /* ADR-056: the line manager of the person first, the site supervisor role when none is set */
+    expect(leave.stages.map((s) => s.resolver)).toEqual(['manager-of:p?role:site-supervisor', 'role:hr-officer', 'role:project-manager']);
+    /* the staff self-service forms: personal requests only, each about a person field "p" */
+    const self = FORM_TEMPLATES.filter((t) => t.selfService).map((t) => t.key).sort();
+    expect(self).toEqual(['advance', 'clearance', 'leave', 'mission', 'mission-report', 'overtime', 'shift-swap']);
+    for (const k of self) expect(formTemplate(k)!.definition.fields.some((f) => f.key === 'p' && f.type === 'person'), k).toBe(true);
+    expect(formTemplate('penalty')!.selfService).toBeUndefined();
     const swap = formRoute(formTemplate('shift-swap')!);
     expect(swap.stages[0]!.groups[0]!.resolver).toBe('field:p2');
     expect(swap.stages[0]!.skipIfRequesterInRole).toBe(false);

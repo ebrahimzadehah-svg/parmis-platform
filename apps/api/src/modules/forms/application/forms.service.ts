@@ -124,7 +124,7 @@ export class FormsService implements OnModuleInit {
   async catalogue(ctx: RequestContext) {
     const shape = (t: FormTemplate, personnel: boolean, custom: boolean) => ({
       key: t.key, code: t.code, group: t.group, owner: t.owner, scope: t.scope, name: t.name, approval: t.approval, client: t.client, incoming: t.incoming ?? false,
-      personnel, custom, requester: t.requester, stages: t.stages.map((s) => ({ key: s.key, label: s.label })), extraSignatures: t.extraSignatures ?? [],
+      personnel, custom, requester: t.requester, selfService: t.selfService ?? false, stages: t.stages.map((s) => ({ key: s.key, label: s.label })), extraSignatures: t.extraSignatures ?? [],
       titleFields: t.titleFields, definition: t.definition,
     });
     const db = this.db(ctx);
@@ -275,6 +275,8 @@ export class FormsService implements OnModuleInit {
     return {
       items: rows.map((r) => this.summary(r, own.codes)),
       canCreate: scope ? await this.can(ctx, 'forms.entry.create', scope) : (await this.authz.check(ctx, 'forms.entry.create')).allowed,
+      /* ADR-056: without the forms role, an active employee files their own personal requests company-wide */
+      selfService: !scope && (await this.company.isActiveEmployee(ctx, me)),
       canRespond: scope ? await this.can(ctx, 'forms.client.respond', scope) : false,
     };
   }
@@ -319,6 +321,17 @@ export class FormsService implements OnModuleInit {
 
   /* ---------- writing ---------- */
 
+  /* ADR-056: who may file this form here. Whoever holds forms.entry.create files it for anyone (an administration
+     officer enters the leave of site workers who have no computer); for a personal request filed company-wide, any
+     active employee of the company files it for themselves only (staff self-service). Nobody else. */
+  private async filing(ctx: RequestContext, t: FormTemplate, scope: Scope): Promise<'agent' | 'self'> {
+    if ((await this.authz.check(ctx, 'forms.entry.create', scope)).allowed) return 'agent';
+    if (t.selfService && !scope.projectId && !scope.operationalUnitId && (await this.company.isActiveEmployee(ctx, this.me(ctx)))) return 'self';
+    throw new ProblemException(403, 'permission-denied', 'You do not have this permission');
+  }
+  /* a self-service request is always about the person filing it */
+  private selfData(mode: 'agent' | 'self', values: FormValues, me: string): FormValues { return mode === 'self' ? { ...values, p: me } : values; }
+
   /* where the form is filed: a project, an operational unit (plant, factory, warehouse…) or the company.
      Forms of kind 'project' need a project or a unit (a context of work); 'either' may also be company-wide. */
   private async scopeFor(ctx: RequestContext, t: FormTemplate, projectId: string | null, unitId: string | null = null): Promise<Scope> {
@@ -360,10 +373,10 @@ export class FormsService implements OnModuleInit {
     const me = this.me(ctx);
     const t = await currentForm(this.db(ctx), b.form, true);
     const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
-    await this.authz.assert(ctx, 'forms.entry.create', scope);
+    const mode = await this.filing(ctx, t, scope);
     return this.db(ctx).transaction().execute(async (trx) => {
       const d = await this.ensureDefinition(trx, ctx, t, me);
-      const values = this.check(d.schema, b.data, !!b.submit);
+      const values = this.selfData(mode, this.check(d.schema, b.data, !!b.submit), me);
       const id = uuidv7();
       await trx.insertInto('frm_submissions').values({
         id: toBin(id), definition_id: d.definitionId, version_id: d.versionId, form_key: t.key, project_id: scope.projectId && toBin(scope.projectId), operational_unit_id: scope.operationalUnitId && toBin(scope.operationalUnitId),
@@ -388,7 +401,7 @@ export class FormsService implements OnModuleInit {
       if (Number(r.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The form was changed meanwhile; reload');
       const t = await versionForm(trx, r.form_key, r.version_id);
       const schema = await this.schemaOf(trx, r.version_id);
-      const values = this.check(schema, data, false);
+      const values = this.selfData(await this.filing(ctx, t, this.scopeOf(r)), this.check(schema, data, false), me);
       const title = await this.titleOf(t, schema, values);
       await trx.updateTable('frm_submissions').set((eb) => ({
         data: JSON.stringify(values), title, amount: formAmount(schema, values), currency: typeof values.cur === 'string' ? values.cur : null, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1),
@@ -412,9 +425,9 @@ export class FormsService implements OnModuleInit {
   private async submitIn(trx: Kysely<any>, ctx: RequestContext, r: Row, t: FormTemplate, me: string): Promise<{ id: string; status: FormStatus; number: string | null }> {
     const id = fromBin(r.id);
     const scope = this.scopeOf(r);
-    await this.authz.assert(ctx, 'forms.entry.create', scope);
+    const mode = await this.filing(ctx, t, scope);
     const schema = await this.schemaOf(trx, r.version_id);
-    const values = this.check(schema, json<FormValues>(r.data), true);
+    const values = this.selfData(mode, this.check(schema, json<FormValues>(r.data), true), me);
     /* the number on the first sending (D-74); kept when it comes back and in every revision */
     let number: string | null = r.number ?? null;
     if (!number) {
@@ -459,10 +472,10 @@ export class FormsService implements OnModuleInit {
     const t = await currentForm(this.db(ctx), b.form, true);
     if (!t.approval) return { error: null, stages: [], names: {} };
     const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
-    await this.authz.assert(ctx, 'forms.entry.create', scope);
+    const data = this.selfData(await this.filing(ctx, t, scope), b.data, this.me(ctx));
     const route = await this.workflow.previewRoute(ctx, {
       requestType: formRequestType(t.key), subject: { module: 'forms', type: 'submission', id: uuidv7(), title: t.name.en },
-      context: { ...scope, amount: formAmount(t.definition, b.data), fields: FormsService.fieldsOf(b.data) },
+      context: { ...scope, amount: formAmount(t.definition, data), fields: FormsService.fieldsOf(data) },
     });
     const ids = [...new Set(route.stages.flatMap((x) => x.groups.flatMap((g) => g.members)))];
     const names = await this.identity.namesOf(ids);

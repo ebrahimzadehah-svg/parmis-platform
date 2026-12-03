@@ -36,14 +36,14 @@ export class FormsController {
   }
 
   /* one's own forms need no view permission: the creating permission opens the register */
-  @Get('submissions') @RequirePermission('forms.entry.create')
+  @Get('submissions') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */
   list(@Ctx() ctx: RequestContext, @Query(new ZodPipe(submissionQuery)) q: SubmissionQuery) { return this.forms.list(ctx, q); }
 
-  @Post('submissions') @RequirePermission('forms.entry.create') @HttpCode(201)
+  @Post('submissions') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */ @HttpCode(201)
   create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createSubmissionBody)) b: CreateSubmissionBody) { return this.forms.create(ctx, b); }
 
   /* who would approve this form if it were sent now */
-  @Post('route-preview') @RequirePermission('forms.entry.create') @HttpCode(200)
+  @Post('route-preview') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */ @HttpCode(200)
   preview(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createSubmissionBody)) b: CreateSubmissionBody) { return this.forms.previewRoute(ctx, b); }
 
   /* approvers read the form they decide on without any forms permission: the service checks participation */
@@ -53,19 +53,19 @@ export class FormsController {
     return this.forms.get(ctx, sid);
   }
 
-  @Put('submissions/:id') @RequirePermission('forms.entry.create')
+  @Put('submissions/:id') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */
   update(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(updateSubmissionBody)) b: UpdateSubmissionBody) { return this.forms.update(ctx, sid, b.data, b.expectedVersion); }
 
-  @Post('submissions/:id/submit') @RequirePermission('forms.entry.create')
+  @Post('submissions/:id/submit') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */
   submit(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(submitSubmissionBody)) b: SubmitSubmissionBody) { return this.forms.submit(ctx, sid, b.expectedVersion); }
 
-  @Post('submissions/:id/withdraw') @RequirePermission('forms.entry.create') @HttpCode(204)
+  @Post('submissions/:id/withdraw') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */ @HttpCode(204)
   async withdraw(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(withdrawBody)) b: { reason?: string }) { await this.forms.withdraw(ctx, sid, b.reason); }
 
-  @Post('submissions/:id/void') @RequirePermission('forms.entry.create') @HttpCode(204)
+  @Post('submissions/:id/void') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */ @HttpCode(204)
   async void(@Ctx() ctx: RequestContext, @Param('id', id) sid: string, @Body(new ZodPipe(voidSubmissionBody)) b: VoidSubmissionBody) { await this.forms.void(ctx, sid, b.reason); }
 
-  @Delete('submissions/:id') @RequirePermission('forms.entry.create') @HttpCode(204)
+  @Delete('submissions/:id') @Authenticated() /* ADR-056: the service checks (forms role, or staff self-service for oneself) */ @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('id', id) sid: string) { await this.forms.remove(ctx, sid); }
 
   @Post('submissions/:id/client-sent') @RequirePermission('forms.client.respond') @HttpCode(204)

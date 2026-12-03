@@ -17,6 +17,7 @@ import { ProfileController } from './http/profile.controller';
 import { CalendarService } from './application/calendar.service';
 import { CalendarController } from './http/calendar.controller';
 import { companyWorkCalendars } from './migrations/0047_company-core_work_calendars';
+import { companyLineManager } from './migrations/0068_company-core_line_manager';
 
 export const companyCoreModule: PaxModule = {
   manifest,
@@ -29,5 +30,5 @@ export const companyCoreModule: PaxModule = {
   ],
   /* roles that follow their templates pick up new module permissions (PERMISSION_MODEL 6-1) */
   cronTasks: [{ name: 'company-core.role-templates', everyMinutes: 10, run: async (get) => { await get<RoleTemplateService>(RoleTemplateService).syncAll(); } }],
-  migrations: { '0006_company-core_core': companyCoreTables, '0013_company-core_user_settings': companyCoreUserSettings, '0021_company-core_contract_scope': companyCoreContractScope, '0031_company-core_operations': companyCoreOperations, '0043_company-core_profiles': companyCoreProfiles, '0047_company-core_calendars': companyWorkCalendars },
+  migrations: { '0006_company-core_core': companyCoreTables, '0013_company-core_user_settings': companyCoreUserSettings, '0021_company-core_contract_scope': companyCoreContractScope, '0031_company-core_operations': companyCoreOperations, '0043_company-core_profiles': companyCoreProfiles, '0047_company-core_calendars': companyWorkCalendars, '0068_company-core_line_manager': companyLineManager },
 };
