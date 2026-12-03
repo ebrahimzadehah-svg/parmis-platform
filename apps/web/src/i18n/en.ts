@@ -343,6 +343,7 @@ export const en = {
     changeTitle: 'Change owner or due date', changed: 'Action changed', willNotify: 'The new owner is told.',
   },
   builder: {
+    sourceUpdated: '“{f}” has a newer version since this copy',
     nav: 'Form builder', title: 'Form builder', sub: "Your company's own forms: fields, rules, approval route and versions. Forms already written never change.",
     newForm: 'New form', newHelp: 'Give it a name and a short code (used in its numbers, e.g. FP-SV-0001). You can start from a ready-made form.',
     create: 'Create', nameFa: 'Name (Persian)', nameEn: 'Name (English)', code: 'Code', codeHelp: '2 to 6 capital letters or digits, starting with a letter; it begins every number of the form.',

@@ -345,6 +345,7 @@ export const fr: Dict = {
     changeTitle: 'Changer le responsable ou l’échéance', changed: 'Action modifiée', willNotify: 'Le nouveau responsable est prévenu.',
   },
   builder: {
+    sourceUpdated: '« {f} » a une version plus récente depuis cette copie',
     nav: 'Créateur de formulaires', title: 'Créateur de formulaires', sub: 'Les formulaires propres à votre entreprise : champs, règles, circuit d’approbation et versions. Un formulaire déjà rempli ne change jamais.',
     newForm: 'Nouveau formulaire', newHelp: 'Donnez-lui un nom et un code court (repris dans ses numéros, p. ex. FP-SV-0001). Vous pouvez partir d’un formulaire prêt à l’emploi.',
     create: 'Créer', nameFa: 'Nom (persan)', nameEn: 'Nom (anglais)', code: 'Code', codeHelp: '2 à 6 lettres majuscules ou chiffres, commençant par une lettre ; il ouvre chaque numéro du formulaire.',

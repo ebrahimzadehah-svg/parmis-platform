@@ -2514,6 +2514,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           await fpub(1);
           const fad = await L.adopt(ctxOf(sup), FKEY, { versionNo: 1 });
           const m1 = await F.create(ctxOf(rep2), { form: 'mission', projectId: pA, data: {} });
+          /* C-2b: a builder copy of the form made now (from the company's version 1) */
+          const { BuilderService } = await import('./modules/forms/application/builder.service');
+          const B = app.get(BuilderService);
+          const cTag = Date.now().toString(36).slice(-4).toUpperCase();
+          const copyA = await B.create(ctxOf(admin), { name: { fa: 'کپی مأموریت', en: 'Trip copy A', fr: 'Copie A' }, code: `SA${cTag}`, from: { template: 'mission' } });
           const extra = { key: 'selftestNote', type: 'text', label: l3('Selftest note') };
           await G.saveDraft(FKEY, { changeKind: 'minor', changeNote: l3('v2: one more field'), payload: { templateKey: 'mission', definition: { ...mission.definition, fields: [...mission.definition.fields, extra] } }, meta: { ...lmeta, dependencies: { modules: ['forms'], items: [] } } }, sA);
           await fpub(2);
@@ -2524,6 +2529,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           const m2 = await F.create(ctxOf(rep2), { form: 'mission', projectId: pA, data: {} });
           const pin = async (id: string) => (await tdb2.selectFrom('frm_submissions as s').innerJoin('frm_versions as v', 'v.id', 's.version_id').select('v.version_no').where('s.id', '=', toBin(id)).executeTakeFirstOrThrow()).version_no;
           const m2detail = await F.get(ctxOf(rep2), m2.id);
+          const copyB = await B.create(ctxOf(admin), { name: { fa: 'کپی مأموریت ۲', en: 'Trip copy B', fr: 'Copie B' }, code: `SB${cTag}`, from: { template: 'mission' } });
+          const blist = (await B.list(ctxOf(admin))).items;
+          const bA = blist.find((x) => x.key === copyA.key); const bB = blist.find((x) => x.key === copyB.key);
+          const bBdraft = (await B.get(ctxOf(admin), copyB.key)).draft as { schema: { fields: { key: string }[] } } | null;
+          record('forms: a builder copy says when the ready-made form it started from got a newer version; a new copy starts from the company\'s current version (C-2b)',
+            bA?.source?.updated === true && bB?.source?.updated === false && !!bBdraft?.schema.fields.some((x) => x.key === 'selftestNote'), JSON.stringify({ a: bA?.source, b: bB?.source }));
           record('forms: taking it makes the form\'s next version; a form filled before keeps its version, a new one has the new field (C-2)',
             Number(await pin(m1.id)) === 1 && Number(await pin(m2.id)) === 2 && m2detail.schema.fields.some((x: { key: string }) => x.key === 'selftestNote'), `${await pin(m1.id)} ${await pin(m2.id)}`);
         } finally {

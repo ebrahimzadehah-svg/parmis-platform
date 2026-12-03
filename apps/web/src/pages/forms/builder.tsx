@@ -21,7 +21,7 @@ import { Canvas, FieldProps, Palette, newField, useIssueText } from './builder-c
 import { FormFields, usePeopleList, type RenderCtx } from './fields';
 import { clearFormCatalogue, loc } from './model';
 
-interface ListRow { key: string; status: 'active' | 'archived'; name: Localized; code: string; version: number; publishedAt: string | null; draft: boolean; updatedAt: string | null; approval: boolean; submissions: number; requestType: string }
+interface ListRow { key: string; status: 'active' | 'archived'; name: Localized; code: string; version: number; source?: { template: string; updated: boolean } | null; publishedAt: string | null; draft: boolean; updatedAt: string | null; approval: boolean; submissions: number; requestType: string }
 interface Doc {
   key: string; status: 'active' | 'archived'; version: number; requestType: string; submissions: number;
   draft: { schema: FormDefinition; settings: CustomFormSettings } | null;
@@ -61,7 +61,8 @@ export function BuilderListPage() {
                     {d.items.map((x) => (
                       <tr key={x.key} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/forms/builder/${x.key}`)}>
                         <td className="num text-xs font-semibold" dir="ltr">{x.code}</td>
-                        <td><a href={`#/forms/builder/${x.key}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{loc(x.name, lang)}</a></td>
+                        <td><a href={`#/forms/builder/${x.key}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{loc(x.name, lang)}</a>
+                          {x.source?.updated && <Badge className="ms-2" tone="info" data-source-updated={x.source.template}>{fill(t.builder.sourceUpdated, { f: loc(d.templates.find((tp) => tp.key === x.source!.template)?.name ?? { fa: x.source.template, en: x.source.template, fr: x.source.template }, lang) })}</Badge>}</td>
                         <td className="text-xs">{x.version ? <span className="num">v{x.version}</span> : <span className="text-fg-3">{t.builder.neverPublished}</span>}{x.draft && x.version > 0 && <Badge className="ms-2" tone="warning">{t.builder.draftPending}</Badge>}</td>
                         <td className="text-xs">{x.approval ? t.builder.withApproval : t.builder.noApproval}</td>
                         <td className="num text-xs">{fmt.num(x.submissions)}</td>

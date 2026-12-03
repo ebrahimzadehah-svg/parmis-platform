@@ -3,11 +3,12 @@
    version it was filled in with, so a later change never alters a form already written. A form starts empty, from a
    ready-made form or as a copy of another company form; its approval route is forms.custom.<key> in the route editor.
    Only holders of forms.definition.manage for the whole company build forms (sensitive: it decides what people sign). */
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  CUSTOM_PREFIX, FORM_TEMPLATES, checkFormDefinition, checkFormSettings, customRequestType, formTemplate, isCustomForm,
+  CUSTOM_PREFIX, FORM_TEMPLATES, canonicalJson, checkFormDefinition, checkFormSettings, customRequestType, formTemplate, isCustomForm,
   type CustomFormSettings, type FormDefinition, type Localized,
 } from '@pax/domain';
 import type { CreateDefinitionBody, RequestContext, SaveDraftBody } from '@pax/shared';
@@ -17,6 +18,7 @@ import { AuditService } from '../../audit/public-api';
 import { AuthzService } from '../../company-core/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { LibraryService } from '../../library/public-api';
 
 type Row = Record<string, any>;
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
@@ -34,7 +36,19 @@ export class BuilderService {
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(LibraryService) private readonly library: LibraryService,
   ) {}
+
+  /* C-2b: the fields of a ready-made form as the company has it now: its own version once used, otherwise the library's
+     current version (what a first use would adopt), otherwise the build's. A copy starts from these, and keeps their
+     fingerprint so the builder can say when the form it started from has changed since. */
+  private async sourceOf(db: Kysely<any>, templateKey: string, offered?: Map<string, unknown>): Promise<FormDefinition | null> {
+    const own = await db.selectFrom('frm_definitions as d').innerJoin('frm_versions as v', 'v.id', 'd.current_version_id').select('v.schema').where('d.key', '=', templateKey).where('d.origin', '=', 'template').executeTakeFirst();
+    if (own) return json<FormDefinition>(own.schema);
+    const lib = (offered ?? await this.library.currentForms().catch(() => new Map<string, unknown>())).get(`form.${templateKey}`) as { definition?: FormDefinition } | undefined;
+    return lib?.definition ?? formTemplate(templateKey)?.definition ?? null;
+  }
+  private static fingerprint(d: FormDefinition): string { return createHash('sha256').update(canonicalJson(d)).digest('hex'); }
 
   private async gate(ctx: RequestContext): Promise<{ db: Kysely<any>; me: string }> {
     if (ctx.actor.kind !== 'user') throw new ProblemException(403, 'permission-denied', 'Forms are built by people');
@@ -54,7 +68,14 @@ export class BuilderService {
   async list(ctx: RequestContext) {
     const { db } = await this.gate(ctx);
     const rows = await db.selectFrom('frm_definitions as d').leftJoin('frm_versions as v', 'v.id', 'd.current_version_id')
-      .select(['d.key', 'd.status', 'd.name_i18n', 'd.code', 'd.draft', 'd.settings', 'd.updated_at', 'v.version_no', 'v.published_at']).where('d.origin', '=', 'custom').orderBy('d.updated_at', 'desc').execute();
+      .select(['d.key', 'd.status', 'd.name_i18n', 'd.code', 'd.draft', 'd.settings', 'd.updated_at', 'v.version_no', 'v.published_at', 'd.template_key', 'd.template_hash']).where('d.origin', '=', 'custom').orderBy('d.updated_at', 'desc').execute();
+    /* C-2b: a copy of a ready-made form whose source has a newer version since the copy says so */
+    const offered = await this.library.currentForms().catch(() => new Map<string, unknown>());
+    const updated = new Map<string, string>();
+    for (const r of rows) if (r.template_key && r.template_hash) {
+      const src = await this.sourceOf(db, r.template_key as string, offered);
+      if (src && BuilderService.fingerprint(src) !== String(r.template_hash).trim()) updated.set(r.key as string, r.template_key as string);
+    }
     const counts = await db.selectFrom('frm_submissions').select(['form_key', (eb) => eb.fn.countAll<string>().as('n')]).where('form_key', 'like', `${CUSTOM_PREFIX}%`).groupBy('form_key').execute();
     return {
       items: rows.map((r) => {
@@ -63,7 +84,7 @@ export class BuilderService {
         return {
           key: r.key, status: r.status as 'active' | 'archived', name: (pub ?? draft?.settings)?.name ?? json<Localized>(r.name_i18n), code: (pub ?? draft?.settings)?.code ?? r.code,
           version: r.version_no ? Number(r.version_no) : 0, publishedAt: iso(r.published_at), draft: !!draft, updatedAt: iso(r.updated_at),
-          approval: (pub ?? draft?.settings)?.approval ?? false, submissions: Number(counts.find((c) => c.form_key === r.key)?.n ?? 0), requestType: customRequestType(r.key),
+          approval: (pub ?? draft?.settings)?.approval ?? false, source: r.template_key ? { template: r.template_key as string, updated: updated.has(r.key as string) } : null, submissions: Number(counts.find((c) => c.form_key === r.key)?.n ?? 0), requestType: customRequestType(r.key),
         };
       }),
       templates: FORM_TEMPLATES.map((t) => ({ key: t.key, code: t.code, name: t.name, group: t.group })),
@@ -104,7 +125,7 @@ export class BuilderService {
     let base: Partial<CustomFormSettings> = {};
     if (b.from?.template) {
       const t = formTemplate(b.from.template); if (!t) throw notFound();
-      schema = structuredClone(t.definition);
+      schema = structuredClone((await this.sourceOf(db, t.key)) ?? t.definition);
       base = { group: t.group, scope: t.scope, approval: t.approval, personnel: t.owner === 'hr', titleFields: t.titleFields.filter((k) => schema.fields.some((f) => f.key === k && f.type !== 'table')), requester: t.requester };
     } else if (b.from?.form) {
       const o = await this.row(db, b.from.form);
@@ -118,7 +139,7 @@ export class BuilderService {
     const id = uuidv7();
     try {
       await db.insertInto('frm_definitions').values({
-        id: toBin(id), key, origin: 'custom', template_key: b.from?.template ?? null, code: b.code, name_i18n: JSON.stringify(b.name), status: 'active',
+        id: toBin(id), key, origin: 'custom', template_key: b.from?.template ?? null, template_hash: b.from?.template ? BuilderService.fingerprint(schema) : null, code: b.code, name_i18n: JSON.stringify(b.name), status: 'active',
         draft: JSON.stringify({ schema, settings }), created_by: toBin(me), updated_by: toBin(me),
       }).execute();
     } catch (e) {
