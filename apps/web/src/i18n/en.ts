@@ -822,6 +822,7 @@ export const en = {
     sessionsSub: 'Devices where you are signed in.', thisDevice: 'This device', lastSeen: 'Last active {when}', signedInAt: 'Signed in {when}', revokeSession: 'Sign out this device',
     aal2: 'two-step', aal1: 'password only',
   },
+  print: { editEntity: 'Edit identity', nameLatin: 'Name in Latin letters', identityHelp: 'Printed on the letterhead of the documents of this legal entity.', regNo: 'Reg. no.', reference: 'Reference', revision: 'Revision', status: 'Status', issued: 'Issued', printed: 'Printed', page: 'Page', fallback: 'decided by {r} (no holder of this role)', admin: 'company administrator', notSigned: 'not signed', controlled: 'Printed copy — the record in PAX is authoritative' },
 };
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };

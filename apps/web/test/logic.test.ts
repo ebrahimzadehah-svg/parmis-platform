@@ -67,3 +67,10 @@ describe('preferences', () => {
     expect(loadPrefs({ getItem: () => '{"lang":"fr"}' }, '?lang=xx').lang).toBe('fr');
   });
 });
+
+describe('printed documents: the signature block (AUD-002)', () => {
+  it('spreads the boxes over balanced rows of at most four', async () => {
+    const { signatureColumns } = await import('../src/lib/print');
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map(signatureColumns)).toEqual([1, 2, 3, 4, 3, 3, 4, 4, 3]);
+  });
+});

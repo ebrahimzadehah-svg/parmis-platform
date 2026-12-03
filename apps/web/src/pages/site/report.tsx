@@ -14,9 +14,9 @@ import {
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
-import { CompanyLogo } from '@/lib/logo';
+import { PrintDocument, PrintSignatures } from '@/lib/print';
+import { useProjects } from '@/lib/project';
 import { navigate } from '@/lib/router';
-import { useReady } from '@/lib/session';
 import { Alert, ConfirmDialog, errorText, FormDialog, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
@@ -458,22 +458,17 @@ function RedateDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (d
 /* ---------------------------------------------------------------- print */
 
 function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportContent; photoMeta: Record<string, FileMeta>; o: SiteOverview | undefined; acts: Activity[] }) {
-  const { t, fmt, lang } = useT();
-  const { ready } = useReady();
+  const { t, fmt } = useT();
   const items = new Map((o?.items ?? []).map((i) => [i.id, i]));
   const s = reportSummary(c);
   const nm = (v: string | null | undefined) => (v ? (UUID.test(v) ? d.names[v] ?? '—' : v) : '—');
   const approval = d.request?.history.filter((h) => h.action === 'approve').pop();
+  const entityId = useProjects().data?.items.find((p) => p.id === o?.project.id)?.legalEntityId ?? null;
   const th = '[&>th]:border [&>th]:border-black [&>th]:px-1 [&>th]:py-0.5 [&>th]:text-start';
   const td = '[&>td]:border [&>td]:border-black [&>td]:px-1 [&>td]:py-0.5';
   return (
-    <div id="pax-print" className="hidden print:block" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
-      <style>{'@media print { @page { size: A4 portrait; margin: 10mm; } body * { visibility: hidden !important; } #pax-print, #pax-print * { visibility: visible !important; } #pax-print { position: absolute; inset: 0; color: #000; background: #fff; font-size: 11px; } #pax-print tr, #pax-print .keep { break-inside: avoid; } }'}</style>
-      <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-2">
-        <div className="flex items-center gap-3"><CompanyLogo className="max-h-14 max-w-32 object-contain" /><div><div className="text-[14px] font-bold">{ready.company.name}</div><div>{o?.project.code} — {o?.project.name}</div></div></div>
-        <div className="text-center"><div className="text-[16px] font-bold">{t.site.printTitle}</div><div>{d.unitName}</div></div>
-        <div className="leading-5"><div>{t.site.number}: <b dir="ltr">{d.number ?? '—'}</b></div><div>{t.site.date}: {fmt.date(d.date)}</div><div>{t.site.status}: {t.site.statuses[d.status]}</div></div>
-      </div>
+    <PrintDocument title={t.site.printTitle} subtitle={<>{o?.project.code} — {o?.project.name}<br />{d.unitName}</>} entityId={entityId} reference={d.number}
+      meta={[{ label: t.site.number, value: d.number, ltr: true }, { label: t.site.date, value: fmt.date(d.date) }, { label: t.site.status, value: t.site.statuses[d.status] }]}>
       <p className="py-1">{t.site.kpi.people}: {fmt.num(s.people)} · {t.site.manHoursLabel}: {fmt.num(s.manHours)} · {t.site.kpi.stoppage}: {fmt.num(s.stoppageHours)} · {t.site.weather}: {c.conditions.weather ? t.site.weathers[c.conditions.weather] : '—'}</p>
       {c.work.length > 0 && <><h3 className="mt-2 font-bold">{t.site.sec.work}</h3>
         <table className="w-full border-collapse"><thead><tr className={th}><th>#</th><th>{t.site.work}</th><th>{t.site.quantity}</th><th>{t.site.kind}</th><th>{t.site.foreman}</th><th>{t.site.hours}</th></tr></thead>
@@ -489,12 +484,12 @@ function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportCo
       {c.notes.summary && <p className="mt-1 whitespace-pre-wrap"><b>{t.site.notes.summary}:</b> {c.notes.summary}</p>}
       {c.notes.problems && <p className="mt-1 whitespace-pre-wrap"><b>{t.site.notes.problems}:</b> {c.notes.problems}</p>}
       {c.notes.tomorrow && <p className="mt-1 whitespace-pre-wrap"><b>{t.site.notes.tomorrow}:</b> {c.notes.tomorrow}</p>}
-      <div className="keep mt-4 grid grid-cols-2 gap-2">
-        <div className="min-h-[70px] border border-black p-2"><b>{t.site.author}</b><div>{nm(d.author)}</div><div>{fmt.dateTime(d.submittedAt)}</div></div>
-        <div className="min-h-[70px] border border-black p-2"><b>{t.site.approver}</b><div>{approval ? nm(approval.actor) : ''}</div><div>{approval ? fmt.dateTime(approval.at) : ''}</div></div>
-      </div>
+      <PrintSignatures boxes={[
+        { key: 'author', title: t.site.author, name: d.submittedAt ? nm(d.author) : '', date: d.submittedAt ? fmt.dateTime(d.submittedAt) : '' },
+        { key: 'approver', title: t.site.approver, name: approval ? nm(approval.actor) : '', date: approval ? fmt.dateTime(approval.at) : '' },
+      ]} />
       {c.photos.length > 0 && <div className="mt-3 grid grid-cols-2 gap-2">{c.photos.map((p) => <figure key={p} className="keep"><img src={`/api/v1/site/reports/${d.id}/photos/${p}`} alt="" className="max-h-[110mm] w-full object-contain" /><figcaption className="text-[9px]">{photoMeta[p]?.name}</figcaption></figure>)}</div>}
-    </div>
+    </PrintDocument>
   );
 }
 
@@ -502,19 +497,15 @@ function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportCo
 
 export function DayPrintPage({ projectId, date }: { projectId: string; date: string }) {
   const { t, fmt } = useT();
-  const { ready } = useReady();
+  const dayEntity = useProjects().data?.items.find((p) => p.id === projectId)?.legalEntityId ?? null;
   const o = useSite(projectId);
   const day = useResource((signal) => api<{ units: { id: string; name: string; key: string; reports: ReportSummary[] }[]; totals: Record<string, number | string | null>; names: Record<string, string | null> }>('GET', `/site/projects/${projectId}/days/${date}`, { signal }), [projectId, date]);
   return (
     <Shell crumbs={[{ label: t.site.tab, path: `/p/${projectId}?tab=daily` }, { label: fmt.date(date) }]}>
       <PageHeader title={`${t.site.dayPrint} — ${fmt.date(date)}`}><Button variant="primary" onClick={() => window.print()}><Printer className="size-4" />{t.forms.print}</Button></PageHeader>
       <Loaded r={day}>{(d) => (
-        <div id="pax-print-day" className="rounded-lg border border-line bg-white p-6 text-black print:border-0 print:p-0">
-          <style>{'@media print { @page { size: A4 portrait; margin: 10mm; } body * { visibility: hidden !important; } #pax-print-day, #pax-print-day * { visibility: visible !important; } #pax-print-day { position: absolute; inset: 0; } }'}</style>
-          <div className="flex items-center justify-between border-b-2 border-black pb-2">
-            <div className="flex items-center gap-3"><CompanyLogo className="max-h-14 max-w-32 object-contain" /><div><div className="font-bold">{ready.company.name}</div><div className="text-sm">{o.data?.project.code} — {o.data?.project.name}</div></div></div>
-            <div className="text-lg font-bold">{t.site.dayTitle}</div><div className="text-sm">{fmt.date(date)}</div>
-          </div>
+        <PrintDocument id="pax-print-day" onScreen title={t.site.dayTitle} subtitle={<>{o.data?.project.code} — {o.data?.project.name}</>} entityId={dayEntity}
+          meta={[{ label: t.site.date, value: fmt.date(date) }]}>
           <p className="py-2 text-sm">{t.site.kpi.people}: {fmt.num(Number(d.totals.people))} · {t.site.manHoursLabel}: {fmt.num(Number(d.totals.manHours))} · {t.site.kpi.equipment}: {fmt.num(Number(d.totals.equipment))} · {t.site.kpi.stoppage}: {fmt.num(Number(d.totals.stoppageHours))} · {t.site.incidents}: {fmt.num(Number(d.totals.incidents))}</p>
           <table className="w-full border-collapse text-sm">
             <thead><tr className="[&>th]:border [&>th]:border-black [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>{t.site.unit}</th><th>{t.site.number}</th><th>{t.site.author}</th><th>{t.site.kpi.people}</th><th>{t.site.manHoursLabel}</th><th>{t.site.status}</th></tr></thead>
@@ -522,7 +513,7 @@ export function DayPrintPage({ projectId, date }: { projectId: string; date: str
               <tr key={`${u.id}-${i}`} className="[&>td]:border [&>td]:border-black [&>td]:px-1.5 [&>td]:py-1"><td>{u.name}</td><td dir="ltr">{x?.number ?? '—'}</td><td>{x ? d.names[x.author] ?? '—' : '—'}</td><td>{x ? fmt.num(x.people) : '—'}</td><td>{x ? fmt.num(x.manHours) : '—'}</td><td>{x ? t.site.statuses[x.status] : t.site.notYet}</td></tr>
             )))}</tbody>
           </table>
-        </div>
+        </PrintDocument>
       )}</Loaded>
     </Shell>
   );

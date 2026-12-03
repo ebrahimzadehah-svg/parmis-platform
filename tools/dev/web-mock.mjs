@@ -8,9 +8,43 @@ import { ncrRoutes } from './mock-ncr-scenario.mjs';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
-const perms = ['library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+const perms = ['company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
+
+const Lz = (fa, en, fr) => ({ fa, en, fr });
+const LEAVE_FORM = {
+  key: 'leave', code: 'LV', group: 'internal', owner: 'hr', scope: 'either', name: Lz('درخواست مرخصی', 'Leave request', 'Demande de congé'), approval: true, client: null, incoming: false, personnel: true,
+  requester: Lz('درخواست‌کننده', 'Requester', 'Demandeur'),
+  stages: [{ key: 'supervisor', label: Lz('سرپرست مستقیم', 'Supervisor', 'Responsable direct') }, { key: 'hr', label: Lz('امور اداری', 'HR and administration', 'Ressources humaines') }, { key: 'pm', label: Lz('مدیر پروژه', 'Project manager', 'Chef de projet') }],
+  extraSignatures: [], titleFields: ['p'],
+  definition: { schemaVersion: 1, fields: [
+    { key: 'p', type: 'person', label: Lz('نام و نام خانوادگی', 'Full name', 'Nom et prénom'), required: true },
+    { key: 'type', type: 'select', label: Lz('نوع مرخصی', 'Leave type', 'Type de congé'), required: true, options: [{ value: 'annual', label: Lz('استحقاقی', 'Annual', 'Congé payé') }] },
+    { key: 'from', type: 'date', label: Lz('از تاریخ', 'From', 'Du') }, { key: 'to', type: 'date', label: Lz('تا تاریخ', 'To', 'Au') },
+    { key: 'why', type: 'textarea', label: Lz('توضیح', 'Reason', 'Motif') },
+  ] },
+};
+const LEAVE = {
+  id: 's-leave', form: 'leave', code: 'LV', number: 'LV-1405-0007', revision: 0, title: 'درخواست مرخصی — سارا احمدی', status: 'approved', projectId: null, operationalUnitId: null,
+  createdBy: U2, createdAt: '2026-11-20T08:00:00Z', submittedAt: '2026-11-20T08:05:00Z', decidedAt: '2026-11-21T10:00:00Z', stage: null, stageDue: null,
+  client: { status: null, sentOn: null, dueOn: null, overdue: false, result: null, sentRef: null, answer: null, answeredOn: null, answerRef: null },
+  archive: { no: null, date: null }, amount: null, currency: null, version: 4,
+  data: { p: U2, type: 'annual', from: '2026-12-01', to: '2026-12-05', why: 'سفر خانوادگی' }, schema: LEAVE_FORM.definition, returnReason: null, voidReason: null,
+  previousId: null, supersededBy: null, files: [], signed: [], actions: [], formInfo: { custom: false, name: LEAVE_FORM.name, approval: true, requester: LEAVE_FORM.requester },
+  request: { id: 'r-leave', status: 'approved', round: 1, currentStage: null, due: null,
+    route: [
+      { key: 'supervisor', name: 'Supervisor', kind: 'approve', skipped: null, groups: [{ label: 'supervisor', members: [U1], fallback: false }] },
+      { key: 'hr', name: 'HR', kind: 'approve', skipped: null, groups: [{ label: 'fallback', members: [U1], fallback: true }] },
+      { key: 'pm', name: 'Project manager', kind: 'approve', skipped: 'condition', groups: [] },
+    ],
+    history: [
+      { seq: 1, round: 1, stage: null, action: 'submit', actor: U2, onBehalfOf: null, comment: null, reason: null, at: '2026-11-20T08:05:00Z' },
+      { seq: 2, round: 1, stage: 'supervisor', action: 'approve', actor: U1, onBehalfOf: null, comment: null, reason: null, at: '2026-11-20T12:00:00Z' },
+      { seq: 3, round: 1, stage: 'hr', action: 'approve', actor: U1, onBehalfOf: null, comment: null, reason: null, at: '2026-11-21T10:00:00Z' },
+    ] },
+  names, can: { edit: false, submit: false, withdraw: false, void: false, remove: false, send: false, answer: false, revise: false, archive: false },
+};
 
 const HINC = [
   { id: 'i3', number: 'A-INC-003', kind: 'near-miss', occurredOn: '2026-11-21', occurredTime: '14:10', title: 'سقوط تخته از طبقه‌ی پنجم کنار مسیر تردد', location: 'ضلع شرقی', potential: 'critical', injuryClass: null, category: 6, daysAway: 0, daysRestricted: 0, status: 'review', reportedBy: U2, openActions: 1, overdueActions: 0, actualSeverity: 0, potentialSeverity: 4, highPotential: true, verified: true, eventTypes: ['near-miss', 'dropped-object'] },
@@ -197,6 +231,12 @@ const routes = [
     { id: 'q3', seq: 3, type: 'W', title: 'بتن‌ریزی', active: true, reference: null, criteria: 'اسلامپ ۸ تا ۱۲', responsible: 'کارفرما', record: null, workKey: 'l:F1', status: 'pending' }], inspections: [], can: { request: true, manage: true } }]],
   ['GET', /^\/quality\/(projects|units)\/[^/]+$/, () => [200, QREG]],
   ['GET', /^\/quality\/ncrs\/[^/]+$/, () => [200, NCR1]],
+  /* printed documents (AUD-002): the letterhead, and a company-wide leave request whose route skipped the project manager
+     (no project) and whose HR stage went to the fallback (no HR officer), so the print shows only the stages taken */
+  ['GET', /^\/company-core\/letterhead$/, () => [200, { company: { name: 'PAX Demo', legalName: 'شرکت نمونه سازه (سهامی خاص)' }, entities: [{ id: 'le1', name: 'شرکت نمونه سازه (سهامی خاص)', nameLatin: 'Nemouneh Sazeh Co. (sample)', registrationNo: 'DEMO-12345', country: 'IR' }] }]],
+  ['GET', /^\/company-core\/legal-entities$/, () => [200, { items: [{ id: 'le1', name: 'شرکت نمونه سازه (سهامی خاص)', nameLatin: 'Nemouneh Sazeh Co. (sample)', registrationNo: 'DEMO-12345', country: 'IR', currency: 'IRR', status: 'active' }] }]],
+  ['GET', /^\/forms\/catalogue$/, () => [200, { items: [LEAVE_FORM] }]],
+  ['GET', /^\/forms\/submissions\/s-leave$/, () => [200, LEAVE]],
   /* shapes the real API returns, so the auditor's crawl reports only real problems */
   ['GET', /^\/company-core\/management-profiles$/, () => [200, { settings: [], modules: ['hse-quality', 'quality', 'finance', 'site', 'project-controls', 'forms'], can: { manage: true } }]],
   ['GET', /^\/finance\/entities\/le1\/years$/, () => [200, { items: [{ id: 'y1', year: 1405, startsOn: '2026-03-21', endsOn: '2027-03-20', state: 'open', lastNumber: 1, periods: [{ id: 'pp1', no: 1, from: '2026-03-21', to: '2026-04-20', state: 'open' }] }], can: { period: true } }]],

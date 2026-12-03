@@ -4,7 +4,7 @@ export interface CurrentSession { user: User; aal: number; mfaPending: boolean; 
 export interface Company { tenantId: string; name: string }
 export interface Access { tenantId: string; membershipId: string; permissions: string[]; accessMode: string; modules: string[] }
 export interface Profile { name: string; legalName: string | null; country: string; currency: string; locale: string; timezone: string; settings: { rounding?: 'half-up' | 'half-even'; calendar?: 'persian' | 'gregorian' } | null; version: number }
-export interface LegalEntity { id: string; name: string; country: string; currency: string; status: string }
+export interface LegalEntity { id: string; name: string; nameLatin?: string | null; registrationNo?: string | null; country: string; currency: string; status: string }
 export interface OrgUnit { id: string; legalEntityId: string; parentId: string | null; code: string; name: string; status: string }
 export interface Project { id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null; operationalUnitId?: string | null; status: string; startDate?: string | null; endDate?: string | null; contractScope?: string[] }
 export interface Member { id: string; userId: string; memberType: string; status: string; displayName: string | null; email: string | null }

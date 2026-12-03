@@ -824,4 +824,5 @@ export const fr: Dict = {
     sessionsSub: 'Appareils sur lesquels vous êtes connecté.', thisDevice: 'Cet appareil', lastSeen: 'Dernière activité {when}', signedInAt: 'Connecté {when}', revokeSession: 'Déconnecter cet appareil',
     aal2: 'deux étapes', aal1: 'mot de passe seul',
   },
+  print: { editEntity: 'Modifier l’identité', nameLatin: 'Nom en caractères latins', identityHelp: 'Imprimé en en-tête des documents de cette entité juridique.', regNo: 'N° d’immatriculation', reference: 'Référence', revision: 'Révision', status: 'Statut', issued: 'Émis le', printed: 'Imprimé le', page: 'Page', fallback: 'décidé par {r} (aucun titulaire de ce rôle)', admin: 'administrateur de l’entreprise', notSigned: 'non signé', controlled: 'Copie imprimée — l’enregistrement dans PAX fait foi' },
 };

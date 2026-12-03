@@ -2,7 +2,7 @@
    permission; record scope is enforced in the service (404 outside the caller's scope). */
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
-  accessOverrideBody, addProjectMemberBody, contractScopeBody, applyRoleTemplateBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
+  accessOverrideBody, addProjectMemberBody, contractScopeBody, applyRoleTemplateBody, assignRoleBody, revokeOverrideBody, createLegalEntityBody, updateLegalEntityBody, createOrgUnitBody, createProjectBody, idParam, inviteMemberBody, memberStatusBody,
   updateProfileBody, type RequestContext,
 } from '@pax/shared';
 import { z } from 'zod';
@@ -72,6 +72,10 @@ export class CompanyController {
     await this.company.updateProfile(ctx, patch, version, userOf(ctx));
   }
 
+  /* the company's identity for printed documents, for every member (AUD-002) */
+  @Get('letterhead') @Authenticated()
+  async letterhead(@Ctx() ctx: RequestContext) { return this.company.letterhead(ctx); }
+
   @Get('legal-entities') @RequirePermission('company-core.legal-entity.view')
   async legalEntities(@Ctx() ctx: RequestContext) { return { items: await this.company.listLegalEntities(ctx) }; }
 
@@ -79,6 +83,11 @@ export class CompanyController {
   async createLegalEntity(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createLegalEntityBody)) b: z.infer<typeof createLegalEntityBody>) {
     try { await this.platform.reserve(ctx.tenantId!, 'legal_entities'); } catch (e) { throw quota(e); }
     return { id: await this.company.createLegalEntity(ctx, b, userOf(ctx)) };
+  }
+
+  @Put('legal-entities/:id') @RequirePermission('company-core.legal-entity.manage') @HttpCode(204)
+  async updateLegalEntity(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(idParam)) id: string, @Body(new ZodPipe(updateLegalEntityBody)) b: z.infer<typeof updateLegalEntityBody>) {
+    await this.company.updateLegalEntity(ctx, id, b);
   }
 
   @Get('org-units') @RequirePermission('company-core.org-unit.view')

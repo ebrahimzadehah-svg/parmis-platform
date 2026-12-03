@@ -403,6 +403,18 @@ async function companySelftest(database: Database, emails: string[], tenants: st
     record('company: the project list shows only the member\'s scope (scenario 7)', list.length === 1 && list[0]!.id === pA);
     record('company: a project outside the scope answers 404 (not 403)', (await call('GET', `/v1/company-core/projects/${pB}`, { token: m1.token })).statusCode === 404);
     record('company: no permission means 403 permission-denied', typeOf(await call('GET', '/v1/company-core/members', { token: m1.token })) === 'permission-denied');
+    /* AUD-002: the identity printed on official documents is readable by every member, and only of their own company */
+    const lh = await call('GET', '/v1/company-core/letterhead', { token: m1.token });
+    const lhb = lh.json() as { company: { name: string }; entities: { id: string; name: string }[] };
+    record('company: every member reads the letterhead of printed documents, without the right to list the legal entities', lh.statusCode === 200 && lhb.entities.length >= 1 && !!lhb.company.name
+      && (await call('GET', '/v1/company-core/legal-entities', { token: m1.token })).statusCode === 403, `${lh.statusCode} ${lhb.entities?.length}`);
+    const le1Name = ((await call('GET', '/v1/company-core/legal-entities', { token: a1 })).json().items as { id: string; name: string }[]).find((e) => e.id === le1)!.name;
+    const leBody = { name: le1Name, nameLatin: 'Selftest Entity SAS', registrationNo: 'RCS SELFTEST 001' };
+    const leDenied = await call('PUT', `/v1/company-core/legal-entities/${le1}`, { token: m1.token, body: leBody });
+    const leSaved = await call('PUT', `/v1/company-core/legal-entities/${le1}`, { token: a1, body: leBody });
+    const lh2 = (await call('GET', '/v1/company-core/letterhead', { token: m1.token })).json() as { entities: { id: string; registrationNo: string | null; nameLatin: string | null }[] };
+    record('company: only who manages legal entities changes the identity printed on documents, and the letterhead follows',
+      leDenied.statusCode === 403 && leSaved.statusCode === 204 && lh2.entities.find((e) => e.id === le1)?.registrationNo === 'RCS SELFTEST 001' && lh2.entities.find((e) => e.id === le1)?.nameLatin === 'Selftest Entity SAS', `${leDenied.statusCode} ${leSaved.statusCode}`);
     const people = (await call('GET', '/v1/company-core/people', { token: m1.token })).json().items as { userId: string; displayName: string | null; email?: string }[];
     record('company: any member sees colleagues\' names (people), without e-mail addresses', people.length >= 2 && people.every((p) => p.displayName && !('email' in p)));
     record('company: the member list (administrator) carries names and e-mail addresses', Boolean(memberRow.displayName && memberRow.email));

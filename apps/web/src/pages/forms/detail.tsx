@@ -20,7 +20,7 @@ import { FormValuesView, useActivities } from './fields';
 import { ActionsPanel } from './actions';
 import { FileChips, FilesInput } from './files';
 import type { FileMeta } from '@/lib/files';
-import { CompanyLogo } from '@/lib/logo';
+import { PrintDocument, PrintSignatures, useFallbackNote, type SignatureBox } from '@/lib/print';
 import { CLIENT_TONE, loc, numberOf, STATUS_TONE, useFormCatalogue, type CatalogueForm, type SubmissionDetail } from './model';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -61,7 +61,7 @@ function useSteps(c: CatalogueForm, d: SubmissionDetail) {
     const state: TimelineStep['state'] = r?.skipped ? 'done' : req?.status === 'in_progress' ? (me < idx ? 'done' : me === idx ? 'current' : 'upcoming') : acts.length ? 'done' : 'upcoming';
     const members = r?.groups.flatMap((g) => g.members) ?? [];
     return {
-      key: s.key, label: loc(s.label, lang), last, state, skipped: !!r?.skipped,
+      key: s.key, label: loc(s.label, lang), last, state, skipped: !!r?.skipped, fallback: !!r?.groups.some((g) => g.fallback),
       who: last ? name(last.actor) : members.map(name).join(lang === 'fa' ? '، ' : ', ') + (r?.groups.some((g) => g.fallback) ? ` (${t.forms.fallback})` : ''),
       when: last ? fmt.dateTime(last.at) : state === 'current' ? `${t.request.current}${req?.due ? ` · ${fmt.date(req.due)}` : ''}` : r?.skipped ? t.forms.skipped : t.request.waiting,
     };
@@ -207,7 +207,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
       {dlg === 'void' && <VoidDialog id={d.id} onClose={() => setDlg(null)} onDone={() => { toast(t.forms.voidedOk); invalidate('forms', 'inbox'); reload(); }} />}
       {dlg === 'send' && c.client && <SendDialog id={d.id} dueDays={c.client.dueDays} onClose={() => setDlg(null)} onDone={reload} />}
       {dlg === 'answer' && c.client && <AnswerDialog id={d.id} results={results} label={resultLabel} kind={c.client.kind} onClose={() => setDlg(null)} onDone={reload} />}
-      <PrintForm c={c} d={d} steps={steps} project={project ? `${project.code} — ${project.name}` : unit ? `${unit.code} — ${unit.name}` : t.forms.companyWide} activities={activities.data ?? []} />
+      <PrintForm c={c} d={d} steps={steps} project={project ? `${project.code} — ${project.name}` : unit ? `${unit.code} — ${unit.name}` : t.forms.companyWide} entityId={project?.legalEntityId ?? unit?.legalEntityId ?? null} activities={activities.data ?? []} />
     </>
   );
 }
@@ -282,37 +282,30 @@ function AnswerDialog({ id, results, label, kind, onClose, onDone }: { id: strin
 
 /* the formal A4 sheet: header with company, form, number and dates; the data; the signature boxes of the route filled
    with the approvers' names and dates; the client box for client forms */
-function PrintForm({ c, d, steps, project, activities }: { c: CatalogueForm; d: SubmissionDetail; steps: ReturnType<typeof useSteps>; project: string; activities: { id: string; code: string; name: string }[] }) {
+function PrintForm({ c, d, steps, project, entityId, activities }: { c: CatalogueForm; d: SubmissionDetail; steps: ReturnType<typeof useSteps>; project: string; entityId: string | null; activities: { id: string; code: string; name: string }[] }) {
   const { t, lang, fmt } = useT();
-  const { ready } = useReady();
-  const box = (title: string, who: string, when: string) => (
-    <div className="flex min-h-[86px] flex-col justify-between border border-black p-2 text-[11px]">
-      <div className="font-semibold">{title}</div>
-      <div>{t.forms.sheet.name}: {who}</div>
-      <div className="flex justify-between gap-2"><span>{t.forms.sheet.date}: {when}</span><span>{t.forms.sheet.sign}:</span></div>
-    </div>
-  );
+  const fallbackNote = useFallbackNote();
   const resultText = d.client.result && c.client ? ((t.forms.client.results as Record<string, Record<string, string>>)[c.client.kind]?.[d.client.result] ?? d.client.result) : '';
+  /* the requester, then each stage of the route actually taken (a skipped stage prints nothing), then the signatures the
+     paper form asks for outside PAX (consultant, client): never a signature that was not given */
+  const boxes: SignatureBox[] = [
+    { key: 'requester', title: loc(c.requester, lang), name: d.names[d.createdBy] ?? '', date: d.submittedAt ? fmt.date(d.submittedAt) : '' },
+    ...steps.filter((s) => !s.skipped).map((s) => ({ key: s.key, title: s.label, name: s.last ? s.who : '', date: s.last ? fmt.date(s.last.at) : '', note: s.fallback ? fallbackNote() : null })),
+    ...c.extraSignatures.map((l, i) => ({ key: `extra-${i}`, title: loc(l, lang), name: '', date: '' })),
+  ];
+  const ref = numberOf(d);
   return (
-    <div id="pax-print" className="hidden print:block" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
-      <style>{'@media print { @page { size: A4 portrait; margin: 12mm; } body * { visibility: hidden !important; } #pax-print, #pax-print * { visibility: visible !important; } #pax-print { position: absolute; inset: 0; color: #000; background: #fff; } #pax-print tr, #pax-print .sig { break-inside: avoid; } }'}</style>
-      <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-2">
-        <div className="flex items-center gap-3"><CompanyLogo className="max-h-14 max-w-32 object-contain" /><div><div className="text-[15px] font-bold">{ready.company.name}</div><div className="text-[11px]">{project}</div></div></div>
-        <div className="text-center"><div className="text-[17px] font-bold">{loc(c.name, lang)}</div>{d.status === 'voided' && <div className="text-[12px] font-bold">{t.forms.statuses.voided}</div>}</div>
-        <div className="text-[11px] leading-5">
-          <div>{t.forms.number}: <b dir="ltr">{numberOf(d) ?? '—'}</b></div>
-          <div>{t.forms.cols.date}: {fmt.date(d.submittedAt ?? d.createdAt)}</div>
-          <div>{t.forms.cols.status}: {t.forms.statuses[d.status]}</div>
-        </div>
-      </div>
-      <div className="py-3 text-[12px]"><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities} print files={Object.fromEntries((d.files ?? []).map((f) => [f.id, f]))} /></div>
-      <div className="sig grid grid-cols-3 gap-2 pt-2">
-        {box(loc(c.requester, lang), d.names[d.createdBy] ?? '', fmt.date(d.submittedAt ?? d.createdAt))}
-        {steps.map((s) => <div key={s.key}>{box(s.label, s.last ? s.who : '', s.last ? fmt.date(s.last.at) : '')}</div>)}
-        {c.extraSignatures.map((l, i) => <div key={i}>{box(loc(l, lang), '', '')}</div>)}
-      </div>
+    <PrintDocument title={loc(c.name, lang)} subtitle={project} entityId={entityId} reference={ref}
+      meta={[
+        { label: t.print.reference, value: ref, ltr: true },
+        { label: t.print.revision, value: d.revision > 0 ? fmt.num(d.revision) : null },
+        { label: t.print.status, value: t.forms.statuses[d.status] },
+        { label: t.print.issued, value: d.submittedAt ? fmt.date(d.submittedAt) : fmt.date(d.createdAt) },
+      ]}>
+      <div className="text-[11.5px]"><FormValuesView def={d.schema} values={d.data} names={d.names} activities={activities} print files={Object.fromEntries((d.files ?? []).map((f) => [f.id, f]))} /></div>
+      <PrintSignatures boxes={boxes} />
       {c.client && (
-        <div className="sig mt-3 border border-black p-2 text-[11px]">
+        <div className="pax-keep mt-3 border border-black p-2 text-[10.5px]">
           <div className="font-semibold">{t.forms.sheet.client}</div>
           {c.client.kind === 'codes' ? <div className="mt-1 flex flex-wrap gap-4">{['1', '2', '3', '4'].map((k) => <span key={k}>{d.client.result === k ? '☒' : '☐'} {(t.forms.client.results.codes as Record<string, string>)[k]}</span>)}</div>
             : <div className="mt-1">{resultText || ' '}</div>}
@@ -320,8 +313,7 @@ function PrintForm({ c, d, steps, project, activities }: { c: CatalogueForm; d: 
           <div className="mt-6 flex justify-between"><span>{t.forms.sheet.name}:</span><span>{t.forms.sheet.date}: {d.client.answeredOn ? fmt.date(d.client.answeredOn) : ''}</span><span>{t.forms.sheet.sign}:</span></div>
         </div>
       )}
-      <div className="mt-4 text-center text-[9px] text-neutral-600">{fill(t.forms.sheet.footer, { d: fmt.dateTime(new Date().toISOString()), n: numberOf(d) ?? '' })}</div>
-    </div>
+    </PrintDocument>
   );
 }
 

@@ -18,6 +18,8 @@ export const updateProfileBody = z.strictObject({
   settings: z.strictObject({ rounding: z.enum(['half-up', 'half-even']).optional(), calendar: z.enum(['persian', 'gregorian']).optional() }).optional(),
 });
 export const createLegalEntityBody = z.strictObject({ name, country, currency, registrationNo: z.string().trim().max(60).optional() });
+/* the identity printed on documents (AUD-002): name, name in Latin letters, registration number; country and currency stay */
+export const updateLegalEntityBody = z.strictObject({ name, nameLatin: z.string().trim().max(200).nullable(), registrationNo: z.string().trim().max(60).nullable() });
 export const createOrgUnitBody = z.strictObject({ legalEntityId: uuid, parentId: uuid.nullable().optional(), code, name });
 export const createProjectBody = z.strictObject({ code, name, legalEntityId: uuid, orgUnitId: uuid.nullable().optional(), operationalUnitId: uuid.nullable().optional(), startDate: date.optional(), endDate: date.optional() });
 /* Contract scope (PHASE6_PLAN PC-5; legacy sc.js): permits (G), engineering (E), procurement (P), construction (C).

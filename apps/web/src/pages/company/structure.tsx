@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building, Plus } from 'lucide-react';
+import { Building, Pencil, Plus } from 'lucide-react';
 import { Badge, Button, Code, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -22,6 +22,7 @@ export function StructurePage() {
     return { entities: le.items, units: ou.items };
   }, [], ['structure']);
   const [newEntity, setNewEntity] = useState(false);
+  const [editEntity, setEditEntity] = useState<LegalEntity | null>(null);
   const [newUnit, setNewUnit] = useState<{ legalEntityId: string; parentId: string | null } | null>(null);
   return (
     <Shell crumbs={[{ label: t.nav.company }, { label: t.nav.structure }]}>
@@ -36,6 +37,8 @@ export function StructurePage() {
               <Panel key={le.id} icon={<Building />} title={le.name} meta={fill(t.company.unitCount, { n: fmt.num(mine.length) })}
                 actions={<>
                   <Badge variant="outline"><span dir="ltr">{le.country} · {le.currency}</span></Badge><StatusBadge status={le.status} />
+                  {le.registrationNo && <Badge variant="outline">{t.print.regNo}: <span dir="ltr">{le.registrationNo}</span></Badge>}
+                  {can('company-core.legal-entity.manage') && <Button size="sm" variant="ghost" onClick={() => setEditEntity(le)}><Pencil className="size-3.5" />{t.print.editEntity}</Button>}
                   {can('company-core.org-unit.manage') && <Button size="sm" variant="secondary" onClick={() => setNewUnit({ legalEntityId: le.id, parentId: null })}><Plus className="size-3.5" />{t.company.newOrgUnit}</Button>}
                 </>}>
                 {mine.length === 0 ? <p className="text-sm text-fg-2">{t.company.noUnits}</p> : <UnitTree units={mine} parentId={null} depth={0} onAdd={can('company-core.org-unit.manage') ? (parentId) => setNewUnit({ legalEntityId: le.id, parentId }) : undefined} />}
@@ -43,6 +46,7 @@ export function StructurePage() {
             );
           })}
           <NewEntityDialog open={newEntity} onOpenChange={setNewEntity} />
+          {editEntity && <EditEntityDialog key={editEntity.id} le={editEntity} onClose={() => setEditEntity(null)} />}
           {newUnit && <NewUnitDialog key={`${newUnit.legalEntityId}:${newUnit.parentId}`} init={newUnit} entities={entities} units={units} onClose={() => setNewUnit(null)} />}
         </div>
       )}</Loaded>
@@ -89,6 +93,25 @@ function NewEntityDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         <TextField label={t.common.country} value={country} onChange={(v) => setCountry(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2))} placeholder="FR" dir="ltr" hint="ISO 3166 (FR, IR, DE…)" required />
         <TextField label={t.common.currency} value={currency} onChange={(v) => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} placeholder="EUR" dir="ltr" hint="ISO 4217 (EUR, IRR…)" required />
       </div>
+      <TextField label={t.company.registrationNo} value={reg} onChange={setReg} optional dir="ltr" maxLength={60} />
+    </FormDialog>
+  );
+}
+
+function EditEntityDialog({ le, onClose }: { le: LegalEntity; onClose: () => void }) {
+  const { t } = useT();
+  const toast = useToast();
+  const [name, setName] = useState(le.name);
+  const [latin, setLatin] = useState(le.nameLatin ?? '');
+  const [reg, setReg] = useState(le.registrationNo ?? '');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${t.print.editEntity} — ${le.name}`} description={t.print.identityHelp} submitLabel={t.common.save} canSubmit={Boolean(name.trim())}
+      onSubmit={async () => {
+        await api('PUT', `/company-core/legal-entities/${le.id}`, { body: { name: name.trim(), nameLatin: latin.trim() || null, registrationNo: reg.trim() || null } });
+        invalidate('structure', 'letterhead'); toast(t.common.saved);
+      }}>
+      <TextField label={t.common.name} value={name} onChange={setName} required autoFocus maxLength={200} />
+      <TextField label={t.print.nameLatin} value={latin} onChange={setLatin} optional dir="ltr" maxLength={200} />
       <TextField label={t.company.registrationNo} value={reg} onChange={setReg} optional dir="ltr" maxLength={60} />
     </FormDialog>
   );

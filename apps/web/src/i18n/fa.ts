@@ -824,4 +824,5 @@ export const fa: Dict = {
     sessionsSub: 'دستگاه‌هایی که در آن‌ها وارد شده‌اید.', thisDevice: 'همین دستگاه', lastSeen: 'آخرین فعالیت {when}', signedInAt: 'ورود {when}', revokeSession: 'خروج این دستگاه',
     aal2: 'دومرحله‌ای', aal1: 'فقط گذرواژه',
   },
+  print: { editEntity: 'ویرایش مشخصات', nameLatin: 'نام به حروف لاتین', identityHelp: 'روی سربرگ اسناد همین شرکت حقوقی چاپ می‌شود.', regNo: 'شماره‌ی ثبت', reference: 'شماره', revision: 'ویرایش', status: 'وضعیت', issued: 'تاریخ صدور', printed: 'تاریخ چاپ', page: 'صفحه', fallback: 'تصمیم با {r} (کسی این نقش را ندارد)', admin: 'مدیر شرکت', notSigned: 'امضا نشده', controlled: 'نسخه‌ی چاپی — سند معتبر همان رکورد در PAX است' },
 };

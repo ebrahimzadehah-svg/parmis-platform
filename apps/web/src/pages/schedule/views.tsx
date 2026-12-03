@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import type { ScheduledActivity } from '@pax/domain';
 import { cn } from '@pax/ui';
 import { fill, useT } from '@/lib/i18n';
+import { PrintDocument } from '@/lib/print';
 
 interface NetRow { id: string; parentId: string | null; code: string; name: string; milestone: boolean; preds: { id: string; type: string; lag: number }[] }
 
@@ -79,8 +80,8 @@ export function NetworkView({ rows, results, kids, sel, setSel, rtl }: { rows: N
 /* ---------------------------------------------------------------- print */
 
 export interface PrintCol { key: string; title: string; value: (id: string) => string; num?: boolean }
-export function PrintSheet({ title, sub, rows, kids, level, results, cols, dataDate, legend }: {
-  title: string; sub: string; rows: { id: string; code: string; name: string; milestone: boolean }[]; kids: Map<string, string[]>; level: Map<string, number>;
+export function PrintSheet({ title, sub, entityId = null, rows, kids, level, results, cols, dataDate, legend }: {
+  title: string; sub: string; entityId?: string | null; rows: { id: string; code: string; name: string; milestone: boolean }[]; kids: Map<string, string[]>; level: Map<string, number>;
   results: Map<string, ScheduledActivity>; cols: PrintCol[]; dataDate: string | null; legend: { critical: string; normal: string; summary: string; dataDate: string };
 }) {
   const { fmt } = useT();
@@ -95,10 +96,8 @@ export function PrintSheet({ title, sub, rows, kids, level, results, cols, dataD
   for (let d = lo; d <= hi; d++) { const mo = fmt.monthOf(new Date(d * DAY).toISOString().slice(0, 10)); if (mo.key !== last) { ticks.push({ x: (d - lo) * k, label: mo.label }); last = mo.key; } }
   const dd = dataDate ? (dn(dataDate) - lo) * k : null;
   return (
-    <div id="pax-print" className="hidden print:block">
-      <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } body * { visibility: hidden !important; } #pax-print, #pax-print * { visibility: visible !important; } #pax-print { position: absolute; inset: 0; } #pax-print thead { display: table-header-group; } #pax-print tr { break-inside: avoid; } }'}</style>
-      <div className="mb-2 flex items-end justify-between border-b-2 border-black pb-1 text-black"><div><div className="text-base font-bold">{title}</div><div className="text-[10px]">{sub}</div></div>
-        <div className="flex gap-3 text-[9px]"><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-critical)]" />{legend.critical}</span><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-primary-700)]" />{legend.normal}</span><span><span className="me-1 inline-block h-1 w-4 bg-black" />{legend.summary}</span>{dataDate && <span><span className="me-1 inline-block h-3 w-px bg-[var(--viz-warning)]" />{legend.dataDate}</span>}</div></div>
+    <PrintDocument title={title} subtitle={sub} entityId={entityId} orientation="landscape" meta={[]}>
+      <div className="mb-2 flex justify-end gap-3 text-[9px]"><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-critical)]" />{legend.critical}</span><span><span className="me-1 inline-block h-2 w-4 bg-[var(--viz-primary-700)]" />{legend.normal}</span><span><span className="me-1 inline-block h-1 w-4 bg-black" />{legend.summary}</span>{dataDate && <span><span className="me-1 inline-block h-3 w-px bg-[var(--viz-warning)]" />{legend.dataDate}</span>}</div>
       <table className="w-full border-collapse text-[9px] text-black">
         <thead><tr className="border-b border-black">{cols.map((c) => <th key={c.key} className={cn('px-1 py-0.5 text-start font-semibold', c.num && 'text-end')}>{c.title}</th>)}
           <th className="p-0" style={{ width: GW }}><svg width={GW} height={14}>{ticks.map((x) => <g key={x.x}><line x1={x.x} x2={x.x} y1={0} y2={14} stroke="#999" /><text x={x.x + 2} y={10} fontSize="8">{x.label}</text></g>)}</svg></th></tr></thead>
@@ -121,6 +120,6 @@ export function PrintSheet({ title, sub, rows, kids, level, results, cols, dataD
           })}
         </tbody>
       </table>
-    </div>
+    </PrintDocument>
   );
 }

@@ -9,6 +9,8 @@ import { Badge, Button, LineChart, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
+import { PrintDocument } from '@/lib/print';
+import { useProjects } from '@/lib/project';
 import { Alert, FormDialog, TextField, useStepUp, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { pictureOf, type CostData } from './cost';
@@ -30,6 +32,7 @@ export function ReportPage({ projectId, project }: { projectId: string; project:
 
 function Report({ projectId, project, d }: { projectId: string; project: { code: string; name: string }; d: ScheduleData & { period?: Period; canClose?: boolean } }) {
   const { t, fmt } = useT();
+  const entityId = useProjects().data?.items.find((p) => p.id === projectId)?.legalEntityId ?? null;
   const rp = t.report;
   const s = d.schedule;
   const cost = useResource((signal) => (d.canCost ? api<CostData>('GET', `/project-controls/projects/${projectId}/cost`, { signal, quiet: true }).catch(() => null) : Promise.resolve(null)), [projectId, d.canCost], ['cost']);
@@ -48,7 +51,6 @@ function Report({ projectId, project, d }: { projectId: string; project: { code:
   if (!s || !s.dataDate || !month) return <div className="flex flex-col gap-4"><PeriodPanel projectId={projectId} d={d} /><Alert tone="info">{rp.noDataDate}</Alert></div>;
   return (
     <div className="flex flex-col gap-4">
-      <style>{'@media print { body * { visibility: hidden !important; } #pax-report, #pax-report * { visibility: visible !important; } #pax-report { position: absolute; inset: 0; padding: 0; border: 0; } }'}</style>
       <div className="flex flex-wrap items-center gap-3">
         <p className="max-w-3xl flex-1 text-sm text-fg-2">{rp.sub}</p>
         <label className="flex items-center gap-2 text-sm">{rp.month}
@@ -57,14 +59,15 @@ function Report({ projectId, project, d }: { projectId: string; project: { code:
         <Button variant="primary" onClick={() => window.print()}><Printer className="size-4" />{rp.print}</Button>
       </div>
       <PeriodPanel projectId={projectId} d={d} />
-      <div id="pax-report" className="rounded-[var(--radius-card)] border border-line bg-surface p-6 print:p-0">
-        <ReportBody d={d} c={cost.data ?? null} project={project} month={month} />
-      </div>
+      <PrintDocument id="pax-report" onScreen paper={false} title={`${rp.title}: ${month.label}`} subtitle={`${project.code} — ${project.name}`} entityId={entityId}
+        meta={[{ label: rp.month, value: `${fmt.date(month.from)} – ${fmt.date(month.to)}` }, { label: t.print.issued, value: fmt.date(s.dataDate) }]}>
+        <ReportBody d={d} c={cost.data ?? null} month={month} />
+      </PrintDocument>
     </div>
   );
 }
 
-function ReportBody({ d, c, project, month }: { d: ScheduleData; c: CostData | null; project: { code: string; name: string }; month: { label: string; from: string; to: string } }) {
+function ReportBody({ d, c, month }: { d: ScheduleData; c: CostData | null; month: { label: string; from: string; to: string } }) {
   const { t, fmt } = useT();
   const rp = t.report; const l = rp.l;
   const s = d.schedule!;
@@ -102,10 +105,7 @@ function ReportBody({ d, c, project, month }: { d: ScheduleData; c: CostData | n
   );
   return (
     <article className="text-fg">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b-2 border-fg pb-3">
-        <div><p className="text-xs text-fg-2">{project.code} — {project.name}</p><h2 className="text-xl font-bold">{rp.title}: {month.label}</h2></div>
-        <div className="text-end text-xs text-fg-2"><p>{fill(rp.period, { a: fmt.date(month.from), b: fmt.date(month.to) })}</p><p>{fill(rp.dataDate, { d: fmt.date(s.dataDate) })}</p></div>
-      </header>
+      <p className="mb-3 text-xs text-fg-2">{fill(rp.period, { a: fmt.date(month.from), b: fmt.date(month.to) })} · {fill(rp.dataDate, { d: fmt.date(s.dataDate) })}</p>
 
       <H>{rp.s.summary}</H>
       <ul className="list-disc space-y-1 ps-5 text-sm">

@@ -20,6 +20,7 @@ import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/prefs';
+import { useProjects } from '@/lib/project';
 import { errorText, SelectField, TextField, useToast } from '@/lib/ui';
 import type { IoSchedule } from '@pax/domain';
 import { ImportDialog, useExport } from './io';
@@ -153,6 +154,7 @@ function calc(m: Model, kids: Map<string, string[]>, baseline: Record<string, { 
 }
 
 export function ScheduleWorkspace({ projectId, data, project }: { projectId: string; data: ScheduleData; project: { code: string; name: string } }) {
+  const entityId = useProjects().data?.items.find((p) => p.id === projectId)?.legalEntityId ?? null;
   const { t, fmt } = useT();
   const s = t.schedule; const w = t.schedule.ws;
   const toast = useToast();
@@ -661,7 +663,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
           </DialogContent>
         </Dialog>
       )}
-      {cur && <PrintSheet title={`${project.code} — ${project.name} · ${s.title}`} sub={fill(w.printSub, { d: fmt.date(m.settings.dataDate), p: fmt.date(today()) })} rows={rows} kids={kids} level={level} results={cur.rows} dataDate={m.settings.dataDate}
+      {cur && <PrintSheet entityId={entityId} title={`${project.code} — ${project.name} · ${s.title}`} sub={fill(w.printSub, { d: fmt.date(m.settings.dataDate), p: fmt.date(today()) })} rows={rows} kids={kids} level={level} results={cur.rows} dataDate={m.settings.dataDate}
         legend={{ critical: w.legendCritical, normal: w.legendNormal, summary: w.legendSummary, dataDate: w.legendDataDate }}
         cols={[
           { key: 'code', title: s.code, value: (id) => byId.get(id)?.code ?? '' },

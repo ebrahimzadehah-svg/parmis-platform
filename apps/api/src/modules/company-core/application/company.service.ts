@@ -384,9 +384,36 @@ export class CompanyService implements MembershipSink, MembershipDirectory {
     await this.audit.record(db, ctx, { action: 'company-core.profile.updated', objectModule: 'company-core', objectType: 'company', changes: patch });
   }
 
+  /* The identity printed on the company's official documents (AUD-002): the company's legal name and each legal
+     entity's name and registration number. Any member reads it, since every document they print shows it. */
+  async letterhead(ctx: RequestContext) {
+    const db = this.db(ctx);
+    const p = await db.selectFrom('core_company_profiles').select(['name', 'legal_name']).executeTakeFirst();
+    const rows = await db.selectFrom('core_legal_entities').select(['id', 'name', 'name_latin', 'registration_no', 'country']).where('status', '=', 'active').orderBy('name').execute();
+    return {
+      company: { name: (p?.name as string | undefined) ?? '', legalName: (p?.legal_name as string | null | undefined) ?? null },
+      entities: rows.map((r) => ({ id: fromBin(r.id), name: r.name as string, nameLatin: (r.name_latin as string | null) ?? null, registrationNo: (r.registration_no as string | null) ?? null, country: r.country as string })),
+    };
+  }
+
   async listLegalEntities(ctx: RequestContext) {
-    const rows = await this.db(ctx).selectFrom('core_legal_entities').select(['id', 'name', 'country', 'currency', 'status']).orderBy('name').execute();
-    return rows.map((r) => ({ id: fromBin(r.id), name: r.name, country: r.country, currency: r.currency, status: r.status }));
+    const rows = await this.db(ctx).selectFrom('core_legal_entities').select(['id', 'name', 'name_latin', 'registration_no', 'country', 'currency', 'status']).orderBy('name').execute();
+    return rows.map((r) => ({ id: fromBin(r.id), name: r.name, nameLatin: r.name_latin ?? null, registrationNo: r.registration_no ?? null, country: r.country, currency: r.currency, status: r.status }));
+  }
+
+  /* the name and the identity printed on documents; recorded in the activity history with what changed (AUD-002) */
+  async updateLegalEntity(ctx: RequestContext, id: string, input: { name: string; nameLatin: string | null; registrationNo: string | null }) {
+    const db = this.db(ctx);
+    const old = await db.selectFrom('core_legal_entities').select(['name', 'name_latin', 'registration_no']).where('id', '=', toBin(id)).executeTakeFirst();
+    if (!old) throw new ProblemException(404, 'not-found', 'Not found');
+    const next = { name: input.name, name_latin: input.nameLatin || null, registration_no: input.registrationNo || null };
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    for (const k of Object.keys(next) as (keyof typeof next)[]) if ((old[k] ?? null) !== next[k]) changes[k] = { from: old[k] ?? null, to: next[k] };
+    if (!Object.keys(changes).length) return;
+    await db.transaction().execute(async (trx) => {
+      await trx.updateTable('core_legal_entities').set(next).where('id', '=', toBin(id)).execute();
+      await this.audit.record(trx, ctx, { action: 'company-core.legal-entity.updated', objectModule: 'company-core', objectType: 'legal-entity', objectId: id, changes });
+    });
   }
 
   async createLegalEntity(ctx: RequestContext, input: { name: string; country: string; currency: string; registrationNo?: string }, actorUserId: string) {
