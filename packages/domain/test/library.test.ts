@@ -95,3 +95,18 @@ describe('library updates: nothing changes by itself', () => {
     expect(canonicalJson({ a: 1, b: undefined })).toBe('{"a":1}');
   });
 });
+
+describe('library forms (C-2): the ready-made forms are library content that passes the form builder\'s rules', () => {
+  it('every ready-made form of this build passes the content check of form@1', async () => {
+    const { FORM_TEMPLATES } = await import('../src/form-templates');
+    const { LIBRARY_CONTENT_CHECKS } = await import('../src/library');
+    const bad = FORM_TEMPLATES.map((t) => ({ k: t.key, i: LIBRARY_CONTENT_CHECKS['form@1']!({ templateKey: t.key, definition: t.definition }) })).filter((x) => x.i.length);
+    expect(bad).toEqual([]);
+    expect(FORM_TEMPLATES.length).toBe(20);
+  });
+  it('a form for no ready-made form of the build, or with a broken field, is refused', async () => {
+    const { LIBRARY_CONTENT_CHECKS } = await import('../src/library');
+    expect(LIBRARY_CONTENT_CHECKS['form@1']!({ templateKey: 'nonexistent', definition: { schemaVersion: 1, fields: [{ key: 'a', type: 'text', label: { fa: 'a', en: 'a', fr: 'a' } }] } }).map((x) => x.code)).toContain('unknown-form');
+    expect(LIBRARY_CONTENT_CHECKS['form@1']!({ templateKey: 'leave', definition: { schemaVersion: 1, fields: [{ key: 'Bad Key', type: 'text', label: { fa: 'a', en: 'a', fr: 'a' } }] } }).length).toBeGreaterThan(0);
+  });
+});

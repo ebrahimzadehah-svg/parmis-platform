@@ -145,7 +145,7 @@ export function LibraryItemPage({ itemKey }: { itemKey: string }) {
                 </Panel>
               ))}
             </div>
-            {drafting && <DraftDialog itemKey={itemKey} base={drafting === 'new' ? d.versions[0] ?? null : drafting} onClose={() => setDrafting(null)} />}
+            {drafting && <DraftDialog itemKey={itemKey} category={d.category} base={drafting === 'new' ? d.versions[0] ?? null : drafting} onClose={() => setDrafting(null)} />}
             {reviewing !== null && <ReviewDialog itemKey={itemKey} versionNo={reviewing} onClose={() => setReviewing(null)} />}
             {returning !== null && <ReturnDialog onClose={() => setReturning(null)} onSubmit={(note) => step(returning, 'return', note)} />}
           </>
@@ -155,13 +155,16 @@ export function LibraryItemPage({ itemKey }: { itemKey: string }) {
   );
 }
 
-function DraftDialog({ itemKey, base, onClose }: { itemKey: string; base: Version | null; onClose: () => void }) {
+/* the empty content of a first version, by category (the contract of its payload) */
+const EMPTY_PAYLOAD: Record<string, unknown> = { checklist: { sections: [] }, form: { templateKey: '', definition: { schemaVersion: 1, fields: [] } } };
+
+function DraftDialog({ itemKey, category, base, onClose }: { itemKey: string; category: string; base: Version | null; onClose: () => void }) {
   const { t } = useT();
   const L = t.lib;
   const toast = useToast();
   const [kind, setKind] = useState<'major' | 'minor'>(base ? 'minor' : 'major');
   const [note, setNote] = useState(base?.state === 'draft' ? base.changeNote?.en ?? '' : '');
-  const [payload, setPayload] = useState(base ? JSON.stringify(base.payload, null, 2) : '{\n  "sections": []\n}');
+  const [payload, setPayload] = useState(JSON.stringify(base ? base.payload : EMPTY_PAYLOAD[category] ?? {}, null, 2));
   const [refs, setRefs] = useState((base?.meta.references ?? []).map((x) => [x.standard, x.edition ?? '', x.clause ?? ''].join(' | ')).join('\n'));
   const [juris, setJuris] = useState((base?.meta.jurisdictions ?? ['INTL']).join(', '));
   const [inds, setInds] = useState((base?.meta.industries ?? []).join(', '));

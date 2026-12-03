@@ -2,6 +2,7 @@
    `demo.js library-import` and labelled "system-import". Every one is a DRAFT for validity: no specialist reviewed it,
    it gives no acceptance value of its own (the project's specification or procedure decides) and it names standards
    by reference only, never their text. Later changes go through the owner console and its three people. */
+import { FORM_TEMPLATES } from '@pax/domain';
 import type { SeedItem } from './modules/platform/public-api';
 
 type Item = { id: string; text: string; type: 'pass-fail' | 'yes-no' | 'number' | 'text'; required: boolean; failNote?: boolean; failPhoto?: boolean; failOn?: 'yes' | 'no'; unit?: string | null };
@@ -61,3 +62,18 @@ export const LIBRARY_SEED: readonly SeedItem[] = [
     ] },
   },
 ];
+
+/* ADR-054 C-2: the ready-made forms of PAX, one library item each (form.<key>), with the fields of this build as version 1.
+   A company's first use of a form adopts this version (recorded); a later version is offered, never applied by itself. */
+const GROUP = {
+  internal: { en: 'Internal form of the company: filled in, approved on its route, printed and filed.', fr: 'Formulaire interne de l’entreprise : rempli, approuvé sur son circuit, imprimé et classé.', fa: 'فرم داخلی شرکت: پر می‌شود، در مسیر تأیید خود تأیید، چاپ و بایگانی می‌شود.' },
+  client: { en: 'Form exchanged with the client or the consultant: sent, answered with a code or a result, and kept with its revisions.', fr: 'Formulaire échangé avec le client ou le maître d’œuvre : envoyé, répondu par un code ou un résultat, et conservé avec ses révisions.', fa: 'فرم مکاتبه با کارفرما یا مشاور: ارسال می‌شود، با کد یا نتیجه پاسخ می‌گیرد و با ویرایش‌هایش نگه داشته می‌شود.' },
+} as const;
+const formFirst = { en: 'First version (the ready-made form of PAX, not reviewed by a specialist)', fr: 'Première version (formulaire prêt à l’emploi de PAX, non revu par un spécialiste)', fa: 'نسخه‌ی نخست (فرم آماده‌ی PAX، بازبینی‌نشده توسط متخصص)' };
+export const LIBRARY_FORMS_SEED: readonly SeedItem[] = FORM_TEMPLATES.map((t): SeedItem => ({
+  key: `form.${t.key}`, category: 'form', payloadType: 'form@1', validity: 'draft', changeNote: formFirst,
+  title: { fa: t.name.fa, en: t.name.en, fr: t.name.fr }, summary: { ...GROUP[t.group] },
+  tags: [t.group, t.owner], industries: [], countries: ['INTL'],
+  meta: meta({ languages: ['fa', 'en', 'fr'], dependencies: { modules: ['forms'], items: [] } }),
+  payload: { templateKey: t.key, definition: t.definition },
+}));

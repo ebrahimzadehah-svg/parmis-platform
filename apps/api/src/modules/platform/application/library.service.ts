@@ -207,6 +207,20 @@ export class GlobalLibraryService {
     if (itemIds) q = q.where('v.item_id', 'in', itemIds.map(toBin));
     return (await q.execute()).map((v) => ({ key: v.item_key as string, versionNo: Number(v.version_no), state: v.state as GovernanceState, validity: v.validity as Validity, meta: json<LibraryMeta>(v.meta, {} as LibraryMeta), changeKind: v.change_kind as 'major' | 'minor', changeNote: json(v.change_note, null), publishedAt: v.published_at }));
   }
+  /* The current published content of every item of a category, in one read, each hash checked (C-2: what a company
+     that has not used a form yet will adopt on first use) */
+  async currentContents(category: string): Promise<Map<string, { versionNo: number; payload: unknown }>> {
+    const rows = await this.db.selectFrom('plat_lib_items as i').innerJoin('plat_lib_versions as v', (j) => j.onRef('v.item_id', '=', 'i.id').onRef('v.version_no', '=', 'i.current_version_no'))
+      .select(['i.item_key', 'v.version_no', 'v.payload', 'v.payload_hash']).where('i.category', '=', category).where('i.status', '=', 'active').where('v.state', '=', 'published').execute();
+    const out = new Map<string, { versionNo: number; payload: unknown }>();
+    for (const r of rows) {
+      const payload = json(r.payload, null);
+      if (this.hashOf(payload) !== r.payload_hash) throw new ProblemException(500, 'integrity', 'Library content failed its integrity check');
+      out.set(r.item_key as string, { versionNo: Number(r.version_no), payload });
+    }
+    return out;
+  }
+
   /* One published (or superseded) version with its content, its hash checked: content that does not match what was
      published is never handed to a company */
   async readForCompanies(key: string, versionNo?: number) {

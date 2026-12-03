@@ -2385,9 +2385,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         await mig.updateTable('plat_lib_versions').set({ payload: typeof row.payload === 'string' ? row.payload : JSON.stringify(row.payload) }).where('id', '=', row.id).execute();
         record('library: a published version whose content was changed fails its integrity check and is not served', tampered === 'integrity' && (await G.readForCompanies(LKEY, 1)).version.payload !== null);
         /* a planned category cannot be written yet */
-        const fkey = `form.selftest-${Date.now().toString(36)}`;
-        await G.createItem({ key: fkey, category: 'form', title: l3('Selftest form'), summary: null, tags: [], industries: [], countries: [] }, sA);
-        record('library: a planned category (forms, until C-2) is shown but cannot be written or adopted', (await slug(G.saveDraft(fkey, { changeKind: 'major', changeNote: l3('x'), payload: {}, meta: lmeta }, sA))) === 'category-planned');
+        const fkey = `procedure.selftest-${Date.now().toString(36)}`;
+        await G.createItem({ key: fkey, category: 'procedure', title: l3('Selftest procedure'), summary: null, tags: [], industries: [], countries: [] }, sA);
+        record('library: a planned category (procedures, until C-3) is shown but cannot be written or adopted', (await slug(G.saveDraft(fkey, { changeKind: 'major', changeNote: l3('x'), payload: {}, meta: lmeta }, sA))) === 'category-planned');
         await mig.deleteFrom('plat_lib_items').where('item_key', '=', fkey).execute();
 
         /* the company: library manager adopts; quality control fills a checklist with it */
@@ -2460,6 +2460,71 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           !!supKey && (await slug(q2.saveTemplate(ctxOf(sup), supKey, { name: 'Changed', tags: [], sections: secs(2) }))) === 'permission-denied');
         const { libraryAdoptBody } = await import('@pax/shared');
         record('library: the adoption request takes no scope: operational scopes are not exposed yet (AUD-LIB-003)', !libraryAdoptBody.safeParse({ versionNo: 2, scope: { type: 'project', id: pA } }).success && libraryAdoptBody.safeParse({ versionNo: 2 }).success);
+
+        /* ---------- ADR-054 C-2: forms are library content ---------- */
+        const { FormsService } = await import('./modules/forms/public-api');
+        const { FORM_TEMPLATES: FT, canonicalJson: cj } = await import('@pax/domain');
+        const F = app.get(FormsService);
+        const tdb2 = database.tenant(sys);
+        const defOf = async (key: string) => tdb2.selectFrom('frm_definitions').select(['id', 'current_version_id', 'template_hash']).where('key', '=', key).executeTakeFirst();
+        const versionsOf = async (key: string) => { const d = await defOf(key); return d ? (await tdb2.selectFrom('frm_versions').select(['id', 'version_no', 'schema']).where('definition_id', '=', d.id).orderBy('version_no').execute()) : []; };
+        const libOf = async (key: string) => tdb2.selectFrom('lib_items as i').innerJoin('lib_versions as v', 'v.item_id', 'i.id').select(['i.origin_version_no', 'v.note']).where('i.origin_key', '=', key).executeTakeFirst();
+        const leaveLib = await G.readForCompanies('form.leave').catch(() => null);
+        record('forms: the ready-made forms are in the library (form.<key>, one per form of the build) (C-2)', !!leaveLib && (await G.currentContents('form')).size >= FT.length, leaveLib ? '' : 'run demo.js library-import');
+        if (leaveLib) {
+          /* first use: the company adopts the library's current version, recorded; the catalogue shows the same fields */
+          await F.create(ctxOf(rep2), { form: 'leave', projectId: pA, data: { p: rep2, from: '2026-12-01' } });
+          const lv = await versionsOf('leave'); const ll = await libOf('form.leave');
+          const cat = (await F.catalogue(ctxOf(rep2))).find((x) => x.key === 'leave');
+          record('forms: the first use of a ready-made form adopts the library\'s current version and records it (C-2)',
+            lv.length === 1 && ll?.note === 'first-use' && Number(ll.origin_version_no) === leaveLib.version.versionNo && cj(JSON.parse(String(lv[0]!.schema))) === cj((leaveLib.version.payload as unknown as { definition: unknown }).definition)
+            && cj(cat?.definition) === cj((leaveLib.version.payload as unknown as { definition: unknown }).definition), JSON.stringify({ n: lv.length, note: ll?.note }));
+          await F.create(ctxOf(rep2), { form: 'leave', projectId: pA, data: { p: rep2, from: '2026-12-02' } });
+          record('forms: later uses add no version by themselves (C-2)', (await versionsOf('leave')).length === 1);
+          /* a definition made before the library: linked to version 1 only on evidence */
+          const legacy = async (key: string, schema: unknown) => {
+            const did = toBin(uuidv7()); const vid = toBin(uuidv7()); const tpl = FT.find((x) => x.key === key)!;
+            await tdb2.insertInto('frm_definitions').values({ id: did, key, origin: 'template', template_key: key, template_hash: 'f'.repeat(64), code: tpl.code, name_i18n: JSON.stringify(tpl.name), created_by: toBin(admin) }).execute();
+            await tdb2.insertInto('frm_versions').values({ id: vid, definition_id: did, version_no: 1, schema: JSON.stringify(schema), published_by: null, published_at: new Date().toISOString().slice(0, 23).replace('T', ' ') }).execute();
+            await tdb2.updateTable('frm_definitions').set({ current_version_id: vid }).where('id', '=', did).execute();
+          };
+          const ot = FT.find((x) => x.key === 'overtime')!; const pc = FT.find((x) => x.key === 'petty-cash')!;
+          await legacy('overtime', ot.definition);
+          await legacy('petty-cash', { ...pc.definition, fields: pc.definition.fields.slice(0, -1) });
+          await F.create(ctxOf(rep2), { form: 'overtime', projectId: pA, data: {} });
+          await F.create(ctxOf(rep2), { form: 'petty-cash', projectId: pA, data: {} });
+          record('forms: a definition made before the library is linked to version 1 when its content is that version\'s, and left unlinked when it differs (C-2)',
+            (await libOf('form.overtime'))?.note === 'linked-on-evidence' && (await defOf('overtime'))?.template_hash?.trim() === 'library'
+            && !(await libOf('form.petty-cash')) && (await defOf('petty-cash'))?.template_hash?.trim() === 'library-unknown' && (await versionsOf('petty-cash')).length === 1 && (await versionsOf('overtime')).length === 1);
+        }
+        /* a newer library version of a form: offered, taken by the Library Manager; what was filled before keeps its version */
+        const FKEY = `form.selftest-${Date.now().toString(36)}`;
+        const mission = FT.find((x) => x.key === 'mission')!;
+        const fpub = async (no: number) => { await G.step(FKEY, no, 'submit', sA, 'operator', null); await G.step(FKEY, no, 'accept-review', sB, 'operator', null); await G.step(FKEY, no, 'publish', sC, 'owner', null); };
+        try {
+          await G.createItem({ key: FKEY, category: 'form', title: l3('Selftest business trip'), summary: null, tags: [], industries: [], countries: ['INTL'] }, sA);
+          const badForm = await G.saveDraft(FKEY, { changeKind: 'major', changeNote: l3('bad'), payload: { templateKey: 'mission', definition: { schemaVersion: 1, fields: [{ key: 'Bad Key', type: 'text', label: l3('x') }] } }, meta: { ...lmeta, dependencies: { modules: ['forms'], items: [] } } }, sA);
+          record('forms: a library form whose fields break the form builder\'s rules is not accepted (C-2)', badForm.issues.length > 0);
+          await G.saveDraft(FKEY, { changeKind: 'major', changeNote: l3('v1'), payload: { templateKey: 'mission', definition: mission.definition }, meta: { ...lmeta, dependencies: { modules: ['forms'], items: [] } } }, sA);
+          await fpub(1);
+          const fad = await L.adopt(ctxOf(sup), FKEY, { versionNo: 1 });
+          const m1 = await F.create(ctxOf(rep2), { form: 'mission', projectId: pA, data: {} });
+          const extra = { key: 'selftestNote', type: 'text', label: l3('Selftest note') };
+          await G.saveDraft(FKEY, { changeKind: 'minor', changeNote: l3('v2: one more field'), payload: { templateKey: 'mission', definition: { ...mission.definition, fields: [...mission.definition.fields, extra] } }, meta: { ...lmeta, dependencies: { modules: ['forms'], items: [] } } }, sA);
+          await fpub(2);
+          const before = (await versionsOf('mission')).length;
+          const offered = (await L.mine(ctxOf(sup))).items.find((x) => x.key === FKEY);
+          record('forms: a newer PAX version of a form is offered and changes nothing by itself (C-2)', fad.engineKey === 'mission' && offered?.update?.state === 'update-available' && before === 1, JSON.stringify({ e: fad.engineKey, u: offered?.update, before }));
+          await L.decide(ctxOf(sup), FKEY, { decision: 'take-new', versionNo: 2 });
+          const m2 = await F.create(ctxOf(rep2), { form: 'mission', projectId: pA, data: {} });
+          const pin = async (id: string) => (await tdb2.selectFrom('frm_submissions as s').innerJoin('frm_versions as v', 'v.id', 's.version_id').select('v.version_no').where('s.id', '=', toBin(id)).executeTakeFirstOrThrow()).version_no;
+          const m2detail = await F.get(ctxOf(rep2), m2.id);
+          record('forms: taking it makes the form\'s next version; a form filled before keeps its version, a new one has the new field (C-2)',
+            Number(await pin(m1.id)) === 1 && Number(await pin(m2.id)) === 2 && m2detail.schema.fields.some((x: { key: string }) => x.key === 'selftestNote'), `${await pin(m1.id)} ${await pin(m2.id)}`);
+        } finally {
+          const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', FKEY).executeTakeFirst();
+          if (it) { await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute(); }
+        }
       } finally {
         /* global selftest content does not stay */
         for (const k of [LKEY, `${LKEY}-dep`]) {

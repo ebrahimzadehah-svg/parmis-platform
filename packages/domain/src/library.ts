@@ -2,6 +2,8 @@
    (written, reviewed by someone else, published by a third person), the validity a version is shown with today, the
    plan of an installation from its dependencies, and whether a company's adopted template has an update. No I/O. */
 import { checkTemplate, type ChecklistTemplate } from './quality-audit';
+import { checkFormDefinition, type FormDefinition } from './forms';
+import { formTemplate } from './form-templates';
 
 /* ---------------------------------------------------------------- governance of global content (console) */
 export type LibraryStep = 'submit' | 'accept-review' | 'return' | 'publish' | 'retire';
@@ -126,4 +128,12 @@ export interface ContentIssue { path: string; code: string }
 /* By payload contract: the same rules the running engine applies when its users save a template themselves */
 export const LIBRARY_CONTENT_CHECKS: Readonly<Record<string, (payload: unknown) => ContentIssue[]>> = {
   'checklist@1': (p) => checkTemplate(p as ChecklistTemplate),
+  /* the form builder's own rules on the fields, and a ready-made form of this build to attach them to */
+  'form@1': (p) => {
+    const f = p as { templateKey: string; definition: FormDefinition };
+    return [
+      ...(formTemplate(f.templateKey) ? [] : [{ path: 'templateKey', code: 'unknown-form' }]),
+      ...checkFormDefinition(f.definition).map((m) => ({ path: `definition.${m.split(':')[0]}`, code: (m.split(': ')[1] ?? m).trim() })),
+    ];
+  },
 };

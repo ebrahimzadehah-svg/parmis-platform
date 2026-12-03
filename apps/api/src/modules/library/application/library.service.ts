@@ -115,6 +115,53 @@ export class LibraryService {
     });
   }
 
+  /* the library's current form contents, for the forms catalogue (key form.<template> → payload) */
+  async currentForms(): Promise<Map<string, unknown>> {
+    return new Map([...(await this.global.currentContents('form'))].map(([k, v]) => [k, v.payload]));
+  }
+
+  /* ---------------------------------------------------------------- an engine's first use of a PAX template (C-2) */
+  /* A member who fills in a ready-made form for the first time uses PAX's current published version: it is adopted as
+     the Library Manager would adopt it (same records, same audit trail, "first use"), so the company's version is
+     known from the start and a later PAX version is offered, never applied by itself. Nothing is adopted when the
+     library has no such item (the engine then keeps its own built-in content). */
+  async adoptOnFirstUse(trx: Kysely<any>, ctx: RequestContext, key: string): Promise<{ engineKey: string; versionNo: number } | null> {
+    const existing = await trx.selectFrom('lib_items').select(['engine_key', 'origin_version_no']).where('origin', '=', 'pax').where('origin_key', '=', key).executeTakeFirst();
+    if (existing) return { engineKey: existing.engine_key as string, versionNo: Number(existing.origin_version_no) };
+    let src: Awaited<ReturnType<GlobalLibraryService['readForCompanies']>>;
+    try { src = await this.global.readForCompanies(key); } catch (e) { if ((e as { slug?: string }).slug === 'not-found') return null; throw e; }
+    const target = this.targets.get(src.item.category);
+    if (!target || libraryCategory(src.item.category)?.status !== 'available') return null;
+    const me = this.me(ctx);
+    const made = await target.materialize(trx, ctx, me, { title: src.item.title, summary: src.item.summary, tags: src.item.tags, payload: src.version.payload, engineKey: null });
+    await this.record(trx, ctx, key, src, made, me, 'first-use');
+    return { engineKey: made.engineKey, versionNo: src.version.versionNo };
+  }
+
+  /* An engine record made before the library existed is linked to a PAX version only on evidence: the engine shows its
+     content is that version's content, unchanged. Otherwise nothing is linked (its origin stays unknown). */
+  async linkOnEvidence(trx: Kysely<any>, ctx: RequestContext, key: string, versionNo: number, engineKey: string, sameContent: (payload: unknown) => boolean): Promise<'linked' | 'different' | 'absent'> {
+    if (await trx.selectFrom('lib_items').select('id').where('origin', '=', 'pax').where('origin_key', '=', key).executeTakeFirst()) return 'linked';
+    let src: Awaited<ReturnType<GlobalLibraryService['readForCompanies']>>;
+    try { src = await this.global.readForCompanies(key, versionNo); } catch (e) { if ((e as { slug?: string }).slug === 'not-found') return 'absent'; throw e; }
+    if (!sameContent(src.version.payload)) return 'different';
+    await this.record(trx, ctx, key, src, { engineKey, ref: { linkedOnEvidence: true } }, this.me(ctx), 'linked-on-evidence');
+    return 'linked';
+  }
+
+  private async record(trx: Kysely<any>, ctx: RequestContext, key: string, src: Awaited<ReturnType<GlobalLibraryService['readForCompanies']>>, made: { engineKey: string; ref: Record<string, unknown> }, me: string, how: 'first-use' | 'linked-on-evidence') {
+    const id = toBin(uuidv7()); const t = now();
+    const who = me === 'system' ? null : toBin(me);
+    try {
+      await trx.insertInto('lib_items').values({
+        id, item_key: key, category: src.item.category, target_module: src.item.module, title: JSON.stringify(src.item.title), scope_type: 'company', scope_id: null, origin: 'pax', origin_key: key,
+        origin_version_no: src.version.versionNo, declined_version_no: null, customized: false, engine_key: made.engineKey, status: 'active', current_version_no: 1, created_by: who, updated_by: who,
+      }).execute();
+    } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') return; throw e; }
+    await trx.insertInto('lib_versions').values({ id: toBin(uuidv7()), item_id: id, version_no: 1, origin_version_no: src.version.versionNo, payload_type: src.version.payloadType, payload: JSON.stringify(src.version.payload), payload_hash: src.version.hash, engine_ref: JSON.stringify(made.ref), note: how, created_by: who, created_at: t }).execute();
+    await this.audit.record(trx, ctx, { action: how === 'first-use' ? 'library.adopted-on-first-use' : 'library.linked-on-evidence', objectModule: 'library', objectType: 'item', objectId: fromBin(id), changes: { key, version: src.version.versionNo, engine: made.ref } });
+  }
+
   /* ---------------------------------------------------------------- a newer PAX version: taken or declined */
   async decide(ctx: RequestContext, key: string, b: LibraryUpdateBody): Promise<{ versionNo: number }> {
     await this.authz.assert(ctx, 'library.template.manage', COMPANY);

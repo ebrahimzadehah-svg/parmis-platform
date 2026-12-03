@@ -8,7 +8,7 @@ export const manifest = defineManifest({
   kind: 'shared-service',
   tablePrefix: 'frm_',
   entitlement: null,
-  dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs', 'notification', 'documents'] },
+  dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs', 'notification', 'documents', 'library'] },
   permissions: [
     /* fill in and send forms in the projects (or the company) of the scope; one's own forms are always visible */
     'forms.entry.create',

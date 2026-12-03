@@ -23,12 +23,13 @@ interface Offered {
 }
 interface Catalog { categories: { key: string; module: string; status: 'available' | 'planned'; entitled: boolean }[]; items: Offered[]; can: { manage: boolean } }
 interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; update: { state: UpdateState; latest: number | null } | null }[] }
-interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[] } } }
+interface FormField { key: string; type: string; label?: Partial<L3>; required?: boolean; columns?: FormField[] }
+interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[]; definition?: { fields: FormField[] } } } }
 
 export const VALIDITY_TONE: Record<ShownValidity, Tone> = { draft: 'warning', 'source-read': 'info', tested: 'info', 'specialist-confirmed': 'success', 'confirmed-with-remarks': 'success', rejected: 'danger', 'review-due': 'warning', expired: 'danger' };
 const UPDATE_TONE: Record<UpdateState, Tone> = { current: 'success', 'update-available': 'info', 'update-available-customized': 'warning', 'retired-upstream': 'neutral' };
 /* where the engine shows an adopted template (one per available category) */
-const OPEN: Record<string, (engineKey: string) => void> = { checklist: (k) => navigate(`/quality/template/${k}`) };
+const OPEN: Record<string, (engineKey: string) => void> = { checklist: (k) => navigate(`/quality/template/${k}`), form: (k) => navigate('/forms/new', { form: k }) };
 
 export function LibraryPage() {
   const { t } = useT();
@@ -130,6 +131,8 @@ function PreviewDialog({ item, canManage, onClose }: { item: Offered; canManage:
             <Loaded r={r}>{(p) => (
               <div className="flex flex-col gap-3">
                 {p.version.changeNote && <p className="text-sm"><span className="font-semibold">{L.changeNote}: </span>{p.version.changeNote[lang] || p.version.changeNote.en}</p>}
+                {p.version.payload.definition && <FormFields fields={p.version.payload.definition.fields} />}
+                {item.category === 'form' && <p className="text-xs text-fg-2">{L.formFirstUse}</p>}
                 {(p.version.payload.sections ?? []).map((s, si) => (
                   <section key={si} className="rounded-xl border border-line">
                     <h3 className="border-b border-line bg-surface-2 px-3 py-2 text-sm font-semibold">{s.title} <span className="text-2xs font-normal text-fg-2">· {fill(L.items, { n: String(s.items.length) })}</span></h3>
@@ -214,4 +217,22 @@ function MineView() {
 export function FromLibraryButton({ category, variant = 'secondary' }: { category: string; variant?: 'primary' | 'secondary' }) {
   const { t } = useT();
   return <Button size="sm" variant={variant} onClick={() => navigate('/library', { category })}><Search className="size-3.5" />{t.library.fromLibrary}</Button>;
+}
+
+/* the fields of a ready-made form, as the form shows them: sections as headings, the rest in order with their kind */
+function FormFields({ fields }: { fields: FormField[] }) {
+  const { t, lang } = useT();
+  const L = t.library;
+  const label = (f: FormField) => f.label?.[lang] || f.label?.en || f.label?.fa || f.key;
+  const shown = fields.filter((f) => f.type !== 'section');
+  return (
+    <section className="rounded-xl border border-line" data-library-form-fields>
+      <h3 className="border-b border-line bg-surface-2 px-3 py-2 text-sm font-semibold">{fill(L.fields, { n: String(shown.length) })}</h3>
+      <ol className="divide-y divide-line">
+        {fields.map((f) => f.type === 'section'
+          ? <li key={f.key} className="bg-surface-2/50 px-3 py-1.5 text-xs font-semibold text-fg-2">{label(f)}</li>
+          : <li key={f.key} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm"><span>{label(f)}</span><span className="shrink-0 text-2xs text-fg-2">{f.type}{f.required ? ` · ${L.required}` : ''}</span></li>)}
+      </ol>
+    </section>
+  );
 }

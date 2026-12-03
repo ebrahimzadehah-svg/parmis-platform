@@ -7,11 +7,11 @@
    with forms.submission.view on the project (or company), and personnel forms (leave, penalty, advance...) only with
    forms.personnel.view. Nobody approves his own form (the engine refuses it). */
 import { createHash } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  CLIENT_RESULTS, FORM_TEMPLATES, fileIdsOf, formAmount, formRequestType, isCustomForm, prepareForm,
+  CLIENT_RESULTS, FORM_TEMPLATES, canonicalJson, checkFormDefinition, formTemplate, fileIdsOf, formAmount, formRequestType, isCustomForm, prepareForm,
   type FieldError, type FormDefinition, type FormTemplate, type FormValues,
 } from '@pax/domain';
 import type { ClientAnswerBody, ClientSentBody, CreateSubmissionBody, FormStatus, RequestContext, SubmissionQuery } from '@pax/shared';
@@ -24,6 +24,7 @@ import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { WorkflowService } from '../../workflow/public-api';
+import { LibraryService, LibraryTargets, type MaterializeInput } from '../../library/public-api';
 import { ActionsService } from './actions.service';
 import { PERSONNEL, codeOf, companyForms, currentForm, versionForm, type Form } from './custom';
 
@@ -37,6 +38,8 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_00
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export { PERSONNEL };
+/* a definition whose versions come from the library (C-2), and one made before it whose origin could not be shown */
+const LIB = 'library'; const LIB_UNKNOWN = 'library-unknown';
 const hashOf = (t: FormTemplate) => createHash('sha256').update(JSON.stringify(t.definition)).digest('hex');
 
 type Scope = { projectId: string | null; operationalUnitId: string | null; legalEntityId: string | null; orgUnitId: string | null };
@@ -52,7 +55,7 @@ export interface SubmissionSummary {
 }
 
 @Injectable()
-export class FormsService {
+export class FormsService implements OnModuleInit {
   constructor(
     @Inject(Database) private readonly database: Database,
     @Inject(AuthzService) private readonly authz: AuthzService,
@@ -65,7 +68,36 @@ export class FormsService {
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
     @Inject(ActionsService) private readonly actions: ActionsService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(LibraryTargets) private readonly libraryTargets: LibraryTargets,
+    @Inject(LibraryService) private readonly library: LibraryService,
   ) {}
+
+  /* ADR-054 C-2: the ready-made forms are library content; the forms engine turns an adopted version into its own */
+  onModuleInit(): void {
+    this.libraryTargets.register({ category: 'form', module: 'forms', payloadType: 'form@1', materialize: (trx, _ctx, actor, input) => this.materializeForm(trx, actor, input) });
+  }
+
+  /* An adopted library version becomes the next version of the company's definition of that form; what was filled in
+     before keeps the version it was filled in with */
+  private async materializeForm(trx: Kysely<any>, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }> {
+    const p = input.payload as { templateKey: string; definition: FormDefinition };
+    const t = formTemplate(p.templateKey);
+    if (!t) throw new ProblemException(409, 'unknown-form', 'This build has no such ready-made form');
+    const issues = checkFormDefinition(p.definition);
+    if (issues.length) throw new ProblemException(400, 'validation', 'The form is not valid', {}, issues.map((m) => ({ path: 'definition', message: m })));
+    let d = await trx.selectFrom('frm_definitions').select(['id']).where('key', '=', t.key).forUpdate().executeTakeFirst();
+    if (!d) {
+      try { await trx.insertInto('frm_definitions').values({ id: toBin(uuidv7()), key: t.key, origin: 'template', template_key: t.key, template_hash: null, code: t.code, name_i18n: JSON.stringify(t.name), created_by: toBin(actor) }).execute(); }
+      catch (e) { if ((e as { code?: string }).code !== 'ER_DUP_ENTRY') throw e; }
+      d = await trx.selectFrom('frm_definitions').select(['id']).where('key', '=', t.key).forUpdate().executeTakeFirstOrThrow();
+    }
+    const last = await trx.selectFrom('frm_versions').select((eb) => eb.fn.max('version_no').as('n')).where('definition_id', '=', d.id).executeTakeFirst();
+    const versionNo = Number(last?.n ?? 0) + 1;
+    const vid = toBin(uuidv7());
+    await trx.insertInto('frm_versions').values({ id: vid, definition_id: d.id, version_no: versionNo, schema: JSON.stringify(p.definition), published_by: toBin(actor), published_at: instant(new Date()) }).execute();
+    await trx.updateTable('frm_definitions').set({ current_version_id: vid, template_hash: LIB, updated_at: instant(new Date()) }).where('id', '=', d.id).execute();
+    return { engineKey: t.key, ref: { form: t.key, version: versionNo } };
+  }
 
   private owner(id: string) { return { module: 'forms', type: 'submission', id }; }
 
@@ -89,34 +121,53 @@ export class FormsService {
     const own = await db.selectFrom('frm_definitions').select(['key', 'current_version_id']).where('origin', '=', 'custom').where('status', '=', 'active').where('current_version_id', 'is not', null).orderBy('key').execute();
     const built: Form[] = [];
     for (const d of own) built.push(await versionForm(db, d.key, d.current_version_id));
-    return [...FORM_TEMPLATES.map((t) => shape(t, PERSONNEL.has(t.key), false)), ...built.map((f) => shape(f, f.personnel, true))];
+    /* C-2: the fields a member will fill in are those the server checks: the company's current version of the form,
+       or, before its first use, the library's current version it will adopt; the build's own fields otherwise */
+    const used = await db.selectFrom('frm_definitions as d').innerJoin('frm_versions as v', 'v.id', 'd.current_version_id').select(['d.key', 'v.schema']).where('d.origin', '=', 'template').execute();
+    const mine = new Map(used.map((u) => [u.key as string, json<FormDefinition>(u.schema)]));
+    const offered = await this.library.currentForms().catch(() => new Map<string, unknown>());
+    const fieldsOf = (t: FormTemplate): FormDefinition => mine.get(t.key) ?? ((offered.get(`form.${t.key}`) as { definition?: FormDefinition } | undefined)?.definition) ?? t.definition;
+    return [...FORM_TEMPLATES.map((t) => shape({ ...t, definition: fieldsOf(t) }, PERSONNEL.has(t.key), false)), ...built.map((f) => shape(f, f.personnel, true))];
   }
 
   /* the company's definition of a form, created from the template on first use; a changed template adds a version */
-  private async ensureDefinition(trx: Kysely<any>, t: FormTemplate, actor: string): Promise<{ definitionId: Buffer; versionId: Buffer; schema: FormDefinition }> {
+  private async ensureDefinition(trx: Kysely<any>, ctx: RequestContext, t: FormTemplate, actor: string): Promise<{ definitionId: Buffer; versionId: Buffer; schema: FormDefinition }> {
     if (isCustomForm(t.key)) {
       const c = await trx.selectFrom('frm_definitions').select(['id', 'current_version_id', 'status']).where('key', '=', t.key).executeTakeFirst();
       if (!c?.current_version_id || c.status !== 'active') throw notFound();
       return { definitionId: c.id, versionId: c.current_version_id, schema: await this.schemaOf(trx, c.current_version_id) };
     }
-    const hash = hashOf(t);
-    let d = await trx.selectFrom('frm_definitions').select(['id', 'current_version_id', 'template_hash']).where('key', '=', t.key).forUpdate().executeTakeFirst();
+    /* the definition is locked while it is decided which version this use takes */
+    const lockDef = () => trx.selectFrom('frm_definitions').select(['id', 'current_version_id', 'template_hash']).where('key', '=', t.key).forUpdate().executeTakeFirst();
+    let d = await lockDef();
     if (!d) {
-      const id = toBin(uuidv7());
-      try {
-        await trx.insertInto('frm_definitions').values({ id, key: t.key, origin: 'template', template_key: t.key, template_hash: null, code: t.code, name_i18n: JSON.stringify(t.name), created_by: toBin(actor) }).execute();
-      } catch (e) { if ((e as { code?: string }).code !== 'ER_DUP_ENTRY') throw e; }
-      d = await trx.selectFrom('frm_definitions').select(['id', 'current_version_id', 'template_hash']).where('key', '=', t.key).forUpdate().executeTakeFirstOrThrow();
+      /* the row first, then its lock: two first uses at the same moment wait for each other and make one version */
+      try { await trx.insertInto('frm_definitions').values({ id: toBin(uuidv7()), key: t.key, origin: 'template', template_key: t.key, template_hash: null, code: t.code, name_i18n: JSON.stringify(t.name), created_by: toBin(actor) }).execute(); }
+      catch (e) { if ((e as { code?: string }).code !== 'ER_DUP_ENTRY') throw e; }
+      d = (await lockDef())!;
     }
-    if (d.current_version_id && d.template_hash === hash) {
-      const v = await trx.selectFrom('frm_versions').select(['id', 'schema']).where('id', '=', d.current_version_id).executeTakeFirstOrThrow();
-      return { definitionId: d.id, versionId: v.id, schema: json<FormDefinition>(v.schema) };
+    if (!d.current_version_id) {
+      /* first use: the company adopts PAX's current library version of this form (recorded); a build whose library has
+         no such item keeps the built-in fields, as before the library */
+      await this.library.adoptOnFirstUse(trx, ctx, `form.${t.key}`);
+      d = (await lockDef())!;
+      if (!d.current_version_id) {
+        const vid = toBin(uuidv7());
+        await trx.insertInto('frm_versions').values({ id: vid, definition_id: d.id, version_no: 1, schema: JSON.stringify(t.definition), published_by: null, published_at: instant(new Date()) }).execute();
+        await trx.updateTable('frm_definitions').set({ current_version_id: vid, template_hash: hashOf(t), updated_at: instant(new Date()) }).where('id', '=', d.id).execute();
+        return { definitionId: d.id, versionId: vid, schema: t.definition };
+      }
+    } else if (d.template_hash !== LIB && d.template_hash !== LIB_UNKNOWN) {
+      /* a definition made before the library: linked to PAX version 1 only when its content is exactly that version's;
+         either way it is decided once, and from now on no version is ever added without the Library Manager */
+      const cur = await trx.selectFrom('frm_versions').select('schema').where('id', '=', d.current_version_id).executeTakeFirstOrThrow();
+      const mine = canonicalJson(json<FormDefinition>(cur.schema));
+      const linked = await this.library.linkOnEvidence(trx, ctx, `form.${t.key}`, 1, t.key, (payload) => canonicalJson((payload as { definition: unknown }).definition) === mine);
+      /* the library has no such item yet: decided at a later use */
+      if (linked !== 'absent') await trx.updateTable('frm_definitions').set({ template_hash: linked === 'linked' ? LIB : LIB_UNKNOWN }).where('id', '=', d.id).execute();
     }
-    const last = await trx.selectFrom('frm_versions').select((eb) => eb.fn.max('version_no').as('n')).where('definition_id', '=', d.id).executeTakeFirst();
-    const vid = toBin(uuidv7());
-    await trx.insertInto('frm_versions').values({ id: vid, definition_id: d.id, version_no: Number(last?.n ?? 0) + 1, schema: JSON.stringify(t.definition), published_by: null, published_at: instant(new Date()) }).execute();
-    await trx.updateTable('frm_definitions').set({ current_version_id: vid, template_hash: hash, code: t.code, name_i18n: JSON.stringify(t.name), updated_at: instant(new Date()) }).where('id', '=', d.id).execute();
-    return { definitionId: d.id, versionId: vid, schema: t.definition };
+    const v = await trx.selectFrom('frm_versions').select(['id', 'schema']).where('id', '=', d!.current_version_id).executeTakeFirstOrThrow();
+    return { definitionId: d!.id, versionId: v.id, schema: json<FormDefinition>(v.schema) };
   }
 
   private async schemaOf(db: Kysely<any>, versionId: Buffer): Promise<FormDefinition> {
@@ -301,7 +352,7 @@ export class FormsService {
     const scope = await this.scopeFor(ctx, t, b.projectId, b.operationalUnitId ?? null);
     await this.authz.assert(ctx, 'forms.entry.create', scope);
     return this.db(ctx).transaction().execute(async (trx) => {
-      const d = await this.ensureDefinition(trx, t, me);
+      const d = await this.ensureDefinition(trx, ctx, t, me);
       const values = this.check(d.schema, b.data, !!b.submit);
       const id = uuidv7();
       await trx.insertInto('frm_submissions').values({
@@ -518,7 +569,7 @@ export class FormsService {
       if (!own) await this.authz.assert(ctx, 'forms.client.respond', this.scopeOf(r));
       if (r.client_status !== 'revise' || r.superseded_by) throw new ProblemException(409, 'invalid-state', 'A revision is opened when the client asks for changes');
       const t = await currentForm(trx, r.form_key);
-      const d = await this.ensureDefinition(trx, t, me);
+      const d = await this.ensureDefinition(trx, ctx, t, me);
       const nid = uuidv7();
       await trx.insertInto('frm_submissions').values({
         id: toBin(nid), definition_id: d.definitionId, version_id: d.versionId, form_key: r.form_key, project_id: r.project_id, operational_unit_id: r.operational_unit_id, legal_entity_id: r.legal_entity_id, org_unit_id: r.org_unit_id,

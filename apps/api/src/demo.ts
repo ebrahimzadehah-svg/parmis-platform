@@ -78,8 +78,8 @@ const PEOPLE = [
     if (cmd === 'library-import') {
       /* the first global library content, once, labelled system-import (ADR-054 T-7); existing items are kept */
       const { GlobalLibraryService } = await import('./modules/platform/public-api');
-      const { LIBRARY_SEED } = await import('./library-seed');
-      const r = await new GlobalLibraryService(database).importSeed(LIBRARY_SEED);
+      const { LIBRARY_SEED, LIBRARY_FORMS_SEED } = await import('./library-seed');
+      const r = await new GlobalLibraryService(database).importSeed([...LIBRARY_SEED, ...LIBRARY_FORMS_SEED]);
       console.log(`library: created ${r.created.length} (${r.created.join(', ') || '—'}), kept ${r.kept.length}`);
       return;
     }

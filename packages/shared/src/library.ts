@@ -11,7 +11,7 @@ export interface LibraryCategoryDef { key: string; module: ModuleId; payload: st
 /* Honest status: a planned category is shown as coming, never adopted */
 export const LIBRARY_CATEGORIES = [
   { key: 'checklist', module: 'quality', payload: 'checklist@1', status: 'available' },
-  { key: 'form', module: 'forms', payload: null, status: 'planned' },
+  { key: 'form', module: 'forms', payload: 'form@1', status: 'available' },
   { key: 'procedure', module: 'workflow', payload: null, status: 'planned' },
   { key: 'report-template', module: 'reporting', payload: null, status: 'planned' },
   { key: 'dashboard-template', module: 'reporting', payload: null, status: 'planned' },
@@ -37,6 +37,12 @@ export type LibraryPublication = (typeof LIBRARY_PUBLICATION)[number];
 /* ---------------------------------------------------------------- content contracts (data only, never code) */
 export const LIBRARY_PAYLOADS = {
   'checklist@1': z.strictObject({ sections: checklistSections }),
+  /* ADR-054 C-2: the fields of a ready-made PAX form. Its route, requester and print come with the form in the running
+     build (forms module); the library carries the part a company fills in and may later take a newer version of. */
+  'form@1': z.strictObject({
+    templateKey: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/),
+    definition: z.strictObject({ schemaVersion: z.literal(1), fields: z.array(z.record(z.string(), z.unknown())).min(1).max(120) }),
+  }),
 } as const;
 export type LibraryPayloadType = keyof typeof LIBRARY_PAYLOADS;
 /* Ceiling of a payload once serialised (a template is data, not a document store) */
