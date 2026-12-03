@@ -32,7 +32,7 @@ import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv 
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
 import { resetQaCompany } from './demo-qa';
-import { buildEcosystem, removeEcosystem, resetE2eLibraryCompany, topUpEcosystemRoles } from './demo-ecosystem';
+import { buildEcosystem, removeEcosystem, resetE2eLibraryCompany, topUpEcosystemRoles, topUpEcosystemOperations } from './demo-ecosystem';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -92,6 +92,11 @@ const PEOPLE = [
       /* the isolated QA company for the independent auditor (docs/qa/QA_TENANT.md); only that company is rebuilt */
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
       try { await resetQaCompany(app, database, mig, appEnv.AUDIT_DB_NAME, QA_CREDENTIALS, process.argv.includes('--new-passwords')); } finally { await app.close(); }
+      return;
+    }
+    if (cmd === 'ecosystem-operations') {
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try { await topUpEcosystemOperations(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
       return;
     }
     if (cmd === 'ecosystem-roles') {

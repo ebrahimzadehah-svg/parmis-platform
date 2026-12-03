@@ -291,3 +291,93 @@ export async function resetE2eLibraryCompany(app: INestApplicationContext, datab
   writeFileSync(credentialsFile, `# PAX staging e2e library company (synthetic), rebuilt before each run\n${lines.join('\n')}\n`, { mode: 0o600 }); chmodSync(credentialsFile, 0o600);
   console.log(`e2e-library: rebuilt (${people.length} people, project E2E-01)`);
 }
+
+/* ADR-051 gate 5 on staging for site, project controls and finance (1405/09/13): demo-epc gets what a real company would
+   set up before using them, synthetic only and only if missing (repeatable):
+     - a planner (project controller of EPC-01), an accountant and a chief accountant (two people: nobody posts their
+       own voucher); their passwords are added to the ecosystem credentials file (mode 600, never printed);
+     - a site unit on EPC-01 with the quality engineer as reporter and the operations manager as approver;
+     - a short schedule for EPC-01 (when it has none);
+     - finance (beta on staging) granted to demo-epc and its Iranian books set up. */
+export async function topUpEcosystemOperations(app: INestApplicationContext, database: Database, mig: Kysely<any>, credentialsFile: string) {
+  const { appendFileSync } = await import('node:fs');
+  const { IdentityService } = await import('./modules/identity/public-api');
+  const { PlatformService } = await import('./modules/platform/public-api');
+  const { CompanyService } = await import('./modules/company-core/public-api');
+  const { SiteService } = await import('./modules/site/application/site.service');
+  const { ScheduleService } = await import('./modules/project-controls/application/schedule.service');
+  const { FinanceService } = await import('./modules/finance/application/finance.service');
+  const { uuidv7 } = await import('@pax/db');
+  const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+  const site = app.get(SiteService); const schedule = app.get(ScheduleService); const fin = app.get(FinanceService);
+  const slug = 'demo-epc';
+  const t = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', slug).executeTakeFirst();
+  if (!t) { console.log(`ecosystem operations: ${slug} not built, skipped`); return; }
+  const tid = fromBin(t.id);
+  const sys: RequestContext = systemContext('demo-ecosystem', 'demo', tid);
+  const byEmail = async (email: string) => { const u = await mig.selectFrom('idn_users').select('id').where('email_normalized', '=', email).executeTakeFirst(); return u ? fromBin(u.id) : null; };
+  const admin = (await byEmail(`${slug}.admin@example.invalid`))!;
+  const as = (userId: string): RequestContext => ({ requestId: 'demo-ecosystem', actor: { kind: 'user', userId, channel: 'ui' }, tenantId: tid, locale: 'en', startedAt: Date.now() });
+
+  /* the new people */
+  const newPeople = [{ key: 'planner', name: 'Planner (synthetic)' }, { key: 'acc', name: 'Accountant (synthetic)' }, { key: 'chief', name: 'Chief accountant (synthetic)' }];
+  const ids: Record<string, string> = {};
+  for (const p of newPeople) {
+    const email = `${slug}.${p.key}@example.invalid`;
+    let u = await byEmail(email);
+    if (!u) {
+      const pw = `${randomToken(15)}-${randomToken(6)}`;
+      u = await identity.createUser(email, p.name, pw, { verified: true });
+      appendFileSync(credentialsFile, `${email}\t${pw}\n`, { mode: 0o600 }); chmodSync(credentialsFile, 0o600);
+      await platform.reserve(tid, 'users_full'); await company.activate(tid, u, []);
+      console.log(`ecosystem operations: ${p.key} created`);
+    } else console.log(`ecosystem operations: ${p.key} kept`);
+    ids[p.key] = u;
+  }
+  const members = await company.listMembers(sys);
+  const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+  const p = await database.tenant(sys).selectFrom('core_projects').select('id').where('code', '=', 'EPC-01').executeTakeFirst();
+  if (!p) { console.log('ecosystem operations: EPC-01 missing, stopped'); return; }
+  const pid = fromBin(p.id);
+  const ensureRole = async (u: string, roleKey: string, scope: { type: 'company' | 'project'; id: string | null }, reason: string) => {
+    const has = (await company.listAssignments(sys, mid(u))).some((a) => a.roleKey === roleKey && a.scope.type === scope.type && (a.scope.id ?? null) === scope.id);
+    if (!has) { await company.assignRole(sys, { membershipId: mid(u), roleKey, scope, reason }, admin); console.log(`ecosystem operations: ${roleKey} given`); }
+  };
+  await ensureRole(ids.planner!, 'project-controller', { type: 'project', id: pid }, 'Plans and follows the schedule of EPC-01 (demonstration)');
+  await ensureRole(ids.acc!, 'accountant', { type: 'company', id: null }, 'Writes the vouchers (demonstration)');
+  await ensureRole(ids.chief!, 'chief-accountant', { type: 'company', id: null }, 'Checks and posts the vouchers (demonstration)');
+
+  /* the site unit: the quality engineer reports, the operations manager approves */
+  const qc = (await byEmail(`${slug}.qc@example.invalid`))!; const ops = (await byEmail(`${slug}.ops@example.invalid`))!;
+  const unitRow = await database.tenant(sys).selectFrom('site_report_units').select('id').where('project_id', '=', p.id).where('unit_key', '=', 'C.MAIN').executeTakeFirst().catch(() => undefined);
+  if (!unitRow) {
+    const u = await site.saveUnit(as(admin), pid, { key: 'C.MAIN', name: 'Main construction site', phase: 'C' });
+    await site.setMembers(as(admin), pid, u.id, [{ userId: qc, role: 'reporter' }, { userId: ops, role: 'approver' }]);
+    console.log('ecosystem operations: site unit C.MAIN set up');
+  } else console.log('ecosystem operations: site unit kept');
+
+  /* a short schedule for EPC-01 */
+  const sched = await schedule.get(as(admin), pid).catch(() => null);
+  if (!sched?.activities.length) {
+    const a1 = uuidv7(); const a2 = uuidv7(); const a3 = uuidv7();
+    await schedule.save(as(admin), pid, {
+      version: sched?.schedule?.version ?? null, startDate: '2026-09-01', calendar: 'fri', holidays: [], deadline: null, dataDate: null,
+      activities: [
+        { id: a1, parentId: null, code: 'A100', name: 'Foundations of the pipe rack', durationDays: 30, milestone: false, predecessors: [] },
+        { id: a2, parentId: null, code: 'A200', name: 'Steel erection of the pipe rack', durationDays: 45, milestone: false, predecessors: [{ id: a1, type: 'FS', lagDays: 0 }] },
+        { id: a3, parentId: null, code: 'M900', name: 'Pipe rack ready for piping', durationDays: 0, milestone: true, predecessors: [{ id: a2, type: 'FS', lagDays: 0 }] },
+      ],
+    } as never, admin);
+    console.log('ecosystem operations: schedule of EPC-01 set up');
+  } else console.log('ecosystem operations: schedule kept');
+
+  /* finance: beta on staging, granted to this demonstration company; the Iranian books set up by the chief accountant */
+  const snap = await platform.snapshot(tid);
+  if (!snap?.modules.finance || snap.modules.finance.state !== 'enabled') {
+    await platform.addOverride(tid, { kind: 'grant', key: 'finance', expiresAt: null, reason: 'Demonstration company: finance tested on staging (synthetic)' } as never);
+    console.log('ecosystem operations: finance granted');
+  }
+  const le = (await company.listLegalEntities(sys))[0]!.id;
+  try { await fin.setup(as(ids.chief!), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }); console.log('ecosystem operations: books set up'); }
+  catch (e) { console.log(`ecosystem operations: books kept (${(e as { slug?: string }).slug ?? (e as Error).message})`); }
+}
