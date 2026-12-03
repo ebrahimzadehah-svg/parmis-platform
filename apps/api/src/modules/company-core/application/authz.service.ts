@@ -16,7 +16,9 @@ import {
   compileAccess, evaluate, scopeFilter, type CompiledAccess, type Decision, type OrgModel, type Principal, type RecordScope, type ScopeFilter, type ScopeType,
 } from './authz-engine';
 
-interface Loaded { access: CompiledAccess; principal: Principal; org: OrgModel; gen: number; ver: number }
+/* ent: the version of the company's entitlement snapshot the access was compiled with (DEF-038: a module granted or
+   withdrawn changes what a member may do at once, not after a restart) */
+interface Loaded { access: CompiledAccess; principal: Principal; org: OrgModel; gen: number; ver: number; ent: number }
 const CACHE_LIMIT = 2_000;
 const parseInstant = (v: string | Date | null): Date | null => (v === null ? null : v instanceof Date ? v : new Date(`${v.replace(' ', 'T')}Z`));
 const json = <T>(v: unknown): T => (typeof v === 'string' ? JSON.parse(v) : v) as T;
@@ -71,7 +73,8 @@ export class AuthzService implements PermissionEngine {
     const key = `${ctx.tenantId}:${fromBin(v.id)}`;
     const gen = Number(v.authz_generation); const ver = Number(v.authz_version);
     const hit = this.cache.get(key);
-    if (hit && hit.gen === gen && hit.ver === ver && (!hit.access.validUntil || hit.access.validUntil > new Date())) return hit;
+    const ent = Number((await this.entitlements.snapshot(ctx.tenantId) as { version?: number } | null)?.version ?? 0);
+    if (hit && hit.gen === gen && hit.ver === ver && hit.ent === ent && (!hit.access.validUntil || hit.access.validUntil > new Date())) return hit;
 
     const loaded = await this.compile(db, ctx.tenantId, fromBin(v.id), ctx.actor.userId, gen, ver);
     if (this.cache.size >= CACHE_LIMIT) this.cache.delete(this.cache.keys().next().value!);
@@ -123,7 +126,7 @@ export class AuthzService implements PermissionEngine {
         validFrom: parseInstant(o.valid_from)!, validTo: parseInstant(o.valid_to), revoked: o.revoked_at !== null,
       })),
     });
-    return { access, principal, org, gen, ver };
+    return { access, principal, org, gen, ver, ent: Number((snapshot as { version?: number } | null)?.version ?? 0) };
   }
 
   /* ---------- the kernel port (guard steps 5 and 6) ---------- */

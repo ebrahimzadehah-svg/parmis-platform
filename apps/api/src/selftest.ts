@@ -1357,9 +1357,14 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       record('balance: with the rule set to block, a leave beyond the balance cannot be sent; one within it can (ADR-057)', refused === 'insufficient-leave' && accepted === 'ok', `${refused} ${accepted}`);
       record('balance: a rule the company confirmed is no longer a draft (ADR-057)', (await bal.listPolicies(ctxOf(hr))).items.find((p) => p.type === 'annual')?.draft === false);
       /* ---------- ADR-058 H-2: daily attendance (the HR module, granted to this company) ---------- */
+      const { AuthzService: AZ } = await import('./modules/company-core/public-api');
+      const az = app.get(AZ);
+      const before = (await az.check(ctxOf(hr), 'hr.attendance.manage', { projectId: null, legalEntityId: null, orgUnitId: null })).allowed;
       await platform.addOverride(tid, { kind: 'grant', key: 'hr', expiresAt: null, reason: 'selftest' } as never);
       const { RoleTemplateService: RTS } = await import('./modules/company-core/application/role-template.service');
       await app.get(RTS).sync(tid);
+      const after = (await az.check(ctxOf(hr), 'hr.attendance.manage', { projectId: null, legalEntityId: null, orgUnitId: null })).allowed;
+      record('DEF-038: a module granted to a company gives its rights on the next request, without a restart', !before && after, `${before} ${after}`);
       const { AttendanceService } = await import('./modules/hr/public-api');
       const att = app.get(AttendanceService);
       const D = '2027-06-07';
