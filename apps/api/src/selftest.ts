@@ -1397,8 +1397,10 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const eLine = lm.items.find((x) => x.ref === emp);
       record('months: settled, the line manager approves; the approved summary is kept (ADR-059)', ok1 === 'ok' && !!eLine?.approved && eLine.approved.summary.worked === 1 && eLine.approved.summary.hours === 9 && !eLine.changedSinceApproval, JSON.stringify(eLine?.approved ?? null).slice(0, 200));
       const notAll = await slug(months.lock(ctxOf(hr), M));
-      for (const x of lm.items) if (x.ref !== emp && x.ref !== admin) await months.approve(ctxOf(admin), M, x.ref);
-      await months.approve(ctxOf(hr), M, admin);
+      /* HR approves the others; HR's own month is approved by HR's line manager */
+      for (const x of lm.items) if (x.ref !== emp && x.ref !== hr) await months.approve(ctxOf(hr), M, x.ref);
+      await company.setManager(sys, mid(hr), mid(mate), admin);
+      await months.approve(ctxOf(mate), M, hr);
       const locked = await slug(months.lock(ctxOf(hr), M));
       const entryLocked = await slug(att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 8 }]));
       const csv = await months.export(ctxOf(hr), M);
