@@ -2294,7 +2294,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const qDone = await Promise.allSettled([q.actionStep(ctxOf(sup), qa2.id, { step: 'done', note: 'Done' }), q.actionStep(ctxOf(sup), qa2.id, { step: 'done', note: 'Done, second click' })]);
     const qa2d = await q.action(ctxOf(rep2), qa2.id);
     record('quality: the same step twice at the same moment is taken once; the history shows it once (AUD-003)',
-      qDone.filter((x) => x.status === 'fulfilled').length === 1 && qa2d.history.filter((h) => h.step === 'implement').length === 1 && qa2d.dueOn === '2026-02-20',
+      qDone.filter((x) => x.status === 'fulfilled').length === 1 && qa2d.history.filter((h) => h.step === 'implement').length === 1 && qa2d.dueOn === qa2v.extensions[0]!.to,
       JSON.stringify({ r: qDone.map((x) => x.status), h: qa2d.history.map((h) => h.step), due: qa2d.dueOn }));
     await q.actionStep(ctxOf(rep2), qa2.id, { step: 'verify', note: 'Checked' });
     const na = await q.ncrAction(ctxOf(rep2), n1.id, { title: 'Brief the pour crew on vibration', owner: sup, dueOn: '2026-02-10', kind: 'corrective' });
