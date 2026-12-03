@@ -108,7 +108,7 @@ export class ProcedureService implements OnModuleInit {
       if (!spec) throw new ProblemException(400, 'validation', `Unknown procedure ${key}`);
       p = await this.procedureRow(db, key, spec);
       if (!p.current_version_id && ctx) {
-        /* MUTATION PROBE (C-3): no adoption on first use */
+        await this.library.adoptOnFirstUse(db, ctx, `procedure.${key}`);
         p = await this.procedureRow(db, key, spec);
       }
       if (!p.current_version_id) {
