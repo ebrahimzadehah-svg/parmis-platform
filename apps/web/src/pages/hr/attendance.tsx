@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { CalendarCheck2, Save } from 'lucide-react';
-import { Button, Panel, Segmented, cn } from '@pax/ui';
-import { api } from '@/lib/api';
+import { CalendarCheck2, Download, Lock, LockOpen, Save } from 'lucide-react';
+import { Badge, Button, Panel, Segmented, cn } from '@pax/ui';
+import { api, API_BASE } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
 import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
-import { errorText, useToast } from '@/lib/ui';
+import { FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 
@@ -14,7 +14,9 @@ type Status = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unr
 interface DayView { status: Status; hours: number | null; conflict: string | null; restDay: boolean; sources: string[] }
 interface Month { month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }
 interface Line { ref: string; name: string; kind: 'present' | 'absent' | 'sick'; hours: number | null; fromReport: boolean }
-type View = 'mine' | 'team' | 'all' | 'entry';
+type View = 'mine' | 'team' | 'all' | 'entry' | 'months';
+interface Summary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number }
+interface MonthLine { ref: string; name: string; summary: Summary; approved: { by: string; at: string; summary: Summary } | null; changedSinceApproval: boolean; canApprove: boolean }
 
 const TONE: Record<Status, string> = {
   present: 'bg-success-soft text-success', absent: 'bg-danger-soft text-danger', sick: 'bg-warning-soft text-warning', leave: 'bg-info-soft text-info',
@@ -30,18 +32,18 @@ export function AttendancePage() {
   const route = useRoute();
   const { can } = useReady();
   const q = route.query.get('view');
-  const view: View = q === 'team' || q === 'all' || q === 'entry' ? q : 'mine';
+  const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' ? q : 'mine';
   const month = route.query.get('month') ?? new Date().toISOString().slice(0, 7);
   const manage = can('hr.attendance.manage');
-  const r = useResource((signal) => (view === 'entry' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
+  const r = useResource((signal) => (view === 'entry' || view === 'months' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
   const go = (v: View, m = month) => navigate('/attendance', { view: v === 'mine' ? undefined : v, month: m }, { replace: true });
-  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : [])];
+  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : []), { value: 'months' as View, label: A.months }];
   return (
     <Shell crumbs={[{ label: A.title }]}>
       <PageHeader title={A.title} sub={A.sub}>
         <Segmented ariaLabel={A.title} value={view} onChange={(v) => go(v)} options={opts} />
       </PageHeader>
-      {view === 'entry' ? <DailyEntry /> : (
+      {view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
         <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && go(view, e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" />}>
           <Loaded r={r}>{(d) => !d || d.people.length === 0 ? <p className="p-4 text-sm text-fg-2" data-attendance-empty>{view === 'team' ? A.noTeam : A.none}</p> : <MonthGrid d={d} />}</Loaded>
         </Panel>
@@ -136,5 +138,68 @@ function DailyEntry() {
         </table>
       )}</Loaded>
     </Panel>
+  );
+}
+
+/* ADR-059 (H-3): the month of each person (mine, my team's, everyone's for HR): approval by the line manager or HR,
+   never by oneself, blocked while a conflict is unsettled; HR locks the month once all are approved and exports it */
+function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) => void }) {
+  const { t, fmt } = useT();
+  const A = t.attendance;
+  const toast = useToast();
+  const { can } = useReady();
+  const scope = can('hr.attendance.view') ? 'all' : 'team';
+  const r = useResource((signal) => api<{ month: string; locked: boolean; canLock: boolean; items: MonthLine[] }>('GET', `/hr/months?month=${month}&view=${scope}`, { signal }), [month, scope], ['attendance']);
+  const [unlocking, setUnlocking] = useState(false);
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); invalidate('attendance'); toast(t.common.saved); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
+  const download = async () => {
+    const res = await fetch(`${API_BASE}/hr/months/export?month=${month}`, { credentials: 'same-origin' });
+    if (!res.ok) { toast(t.errors.generic, 'danger'); return; }
+    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = `attendance-${month}.csv`; a.click(); URL.revokeObjectURL(url);
+  };
+  const n = (v: number) => (v ? fmt.qty(v) : '—');
+  return (
+    <Loaded r={r}>{(d) => (
+      <Panel title={A.months} flush actions={<span className="flex items-center gap-2">
+        <input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && onMonth(e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" />
+        {d.locked && <Badge tone="info" data-month-locked><Lock className="size-3" />{A.locked}</Badge>}
+        {d.canLock && !d.locked && <Button size="sm" variant="primary" data-lock-month onClick={() => void act(() => api('POST', '/hr/months/lock', { body: { month } }))}><Lock className="size-3.5" />{A.lock}</Button>}
+        {d.canLock && d.locked && <><Button size="sm" variant="secondary" onClick={() => void download()} data-export-month><Download className="size-3.5" />{A.export}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setUnlocking(true)}><LockOpen className="size-3.5" />{A.unlock}</Button></>}
+      </span>}>
+        <div className="overflow-x-auto scroll-thin">
+          <table className="w-full min-w-[960px] text-sm" data-months>
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
+              <th>{A.person}</th><th>{A.sum.worked}</th><th>{A.sum.hours}</th><th>{A.sum.restDayHours}</th><th>{A.sum.absent}</th><th>{A.sum.sick}</th><th>{A.sum.leave}</th><th>{A.sum.mission}</th><th>{A.sum.unrecorded}</th><th>{A.conflicts}</th><th>{A.status}</th><th />
+            </tr></thead>
+            <tbody className="divide-y divide-line">
+              {d.items.map((x) => (
+                <tr key={x.ref} className="[&>td]:px-2 [&>td]:py-1.5" data-month-row={x.name}>
+                  <td>{x.name}</td><td className="num">{n(x.summary.worked)}</td><td className="num">{n(x.summary.hours)}</td><td className="num">{n(x.summary.restDayHours)}</td>
+                  <td className="num">{n(x.summary.absent)}</td><td className="num">{n(x.summary.sick)}</td><td className="num">{n(x.summary.leave)}</td><td className="num">{n(x.summary.mission)}</td>
+                  <td className="num">{n(x.summary.unrecorded)}</td><td className={cn('num', x.summary.conflicts && 'font-semibold text-danger')}>{n(x.summary.conflicts)}</td>
+                  <td>{x.approved ? <Badge tone={x.changedSinceApproval ? 'warning' : 'success'}>{x.changedSinceApproval ? A.changed : A.approved}</Badge> : <span className="text-xs text-fg-3">{A.notApproved}</span>}</td>
+                  <td className="text-end">{x.canApprove && !d.locked && (!x.approved || x.changedSinceApproval) && <Button size="sm" variant="secondary" disabled={x.summary.conflicts > 0} title={x.summary.conflicts ? A.settleFirst : undefined} onClick={() => void act(() => api('POST', '/hr/months/approve', { body: { month, person: x.ref } }))}>{A.approve}</Button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {unlocking && <UnlockDialog month={month} onClose={() => setUnlocking(false)} />}
+      </Panel>
+    )}</Loaded>
+  );
+}
+
+function UnlockDialog({ month, onClose }: { month: string; onClose: () => void }) {
+  const { t } = useT();
+  const A = t.attendance;
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${A.unlock} · ${month}`} description={A.unlockHint} submitLabel={A.unlock} canSubmit={reason.trim().length >= 5}
+      onSubmit={async () => { await api('POST', '/hr/months/unlock', { body: { month, reason: reason.trim() } }); invalidate('attendance'); toast(t.common.saved); onClose(); }}>
+      <TextField label={A.reason} value={reason} onChange={setReason} />
+    </FormDialog>
   );
 }

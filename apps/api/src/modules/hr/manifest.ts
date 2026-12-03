@@ -17,7 +17,9 @@ export const manifest = defineManifest({
     'hr.attendance.view',
     /* the group entry of a day: present by default, absent or sick as exceptions */
     'hr.attendance.manage',
+    /* lock and unlock the company's month, export it for payroll (ADR-059) */
+    'hr.month.lock',
   ],
-  sensitivePermissions: ['hr.attendance.manage'],
+  sensitivePermissions: ['hr.attendance.manage', 'hr.month.lock'],
   events: { emits: [], consumes: ['site.report.approved', 'site.report.returned'] },
 });

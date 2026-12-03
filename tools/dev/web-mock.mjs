@@ -212,6 +212,12 @@ const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
+  /* ADR-059: monthly time */
+  ['GET', /^\/hr\/months\?/, () => { const z = { worked: 0, hours: 0, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 0, unrecorded: 0, conflicts: 0 };
+    return [200, { month: '2027-03', locked: false, canLock: true, items: [
+      { ref: 'u2', name: 'Sara Karimi', summary: { ...z, worked: 20, hours: 160, leave: 1, off: 9, conflicts: 1 }, approved: null, changedSinceApproval: false, canApprove: true },
+      { ref: 'emp:00000000-0000-7000-8000-0000000000e1', name: 'Reza Ahmadi (site worker)', summary: { ...z, worked: 18, hours: 150, restDayHours: 6, absent: 1, off: 9, unrecorded: 3 }, approved: null, changedSinceApproval: false, canApprove: true },
+    ] }]; }],
   /* ADR-058: daily attendance */
   ['GET', /^\/hr\/attendance\/month/, () => { const dates = Array.from({ length: 31 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`); const d = (s, extra = {}) => ({ status: s, hours: s === 'present' ? 8 : null, conflict: null, restDay: false, sources: [], ...extra });
     const sara = Object.fromEntries(dates.map((x, i) => [x, i === 4 ? d('present', { conflict: 'absent-but-reported' }) : i % 7 === 5 ? d('off') : i === 9 ? d('leave') : d('present')]));

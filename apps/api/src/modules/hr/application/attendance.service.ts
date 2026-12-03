@@ -86,6 +86,9 @@ export class AttendanceService {
     if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
+    /* ADR-059: a locked month is not changed */
+    const lock = await db.selectFrom('hr_month_locks').select('state').where('month', '=', date.slice(0, 7)).executeTakeFirst();
+    if (lock?.state === 'locked') throw new ProblemException(409, 'month-locked', 'This month is locked');
     const known = new Set((await this.employees.activePeople(ctx, db)).map((p) => p.ref));
     const bad = lines.filter((l) => !known.has(l.ref));
     if (bad.length) throw new ProblemException(400, 'validation', 'Only active employees', {}, bad.map((b) => ({ path: 'lines', message: b.ref })));
@@ -96,6 +99,20 @@ export class AttendanceService {
       }
       await this.audit.record(trx, ctx, { action: 'hr.attendance.group-entry', objectModule: 'hr', objectType: 'attendance-day', objectId: uuidv7(), changes: { date, lines: lines.length, absent: lines.filter((l) => l.kind !== 'present').map((l) => ({ ref: l.ref, kind: l.kind })) } });
     });
+  }
+
+  /* ADR-059: the active employees, and the days of one person's month (for the month's approval, whoever approves) */
+  async peopleOf(ctx: RequestContext): Promise<{ ref: string; name: string }[]> { return this.employees.activePeople(ctx, this.db(ctx)); }
+  async monthFor(ctx: RequestContext, month: string, ref: string): Promise<DayView[] | null> {
+    const dates = monthDates(month);
+    const db = this.db(ctx);
+    if (!dates.length || !(await this.employees.activePeople(ctx, db)).some((p) => p.ref === ref)) return null;
+    const from = dates[0]!; const to = dates.at(-1)!;
+    const cal = await this.calendars.company(db);
+    const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('person_ref', '=', ref).where('on_date', '>=', from).where('on_date', '<=', to).execute();
+    const leaveSet = spread(await this.leave.approvedRanges(db, from, to), from, to);
+    const missionSet = spread(await this.forms.approvedRanges(db, 'mission', from, to), from, to);
+    return dates.map((d) => attendanceDay(d, cal, facts.filter((x: Row) => day(x.on_date) === d).map((x: Row) => ({ kind: x.kind, hours: x.hours === null ? null : Number(x.hours), source: x.source })), leaveSet.has(`${ref}|${d}`), missionSet.has(`${ref}|${d}`)));
   }
 
   /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */

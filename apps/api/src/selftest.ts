@@ -1384,6 +1384,30 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const mine = await att.month(ctxOf(emp), '2027-06', 'mine'); const team = await att.month(ctxOf(mate), '2027-06', 'team');
       record('attendance: one\'s own days, the line manager their team\'s; the whole company needs the right (ADR-058)',
         mine.people.length === 1 && mine.people[0]!.ref === emp && team.people.some((x) => x.ref === emp) && (await slug(att.month(ctxOf(emp), '2027-06', 'all'))) === 'permission-denied');
+      /* ---------- ADR-059 H-3: monthly time records ---------- */
+      const { MonthService } = await import('./modules/hr/public-api');
+      const months = app.get(MonthService);
+      const M = '2027-06';
+      const c1 = await slug(months.approve(ctxOf(mate), M, emp)); const ownM = await slug(months.approve(ctxOf(emp), M, emp));
+      record('months: a month with a conflict is not approved; nobody approves their own (ADR-059)', c1 === 'month-conflicts' && ownM === 'permission-denied', `${c1} ${ownM}`);
+      /* the conflict is settled at its source: the entry now agrees with the daily report */
+      await att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 9 }, { ref: mate, kind: 'present', hours: 7 }]);
+      const ok1 = await slug(months.approve(ctxOf(mate), M, emp));
+      const lm = await months.list(ctxOf(hr), M, 'all');
+      const eLine = lm.items.find((x) => x.ref === emp);
+      record('months: settled, the line manager approves; the approved summary is kept (ADR-059)', ok1 === 'ok' && !!eLine?.approved && eLine.approved.summary.worked === 1 && eLine.approved.summary.hours === 9 && !eLine.changedSinceApproval, JSON.stringify(eLine?.approved ?? null).slice(0, 200));
+      const notAll = await slug(months.lock(ctxOf(hr), M));
+      for (const x of lm.items) if (x.ref !== emp && x.ref !== admin) await months.approve(ctxOf(admin), M, x.ref);
+      await months.approve(ctxOf(hr), M, admin);
+      const locked = await slug(months.lock(ctxOf(hr), M));
+      const entryLocked = await slug(att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 8 }]));
+      const csv = await months.export(ctxOf(hr), M);
+      record('months: locked only when every month is approved; a locked month refuses the daily entry; the export has every person (ADR-059)',
+        notAll === 'months-not-approved' && locked === 'ok' && entryLocked === 'month-locked' && csv.startsWith('month,person,name,worked_days') && csv.includes(emp) && csv.split('\n').filter(Boolean).length === lm.items.length + 1,
+        `${notAll} ${locked} ${entryLocked} ${csv.split('\n').length}`);
+      const noReason = await slug(months.export(ctxOf(emp), M));
+      await months.unlock(ctxOf(hr), M, 'A daily report of June was corrected');
+      record('months: only HR exports; unlocking (with its reason) lets the entry change again (ADR-059)', noReason === 'permission-denied' && (await slug(att.saveSheet(ctxOf(hr), D, [{ ref: emp, kind: 'present', hours: 8 }]))) === 'ok');
       record('employees: an ended record stays, and no longer has a manager for new requests (ADR-057)',
         (await staff.list(ctxOf(hr))).items.find((x) => x.id === w.id)?.status === 'ended' && (await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } })).stages[0]!.groups[0]!.members.includes(mate) === false);
     }

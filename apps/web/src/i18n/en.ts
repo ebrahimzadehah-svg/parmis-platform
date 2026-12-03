@@ -32,7 +32,7 @@ export const en = {
     'project-required': 'Choose the project this request is about.',
     generic: 'Something went wrong. Try again; if it keeps happening, tell your administrator.', network: 'No connection to the server. Check your network and try again.',
     'not-found': 'Not found, or you do not have access to it.', 'permission-denied': 'You do not have permission for this action.',
-    'insufficient-leave': 'This leave is more than your balance; the company’s rule does not allow it.', 'no-answer': 'The server did not answer. If you tried several times, wait a minute and try again.', 'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
+    'insufficient-leave': 'This leave is more than your balance; the company’s rule does not allow it.', 'month-locked': 'This month is locked.', 'month-conflicts': 'This month has conflicts: settle them first.', 'months-not-approved': 'Every person’s month must be approved before the lock.', 'no-answer': 'The server did not answer. If you tried several times, wait a minute and try again.', 'invalid-credentials': 'The e-mail or password is not correct.', throttled: 'Too many attempts. Try again in {s} seconds.', throttledNoTime: 'Too many attempts. Try again later.',
     'invalid-code': 'The code is not correct.', 'mfa-required': 'Enter the code from your authenticator app.',
     'password-policy': 'The password does not meet the policy.', 'invalid-or-expired-token': 'The link is invalid or has expired. Ask for a new one.',
     'mfa-enrolment-required': 'This company requires two-step sign-in for your role. Turn it on in your account first.', busy: 'The server is busy. Try again in a moment.',
@@ -104,6 +104,7 @@ export const en = {
     viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
   },
   attendance: {
+    months: 'Monthly time', locked: 'Month locked', lock: 'Lock the month', unlock: 'Unlock', unlockHint: 'Say why: it stays in the audit trail.', reason: 'Reason', export: 'Export for payroll (CSV)', approve: 'Approve the month', approved: 'Approved', changed: 'Changed since approval', notApproved: 'Not approved', settleFirst: 'Settle the conflicts first', sum: { worked: 'Worked days', hours: 'Hours', restDayHours: 'Hours on days off', absent: 'Absent', sick: 'Sick', leave: 'Leave', mission: 'Trips', unrecorded: 'Not recorded' }, 
     title: 'Attendance', sub: 'Each day of each person, from approved daily site reports, the daily entry, the calendar, leave and trip orders', mine: 'My days', team: 'My team', all: 'Whole company', entry: 'Daily entry',
     month: 'Month', person: 'Person', conflicts: 'Conflicts', none: 'No one to show.', noTeam: 'No one reports to you.', date: 'Date', save: 'Save the day', status: 'Status', hours: 'Hours', report: 'Daily report',
     inReport: 'In an approved daily report', entryHint: 'Everyone is present by default: change only the exceptions. Approved daily site reports, leave and trip orders are added on their own.',

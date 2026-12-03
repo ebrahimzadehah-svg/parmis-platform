@@ -120,3 +120,14 @@ test('attendance: the month shows each day and marks a conflict; the daily entry
     { ref: 'u2', kind: 'present', hours: 8 }, { ref: 'emp:00000000-0000-7000-8000-0000000000e1', kind: 'sick', hours: null },
   ]);
 });
+
+/* ADR-059: monthly time: a month with a conflict cannot be approved; another is approved (sent) */
+test('monthly time: a month with conflicts cannot be approved; another month is approved', async ({ page }) => {
+  await page.goto('/?lang=en#/attendance?view=months&month=2027-03');
+  await expect(page.locator('[data-month-row="Sara Karimi"]').getByRole('button', { name: 'Approve the month' })).toBeDisabled();
+  let sent: unknown = null;
+  await page.route('**/v1/hr/months/approve', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-month-row="Reza Ahmadi (site worker)"]').getByRole('button', { name: 'Approve the month' }).click();
+  await expect.poll(() => sent).toEqual({ month: '2027-03', person: 'emp:00000000-0000-7000-8000-0000000000e1' });
+  await expect(page.locator('[data-month-row="Reza Ahmadi (site worker)"]')).toContainText('6');
+});

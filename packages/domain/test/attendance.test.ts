@@ -38,3 +38,12 @@ describe('daily attendance (ADR-058)', () => {
     expect(monthDates('2027-12').at(-1)).toBe('2027-12-31');
   });
 });
+
+import { monthSummary } from '../src/attendance';
+describe('monthly time records (ADR-059)', () => {
+  it('sums a month: worked days and hours, rest-day hours apart, each kind of absence, conflicts', () => {
+    const d = (status: string, hours: number | null = null, extra = {}) => ({ status, hours, conflict: null, restDay: false, sources: [], ...extra }) as never;
+    const s = monthSummary([d('present', 8), d('present', 7.5), d('present', 4, { restDay: true }), d('absent'), d('sick'), d('leave'), d('mission'), d('off'), d('unrecorded'), d('present', 8, { conflict: 'absent-but-reported' })]);
+    expect(s).toEqual({ worked: 4, hours: 27.5, restDayHours: 4, absent: 1, sick: 1, leave: 1, mission: 1, off: 1, unrecorded: 1, conflicts: 1 });
+  });
+});

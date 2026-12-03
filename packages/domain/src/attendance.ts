@@ -39,3 +39,21 @@ export function monthDates(month: string): string[] {
   const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
 }
+
+/* ADR-059 (H-3): the summary of a person's month, from their days */
+export interface MonthSummary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number }
+export function monthSummary(days: readonly DayView[]): MonthSummary {
+  const s: MonthSummary = { worked: 0, hours: 0, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 0, unrecorded: 0, conflicts: 0 };
+  for (const d of days) {
+    if (d.conflict) s.conflicts++;
+    if (d.status === 'present') { s.worked++; s.hours += d.hours ?? 0; if (d.restDay) s.restDayHours += d.hours ?? 0; }
+    else if (d.status === 'absent') s.absent++;
+    else if (d.status === 'sick') s.sick++;
+    else if (d.status === 'leave') s.leave++;
+    else if (d.status === 'mission') s.mission++;
+    else if (d.status === 'off') s.off++;
+    else s.unrecorded++;
+  }
+  s.hours = Math.round(s.hours * 10) / 10; s.restDayHours = Math.round(s.restDayHours * 10) / 10;
+  return s;
+}
