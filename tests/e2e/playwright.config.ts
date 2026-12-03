@@ -16,6 +16,8 @@ const httpCredentials = access ? { username: access.split(':')[0]!, password: ac
 
 export default defineConfig({
   testDir: '.',
+  /* the QA company's test rebuilds the company the auditor works in: only on request, never in a release */
+  testIgnore: process.env.PAX_QA_TENANT_TEST === '1' ? [] : ['qa-tenant.spec.ts'],
   timeout: 60_000,
   retries: 0,
   workers: 1,

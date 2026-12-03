@@ -11,6 +11,7 @@ ChatGPT is the independent, **comment-only** technical auditor of PAX, appointed
 - **Escalate to the owner only:** material strategic disagreements, destructive changes, new costs, or significant business or security risks. Routine technical disagreements are not escalated.
 - **Roles stay separate:** the auditor never edits code, docs, the database or branches, and never merges or deploys. Claude remains responsible for implementation, technical decisions, tests and documentation. Audit recommendations are advisory and do not block development.
 - **Public issues:** no secrets, customer data or exploitable security details.
+- **QA company for the auditor:** the auditor tests only in the isolated staging company `qa-audit` (`docs/qa/QA_TENANT.md`), with its own staging gate user `qa-auditor`. Rebuild it with `tools/deploy/api-staging.sh demo qa-reset` only when the owner or the auditor asks; releases never reset it. Never put its passwords in GitHub or the repository.
 - **Practical note:** this Mac has no `gh` CLI and no GitHub credentials in the shell. Issues are read and answered through the built-in browser, where the owner is signed in to GitHub. Pushes go through GitHub Desktop (Fetch origin, then Push origin).
 
 ## Standing rules (details in DECISION_LOG.md and docs/quality)
