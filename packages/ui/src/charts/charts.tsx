@@ -333,6 +333,9 @@ export function ProgressChart({
   const [hover, setHover] = useState<number | null>(null);
   const uid = useId().replace(/:/g, '');
   const C = { scope: viz('neutral500'), started: viz('warning'), done: viz('primary700') };
+  /* hairlines (the owner's brief: finer, like the chart they liked): every line 1px, dots of 2.5, the frame in 20% grey */
+  const hair = { stroke: viz('neutral700'), strokeOpacity: 0.16 } as const;
+  const DATE = { fontSize: 12, fill: 'var(--fg-3)' } as const;
   const max = Math.max(1, ...[...scope, ...started, ...done].filter(isValue));
   const barMax = Math.max(1, ...(perPeriod ?? []).filter(isValue));
   const pad = { t: 10, r: 6, b: 24, l: 6 };
@@ -344,18 +347,18 @@ export function ProgressChart({
   const last = (vs: Value[]) => { let k = Math.min(vs.length - 1, today ?? vs.length - 1); while (k >= 0 && !isValue(vs[k])) k--; return k; };
   const upTo = (vs: Value[]) => (today === undefined ? vs : vs.map((v, i) => (i <= today ? v : null)));
   const pick = (clientX: number, rect: DOMRect) => { const i = Math.round(((clientX - rect.left - pad.l) / (iw || 1)) * (xs.length - 1)); return i < 0 || i >= xs.length ? null : i; };
-  const swatch = (c: string) => <span aria-hidden className="inline-block size-2.5 rounded-[2px]" style={{ background: c }} />;
-  const noteColor = (r?: VizRole) => (r ? ROLES[r].color : 'var(--fg-3)');
+  const swatch = (c: string) => <span aria-hidden className="inline-block size-2 rounded-[1.5px]" style={{ background: c }} />;
+  const noteColor = (r?: VizRole) => (r ? ROLES[r].color : 'var(--fg-2)');
   return (
     <div className="flex flex-col gap-4">
       {stats && (
         <div className="grid grid-cols-3 gap-3">
           {stats.map((s, i) => (
             <div key={s.label} className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-fg-2">{swatch([C.scope, C.started, C.done][i]!)}<span className="truncate">{s.label}</span></div>
+              <div className="flex items-center gap-2 text-[13px] font-[510] text-fg-2">{swatch([C.scope, C.started, C.done][i]!)}<span className="truncate">{s.label}</span></div>
               <div className="mt-1 flex items-baseline gap-2 ps-[18px]">
-                <span className="num text-xl font-semibold tracking-tight text-fg">{s.value}</span>
-                {s.note && <span className="num text-sm font-medium" style={{ color: noteColor(s.noteRole) }}>{s.note}</span>}
+                <span className="num text-lg font-[510] tracking-[-0.01em] text-fg">{s.value}</span>
+                {s.note && <span className="num text-lg font-[400] tracking-[-0.01em]" style={{ color: noteColor(s.noteRole) }}>{s.note}</span>}
               </div>
             </div>
           ))}
@@ -369,33 +372,33 @@ export function ProgressChart({
             onBlur={() => setHover(null)}>
             <defs>
               <linearGradient id={`pf-${uid}`} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor={C.done} stopOpacity={0.28} />
-                <stop offset="100%" stopColor={C.done} stopOpacity={0.02} />
+                <stop offset="0%" stopColor={C.done} stopOpacity={0.3} />
+                <stop offset="100%" stopColor={C.done} stopOpacity={0} />
               </linearGradient>
-              <pattern id={`ph-${uid}`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="7" stroke={viz('neutral500')} strokeOpacity={0.35} strokeWidth="1" />
+              <pattern id={`ph-${uid}`} width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="11" {...hair} strokeWidth="1" />
               </pattern>
             </defs>
             {today !== undefined && today < xs.length - 1 && (
               <g>
                 <rect x={x(today)} y={pad.t} width={Math.max(0, x(xs.length - 1) - x(today))} height={ih} fill={`url(#ph-${uid})`} />
-                <line x1={x(today)} x2={x(today)} y1={pad.t} y2={base} stroke={viz('axis')} />
+                <line x1={x(today) + 0.5} x2={x(today) + 0.5} y1={pad.t} y2={base} {...hair} />
               </g>
             )}
-            <line x1={pad.l} x2={w - pad.r} y1={base} y2={base} stroke={viz('axis')} />
+            <line x1={pad.l} x2={w - pad.r} y1={base + 0.5} y2={base + 0.5} {...hair} />
             {perPeriod?.map((v, i) => (isValue(v) && v > 0 && (today === undefined || i <= today)
-              ? <rect key={`b-${i}`} x={x(i) - 1.5} y={base - (v / barMax) * ih * 0.38} width={3} height={(v / barMax) * ih * 0.38} rx={1} fill={C.done} opacity={0.75} />
+              ? <rect key={`b-${i}`} x={x(i) - 2} y={base - (v / barMax) * ih * 0.34} width={4} height={(v / barMax) * ih * 0.34} fill={C.done} />
               : null))}
             {(() => { const k = last(done); if (k < 1) return null;
               const line = smoothPath(upTo(done).slice(0, k + 1), x, y);
               return <path d={`${line}L${x(k).toFixed(1)},${base}L${x(0).toFixed(1)},${base}Z`} fill={`url(#pf-${uid})`} />; })()}
-            <path d={smoothPath(scope, x, y)} fill="none" stroke={C.scope} strokeWidth={1.5} strokeLinecap="round" />
-            <path d={smoothPath(upTo(started), x, y)} fill="none" stroke={C.started} strokeWidth={1.75} strokeLinecap="round" />
-            <path d={smoothPath(upTo(done), x, y)} fill="none" stroke={C.done} strokeWidth={2} strokeLinecap="round" />
-            {[[started, C.started], [done, C.done]].map(([vs, c], j) => { const k = last(vs as Value[]); return k >= 0 ? <circle key={j} cx={x(k)} cy={y((vs as Value[])[k] as number)} r={3} fill={c as string} /> : null; })}
-            {xs.length > 0 && <text x={x(0)} y={height - 6} textAnchor="start" {...X_TEXT}>{xLabel(xs[0]!)}</text>}
-            {xs.length > 1 && <text x={x(xs.length - 1)} y={height - 6} textAnchor="end" {...X_TEXT}>{xLabel(xs[xs.length - 1]!)}</text>}
-            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={base} stroke={viz('neutral500')} strokeOpacity={0.5} />}
+            <path d={smoothPath(scope, x, y)} fill="none" stroke={C.scope} strokeWidth={1} strokeLinecap="round" />
+            <path d={smoothPath(upTo(started), x, y)} fill="none" stroke={C.started} strokeWidth={1} strokeLinecap="round" />
+            <path d={smoothPath(upTo(done), x, y)} fill="none" stroke={C.done} strokeWidth={1} strokeLinecap="round" />
+            {[[started, C.started], [done, C.done]].map(([vs, c], j) => { const k = last(vs as Value[]); return k >= 0 ? <circle key={j} cx={x(k)} cy={y((vs as Value[])[k] as number)} r={2.5} fill={c as string} /> : null; })}
+            {xs.length > 0 && <text x={x(0)} y={height - 6} textAnchor="start" {...DATE}>{xLabel(xs[0]!)}</text>}
+            {xs.length > 1 && <text x={x(xs.length - 1)} y={height - 6} textAnchor="end" {...DATE}>{xLabel(xs[xs.length - 1]!)}</text>}
+            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={base} stroke={viz('neutral700')} strokeOpacity={0.35} />}
           </svg>
         )}
         {hover !== null && xs[hover] !== undefined && (

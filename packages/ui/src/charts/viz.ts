@@ -94,7 +94,7 @@ const NIGHT_LIGHT: VizTokens = {
 };
 const NIGHT_DARK: VizTokens = {
   primary900: '#D3D6FF', primary700: '#7C83F2', primary500: '#4A52A8', primary300: '#363B78', primary100: '#1E2040', primary50: '#16172B',
-  neutral900: '#F7F8F8', neutral700: '#D0D6E0', neutral500: '#8A8F98', neutral300: '#3E4046', neutral100: '#232326', neutral50: '#1C1C1F',
+  neutral900: '#F7F8F8', neutral700: '#D0D6E0', neutral500: '#62666D', neutral300: '#3E4046', neutral100: '#232326', neutral50: '#1C1C1F',
   secondary900: '#D5F6FA', secondary700: '#4FC9D9', secondary500: '#00A3B5', secondary300: '#0E4F58', secondary100: '#0D2A2F',
   positive: '#3DBA5E', warning: '#F0BF00', critical: '#EB5757', info: '#4FC9D9',
   grid: '#1F2023', axis: '#34343A',
@@ -104,13 +104,13 @@ const NIGHT_DARK: VizTokens = {
 };
 
 export const VIZ_PALETTES: readonly VizPalette[] = [
-  { id: 'refined', name: { fa: 'پالت نهایی (پیش‌فرض)', en: 'Refined (default)', fr: 'Affinée (par défaut)' }, source: 'Owner brief 1405/09/06: Mineral Sage, Warm Stone, Slate Blue', light: REFINED_LIGHT, dark: REFINED_DARK },
+  { id: 'night', name: { fa: 'نیلی شب (پیش‌فرض)', en: 'Indigo night (default)', fr: 'Indigo nuit (par défaut)' }, source: 'Owner 1405/09/14 (ADR-080): the chart colours liked on linear.app, values tuned for PAX', light: NIGHT_LIGHT, dark: NIGHT_DARK },
+  { id: 'refined', name: { fa: 'پالت آرام (پیشین)', en: 'Refined (earlier default)', fr: 'Affinée (ancienne)' }, source: 'Owner brief 1405/09/06: Mineral Sage, Warm Stone, Slate Blue', light: REFINED_LIGHT, dark: REFINED_DARK },
   { id: 'families', name: { fa: 'پنج خانواده', en: 'Five families', fr: 'Cinq familles' }, source: 'Owner palette 1405/09/06 (taupe removed); severity Tol YlOrBr', light: FAMILIES_LIGHT, dark: FAMILIES_DARK },
-  { id: 'night', name: { fa: 'نیلی شب', en: 'Indigo night', fr: 'Indigo nuit' }, source: 'Owner 1405/09/14: the chart colours liked on linear.app, values tuned for PAX', light: NIGHT_LIGHT, dark: NIGHT_DARK },
   { id: 'tol', name: { fa: 'پاول تول', en: 'Paul Tol', fr: 'Paul Tol' }, source: 'Paul Tol, SRON/EPS/TN/09-002 issue 3.2: muted and YlOrBr', light: TOL_LIGHT, dark: TOL_DARK },
 ];
-export const VIZ_LIGHT: VizTokens = REFINED_LIGHT;
-export const VIZ_DARK: VizTokens = REFINED_DARK;
+export const VIZ_LIGHT: VizTokens = NIGHT_LIGHT;
+export const VIZ_DARK: VizTokens = NIGHT_DARK;
 
 const kebab = (k: string) => k.replace(/([a-z])([0-9])/g, '$1-$2').replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
 /** CSS custom property of each token: primary700 -> --viz-primary-700, riskLow -> --viz-risk-low */
@@ -126,7 +126,7 @@ export function vizCss(): string {
   return [
     block(':root', def!.light), block('[data-theme="dark"]', def!.dark),
     ...alts.flatMap((p) => [block(`[data-viz-palette="${p.id}"]`, p.light), block(`[data-theme="dark"] [data-viz-palette="${p.id}"],\n[data-viz-palette="${p.id}"][data-theme="dark"]`, p.dark)]),
-    block('[data-viz-palette="refined"]', def!.light), block(`[data-theme="dark"] [data-viz-palette="refined"],\n[data-viz-palette="refined"][data-theme="dark"]`, def!.dark),
+    block(`[data-viz-palette="${def!.id}"]`, def!.light), block(`[data-theme="dark"] [data-viz-palette="${def!.id}"],\n[data-viz-palette="${def!.id}"][data-theme="dark"]`, def!.dark),
   ].join('\n');
 }
 

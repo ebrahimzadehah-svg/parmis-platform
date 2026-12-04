@@ -145,10 +145,10 @@ function Ring({ value, accent, label, note }: { value: number; accent: string; l
   return (
     <div className="flex items-center gap-5">
       <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label={`${label} ${fmt.pct(value)}`} className="shrink-0 -rotate-90">
-        <circle cx="66" cy="66" r={r} fill="none" stroke="var(--line)" strokeWidth="12" />
-        <circle cx="66" cy="66" r={r} fill="none" stroke={accent} strokeWidth="12" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - shown)} className="pax-ring" />
+        <circle cx="66" cy="66" r={r} fill="none" stroke="var(--line)" strokeWidth="6" />
+        <circle cx="66" cy="66" r={r} fill="none" stroke={accent} strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - shown)} className="pax-ring" />
       </svg>
-      <div className="min-w-0"><div className="num text-3xl font-semibold tracking-tight">{fmt.pct(value)}</div><div className="text-sm text-fg">{label}</div><div className="text-xs text-fg-2">{note}</div></div>
+      <div className="min-w-0"><div className="num text-[28px] font-[510] tracking-[-0.02em]">{fmt.pct(value)}</div><div className="text-sm text-fg">{label}</div><div className="text-xs text-fg-2">{note}</div></div>
     </div>
   );
 }
@@ -186,7 +186,7 @@ export function ModuleHomeScreen() {
           <div className="relative flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
               <div className="mb-3 flex items-center gap-2 text-xs text-fg-2"><span className="grid size-7 place-items-center rounded-lg text-white" style={{ background: 'var(--mod)' }}><Icon className="size-3.5" /></span>{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</div>
-              <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-[28px]">{L(m.title)}</h1>
+              <h1 className="text-2xl font-[560] tracking-[-0.02em] text-fg sm:text-[26px]">{L(m.title)}</h1>
               <p className="mt-1.5 max-w-xl text-sm text-fg-2"><Sparkles className="me-1 inline size-3.5 text-[var(--mod)]" />{L(m.tagline)}</p>
             </div>
             <button type="button" className="pax-press inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium text-white shadow-sm hover:brightness-110" style={{ background: 'var(--mod)' }}><Plus className="size-4" />{L(m.action)}</button>
@@ -200,9 +200,9 @@ export function ModuleHomeScreen() {
             return (
               <button key={k.label.en} type="button" style={rise(i + 1)} className="pax-rise pax-lift group relative min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-4 text-start">
                 <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-[var(--mod)] opacity-0 transition-opacity group-hover:opacity-100" />
-                <span className="block truncate text-xs font-medium text-fg-2">{L(k.label)}</span>
+                <span className="block truncate text-[13px] font-[510] text-fg-2">{L(k.label)}</span>
                 <span className="mt-1 flex items-end justify-between gap-2">
-                  <span className="text-xl font-semibold tracking-tight sm:text-2xl"><CountUp value={k.value} format={(v) => value(k, v)} /></span>
+                  <span className="text-xl font-[510] tracking-[-0.02em] text-fg sm:text-[22px]"><CountUp value={k.value} format={(v) => value(k, v)} /></span>
                   <span className="pax-draw"><Sparkline values={k.spark} width={64} height={24} color="var(--viz-primary-700)" /></span>
                 </span>
                 <span className={cn('mt-1 inline-flex items-center gap-0.5 text-xs font-medium', k.delta === 0 ? 'text-fg-2' : k.good ? 'text-success' : 'text-danger')}>
@@ -217,7 +217,7 @@ export function ModuleHomeScreen() {
           {/* this month's progress, from the shared visualization layer (ProgressChart, palette "Indigo night") */}
           <section style={rise(5)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-5 lg:col-span-2" data-progress>
             <div className="mb-4 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">{L(m.progress.title)}</h2>
+              <h2 className="text-[13px] font-[510] text-fg">{L(m.progress.title)}</h2>
               <span className="text-xs text-fg-3">{fmt.dateShort(DAYS[0]!)} – {fmt.dateShort(DAYS[DAYS.length - 1]!)}</span>
             </div>
             <ProgressChart xs={DAYS} scope={prog.scope} started={prog.started} done={prog.done} perPeriod={prog.per} today={TODAY} height={210}
@@ -237,7 +237,7 @@ export function ModuleHomeScreen() {
         <div className="grid gap-4 lg:grid-cols-3">
           {/* the work waiting */}
           <section style={rise(7)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4">
-            <h2 className="mb-2 text-sm font-semibold">{t('منتظر شما', 'Waiting for you', 'En attente de vous')}</h2>
+            <h2 className="mb-2 text-[13px] font-[510] text-fg">{t('منتظر شما', 'Waiting for you', 'En attente de vous')}</h2>
             <ul className="flex flex-col gap-1">{m.work.map((w) => (
               <li key={w.label.en}><button type="button" className="pax-press group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start text-sm hover:bg-surface-2">
                 <span className={cn('num grid h-7 min-w-7 place-items-center rounded-full px-2 text-xs font-semibold', w.urgent ? 'pax-pulse bg-danger text-white' : 'bg-[color-mix(in_oklab,var(--mod)_14%,transparent)] text-[var(--mod)]')}>{fmt.num(w.count)}</span>

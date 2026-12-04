@@ -90,9 +90,9 @@ export const LIGHT: ThemeTokens = {
   accentSoft: '#E7F3F1',
   accentSoftStrong: '#CFE8E3',
   focus: '#168575',
-  chart1: '#527568',
-  chart2: '#627B8C',
-  chart3: '#555D57',
+  chart1: '#5E6AD2',
+  chart2: '#A67C00',
+  chart3: '#0A8494',
 };
 
 export const DARK: ThemeTokens = {
@@ -129,9 +129,9 @@ export const DARK: ThemeTokens = {
   accentSoft: '#0E2622',
   accentSoftStrong: '#13362F',
   focus: '#22A690',
-  chart1: '#9AB6A9',
-  chart2: '#A3B5C1',
-  chart3: '#C3C8C3',
+  chart1: '#7C83F2',
+  chart2: '#F0BF00',
+  chart3: '#4FC9D9',
 };
 
 /** CSS custom property behind each token (styles.css). */

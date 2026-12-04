@@ -51,8 +51,8 @@ describe('owner palette and accent (ADR-015, ADR-017)', () => {
     expect([DARK.bg, DARK.surface, DARK.sidebar, DARK.line, DARK.fg, DARK.fg2]).toEqual(['#09090B', '#111113', '#0C0C0E', '#27272A', '#FAFAFA', '#A1A1AA']);
   });
   it('chart palette in fixed order', () => {
-    expect(CHART.light).toEqual(['#527568', '#627B8C', '#555D57']);
-    expect(CHART.dark).toEqual(['#9AB6A9', '#A3B5C1', '#C3C8C3']);
+    expect(CHART.light).toEqual(['#5E6AD2', '#A67C00', '#0A8494']);
+    expect(CHART.dark).toEqual(['#7C83F2', '#F0BF00', '#4FC9D9']);
   });
   it('there is no second accent in the stylesheet (Sky is logo-only)', () => {
     expect(css).not.toMatch(/data-accent/);

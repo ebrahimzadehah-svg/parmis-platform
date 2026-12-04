@@ -26,15 +26,20 @@ const minDistance = (cs: string[]) => {
   }
   return m;
 };
-const refined = VIZ_PALETTES[0]!;
-const night = VIZ_PALETTES.find((p) => p.id === 'night')!;
+const refined = VIZ_PALETTES.find((p) => p.id === 'refined')!;
+const night = VIZ_PALETTES[0]!;
 
 describe('visualization palettes', () => {
   it('the stylesheet carries exactly the CSS generated from the tokens', () => {
     const a = css.indexOf('/* viz:begin'); const b = css.indexOf('/* viz:end */');
     expect(css.slice(css.indexOf('\n', a) + 1, b).trim()).toBe(vizCss().trim());
   });
-  it('the default is the refined palette: Mineral Sage, Warm Stone, Slate Blue and the given semantic colours', () => {
+  it('the default is Indigo night (ADR-080): calm grey for the whole, yellow for started, indigo for done', () => {
+    expect(night.id).toBe('night');
+    expect([night.dark.neutral500, night.dark.warning, night.dark.primary700]).toEqual(['#62666D', '#F0BF00', '#7C83F2']);
+    expect([night.light.neutral500, night.light.warning, night.light.primary700]).toEqual(['#8A8F98', '#A67C00', '#5E6AD2']);
+  });
+  it('the earlier refined palette stays available: Mineral Sage, Warm Stone, Slate Blue and the given semantic colours', () => {
     expect(refined.id).toBe('refined');
     const t = refined.light;
     expect([t.primary900, t.primary700, t.primary500, t.primary300, t.primary100]).toEqual(['#29473E', '#527568', '#87A397', '#B8CBC1', '#E5ECE7']);
@@ -43,7 +48,7 @@ describe('visualization palettes', () => {
     expect([t.positive, t.warning, t.critical, t.info]).toEqual(['#4F8064', '#B58B47', '#B45550', '#627B8C']);
   });
   it('the alternatives stay available for comparison, Tol as published (SRON/EPS/TN/09-002 issue 3.2)', () => {
-    expect(VIZ_PALETTES.map((p) => p.id)).toEqual(['refined', 'families', 'night', 'tol']);
+    expect(VIZ_PALETTES.map((p) => p.id)).toEqual(['night', 'refined', 'families', 'tol']);
     expect(Object.values(TOL_MUTED)).toEqual(['#CC6677', '#332288', '#DDCC77', '#117733', '#88CCEE', '#882255', '#44AA99', '#999933', '#AA4499']);
     expect(TOL_YLORBR).toEqual(['#FFFFE5', '#FFF7BC', '#FEE391', '#FEC44F', '#FB9A29', '#EC7014', '#CC4C02', '#993404', '#662506']);
     expect(ordinal(3)).toEqual(['var(--viz-ord-1)', 'var(--viz-ord-2)', 'var(--viz-ord-3)']);

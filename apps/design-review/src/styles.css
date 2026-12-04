@@ -54,10 +54,37 @@
   --top-bg: var(--surface);
 }
 [data-alt="b"][data-theme="dark"] {
-  --sb-bg: #0a0b0d;
-  --sb-active: #1d2026;
-  --sb-active-fg: #ffffff;
+  /* Night surfaces (the owner, 1405/09/14: "use more of the dark colours of the site I liked"): near-black with a cool
+     tint, panels one step up, hairline borders of 8% white, text in three steps (primary, secondary, muted) */
+  --bg: #08090a;
+  --surface: #0f1011;
+  --surface-2: #16171a;
+  --surface-3: #1c1d21;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.14);
+  --fg: #f7f8f8;
+  --fg-2: #8a8f98;
+  --fg-3: #62666d;
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 0.08), 0 4px 24px rgb(0 0 0 / 0.5);
+  --success: #4cb782;
+  --danger: #eb5757;
+  --warning: #f0bf00;
+  --sb-bg: #08090a;
+  --sb-fg: #d0d6e0;
+  --sb-fg-2: #8a8f98;
+  --sb-hover: rgb(255 255 255 / 0.04);
+  --sb-active: rgb(255 255 255 / 0.07);
+  --sb-active-fg: #f7f8f8;
+  --sb-line: rgb(255 255 255 / 0.06);
+  --top-bg: #08090a;
+  --radius-card: 10px;
 }
+/* panels in the night surfaces: a hairline and a 1px dark ring instead of a shadow */
+[data-alt="b"][data-theme="dark"] [data-module-home] section,
+[data-alt="b"][data-theme="dark"] [data-module-home] button.pax-lift,
+[data-alt="b"][data-theme="dark"] [data-module-home] .pax-lift { box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2); }
+/* hover in the night surfaces: the panel lights up a step, it does not jump */
+[data-alt="b"][data-theme="dark"] [data-module-home] .pax-lift:hover { transform: none; background: var(--surface-2); border-color: var(--line-strong); }
 
 html { font-family: var(--font-latin); font-size: var(--fs-body); background: var(--bg); color: var(--fg); }
 html[lang="fa"] { font-family: var(--font-fa); }
