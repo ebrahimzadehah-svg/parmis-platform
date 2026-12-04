@@ -158,7 +158,7 @@ export class FixedAssetService {
     let acc = done.reduce((s, d: Row) => s.plus(d.amount), new Decimal(0));
     if (first >= 0) for (let i = first; i < periods.length && periods[i]!.end < b.date; i++) {
       if (booked.has(periods[i]!.end)) continue;
-      if (false && !new Decimal(nextDepreciation(this.terms(a), i - first, acc.toString(), book.decimals)).isZero()) throw new ProblemException(409, 'depreciation-due', `Book the depreciation through ${periods[i]!.end} first`);
+      if (!new Decimal(nextDepreciation(this.terms(a), i - first, acc.toString(), book.decimals)).isZero()) throw new ProblemException(409, 'depreciation-due', `Book the depreciation through ${periods[i]!.end} first`);
     }
     const text = book.standard === 'ir' ? `واگذاری دارایی ${a.code} · ${a.name}` : `Cession de l'immobilisation ${a.code} · ${a.name}`;
     const d = disposalLines({ cost: String(a.cost), accumulated: acc.toString(), proceeds: proceeds.toString(), assetAccount: a.asset_account, accumulatedAccount: a.accumulated_account, proceedsAccount: proceeds.gt(0) ? b.proceedsAccount : null, gainAccount: b.gainAccount, lossAccount: b.lossAccount }, book.decimals, text.slice(0, 500));
