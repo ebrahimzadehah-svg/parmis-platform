@@ -75,3 +75,31 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* ------------------------------------------------------------------------------------------------
+   Design System v3 motion (screen 13): short, eased, staggered; nothing moves under "reduce motion".
+   ------------------------------------------------------------------------------------------------ */
+@keyframes pax-rise { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
+@keyframes pax-slide { from { opacity: 0; transform: translateY(-8px); background: color-mix(in oklab, var(--mod, var(--accent)) 10%, transparent); } to { opacity: 1; transform: none; background: transparent; } }
+@keyframes pax-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--danger) 45%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes pax-live { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes pax-drift { from { transform: translateX(0); } to { transform: translateX(28px); } }
+@keyframes pax-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.pax-rise { animation: pax-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pax-slide { animation: pax-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pax-pulse { animation: pax-pulse 1.8s ease-in-out infinite; }
+.pax-live { animation: pax-live 1.6s ease-in-out infinite; }
+.pax-drift { animation: pax-drift 18s linear infinite alternate; }
+.pax-draw { animation: pax-draw 1100ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both; }
+[dir="rtl"] .pax-draw { animation-name: pax-draw-rtl; }
+@keyframes pax-draw-rtl { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+.pax-ring { transition: stroke-dashoffset 1200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.pax-lift { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
+.pax-lift:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -18px color-mix(in oklab, var(--mod, var(--accent)) 55%, transparent); border-color: color-mix(in oklab, var(--mod, var(--accent)) 35%, var(--line)); }
+.pax-press { transition: transform 120ms ease; }
+.pax-press:active { transform: scale(0.98); }
+@media (prefers-reduced-motion: reduce) {
+  .pax-rise, .pax-slide, .pax-pulse, .pax-live, .pax-drift, .pax-draw { animation: none !important; }
+  .pax-ring, .pax-lift, .pax-press { transition: none !important; }
+  .pax-lift:hover { transform: none; }
+}

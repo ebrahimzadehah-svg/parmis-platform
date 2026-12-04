@@ -8,7 +8,7 @@ export type Lang = 'fa' | 'en' | 'fr';
 export type Theme = 'light' | 'dark';
 export type Density = 'comfortable' | 'compact';
 export const SCREENS = [
-  'owner', 'companies', 'home', 'launcher', 'project', 'schedule', 'grid', 'record', 'approvals', 'hazop', 'roles', 'ask',
+  'owner', 'companies', 'home', 'launcher', 'project', 'schedule', 'grid', 'record', 'approvals', 'hazop', 'roles', 'ask', 'module',
 ] as const;
 export type Screen = (typeof SCREENS)[number];
 

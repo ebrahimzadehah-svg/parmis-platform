@@ -16,10 +16,11 @@ import { ApprovalsScreen } from './screens/approvals';
 import { HazopScreen } from './screens/hazop';
 import { RolesScreen } from './screens/roles';
 import { AskScreen } from './screens/ask';
+import { ModuleHomeScreen } from './screens/module-home';
 
 const SCREEN: Record<Screen, ComponentType> = {
   owner: OwnerScreen, companies: CompaniesScreen, home: HomeScreen, launcher: LauncherScreen, project: ProjectScreen, schedule: ScheduleScreen,
-  grid: GridScreen, record: RecordScreen, approvals: ApprovalsScreen, hazop: HazopScreen, roles: RolesScreen, ask: AskScreen,
+  grid: GridScreen, record: RecordScreen, approvals: ApprovalsScreen, hazop: HazopScreen, roles: RolesScreen, ask: AskScreen, module: ModuleHomeScreen,
 };
 
 function Current() {

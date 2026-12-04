@@ -1,0 +1,253 @@
+/* Design review 13 — the living module home (Design System v3, docs/design/VISUAL_AUDIT_1405-09-14.md). One template for
+   every module: a hero in the module's own accent over a quiet geometric pattern, KPIs that count up with their trend,
+   a ring for the one ratio that matters, the trend chart from the shared visualization layer, the work waiting, the
+   module's sections and a live activity feed. The modules differ only by accent, icon and data, so PAX reads as one
+   product while each module keeps an identity. Motion is short, eased and staggered, and switches off entirely under
+   "reduce motion". */
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  ArrowDownRight, ArrowUpRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
+  Plus, Receipt, ShieldAlert, Sparkles, Users, Wallet,
+} from 'lucide-react';
+import { Button, cn, LineChart, Sparkline } from '@pax/ui';
+import { Shell } from '../shell/shell';
+import { useFmt, useL, tri, type Tri } from '../lib/i18n';
+import { Av } from '../ui/kit';
+
+type ModKey = 'finance' | 'hse' | 'quality' | 'hr';
+type Fmt = 'money' | 'num' | 'pct' | 'days';
+interface Kpi { label: Tri; value: number; fmt: Fmt; delta: number; good: boolean; spark: number[] }
+interface Mod {
+  key: ModKey; accent: string; icon: typeof Landmark; title: Tri; tagline: Tri; action: Tri;
+  kpis: Kpi[]; ring: { label: Tri; value: number; note: Tri };
+  trend: { title: Tri; xs: string[]; actual: number[]; planned: number[]; unit: Fmt };
+  work: { label: Tri; count: number; urgent?: boolean }[];
+  sections: { label: Tri; items: Tri[]; icon: typeof Landmark }[];
+  feed: { who: string; what: Tri; ago: number }[];
+}
+
+const MONTHS = ['2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01'];
+const MODS: Mod[] = [
+  { key: 'finance', accent: '#168575', icon: Landmark, title: tri('مالی و حسابداری', 'Finance and accounting', 'Finance et comptabilité'), tagline: tri('سود سال از برنامه جلوتر است؛ ۲ پرداخت منتظر تأیید شماست.', 'The year\'s result is ahead of plan; 2 payments wait for your approval.', 'Le résultat de l\'année devance le plan ; 2 paiements attendent votre approbation.'), action: tri('سند تازه', 'New voucher', 'Nouvelle écriture'),
+    kpis: [
+      { label: tri('بانک و صندوق', 'Banks and cash', 'Banques et caisses'), value: 18_450_000_000, fmt: 'money', delta: 6.2, good: true, spark: [12, 13, 12.5, 14, 15.1, 16.8, 18.4] },
+      { label: tri('طلب از مشتریان', 'Receivable', 'Créances'), value: 7_200_000_000, fmt: 'money', delta: -3.1, good: true, spark: [8.4, 8.1, 7.9, 7.7, 7.5, 7.4, 7.2] },
+      { label: tri('بدهی به تأمین‌کنندگان', 'Payable', 'Dettes'), value: 3_100_000_000, fmt: 'money', delta: 4.0, good: false, spark: [2.6, 2.7, 2.8, 2.7, 2.9, 3.0, 3.1] },
+      { label: tri('سود سال', 'Result of the year', 'Résultat'), value: 2_380_000_000, fmt: 'money', delta: 12.5, good: true, spark: [0.3, 0.7, 1.0, 1.3, 1.7, 2.0, 2.38] },
+    ],
+    ring: { label: tri('وصول مطالبات در موعد', 'Collected on time', 'Encaissé à temps'), value: 0.83, note: tri('هدف ۹۰٪', 'target 90%', 'cible 90 %') },
+    trend: { title: tri('درآمد واقعی در برابر بودجه', 'Revenue against budget', 'Produits et budget'), xs: MONTHS, actual: [3.1, 3.4, 3.2, 3.9, 4.2, 4.6, 4.9], planned: [3.0, 3.3, 3.5, 3.7, 4.0, 4.2, 4.5], unit: 'num' },
+    work: [{ label: tri('سند بررسی‌شده برای قطعی کردن', 'Checked vouchers to post', 'Pièces à valider'), count: 4 }, { label: tri('درخواست پرداخت برای تأیید', 'Payments to approve', 'Paiements à approuver'), count: 2, urgent: true }, { label: tri('مشتری با سررسید گذشته', 'Customers overdue', 'Clients en retard'), count: 3 }, { label: tri('دوره‌ی تمام‌شده‌ی باز', 'Ended periods still open', 'Périodes à clôturer'), count: 1 }],
+    sections: [
+      { icon: Receipt, label: tri('حسابداری', 'Accounting', 'Comptabilité'), items: [tri('اسناد', 'Vouchers', 'Écritures'), tri('سرفصل', 'Chart', 'Plan'), tri('بستن سال', 'Year end', 'Clôture')] },
+      { icon: Wallet, label: tri('دریافت و پرداخت', 'Receipts and payments', 'Trésorerie'), items: [tri('خزانه', 'Treasury', 'Trésorerie'), tri('چک', 'Cheques', 'Chèques'), tri('تطبیق بانک', 'Reconciliation', 'Rapprochement')] },
+      { icon: FileCheck2, label: tri('گزارش‌ها', 'Reports', 'États'), items: [tri('تراز', 'Trial balance', 'Balance'), tri('سود و زیان پروژه', 'Project P&L', 'Résultat par projet'), tri('اظهارنامه', 'Tax return', 'Déclaration')] },
+    ],
+    feed: [{ who: 'u3', what: tri('سند ۱۲۴ را قطعی کرد', 'posted voucher 124', 'a validé la pièce 124'), ago: 4 }, { who: 'u2', what: tri('فاکتور فروش ۵۸ را صادر کرد', 'issued sales invoice 58', 'a émis la facture 58'), ago: 26 }, { who: 'u5', what: tri('تطبیق بانک ملت را بست', 'closed the bank reconciliation', 'a terminé le rapprochement'), ago: 71 }] },
+  { key: 'hse', accent: '#C2671B', icon: ShieldAlert, title: tri('ایمنی، بهداشت و محیط زیست', 'Health, safety and environment', 'Santé, sécurité, environnement'), tagline: tri('۴۲ روز بدون حادثه‌ی منجر به غیبت؛ یک بررسی از مهلت گذشته است.', '42 days without a lost-time injury; one investigation is overdue.', '42 jours sans accident avec arrêt ; une enquête est en retard.'), action: tri('گزارش رویداد', 'Report an event', 'Signaler'),
+    kpis: [
+      { label: tri('TRIR', 'TRIR', 'TRIR'), value: 0.82, fmt: 'num', delta: -18, good: true, spark: [1.4, 1.3, 1.1, 1.05, 0.95, 0.9, 0.82] },
+      { label: tri('روز بدون حادثه', 'Days without LTI', 'Jours sans arrêt'), value: 42, fmt: 'days', delta: 0, good: true, spark: [5, 12, 19, 26, 33, 38, 42] },
+      { label: tri('مشاهده‌های ایمنی', 'Safety observations', 'Observations'), value: 316, fmt: 'num', delta: 22, good: true, spark: [180, 210, 230, 250, 270, 290, 316] },
+      { label: tri('اقدام‌های باز', 'Open actions', 'Actions ouvertes'), value: 17, fmt: 'num', delta: -9, good: true, spark: [28, 25, 24, 22, 20, 19, 17] },
+    ],
+    ring: { label: tri('رعایت مهلت رویه‌ها', 'Procedures on time', 'Procédures à temps'), value: 0.71, note: tri('۱۰ از ۱۴', '10 of 14', '10 sur 14') },
+    trend: { title: tri('شاخص فراوانی حادثه (TRIR)', 'Incident rate (TRIR)', 'Taux d\'incidents (TRIR)'), xs: MONTHS, actual: [1.4, 1.3, 1.1, 1.05, 0.95, 0.9, 0.82], planned: [1.2, 1.15, 1.1, 1.05, 1.0, 0.95, 0.9], unit: 'num' },
+    work: [{ label: tri('بررسی گذشته از مهلت', 'Investigation overdue', 'Enquête en retard'), count: 1, urgent: true }, { label: tri('رویداد برای طبقه‌بندی', 'Events to classify', 'Événements à classer'), count: 3 }, { label: tri('اقدام برای تأیید اثربخشی', 'Actions to verify', 'Actions à vérifier'), count: 5 }],
+    sections: [
+      { icon: ShieldAlert, label: tri('رویدادها', 'Events', 'Événements'), items: [tri('حادثه‌ها', 'Incidents', 'Incidents'), tri('مشاهده‌ها', 'Observations', 'Observations'), tri('بررسی', 'Investigations', 'Enquêtes')] },
+      { icon: ClipboardCheck, label: tri('پیشگیری', 'Prevention', 'Prévention'), items: [tri('درس‌آموخته', 'Lessons', 'Retours'), tri('اقدام‌ها', 'Actions', 'Actions'), tri('بازدید', 'Inspections', 'Inspections')] },
+      { icon: FileCheck2, label: tri('گزارش‌ها', 'Reports', 'Rapports'), items: [tri('شاخص‌ها', 'Indicators', 'Indicateurs'), tri('رعایت رویه‌ها', 'Compliance', 'Conformité')] },
+    ],
+    feed: [{ who: 'u4', what: tri('شبه‌حادثه در کارگاه A را گزارش کرد', 'reported a near miss on site A', 'a signalé un presque-accident'), ago: 9 }, { who: 'u1', what: tri('بررسی INC-031 را بست', 'closed investigation INC-031', 'a clôturé l\'enquête INC-031'), ago: 45 }, { who: 'u6', what: tri('درس‌آموخته‌ی کار در ارتفاع را منتشر کرد', 'published a lesson on work at height', 'a publié un retour d\'expérience'), ago: 120 }] },
+  { key: 'quality', accent: '#2F6FDB', icon: BadgeCheck, title: tri('کنترل و تضمین کیفیت', 'Quality control and assurance', 'Contrôle et assurance qualité'), tagline: tri('نرخ پذیرش بازرسی‌ها ۹۴٪ است؛ ۲ عدم‌انطباق منتظر تصمیم است.', 'Inspections pass at 94%; 2 nonconformities wait for a decision.', '94 % des contrôles passent ; 2 non-conformités attendent une décision.'), action: tri('بازرسی تازه', 'New inspection', 'Nouveau contrôle'),
+    kpis: [
+      { label: tri('پذیرش بازرسی‌ها', 'First-pass yield', 'Taux de conformité'), value: 0.94, fmt: 'pct', delta: 2.1, good: true, spark: [0.88, 0.9, 0.9, 0.91, 0.92, 0.93, 0.94] },
+      { label: tri('عدم‌انطباق باز', 'Open NCRs', 'NC ouvertes'), value: 9, fmt: 'num', delta: -25, good: true, spark: [16, 15, 14, 12, 11, 10, 9] },
+      { label: tri('میانگین بستن', 'Mean time to close', 'Délai moyen'), value: 11, fmt: 'days', delta: -8, good: true, spark: [18, 16, 15, 14, 13, 12, 11] },
+      { label: tri('ممیزی‌های امسال', 'Audits this year', 'Audits'), value: 6, fmt: 'num', delta: 0, good: true, spark: [1, 2, 2, 3, 4, 5, 6] },
+    ],
+    ring: { label: tri('چک‌لیست‌های کامل', 'Checklists complete', 'Listes complètes'), value: 0.88, note: tri('۲۲ از ۲۵', '22 of 25', '22 sur 25') },
+    trend: { title: tri('عدم‌انطباق‌های باز', 'Open nonconformities', 'Non-conformités ouvertes'), xs: MONTHS, actual: [16, 15, 14, 12, 11, 10, 9], planned: [15, 14, 13, 12, 11, 10, 9], unit: 'num' },
+    work: [{ label: tri('عدم‌انطباق برای تصمیم', 'NCRs to decide', 'NC à décider'), count: 2, urgent: true }, { label: tri('نقطه‌ی توقف برای آزادسازی', 'Hold points to release', 'Points d\'arrêt'), count: 4 }],
+    sections: [
+      { icon: ClipboardCheck, label: tri('بازرسی', 'Inspection', 'Contrôle'), items: [tri('چک‌لیست‌ها', 'Checklists', 'Listes'), tri('ورود کالا', 'Receiving', 'Réception')] },
+      { icon: BadgeCheck, label: tri('عدم‌انطباق', 'Nonconformity', 'Non-conformité'), items: [tri('NCR', 'NCRs', 'NC'), tri('اقدام اصلاحی', 'CAPA', 'CAPA')] },
+      { icon: FileCheck2, label: tri('سیستم', 'System', 'Système'), items: [tri('ممیزی‌ها', 'Audits', 'Audits'), tri('قالب‌ها', 'Templates', 'Modèles')] },
+    ],
+    feed: [{ who: 'u2', what: tri('چک‌لیست بتن‌ریزی را تأیید کرد', 'approved the concrete checklist', 'a approuvé la liste béton'), ago: 12 }, { who: 'u5', what: tri('NCR-014 را باز کرد', 'opened NCR-014', 'a ouvert NC-014'), ago: 38 }] },
+  { key: 'hr', accent: '#7559E0', icon: Users, title: tri('منابع انسانی', 'Human resources', 'Ressources humaines'), tagline: tri('حضور ماه آذر ۹۶٪ کامل است؛ ۳ روز ناهمخوان منتظر تصمیم است.', 'This month\'s attendance is 96% complete; 3 mismatched days wait for a decision.', 'Le pointage du mois est complet à 96 % ; 3 jours à arbitrer.'), action: tri('افزودن کارمند', 'Add an employee', 'Ajouter un salarié'),
+    kpis: [
+      { label: tri('کارکنان فعال', 'Active employees', 'Effectif'), value: 148, fmt: 'num', delta: 3.5, good: true, spark: [131, 134, 137, 140, 142, 145, 148] },
+      { label: tri('حاضر امروز', 'Present today', 'Présents'), value: 0.92, fmt: 'pct', delta: 1.0, good: true, spark: [0.88, 0.9, 0.89, 0.91, 0.9, 0.91, 0.92] },
+      { label: tri('ساعت اضافه‌کار ماه', 'Overtime this month', 'Heures sup.'), value: 412, fmt: 'num', delta: -6, good: true, spark: [520, 500, 480, 460, 440, 430, 412] },
+      { label: tri('مرخصی در جریان', 'On leave', 'En congé'), value: 7, fmt: 'num', delta: 0, good: true, spark: [5, 6, 8, 7, 6, 8, 7] },
+    ],
+    ring: { label: tri('کارکرد ماه تأییدشده', 'Month approved', 'Mois approuvé'), value: 0.96, note: tri('۱۴۲ از ۱۴۸', '142 of 148', '142 sur 148') },
+    trend: { title: tri('ساعت کار در برابر برنامه‌ی شیفت', 'Hours worked against the shift plan', 'Heures et planning'), xs: MONTHS, actual: [24.1, 24.8, 25.2, 25.0, 25.9, 26.4, 26.8], planned: [24, 24.5, 25, 25.5, 26, 26.5, 27], unit: 'num' },
+    work: [{ label: tri('روز ناهمخوان برای تصمیم', 'Mismatched days to decide', 'Jours à arbitrer'), count: 3, urgent: true }, { label: tri('درخواست مرخصی', 'Leave requests', 'Demandes de congé'), count: 6 }, { label: tri('ماه برای تأیید حقوق', 'Months to certify for payroll', 'Mois à certifier'), count: 2 }],
+    sections: [
+      { icon: Users, label: tri('کارکنان', 'People', 'Personnel'), items: [tri('پرونده‌ها', 'Records', 'Dossiers'), tri('قراردادها', 'Contracts', 'Contrats')] },
+      { icon: CalendarClock, label: tri('زمان', 'Time', 'Temps'), items: [tri('حضور و غیاب', 'Attendance', 'Pointage'), tri('شیفت‌ها', 'Shifts', 'Équipes'), tri('مرخصی', 'Leave', 'Congés')] },
+      { icon: HardHat, label: tri('کارگاه', 'Site', 'Chantier'), items: [tri('ثبت روزانه', 'Daily entry', 'Saisie'), tri('ساعت‌زنی', 'Time clock', 'Badgeuse')] },
+    ],
+    feed: [{ who: 'u6', what: tri('ماه آبان را برای حقوق تأیید کرد', 'certified November for payroll', 'a certifié novembre'), ago: 15 }, { who: 'u1', what: tri('مرخصی ۳ روزه را تأیید کرد', 'approved a 3-day leave', 'a approuvé un congé'), ago: 52 }] },
+];
+const NEW_EVENTS: Record<ModKey, Tri[]> = {
+  finance: [tri('دریافت از کارفرما را ثبت کرد', 'recorded a client receipt', 'a enregistré un encaissement'), tri('دسته‌ی پرداخت ۹ را ساخت', 'created payment batch 9', 'a créé le lot 9')],
+  hse: [tri('مشاهده‌ی ایمنی تازه ثبت کرد', 'logged a safety observation', 'a saisi une observation'), tri('اقدام ACT-77 را تأیید کرد', 'verified action ACT-77', 'a vérifié l\'action ACT-77')],
+  quality: [tri('نقطه‌ی توقف را آزاد کرد', 'released a hold point', 'a levé un point d\'arrêt'), tri('رسید کالا را بازرسی کرد', 'inspected a delivery', 'a contrôlé une réception')],
+  hr: [tri('روز ناهمخوان را تصمیم گرفت', 'decided a mismatched day', 'a arbitré un jour'), tri('فایل ساعت‌زنی را وارد کرد', 'imported the time-clock file', 'a importé la badgeuse')],
+};
+
+/* the reader asked the system for less motion */
+function useReducedMotion() {
+  const [r, setR] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => { const m = window.matchMedia('(prefers-reduced-motion: reduce)'); const h = () => setR(m.matches); m.addEventListener('change', h); return () => m.removeEventListener('change', h); }, []);
+  return r;
+}
+/* a number that counts up to its value (ease-out, 900 ms), once per value */
+function CountUp({ value, format }: { value: number; format: (v: number) => string }) {
+  const reduced = useReducedMotion();
+  const [v, setV] = useState(reduced ? value : 0);
+  useEffect(() => {
+    if (reduced) { setV(value); return; }
+    let raf = 0; const t0 = performance.now();
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / 900); setV(value * (1 - Math.pow(1 - k, 3))); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
+  }, [value, reduced]);
+  return <span className="num">{format(v)}</span>;
+}
+/* a ring for the one ratio that matters, drawn on arrival */
+function Ring({ value, accent, label, note }: { value: number; accent: string; label: string; note: string }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(value)); return () => cancelAnimationFrame(id); }, [value]);
+  const fmt = useFmt(); const r = 52; const c = 2 * Math.PI * r;
+  return (
+    <div className="flex items-center gap-5">
+      <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label={`${label} ${fmt.pct(value)}`} className="shrink-0 -rotate-90">
+        <circle cx="66" cy="66" r={r} fill="none" stroke="var(--line)" strokeWidth="12" />
+        <circle cx="66" cy="66" r={r} fill="none" stroke={accent} strokeWidth="12" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - shown)} className="pax-ring" />
+      </svg>
+      <div className="min-w-0"><div className="num text-3xl font-semibold tracking-tight">{fmt.pct(value)}</div><div className="text-sm text-fg">{label}</div><div className="text-xs text-fg-2">{note}</div></div>
+    </div>
+  );
+}
+const rise = (i: number): CSSProperties => ({ animationDelay: `${60 + i * 55}ms` });
+
+export function ModuleHomeScreen() {
+  const { L, t, rtl, lang } = useL();
+  const fmt = useFmt();
+  const [key, setKey] = useState<ModKey>('finance');
+  const m = MODS.find((x) => x.key === key)!;
+  const [feed, setFeed] = useState(m.feed);
+  const tick = useRef(0);
+  useEffect(() => { setFeed(m.feed); tick.current = 0; }, [m]);
+  /* the activity of the module arrives live (sample events every 7 seconds) */
+  useEffect(() => {
+    const id = window.setInterval(() => { const ev = NEW_EVENTS[key][tick.current++ % NEW_EVENTS[key].length]!; setFeed((f) => [{ who: `u${1 + (tick.current % 6)}`, what: ev, ago: 0 }, ...f].slice(0, 6)); }, 7000);
+    return () => window.clearInterval(id);
+  }, [key]);
+  const value = (k: Kpi, v: number) => (k.fmt === 'money' ? fmt.compact(v) : k.fmt === 'pct' ? fmt.pct(v) : k.fmt === 'days' ? `${fmt.num(Math.round(v))} ${t('روز', 'd', 'j')}` : Number.isInteger(k.value) ? fmt.num(Math.round(v)) : fmt.num1(v));
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? t('صبح بخیر', 'Good morning', 'Bonjour') : hour < 18 ? t('عصر بخیر', 'Good afternoon', 'Bon après-midi') : t('شب بخیر', 'Good evening', 'Bonsoir');
+  const Chevron = rtl ? ChevronLeft : ChevronRight;
+  const style = useMemo(() => ({ '--mod': m.accent } as CSSProperties), [m.accent]);
+  const Icon = m.icon;
+  return (
+    <Shell crumbs={[{ label: L(tri('خانه‌ی ماژول', 'Module home', 'Accueil du module')) }]}>
+      <div key={key} style={style} className="mx-auto flex max-w-[1240px] flex-col gap-5 p-[var(--page-pad)]" data-module-home={key}>
+        {/* the module switch of the preview */}
+        <div role="tablist" aria-label="module" className="flex w-fit gap-1 rounded-full border border-line bg-surface p-1 text-sm">
+          {MODS.map((x) => (
+            <button key={x.key} role="tab" aria-selected={x.key === key} onClick={() => setKey(x.key)} style={{ '--mod': x.accent } as CSSProperties}
+              className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-all duration-300', x.key === key ? 'bg-[var(--mod)] text-white shadow-[0_6px_18px_-8px_var(--mod)]' : 'text-fg-2 hover:bg-surface-2')}>
+              <x.icon className="size-3.5" />{L(x.title)}
+            </button>
+          ))}
+        </div>
+
+        {/* hero: the module's accent over a quiet geometric pattern */}
+        <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+6px)] p-6 text-white shadow-[0_24px_60px_-30px_var(--mod)] sm:p-8"
+          style={{ background: 'linear-gradient(135deg, color-mix(in oklab, var(--mod) 92%, black) 0%, var(--mod) 55%, color-mix(in oklab, var(--mod) 70%, white) 100%)' }}>
+          <svg aria-hidden className="pax-drift absolute inset-0 size-full opacity-[0.14]"><defs><pattern id="pax-grid" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M0 14h28M14 0v28" stroke="white" strokeWidth="0.8" /><circle cx="14" cy="14" r="1.6" fill="white" /></pattern></defs><rect width="100%" height="100%" fill="url(#pax-grid)" /></svg>
+          <div aria-hidden className="absolute -end-16 -top-24 size-72 rounded-full bg-white/10 blur-2xl" />
+          <div className="relative flex flex-wrap items-end justify-between gap-4">
+            <div className="min-w-0">
+              <div className="mb-2 flex items-center gap-2 text-sm text-white/80"><span className="grid size-8 place-items-center rounded-xl bg-white/15 backdrop-blur"><Icon className="size-4" /></span>{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</div>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{L(m.title)}</h1>
+              <p className="mt-1.5 max-w-xl text-sm text-white/85"><Sparkles className="me-1 inline size-3.5" />{L(m.tagline)}</p>
+            </div>
+            <Button className="pax-press bg-white text-[var(--mod)] shadow-sm hover:bg-white/90"><Plus className="size-4" />{L(m.action)}</Button>
+          </div>
+        </section>
+
+        {/* KPIs that count up, with their trend */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {m.kpis.map((k, i) => {
+            const Arrow = k.delta >= 0 ? ArrowUpRight : ArrowDownRight;
+            return (
+              <button key={k.label.en} type="button" style={rise(i + 1)} className="pax-rise pax-lift group relative min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-4 text-start">
+                <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-[var(--mod)] opacity-0 transition-opacity group-hover:opacity-100" />
+                <span className="block truncate text-xs font-medium text-fg-2">{L(k.label)}</span>
+                <span className="mt-1 flex items-end justify-between gap-2">
+                  <span className="text-xl font-semibold tracking-tight sm:text-2xl"><CountUp value={k.value} format={(v) => value(k, v)} /></span>
+                  <span className="pax-draw text-[var(--mod)]"><Sparkline values={k.spark} width={64} height={24} color="var(--mod)" /></span>
+                </span>
+                <span className={cn('mt-1 inline-flex items-center gap-0.5 text-xs font-medium', k.delta === 0 ? 'text-fg-2' : k.good ? 'text-success' : 'text-danger')}>
+                  <Arrow className="size-3.5" />{k.delta === 0 ? t('بدون تغییر', 'no change', 'stable') : `${fmt.num1(Math.abs(k.delta))}٪ ${t('نسبت به ماه قبل', 'vs last month', 'vs mois dernier')}`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-3">
+          {/* the trend, from the shared visualization layer */}
+          <section style={rise(5)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4 lg:col-span-2">
+            <h2 className="mb-2 text-sm font-semibold">{L(m.trend.title)}</h2>
+            <LineChart xs={m.trend.xs} height={230} xLabel={(x) => fmt.month(x)} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num1(v)} ariaLabel={L(m.trend.title)} legend
+              series={[{ label: t('واقعی', 'Actual', 'Réel'), values: m.trend.actual, role: 'actual' }, { label: t('برنامه', 'Plan', 'Plan'), values: m.trend.planned, role: 'planned' }]} />
+          </section>
+          <section style={rise(6)} className="pax-rise flex flex-col justify-center gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-5">
+            <Ring value={m.ring.value} accent={m.accent} label={L(m.ring.label)} note={L(m.ring.note)} />
+          </section>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-3">
+          {/* the work waiting */}
+          <section style={rise(7)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4">
+            <h2 className="mb-2 text-sm font-semibold">{t('منتظر شما', 'Waiting for you', 'En attente de vous')}</h2>
+            <ul className="flex flex-col gap-1">{m.work.map((w) => (
+              <li key={w.label.en}><button type="button" className="pax-press group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start text-sm hover:bg-surface-2">
+                <span className={cn('num grid h-7 min-w-7 place-items-center rounded-full px-2 text-xs font-semibold', w.urgent ? 'pax-pulse bg-danger text-white' : 'bg-[color-mix(in_oklab,var(--mod)_14%,transparent)] text-[var(--mod)]')}>{fmt.num(w.count)}</span>
+                <span className="flex-1">{L(w.label)}</span><Chevron className="size-4 text-fg-3 transition-transform group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5" />
+              </button></li>))}</ul>
+          </section>
+          {/* the module's sections */}
+          <section style={rise(8)} className="pax-rise grid gap-3 sm:grid-cols-3 lg:col-span-2 lg:grid-cols-3">
+            {m.sections.map((s) => (
+              <div key={s.label.en} className="pax-lift rounded-[var(--radius-card)] border border-line bg-surface p-4">
+                <span className="mb-2 grid size-9 place-items-center rounded-xl bg-[color-mix(in_oklab,var(--mod)_12%,transparent)] text-[var(--mod)]"><s.icon className="size-4" /></span>
+                <div className="text-sm font-semibold">{L(s.label)}</div>
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">{s.items.map((x) => <a key={x.en} href="#" onClick={(e) => e.preventDefault()} className="text-[var(--mod)] hover:underline">{L(x)}</a>)}</div>
+              </div>
+            ))}
+          </section>
+        </div>
+
+        {/* live activity */}
+        <section style={rise(9)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="pax-live size-2 rounded-full bg-success" />{t('فعالیت زنده', 'Live activity', 'Activité en direct')}</h2>
+          <ul className="flex flex-col">{feed.map((f, i) => (
+            <li key={`${f.what.en}-${i}-${feed.length}`} className={cn('flex items-center gap-3 border-b border-line py-2 text-sm last:border-0', i === 0 && f.ago === 0 && 'pax-slide')}>
+              <Av id={f.who} size={26} /><span className="flex-1">{L(f.what)}</span>
+              <span className="text-xs text-fg-3">{f.ago === 0 ? t('همین حالا', 'just now', 'à l\'instant') : `${fmt.num(f.ago)} ${t('دقیقه پیش', 'min ago', 'min')}`}</span>
+            </li>))}</ul>
+        </section>
+        <p className="text-center text-2xs text-fg-3">{lang === 'fa' ? 'نمونه‌ی طراحی با داده‌ی ساختگی؛ با «کاهش حرکت» در تنظیمات سیستم، همه‌ی حرکت‌ها خاموش می‌شوند.' : 'Design sample with synthetic data; with "reduce motion" in the system settings, all motion is off.'}</p>
+      </div>
+    </Shell>
+  );
+}
+export type { ReactNode };
