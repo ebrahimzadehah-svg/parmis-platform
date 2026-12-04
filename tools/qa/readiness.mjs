@@ -65,7 +65,7 @@ function browser(config, label, environment = 'local synthetic (real web app and
   if (!existsSync(file)) return { label, total: 0, passed: 0, failed: 0, tests: [], error: 'no result' };
   const j = JSON.parse(readFileSync(file, 'utf8')); rmSync(file, { force: true });
   const tests = [];
-  const walk = (s) => { for (const sp of s.specs ?? []) for (const t of sp.tests ?? []) { const r = t.results?.at(-1); tests.push({ title: sp.title, file: sp.file, status: r?.status ?? 'skipped', ms: r?.duration ?? 0 }); } for (const c of s.suites ?? []) walk(c); };
+  const walk = (s) => { for (const sp of s.specs ?? []) for (const t of sp.tests ?? []) { const r = t.results?.at(-1); tests.push({ title: sp.title, file: sp.file, status: r?.status ?? 'skipped', ms: r?.duration ?? 0, ...(r?.status && r.status !== 'passed' && r.status !== 'skipped' ? { error: String(r.errors?.[0]?.message ?? r.error?.message ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').filter(Boolean).slice(0, 3).join(' | ').slice(0, 400) } : {}) }); } for (const c of s.suites ?? []) walk(c); };
   for (const s of j.suites ?? []) walk(s);
   const passed = tests.filter((t) => t.status === 'passed').length;
   return { label, environment, total: tests.length, passed, failed: tests.length - passed,
