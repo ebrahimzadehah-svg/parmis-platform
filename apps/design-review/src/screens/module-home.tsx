@@ -210,7 +210,7 @@ function DayClock() {
   const moonName = `${L(MOON[moon.name]!)} · ${new Intl.NumberFormat(loc, { style: 'percent' }).format(moon.illumination)}`;
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-2" data-day-clock>
-      {day ? <SunGlyph label={t('روز', 'Day', 'Jour')} /> : dusk ? <SunGlyph setting label={t('غروب', 'Dusk', 'Crépuscule')} /> : <MoonGlyph at={now} label={moonName} />}
+      {day ? <SunGlyph size={20} label={t('روز', 'Day', 'Jour')} /> : dusk ? <SunGlyph size={20} setting label={t('غروب', 'Dusk', 'Crépuscule')} /> : <MoonGlyph size={18} at={now} label={moonName} />}
       {!day && !dusk && <span title={moonName}>{L(MOON[moon.name]!)}</span>}
       {!day && !dusk && <span className="text-fg-3">·</span>}
       <span>{CITY[here] ? `${CITY[here]} ` : ''}<span className="num font-[510] text-fg">{time()}</span></span>
@@ -348,16 +348,6 @@ export function ModuleHomeScreen() {
             ))}
           </section>
 
-        {/* review only: every sky the header can show, so the owner sees the sun at night and the moon by day */}
-        <section className="rounded-[var(--radius-card)] border border-dashed border-line bg-surface p-4" data-sky-samples>
-          <h2 className="mb-3 text-[13px] font-[510] text-fg">{t('نمونه‌ی آسمانِ سرصفحه (فقط برای بازبینی)', 'Every sky of the header (review only)', 'Tous les ciels de l\'en-tête (revue)')}</h2>
-          <div className="flex flex-wrap items-end gap-6 text-center text-2xs text-fg-2">
-            <div className="flex flex-col items-center gap-1.5"><SunGlyph size={44} label="day" /><span>{t('روز', 'Day', 'Jour')}</span></div>
-            <div className="flex flex-col items-center gap-1.5"><SunGlyph size={44} setting label="dusk" /><span>{t('غروب', 'Dusk', 'Crépuscule')}</span></div>
-            {[0, 3.7, 7.4, 11, 14.8, 18.5, 22.1, 25.8].map((d) => { const at = new Date(Date.UTC(2024, 3, 8, 18, 21) + d * 86_400_000); return (
-              <div key={d} className="flex flex-col items-center gap-1.5"><MoonGlyph size={44} at={at} label="moon" /><span>{L(SKY_NAMES[moonPhase(at).name]!)}</span></div>); })}
-          </div>
-        </section>
         <p className="text-center text-2xs text-fg-3">{lang === 'fa' ? 'نمونه‌ی طراحی با داده‌ی ساختگی؛ با «کاهش حرکت» در تنظیمات سیستم، همه‌ی حرکت‌ها خاموش می‌شوند.' : 'Design sample with synthetic data; with "reduce motion" in the system settings, all motion is off.'}</p>
       </div>
     </Shell>
