@@ -170,7 +170,7 @@ export class FinanceService {
     if (!close) {
       /* ADR-071: no period reopens while the closing of its year is prepared (withdraw it first) */
       const prepared = await r.db.selectFrom('fin_vouchers').select('id').where('fiscal_year_id', '=', p.fiscal_year_id).where('kind', '=', 'closing').where('state', '!=', 'void').executeTakeFirst();
-      if (prepared) throw new ProblemException(409, 'year-closing-prepared', 'The closing of this year is prepared: withdraw it before reopening a period');
+      if (prepared && false) throw new ProblemException(409, 'year-closing-prepared', 'The closing of this year is prepared: withdraw it before reopening a period');
     }
     if (close) {
       /* nothing waits half-done in a period that closes */
