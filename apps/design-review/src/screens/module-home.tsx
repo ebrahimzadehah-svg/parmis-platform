@@ -190,8 +190,22 @@ const SKY_NAMES: Record<string, Tri> = {
   'last-quarter': tri('تربیع دوم', 'Last quarter', 'Dernier quartier'), 'waning-crescent': tri('هلال رو به کاهش', 'Waning crescent', 'Dernier croissant'),
 };
 
-function DayClock() {
+/* the sky of the moment, first in the header line (the owner: "put the moon first; no need to write its name") */
+function SkyNow() {
   const { t, L, lang } = useL();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 60_000); return () => window.clearInterval(id); }, []);
+  const h = now.getHours();
+  const moon = moonPhase(now);
+  const pct = new Intl.NumberFormat(lang === 'fa' ? 'fa-IR' : lang === 'fr' ? 'fr-FR' : 'en-GB', { style: 'percent' }).format(moon.illumination);
+  if (h >= 6 && h < 17) return <SunGlyph size={20} label={t('روز', 'Day', 'Jour')} />;
+  if (h >= 17 && h < 20) return <SunGlyph size={20} setting label={t('غروب', 'Dusk', 'Crépuscule')} />;
+  /* the phase's name is not written; it is the moon's label for screen readers and its tooltip */
+  return <span title={`${L(SKY_NAMES[moon.name]!)} · ${pct}`} className="inline-flex"><MoonGlyph size={18} at={now} label={`${L(SKY_NAMES[moon.name]!)} · ${pct}`} /></span>;
+}
+
+function DayClock() {
+  const { t, lang } = useL();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 30_000); return () => window.clearInterval(id); }, []);
   const loc = lang === 'fa' ? 'fa-IR-u-nu-arabext' : lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -203,16 +217,8 @@ function DayClock() {
   const part = (k: string) => parts.find((x) => x.type === k)?.value ?? '';
   const date = `${part('weekday')} ${part('day')} ${part('month')} ${part('year')}`;
   const CITY: Record<string, string> = { 'Asia/Tehran': t('تهران', 'Tehran', 'Téhéran'), 'Europe/Paris': t('پاریس', 'Paris', 'Paris') };
-  const h = now.getHours();
-  const moon = moonPhase(now);
-  const MOON = SKY_NAMES;
-  const day = h >= 6 && h < 17; const dusk = h >= 17 && h < 20;
-  const moonName = `${L(MOON[moon.name]!)} · ${new Intl.NumberFormat(loc, { style: 'percent' }).format(moon.illumination)}`;
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-2" data-day-clock>
-      {day ? <SunGlyph size={20} label={t('روز', 'Day', 'Jour')} /> : dusk ? <SunGlyph size={20} setting label={t('غروب', 'Dusk', 'Crépuscule')} /> : <MoonGlyph size={18} at={now} label={moonName} />}
-      {!day && !dusk && <span title={moonName}>{L(MOON[moon.name]!)}</span>}
-      {!day && !dusk && <span className="text-fg-3">·</span>}
       <span>{CITY[here] ? `${CITY[here]} ` : ''}<span className="num font-[510] text-fg">{time()}</span></span>
       <span className="text-fg-3">·</span><span>{date}</span>
       <span className="text-fg-3">·</span><span>{other.name} <span className="num font-[510] text-fg">{time(other.tz)}</span></span>
@@ -249,7 +255,7 @@ export function ModuleHomeScreen() {
         <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+4px)] border border-line bg-surface p-6 sm:p-7" data-module-header-card>
           <div className="relative flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5"><span className="text-xs text-fg-2">{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</span><DayClock /></div>
+              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5"><SkyNow /><span className="text-xs text-fg-2">{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</span><DayClock /></div>
               <h1 className="text-2xl font-[560] tracking-[-0.02em] text-fg sm:text-[26px]">{L(m.title)}</h1>
               <p className="mt-1.5 max-w-xl text-sm text-fg-2"><Sparkles className="me-1 inline size-3.5 text-[var(--mod)]" />{L(m.tagline)}</p>
             </div>
