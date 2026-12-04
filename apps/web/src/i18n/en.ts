@@ -26,6 +26,7 @@ export const en = {
     "voucher-invalid": "The voucher is not valid: see the lines.",
     "not-enabled": "This company does not use this part.",
     "periods-open": "Some periods of the year are still open.", "year-closing-prepared": "The closing of this year is prepared: withdraw it first.", "closing-not-posted": "The closing vouchers are not all posted yet.", "closing-posted": "A closing voucher is posted already: close the year instead.", "closing-stale": "Some balances are not closed: withdraw and prepare the closing again.", "books-unbalanced": "The posted vouchers do not balance.", "year-closed": "The fiscal year of this date is closed.",
+    "rate-missing": "A rate is missing for the date.", "revaluation-pending": "A revaluation voucher waits to be posted.",
     "period-closed": "The period of this date is closed.",
     "open-vouchers": "Some vouchers of the period are not posted yet.",
     "no-fiscal-year": "No fiscal year covers this date: open it in Fiscal periods.",
@@ -538,6 +539,12 @@ export const en = {
     tab: 'Payments', requests: 'Payment requests', state: 'State', all: 'All', states: { submitted: 'Waiting', approved: 'Approved', rejected: 'Rejected', batched: 'In a batch', paid: 'Paid' }, newRequest: 'Request a payment', newBatch: 'Make a payment batch', none: 'No payment request.', payee: 'Payee', amount: 'Amount', due: 'Due', reason: 'Reason', bankPending: 'bank change waiting', noIban: 'no approved IBAN', approve: 'Approve', reject: 'Reject',
     batches: 'Payment batches', batchesHint: 'The bank file is taken to the bank by a person; PAX moves no money. Once the bank has paid, record it here: each payment is booked and settles its invoices.', noBatches: 'No batch yet.', bank: 'Bank', count: 'Payments', total: 'Total', batchStates: { open: 'Open', exported: 'File taken', paid: 'Paid' }, bankFile: 'Bank file', markPaid: 'Record as paid',
     requestHelp: 'Approved by someone other than you. With invoices ticked, the amount is what they still owe and never more.', send: 'Send', noOpenInvoice: 'No open purchase invoice of this payee.', open: 'open', batchHelp: 'Approved requests for one bank. A payee with a bank change waiting or without an approved IBAN cannot be paid yet.', makeBatch: 'Make the batch', noApproved: 'No approved request.', paidHelp: 'Recorded by someone other than the approvers. Payments:', paidOn: 'Paid on',
+  },
+  fx: {
+    tab: 'Exchange', title: 'Revaluation of foreign-currency accounts', date: 'Date', hint: 'Only the accounts the chart marks with a foreign currency (bank, cash box, notes and payables in currency) are revalued: their currency balance at the latest rate on or before the date, against their book balance. The difference is made into one draft voucher, gains and losses on the accounts below.',
+    missing: 'No rate on or before this date for: {c}. Add it below.', pending: 'A revaluation voucher waits to be posted; post it first.', voucher: 'Voucher', none: 'No foreign-currency account has a balance.',
+    account: 'Account', currency: 'Currency', fxBalance: 'Currency balance', bookBalance: 'Book balance', rate: 'Rate', target: 'Revalued', difference: 'Difference', gain: 'Gain account', loss: 'Loss account', run: 'Revalue', made: 'The revaluation voucher is made (draft).', nothing: 'Nothing to revalue at these rates.',
+    rates: 'Exchange rates', addRate: 'Add a rate', noRates: 'No rate yet.', source: 'Source', rateHelp: 'One unit of the currency in the book\u2019s currency, on that date (for example the central bank\u2019s rate). Entering it again for the same date replaces it.',
   },
   yearEnd: {
     title: 'Closing the year', profit: 'profit {a}', loss: 'loss {a}', openPeriods: '{n} period(s) still open: close them first.', periodsClosed: 'Every period is closed.', waiting: '{n} voucher(s) not posted yet.', allPosted: 'Every voucher is posted.', unbalanced: 'The posted vouchers do not balance.',

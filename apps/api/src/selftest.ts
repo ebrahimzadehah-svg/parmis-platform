@@ -3260,6 +3260,33 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           && lateWithdraw === 'closing-posted' && stmEnd.result === '1500000' && stmEnd.balanced && yrs.items.find((x) => x.year === 1405)?.state === 'closed' && yrs.items.some((x) => x.year === 1406)
           && cash1406.closing === '11500000' && stm1406.assets === '11500000' && stm1406.balanced && stm1406.result === '0' && lateVoucher === 'year-closed',
         JSON.stringify({ res: resV.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]), lateWithdraw, stmEnd: [stmEnd.result, stmEnd.balanced], years: yrs.items.map((x) => [x.year, x.state]), cash: cash1406.closing, stm1406: [stm1406.assets, stm1406.result, stm1406.balanced], lateVoucher }));
+      /* ---------- F-6b: revaluation of foreign-currency accounts (ADR-072), in the next year of the same company ---------- */
+      const { FxRevaluationService } = await import('./modules/finance/application/fx-revaluation.service');
+      const fxs = app.get(FxRevaluationService);
+      await fin.saveAccount(ctxOf(pm), leY, { code: '111002', name: 'موجودی نزد بانک‌ها - ارزی', currency: 'USD' });
+      await fin.saveAccount(ctxOf(pm), leY, { code: '211003', name: 'اسناد پرداختنی ارزی', currency: 'USD' });
+      const FX = (account: string, debit: string, credit: string, fxAmount: string) => ({ account, debit, credit, details: [] as (string | null)[], currency: 'USD', fxAmount, rate: '100000' });
+      const postFx = async (date: string, lines: { account: string; debit: string; credit: string; details: (string | null)[] }[]) => { const v = await fin.createVoucher(ctxOf(planner), leY, { date, description: 'selftest fx', state: 'draft', lines }); await fin.step(ctxOf(planner), v.id, 'check', null, (await fin.voucher(ctxOf(pm), v.id)).version); await fin.step(ctxOf(pm), v.id, 'post', null, (await fin.voucher(ctxOf(pm), v.id)).version); };
+      await postFx('2027-04-01', [FX('111002', '10000000', '0', '100'), L('311001', '0', '10000000')]);
+      await postFx('2027-04-05', [FX('111002', '5000000', '0', '50'), FX('211003', '0', '5000000', '50')]);
+      const accRate = await slug(fxs.saveRate(ctxOf(planner), leY, { currency: 'USD', date: '2027-04-30', rate: '120000', source: null }));
+      await fxs.saveRate(ctxOf(pm), leY, { currency: 'USD', date: '2027-04-30', rate: '120000', source: 'selftest' });
+      const pvEarly = await fxs.preview(ctxOf(pm), leY, '2027-04-29');
+      const pv = await fxs.preview(ctxOf(pm), leY, '2027-04-30');
+      const earlyRun = await slug(fxs.run(ctxOf(planner), leY, { date: '2027-04-29', gainAccount: '621101', lossAccount: '621101' }));
+      const badGain = await slug(fxs.run(ctxOf(planner), leY, { date: '2027-04-30', gainAccount: '111001', lossAccount: '621101' }));
+      const fxRun1 = await fxs.run(ctxOf(planner), leY, { date: '2027-04-30', gainAccount: '621101', lossAccount: '621101' });
+      const fxAgain = await slug(fxs.run(ctxOf(planner), leY, { date: '2027-04-30', gainAccount: '621101', lossAccount: '621101' }));
+      const fxv = await fin.voucher(ctxOf(pm), fxRun1.voucherId!);
+      await fin.step(ctxOf(planner), fxv.id, 'check', null, fxv.version); await fin.step(ctxOf(pm), fxv.id, 'post', null, (await fin.voucher(ctxOf(pm), fxv.id)).version);
+      const fxRun2 = await fxs.run(ctxOf(planner), leY, { date: '2027-04-30', gainAccount: '621101', lossAccount: '621101' });
+      const fxBank = await fin.ledger(ctxOf(pm), leY, { account: '111002', from: '2027-03-21', to: '2027-04-30' });
+      record('fx revaluation: rates are entered by the chief accountant; without a rate on or before the date nothing is made; the USD bank (150 USD) and payable (50 USD) at 120,000 give +3,000,000 and -1,000,000, net gain 2,000,000 on 621101; a gain account must be a result account (ADR-072)',
+        accRate === 'permission-denied' && pvEarly.missing.join() === 'USD' && earlyRun === 'rate-missing' && badGain === 'validation' && pv.items.map((x) => x.adjustment).join() === '3000000,-1000000'
+          && fxRun1.lines === 3 && fxv.state === 'draft' && fxv.lines.find((l) => l.account === '111002')?.debit === '3000000' && fxv.lines.find((l) => l.account === '211003')?.credit === '1000000' && fxv.lines.find((l) => l.account === '621101')?.credit === '2000000',
+        JSON.stringify({ accRate, early: pvEarly.missing, earlyRun, badGain, adj: pv.items.map((x) => x.adjustment), fxRun1, lines: fxv.lines.map((l) => [l.account, l.debit, l.credit]) }));
+      record('fx revaluation: no second revaluation while the first waits to be posted; posted, a new run at the same rate finds nothing; the bank is worth 18,000,000 (ADR-072)',
+        fxAgain === 'revaluation-pending' && fxRun2.voucherId === null && fxBank.closing === '18000000', JSON.stringify({ fxAgain, fxRun2, bank: fxBank.closing }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

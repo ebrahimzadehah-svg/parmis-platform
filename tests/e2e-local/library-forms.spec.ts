@@ -511,3 +511,30 @@ test('year end: missing steps, prepared vouchers, final close with confirmation'
   await dlg.getByRole('button', { name: 'Close the year' }).click();
   await expect.poll(() => closed).toBe('POST');
 });
+
+/* ADR-072: revaluation: the preview shows each account's difference; a missing rate blocks the run and is named; the
+   run sends the date and the gain/loss accounts; a rate is sent as typed (Persian digits and separators cleaned) */
+test('fx revaluation: preview, missing rate, run, rate entry', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Exchange' }).click();
+  await page.getByLabel('Date', { exact: true }).fill('2027-04-30');
+  await expect(page.locator('[data-fx-row="111002"] [data-fx-adjustment]')).toHaveText('3,000,000');
+  await expect(page.locator('[data-fx-row="211003"]')).toContainText('S-1');
+  await expect(page.locator('[data-fx-row="211003"] [data-fx-adjustment]')).toHaveText('-1,000,000');
+  let ran: unknown = null;
+  await page.route('**/v1/finance/entities/le1/fx/revalue', async (r) => { ran = r.request().postDataJSON(); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"voucherId":"v9","lines":3}' }); });
+  await page.locator('[data-fx-run]').click();
+  await expect.poll(() => ran).toEqual({ date: '2027-04-30', gainAccount: '621101', lossAccount: '621101' });
+  await page.getByLabel('Date', { exact: true }).fill('2027-04-29');
+  await expect(page.locator('[data-fx-missing]')).toContainText('USD');
+  await expect(page.locator('[data-fx-run]')).toBeDisabled();
+  let rate: unknown = null;
+  await page.route('**/v1/finance/entities/le1/fx/rates', async (r) => { rate = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-new-rate]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Currency').selectOption('USD');
+  await dlg.getByLabel('Date').fill('2027-04-29');
+  await dlg.getByLabel('Rate').fill('۱۱۸٬۵۰۰');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => rate).toEqual({ currency: 'USD', date: '2027-04-29', rate: '118500', source: null });
+});
