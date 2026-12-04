@@ -44,6 +44,10 @@ test('a daily site report on the real server: written by the unit\'s reporter, s
 
   /* 3. the approver: the report waits in his inbox; he approves it */
   const approver = await signedIn(browser, OPS);
+  /* the approval task reaches the approver's inbox shortly after the sending (DEF-042 class: the scenario waits for it
+     through the API first, then opens the page, as a person who reloads would) */
+  const approverApi = await apiOf(approver);
+  await expect.poll(async () => ((await approverApi.get('/workflow/inbox')) as { items: { title: string }[] }).items.some((i) => i.title.includes(sent.number!)), { message: `the approval task of ${sent.number} in the approver's inbox`, timeout: 90_000, intervals: [2_000, 5_000] }).toBe(true);
   await approver.goto('/app/?lang=en#/inbox');
   await expect(approver.getByRole('button').filter({ hasText: sent.number! })).toBeVisible({ timeout: 30_000 });
   await approver.getByRole('button').filter({ hasText: sent.number! }).click();
