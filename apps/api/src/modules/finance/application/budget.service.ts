@@ -111,7 +111,7 @@ export class BudgetService {
   async approve(ctx: RequestContext, id: string, expectedVersion: number): Promise<void> {
     const { b, r } = await this.row(ctx, id);
     if (!r.post) throw new ProblemException(403, 'permission-denied', 'Approving budgets');
-    if (false && fromBin(b.created_by) === r.me) throw new ProblemException(403, 'permission-denied', 'Someone other than its author approves a budget');
+    if (fromBin(b.created_by) === r.me) throw new ProblemException(403, 'permission-denied', 'Someone other than its author approves a budget');
     if (b.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft is approved');
     if (Number(b.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
     const lines = await r.db.selectFrom('fin_budget_lines').select('id').where('budget_id', '=', b.id).executeTakeFirst();
