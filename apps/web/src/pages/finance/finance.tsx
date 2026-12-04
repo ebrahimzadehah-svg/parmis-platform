@@ -14,6 +14,7 @@ import { Decimal } from '@pax/domain';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { ChequesView, TreasuryView } from './treasury';
+import { ReconciliationView } from './reconciliation';
 
 type State = 'note' | 'draft' | 'checked' | 'posted' | 'void';
 const STATE_TONE: Record<State, Tone> = { note: 'neutral', draft: 'warning', checked: 'info', posted: 'success', void: 'neutral' };
@@ -82,13 +83,14 @@ function Setup({ e }: { e: Entity }) {
 function Books({ e, book }: { e: Entity; book: Book }) {
   const { t } = useT();
   const f = t.finance;
-  const [view, setView] = useState<'vouchers' | 'treasury' | 'cheques' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
+  const [view, setView] = useState<'vouchers' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
   return (
     <div className="flex flex-col gap-4">
-      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'treasury', 'cheques', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : f.views[k] }))} /></div>
+      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'treasury', 'cheques', 'reconciliation', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k] }))} /></div>
       {view === 'vouchers' && <Vouchers e={e} book={book} />}
       {view === 'treasury' && <TreasuryView e={e} />}
       {view === 'cheques' && <ChequesView e={e} />}
+      {view === 'reconciliation' && <ReconciliationView e={e} />}
       {view === 'chart' && <Chart e={e} />}
       {view === 'details' && <Details e={e} />}
       {view === 'trial' && <Trial e={e} book={book} />}

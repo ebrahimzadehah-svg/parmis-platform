@@ -297,3 +297,30 @@ test('treasury: balances, a receipt, a cheque deposited, its history and its all
   await sd.getByRole('button', { name: 'Deposit' }).click();
   await expect.poll(() => step).toEqual({ step: 'deposit', date: '2026-05-15', treasuryId: '00000000-0000-7000-8000-0000000000b1', endorseeAccount: null, endorseeDetails: [], note: null, expectedVersion: 1 });
 });
+
+/* ADR-065: reconciliation: the difference against the statement balance typed; a statement line matched by hand with a
+   book line (sent); a statement previewed (its rejected row with its line) then imported */
+test('bank reconciliation: the difference, a match by hand, a statement previewed then imported', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Bank reconciliation' }).click();
+  await page.getByLabel('Statement balance').fill('11,450,000');
+  await expect(page.locator('[data-rec-difference]')).toContainText('0');
+  await page.getByLabel('Statement balance').fill('11400000');
+  await expect(page.locator('[data-rec-difference]')).toContainText('-50,000');
+  let pair: unknown = null;
+  await page.route('**/v1/finance/entities/le1/banks/*/match', async (r) => { pair = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await expect(page.locator('[data-match]')).toHaveCount(0);
+  await page.locator('[data-statement-line="-400000"] input[type=radio]').check();
+  await page.locator('[data-book-line="-400000"] input[type=radio]').check();
+  await page.locator('[data-match]').click();
+  await expect.poll(() => pair).toEqual({ statementLineId: '00000000-0000-7000-8000-0000000000s8', voucherLineId: '00000000-0000-7000-8000-0000000000k1' });
+  const bodies: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/statement') && r.method() === 'POST') bodies.push(r.url().endsWith('/preview') ? 'preview' : 'import'); });
+  await expect(page.locator('[data-statement-import]')).toBeDisabled();
+  await page.locator('[data-statement-file]').setInputFiles({ name: 'may.csv', mimeType: 'text/csv', buffer: Buffer.from('date,amount,description,reference\n2026-05-05,3000000,Transfer,INV-9\n') });
+  await page.locator('[data-statement-preview]').click();
+  await expect(page.locator('[data-statement-rejects]')).toContainText('unreadable date');
+  await page.locator('[data-statement-import]').click();
+  await expect(page.locator('[data-statement-result="imported"]')).toContainText('Matched: 3');
+  expect(bodies).toEqual(['preview', 'import']);
+});

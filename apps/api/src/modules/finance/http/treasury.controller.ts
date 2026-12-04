@@ -5,6 +5,7 @@ import { Authenticated } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { TreasuryService } from '../application/treasury.service';
+import { BankReconciliationService } from '../application/bank-reconciliation.service';
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -17,10 +18,16 @@ const txnBody = z.strictObject({ kind: z.enum(['receipt', 'payment', 'transfer']
 const chequeBody = z.strictObject({ direction: z.enum(['received', 'issued']), number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable(), dueDate: date, date, amount, partyAccount: code, partyDetails: dets, treasuryId: uuid.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
 const stepBody = z.strictObject({ step: z.enum(['deposit', 'clear', 'bounce', 'return', 'endorse', 'cancel']), date, treasuryId: uuid.nullable().optional(), endorseeAccount: code.nullable().optional(), endorseeDetails: dets, note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
 
+const col = z.number().int().min(1).max(50);
+const stMapping = z.strictObject({ delimiter: z.enum([',', ';', '\t']), header: z.boolean(), dateColumn: col, dateFormat: z.enum(['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY/MM/DD', 'DD.MM.YYYY']), amountColumn: col.nullable(), inColumn: col.nullable(), outColumn: col.nullable(), descriptionColumn: col.nullable(), referenceColumn: col.nullable(), decimalComma: z.boolean() })
+  .refine((m) => !!m.amountColumn || (!!m.inColumn && !!m.outColumn), { message: 'An amount column, or both in and out columns' });
+const stBody = z.strictObject({ fileName: z.string().min(1).max(200), text: z.string().min(1).max(1_000_000), mapping: stMapping });
+const signed = z.string().regex(/^-?\d{1,20}(\.\d{1,4})?$/);
+
 /* Treasury, step F-2a (ADR-064): the service checks the rights at the legal entity */
 @Controller('v1/finance')
 export class TreasuryController {
-  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService) {}
+  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService) {}
 
   @Get('entities/:le/treasury') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.treasury.overview(ctx, le); }
@@ -45,4 +52,23 @@ export class TreasuryController {
 
   @Post('cheques/:id/step') @Authenticated() @HttpCode(200)
   step(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(stepBody)) b: z.infer<typeof stepBody>) { return this.treasury.chequeStep(ctx, id, b); }
+
+  /* ---------- bank reconciliation (ADR-065) ---------- */
+  @Post('entities/:le/banks/:bank/statement/preview') @Authenticated() @HttpCode(200)
+  stPreview(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(stBody)) b: z.infer<typeof stBody>) { return this.rec.preview(ctx, le, bank, b.text, b.mapping); }
+
+  @Post('entities/:le/banks/:bank/statement') @Authenticated()
+  stImport(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(stBody)) b: z.infer<typeof stBody>) { return this.rec.import(ctx, le, bank, b.fileName, b.text, b.mapping); }
+
+  @Get('entities/:le/banks/:bank/reconciliation') @Authenticated()
+  reconciliation(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Query(new ZodPipe(z.strictObject({ at: date, statementBalance: signed.optional() }))) q: { at: string; statementBalance?: string }) { return this.rec.reconciliation(ctx, le, bank, q.at, q.statementBalance ?? null); }
+
+  @Post('entities/:le/banks/:bank/auto-match') @Authenticated() @HttpCode(200)
+  autoMatch(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string) { return this.rec.autoMatchNow(ctx, le, bank); }
+
+  @Post('entities/:le/banks/:bank/match') @Authenticated() @HttpCode(204)
+  async match(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(z.strictObject({ statementLineId: uuid, voucherLineId: uuid }))) b: { statementLineId: string; voucherLineId: string }) { await this.rec.match(ctx, le, bank, b.statementLineId, b.voucherLineId); }
+
+  @Post('entities/:le/banks/:bank/unmatch') @Authenticated() @HttpCode(204)
+  async unmatch(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(z.strictObject({ statementLineId: uuid }))) b: { statementLineId: string }) { await this.rec.unmatch(ctx, le, bank, b.statementLineId); }
 }

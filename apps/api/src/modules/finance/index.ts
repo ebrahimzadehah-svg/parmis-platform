@@ -4,6 +4,8 @@ import { FinanceController } from './http/finance.controller';
 import { TreasuryService } from './application/treasury.service';
 import { TreasuryController } from './http/treasury.controller';
 import { financeTreasury } from './migrations/0079_finance_treasury';
+import { BankReconciliationService } from './application/bank-reconciliation.service';
+import { financeBankReconciliation } from './migrations/0080_finance_bank_reconciliation';
 import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
@@ -12,6 +14,6 @@ import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
 export const financeModule: PaxModule = {
   manifest,
   controllers: [FinanceController, TreasuryController],
-  providers: [FinanceService, TreasuryService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury },
+  providers: [FinanceService, TreasuryService, BankReconciliationService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation },
 };

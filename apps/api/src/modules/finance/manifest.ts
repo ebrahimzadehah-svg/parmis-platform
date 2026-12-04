@@ -4,7 +4,7 @@ import { defineManifest } from '@pax/shared';
    France. Step F-1: the general ledger (chart, floating details, fiscal years and periods, vouchers, reports). */
 export const manifest = defineManifest({
   id: 'finance',
-  version: '0.2.0',
+  version: '0.3.0',
   kind: 'business',
   tablePrefix: 'fin_',
   entitlement: 'finance',

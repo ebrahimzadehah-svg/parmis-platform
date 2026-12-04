@@ -3027,6 +3027,31 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('treasury: posted, the bank holds the receipt and the cheque less the transfer and the issued cheque; the cash box the transfer less the payment; the cheque accounts are back to zero (ADR-064)',
         ov.accounts.find((a) => a.code === 'B01')?.balance === '11100000' && ov.accounts.find((a) => a.code === 'C01')?.balance === '300000' && close('111202') === 0 && close('111204') === 0 && close('211002') === 0,
         JSON.stringify({ b: ov.accounts.map((a) => [a.code, a.balance]), r: close('111202'), c: close('111204'), p: close('211002') }));
+      /* ---------- F-2b: bank reconciliation (ADR-065) ---------- */
+      const { BankReconciliationService } = await import('./modules/finance/application/bank-reconciliation.service');
+      const br = app.get(BankReconciliationService);
+      const stMap = { delimiter: ',' as const, header: true, dateColumn: 1, dateFormat: 'YYYY-MM-DD' as const, amountColumn: 2, inColumn: null, outColumn: null, descriptionColumn: 3, referenceColumn: 4, decimalComma: false };
+      const stText = 'date,amount,description,reference\n2026-05-05,3000000,Transfer,INV-9\n2026-05-07,-500000,Cash withdrawal,\n2026-05-18,"9,000,000",Cheque CH-77,CH-77\n2026-05-31,-50000,Bank fee,\n2026-05-32,1,bad,\n';
+      const accDenied = await slug(br.import(ctxOf(planner), le, b01.id, 'may.csv', stText, stMap));
+      const stPv = await br.preview(ctxOf(rep2), le, b01.id, stText, stMap);
+      const st1 = await br.import(ctxOf(rep2), le, b01.id, 'may.csv', stText, stMap);
+      const st2 = await br.import(ctxOf(rep2), le, b01.id, 'may-again.csv', stText, stMap);
+      const rec1 = await br.reconciliation(ctxOf(planner), le, b01.id, '2026-05-31', '11450000');
+      record('bank reconciliation: the statement is imported once (again: nothing new), a bad row rejected; three lines match the posted vouchers by amount within a week; an accountant reads it but does not import (ADR-065)',
+        accDenied === 'permission-denied' && stPv.summary.newLines === 4 && stPv.summary.rejected === 1 && st1.summary.newLines === 4 && st1.summary.matched === 3 && st2.summary.newLines === 0 && st2.summary.duplicates === 4 && st2.summary.matched === 0 && rec1.matched === 3,
+        `${accDenied} ${JSON.stringify(st1.summary)} ${JSON.stringify(st2.summary)}`);
+      record('bank reconciliation: the issued cheque not yet at the bank and the bank fee not yet booked explain the difference: the implied bank balance equals the statement (ADR-065)',
+        rec1.bookBalance === '11100000' && rec1.openBook.length === 1 && rec1.openBook[0]!.amount === '-400000' && rec1.openStatement.length === 1 && rec1.openStatement[0]!.amount === '-50000' && rec1.implied === '11450000' && rec1.difference === '0',
+        JSON.stringify({ book: rec1.bookBalance, implied: rec1.implied, diff: rec1.difference, ob: rec1.openBook.map((x) => x.amount), os: rec1.openStatement.map((x) => x.amount) }));
+      const wd = rec1.matchedLines.find((x) => x.amount === '-500000')!;
+      await br.unmatch(ctxOf(rep2), le, b01.id, wd.id);
+      const fee = rec1.openStatement[0]!;
+      const wrongPair = await slug(br.match(ctxOf(rep2), le, b01.id, fee.id, wd.matchedTo!));
+      await br.match(ctxOf(rep2), le, b01.id, wd.id, wd.matchedTo!);
+      const twice = await slug(br.match(ctxOf(rep2), le, b01.id, wd.id, wd.matchedTo!));
+      const rec2 = await br.reconciliation(ctxOf(planner), le, b01.id, '2026-05-31', '11450000');
+      record('bank reconciliation: unmatched and matched again by hand; different amounts or a line already matched are refused (ADR-065)',
+        wrongPair === 'amounts-differ' && twice === 'invalid-state' && rec2.matched === 3 && rec2.matchedLines.some((x) => x.id === wd.id && x.method === 'manual'), `${wrongPair} ${twice}`);
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
