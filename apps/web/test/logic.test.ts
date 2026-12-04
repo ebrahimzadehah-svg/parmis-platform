@@ -57,9 +57,13 @@ describe('dates', () => {
 
 describe('preferences', () => {
   it('defaults to Persian and light, rejects unknown values', () => {
-    expect(loadPrefs(null)).toEqual({ lang: 'fa', theme: 'light', collapsed: false, density: 'compact' });
-    expect(loadPrefs({ getItem: () => '{"lang":"xx","theme":"neon","collapsed":true}' })).toEqual({ lang: 'fa', theme: 'light', collapsed: true, density: 'compact' });
-    expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"system"}' })).toEqual({ lang: 'fr', theme: 'system', collapsed: false, density: 'compact' });
+    /* ADR-081: dark by default on a computer, system on a touch screen; an old stored 'light' without a choice is not a choice */
+    expect(loadPrefs(null, '', false)).toEqual({ lang: 'fa', theme: 'dark', collapsed: false, density: 'compact' });
+    expect(loadPrefs(null, '', true).theme).toBe('system');
+    expect(loadPrefs({ getItem: () => '{"lang":"xx","theme":"neon","collapsed":true}' }, '', false)).toEqual({ lang: 'fa', theme: 'dark', collapsed: true, density: 'compact' });
+    expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"light"}' }, '', false).theme).toBe('dark');
+    expect(loadPrefs({ getItem: () => '{"lang":"fr","theme":"light","themeSet":true}' }, '', false)).toEqual({ lang: 'fr', theme: 'light', themeSet: true, collapsed: false, density: 'compact' });
+    expect(loadPrefs({ getItem: () => '{"theme":"system","themeSet":true}' }, '', false).theme).toBe('system');
     expect(loadPrefs({ getItem: () => 'not json' }).lang).toBe('fa');
   });
   it('the language passed by the website link wins (/app/?lang=en)', () => {

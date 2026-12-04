@@ -34,7 +34,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
   const [state, setState] = useState(() => ({
     ...parseHash(),
-    lang: (stored.lang ?? 'fa') as Lang, theme: (stored.theme ?? 'light') as Theme,
+    lang: (stored.lang ?? 'fa') as Lang, theme: (stored.theme ?? 'dark') as Theme,
     density: (stored.density ?? null) as Density | null,
   }));
   useEffect(() => {

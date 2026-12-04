@@ -48,7 +48,7 @@ describe('owner palette and accent (ADR-015, ADR-017)', () => {
     expect(contrast(LIGHT.lineInput, LIGHT.surface)).toBeGreaterThanOrEqual(3);
   });
   it('dark mode base values', () => {
-    expect([DARK.bg, DARK.surface, DARK.sidebar, DARK.line, DARK.fg, DARK.fg2]).toEqual(['#09090B', '#111113', '#0C0C0E', '#27272A', '#FAFAFA', '#A1A1AA']);
+    expect([DARK.bg, DARK.surface, DARK.sidebar, DARK.line, DARK.fg, DARK.fg2]).toEqual(['#08090A', '#0F1011', '#08090A', '#222326', '#F7F8F8', '#8A8F98']);
   });
   it('chart palette in fixed order', () => {
     expect(CHART.light).toEqual(['#5E6AD2', '#A67C00', '#0A8494']);

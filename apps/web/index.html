@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fa" dir="rtl" data-theme="light">
+<html lang="fa" dir="rtl" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -14,7 +14,9 @@
         if (q === 'fa' || q === 'en' || q === 'fr') p.lang = q;
         var d = document.documentElement;
         if (p.lang) { d.lang = p.lang; d.dir = p.lang === 'fa' ? 'rtl' : 'ltr'; }
-        d.dataset.theme = p.theme === 'dark' || (p.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        /* ADR-081: dark by default on a computer, the device's setting on a touch screen, the person's own choice when made */
+        var t = p.themeSet ? p.theme : (matchMedia('(pointer: coarse)').matches ? 'system' : 'dark');
+        d.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
       } catch (e) {}
     </script>
   </head>
