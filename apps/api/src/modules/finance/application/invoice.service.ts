@@ -104,7 +104,6 @@ export class InvoiceService {
     const r = await this.rights(ctx, le, 'issue');
     const p = await r.db.selectFrom('fin_parties').selectAll().where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();
     if (!p || p.pending_iban === null || p.pending_iban === undefined) throw new ProblemException(409, 'invalid-state', 'No bank change waits for this party');
-    if (p.pending_by && fromBin(p.pending_by) === r.me) throw denied('Someone other than the person who changed it approves a bank change');
     await r.db.transaction().execute(async (trx) => {
       await trx.updateTable('fin_parties').set((eb) => ({ ...(approve ? { iban: p.pending_iban || null } : {}), pending_iban: null, pending_by: null, pending_at: null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', p.id).execute();
       await this.audit.record(trx, ctx, { action: approve ? 'finance.party.bank-approved' : 'finance.party.bank-refused', objectModule: 'finance', objectType: 'party', objectId: le, changes: { code, from: p.iban ?? null, to: p.pending_iban || null } });
