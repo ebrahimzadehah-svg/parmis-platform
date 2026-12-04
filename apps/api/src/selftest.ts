@@ -3399,6 +3399,17 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         accMap === 'permission-denied' && tv(d1, 't14', 'marketing', 'movement') === '2500000' && tv(d1, 't14', 'wages', 'movement') === '0' && tv(d2, 't14', 'after-tax', 'movement') === '1125000' && formulaAdj === 'validation'
           && accFinal === 'permission-denied' && d3.state === 'final' && tv(d3, 't14', 'after-tax', 'movement') === '1125000' && lateAdj === 'invalid-state' && d4.state === 'draft',
         JSON.stringify({ accMap, marketing: tv(d1, 't14', 'marketing', 'movement'), afterTax: tv(d2, 't14', 'after-tax', 'movement'), formulaAdj, accFinal, s3: d3.state, lateAdj, s4: d4.state }));
+      /* ---------- the home of finance (ADR-078), on the main company ---------- */
+      const { FinanceOverviewService } = await import('./modules/finance/application/overview.service');
+      const fov = app.get(FinanceOverviewService);
+      const ovPm = await fov.overview(ctxOf(pm), le);
+      const ovTreas = await fov.overview(ctxOf(rep2), le);
+      const ovOut = await slug(fov.overview(ctxOf(outsider), le));
+      const workOf = (o: typeof ovPm, k: string) => o.work.find((w) => w.key === k);
+      record('finance home: the chief accountant sees cash, receivables, payables and the year\'s result with the work waiting (vouchers to post, periods to close); the treasurer (who reads the books) sees the cash and the payments to batch but no vouchers to post; an outsider nothing (ADR-078)',
+        ovPm.figures.cash !== null && ovPm.figures.receivable !== null && ovPm.figures.result !== null && !!workOf(ovPm, 'vouchers-to-post') && !!workOf(ovPm, 'periods-to-close') && (workOf(ovPm, 'vouchers-to-post')?.count ?? -1) >= 0
+          && ovTreas.figures.cash !== null && !workOf(ovTreas, 'vouchers-to-post') && !!workOf(ovTreas, 'payments-to-batch') && ovOut === 'permission-denied',
+        JSON.stringify({ pm: ovPm.figures, work: ovPm.work.map((w) => [w.key, w.count]), treas: [ovTreas.figures.cash, ovTreas.figures.result, ovTreas.work.map((w) => w.key)], ovOut }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

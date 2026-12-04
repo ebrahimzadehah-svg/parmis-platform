@@ -2,6 +2,15 @@
    as headings, required ones marked) in the reader's language, and says it is adopted on first use. */
 import { expect, test } from '@playwright/test';
 
+/* ADR-078: a part of finance is opened through its module in the side menu (the module opens when it is closed) */
+async function financeView(page: import('@playwright/test').Page, group: string, view: string) {
+  const nav = page.getByRole('navigation', { name: 'Finance sections' });
+  await nav.getByRole('button', { name: group }).waitFor();
+  const item = nav.getByRole('button', { name: view, exact: true });
+  if (!(await item.isVisible())) await nav.getByRole('button', { name: group }).click();
+  await item.click();
+}
+
 for (const [lang, title, field, note, kind] of [
   ['en', 'Leave request', 'Leave type', 'adopted from PAX automatically the first time', 'Choice'],
   ['fa', 'درخواست مرخصی', 'نوع مرخصی', 'بار اول که کسی در شرکت شما آن را پر کند', 'انتخابی'],
@@ -269,7 +278,7 @@ test('shifts: a new night shift, an assignment to a cost centre from a date, the
    bank and version), a cheque's history, only allowed steps offered */
 test('treasury: balances, a receipt, a cheque deposited, its history and its allowed steps', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Treasury' }).click();
+  await financeView(page, 'Receipts and payments', 'Treasury');
   await expect(page.locator('[data-treasury-row="B01"] [data-balance]')).toContainText('11,100,000');
   let txn: unknown = null;
   await page.route('**/v1/finance/entities/le1/treasury/txns', async (r) => { if (r.request().method() === 'POST') { txn = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x","voucherId":"v9"}', contentType: 'application/json' }); } else await r.fallback(); });
@@ -283,7 +292,7 @@ test('treasury: balances, a receipt, a cheque deposited, its history and its all
   await dlg.getByLabel('Reference').fill('INV-12');
   await dlg.getByRole('button', { name: 'Record' }).click();
   await expect.poll(() => txn).toEqual({ kind: 'receipt', date: '2026-05-12', treasuryId: '00000000-0000-7000-8000-0000000000b1', toTreasuryId: null, counterAccount: '111201', counterDetails: ['C-010'], amount: '1250000', method: 'transfer', reference: 'INV-12', description: null });
-  await page.getByRole('radio', { name: 'Cheques' }).click();
+  await financeView(page, 'Receipts and payments', 'Cheques');
   const ch77 = page.locator('[data-cheque-row="CH-77"]');
   await expect(ch77.locator('[data-step]')).toHaveCount(2);
   await expect(ch77.locator('[data-step="deposit"]')).toHaveCount(0);
@@ -302,7 +311,7 @@ test('treasury: balances, a receipt, a cheque deposited, its history and its all
    book line (sent); a statement previewed (its rejected row with its line) then imported */
 test('bank reconciliation: the difference, a match by hand, a statement previewed then imported', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Bank reconciliation' }).click();
+  await financeView(page, 'Receipts and payments', 'Bank reconciliation');
   await page.getByLabel('Statement balance').fill('11,450,000');
   await expect(page.locator('[data-rec-difference]')).toContainText('0');
   await page.getByLabel('Statement balance').fill('11400000');
@@ -329,7 +338,7 @@ test('bank reconciliation: the difference, a match by hand, a statement previewe
    sent; a draft issued with its version; a party's bank change approved by another person; the aging by bucket */
 test('invoices: totals while writing, a draft issued, a bank change approved, the aging', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Invoices' }).click();
+  await financeView(page, 'Sales and purchases', 'Invoices');
   await expect(page.locator('[data-invoice-row="IPC-3"]')).toContainText('26,350,000');
   let sent: unknown = null;
   await page.route('**/v1/finance/entities/le1/invoices', async (r) => { if (r.request().method() === 'POST') { sent = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x"}', contentType: 'application/json' }); } else await r.fallback(); });
@@ -354,12 +363,12 @@ test('invoices: totals while writing, a draft issued, a bank change approved, th
   await page.route('**/v1/finance/invoices/*/issue', async (r) => { issued = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"number":2,"voucherId":"v9"}', contentType: 'application/json' }); });
   await page.locator('[data-invoice-row="IPC-4"] [data-issue]').click();
   await expect.poll(() => issued).toEqual({ expectedVersion: 1 });
-  await page.getByRole('radio', { name: 'Parties' }).click();
+  await financeView(page, 'Sales and purchases', 'Parties');
   let bank: unknown = null;
   await page.route('**/v1/finance/entities/le1/parties/*/bank', async (r) => { bank = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
   await page.locator('[data-party-row="C-010"] [data-approve-bank]').click();
   await expect.poll(() => bank).toEqual({ approve: true });
-  await page.getByRole('radio', { name: 'Aging' }).click();
+  await financeView(page, 'Sales and purchases', 'Aging');
   await expect(page.locator('[data-aging-row="C-010"] [data-bucket="31-60"]')).toContainText('26,350,000');
 });
 
@@ -396,7 +405,7 @@ test('petty cash: a claim written, a submitted claim reviewed line by line', asy
    waiting cannot be ticked); an exported batch recorded as paid with its date and version */
 test('payments: approve a request, make a batch without the payee whose bank change waits, record a batch paid', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Payments' }).click();
+  await financeView(page, 'Receipts and payments', 'Payments');
   let decided: unknown = null;
   await page.route('**/v1/finance/payment-requests/*/decide', async (r) => { decided = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
   await page.locator('[data-request-row="3"] [data-approve-request]').click();
@@ -421,7 +430,7 @@ test('payments: approve a request, make a batch without the payee whose bank cha
    sent; booking through a date is sent */
 test('amortization: progress, a new schedule with its plan, booking through a date', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Amortization' }).click();
+  await financeView(page, 'Assets and accruals', 'Amortization');
   await expect(page.locator('[data-amortization-row="Annual site insurance"] [data-progress]')).toHaveText('2 / 12');
   let created: unknown = null;
   await page.route('**/v1/finance/entities/le1/amortizations', async (r) => { if (r.request().method() === 'POST') { created = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x"}', contentType: 'application/json' }); } else await r.fallback(); });
@@ -445,7 +454,7 @@ test('amortization: progress, a new schedule with its plan, booking through a da
    is sent and what was not booked is listed with its reason; a rule is sent as typed; a rule is removed */
 test('project costs: states, booking and its failures, rules', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Project costs' }).click();
+  await financeView(page, 'Projects and budget', 'Project costs');
   await expect(page.locator('[data-cost-row="Cement delivery"]')).toHaveAttribute('data-state', 'ready');
   await expect(page.locator('[data-cost-row="Steel rebar"]')).toContainText('booked 4,000,000');
   await expect(page.locator('[data-cost-row="Earthworks subcontract"]')).toHaveCount(0);
@@ -456,7 +465,7 @@ test('project costs: states, booking and its failures, rules', async ({ page }) 
   await page.locator('[data-cost-row="Earthworks subcontract"] [data-cost-voucher]').click();
   await expect(page).toHaveURL(/#\/finance\/voucher\/v2$/);
   await page.goBack();
-  await page.getByRole('radio', { name: 'Project costs' }).click();
+  await financeView(page, 'Projects and budget', 'Project costs');
   let booked: unknown = null;
   await page.route('**/v1/finance/entities/le1/project-costs/book', async (r) => { booked = r.request().postDataJSON(); await r.fulfill({ status: 200, body: JSON.stringify({ booked: 1, corrected: 2, unchanged: 0, failed: [{ id: 'k1', reason: 'period-closed' }] }), contentType: 'application/json' }); });
   await page.getByLabel('Through').fill('2026-06-10');
@@ -483,7 +492,7 @@ test('project costs: states, booking and its failures, rules', async ({ page }) 
    buttons and shows its vouchers */
 test('year end: missing steps, prepared vouchers, final close with confirmation', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Fiscal periods' }).click();
+  await financeView(page, 'Accounting', 'Fiscal periods');
   const open = page.locator('[data-year-closing="open"]');
   await expect(open.locator('[data-year-result]')).toHaveText('profit 1,500,000');
   await expect(open.locator('[data-year-missing]')).toContainText('1 period(s) still open');
@@ -495,13 +504,13 @@ test('year end: missing steps, prepared vouchers, final close with confirmation'
   await page.route('**/v1/finance/entities/le1/years/y1/closing', async (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ year: 1405, state: 'open', openPeriods: 0, waiting: 0, prepared: true, plan: { result: '1500000', resultLines: 4, closingLines: 5, balanced: true }, can: { manage: true },
     vouchers: [{ id: 'v2', part: 'result', state: 'posted', date: '2027-03-20', number: 40 }, { id: 'v3', part: 'closing', state: posted ? 'posted' : 'checked', date: '2027-03-20', number: null }, { id: 'v4', part: 'opening', state: 'draft', date: '2027-03-21', number: null }] }) }));
   await page.reload();
-  await page.getByRole('radio', { name: 'Fiscal periods' }).click();
+  await financeView(page, 'Accounting', 'Fiscal periods');
   await expect(page.locator('[data-year-voucher="closing"]')).toContainText('Checked');
   await expect(page.locator('[data-close-year]')).toHaveCount(0);
   await expect(page.locator('[data-withdraw-closing]')).toHaveCount(0);
   posted = true;
   await page.reload();
-  await page.getByRole('radio', { name: 'Fiscal periods' }).click();
+  await financeView(page, 'Accounting', 'Fiscal periods');
   let closed = '';
   await page.route('**/v1/finance/entities/le1/years/y1/closing/close', async (r) => { closed = r.request().method(); await r.fulfill({ status: 204 }); });
   await page.locator('[data-close-year]').click();
@@ -516,7 +525,7 @@ test('year end: missing steps, prepared vouchers, final close with confirmation'
    run sends the date and the gain/loss accounts; a rate is sent as typed (Persian digits and separators cleaned) */
 test('fx revaluation: preview, missing rate, run, rate entry', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Exchange' }).click();
+  await financeView(page, 'Assets and accruals', 'Exchange');
   await page.getByLabel('Date', { exact: true }).fill('2027-04-30');
   await expect(page.locator('[data-fx-row="111002"] [data-fx-adjustment]')).toHaveText('3,000,000');
   await expect(page.locator('[data-fx-row="211003"]')).toContainText('S-1');
@@ -544,7 +553,7 @@ test('fx revaluation: preview, missing rate, run, rate entry', async ({ page }) 
    disposal button */
 test('fixed assets: register, new asset, depreciation, disposal with its result', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Fixed assets' }).click();
+  await financeView(page, 'Assets and accruals', 'Fixed assets');
   await expect(page.locator('[data-asset-row="M-01"] [data-book-value]')).toHaveText('900,000');
   await expect(page.locator('[data-asset-row="V-07"]')).toContainText('Disposed');
   await expect(page.locator('[data-asset-row="V-07"] [data-dispose]')).toHaveCount(0);
@@ -599,7 +608,7 @@ test('project P&L: totals, rows, margin, accounts, range', async ({ page }) => {
   const asked: string[] = [];
   page.on('request', (q) => { if (q.url().includes('/project-pnl?')) asked.push(new URL(q.url()).search); });
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Project P&L' }).click();
+  await financeView(page, 'Projects and budget', 'Project P&L');
   await expect(page.locator('[data-total="result"]')).toHaveText('1,000,000');
   await expect(page.locator('[data-pnl-row="PRJ-A"] [data-margin]')).toHaveText('34%');
   await expect(page.locator('[data-pnl-row="PRJ-B"] [data-result]')).toHaveClass(/text-danger/);
@@ -619,7 +628,7 @@ test('project P&L: totals, rows, margin, accounts, range', async ({ page }) => {
    approved version is revised with a reason */
 test('budget: against actual, approval, lines, revision', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Budget', exact: true }).click();
+  await financeView(page, 'Projects and budget', 'Budget');
   await expect(page.locator('[data-compare-row="611303|PRJ-A"] [data-used]')).toHaveText('33.3%');
   await expect(page.locator('[data-compare-row="411001|"]')).toHaveAttribute('data-unfavourable', 'yes');
   await expect(page.locator('[data-budget-outside]')).toContainText('621101');
@@ -652,7 +661,7 @@ test('budget: against actual, approval, lines, revision', async ({ page }) => {
    sent; the draft is made final; the Excel file downloads; a final declaration only reopens */
 test('tax return: tables, warnings, adjustment, mapping, final, Excel', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await page.getByRole('radio', { name: 'Tax return (Iran)' }).click();
+  await financeView(page, 'Statutory reports', 'Tax return (Iran)');
   await expect(page.locator('[data-form-line="t14.revenue"] [data-value="movement"]')).toHaveText('4,000,000');
   await expect(page.locator('[data-form-line="t14.revenue"]')).toContainText('411001');
   await expect(page.locator('[data-form-line="t14.tax"]')).toContainText('adjusted');
@@ -698,4 +707,33 @@ test('tax return: tables, warnings, adjustment, mapping, final, Excel', async ({
   await expect(page.locator('[data-tax-return="final"]')).toBeVisible();
   await expect(page.locator('[data-adjust]')).toHaveCount(0);
   await expect(page.locator('[data-reopen]')).toBeVisible();
+});
+
+/* ADR-078: the home of finance: the figures (a loss in red), the work waiting with its count (none shown at zero) and
+   a click to where it is done with the filter applied; the side menu keeps one module open; the statutory module holds
+   only the book's own country (the Iranian declaration is not offered to a French company, ADR-079) */
+test('finance home: figures, work waiting, one module open, statutory reports by country', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await expect(page.locator('[data-finance-view="home"]')).toBeVisible();
+  await expect(page.locator('[data-figure="cash"]')).toHaveText('18,500,000');
+  await expect(page.locator('[data-figure="receivable"]')).toHaveText('7,200,000');
+  await expect(page.locator('[data-work-item="vouchers-to-check"]')).toContainText('3');
+  await expect(page.locator('[data-work-item="vouchers-to-post"]')).toHaveCount(0);
+  await page.locator('[data-work-item="vouchers-to-check"]').click();
+  await expect(page.locator('[data-finance-view="vouchers"]')).toBeVisible();
+  await expect(page).toHaveURL(/v=vouchers/);
+  await expect(page).toHaveURL(/state=draft/);
+  const nav = page.getByRole('navigation', { name: 'Finance sections' });
+  await expect(nav.getByRole('button', { name: 'Accounting' })).toHaveAttribute('aria-expanded', 'true');
+  await nav.getByRole('button', { name: 'Reports', exact: true }).click();
+  await expect(nav.getByRole('button', { name: 'Accounting' })).toHaveAttribute('aria-expanded', 'false');
+  await nav.getByRole('button', { name: 'Trial balance', exact: true }).click();
+  await expect(page.locator('[data-finance-view="trial"]')).toBeVisible();
+  await page.locator('[data-trial-account="111001"]').click();
+  await expect(page.locator('[data-finance-view="ledger"]')).toBeVisible();
+  await expect(page).toHaveURL(/account=111001/);
+  await expect(nav.locator('[data-nav-group="statutory"]')).toHaveCount(1);
+  await page.goto('/?lang=en#/finance?le=le2&v=tax-return');
+  await expect(page.locator('[data-finance-view="home"]')).toBeVisible();
+  await expect(nav.locator('[data-nav-group="statutory"]')).toHaveCount(0);
 });

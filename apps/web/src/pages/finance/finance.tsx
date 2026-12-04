@@ -39,7 +39,9 @@ export function FinancePage() {
   const f = t.finance;
   const route = useRoute();
   const r = useResource((signal) => api<{ items: Entity[] }>('GET', '/finance/entities', { signal }), [], ['finance']);
-  const [sel, setSel] = useState<string | null>(route.query.get('le'));
+  /* the company is in the address (le), so a link or the back button opens the same books */
+  const sel = route.query.get('le');
+  const setSel = (id: string) => navigate('/finance', { le: id }, { replace: true });
   return (
     <Shell crumbs={[{ label: f.title }]}>
       <Loaded r={r}>{(d) => {
@@ -90,35 +92,118 @@ function Setup({ e }: { e: Entity }) {
   );
 }
 
+type View = 'home' | 'vouchers' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
+/* ADR-078: the modules of finance, in the order a finance person works; the statutory module only holds the reports of
+   the book's own country (ADR-079: rules follow the country of the legal entity, never the language) */
+const groupsOf = (standard: 'ir' | 'fr'): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
+  { key: 'accounting', views: ['vouchers', 'chart', 'details', 'periods'] },
+  { key: 'reports', views: ['trial', 'ledger', 'statements'] },
+  { key: 'cash', views: ['treasury', 'cheques', 'reconciliation', 'payments', 'petty'] },
+  { key: 'trade', views: ['invoices', 'parties', 'aging'] },
+  { key: 'assets', views: ['assets', 'amortization', 'fx'] },
+  { key: 'projects', views: ['project-costs', 'project-pnl', 'budget'] },
+  { key: 'statutory', views: standard === 'ir' ? ['tax-return'] : [] },
+].filter((g) => g.views.length > 0) as never;
+
 function Books({ e, book }: { e: Entity; book: Book }) {
   const { t } = useT();
   const f = t.finance;
-  const [view, setView] = useState<'vouchers' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
+  const route = useRoute();
+  const groups = groupsOf(book.standard);
+  const known = new Set<View>(['home', ...groups.flatMap((g) => g.views)]);
+  const asked = route.query.get('v') as View | null;
+  const view: View = asked && known.has(asked) ? asked : 'home';
+  const groupOfView = groups.find((g) => g.views.includes(view))?.key ?? null;
+  const [open, setOpen] = useState<string | null>(groupOfView);
+  useEffect(() => { if (groupOfView) setOpen(groupOfView); }, [groupOfView]);
+  const go = (v: View, extra: Record<string, string> = {}) => { if (v === 'petty') { navigate('/petty-cash'); return; } navigate('/finance', { le: e.id, v, ...extra }, { replace: true }); };
+  const label = (k: View) => (k === 'home' ? f.home.title : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
   return (
-    <div className="flex flex-col gap-4">
-      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'invoices', 'parties', 'aging', 'payments', 'amortization', 'project-costs', 'fx', 'assets', 'project-pnl', 'budget', 'tax-return', 'treasury', 'cheques', 'reconciliation', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k] }))} /></div>
-      {view === 'vouchers' && <Vouchers e={e} book={book} />}
-      {view === 'invoices' && <InvoicesView e={{ id: e.id, book }} />}
-      {view === 'parties' && <PartiesView e={{ id: e.id, book }} />}
-      {view === 'aging' && <AgingView e={{ id: e.id, book }} />}
-      {view === 'payments' && <PaymentsView e={{ id: e.id, book }} />}
-      {view === 'amortization' && <AmortizationView e={{ id: e.id, book }} />}
-      {view === 'project-costs' && <ProjectCostsView e={{ id: e.id, book }} />}
-      {view === 'fx' && <FxView e={{ id: e.id }} />}
-      {view === 'assets' && <AssetsView e={{ id: e.id }} />}
-      {view === 'project-pnl' && <ProjectPnlView e={{ id: e.id }} />}
-      {view === 'budget' && <BudgetView e={{ id: e.id }} />}
-      {view === 'tax-return' && <TaxReturnView e={{ id: e.id, book }} />}
-      {view === 'treasury' && <TreasuryView e={e} />}
-      {view === 'cheques' && <ChequesView e={e} />}
-      {view === 'reconciliation' && <ReconciliationView e={e} />}
-      {view === 'chart' && <Chart e={e} />}
-      {view === 'details' && <Details e={e} />}
-      {view === 'trial' && <Trial e={e} book={book} />}
-      {view === 'ledger' && <Ledger e={e} book={book} />}
-      {view === 'statements' && <Statements e={e} book={book} />}
-      {view === 'periods' && <Periods e={e} />}
+    <div className="grid gap-4 md:grid-cols-[13.5rem_minmax(0,1fr)]">
+      <nav aria-label={f.sections} className="md:sticky md:top-4 md:self-start" data-finance-nav>
+        <select aria-label={f.sections} className="h-ctl w-full rounded-lg border border-line-input bg-surface px-2 text-sm md:hidden" value={view} onChange={(x) => go(x.target.value as View)}>
+          <option value="home">{label('home')}</option>
+          {groups.map((g) => <optgroup key={g.key} label={f.groups[g.key]}>{g.views.map((v) => <option key={v} value={v}>{label(v)}</option>)}</optgroup>)}
+        </select>
+        <ul className="hidden space-y-0.5 rounded-xl border border-line bg-surface p-1.5 text-sm md:block">
+          <li><button type="button" aria-current={view === 'home' ? 'page' : undefined} onClick={() => go('home')} className={cn('w-full rounded-lg px-2.5 py-1.5 text-start font-medium hover:bg-surface-2', view === 'home' && 'bg-accent-soft text-accent-text')} data-nav-view="home">{label('home')}</button></li>
+          {groups.map((g) => (
+            <li key={g.key} data-nav-group={g.key}>
+              <button type="button" aria-expanded={open === g.key} onClick={() => setOpen(open === g.key ? null : g.key)} className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start text-fg-2 hover:bg-surface-2">
+                <span className={cn(g.key === groupOfView && 'font-medium text-fg')}>{f.groups[g.key]}</span><span aria-hidden className="text-2xs">{open === g.key ? '−' : '+'}</span>
+              </button>
+              {open === g.key && <ul className="mb-1 ms-2 border-s border-line ps-1">{g.views.map((v) => (
+                <li key={v}><button type="button" aria-current={view === v ? 'page' : undefined} onClick={() => go(v)} className={cn('w-full rounded-md px-2 py-1 text-start text-[13px] hover:bg-surface-2', view === v && 'bg-accent-soft font-medium text-accent-text')} data-nav-view={v}>{label(v)}</button></li>
+              ))}</ul>}
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="min-w-0" data-finance-view={view}>
+        {view === 'home' && <FinanceHome e={e} groups={groups} label={label} go={go} />}
+        {view === 'vouchers' && <Vouchers e={e} book={book} />}
+        {view === 'invoices' && <InvoicesView e={{ id: e.id, book }} />}
+        {view === 'parties' && <PartiesView e={{ id: e.id, book }} />}
+        {view === 'aging' && <AgingView e={{ id: e.id, book }} />}
+        {view === 'payments' && <PaymentsView e={{ id: e.id, book }} />}
+        {view === 'amortization' && <AmortizationView e={{ id: e.id, book }} />}
+        {view === 'project-costs' && <ProjectCostsView e={{ id: e.id, book }} />}
+        {view === 'fx' && <FxView e={{ id: e.id }} />}
+        {view === 'assets' && <AssetsView e={{ id: e.id }} />}
+        {view === 'project-pnl' && <ProjectPnlView e={{ id: e.id }} />}
+        {view === 'budget' && <BudgetView e={{ id: e.id }} />}
+        {view === 'tax-return' && <TaxReturnView e={{ id: e.id, book }} />}
+        {view === 'treasury' && <TreasuryView e={e} />}
+        {view === 'cheques' && <ChequesView e={e} />}
+        {view === 'reconciliation' && <ReconciliationView e={e} />}
+        {view === 'chart' && <Chart e={e} />}
+        {view === 'details' && <Details e={e} />}
+        {view === 'trial' && <Trial e={e} book={book} />}
+        {view === 'ledger' && <Ledger e={e} book={book} />}
+        {view === 'statements' && <Statements e={e} book={book} />}
+        {view === 'periods' && <Periods e={e} />}
+      </div>
     </div>
+  );
+}
+
+/* ADR-078: the home of finance: the figures and the work waiting, each one click from where it is done */
+interface Overview { at: string; book: { currency: string; decimals: number }; figures: { cash: string | null; banks: number | null; receivable: string | null; receivableOverdue: string | null; payable: string | null; payableOverdue: string | null; result: string | null; yearStart: string | null }; work: { key: string; count: number; view: View; query?: Record<string, string> }[] }
+function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<typeof groupsOf>; label: (v: View) => string; go: (v: View, extra?: Record<string, string>) => void }) {
+  const { t, fmt } = useT();
+  const H = t.finance.home;
+  const r = useResource((signal) => api<Overview>('GET', `/finance/entities/${e.id}/overview`, { signal }), [e.id], ['finance']);
+  const n = (v: string | null) => (v === null ? '—' : fmt.num(Number(v)));
+  return (
+    <Loaded r={r}>{(d) => {
+      const waiting = d.work.filter((w) => w.count > 0);
+      return (
+        <div className="grid gap-4" data-finance-home>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {d.figures.cash !== null && <KpiTile label={H.cash} value={<span data-figure="cash">{n(d.figures.cash)}</span>} sub={fill(H.banks, { n: fmt.num(d.figures.banks ?? 0), c: d.book.currency })} onClick={() => go('treasury')} />}
+            {d.figures.receivable !== null && <KpiTile label={H.receivable} value={<span data-figure="receivable">{n(d.figures.receivable)}</span>} sub={Number(d.figures.receivableOverdue) > 0 ? fill(H.overdue, { a: n(d.figures.receivableOverdue) }) : H.noneOverdue} tone={Number(d.figures.receivableOverdue) > 0 ? 'warning' : undefined} onClick={() => go('aging')} />}
+            {d.figures.payable !== null && <KpiTile label={H.payable} value={<span data-figure="payable">{n(d.figures.payable)}</span>} sub={Number(d.figures.payableOverdue) > 0 ? fill(H.overdue, { a: n(d.figures.payableOverdue) }) : H.noneOverdue} onClick={() => go('aging')} />}
+            {d.figures.result !== null && <KpiTile label={H.result} value={<span data-figure="result">{n(d.figures.result)}</span>} sub={d.figures.yearStart ? fill(H.since, { d: fmt.date(d.figures.yearStart) }) : undefined} tone={Number(d.figures.result) < 0 ? 'danger' : 'success'} onClick={() => go('statements')} />}
+          </div>
+          <Panel title={H.work}>
+            {waiting.length === 0 ? <p className="text-sm text-fg-2" data-work-empty>{H.nothingWaiting}</p> : (
+              <ul className="divide-y divide-line" data-work>{waiting.map((w) => (
+                <li key={w.key}><button type="button" onClick={() => go(w.view, w.query)} className="flex w-full items-center gap-3 px-1 py-2 text-start text-sm hover:bg-surface-2" data-work-item={w.key}>
+                  <span className="num min-w-8 rounded-md bg-warning-soft px-1.5 py-0.5 text-center text-xs font-semibold text-warning">{fmt.num(w.count)}</span>
+                  <span className="flex-1">{(H.items as Record<string, string>)[w.key] ?? w.key}</span><span className="text-2xs text-fg-3">{label(w.view)}</span>
+                </button></li>))}</ul>
+            )}
+          </Panel>
+          <Panel title={H.modules}>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" data-module-cards>{groups.map((g) => (
+              <div key={g.key} className="rounded-lg border border-line p-3">
+                <div className="mb-1 text-sm font-medium">{t.finance.groups[g.key]}</div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">{g.views.map((v) => <button key={v} type="button" className="text-accent-text hover:underline" onClick={() => go(v)}>{label(v)}</button>)}</div>
+              </div>))}</div>
+          </Panel>
+        </div>
+      );
+    }}</Loaded>
   );
 }
 
@@ -127,7 +212,8 @@ const money = (v: string | null | undefined, dec: number, fmt: (n: number) => st
 function Vouchers({ e, book }: { e: Entity; book: Book }) {
   const { t, fmt } = useT();
   const f = t.finance;
-  const [state, setState] = useState('');
+  const route = useRoute();
+  const [state, setState] = useState(route.query.get('state') ?? '');
   const qs = new URLSearchParams(state ? { state } : {}).toString();
   const r = useResource((signal) => api<{ items: { id: string; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; total: string; author: string; reversed: boolean }[]; can: { write: boolean }; names: Record<string, string | null> }>('GET', `/finance/entities/${e.id}/vouchers?${qs}`, { signal }), [e.id, qs], ['finance']);
   return (
@@ -424,7 +510,7 @@ function Trial({ e, book }: { e: Entity; book: Book }) {
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.account}</th>{cols === '6' && <><th>{f.openingDebit}</th><th>{f.openingCredit}</th></>}<th>{f.debit}</th><th>{f.credit}</th><th>{f.closingDebit}</th><th>{f.closingCredit}</th></tr></thead>
             <tbody className="divide-y divide-line">{d.rows.filter((x) => x.level <= Number(level)).map((x) => (
               <tr key={x.code} className={cn('[&>td]:px-3 [&>td]:py-1', x.level < Number(level) && 'bg-surface-2/40 font-medium')}>
-                <td style={{ paddingInlineStart: `${12 + (x.level - 1) * 16}px` }}><a className="hover:underline" href={`#/finance?le=${e.id}`}><span className="num me-2 text-xs text-fg-2" dir="ltr">{x.code}</span>{x.name}</a></td>
+                <td style={{ paddingInlineStart: `${12 + (x.level - 1) * 16}px` }}><a className="hover:underline" href={`#/finance?le=${e.id}&v=ledger&account=${x.code}&from=${from}&to=${to}`} data-trial-account={x.code}><span className="num inline-block text-xs text-fg-2" dir="ltr">{x.code}</span> {x.name}</a></td>
                 {cols === '6' && <><td className="num">{m(x.openingDebit)}</td><td className="num">{m(x.openingCredit)}</td></>}<td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{m(x.closingDebit)}</td><td className="num">{m(x.closingCredit)}</td>
               </tr>))}</tbody>
             <tfoot className="bg-surface-2 font-medium"><tr className="[&>td]:px-3 [&>td]:py-1.5"><td>{f.total}</td>{cols === '6' && <><td className="num">{m(s('openingDebit'))}</td><td className="num">{m(s('openingCredit'))}</td></>}<td className="num">{m(s('debit'))}</td><td className="num">{m(s('credit'))}</td><td className="num">{m(s('closingDebit'))}</td><td className="num">{m(s('closingCredit'))}</td></tr></tfoot>
@@ -438,9 +524,11 @@ function Trial({ e, book }: { e: Entity; book: Book }) {
 function Ledger({ e, book }: { e: Entity; book: Book }) {
   const { t, fmt } = useT();
   const f = t.finance;
-  const [account, setAccount] = useState('');
-  const [from, setFrom] = useState(book.calendar === 'persian' ? yearStart() : `${new Date().getFullYear()}-01-01`);
-  const [to, setTo] = useState(today());
+  const route = useRoute();
+  /* opened from the trial balance: the account and the range come with the link */
+  const [account, setAccount] = useState(route.query.get('account') ?? '');
+  const [from, setFrom] = useState(route.query.get('from') ?? (book.calendar === 'persian' ? yearStart() : `${new Date().getFullYear()}-01-01`));
+  const [to, setTo] = useState(route.query.get('to') ?? today());
   const ok = /^\d{1,20}$/.test(account);
   const r = useResource((signal) => (ok ? api<{ opening: string; closing: string; rows: { voucherId: string; number: number | null; date: string; account: string; description: string | null; details: (string | null)[]; debit: string; credit: string; balance: string }[] }>('GET', `/finance/entities/${e.id}/ledger?account=${account}&from=${from}&to=${to}`, { signal }) : Promise.resolve(null)), [e.id, account, from, to, ok], ['finance']);
   const m = (v: string) => money(v, book.decimals, fmt.num);
@@ -474,7 +562,7 @@ function Statements({ e, book }: { e: Entity; book: Book }) {
             <KpiTile label={f.result} value={m(d.result)} sub={fill(f.expenseSub, { n: m(d.expense) })} tone={D(d.result).lt(0) ? 'warning' : 'success'} />
           </div>
           <table className="w-full text-sm"><thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:text-start"><th>{f.group}</th><th>{f.balance}</th></tr></thead>
-            <tbody className="divide-y divide-line">{d.classes.map((c) => <tr key={c.class} className="[&>td]:py-1"><td><span className="num me-2 text-xs text-fg-2" dir="ltr">{c.class}</span>{c.name}</td><td className="num">{m(c.balance)}</td></tr>)}</tbody></table>
+            <tbody className="divide-y divide-line">{d.classes.map((c) => <tr key={c.class} className="[&>td]:py-1"><td><span className="num inline-block text-xs text-fg-2" dir="ltr">{c.class}</span>{c.name}</td><td className="num">{m(c.balance)}</td></tr>)}</tbody></table>
           <p className="text-2xs text-fg-2">{f.statementsNote}</p>
         </div>
       )}</Loaded>
