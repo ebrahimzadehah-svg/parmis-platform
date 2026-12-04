@@ -3,7 +3,7 @@
    rail, mobile drawer and bottom bar, command palette (⌘K). Everything shown comes from the session: entries appear only
    with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
 import { ErrorBoundary } from '@/lib/boundary';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
   GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, CalendarCheck2, Library, Wallet } from 'lucide-react';
@@ -15,15 +15,20 @@ import {
 import { useCurrentProjectId, useProjects } from '@/lib/project';
 import { unitIcon, unitTypeName, useCurrentContext, usePortfolios, useUnits } from '@/lib/context';
 import { projectPages, visibleModules } from '@/modules/registry';
-import { LANG_NAMES, useT } from '@/lib/i18n';
+import { fill, LANG_NAMES, useT } from '@/lib/i18n';
 import { LANGS, usePrefs, type Density, type Lang, type ThemePref } from '@/lib/prefs';
-import { navigate, useRoute } from '@/lib/router';
+import { href, navigate, useRoute } from '@/lib/router';
+import { clearPendingScroll, pendingScrollOf, tabsStore, useTabs, wantsNewTab } from '@/lib/tabs';
 import { useReady } from '@/lib/session';
 import { useToast, errorText } from '@/lib/ui';
 import { useCounts } from './counts';
 import { avatarName } from '@/pages/common';
 
 export interface Crumb { label: string; path?: string }
+
+/** ADR-082: a module's own menu takes over the side menu while the module is open (one menu, never two) */
+export interface ModuleNavItem { key: string; label: string; active: boolean; onClick: () => void; hash: string }
+export interface ModuleNav { label: string; title: string; icon: typeof Home; home: ModuleNavItem; groups: { key: string; label: string; items: ModuleNavItem[] }[] }
 
 interface Item { key: string; label: string; icon: typeof Home; path: string; query?: Record<string, string | undefined>; count?: number; active: boolean }
 
@@ -93,8 +98,24 @@ function useNav() {
 
 /* ---------------------------------------------------------------- shell */
 
-export function Shell({ crumbs, actions, children, full }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode; full?: boolean }) {
+export function Shell({ crumbs, actions, children, full, moduleNav }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode; full?: boolean; moduleNav?: ModuleNav }) {
   const prefs = usePrefs();
+  const mainRef = useRef<HTMLElement>(null);
+  /* ADR-082: the active tab carries the title of its page; a switched-to tab gets back the place it was scrolled to */
+  const title = crumbs.length ? crumbs[crumbs.length - 1]!.label : '';
+  useEffect(() => { if (title) tabsStore.title(title); }, [title]);
+  useEffect(() => {
+    const want = pendingScrollOf();
+    if (want === null) return;
+    /* the page's data may still be arriving: try for up to two seconds until the page is long enough */
+    let tries = 0;
+    const id = window.setInterval(() => {
+      const m = mainRef.current; if (!m) return;
+      m.scrollTop = want;
+      if (Math.abs(m.scrollTop - want) < 2 || ++tries > 40) { window.clearInterval(id); clearPendingScroll(want); }
+    }, 50);
+    return () => window.clearInterval(id);
+  }, []);
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
   useEffect(() => {
@@ -106,19 +127,20 @@ export function Shell({ crumbs, actions, children, full }: { crumbs: Crumb[]; ac
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas">
       <aside className={cn('hidden shrink-0 border-e border-[var(--nav-line)] bg-[var(--nav-bg)] text-[var(--nav-fg)] md:flex', rail ? 'w-[60px]' : 'w-[248px]')}>
-        <SideNav rail={rail} onToggle={() => prefs.set({ collapsed: !rail })} onSearch={() => setPalette(true)} />
+        <SideNav rail={rail} moduleNav={moduleNav} onToggle={() => prefs.set({ collapsed: !rail })} onSearch={() => setPalette(true)} />
       </aside>
       {drawer && (
         <div className="fixed inset-0 z-50 md:hidden">
           <button type="button" aria-label="close" className="absolute inset-0 bg-[var(--overlay)]" onClick={() => setDrawer(false)} />
           <aside className="absolute inset-y-0 start-0 flex w-[280px] bg-[var(--nav-bg)] text-[var(--nav-fg)] shadow-xl animate-drawer-in">
-            <SideNav rail={false} onNavigate={() => setDrawer(false)} onSearch={() => { setDrawer(false); setPalette(true); }} />
+            <SideNav rail={false} moduleNav={moduleNav} onNavigate={() => setDrawer(false)} onSearch={() => { setDrawer(false); setPalette(true); }} />
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
+        <TabStrip scroll={() => mainRef.current?.scrollTop ?? 0} />
         <TopBar crumbs={crumbs} actions={actions} onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
-        <main className={cn('min-h-0 flex-1', full ? 'flex flex-col overflow-hidden' : 'overflow-y-auto scroll-thin pb-20 md:pb-0')}>
+        <main ref={mainRef} className={cn('min-h-0 flex-1', full ? 'flex flex-col overflow-hidden' : 'overflow-y-auto scroll-thin pb-20 md:pb-0')}>
           {full ? <ErrorBoundary resetKey={location.hash}>{children}</ErrorBoundary> : <div className="mx-auto w-full max-w-[1480px] px-4 py-5 md:px-[var(--page-pad)]"><ErrorBoundary resetKey={location.hash}>{children}</ErrorBoundary></div>}
         </main>
         <MobileBar onSearch={() => setPalette(true)} />
@@ -130,11 +152,14 @@ export function Shell({ crumbs, actions, children, full }: { crumbs: Crumb[]; ac
 
 /* ---------------------------------------------------------------- sidebar */
 
-function SideNav({ rail, onToggle, onNavigate, onSearch }: { rail: boolean; onToggle?: () => void; onNavigate?: () => void; onSearch: () => void }) {
+function SideNav({ rail, onToggle, onNavigate, onSearch, moduleNav }: { rail: boolean; onToggle?: () => void; onNavigate?: () => void; onSearch: () => void; moduleNav?: ModuleNav }) {
   const { t } = useT();
   const nav = useNav();
   const projects = useProjects();
-  const go = (i: Item) => { navigate(i.path, i.query); onNavigate?.(); };
+  /* Ctrl or Cmd + click (or the middle button) opens the entry in a new tab, as in a browser (ADR-082) */
+  const go = (i: Item, e?: ReactMouseEvent) => { if (e && wantsNewTab(e)) { e.preventDefault(); tabsStore.open(href(i.path, i.query), { background: true }); return; } navigate(i.path, i.query); onNavigate?.(); };
+  const goModule = (i: ModuleNavItem, e?: ReactMouseEvent) => { if (e && wantsNewTab(e)) { e.preventDefault(); tabsStore.open(i.hash, { background: true }); return; } i.onClick(); onNavigate?.(); };
+  const mod = !nav.projectId && !rail ? moduleNav : undefined;
   const items = projects.data?.items ?? [];
   return (
     <div className="flex min-h-0 w-full flex-col">
@@ -162,13 +187,30 @@ function SideNav({ rail, onToggle, onNavigate, onSearch }: { rail: boolean; onTo
         </div>
       )}
 
+      {mod && (
+        <div className="mx-3 mb-2" data-module-header>
+          <button type="button" onClick={() => { navigate('/'); onNavigate?.(); }} className="mb-1.5 flex items-center gap-1 text-2xs text-[var(--nav-fg-2)] hover:text-[var(--nav-fg)]"><ArrowLeft className="size-3 flip-rtl" />{t.shell.allModules}</button>
+          <div className="flex items-center gap-2 px-0.5"><span className="grid size-6 shrink-0 place-items-center rounded-md bg-[var(--nav-tile)] text-white"><mod.icon className="size-3.5" /></span><span className="truncate text-[13px] font-semibold">{mod.title}</span></div>
+        </div>
+      )}
+      {mod ? (
+        <nav aria-label={mod.label} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3 scroll-thin" data-module-nav>
+          <div className="flex flex-col gap-px"><ModuleItem item={mod.home} onClick={(e) => goModule(mod.home, e)} strong /></div>
+          {mod.groups.map((g) => (
+            <div key={g.key} className="flex flex-col gap-px" data-nav-group={g.key}>
+              <div className="px-2 pb-1 text-2xs font-medium text-[var(--nav-fg-2)]">{g.label}</div>
+              {g.items.map((i) => <ModuleItem key={i.key} item={i} onClick={(e) => goModule(i, e)} />)}
+            </div>
+          ))}
+        </nav>
+      ) : (
       <nav aria-label={t.nav.main} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3 scroll-thin">
         {nav.projectId ? (
-          <Section rail={rail}>{nav.project.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={() => go(i)} />)}</Section>
+          <Section rail={rail}>{nav.project.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={(e) => go(i, e)} />)}</Section>
         ) : (
           <>
-            <Section rail={rail}>{nav.work.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={() => go(i)} />)}</Section>
-            {nav.company.length > 0 && <Section label={t.shell.companyWork} rail={rail}>{nav.company.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={() => go(i)} />)}</Section>}
+            <Section rail={rail}>{nav.work.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={(e) => go(i, e)} />)}</Section>
+            {nav.company.length > 0 && <Section label={t.shell.companyWork} rail={rail}>{nav.company.map((i) => <SideItem key={i.key} item={i} rail={rail} onClick={(e) => go(i, e)} />)}</Section>}
             {items.length > 0 && !rail && (
               <Section label={t.shell.recentProjects} rail={rail}>
                 {items.slice(0, 6).map((p) => (
@@ -181,6 +223,7 @@ function SideNav({ rail, onToggle, onNavigate, onSearch }: { rail: boolean; onTo
           </>
         )}
       </nav>
+      )}
 
       <div className="flex flex-col gap-px border-t border-[var(--nav-line)] p-2">
         {nav.projectId && <SideItem rail={rail} item={{ key: 'back', label: t.shell.myDay, icon: Home, path: '/', active: false }} onClick={() => { navigate('/'); onNavigate?.(); }} />}
@@ -200,10 +243,10 @@ function Section({ label, rail, children }: { label?: string; rail: boolean; chi
   );
 }
 
-function SideItem({ item, rail, onClick }: { item: Item; rail: boolean; onClick: () => void }) {
+function SideItem({ item, rail, onClick }: { item: Item; rail: boolean; onClick: (e?: ReactMouseEvent) => void }) {
   const Icon = item.icon;
   const body = (
-    <button type="button" onClick={onClick} aria-current={item.active ? 'page' : undefined}
+    <button type="button" onClick={onClick} onAuxClick={(e) => { if (e.button === 1) onClick(e); }} aria-current={item.active ? 'page' : undefined}
       className={cn('relative flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-[var(--nav-tile)]',
         item.active ? 'bg-[var(--nav-active)] font-medium text-[var(--nav-active-fg)]' : 'text-[var(--nav-fg)] hover:bg-[var(--nav-hover)]', rail && 'justify-center px-0')}>
       {item.active && <span aria-hidden className="absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-[var(--nav-tile)]" />}
@@ -214,6 +257,56 @@ function SideItem({ item, rail, onClick }: { item: Item; rail: boolean; onClick:
     </button>
   );
   return rail ? <Tooltip content={item.label} side="right">{body}</Tooltip> : body;
+}
+
+function ModuleItem({ item, onClick, strong }: { item: ModuleNavItem; onClick: (e?: ReactMouseEvent) => void; strong?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} onAuxClick={(e) => { if (e.button === 1) onClick(e); }} aria-current={item.active ? 'page' : undefined} data-nav-view={item.key}
+      className={cn('relative flex h-8 w-full items-center rounded-md px-2 text-start text-[13px] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-[var(--nav-tile)]',
+        item.active ? 'bg-[var(--nav-active)] font-medium text-[var(--nav-active-fg)]' : 'text-[var(--nav-fg)] hover:bg-[var(--nav-hover)]', strong && !item.active && 'font-medium')}>
+      {item.active && <span aria-hidden className="absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-[var(--nav-tile)]" />}
+      <span className="flex-1 truncate">{item.label}</span>
+    </button>
+  );
+}
+
+/* ADR-082: the pages a person keeps open, as tabs above the page (a computer's screen; a phone has its bottom bar) */
+function TabStrip({ scroll }: { scroll: () => number }) {
+  const { t } = useT();
+  const s = useTabs();
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  if (s.tabs.length < 1) return null;
+  const name = (title: string) => title || t.shell.newTab;
+  return (
+    <div className="relative hidden h-9 shrink-0 items-end gap-0.5 border-b border-line bg-canvas px-2 md:flex" data-tabs>
+      <div role="tablist" aria-label={t.shell.openTabs} className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto scroll-thin">
+        {s.tabs.map((tab) => {
+          const on = tab.id === s.active;
+          return (
+            <div key={tab.id} className={cn('group flex h-8 min-w-24 max-w-52 shrink-0 items-center rounded-t-lg border border-b-0 text-[13px]', on ? 'border-line bg-surface text-fg' : 'border-transparent text-fg-2 hover:bg-surface-2')}
+              onContextMenu={(e) => { e.preventDefault(); setMenu({ id: tab.id, x: e.clientX, y: e.clientY }); }} data-tab={tab.id}>
+              <button type="button" role="tab" aria-selected={on} title={name(tab.title)} onClick={() => tabsStore.switchTo(tab.id, scroll())} onAuxClick={(e) => { if (e.button === 1) tabsStore.close(tab.id); }}
+                className="min-w-0 flex-1 truncate px-3 py-1.5 text-start">{name(tab.title)}</button>
+              {s.tabs.length > 1 && <button type="button" aria-label={fill(t.shell.closeTab, { t: name(tab.title) })} onClick={() => tabsStore.close(tab.id)}
+                className={cn('me-1 rounded p-0.5 text-fg-3 hover:bg-surface-3 hover:text-fg', !on && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}><X className="size-3.5" /></button>}
+            </div>
+          );
+        })}
+      </div>
+      <Tooltip content={t.shell.newTabHint}>
+        <button type="button" aria-label={t.shell.newTab} onClick={() => tabsStore.open('#/', {}, scroll())} className="mb-1 rounded-md p-1 text-fg-2 hover:bg-surface-2 hover:text-fg" data-new-tab><Plus className="size-4" /></button>
+      </Tooltip>
+      {menu && (
+        <>
+          <button type="button" aria-hidden tabIndex={-1} className="fixed inset-0 z-40 cursor-default" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }} />
+          <div role="menu" className="fixed z-50 min-w-48 rounded-lg border border-line bg-surface p-1 text-sm shadow-float" style={{ left: menu.x, top: menu.y }}>
+            <button type="button" role="menuitem" className="block w-full rounded-md px-2 py-1.5 text-start hover:bg-surface-2" onClick={() => { const tab = s.tabs.find((x) => x.id === menu.id); setMenu(null); if (tab) tabsStore.open(tab.hash, {}, scroll()); }}>{t.shell.duplicateTab}</button>
+            {s.tabs.length > 1 && <button type="button" role="menuitem" className="block w-full rounded-md px-2 py-1.5 text-start hover:bg-surface-2" onClick={() => { const id = menu.id; setMenu(null); tabsStore.closeOthers(id); }}>{t.shell.closeOtherTabs}</button>}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function CompanyMenu({ rail }: { rail: boolean }) {

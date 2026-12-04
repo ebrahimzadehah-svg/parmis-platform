@@ -3,12 +3,11 @@
 import { expect, test } from '@playwright/test';
 
 /* ADR-078: a part of finance is opened through its module in the side menu (the module opens when it is closed) */
+/* ADR-082: the finance menu is the side menu itself, every section listed under its group */
 async function financeView(page: import('@playwright/test').Page, group: string, view: string) {
   const nav = page.getByRole('navigation', { name: 'Finance sections' });
-  await nav.getByRole('button', { name: group }).waitFor();
-  const item = nav.getByRole('button', { name: view, exact: true });
-  if (!(await item.isVisible())) await nav.getByRole('button', { name: group }).click();
-  await item.click();
+  await expect(nav.locator('[data-nav-group]').filter({ hasText: group }).first()).toBeVisible();
+  await nav.getByRole('button', { name: view, exact: true }).click();
 }
 
 for (const [lang, title, field, note, kind] of [
@@ -760,10 +759,12 @@ test('finance home: figures, progress, ratio, work, activity, connections, one m
   await expect(page.locator('[data-finance-view="vouchers"]')).toBeVisible();
   await expect(page).toHaveURL(/v=vouchers/);
   await expect(page).toHaveURL(/state=draft/);
+  /* ADR-082: one menu: the finance menu is in the side menu, the main menu is not shown beside it, and the page has no menu of its own */
   const nav = page.getByRole('navigation', { name: 'Finance sections' });
-  await expect(nav.getByRole('button', { name: 'Accounting' })).toHaveAttribute('aria-expanded', 'true');
-  await nav.getByRole('button', { name: 'Reports', exact: true }).click();
-  await expect(nav.getByRole('button', { name: 'Accounting' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('button', { name: 'Vouchers', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  await expect(page.locator('[data-finance-nav]')).toHaveCount(0);
+  await expect(page.locator('[data-module-header]')).toContainText('All modules');
   await nav.getByRole('button', { name: 'Trial balance', exact: true }).click();
   await expect(page.locator('[data-finance-view="trial"]')).toBeVisible();
   await page.locator('[data-trial-account="111001"]').click();

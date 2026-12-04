@@ -19,8 +19,8 @@ export function CaseHero({ reference, title, kicker, tone = 'accent', chips, act
   const style = { '--hero': TONE_VAR[tone] } as CSSProperties;
   return (
     <header style={style} className={cn('relative mb-4 overflow-hidden rounded-2xl border border-line bg-surface', className)}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_140%_at_0%_0%,color-mix(in_srgb,var(--hero)_14%,transparent)_0%,transparent_55%)] rtl:bg-[radial-gradient(120%_140%_at_100%_0%,color-mix(in_srgb,var(--hero)_14%,transparent)_0%,transparent_55%)]" />
-      <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--accent),var(--hero))] rtl:bg-[linear-gradient(270deg,var(--accent),var(--hero))]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_140%_at_0%_0%,color-mix(in_srgb,var(--hero)_5%,transparent)_0%,transparent_55%)] rtl:bg-[radial-gradient(120%_140%_at_100%_0%,color-mix(in_srgb,var(--hero)_5%,transparent)_0%,transparent_55%)]" />
+      <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)] rtl:bg-[linear-gradient(270deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)]" />
       <div className="relative flex flex-wrap items-start gap-4 px-5 pb-4 pt-5">
         <div className="min-w-0 flex-1">
           <p className="num flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.08em] text-fg-2">
@@ -142,10 +142,10 @@ export function PageHero({ title, sub, icon, children, tone = 'accent', classNam
   const style = { '--hero': TONE_VAR[tone] } as CSSProperties;
   return (
     <header style={style} className={cn('relative mb-4 mt-5 overflow-hidden rounded-2xl border border-line bg-surface', className)}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_160%_at_0%_0%,color-mix(in_srgb,var(--hero)_12%,transparent)_0%,transparent_60%)] rtl:bg-[radial-gradient(90%_160%_at_100%_0%,color-mix(in_srgb,var(--hero)_12%,transparent)_0%,transparent_60%)]" />
-      <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--accent),var(--hero))] rtl:bg-[linear-gradient(270deg,var(--accent),var(--hero))]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_160%_at_0%_0%,color-mix(in_srgb,var(--hero)_5%,transparent)_0%,transparent_60%)] rtl:bg-[radial-gradient(90%_160%_at_100%_0%,color-mix(in_srgb,var(--hero)_5%,transparent)_0%,transparent_60%)]" />
+      <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)] rtl:bg-[linear-gradient(270deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)]" />
       <div className="relative flex flex-wrap items-center gap-4 px-5 pb-4 pt-5">
-        {icon && <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--hero)] text-white shadow-[0_8px_20px_-10px_var(--hero)] [&_svg]:size-5">{icon}</span>}
+        {icon && <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--hero)] text-white shadow-sm [&_svg]:size-5">{icon}</span>}
         <div className="min-w-0 flex-1">
           <h1 className="text-balance break-words text-2xl font-bold leading-tight tracking-[-0.02em] text-fg [overflow-wrap:anywhere]">{title}</h1>
           {sub && <div className="mt-1 text-sm text-fg-2">{sub}</div>}

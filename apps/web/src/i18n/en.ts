@@ -82,7 +82,7 @@ export const en = {
     settings: 'Company settings', language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark', system: 'System', modules: 'Modules', forms: 'Forms', operations: 'Operations', portfolios: 'Portfolios',
   },
   shell: {
-    context: 'Working in', company: 'Whole company', switchContext: 'Switch context', findContext: 'Find a project, unit or portfolio…',
+    allModules: 'All modules', openTabs: 'Open pages', newTab: 'New tab', closeTab: 'Close {t}', duplicateTab: 'Duplicate in a new tab', closeOtherTabs: 'Close other tabs', newTabHint: 'New tab (Ctrl or ⌘ + click on the menu also opens a new tab)', context: 'Working in', company: 'Whole company', switchContext: 'Switch context', findContext: 'Find a project, unit or portfolio…',
     myWork: 'My work', myDay: 'My day', search: 'Search or jump to', searchLong: 'Search projects, pages and actions…', quickCreate: 'Quick create',
     allProjects: 'All projects', recentProjects: 'Projects', projectDashboard: 'Project dashboard', team: 'Team', companyWork: 'Company',
     adminOnly: 'Administrators', help: 'User guide', myAccess: 'My access', density: 'Density', compact: 'Compact', comfortable: 'Comfortable',

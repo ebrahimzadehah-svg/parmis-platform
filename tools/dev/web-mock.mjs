@@ -302,7 +302,7 @@ const routes = [
     /* ADR-081: this period's vouchers day by day (31 days, today the 20th) and the last things done in the books */
     progress: (() => { const days = Array.from({ length: 31 }, (_, i) => new Date(Date.UTC(2027, 3, 21 + i)).toISOString().slice(0, 10)); const k = (i) => (i > 19 ? null : i);
       return { from: days[0], to: days[30], days, today: 19, all: days.map((_, i) => (k(i) === null ? null : 40 + i * 4)), checked: days.map((_, i) => (k(i) === null ? null : 20 + i * 3)), posted: days.map((_, i) => (k(i) === null ? null : 10 + i * 3)), postedThatDay: days.map((_, i) => (k(i) === null ? null : i % 4 === 0 ? 5 : 0)) }; })(),
-    activity: [{ id: 'v9', number: 124, draftNo: 130, description: 'Site wages', step: 'post', by: 'u1', at: '2027-05-10T09:12:00Z' }, { id: 'v2', number: null, draftNo: 2, description: 'فاکتور میلگرد', step: 'check', by: 'u2', at: '2027-05-10T08:40:00Z' }],
+    activity: [{ id: 'v2', number: 124, draftNo: 130, description: 'Site wages', step: 'post', by: 'u1', at: '2027-05-10T09:12:00Z' }, { id: 'v2', number: null, draftNo: 2, description: 'فاکتور میلگرد', step: 'check', by: 'u2', at: '2027-05-10T08:40:00Z' }],
     names: { u1: 'Sara Accountant', u2: 'Reza Checker' } }]],
   /* ADR-070: project costs into the books */
   ['GET', /^\/finance\/entities\/le1\/project-costs(\?|$)/, () => [200, { enabled: true, currency: 'IRR', can: { write: true, rules: true },

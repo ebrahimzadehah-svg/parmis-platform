@@ -8,10 +8,10 @@ import { Badge, Button, CaseHero, cn, EmptyState, FlowDiagram, KpiTile, Panel, P
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
-import { navigate, useRoute } from '@/lib/router';
+import { href, navigate, useRoute } from '@/lib/router';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Decimal } from '@pax/domain';
-import { Shell } from '@/shell/shell';
+import { Shell, type ModuleNav } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { ChequesView, TreasuryView } from './treasury';
 import { ReconciliationView } from './reconciliation';
@@ -42,8 +42,22 @@ export function FinancePage() {
   /* the company is in the address (le), so a link or the back button opens the same books */
   const sel = route.query.get('le');
   const setSel = (id: string) => navigate('/finance', { le: id }, { replace: true });
+  /* ADR-082: the finance menu takes over the side menu (one menu, never two) */
+  const ent = r.data?.items.find((x) => x.id === sel) ?? r.data?.items[0];
+  const label = useViewLabel();
+  const asked = route.query.get('v') as View | null;
+  let moduleNav: ModuleNav | undefined;
+  let crumbs: { label: string; path?: string }[] = [{ label: f.title }];
+  if (ent?.book) {
+    const groups = groupsOf(ent.book.standard);
+    const view: View = asked && groups.some((g) => g.views.includes(asked)) ? asked : 'home';
+    /* the section is the last crumb, so its tab is named after it (ADR-082) */
+    if (view !== 'home') crumbs = [{ label: f.title, path: '/finance' }, { label: label(view) }];
+    const item = (v: View) => ({ key: v, label: label(v), active: view === v, hash: v === 'petty' ? href('/petty-cash') : href('/finance', { le: ent.id, v }), onClick: () => (v === 'petty' ? navigate('/petty-cash') : navigate('/finance', { le: ent.id, v }, { replace: true })) });
+    moduleNav = { label: f.sections, title: f.title, icon: Landmark, home: item('home'), groups: groups.map((g) => ({ key: g.key, label: f.groups[g.key], items: g.views.map(item) })) };
+  }
   return (
-    <Shell crumbs={[{ label: f.title }]}>
+    <Shell crumbs={crumbs} moduleNav={moduleNav}>
       <Loaded r={r}>{(d) => {
         const e = d.items.find((x) => x.id === sel) ?? d.items[0];
         if (!e) return <Panel><p className="p-2 text-sm text-fg-2">{f.noEntity}</p></Panel>;
@@ -105,40 +119,23 @@ const groupsOf = (standard: 'ir' | 'fr'): { key: 'accounting' | 'reports' | 'cas
   { key: 'statutory', views: standard === 'ir' ? ['tax-return'] : [] },
 ].filter((g) => g.views.length > 0) as never;
 
-function Books({ e, book }: { e: Entity; book: Book }) {
+/* the name of each view, shared by the side menu and the pages */
+function useViewLabel() {
   const { t } = useT();
   const f = t.finance;
+  return (k: View) => (k === 'home' ? f.home.title : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
+}
+
+function Books({ e, book }: { e: Entity; book: Book }) {
   const route = useRoute();
   const groups = groupsOf(book.standard);
   const known = new Set<View>(['home', ...groups.flatMap((g) => g.views)]);
   const asked = route.query.get('v') as View | null;
   const view: View = asked && known.has(asked) ? asked : 'home';
-  const groupOfView = groups.find((g) => g.views.includes(view))?.key ?? null;
-  const [open, setOpen] = useState<string | null>(groupOfView);
-  useEffect(() => { if (groupOfView) setOpen(groupOfView); }, [groupOfView]);
   const go = (v: View, extra: Record<string, string> = {}) => { if (v === 'petty') { navigate('/petty-cash'); return; } navigate('/finance', { le: e.id, v, ...extra }, { replace: true }); };
-  const label = (k: View) => (k === 'home' ? f.home.title : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
+  const label = useViewLabel();
   return (
-    <div className="grid gap-4 md:grid-cols-[13.5rem_minmax(0,1fr)]">
-      <nav aria-label={f.sections} className="md:sticky md:top-4 md:self-start" data-finance-nav>
-        <select aria-label={f.sections} className="h-ctl w-full rounded-lg border border-line-input bg-surface px-2 text-sm md:hidden" value={view} onChange={(x) => go(x.target.value as View)}>
-          <option value="home">{label('home')}</option>
-          {groups.map((g) => <optgroup key={g.key} label={f.groups[g.key]}>{g.views.map((v) => <option key={v} value={v}>{label(v)}</option>)}</optgroup>)}
-        </select>
-        <ul className="hidden space-y-0.5 rounded-xl border border-line bg-surface p-1.5 text-sm md:block">
-          <li><button type="button" aria-current={view === 'home' ? 'page' : undefined} onClick={() => go('home')} className={cn('w-full rounded-lg px-2.5 py-1.5 text-start font-medium hover:bg-surface-2', view === 'home' && 'bg-accent-soft text-accent-text')} data-nav-view="home">{label('home')}</button></li>
-          {groups.map((g) => (
-            <li key={g.key} data-nav-group={g.key}>
-              <button type="button" aria-expanded={open === g.key} onClick={() => setOpen(open === g.key ? null : g.key)} className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start text-fg-2 hover:bg-surface-2">
-                <span className={cn(g.key === groupOfView && 'font-medium text-fg')}>{f.groups[g.key]}</span><span aria-hidden className="text-2xs">{open === g.key ? '−' : '+'}</span>
-              </button>
-              {open === g.key && <ul className="mb-1 ms-2 border-s border-line ps-1">{g.views.map((v) => (
-                <li key={v}><button type="button" aria-current={view === v ? 'page' : undefined} onClick={() => go(v)} className={cn('w-full rounded-md px-2 py-1 text-start text-[13px] hover:bg-surface-2', view === v && 'bg-accent-soft font-medium text-accent-text')} data-nav-view={v}>{label(v)}</button></li>
-              ))}</ul>}
-            </li>
-          ))}
-        </ul>
-      </nav>
+    <div>
       <div className="min-w-0" data-finance-view={view}>
         {view === 'home' && <FinanceHome e={e} groups={groups} label={label} go={go} />}
         {view === 'vouchers' && <Vouchers e={e} book={book} />}

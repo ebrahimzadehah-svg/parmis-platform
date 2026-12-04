@@ -84,7 +84,7 @@ export const fa: Dict = {
     settings: 'تنظیمات شرکت', language: 'زبان', theme: 'پوسته', light: 'روشن', dark: 'تیره', system: 'سیستم', modules: 'ماژول‌ها', forms: 'فرم‌ها', operations: 'عملیات و تأسیسات', portfolios: 'پورتفولیوها',
   },
   shell: {
-    context: 'محدوده‌ی کار', company: 'کل شرکت', switchContext: 'تغییر محدوده', findContext: 'جست‌وجوی پروژه، واحد یا پورتفولیو…',
+    allModules: 'همه‌ی ماژول‌ها', openTabs: 'صفحه‌های باز', newTab: 'زبانه‌ی تازه', closeTab: 'بستن {t}', duplicateTab: 'یک نسخه در زبانه‌ی تازه', closeOtherTabs: 'بستن زبانه‌های دیگر', newTabHint: 'زبانه‌ی تازه (Ctrl یا ⌘ + کلیک روی منو هم در زبانه‌ی تازه باز می‌کند)', context: 'محدوده‌ی کار', company: 'کل شرکت', switchContext: 'تغییر محدوده', findContext: 'جست‌وجوی پروژه، واحد یا پورتفولیو…',
     myWork: 'کار من', myDay: 'امروز من', search: 'جست‌وجو یا رفتن به…', searchLong: 'جست‌وجوی پروژه، صفحه و کار…', quickCreate: 'ایجاد سریع',
     allProjects: 'همه‌ی پروژه‌ها', recentProjects: 'پروژه‌ها', projectDashboard: 'داشبورد پروژه', team: 'تیم', companyWork: 'شرکت',
     adminOnly: 'مدیران', help: 'راهنمای کاربر', myAccess: 'دسترسی من', density: 'تراکم', compact: 'فشرده', comfortable: 'راحت',
