@@ -53,3 +53,4 @@ export * from './project-costs';
 export * from './year-end';
 export * from './fx-revaluation';
 export * from './fixed-assets';
+export * from './project-pnl';

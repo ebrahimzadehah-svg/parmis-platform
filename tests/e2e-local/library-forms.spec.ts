@@ -592,3 +592,24 @@ test('monthly time: an approval made by mistake is withdrawn with its reason', a
   await dlg.getByRole('button', { name: 'Withdraw approval' }).click();
   await expect.poll(() => sent).toEqual({ month: '2027-03', person: 'u3', reason: 'Approved the wrong person' });
 });
+
+/* ADR-075: profit and loss per project: the company's totals, each project's result and margin (a loss in red, no
+   margin without income), the row without a project, the accounts behind a project, the range sent to the server */
+test('project P&L: totals, rows, margin, accounts, range', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (q) => { if (q.url().includes('/project-pnl?')) asked.push(new URL(q.url()).search); });
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Project P&L' }).click();
+  await expect(page.locator('[data-total="result"]')).toHaveText('1,000,000');
+  await expect(page.locator('[data-pnl-row="PRJ-A"] [data-margin]')).toHaveText('34%');
+  await expect(page.locator('[data-pnl-row="PRJ-B"] [data-result]')).toHaveClass(/text-danger/);
+  await expect(page.locator('[data-pnl-row="PRJ-B"] [data-margin]')).toHaveText('—');
+  await expect(page.locator('[data-pnl-row="—"]')).toContainText('Without a project');
+  await page.locator('[data-pnl-row="PRJ-A"]').click();
+  await expect(page.locator('[data-pnl-accounts] li')).toHaveCount(3);
+  await expect(page.locator('[data-pnl-accounts]')).toContainText('511103 · Subcontractors · Expense 500,000');
+  await expect(page.getByRole('img', { name: 'Income and expense per project' }).or(page.locator('[aria-label="Income and expense per project"]')).first()).toBeVisible();
+  await page.locator('input[aria-label="From"]').fill('2026-03-21');
+  await page.locator('input[aria-label="To"]').fill('2027-03-20');
+  await expect.poll(() => asked.at(-1)).toBe('?from=2026-03-21&to=2027-03-20');
+});

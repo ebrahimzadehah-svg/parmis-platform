@@ -3322,6 +3322,22 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         faEarly === 'depreciation-due' && sold.result === '200000' && mSold.state === 'disposed' && faTwice === 'invalid-state' && dep3.vouchers === 0
           && dsV.lines.find((l) => l.account === '121103')?.debit === '400000' && dsV.lines.find((l) => l.account === '111001')?.debit === '1000000' && dsV.lines.find((l) => l.account === '121004')?.credit === '1200000' && dsV.lines.find((l) => l.account === '621102')?.credit === '200000',
         JSON.stringify({ faEarly, sold, state: mSold.state, faTwice, dep3, lines: dsV.lines.map((l) => [l.account, l.debit, l.credit]) }));
+      /* ---------- F-7a: profit and loss per project (ADR-075), on the same company ---------- */
+      const { ProjectPnlService } = await import('./modules/finance/application/project-pnl.service');
+      const pnl = app.get(ProjectPnlService);
+      /* the depreciation and disposal vouchers are checked and posted as any other first: the report reads posted ones */
+      const faVouchers = [...new Set((await fas.list(ctxOf(pm), leY)).items.flatMap((x) => [...x.lines.map((l) => l.voucherId), ...(x.disposalVoucherId ? [x.disposalVoucherId] : [])]))];
+      for (const id of faVouchers) { await fin.step(ctxOf(planner), id, 'check', null, (await fin.voucher(ctxOf(pm), id)).version); await fin.step(ctxOf(pm), id, 'post', null, (await fin.voucher(ctxOf(pm), id)).version); }
+      const p1405 = await pnl.report(ctxOf(pm), leY, '2026-03-21', '2027-03-20');
+      const p1406 = await pnl.report(ctxOf(planner), leY, '2027-03-21', '2027-09-22');
+      const outsiderPnl = await slug(pnl.report(ctxOf(outsider), leY, '2026-03-21', '2027-03-20'));
+      const rowOf = (x: typeof p1405, code: string | null) => x.rows.find((r) => r.project === code);
+      record('project P&L: in the closed year 1405 project A shows its 2,500,000 expense and the sale without a project 4,000,000; the closing voucher is left out, so the total is the year\'s result 1,500,000 (ADR-075)',
+        rowOf(p1405, 'PRJ-A')?.expense === '2500000' && rowOf(p1405, 'PRJ-A')?.result === '-2500000' && rowOf(p1405, 'PRJ-A')?.name === 'Project A' && rowOf(p1405, null)?.income === '4000000' && p1405.total.result === '1500000' && outsiderPnl === 'permission-denied',
+        JSON.stringify({ rows: p1405.rows.map((r) => [r.project, r.income, r.expense, r.result]), total: p1405.total, outsiderPnl }));
+      record('project P&L: in 1406 project A carries its four months of depreciation (400,000); the exchange gain and the gain on the sale have no project; the rows add up to the year\'s result 1,800,000 (ADR-075)',
+        rowOf(p1406, 'PRJ-A')?.expense === '400000' && rowOf(p1406, 'PRJ-A')?.accounts.some((a) => a.account === '611303') === true && p1406.total.result === '1800000',
+        JSON.stringify({ rows: p1406.rows.map((r) => [r.project, r.income, r.expense, r.result]), total: p1406.total }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

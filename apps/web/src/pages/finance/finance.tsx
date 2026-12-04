@@ -22,6 +22,7 @@ import { ProjectCostsView } from './project-costs';
 import { YearClosing } from './year-end';
 import { FxView } from './fx';
 import { AssetsView } from './assets';
+import { ProjectPnlView } from './project-pnl';
 
 type State = 'note' | 'draft' | 'checked' | 'posted' | 'void';
 const STATE_TONE: Record<State, Tone> = { note: 'neutral', draft: 'warning', checked: 'info', posted: 'success', void: 'neutral' };
@@ -90,10 +91,10 @@ function Setup({ e }: { e: Entity }) {
 function Books({ e, book }: { e: Entity; book: Book }) {
   const { t } = useT();
   const f = t.finance;
-  const [view, setView] = useState<'vouchers' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
+  const [view, setView] = useState<'vouchers' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
   return (
     <div className="flex flex-col gap-4">
-      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'invoices', 'parties', 'aging', 'payments', 'amortization', 'project-costs', 'fx', 'assets', 'treasury', 'cheques', 'reconciliation', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k] }))} /></div>
+      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'invoices', 'parties', 'aging', 'payments', 'amortization', 'project-costs', 'fx', 'assets', 'project-pnl', 'treasury', 'cheques', 'reconciliation', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k] }))} /></div>
       {view === 'vouchers' && <Vouchers e={e} book={book} />}
       {view === 'invoices' && <InvoicesView e={{ id: e.id, book }} />}
       {view === 'parties' && <PartiesView e={{ id: e.id, book }} />}
@@ -103,6 +104,7 @@ function Books({ e, book }: { e: Entity; book: Book }) {
       {view === 'project-costs' && <ProjectCostsView e={{ id: e.id, book }} />}
       {view === 'fx' && <FxView e={{ id: e.id }} />}
       {view === 'assets' && <AssetsView e={{ id: e.id }} />}
+      {view === 'project-pnl' && <ProjectPnlView e={{ id: e.id }} />}
       {view === 'treasury' && <TreasuryView e={e} />}
       {view === 'cheques' && <ChequesView e={e} />}
       {view === 'reconciliation' && <ReconciliationView e={e} />}
