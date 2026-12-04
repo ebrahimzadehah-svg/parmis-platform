@@ -194,7 +194,7 @@ export class InvoiceService {
     if (issues.length) throw new ProblemException(400, 'invoice-invalid', 'Some lines are not valid', {}, issues.map((i) => ({ path: i.path, message: i.issue })));
     const cid = uuidv7();
     const res = await r.db.transaction().execute(async (trx) => {
-      await trx.insertInto('fin_invoices').values({ id: toBin(cid), legal_entity_id: toBin(le), kind: inv.kind, credit: true, credit_of: inv.id, state: 'draft', party_code: inv.party_code, party_account: inv.party_account, date: b.date, due_date: b.date, reference: inv.number ? `${inv.kind === 'sales' ? 'S' : 'P'}-${inv.number}` : null, description: b.reason.slice(0, 500), lines: JSON.stringify(lines), deductions: inv.deductions, totals: JSON.stringify(totals), payable: totals.payable, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('fin_invoices').values({ id: toBin(cid), legal_entity_id: toBin(le), kind: inv.kind, credit: true, credit_of: inv.id, state: 'draft', party_code: inv.party_code, party_account: inv.party_account, date: b.date, due_date: b.date, reference: inv.number ? `${inv.kind === 'sales' ? 'S' : 'P'}-${inv.number}` : null, description: b.reason.slice(0, 500), lines: JSON.stringify(lines), deductions: JSON.stringify(json<string[]>(inv.deductions, [])), totals: JSON.stringify(totals), payable: totals.payable, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       const row = await trx.selectFrom('fin_invoices').selectAll().where('id', '=', toBin(cid)).executeTakeFirst();
       return this.issueIn(trx, ctx, r.me, le, row!);
     });
