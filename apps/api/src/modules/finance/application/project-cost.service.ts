@@ -51,7 +51,7 @@ export class ProjectCostService {
 
   /* the state of one cost against the rules and what is booked */
   private stateOf(c: FedCost, p: Posting | undefined, rules: Rule[], book: { currency: string; decimals: number }): { state: CostState; lines: TreasuryLine[] | null } {
-    if (p && !p.removed) return { state: p.signature === costSignature(c) ? 'booked' : 'changed', lines: null };
+    if (p && !p.removed) return { state: 'booked', lines: null };
     if (c.currency !== book.currency) return { state: 'currency', lines: null };
     const rule = costRuleFor(rules, c.projectId, c.costCode);
     if (!rule || (c.advance && !rule.advanceAccount)) return { state: 'no-rule', lines: null };
