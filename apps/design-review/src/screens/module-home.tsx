@@ -6,7 +6,7 @@
    "reduce motion". */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  ArrowDownRight, ArrowUpRight, BadgeCheck, Building2, FolderKanban, PackageCheck, PenTool, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
+  ArrowDownRight, ArrowUpRight, BadgeCheck, Moon, Sun, Sunset, Building2, FolderKanban, PackageCheck, PenTool, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
   Plus, Receipt, ShieldAlert, Sparkles, Users, Wallet,
 } from 'lucide-react';
 import { cn, FlowDiagram, ProgressChart, Sparkline, type FlowTone } from '@pax/ui';
@@ -181,6 +181,34 @@ function Ring({ value, accent, label, note }: { value: number; accent: string; l
 }
 const rise = (i: number): CSSProperties => ({ animationDelay: `${60 + i * 55}ms` });
 
+/* The owner (1405/09/14): instead of a glow, a small sun by day, a sunset at dusk and a moon at night, with the time.
+   The time that matters: the reader's own, and the other place the company works in (Tehran and Paris), so a manager
+   in Paris knows what time it is on the Iranian site. Quiet, small, updated every half minute. */
+function DayClock() {
+  const { t, lang } = useL();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 30_000); return () => window.clearInterval(id); }, []);
+  const loc = lang === 'fa' ? 'fa-IR-u-nu-arabext' : lang === 'fr' ? 'fr-FR' : 'en-GB';
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const other = here === 'Asia/Tehran' ? { tz: 'Europe/Paris', name: t('پاریس', 'Paris', 'Paris') } : { tz: 'Asia/Tehran', name: t('تهران', 'Tehran', 'Téhéran') };
+  const time = (tz?: string) => new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(now);
+  /* the date in the reader's own order: «شنبه ۱۴ آذر ۱۴۰۵», "Saturday 5 December 2026" */
+  const parts = new Intl.DateTimeFormat(lang === 'fa' ? 'fa-IR-u-ca-persian-nu-arabext' : loc, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(now);
+  const part = (k: string) => parts.find((x) => x.type === k)?.value ?? '';
+  const date = `${part('weekday')} ${part('day')} ${part('month')} ${part('year')}`;
+  const CITY: Record<string, string> = { 'Asia/Tehran': t('تهران', 'Tehran', 'Téhéran'), 'Europe/Paris': t('پاریس', 'Paris', 'Paris') };
+  const h = now.getHours();
+  const phase = h >= 6 && h < 17 ? { Icon: Sun, color: 'var(--viz-warning)', name: t('روز', 'day', 'jour') } : h >= 17 && h < 20 ? { Icon: Sunset, color: '#FC7840', name: t('غروب', 'dusk', 'crépuscule') } : { Icon: Moon, color: 'color-mix(in oklab, var(--fg) 75%, #7C83F2)', name: t('شب', 'night', 'nuit') };
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-2" data-day-clock>
+      <phase.Icon aria-label={phase.name} className="size-4 shrink-0" style={{ color: phase.color }} />
+      <span>{CITY[here] ? `${CITY[here]} ` : ''}<span className="num font-[510] text-fg">{time()}</span></span>
+      <span className="text-fg-3">·</span><span>{date}</span>
+      <span className="text-fg-3">·</span><span>{other.name} <span className="num font-[510] text-fg">{time(other.tz)}</span></span>
+    </div>
+  );
+}
+
 export function ModuleHomeScreen() {
   const { L, t, rtl, lang } = useL();
   const fmt = useFmt();
@@ -198,7 +226,7 @@ export function ModuleHomeScreen() {
   }, [key]);
   const value = (k: Kpi, v: number) => (k.fmt === 'money' ? fmt.compact(v) : k.fmt === 'pct' ? fmt.pct(v) : k.fmt === 'days' ? `${fmt.num(Math.round(v))} ${t('روز', 'd', 'j')}` : Number.isInteger(k.value) ? fmt.num(Math.round(v)) : fmt.num1(v));
   const hour = new Date().getHours();
-  const hello = hour < 12 ? t('صبح بخیر', 'Good morning', 'Bonjour') : hour < 18 ? t('عصر بخیر', 'Good afternoon', 'Bon après-midi') : t('شب بخیر', 'Good evening', 'Bonsoir');
+  const hello = hour >= 5 && hour < 12 ? t('صبح بخیر', 'Good morning', 'Bonjour') : hour >= 12 && hour < 18 ? t('عصر بخیر', 'Good afternoon', 'Bon après-midi') : t('شب بخیر', 'Good evening', 'Bonsoir');
   const Chevron = rtl ? ChevronLeft : ChevronRight;
   const style = useMemo(() => ({ '--mod': m.accent } as CSSProperties), [m.accent]);
   const Icon = m.icon;
@@ -206,13 +234,11 @@ export function ModuleHomeScreen() {
   return (
     <Shell crumbs={[{ label: L(m.title) }]}>
       <div key={key} style={style} className="mx-auto flex max-w-[1600px] flex-col gap-5 p-[var(--page-pad)]" data-module-home={key} data-viz-palette="night">
-        {/* header: calm surface, the module's accent only as a soft glow, its icon and the main action */}
-        <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+4px)] border border-line bg-surface p-6 sm:p-7">
-          <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(70% 120% at 100% 0%, color-mix(in oklab, var(--mod) 16%, transparent), transparent 60%)' }} />
-          <svg aria-hidden className="pax-drift absolute inset-0 size-full text-[var(--mod)] opacity-[0.07]"><defs><pattern id="pax-grid" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M0 14h28M14 0v28" stroke="currentColor" strokeWidth="0.8" /></pattern></defs><rect width="100%" height="100%" fill="url(#pax-grid)" /></svg>
+        {/* header: calm, no glow; a sun, a sunset or a moon with the time instead (the owner, 1405/09/14) */}
+        <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+4px)] border border-line bg-surface p-6 sm:p-7" data-module-header-card>
           <div className="relative flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <div className="mb-3 flex items-center gap-2 text-xs text-fg-2"><span className="grid size-7 place-items-center rounded-lg text-white" style={{ background: 'var(--mod)' }}><Icon className="size-3.5" /></span>{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</div>
+              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5"><span className="text-xs text-fg-2">{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</span><DayClock /></div>
               <h1 className="text-2xl font-[560] tracking-[-0.02em] text-fg sm:text-[26px]">{L(m.title)}</h1>
               <p className="mt-1.5 max-w-xl text-sm text-fg-2"><Sparkles className="me-1 inline size-3.5 text-[var(--mod)]" />{L(m.tagline)}</p>
             </div>
