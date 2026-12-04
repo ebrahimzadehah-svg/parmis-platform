@@ -104,7 +104,7 @@ export class FxRevaluationService {
       const a = await r.db.selectFrom('fin_accounts').select(['active', 'kind']).where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();
       if (!a?.active || !postable(code, book.standard) || a.kind !== 'result') throw new ProblemException(400, 'validation', 'An active result account of the last level', {}, [{ path: k, message: 'unknown' }]);
     }
-    if (false && await this.pending(r.db, le)) throw new ProblemException(409, 'revaluation-pending', 'A revaluation voucher waits to be posted');
+    if (await this.pending(r.db, le)) throw new ProblemException(409, 'revaluation-pending', 'A revaluation voucher waits to be posted');
     const at = await this.ratesAt(r.db, le, b.date);
     const res = fxAdjustments(await this.positions(r.db, le, b.date, book.currency), Object.fromEntries(Object.entries(at).map(([c, v]) => [c, v.rate])), book.decimals);
     if (res.missing.length) throw new ProblemException(409, 'rate-missing', `No rate for ${res.missing.join(', ')} on or before ${b.date}`, {}, res.missing.map((c) => ({ path: 'rates', message: c })));
