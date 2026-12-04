@@ -14,6 +14,16 @@ const OPS = 'demo-epc.ops@example.invalid';
 const QC = 'demo-epc.qc@example.invalid';
 const card = (page: Page) => page.locator('section[data-next-action]');
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Where the nonconformity stands' });
+/* the next stage reaches the other person's page a little after the step (the procedure's background job); as a person
+   would, the page is reloaded until it shows, up to a minute (DEF-048) */
+async function reloadUntil(page: Page, title: string) {
+  for (let i = 0; i < 6; i++) {
+    await page.reload();
+    if (await card(page).getByRole('heading', { name: title }).isVisible({ timeout: 10_000 }).catch(() => false)) return;
+    await page.waitForTimeout(2_000);
+  }
+}
+
 async function step(page: Page, title: string, button: string, fill?: (p: Page) => Promise<void>) {
   await expect(card(page).getByRole('heading', { name: title })).toBeVisible({ timeout: 30_000 });
   await card(page).getByRole('button', { name: button }).click();
@@ -54,11 +64,11 @@ test('a nonconformity on the real server: reported and proposed by the site, app
   await step(qc, 'Approve or reject the proposal', 'Approve the disposition');
 
   /* the site does the rework */
-  await site.reload();
+  await reloadUntil(site, 'Carry out the disposition');
   await step(site, 'Carry out the disposition', 'Mark as done');
 
   /* quality control verifies on site; the close waits for the cause */
-  await qc.reload();
+  await reloadUntil(qc, 'Verify on site');
   await step(qc, 'Verify on site', 'Verify');
   await expect(card(qc).getByRole('heading', { name: 'Close the nonconformity' })).toBeVisible();
   await expect(card(qc)).toHaveAttribute('data-next-action', 'blocked');
