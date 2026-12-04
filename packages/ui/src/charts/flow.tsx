@@ -9,9 +9,9 @@ import { viz, type VizTokens } from './viz';
    - every branch leaves the root on one line and splits at one fork point; the middle branch runs straight on;
    - each turn is a wide, even arc (a quarter circle of a radius in proportion to the drop), never a tight bracket;
      between two arcs the branch runs straight down, then straight on into its tile;
-   - each tile is lit from the side the branch enters: its surface and its border are brighter there, in the colour
-     of its kind, and fade toward the dark far side; the root is lit on the side the branches leave;
-   - the icons are metallic: light at the top, darker at the bottom.
+   - no light falls on a tile or out of it: only its rim takes a faint tint of its kind on the edge the branch enters,
+     fading within a third of the edge; the tile is graphite, a shade lighter at its top corner;
+   - the icons are metallic but quiet: light grey at the top, darker at the bottom.
    Lines are 1px in user space (a straight line has no height, so its colour never depends on its own box: that is
    why a gradient in the box of the line lost the middle branch). The root stands at the reader's start side. */
 export type FlowTone = 'indigo' | 'yellow' | 'teal' | 'green' | 'red' | 'neutral';
@@ -67,21 +67,16 @@ export function FlowDiagram({ root, nodes, ariaLabel, dir = 'ltr', className }: 
     const tone = viz(TONE[n.tone ?? 'neutral']);
     const left = rtl ? W - x - size : x;
     const box: CSSProperties = { left: `${(left / W) * 100}%`, top: `${((y - size / 2) / H) * 100}%`, width: `${(size / W) * 100}%`, aspectRatio: '1 / 1' };
-    /* the tile itself is neutral graphite, a little lighter on the entry side; only its rim catches the light behind */
+    /* as in the owner's example: no light falls on or out of the tile. The tile is graphite, a shade lighter at the top
+       corner on the entry side; only its rim takes a faint tint of its kind on the entry edge, fading within a third */
     const face: CSSProperties = {
       border: '1px solid transparent',
-      background: `linear-gradient(${from}, color-mix(in oklab, var(--surface-3) 80%, white 4%), var(--surface) 90%) padding-box,
-        linear-gradient(${from}, color-mix(in oklab, ${tone} 55%, var(--line)), var(--line) 55%) border-box`,
-      boxShadow: '0 0 0 1px rgb(0 0 0 / 0.25), 0 18px 40px -18px rgb(0 0 0 / 0.9)',
-    };
-    /* the light is behind the tile (a backlight): a soft glow of the tone on the entry side, spilling past its edge */
-    const back: CSSProperties = {
-      background: `radial-gradient(60% 75% at ${from === 'to right' ? '18%' : '82%'} 50%, color-mix(in oklab, ${tone} 55%, transparent), transparent 72%)`,
-      filter: 'blur(14px)',
+      background: `linear-gradient(${rtl ? '225deg' : '135deg'}, color-mix(in oklab, var(--surface-3) 85%, white 3%), var(--surface) 70%) padding-box,
+        linear-gradient(${from}, color-mix(in oklab, ${tone} 45%, var(--line)), var(--line) 35%) border-box`,
+      boxShadow: '0 0 0 1px rgb(0 0 0 / 0.3), 0 12px 32px -14px rgb(0 0 0 / 0.85)',
     };
     const body = (
       <>
-        <span aria-hidden className="pointer-events-none absolute -inset-[22%] opacity-70" style={back} />
         <span className="pax-flow-tile relative grid size-full place-items-center rounded-[24%] [&>svg]:size-[40%]" style={face}>
           {n.icon}
         </span>
@@ -104,8 +99,8 @@ export function FlowDiagram({ root, nodes, ariaLabel, dir = 'ltr', className }: 
       <svg viewBox={`0 0 ${W} ${H + 36}`} className="absolute inset-0 size-full" aria-hidden>
         <defs>
           <linearGradient id={`fm-${uid}`} gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="21">
-            <stop offset="0%" stopColor="var(--fg)" />
-            <stop offset="100%" stopColor="var(--fg-2)" />
+            <stop offset="0%" stopColor="color-mix(in oklab, var(--fg) 88%, transparent)" />
+            <stop offset="100%" stopColor="color-mix(in oklab, var(--fg-2) 85%, transparent)" />
           </linearGradient>
           {/* the branches: a little brighter at the root, in user space so a straight branch keeps its colour */}
           <linearGradient id={`fl-${uid}`} gradientUnits="userSpaceOnUse" x1={flip(rootR)} y1="0" x2={flip(nodeX)} y2="0">
