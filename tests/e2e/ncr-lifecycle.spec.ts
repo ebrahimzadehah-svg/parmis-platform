@@ -8,20 +8,23 @@ import { expect, test, type Page } from '@playwright/test';
 import { apiOf, signedIn } from './session';
 
 test.describe.configure({ mode: 'serial' });
-test.setTimeout(180_000);
+test.setTimeout(600_000);
 
 const OPS = 'demo-epc.ops@example.invalid';
 const QC = 'demo-epc.qc@example.invalid';
 const card = (page: Page) => page.locator('section[data-next-action]');
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Where the nonconformity stands' });
-/* the next stage reaches the other person's page a little after the step (the procedure's background job); as a person
-   would, the page is reloaded until it shows, up to a minute (DEF-048) */
+/* the next stage reaches the other person's page after the procedure's background job, which this host runs once a minute
+   (no persistent worker, ADR-007), later while the server is busy; as a person would, the page is reloaded until it
+   shows, up to three minutes, and the failure says so plainly (DEF-048) */
 async function reloadUntil(page: Page, title: string) {
-  for (let i = 0; i < 6; i++) {
+  const until = Date.now() + 180_000;
+  while (Date.now() < until) {
     await page.reload();
     if (await card(page).getByRole('heading', { name: title }).isVisible({ timeout: 10_000 }).catch(() => false)) return;
-    await page.waitForTimeout(2_000);
+    await page.waitForTimeout(5_000);
   }
+  throw new Error(`the stage "${title}" did not reach the page within three minutes (the background job runs once a minute)`);
 }
 
 async function step(page: Page, title: string, button: string, fill?: (p: Page) => Promise<void>) {
