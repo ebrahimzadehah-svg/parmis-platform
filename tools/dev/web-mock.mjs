@@ -383,6 +383,16 @@ const routes = [
   /* shapes the real API returns, so the auditor's crawl reports only real problems */
   ['GET', /^\/company-core\/management-profiles$/, () => [200, { settings: [], modules: ['hse-quality', 'quality', 'finance', 'site', 'project-controls', 'forms'], can: { manage: true } }]],
   ['GET', /^\/finance\/entities\/le1\/years$/, () => [200, { items: [{ id: 'y1', year: 1405, startsOn: '2026-03-21', endsOn: '2027-03-20', state: 'open', lastNumber: 1, periods: [{ id: 'pp1', no: 1, from: '2026-03-21', to: '2026-04-20', state: 'open' }] }, { id: 'y0', year: 1404, startsOn: '2025-03-21', endsOn: '2026-03-20', state: 'closed', lastNumber: 40, periods: [{ id: 'pp0', no: 12, from: '2026-02-20', to: '2026-03-20', state: 'closed' }] }], can: { period: true } }]],
+  /* ADR-076: budgets */
+  ['GET', /^\/finance\/entities\/le1\/budgets$/, () => [200, { years: [{ id: 'y1', year: 1405, state: 'open' }], can: { write: true, approve: true }, me: 'u1', items: [
+    { id: 'b2', name: 'Operating', versionNo: 2, state: 'draft', reason: 'Second machine bought', author: 'u2', version: 4, year: 1405, yearId: 'y1' },
+    { id: 'b1', name: 'Operating', versionNo: 1, state: 'approved', reason: null, author: 'u2', version: 6, year: 1405, yearId: 'y1' } ] }]],
+  ['GET', /^\/finance\/budgets\/b[12]$/, (u) => [200, { id: u.endsWith('b2') ? 'b2' : 'b1', name: 'Operating', versionNo: u.endsWith('b2') ? 2 : 1, state: u.endsWith('b2') ? 'draft' : 'approved', version: u.endsWith('b2') ? 4 : 6, author: 'u2', decimals: 0, lines: [
+    { account: '611303', name: 'Depreciation of machines', project: 'PRJ-A', amounts: Array(12).fill('200000'), annual: '2400000' }, { account: '411001', name: 'Sales', project: null, amounts: Array(12).fill('2000000'), annual: '24000000' } ] }]],
+  ['GET', /^\/finance\/budgets\/b[12]\/compare\?/, () => [200, { rows: [
+    { account: '611303', name: 'Depreciation of machines', project: 'PRJ-A', side: 'expense', annual: '2400000', budget: '600000', actual: '200000', difference: '-400000', used: 33.3, unfavourable: false },
+    { account: '411001', name: 'Sales', project: null, side: 'income', annual: '24000000', budget: '6000000', actual: '5000000', difference: '-1000000', used: 83.3, unfavourable: true } ],
+    outside: [{ account: '621101', name: 'Exchange gains and losses', project: null, actual: '-2000000' }] }]],
   /* ADR-075: profit and loss per project */
   ['GET', /^\/finance\/entities\/le1\/project-pnl\?/, () => [200, { from: '2026-03-21', to: '2027-03-20', book: { currency: 'IRR', decimals: 0 }, total: { income: '5800000', expense: '4800000', result: '1000000' }, rows: [
     { project: 'PRJ-A', name: 'Project A', income: '5000000', expense: '3300000', result: '1700000', margin: 34, accounts: [{ account: '411001', name: 'Sales', income: '5000000', expense: '0' }, { account: '511101', name: 'Site wages', income: '0', expense: '2800000' }, { account: '511103', name: 'Subcontractors', income: '0', expense: '500000' }] },

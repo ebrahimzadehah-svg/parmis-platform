@@ -613,3 +613,36 @@ test('project P&L: totals, rows, margin, accounts, range', async ({ page }) => {
   await page.locator('input[aria-label="To"]').fill('2027-03-20');
   await expect.poll(() => asked.at(-1)).toBe('?from=2026-03-21&to=2027-03-20');
 });
+
+/* ADR-076: budgets: the draft version opens on budget against actual (an income below its budget is unfavourable),
+   what no line covers is shown, the draft of someone else is approved, its lines are edited (sent as typed), the
+   approved version is revised with a reason */
+test('budget: against actual, approval, lines, revision', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Budget', exact: true }).click();
+  await expect(page.locator('[data-compare-row="611303|PRJ-A"] [data-used]')).toHaveText('33.3%');
+  await expect(page.locator('[data-compare-row="411001|"]')).toHaveAttribute('data-unfavourable', 'yes');
+  await expect(page.locator('[data-budget-outside]')).toContainText('621101');
+  let approved: unknown = null;
+  await page.route('**/v1/finance/budgets/b2/approve', async (r) => { approved = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-approve-budget]').click();
+  await expect.poll(() => approved).toEqual({ expectedVersion: 4 });
+  let lines: unknown = null;
+  await page.route('**/v1/finance/budgets/b2/lines', async (r) => { lines = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-edit-budget]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.locator('[data-add-line]').click();
+  await dlg.getByLabel('Account').nth(2).fill('611101');
+  await dlg.getByLabel('Yearly amount').nth(2).fill('۶۰۰٬۰۰۰');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => lines).toEqual({ expectedVersion: 4, lines: [{ account: '611303', project: 'PRJ-A', annual: '2400000', amounts: null }, { account: '411001', project: null, annual: '24000000', amounts: null }, { account: '611101', project: null, annual: '600000', amounts: null }] });
+  let revised: unknown = null;
+  await page.route('**/v1/finance/budgets/b1/revise', async (r) => { revised = r.request().postDataJSON(); await r.fulfill({ status: 201, contentType: 'application/json', body: '{"id":"b3"}' }); });
+  await page.locator('[data-budget="Operating|1"]').click();
+  await expect(page.locator('[data-approve-budget]')).toHaveCount(0);
+  await page.locator('[data-revise-budget]').click();
+  const d2 = page.getByRole('dialog');
+  await d2.getByLabel('Reason').fill('New contract signed');
+  await d2.getByRole('button', { name: 'Revise' }).click();
+  await expect.poll(() => revised).toEqual({ reason: 'New contract signed' });
+});

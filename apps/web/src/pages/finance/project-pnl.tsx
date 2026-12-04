@@ -44,7 +44,7 @@ export function ProjectPnlView({ e }: { e: { id: string } }) {
           <tbody className="divide-y divide-line">{d.rows.map((x) => { const k = x.project ?? '—'; return (<Fragment key={k}>
             <tr className="cursor-pointer [&>td]:px-3 [&>td]:py-1.5 hover:bg-surface-2/60" onClick={() => setOpen(open === k ? null : k)} data-pnl-row={k}>
               <td className={x.project ? '' : 'text-fg-2'}>{label(x)}</td><td className="num">{n(x.income)}</td><td className="num">{n(x.expense)}</td>
-              <td className={`num ${Number(x.result) < 0 ? 'text-danger' : ''}`} data-result>{n(x.result)}</td><td className="num" data-margin>{x.margin === null ? '—' : fill(P.pct, { n: fmt.num(x.margin) })}</td>
+              <td className={`num ${Number(x.result) < 0 ? 'text-danger' : ''}`} data-result>{n(x.result)}</td><td className="num" data-margin>{x.margin === null ? '—' : fill(P.pct, { n: fmt.qty(x.margin) })}</td>
             </tr>
             {open === k && <tr><td colSpan={5} className="bg-surface-2 px-3 py-2"><ul className="space-y-0.5 text-xs" data-pnl-accounts>{x.accounts.map((a) => <li key={a.account}><span className="num">{a.account}</span>{a.name ? ` · ${a.name}` : ''} · {Number(a.income) ? `${P.income} ${n(a.income)}` : `${P.expense} ${n(a.expense)}`}</li>)}</ul></td></tr>}
           </Fragment>); })}

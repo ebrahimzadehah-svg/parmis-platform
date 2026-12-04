@@ -31,6 +31,9 @@ import { FixedAssetController } from './http/fixed-asset.controller';
 import { financeFixedAssets } from './migrations/0087_finance_fixed_assets';
 import { ProjectPnlService } from './application/project-pnl.service';
 import { ProjectPnlController } from './http/project-pnl.controller';
+import { BudgetService } from './application/budget.service';
+import { BudgetController } from './http/budget.controller';
+import { financeBudgets } from './migrations/0088_finance_budgets';
 import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
@@ -38,7 +41,7 @@ import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
 /* Finance and accounting (ADR-050) */
 export const financeModule: PaxModule = {
   manifest,
-  controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController, ProjectCostController, YearEndController, FxRevaluationController, FixedAssetController, ProjectPnlController],
-  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets },
+  controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController, ProjectCostController, YearEndController, FxRevaluationController, FixedAssetController, ProjectPnlController, BudgetController],
+  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService, BudgetService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets },
 };

@@ -3338,6 +3338,33 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('project P&L: in 1406 project A carries its four months of depreciation (400,000); the exchange gain and the gain on the sale have no project; the rows add up to the year\'s result 1,800,000 (ADR-075)',
         rowOf(p1406, 'PRJ-A')?.expense === '400000' && rowOf(p1406, 'PRJ-A')?.accounts.some((a) => a.account === '611303') === true && p1406.total.result === '1800000',
         JSON.stringify({ rows: p1406.rows.map((r) => [r.project, r.income, r.expense, r.result]), total: p1406.total }));
+      /* ---------- F-7b: budgets and budget against actual (ADR-076), year 1406 of the same company ---------- */
+      const { BudgetService } = await import('./modules/finance/application/budget.service');
+      const bud = app.get(BudgetService);
+      const y1406 = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1406)!;
+      const b1 = await bud.create(ctxOf(planner), leY, { fiscalYearId: y1406.id, name: 'Operating' });
+      const dupName = await slug(bud.create(ctxOf(planner), leY, { fiscalYearId: y1406.id, name: 'Operating' }));
+      const badLine = await slug(bud.saveLines(ctxOf(planner), b1.id, { lines: [{ account: '111001', project: null, annual: '10', amounts: null }], expectedVersion: (await bud.get(ctxOf(pm), b1.id)).version }));
+      await bud.saveLines(ctxOf(planner), b1.id, { lines: [{ account: '611303', project: 'PRJ-A', annual: '1200000', amounts: null }, { account: '611101', project: null, annual: '600000', amounts: null }], expectedVersion: (await bud.get(ctxOf(pm), b1.id)).version });
+      const bAccApprove = await slug(bud.approve(ctxOf(planner), b1.id, (await bud.get(ctxOf(pm), b1.id)).version));
+      const bOwn = await bud.create(ctxOf(pm), leY, { fiscalYearId: y1406.id, name: 'Chief bOwn' });
+      const bSelfApprove = await slug(bud.approve(ctxOf(pm), bOwn.id, (await bud.get(ctxOf(pm), bOwn.id)).version));
+      await bud.approve(ctxOf(pm), b1.id, (await bud.get(ctxOf(pm), b1.id)).version);
+      const lateEdit = await slug(bud.saveLines(ctxOf(planner), b1.id, { lines: [], expectedVersion: (await bud.get(ctxOf(pm), b1.id)).version }));
+      const bg1 = await bud.get(ctxOf(pm), b1.id);
+      const cmp1 = await bud.compare(ctxOf(pm), b1.id, '2027-06-10');
+      const bDep = cmp1.rows.find((x) => x.account === '611303')!;
+      record('budget: a yearly amount spreads over the twelve periods; a balance account or a second budget of the same name is refused; the accountant does not approve, nobody approves their own; approved, it is not changed (ADR-076)',
+        bg1.lines.find((l) => l.account === '611303')?.amounts.length === 12 && bg1.lines.find((l) => l.account === '611303')?.amounts[0] === '100000' && dupName === 'validation' && badLine === 'validation' && bAccApprove === 'permission-denied' && bSelfApprove === 'permission-denied' && bg1.state === 'approved' && lateEdit === 'invalid-state',
+        JSON.stringify({ amounts: bg1.lines.find((l) => l.account === '611303')?.amounts.slice(0, 2), dupName, badLine, bAccApprove, bSelfApprove, state: bg1.state, lateEdit }));
+      const b2 = await bud.revise(ctxOf(planner), b1.id, 'Second machine bought');
+      await bud.saveLines(ctxOf(planner), b2.id, { lines: [{ account: '611303', project: 'PRJ-A', annual: '2400000', amounts: null }], expectedVersion: (await bud.get(ctxOf(pm), b2.id)).version });
+      await bud.approve(ctxOf(pm), b2.id, (await bud.get(ctxOf(pm), b2.id)).version);
+      const versions = (await bud.list(ctxOf(pm), leY)).items.filter((x) => x.name === 'Operating').map((x) => [x.versionNo, x.state]);
+      const cmp2 = await bud.compare(ctxOf(pm), b2.id, '2027-06-10');
+      record('budget against actual: through 2027-06-10 three periods have begun: project A\'s depreciation budget 300,000 against 200,000 posted (66.7%, favourable); the exchange gain shows apart; revised with its reason, version 2 is approved and version 1 superseded (600,000 budget) (ADR-076)',
+        bDep.budget === '300000' && bDep.actual === '200000' && bDep.used === 66.7 && !bDep.unfavourable && cmp1.outside.some((x) => x.account === '621101' && x.actual === '-2000000') && JSON.stringify(versions) === JSON.stringify([[2, 'approved'], [1, 'superseded']]) && cmp2.rows[0]?.budget === '600000',
+        JSON.stringify({ bDep, outside: cmp1.outside, versions, v2: cmp2.rows[0] }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
