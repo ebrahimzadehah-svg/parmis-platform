@@ -3287,6 +3287,32 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         JSON.stringify({ accRate, early: pvEarly.missing, earlyRun, badGain, adj: pv.items.map((x) => x.adjustment), fxRun1, lines: fxv.lines.map((l) => [l.account, l.debit, l.credit]) }));
       record('fx revaluation: no second revaluation while the first waits to be posted; posted, a new run at the same rate finds nothing; the bank is worth 18,000,000 (ADR-072)',
         fxAgain === 'revaluation-pending' && fxRun2.voucherId === null && fxBank.closing === '18000000', JSON.stringify({ fxAgain, fxRun2, bank: fxBank.closing }));
+      /* ---------- F-6c: fixed assets and depreciation (ADR-073), in year 1406 of the same company ---------- */
+      const { FixedAssetService } = await import('./modules/finance/application/fixed-asset.service');
+      const fas = app.get(FixedAssetService);
+      const machine = { code: 'M-01', name: 'Selftest welding machine', category: 'machines', assetAccount: '121004', accumulatedAccount: '121103', expenseAccount: '611303', details: ['PRJ-A'] as (string | null)[], cost: '1200000', residual: '0', method: 'straight' as const, lifeMonths: 12, rate: null, inService: '2027-03-25', startRule: 'same' as const };
+      const badExpense = await slug(fas.create(ctxOf(planner), leY, { ...machine, expenseAccount: '121004' }));
+      const m1 = await fas.create(ctxOf(planner), leY, machine);
+      const dup = await slug(fas.create(ctxOf(planner), leY, machine));
+      const dep1 = await fas.bookThrough(ctxOf(planner), leY, '2027-06-21');
+      const dep2 = await fas.bookThrough(ctxOf(planner), leY, '2027-06-21');
+      const mAfter = (await fas.list(ctxOf(pm), leY)).items.find((x) => x.id === m1.id)!;
+      const depV = await fin.voucher(ctxOf(pm), mAfter.lines[0]!.voucherId);
+      record('fixed assets: the register refuses an expense account that is not a result account and a code used faTwice; straight line over 12 months books 100,000 per period, one voucher per period (expense on its project, accumulated credited), never faTwice (ADR-073)',
+        badExpense === 'validation' && dup === 'validation' && dep1.vouchers === 3 && dep1.lines === 3 && dep2.vouchers === 0 && mAfter.accumulated === '300000' && mAfter.bookValue === '900000' && mAfter.lines[0]!.periodEnd === '2027-04-20'
+          && depV.state === 'draft' && depV.lines.find((l) => l.account === '611303')?.debit === '100000' && depV.lines.find((l) => l.account === '611303')?.details[0] === 'PRJ-A' && depV.lines.find((l) => l.account === '121103')?.credit === '100000',
+        JSON.stringify({ badExpense, dup, dep1, dep2, acc: mAfter.accumulated, bv: mAfter.bookValue, first: mAfter.lines[0], lines: depV.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]) }));
+      const faEarly = await slug(fas.dispose(ctxOf(planner), m1.id, { date: '2027-08-10', proceeds: '1000000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: mAfter.version }));
+      await fas.bookThrough(ctxOf(planner), leY, '2027-07-22');
+      const sold = await fas.dispose(ctxOf(planner), m1.id, { date: '2027-08-10', proceeds: '1000000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: mAfter.version });
+      const mSold = (await fas.list(ctxOf(pm), leY)).items.find((x) => x.id === m1.id)!;
+      const faTwice = await slug(fas.dispose(ctxOf(planner), m1.id, { date: '2027-08-10', proceeds: '1', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: mSold.version }));
+      const dsV = await fin.voucher(ctxOf(pm), sold.voucherId);
+      const dep3 = await fas.bookThrough(ctxOf(planner), leY, '2027-09-22');
+      record('fixed assets: a disposal waits for the depreciation of the earlier periods; sold for 1,000,000 at a book value of 800,000: accumulated 400,000 and cost 1,200,000 leave, a gain of 200,000; disposed once, no more depreciation (ADR-073)',
+        faEarly === 'depreciation-due' && sold.result === '200000' && mSold.state === 'disposed' && faTwice === 'invalid-state' && dep3.vouchers === 0
+          && dsV.lines.find((l) => l.account === '121103')?.debit === '400000' && dsV.lines.find((l) => l.account === '111001')?.debit === '1000000' && dsV.lines.find((l) => l.account === '121004')?.credit === '1200000' && dsV.lines.find((l) => l.account === '621102')?.credit === '200000',
+        JSON.stringify({ faEarly, sold, state: mSold.state, faTwice, dep3, lines: dsV.lines.map((l) => [l.account, l.debit, l.credit]) }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

@@ -538,3 +538,43 @@ test('fx revaluation: preview, missing rate, run, rate entry', async ({ page }) 
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => rate).toEqual({ currency: 'USD', date: '2027-04-29', rate: '118500', source: null });
 });
+
+/* ADR-073: fixed assets: the register's figures; a new asset shows its first period's depreciation and is sent; the
+   depreciation is booked through a date; a disposal shows the gain or loss before it is sent; a disposed asset has no
+   disposal button */
+test('fixed assets: register, new asset, depreciation, disposal with its result', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Fixed assets' }).click();
+  await expect(page.locator('[data-asset-row="M-01"] [data-book-value]')).toHaveText('900,000');
+  await expect(page.locator('[data-asset-row="V-07"]')).toContainText('Disposed');
+  await expect(page.locator('[data-asset-row="V-07"] [data-dispose]')).toHaveCount(0);
+  let created: Record<string, unknown> | null = null;
+  await page.route('**/v1/finance/entities/le1/assets', async (r) => { if (r.request().method() === 'POST') { created = r.request().postDataJSON(); await r.fulfill({ status: 201, contentType: 'application/json', body: '{"id":"x"}' }); } else await r.fallback(); });
+  await page.locator('[data-new-asset]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Code').fill('C-02');
+  await dlg.getByLabel('Name').fill('Crane');
+  await dlg.getByLabel('Cost').fill('۶۰۰٬۰۰۰');
+  await dlg.getByLabel('Life (months)').fill('24');
+  await dlg.getByLabel('In service on').fill('2027-05-02');
+  await expect(dlg.locator('[data-first-depreciation]')).toHaveText('First period: 25,000.');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => created).toMatchObject({ code: 'C-02', name: 'Crane', cost: '600000', residual: '0', method: 'straight', lifeMonths: 24, rate: null, inService: '2027-05-02', startRule: 'same', assetAccount: '121004', accumulatedAccount: '121103', expenseAccount: '611303' });
+  let dep: unknown = null;
+  await page.route('**/v1/finance/entities/le1/assets/depreciate', async (r) => { dep = r.request().postDataJSON(); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"vouchers":1,"lines":2,"closed":0,"waiting":0}' }); });
+  await page.getByLabel('Through').fill('2027-07-22');
+  await page.locator('[data-depreciate]').click();
+  await expect.poll(() => dep).toEqual({ through: '2027-07-22' });
+  let disposed: unknown = null;
+  await page.route('**/v1/finance/assets/fa1/dispose', async (r) => { disposed = r.request().postDataJSON(); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"voucherId":"v9","result":"100000"}' }); });
+  await page.locator('[data-asset-row="M-01"] [data-dispose]').click();
+  const d2 = page.getByRole('dialog');
+  await d2.getByLabel('Date').fill('2027-08-10');
+  await d2.getByLabel('Proceeds (0 to scrap)').fill('1000000');
+  await expect(d2.locator('[data-disposal-result]')).toHaveText('Book value 900,000: gain 100,000');
+  await d2.getByLabel('Proceeds (0 to scrap)').fill('0');
+  await expect(d2.locator('[data-disposal-result]')).toHaveText('Book value 900,000: loss 900,000');
+  await d2.getByLabel('Proceeds (0 to scrap)').fill('1000000');
+  await d2.getByRole('button', { name: 'Dispose' }).click();
+  await expect.poll(() => disposed).toEqual({ date: '2027-08-10', proceeds: '1000000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: 3 });
+});
