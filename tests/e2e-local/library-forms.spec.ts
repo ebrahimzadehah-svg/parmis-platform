@@ -646,3 +646,45 @@ test('budget: against actual, approval, lines, revision', async ({ page }) => {
   await d2.getByRole('button', { name: 'Revise' }).click();
   await expect.poll(() => revised).toEqual({ reason: 'New contract signed' });
 });
+
+/* ADR-077: the draft of the Iranian performance declaration: the tables from the books with the accounts behind each
+   line, the warnings and the adjustments with their reasons; an adjustment (with its reason) and a line's accounts are
+   sent; the draft is made final; the Excel file downloads; a final declaration only reopens */
+test('tax return: tables, warnings, adjustment, mapping, final, Excel', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Tax return (Iran)' }).click();
+  await expect(page.locator('[data-form-line="t14.revenue"] [data-value="movement"]')).toHaveText('4,000,000');
+  await expect(page.locator('[data-form-line="t14.revenue"]')).toContainText('411001');
+  await expect(page.locator('[data-form-line="t14.tax"]')).toContainText('adjusted');
+  await expect(page.locator('[data-form-line="t14.after-tax"] [data-adjust]')).toHaveCount(0);
+  await expect(page.locator('[data-warning="uncovered"]')).toContainText('t14:699999');
+  await expect(page.locator('[data-t10-row="PRJ-A"]')).toContainText('1,000,000');
+  await expect(page.locator('[data-banks]')).toContainText('11,500,000');
+  let adj: unknown = null;
+  await page.route('**/v1/finance/entities/le1/tax-returns/y1/adjustments', async (r) => { adj = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-form-line="t14.wages"] [data-adjust]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('2,500,000');
+  await dlg.getByLabel('Figure').fill('۲٬۴۰۰٬۰۰۰');
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dlg.getByLabel('Reason').fill('Directors fees moved to their own line');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => adj).toEqual({ table: 't14', line: 'wages', measure: 'movement', value: '2400000', reason: 'Directors fees moved to their own line', expectedVersion: 3 });
+  let map: unknown = null;
+  await page.route('**/v1/finance/entities/le1/report-mappings', async (r) => { map = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-form-line="t14.wages"] [data-map]').click();
+  await page.getByRole('dialog').getByLabel('Account prefixes').fill('6110 611101');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => map).toEqual({ table: 't14', line: 'wages', prefixes: ['6110', '611101'] });
+  const dl = page.waitForEvent('download');
+  await page.locator('[data-export-xlsx]').click();
+  expect((await dl).suggestedFilename()).toBe('declaration-1405-draft.xlsx');
+  let fin: unknown = null;
+  await page.route('**/v1/finance/entities/le1/tax-returns/y1/finalize', async (r) => { fin = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-finalize]').click();
+  await expect.poll(() => fin).toEqual({ expectedVersion: 3 });
+  await page.getByLabel('Fiscal year').selectOption({ label: '1,404' });
+  await expect(page.locator('[data-tax-return="final"]')).toBeVisible();
+  await expect(page.locator('[data-adjust]')).toHaveCount(0);
+  await expect(page.locator('[data-reopen]')).toBeVisible();
+});

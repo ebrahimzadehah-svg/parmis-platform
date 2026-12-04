@@ -3365,6 +3365,33 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('budget against actual: through 2027-06-10 three periods have begun: project A\'s depreciation budget 300,000 against 200,000 posted (66.7%, favourable); the exchange gain shows apart; revised with its reason, version 2 is approved and version 1 superseded (600,000 budget) (ADR-076)',
         bDep.budget === '300000' && bDep.actual === '200000' && bDep.used === 66.7 && !bDep.unfavourable && cmp1.outside.some((x) => x.account === '621101' && x.actual === '-2000000') && JSON.stringify(versions) === JSON.stringify([[2, 'approved'], [1, 'superseded']]) && cmp2.rows[0]?.budget === '600000',
         JSON.stringify({ bDep, outside: cmp1.outside, versions, v2: cmp2.rows[0] }));
+      /* ---------- F-7d: the draft of the Iranian performance declaration (ADR-077), closed year 1405 of the same company ---------- */
+      const { TaxReturnService } = await import('./modules/finance/application/tax-return.service');
+      const txr = app.get(TaxReturnService);
+      const y1405 = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1405)!;
+      const d0 = await txr.view(ctxOf(planner), leY, y1405.id);
+      const tv = (d: typeof d0, t: string, k: string, m: string) => (d as { tables: { key: string; lines: { key: string; values: Record<string, string> }[] }[] }).tables.find((x) => x.key === t)!.lines.find((l) => l.key === k)!.values[m];
+      record('tax return: the 1404-form draft of the closed year comes from the books: revenue 4,000,000, staff cost 2,500,000, pre-tax 1,500,000 equal to the books\' result; the balance sheet balances (cash 11,500,000, retained 1,500,000); no warning (ADR-077)',
+        tv(d0, 't14', 'revenue', 'movement') === '4000000' && tv(d0, 't14', 'wages', 'movement') === '2500000' && tv(d0, 't14', 'pre-tax', 'movement') === '1500000' && (d0 as { booksResult: string }).booksResult === '1500000'
+          && tv(d0, 't16', 'cash', 'closing') === '11500000' && tv(d0, 't16', 'retained', 'closing') === '1500000' && tv(d0, 't16', 'total-assets', 'closing') === tv(d0, 't16', 'total-equity-liabilities', 'closing') && (d0 as { warnings: unknown[] }).warnings.length === 0,
+        JSON.stringify({ t14: ['revenue', 'wages', 'pre-tax'].map((k) => tv(d0, 't14', k, 'movement')), t16: ['cash', 'retained', 'total-assets', 'total-equity-liabilities'].map((k) => tv(d0, 't16', k, 'closing')), warnings: (d0 as { warnings: unknown[] }).warnings }));
+      const accMap = await slug(txr.setMapping(ctxOf(planner), leY, { table: 't14', line: 'marketing', prefixes: ['611101'] }));
+      await txr.setMapping(ctxOf(pm), leY, { table: 't14', line: 'marketing', prefixes: ['611101'] });
+      const d1 = await txr.view(ctxOf(pm), leY, y1405.id);
+      await txr.setMapping(ctxOf(pm), leY, { table: 't14', line: 'marketing', prefixes: null });
+      await txr.adjust(ctxOf(planner), leY, y1405.id, { table: 't14', line: 'tax', measure: 'movement', value: '375000', reason: 'Tax at 25% of the result, per our tax expert', expectedVersion: 0 });
+      const d2 = await txr.view(ctxOf(pm), leY, y1405.id);
+      const formulaAdj = await slug(txr.adjust(ctxOf(planner), leY, y1405.id, { table: 't14', line: 'after-tax', measure: 'movement', value: '1', reason: 'not a figure line', expectedVersion: (d2 as { version: number }).version }));
+      const accFinal = await slug(txr.finalize(ctxOf(planner), leY, y1405.id, (d2 as { version: number }).version));
+      await txr.finalize(ctxOf(pm), leY, y1405.id, (d2 as { version: number }).version);
+      const d3 = await txr.view(ctxOf(planner), leY, y1405.id);
+      const lateAdj = await slug(txr.adjust(ctxOf(planner), leY, y1405.id, { table: 't14', line: 'tax', measure: 'movement', value: '1', reason: 'too late now', expectedVersion: (d3 as { version: number }).version }));
+      await txr.reopen(ctxOf(pm), leY, y1405.id, 'The expert asked for a change', (d3 as { version: number }).version);
+      const d4 = await txr.view(ctxOf(planner), leY, y1405.id);
+      record('tax return: the chief accountant maps a line to other accounts (not the accountant); the accountant adjusts the tax with a reason and the profit after tax follows (1,125,000); a formula line is not adjusted; the chief (who made no adjustment) makes it final, then nothing changes until it is reopened with a reason (ADR-077)',
+        accMap === 'permission-denied' && tv(d1, 't14', 'marketing', 'movement') === '2500000' && tv(d1, 't14', 'wages', 'movement') === '0' && tv(d2, 't14', 'after-tax', 'movement') === '1125000' && formulaAdj === 'validation'
+          && accFinal === 'permission-denied' && d3.state === 'final' && tv(d3, 't14', 'after-tax', 'movement') === '1125000' && lateAdj === 'invalid-state' && d4.state === 'draft',
+        JSON.stringify({ accMap, marketing: tv(d1, 't14', 'marketing', 'movement'), afterTax: tv(d2, 't14', 'after-tax', 'movement'), formulaAdj, accFinal, s3: d3.state, lateAdj, s4: d4.state }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

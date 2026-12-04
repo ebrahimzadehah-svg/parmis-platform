@@ -55,3 +55,5 @@ export * from './fx-revaluation';
 export * from './fixed-assets';
 export * from './project-pnl';
 export * from './budget';
+export * from './statutory';
+export * from './ir-tax-return';
