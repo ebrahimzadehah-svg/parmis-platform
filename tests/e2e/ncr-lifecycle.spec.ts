@@ -21,7 +21,7 @@ async function reloadUntil(page: Page, title: string) {
   const until = Date.now() + 180_000;
   while (Date.now() < until) {
     await page.reload();
-    if (await card(page).getByRole('heading', { name: title }).isVisible({ timeout: 10_000 }).catch(() => false)) return;
+    if (await card(page).getByRole('heading', { name: title }).waitFor({ state: 'visible', timeout: 10_000 }).then(() => true).catch(() => false)) return;
     await page.waitForTimeout(5_000);
   }
   throw new Error(`the stage "${title}" did not reach the page within three minutes (the background job runs once a minute)`);
