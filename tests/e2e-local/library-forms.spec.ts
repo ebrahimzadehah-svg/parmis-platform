@@ -477,3 +477,37 @@ test('project costs: states, booking and its failures, rules', async ({ page }) 
   await page.locator('[data-cost-rule="*|*"] [data-remove-cost-rule]').click();
   await expect.poll(() => removed).toBe('DELETE');
 });
+
+/* ADR-071: closing the year: what is missing is shown and the preparation waits for it; prepared, the vouchers show
+   with their states; once posted, closing the year asks for confirmation and is sent; a closed year has no period
+   buttons and shows its vouchers */
+test('year end: missing steps, prepared vouchers, final close with confirmation', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Fiscal periods' }).click();
+  const open = page.locator('[data-year-closing="open"]');
+  await expect(open.locator('[data-year-result]')).toHaveText('profit 1,500,000');
+  await expect(open.locator('[data-year-missing]')).toContainText('1 period(s) still open');
+  await expect(open.locator('[data-year-missing]')).toContainText('2 voucher(s) not posted yet');
+  await expect(open.locator('[data-prepare-closing]')).toBeDisabled();
+  await expect(page.locator('[data-year-closing="closed"]')).toContainText('Year closed');
+  await expect(page.getByRole('button', { name: 'Reopen' })).toHaveCount(0);
+  let posted = false;
+  await page.route('**/v1/finance/entities/le1/years/y1/closing', async (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ year: 1405, state: 'open', openPeriods: 0, waiting: 0, prepared: true, plan: { result: '1500000', resultLines: 4, closingLines: 5, balanced: true }, can: { manage: true },
+    vouchers: [{ id: 'v2', part: 'result', state: 'posted', date: '2027-03-20', number: 40 }, { id: 'v3', part: 'closing', state: posted ? 'posted' : 'checked', date: '2027-03-20', number: null }, { id: 'v4', part: 'opening', state: 'draft', date: '2027-03-21', number: null }] }) }));
+  await page.reload();
+  await page.getByRole('radio', { name: 'Fiscal periods' }).click();
+  await expect(page.locator('[data-year-voucher="closing"]')).toContainText('Checked');
+  await expect(page.locator('[data-close-year]')).toHaveCount(0);
+  await expect(page.locator('[data-withdraw-closing]')).toHaveCount(0);
+  posted = true;
+  await page.reload();
+  await page.getByRole('radio', { name: 'Fiscal periods' }).click();
+  let closed = '';
+  await page.route('**/v1/finance/entities/le1/years/y1/closing/close', async (r) => { closed = r.request().method(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-close-year]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('This is final');
+  expect(closed).toBe('');
+  await dlg.getByRole('button', { name: 'Close the year' }).click();
+  await expect.poll(() => closed).toBe('POST');
+});

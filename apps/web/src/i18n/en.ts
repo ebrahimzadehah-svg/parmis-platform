@@ -25,6 +25,7 @@ export const en = {
     "certificate-required": "Check the material certificate before accepting.",
     "voucher-invalid": "The voucher is not valid: see the lines.",
     "not-enabled": "This company does not use this part.",
+    "periods-open": "Some periods of the year are still open.", "year-closing-prepared": "The closing of this year is prepared: withdraw it first.", "closing-not-posted": "The closing vouchers are not all posted yet.", "closing-posted": "A closing voucher is posted already: close the year instead.", "closing-stale": "Some balances are not closed: withdraw and prepare the closing again.", "books-unbalanced": "The posted vouchers do not balance.", "year-closed": "The fiscal year of this date is closed.",
     "period-closed": "The period of this date is closed.",
     "open-vouchers": "Some vouchers of the period are not posted yet.",
     "no-fiscal-year": "No fiscal year covers this date: open it in Fiscal periods.",
@@ -537,6 +538,13 @@ export const en = {
     tab: 'Payments', requests: 'Payment requests', state: 'State', all: 'All', states: { submitted: 'Waiting', approved: 'Approved', rejected: 'Rejected', batched: 'In a batch', paid: 'Paid' }, newRequest: 'Request a payment', newBatch: 'Make a payment batch', none: 'No payment request.', payee: 'Payee', amount: 'Amount', due: 'Due', reason: 'Reason', bankPending: 'bank change waiting', noIban: 'no approved IBAN', approve: 'Approve', reject: 'Reject',
     batches: 'Payment batches', batchesHint: 'The bank file is taken to the bank by a person; PAX moves no money. Once the bank has paid, record it here: each payment is booked and settles its invoices.', noBatches: 'No batch yet.', bank: 'Bank', count: 'Payments', total: 'Total', batchStates: { open: 'Open', exported: 'File taken', paid: 'Paid' }, bankFile: 'Bank file', markPaid: 'Record as paid',
     requestHelp: 'Approved by someone other than you. With invoices ticked, the amount is what they still owe and never more.', send: 'Send', noOpenInvoice: 'No open purchase invoice of this payee.', open: 'open', batchHelp: 'Approved requests for one bank. A payee with a bank change waiting or without an approved IBAN cannot be paid yet.', makeBatch: 'Make the batch', noApproved: 'No approved request.', paidHelp: 'Recorded by someone other than the approvers. Payments:', paidOn: 'Paid on',
+  },
+  yearEnd: {
+    title: 'Closing the year', profit: 'profit {a}', loss: 'loss {a}', openPeriods: '{n} period(s) still open: close them first.', periodsClosed: 'Every period is closed.', waiting: '{n} voucher(s) not posted yet.', allPosted: 'Every voucher is posted.', unbalanced: 'The posted vouchers do not balance.',
+    parts: { result: 'Result voucher', closing: 'Closing voucher', opening: 'Opening voucher (next year)' }, postThem: 'Check and post these vouchers as any other; then close the year.', readyToClose: 'The closing vouchers are posted: the year can be closed.',
+    prepare: 'Prepare the closing', withdraw: 'Withdraw the preparation', close: 'Close the year', closed: 'Year closed',
+    confirmTitle: 'Close the year {y}?', confirmText: 'This is final: no voucher can be written, changed or posted in this year afterwards. The next year starts from the opening voucher.',
+    done: { prepare: 'The closing vouchers are prepared.', withdraw: 'The preparation is withdrawn.', close: 'The year is closed.' },
   },
   projectCosts: {
     tab: 'Project costs', title: 'Project costs into the books', through: 'Through', book: 'Book and correct', hint: 'The costs recorded on the projects of this company become draft vouchers: each on its own date, from the most specific rule below. A cost changed or removed after booking gets a correction voucher for the difference, dated on the chosen date. A cost in another currency waits for currency translation (step F-6).', notEnabled: 'This company does not use project cost control, so there is nothing to book.',

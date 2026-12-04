@@ -19,6 +19,7 @@ import { AgingView, InvoicesView, PartiesView } from './invoices';
 import { PaymentsView } from './payments';
 import { AmortizationView } from './amortization';
 import { ProjectCostsView } from './project-costs';
+import { YearClosing } from './year-end';
 
 type State = 'note' | 'draft' | 'checked' | 'posted' | 'void';
 const STATE_TONE: Record<State, Tone> = { note: 'neutral', draft: 'warning', checked: 'info', posted: 'success', void: 'neutral' };
@@ -364,8 +365,9 @@ function Periods({ e }: { e: Entity }) {
               <li key={p.id} className="flex items-center gap-2 rounded-md border border-line px-2 py-1.5 text-xs">
                 {p.state === 'closed' ? <Lock className="size-3.5 text-fg-2" /> : <LockOpen className="size-3.5 text-success" />}
                 <span className="flex-1">{fill(f.periodN, { n: fmt.num(p.no) })}<span className="block text-2xs text-fg-2">{fmt.date(p.from)} – {fmt.date(p.to)}</span></span>
-                {d.can.period && (p.state === 'open' ? <Button size="sm" variant="ghost" onClick={() => act(p.id, true, null)}>{f.close}</Button> : <Button size="sm" variant="ghost" onClick={() => setReopen(p.id)}>{f.reopen}</Button>)}
+                {d.can.period && y.state !== 'closed' && (p.state === 'open' ? <Button size="sm" variant="ghost" onClick={() => act(p.id, true, null)}>{f.close}</Button> : <Button size="sm" variant="ghost" onClick={() => setReopen(p.id)}>{f.reopen}</Button>)}
               </li>))}</ul>
+            <YearClosing le={e.id} yearId={y.id} />
           </Panel>
         ))}
         {reopen && <ReopenDialog onClose={() => setReopen(null)} onSubmit={(why) => act(reopen, false, why)} />}

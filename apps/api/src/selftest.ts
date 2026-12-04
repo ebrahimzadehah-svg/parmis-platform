@@ -3219,6 +3219,47 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         st(cr3, k1.id) === 'changed' && cr3.removed.some((x) => x.id === k2.id) && bk3.corrected === 2 && st(cr4, k1.id) === 'booked' && k1v.booked === '5500000' && fix1.date === '2026-06-10' && fix1.lines.find((l) => l.account === '511110')?.debit === '1500000' && fix1.lines.find((l) => l.account === '211101')?.credit === '1500000'
           && !!k2v.removed && rev.lines.find((l) => l.account === '511103')?.credit === '9000000' && rev.lines.find((l) => l.account === '211101')?.debit === '9000000' && cr4.removed.length === 0,
         JSON.stringify({ r3: st(cr3, k1.id), removed: cr3.removed.length, bk3, booked: k1v.booked, fix: fix1.lines.map((l) => [l.account, l.debit, l.credit]), rev: rev.lines.map((l) => [l.account, l.debit, l.credit]) }));
+      /* ---------- F-6a: closing the year and opening the next (ADR-071), on a company of its own with clean books ---------- */
+      const { YearEndService } = await import('./modules/finance/application/year-end.service');
+      const ye = app.get(YearEndService);
+      const leY = await company.createLegalEntity(ctxOf(admin), { name: 'Selftest Year-end Co', country: 'IR', currency: 'IRR' }, admin);
+      const gleY = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'legal-entity', id: leY }, reason: 'selftest' }, admin);
+      await gleY(planner, 'accountant'); await gleY(pm, 'chief-accountant');
+      await fin.setup(ctxOf(pm), leY, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+      await fin.saveDetail(ctxOf(planner), leY, { code: 'PRJ-A', name: 'Project A', type: 'project' });
+      const postY = async (date: string, lines: ReturnType<typeof L>[]) => { const v = await fin.createVoucher(ctxOf(planner), leY, { date, description: 'selftest', state: 'draft', lines }); await fin.step(ctxOf(planner), v.id, 'check', null, (await fin.voucher(ctxOf(pm), v.id)).version); await fin.step(ctxOf(pm), v.id, 'post', null, (await fin.voucher(ctxOf(pm), v.id)).version); };
+      await postY('2026-04-01', [L('111001', '10000000', '0'), L('311001', '0', '10000000')]);
+      await postY('2026-06-01', [L('111001', '4000000', '0'), L('411001', '0', '4000000')]);
+      await postY('2026-07-01', [L('611101', '2500000', '0', ['PRJ-A']), L('111001', '0', '2500000')]);
+      await postY('2026-08-01', [L('911001', '300000', '0'), L('921001', '0', '300000')]);
+      const y1 = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1405)!;
+      const early = await slug(ye.prepare(ctxOf(pm), leY, y1.id));
+      for (const pr of y1.periods) await fin.setPeriod(ctxOf(pm), leY, pr.id, true, null);
+      const accPrep = await slug(ye.prepare(ctxOf(planner), leY, y1.id));
+      const prep1 = await ye.prepare(ctxOf(pm), leY, y1.id);
+      const reopen = await slug(fin.setPeriod(ctxOf(pm), leY, y1.periods[11]!.id, false, 'late invoice'));
+      const tooSoon = await slug(ye.close(ctxOf(pm), leY, y1.id));
+      await ye.withdraw(ctxOf(pm), leY, y1.id);
+      const afterWithdraw = await ye.status(ctxOf(pm), leY, y1.id);
+      await ye.prepare(ctxOf(pm), leY, y1.id);
+      const ys1 = await ye.status(ctxOf(pm), leY, y1.id);
+      for (const v of ys1.vouchers) { await fin.step(ctxOf(planner), v.id, 'check', null, (await fin.voucher(ctxOf(pm), v.id)).version); await fin.step(ctxOf(pm), v.id, 'post', null, (await fin.voucher(ctxOf(pm), v.id)).version); }
+      const resV = await fin.voucher(ctxOf(pm), ys1.vouchers.find((v) => v.part === 'result')!.id);
+      const lateWithdraw = await slug(ye.withdraw(ctxOf(pm), leY, y1.id));
+      const stmEnd = await fin.statements(ctxOf(pm), leY, '2027-03-20');
+      await ye.close(ctxOf(pm), leY, y1.id);
+      const yrs = await fin.years(ctxOf(pm), leY);
+      const cash1406 = await fin.ledger(ctxOf(pm), leY, { account: '111001', from: '2027-03-21', to: '2027-03-21' });
+      const stm1406 = await fin.statements(ctxOf(pm), leY, '2027-03-21');
+      const lateVoucher = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-01-10', description: 'late', state: 'draft', lines: [L('111001', '1', '0'), L('411001', '0', '1')] }));
+      record('year end: preparing needs every period closed and the chief accountant; it writes the result, closing and opening vouchers and opens the next year; a period does not reopen while it is prepared; the year does not close before they are posted; withdrawn, it is prepared again (ADR-071)',
+        early === 'periods-open' && accPrep === 'permission-denied' && prep1.vouchers === 3 && prep1.nextYearOpened && reopen === 'year-closing-prepared' && tooSoon === 'closing-not-posted' && !afterWithdraw.prepared && ys1.vouchers.length === 3 && ys1.plan.result === '1500000',
+        JSON.stringify({ early, accPrep, prep1, reopen, tooSoon, withdrawn: afterWithdraw.prepared, n: ys1.vouchers.map((v) => [v.part, v.state]), result: ys1.plan.result }));
+      record('year end: the result voucher closes income and the expense on its project into 311301 (profit 1,500,000); posted, it is not withdrawn; the year\'s statements still show its result; closed, the year takes nothing; the next year opens with the same balances (ADR-071)',
+        resV.lines.find((l) => l.account === '611101')?.credit === '2500000' && resV.lines.find((l) => l.account === '611101')?.details[0] === 'PRJ-A' && resV.lines.find((l) => l.account === '311301')?.credit === '1500000'
+          && lateWithdraw === 'closing-posted' && stmEnd.result === '1500000' && stmEnd.balanced && yrs.items.find((x) => x.year === 1405)?.state === 'closed' && yrs.items.some((x) => x.year === 1406)
+          && cash1406.closing === '11500000' && stm1406.assets === '11500000' && stm1406.balanced && stm1406.result === '0' && lateVoucher === 'year-closed',
+        JSON.stringify({ res: resV.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]), lateWithdraw, stmEnd: [stmEnd.result, stmEnd.balanced], years: yrs.items.map((x) => [x.year, x.state]), cash: cash1406.closing, stm1406: [stm1406.assets, stm1406.result, stm1406.balanced], lateVoucher }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

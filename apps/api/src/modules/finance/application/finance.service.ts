@@ -163,10 +163,15 @@ export class FinanceService {
   async setPeriod(ctx: RequestContext, le: string, periodId: string, close: boolean, reason: string | null): Promise<void> {
     const r = await this.rights(ctx, le);
     if (!r.period) throw denied('Closing and reopening periods');
-    const p = await r.db.selectFrom('fin_periods as p').innerJoin('fin_fiscal_years as y', 'y.id', 'p.fiscal_year_id').select(['p.id', 'p.state', 'p.no', 'p.starts_on', 'p.ends_on', 'y.state as ystate', 'y.legal_entity_id']).where('p.id', '=', toBin(periodId)).executeTakeFirst();
+    const p = await r.db.selectFrom('fin_periods as p').innerJoin('fin_fiscal_years as y', 'y.id', 'p.fiscal_year_id').select(['p.id', 'p.state', 'p.no', 'p.starts_on', 'p.ends_on', 'p.fiscal_year_id', 'y.state as ystate', 'y.legal_entity_id']).where('p.id', '=', toBin(periodId)).executeTakeFirst();
     if (!p || fromBin(p.legal_entity_id) !== le) throw notFound();
     if (p.ystate === 'closed') throw state('The fiscal year is closed');
     if (!close && !reason?.trim()) throw invalid('Say why the period is reopened', 'reason');
+    if (!close) {
+      /* ADR-071: no period reopens while the closing of its year is prepared (withdraw it first) */
+      const prepared = await r.db.selectFrom('fin_vouchers').select('id').where('fiscal_year_id', '=', p.fiscal_year_id).where('kind', '=', 'closing').where('state', '!=', 'void').executeTakeFirst();
+      if (prepared) throw new ProblemException(409, 'year-closing-prepared', 'The closing of this year is prepared: withdraw it before reopening a period');
+    }
     if (close) {
       /* nothing waits half-done in a period that closes */
       const open = await r.db.selectFrom('fin_vouchers').select((eb: any) => eb.fn.countAll().as('n')).where('legal_entity_id', '=', toBin(le)).where('state', 'in', ['draft', 'checked']).where('date', '>=', day(p.starts_on)).where('date', '<=', day(p.ends_on)).executeTakeFirst() as { n: number };
@@ -218,6 +223,7 @@ export class FinanceService {
     const id = uuidv7();
     return r.db.transaction().execute(async (trx) => {
       const { y } = await this.yearAt(trx, le, b.date);
+      if (y.state === 'closed') throw new ProblemException(409, 'year-closed', 'The fiscal year of this date is closed');
       const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_draft']).where('id', '=', y.id).forUpdate().executeTakeFirst();
       const draftNo = Number(fy!.last_draft) + 1;
       await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', y.id).execute();
@@ -250,6 +256,34 @@ export class FinanceService {
     if (!cur) await trx.insertInto('fin_details').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, type: 'bank', active: true, created_by: toBin(me), updated_by: toBin(me) }).execute();
   }
   async bookOf(db: Kysely<any>, le: string) { return this.needBook(db, le); }
+  /* ADR-071: every posted line through a date (all kinds), per account and details */
+  async postedThrough(db: Kysely<any>, le: string, to: string) { return (await this.posted(db, le, to)).map((l) => ({ account: l.account, details: l.details ?? [], debit: l.debit, credit: l.credit })); }
+  /* ADR-071: the fiscal year of a number, opened when missing */
+  async ensureYear(trx: Kysely<any>, ctx: RequestContext, le: string, year: number, me: string): Promise<{ id: Buffer; startsOn: string; created: boolean }> {
+    const cur = await trx.selectFrom('fin_fiscal_years').select(['id', 'starts_on']).where('legal_entity_id', '=', toBin(le)).where('year', '=', year).executeTakeFirst();
+    if (cur) return { id: cur.id, startsOn: day(cur.starts_on)!, created: false };
+    const book = await this.needBook(trx, le);
+    const yid = await this.insertYear(trx, le, year, book.calendar, me);
+    await this.audit.record(trx, ctx, { action: 'finance.year.opened', objectModule: 'finance', objectType: 'fiscal-year', changes: { entity: le, year, by: 'year-end' } });
+    const y = await trx.selectFrom('fin_fiscal_years').select(['id', 'starts_on']).where('id', '=', toBin(yid)).executeTakeFirstOrThrow();
+    return { id: y.id, startsOn: day(y.starts_on)!, created: true };
+  }
+  /* ADR-071: a closing or opening voucher made by the system (strictly valid, a draft): the closing one may fall in a
+     closed period of an open year */
+  async yearEndVoucher(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, b: { kind: 'closing' | 'opening'; fiscalYearId: Buffer; date: string; description: string; lines: LineInput[]; sourceKey: string }): Promise<string> {
+    const book = await this.needBook(trx, le);
+    const lines = this.lines(b.lines);
+    const { check } = await this.validate(trx, le, lines, book, true);
+    const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_draft', 'state']).where('id', '=', b.fiscalYearId).forUpdate().executeTakeFirst();
+    if (!fy || fy.state !== 'open') throw state('The fiscal year is closed');
+    const draftNo = Number(fy.last_draft) + 1;
+    await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', fy.id).execute();
+    const id = uuidv7();
+    await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: fy.id, draft_no: draftNo, date: b.date, description: b.description, reference: null, state: 'draft', kind: b.kind, source_module: 'finance', source_type: 'year-end', source_key: b.sourceKey, author: toBin(me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: me, step: 'draft', note: b.kind }]), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.insertLines(trx, id, le, lines);
+    await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: 'draft', kind: b.kind, total: check.debit } });
+    return id;
+  }
   tenantDb(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   /* one permission at the legal entity (for the other parts of finance) */
   async can(ctx: RequestContext, le: string, permission: string): Promise<boolean> { return (await this.authz.check(ctx, permission, { projectId: null, legalEntityId: le, orgUnitId: null } as never)).allowed; }
@@ -278,6 +312,7 @@ export class FinanceService {
     const { check } = await this.validate(r.db, le, lines, book, v.state === 'draft');
     const { y } = await this.yearAt(r.db, le, b.date);
     if (fromBin(y.id) !== fromBin(v.fiscal_year_id)) throw invalid('A voucher stays in its fiscal year', 'date');
+    if (y.state === 'closed') throw new ProblemException(409, 'year-closed', 'The fiscal year of this date is closed');
     await r.db.transaction().execute(async (trx) => {
       await trx.updateTable('fin_vouchers').set((eb) => ({ date: b.date, description: b.description ?? null, reference: b.reference ?? null, total: check.debit, updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
       await this.insertLines(trx, id, le, lines);
@@ -294,9 +329,11 @@ export class FinanceService {
     const today = new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
     const own = await this.yearAt(r.db, le, day(v.date)!).catch(() => ({ open: false }));
     const todayOpen = step === 'reverse' && !own.open ? (await this.yearAt(r.db, le, today).catch(() => ({ open: false }))).open : false;
-    const open = own.open || todayOpen;
+    /* ADR-071: the closing vouchers of a year whose periods are all closed (the year itself still open) */
+    const closingOk = v.kind === 'closing' && (own as { y?: { state: string } }).y?.state === 'open' && step !== 'reverse';
+    const open = own.open || todayOpen || closingOk;
     const date = own.open ? day(v.date)! : today;
-    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: fromBin(v.author) === r.me, post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' });
+    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: fromBin(v.author) === r.me && v.kind !== 'closing' && v.kind !== 'opening', post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' });
     if (issue === 'not-allowed') throw denied(step === 'post' || step === 'reverse' ? 'Posting needs the right to post vouchers' : 'Writing vouchers');
     if (issue === 'self-posting') throw denied('Someone other than its author posts it');
     if (issue === 'period') throw new ProblemException(409, 'period-closed', 'The period of this voucher is closed');
@@ -367,16 +404,18 @@ export class FinanceService {
   }
 
   /* ---------------------------------------------------------------- reports (posted lines only) */
-  private async posted(db: Kysely<any>, le: string, to: string): Promise<PostedLine[]> {
-    const rows = await db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').select(['l.account', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'v.date'])
-      .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('v.date', '<=', to).execute();
+  private async posted(db: Kysely<any>, le: string, to: string, closingFrom: string | null = null): Promise<PostedLine[]> {
+    const rows = (await db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').select(['l.account', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'v.date', 'v.kind'])
+      .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('v.date', '<=', to).execute())
+      /* ADR-071: the closing vouchers of the period shown are left out, so its result is not shown as zero */
+      .filter((x) => !(closingFrom && x.kind === 'closing' && day(x.date)! >= closingFrom));
     return rows.map((x) => ({ account: x.account, date: day(x.date)!, debit: num(x.debit).toString(), credit: num(x.credit).toString(), details: [x.d1, x.d2, x.d3, x.d4] }));
   }
   async trial(ctx: RequestContext, le: string, q: { from: string; to: string; level?: number; detail?: number }) {
     const r = await this.rights(ctx, le);
     if (!r.view) throw denied('Reading the books');
     const book = await this.needBook(r.db, le);
-    const rows = trialBalance(await this.posted(r.db, le, q.to), book.standard, q.from, q.to, { level: q.level, decimals: book.decimals, detailLevel: q.detail });
+    const rows = trialBalance(await this.posted(r.db, le, q.to, q.from), book.standard, q.from, q.to, { level: q.level, decimals: book.decimals, detailLevel: q.detail });
     const names = new Map((await r.db.selectFrom('fin_accounts').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a) => [a.code as string, a.name as string]));
     const dnames = new Map((await r.db.selectFrom('fin_details').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a) => [a.code as string, a.name as string]));
     return { book, from: q.from, to: q.to, rows: rows.map((x) => { const [code, det] = x.account.split('|'); return { ...x, code: code!, detail: det ?? null, name: names.get(code!) ?? null, detailName: det ? dnames.get(det) ?? null : null }; }) };
@@ -407,7 +446,7 @@ export class FinanceService {
     if (!r.view) throw denied('Reading the books');
     const book = await this.needBook(r.db, le);
     const { y } = await this.yearAt(r.db, le, at);
-    const s = statements(await this.posted(r.db, le, at), book.standard, day(y.starts_on)!, at, book.decimals);
+    const s = statements(await this.posted(r.db, le, at, day(y.starts_on)!), book.standard, day(y.starts_on)!, at, book.decimals);
     const names = new Map((await r.db.selectFrom('fin_accounts').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).where('code', 'in', s.classes.map((c) => c.class).concat(['0'])).execute()).map((a) => [a.code as string, a.name as string]));
     return { book, at, yearStart: day(y.starts_on)!, ...s, classes: s.classes.map((c) => ({ ...c, name: names.get(c.class) ?? null })) };
   }
