@@ -3298,7 +3298,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const dep2 = await fas.bookThrough(ctxOf(planner), leY, '2027-06-21');
       const mAfter = (await fas.list(ctxOf(pm), leY)).items.find((x) => x.id === m1.id)!;
       const depV = await fin.voucher(ctxOf(pm), mAfter.lines[0]!.voucherId);
-      record('fixed assets: the register refuses an expense account that is not a result account and a code used faTwice; straight line over 12 months books 100,000 per period, one voucher per period (expense on its project, accumulated credited), never faTwice (ADR-073)',
+      record('fixed assets: the register refuses an expense account that is not a result account and a code used twice; straight line over 12 months books 100,000 per period, one voucher per period (expense on its project, accumulated credited), never twice (ADR-073)',
         badExpense === 'validation' && dup === 'validation' && dep1.vouchers === 3 && dep1.lines === 3 && dep2.vouchers === 0 && mAfter.accumulated === '300000' && mAfter.bookValue === '900000' && mAfter.lines[0]!.periodEnd === '2027-04-20'
           && depV.state === 'draft' && depV.lines.find((l) => l.account === '611303')?.debit === '100000' && depV.lines.find((l) => l.account === '611303')?.details[0] === 'PRJ-A' && depV.lines.find((l) => l.account === '121103')?.credit === '100000',
         JSON.stringify({ badExpense, dup, dep1, dep2, acc: mAfter.accumulated, bv: mAfter.bookValue, first: mAfter.lines[0], lines: depV.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]) }));
