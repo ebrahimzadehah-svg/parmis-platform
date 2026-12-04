@@ -22,7 +22,7 @@ export class ProjectPnlService {
     const book = await this.finance.bookOf(r.db, le);
     const details = await r.db.selectFrom('fin_details').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).where('type', '=', 'project').execute();
     const lines = await r.db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').select(['l.account', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4'])
-      .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('v.date', '>=', from).where('v.date', '<=', to).execute();
+      .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('v.kind', '!=', 'closing').where('v.date', '>=', from).where('v.date', '<=', to).execute();
     const res = projectPnl(lines.map((l: Row) => ({ account: String(l.account), details: [l.d1 ?? null, l.d2 ?? null, l.d3 ?? null, l.d4 ?? null], debit: String(l.debit), credit: String(l.credit) })), new Set(details.map((d: Row) => String(d.code))), book.standard, book.decimals);
     const names = new Map(details.map((d: Row) => [String(d.code), String(d.name)]));
     const accounts = new Map((await r.db.selectFrom('fin_accounts').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a: Row) => [String(a.code), String(a.name)]));
