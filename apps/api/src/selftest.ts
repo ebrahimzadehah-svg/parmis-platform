@@ -2980,6 +2980,55 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('finance: a closed period takes nothing; it is reopened only with a reason', (await slug(fin.step(ctxOf(planner), flate.id, 'check', null, await vv(flate.id)))) === 'period-closed'
       && (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, false, null))) === 'validation');
 
+    /* ---------- finance F-2a: treasury (ADR-064) ---------- */
+    {
+      const { TreasuryService } = await import('./modules/finance/application/treasury.service');
+      const tr = app.get(TreasuryService);
+      await gle(rep2, 'treasurer');
+      await fin.saveDetail(ctxOf(planner), le, { code: 'C-010', name: 'Client Co', type: 'party' });
+      const noManage = await slug(tr.saveAccount(ctxOf(rep2), le, { code: 'B01', name: 'Mellat main', kind: 'bank', ledgerAccount: '111001' }));
+      const badIban = await slug(tr.saveAccount(ctxOf(pm), le, { code: 'B01', name: 'Mellat main', kind: 'bank', ledgerAccount: '111001', iban: 'IR12' }));
+      const b01 = await tr.saveAccount(ctxOf(pm), le, { code: 'B01', name: 'Mellat main', kind: 'bank', ledgerAccount: '111001', bankName: 'Mellat', iban: 'IR820540102680020817909002' });
+      const c01 = await tr.saveAccount(ctxOf(pm), le, { code: 'C01', name: 'Site cash box', kind: 'cash', ledgerAccount: '111003' });
+      record('treasury: the treasurer does not set up banks; an IBAN is checked; a bank and a cash box are set up on their ledger accounts (ADR-064)', noManage === 'permission-denied' && badIban === 'validation' && !!b01.id && !!c01.id, `${noManage} ${badIban}`);
+      const rc = await tr.record(ctxOf(rep2), le, { kind: 'receipt', date: '2026-05-05', treasuryId: b01.id, counterAccount: '111201', counterDetails: ['C-010'], amount: '3000000', method: 'transfer', reference: 'INV-9' });
+      const rv = await fin.voucher(ctxOf(pm), rc.voucherId);
+      const handEdit = await slug(fin.updateVoucher(ctxOf(planner), rc.voucherId, { date: '2026-05-05', lines: [L('111001', '1', '0'), L('111201', '0', '1')] }));
+      const notPoster = await slug(fin.step(ctxOf(rep2), rc.voucherId, 'check', null, rv.version));
+      record('treasury: a receipt makes one system voucher, a draft for accounting (bank debited, customer credited); not changed by hand; the treasurer does not check it (ADR-064)',
+        rv.state === 'draft' && rv.kind === 'system' && rv.lines.length === 2 && rv.lines[0]!.account === '111001' && rv.lines[0]!.details[0] === 'B01' && rv.lines[1]!.details[0] === 'C-010' && handEdit === 'invalid-state' && notPoster === 'permission-denied',
+        JSON.stringify({ state: rv.state, kind: rv.kind, handEdit, notPoster }));
+      const tf = await tr.record(ctxOf(rep2), le, { kind: 'transfer', date: '2026-05-06', treasuryId: b01.id, toTreasuryId: c01.id, amount: '500000', method: 'cash' });
+      const py = await tr.record(ctxOf(rep2), le, { kind: 'payment', date: '2026-05-07', treasuryId: c01.id, counterAccount: '211001', counterDetails: ['S-001'], amount: '200000', method: 'cash' });
+      const zero = await slug(tr.record(ctxOf(rep2), le, { kind: 'payment', date: '2026-05-07', treasuryId: c01.id, counterAccount: '211001', counterDetails: ['S-001'], amount: '0.5', method: 'cash' }));
+      /* cheques: received, deposited, bounced, deposited again, cleared; issued and cleared */
+      const ch = await tr.addCheque(ctxOf(rep2), le, { direction: 'received', number: 'CH-77', bankName: 'Saderat', dueDate: '2026-05-20', date: '2026-05-08', amount: '9000000', partyAccount: '111201', partyDetails: ['C-010'] });
+      const dupCh = await slug(tr.addCheque(ctxOf(rep2), le, { direction: 'received', number: 'CH-77', bankName: 'Saderat', dueDate: '2026-05-20', date: '2026-05-08', amount: '9000000', partyAccount: '111201', partyDetails: ['C-010'] }));
+      const ver = async () => (await tr.cheques(ctxOf(rep2), le, {})).items.find((x) => x.id === ch.id)!.version;
+      const wrongStep = await slug(tr.chequeStep(ctxOf(rep2), ch.id, { step: 'bounce', date: '2026-05-09', expectedVersion: await ver() }));
+      const vids: string[] = [rc.voucherId, tf.voucherId, py.voucherId, ch.voucherId];
+      for (const [step, d, bank] of [['deposit', '2026-05-09', b01.id], ['bounce', '2026-05-12', null], ['deposit', '2026-05-13', b01.id], ['clear', '2026-05-16', null]] as const) {
+        vids.push((await tr.chequeStep(ctxOf(rep2), ch.id, { step, date: d, treasuryId: bank, expectedVersion: await ver() })).voucherId);
+      }
+      const clearAgain = await slug(tr.chequeStep(ctxOf(rep2), ch.id, { step: 'clear', date: '2026-05-17', expectedVersion: await ver() }));
+      const ic = await tr.addCheque(ctxOf(rep2), le, { direction: 'issued', number: '100245', bankName: null, dueDate: '2026-05-25', date: '2026-05-10', amount: '400000', partyAccount: '211001', partyDetails: ['S-001'], treasuryId: b01.id });
+      const icv = async () => (await tr.cheques(ctxOf(rep2), le, { direction: 'issued' })).items.find((x) => x.id === ic.id)!.version;
+      vids.push(ic.voucherId, (await tr.chequeStep(ctxOf(rep2), ic.id, { step: 'clear', date: '2026-05-25', expectedVersion: await icv() })).voucherId);
+      const cancelCleared = await slug(tr.chequeStep(ctxOf(rep2), ic.id, { step: 'cancel', date: '2026-05-26', expectedVersion: await icv() }));
+      const hist = (await tr.cheques(ctxOf(rep2), le, { direction: 'received' })).items.find((x) => x.id === ch.id)!;
+      record('treasury: a cheque moves only along its steps (received, deposited, bounced, deposited again, cleared), each a voucher in its history; a wrong step or a duplicate is refused (ADR-064)',
+        dupCh === 'duplicate' && wrongStep === 'invalid-state' && clearAgain === 'invalid-state' && cancelCleared === 'invalid-state' && zero === 'validation' && hist.state === 'cleared' && hist.history.map((h) => h.step).join() === 'receive,deposit,bounce,deposit,clear' && new Set(vids).size === vids.length,
+        `${dupCh} ${wrongStep} ${clearAgain} ${cancelCleared} ${zero} ${hist.history.map((h) => h.step)}`);
+      /* accounting checks and posts them; then the books say where the money is */
+      for (const id of vids) { await fin.step(ctxOf(planner), id, 'check', null, await vv(id)); await fin.step(ctxOf(pm), id, 'post', null, await vv(id)); }
+      const ov = await tr.overview(ctxOf(rep2), le);
+      const ttb = await fin.trial(ctxOf(pm), le, { from: '2026-05-01', to: '2026-05-31' });
+      const close = (code: string) => { const x = ttb.rows.find((r) => r.code === code); return x ? Number(x.closingDebit) - Number(x.closingCredit) : 0; };
+      record('treasury: posted, the bank holds the receipt and the cheque less the transfer and the issued cheque; the cash box the transfer less the payment; the cheque accounts are back to zero (ADR-064)',
+        ov.accounts.find((a) => a.code === 'B01')?.balance === '11100000' && ov.accounts.find((a) => a.code === 'C01')?.balance === '300000' && close('111202') === 0 && close('111204') === 0 && close('211002') === 0,
+        JSON.stringify({ b: ov.accounts.map((a) => [a.code, a.balance]), r: close('111202'), c: close('111204'), p: close('211002') }));
+    }
+
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
     const rawLine = (voucherId: string, legalEntityId: string) => mig.insertInto('fin_voucher_lines').values({ tenant_id: toBin(tid), id: toBin(uuidv7()), voucher_id: toBin(voucherId), legal_entity_id: toBin(legalEntityId), seq: 99, account: '111001', debit: 1, credit: 0 }).execute();
     await expectFailure('finance: a voucher line without its voucher (or with another company\'s voucher) is refused by the database (AUD-004)', () => rawLine(uuidv7(), le), ['ER_NO_REFERENCED_ROW_2', 'ER_NO_REFERENCED_ROW']);

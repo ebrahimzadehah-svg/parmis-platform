@@ -92,8 +92,15 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => ['finance.ledger.view', 'finance.voucher.write'].filter((p) => all.includes(p)),
   },
   {
+    /* ADR-064: the treasurer records receipts, payments, transfers and cheque steps; each makes a system voucher that
+       accounting checks and posts (the treasurer does not post) */
+    key: 'treasurer', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
+    name: { fa: 'خزانه‌دار', en: 'Treasurer', fr: 'Trésorier' },
+    permissions: (all) => ['finance.ledger.view', 'finance.treasury.write'].filter((p) => all.includes(p)),
+  },
+  {
     /* Finance (ADR-050): posts and reverses vouchers, keeps the chart and closes periods */
-    key: 'chief-accountant', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
+    key: 'chief-accountant', version: 2, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
     name: { fa: 'رئیس حسابداری', en: 'Chief accountant', fr: 'Chef comptable' },
     permissions: (all) => ofModule(all, 'finance'),
   },

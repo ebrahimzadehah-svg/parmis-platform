@@ -1,6 +1,9 @@
 import type { PaxModule } from '../../kernel/module';
 import { FinanceService } from './application/finance.service';
 import { FinanceController } from './http/finance.controller';
+import { TreasuryService } from './application/treasury.service';
+import { TreasuryController } from './http/treasury.controller';
+import { financeTreasury } from './migrations/0079_finance_treasury';
 import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
@@ -8,7 +11,7 @@ import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
 /* Finance and accounting (ADR-050) */
 export const financeModule: PaxModule = {
   manifest,
-  controllers: [FinanceController],
-  providers: [FinanceService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity },
+  controllers: [FinanceController, TreasuryController],
+  providers: [FinanceService, TreasuryService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury },
 };

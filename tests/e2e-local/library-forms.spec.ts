@@ -264,3 +264,36 @@ test('shifts: a new night shift, an assignment to a cost centre from a date, the
   await expect(sara.locator('[data-line="cc:WS"]')).toContainText('32');
   await expect(page.locator('[data-allocation-row="Reza Ahmadi (site worker)"] [data-line="unassigned"]')).toContainText('Unassigned');
 });
+
+/* ADR-064: treasury: the banks with their posted balances, a receipt recorded (sent), a cheque deposited (sent with its
+   bank and version), a cheque's history, only allowed steps offered */
+test('treasury: balances, a receipt, a cheque deposited, its history and its allowed steps', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Treasury' }).click();
+  await expect(page.locator('[data-treasury-row="B01"] [data-balance]')).toContainText('11,100,000');
+  let txn: unknown = null;
+  await page.route('**/v1/finance/entities/le1/treasury/txns', async (r) => { if (r.request().method() === 'POST') { txn = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x","voucherId":"v9"}', contentType: 'application/json' }); } else await r.fallback(); });
+  await page.locator('[data-new-receipt]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Date').fill('2026-05-12');
+  await dlg.getByLabel('Account credited').fill('111201');
+  await dlg.getByLabel('Detail (party)').fill('C-010');
+  await expect(dlg.getByRole('button', { name: 'Record' })).toBeDisabled();
+  await dlg.getByLabel('Amount').fill('1,250,000');
+  await dlg.getByLabel('Reference').fill('INV-12');
+  await dlg.getByRole('button', { name: 'Record' }).click();
+  await expect.poll(() => txn).toEqual({ kind: 'receipt', date: '2026-05-12', treasuryId: '00000000-0000-7000-8000-0000000000b1', toTreasuryId: null, counterAccount: '111201', counterDetails: ['C-010'], amount: '1250000', method: 'transfer', reference: 'INV-12', description: null });
+  await page.getByRole('radio', { name: 'Cheques' }).click();
+  const ch77 = page.locator('[data-cheque-row="CH-77"]');
+  await expect(ch77.locator('[data-step]')).toHaveCount(2);
+  await expect(ch77.locator('[data-step="deposit"]')).toHaveCount(0);
+  await ch77.getByRole('button', { name: 'CH-77' }).click();
+  await expect(page.locator('[data-cheque-history]')).toContainText('Deposited');
+  let step: unknown = null;
+  await page.route('**/v1/finance/cheques/*/step', async (r) => { step = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"state":"in-collection","voucherId":"v9"}', contentType: 'application/json' }); });
+  await page.locator('[data-cheque-row="CH-80"] [data-step="deposit"]').click();
+  const sd = page.getByRole('dialog');
+  await sd.getByLabel('Date').fill('2026-05-15');
+  await sd.getByRole('button', { name: 'Deposit' }).click();
+  await expect.poll(() => step).toEqual({ step: 'deposit', date: '2026-05-15', treasuryId: '00000000-0000-7000-8000-0000000000b1', endorseeAccount: null, endorseeDetails: [], note: null, expectedVersion: 1 });
+});

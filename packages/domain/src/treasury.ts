@@ -1,0 +1,81 @@
+/* Treasury, step F-2a (ADR-064; FINANCE_DESIGN.md): receipts, payments, transfers and the life of a cheque. Every event
+   gives the lines of one system voucher; a cheque moves only along its allowed steps, each one voucher. Pure rules, no
+   I/O; amounts are decimal strings in the book currency (exact, never JavaScript numbers). */
+
+export interface PostTo { account: string; details: readonly (string | null)[] }
+export interface TreasuryLine { account: string; details: (string | null)[]; debit: string; credit: string; description: string | null }
+const line = (to: PostTo, debit: string, credit: string, description: string | null): TreasuryLine => ({ account: to.account, details: [0, 1, 2, 3].map((i) => to.details[i] ?? null), debit, credit, description });
+
+export type TreasuryKind = 'receipt' | 'payment' | 'transfer';
+/* a receipt: the bank or cash box is debited, the counter account credited; a payment the other way; a transfer from
+   one bank or box to another */
+export function treasuryLines(kind: TreasuryKind, amount: string, treasury: PostTo, counter: PostTo, description: string | null): TreasuryLine[] {
+  if (kind === 'receipt') return [line(treasury, amount, '0', description), line(counter, '0', amount, description)];
+  if (kind === 'payment') return [line(counter, amount, '0', description), line(treasury, '0', amount, description)];
+  /* transfer: counter is the receiving bank or box */
+  return [line(counter, amount, '0', description), line(treasury, '0', amount, description)];
+}
+
+/* ---------------------------------------------------------------- cheques */
+export type ChequeDirection = 'received' | 'issued';
+export type ChequeState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled';
+export type ChequeStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel';
+
+/* the allowed steps of each state (received: in hand → in collection → cleared | bounced → back in hand…; issued:
+   issued → cleared | cancelled). A final state takes no step. */
+const FLOW: Record<ChequeState, Partial<Record<ChequeStep, ChequeState>>> = {
+  'in-hand': { deposit: 'in-collection', clear: 'cleared', return: 'returned', endorse: 'endorsed' },
+  'in-collection': { clear: 'cleared', bounce: 'bounced' },
+  bounced: { deposit: 'in-collection', return: 'returned', endorse: 'endorsed' },
+  issued: { clear: 'cleared', cancel: 'cancelled' },
+  cleared: {}, returned: {}, endorsed: {}, cancelled: {},
+};
+export function chequeNext(state: ChequeState, step: ChequeStep): ChequeState | null { return FLOW[state][step] ?? null; }
+export function chequeSteps(state: ChequeState): ChequeStep[] { return Object.keys(FLOW[state]) as ChequeStep[]; }
+export const chequeFinal = (s: ChequeState) => chequeSteps(s).length === 0;
+
+/* the accounts a cheque moves between (from the company's settings) */
+export interface ChequeAccounts { receivable: PostTo; inCollection: PostTo; payable: PostTo }
+export interface ChequeMove {
+  direction: ChequeDirection; amount: string; party: PostTo;
+  /* the bank of the deposit or of the clearing (receivable cleared from hand, or an issued cheque's bank) */
+  bank: PostTo | null;
+  /* the supplier a received cheque is endorsed to */
+  endorsee: PostTo | null;
+}
+
+/* the lines of a cheque's first entry: received (receivable / party) or issued (party / payable) */
+export function chequeOpenLines(c: ChequeMove, acc: ChequeAccounts, description: string | null): TreasuryLine[] {
+  return c.direction === 'received'
+    ? [line(acc.receivable, c.amount, '0', description), line(c.party, '0', c.amount, description)]
+    : [line(c.party, c.amount, '0', description), line(acc.payable, '0', c.amount, description)];
+}
+
+export type ChequeIssue = 'step' | 'bank' | 'endorsee';
+/* the lines of a step from a state; null with the issue when the step is not allowed or something is missing */
+export function chequeStepLines(state: ChequeState, step: ChequeStep, c: ChequeMove, acc: ChequeAccounts, description: string | null): { to: ChequeState; lines: TreasuryLine[] } | { issue: ChequeIssue } {
+  const to = chequeNext(state, step);
+  if (!to) return { issue: 'step' };
+  const a = c.amount;
+  if (c.direction === 'issued') {
+    if (step === 'clear') return c.bank ? { to, lines: [line(acc.payable, a, '0', description), line(c.bank, '0', a, description)] } : { issue: 'bank' };
+    /* cancelled before clearing: the issue is undone */
+    return { to, lines: [line(acc.payable, a, '0', description), line(c.party, '0', a, description)] };
+  }
+  switch (step) {
+    case 'deposit': return { to, lines: [line(acc.inCollection, a, '0', description), line(acc.receivable, '0', a, description)] };
+    case 'clear':
+      if (!c.bank) return { issue: 'bank' };
+      return { to, lines: [line(c.bank, a, '0', description), line(state === 'in-collection' ? acc.inCollection : acc.receivable, '0', a, description)] };
+    case 'bounce': return { to, lines: [line(acc.receivable, a, '0', description), line(acc.inCollection, '0', a, description)] };
+    case 'return': return { to, lines: [line(c.party, a, '0', description), line(acc.receivable, '0', a, description)] };
+    case 'endorse': return c.endorsee ? { to, lines: [line(c.endorsee, a, '0', description), line(acc.receivable, '0', a, description)] } : { issue: 'endorsee' };
+    default: return { issue: 'step' };
+  }
+}
+
+/* the usual cheque accounts of the Iranian standard chart (the company may change them); France: set by the company */
+export const DEFAULT_CHEQUE_ACCOUNTS: Readonly<Record<'ir' | 'fr', { receivable: string; inCollection: string; payable: string } | null>> = {
+  ir: { receivable: '111202', inCollection: '111204', payable: '211002' },
+  fr: null,
+};

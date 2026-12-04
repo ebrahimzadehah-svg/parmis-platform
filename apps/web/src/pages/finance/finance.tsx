@@ -13,11 +13,12 @@ import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '
 import { Decimal } from '@pax/domain';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
+import { ChequesView, TreasuryView } from './treasury';
 
 type State = 'note' | 'draft' | 'checked' | 'posted' | 'void';
 const STATE_TONE: Record<State, Tone> = { note: 'neutral', draft: 'warning', checked: 'info', posted: 'success', void: 'neutral' };
 interface Book { standard: 'ir' | 'fr'; calendar: 'persian' | 'gregorian'; currency: string; decimals: number; resultAccount: string }
-interface Entity { id: string; name: string; country: string; currency: string; book: Book | null; can: { write: boolean; post: boolean; chart: boolean; period: boolean } }
+interface Entity { id: string; name: string; country: string; currency: string; book: Book | null; can: { write: boolean; post: boolean; chart: boolean; period: boolean; treasury?: boolean; treasuryManage?: boolean } }
 interface ChartRow { code: string; name: string; level: number; postable: boolean; nature: string; kind: string; active: boolean; details: ('required' | 'optional' | 'none')[]; currency: string | null; used: boolean }
 const today = () => new Date().toISOString().slice(0, 10);
 const D = (v: string | number | null | undefined) => { try { return new Decimal(v === null || v === undefined || v === '' ? 0 : String(v).replace(/[,٬]/g, '')); } catch { return new Decimal(0); } };
@@ -81,11 +82,13 @@ function Setup({ e }: { e: Entity }) {
 function Books({ e, book }: { e: Entity; book: Book }) {
   const { t } = useT();
   const f = t.finance;
-  const [view, setView] = useState<'vouchers' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
+  const [view, setView] = useState<'vouchers' | 'treasury' | 'cheques' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods'>('vouchers');
   return (
     <div className="flex flex-col gap-4">
-      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: f.views[k] }))} /></div>
+      <div className="max-w-full overflow-x-auto scroll-thin"><Segmented ariaLabel={f.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['vouchers', 'treasury', 'cheques', 'chart', 'details', 'trial', 'ledger', 'statements', 'periods'] as const).map((k) => ({ value: k, label: k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : f.views[k] }))} /></div>
       {view === 'vouchers' && <Vouchers e={e} book={book} />}
+      {view === 'treasury' && <TreasuryView e={e} />}
+      {view === 'cheques' && <ChequesView e={e} />}
       {view === 'chart' && <Chart e={e} />}
       {view === 'details' && <Details e={e} />}
       {view === 'trial' && <Trial e={e} book={book} />}

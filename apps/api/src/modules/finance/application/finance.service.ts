@@ -28,7 +28,7 @@ const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
 const invalid = (m: string, path: string) => new ProblemException(400, 'validation', m, {}, [{ path, message: 'invalid' }]);
 const state = (m: string) => new ProblemException(409, 'invalid-state', m);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const P = { view: 'finance.ledger.view', write: 'finance.voucher.write', post: 'finance.voucher.post', chart: 'finance.chart.manage', period: 'finance.period.manage' } as const;
+const P = { view: 'finance.ledger.view', write: 'finance.voucher.write', post: 'finance.voucher.post', chart: 'finance.chart.manage', period: 'finance.period.manage', treasury: 'finance.treasury.write', treasuryManage: 'finance.treasury.manage' } as const;
 const RESULT: Record<ChartStandard, string> = { ir: '311301', fr: '120000' };
 const num = (v: unknown) => new Decimal(v === null || v === undefined ? 0 : String(v));
 
@@ -56,9 +56,9 @@ export class FinanceService {
     if (!e) throw notFound();
     const scope = { projectId: null, legalEntityId: le, orgUnitId: null } as never;
     const ok = async (p: string) => (await this.authz.check(ctx, p, scope)).allowed;
-    const [view, write, post, chart, period] = await Promise.all([ok(P.view), ok(P.write), ok(P.post), ok(P.chart), ok(P.period)]);
-    if (!(view || write || post || chart || period)) throw denied('Not on the books of this company');
-    return { me, db, entity: { id: le, name: e.name as string, country: e.country as string, currency: e.currency as string }, view: view || write || post, write, post, chart, period };
+    const [view, write, post, chart, period, treasury, treasuryManage] = await Promise.all([ok(P.view), ok(P.write), ok(P.post), ok(P.chart), ok(P.period), ok(P.treasury), ok(P.treasuryManage)]);
+    if (!(view || write || post || chart || period || treasury || treasuryManage)) throw denied('Not on the books of this company');
+    return { me, db, entity: { id: le, name: e.name as string, country: e.country as string, currency: e.currency as string }, view: view || write || post, write, post, chart, period, treasury, treasuryManage };
   }
   private async book(db: Kysely<any>, le: string) {
     const b = await db.selectFrom('fin_books').selectAll().where('legal_entity_id', '=', toBin(le)).executeTakeFirst();
@@ -77,7 +77,7 @@ export class FinanceService {
       const le = fromBin(r.id);
       const ri = await this.rights(ctx, le).catch(() => null);
       if (!ri) continue;
-      out.push({ id: le, name: r.name as string, country: r.country as string, currency: r.currency as string, book: await this.book(db, le), can: { write: ri.write, post: ri.post, chart: ri.chart, period: ri.period } });
+      out.push({ id: le, name: r.name as string, country: r.country as string, currency: r.currency as string, book: await this.book(db, le), can: { write: ri.write, post: ri.post, chart: ri.chart, period: ri.period, treasury: ri.treasury, treasuryManage: ri.treasuryManage } });
     }
     return { items: out };
   }
@@ -227,6 +227,31 @@ export class FinanceService {
       return { id, draftNo };
     });
   }
+  /* ADR-064: a voucher made by the system for an event of another part of finance (treasury, …): one per source key,
+     strictly valid, a draft that accounting checks and posts as any other; never changed by hand */
+  async systemVoucher(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, b: { date: string; description: string | null; reference: string | null; lines: LineInput[]; sourceType: string; sourceKey: string }): Promise<string> {
+    const book = await this.needBook(trx, le);
+    const lines = this.lines(b.lines);
+    const { check } = await this.validate(trx, le, lines, book, true);
+    const { y, open } = await this.yearAt(trx, le, b.date);
+    if (!open) throw new ProblemException(409, 'period-closed', 'The period of this date is closed');
+    const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_draft']).where('id', '=', y.id).forUpdate().executeTakeFirst();
+    const draftNo = Number(fy!.last_draft) + 1;
+    await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', y.id).execute();
+    const id = uuidv7();
+    await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: y.id, draft_no: draftNo, date: b.date, description: b.description, reference: b.reference, state: 'draft', kind: 'system', source_module: 'finance', source_type: b.sourceType, source_key: b.sourceKey, author: toBin(me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: me, step: 'draft', note: b.sourceType }]), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.insertLines(trx, id, le, lines);
+    await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: 'draft', kind: 'system', source: `${b.sourceType}:${b.sourceKey}`, total: check.debit } });
+    return id;
+  }
+  /* the detail of a bank or box (type "bank"), created when missing */
+  async ensureDetail(trx: Kysely<any>, le: string, me: string, code: string, name: string): Promise<void> {
+    const cur = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();
+    if (!cur) await trx.insertInto('fin_details').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, type: 'bank', active: true, created_by: toBin(me), updated_by: toBin(me) }).execute();
+  }
+  async bookOf(db: Kysely<any>, le: string) { return this.needBook(db, le); }
+  tenantDb(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+
   private async voucherRow(ctx: RequestContext, id: string) {
     const db = this.database.tenant(ctx);
     const v = await db.selectFrom('fin_vouchers').selectAll().where('id', '=', toBin(id)).executeTakeFirst();

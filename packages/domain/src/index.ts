@@ -43,3 +43,4 @@ export * from './leave';
 export * from './attendance';
 export * from './clock';
 export * from './shifts';
+export * from './treasury';
