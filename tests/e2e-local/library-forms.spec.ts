@@ -440,3 +440,40 @@ test('amortization: progress, a new schedule with its plan, booking through a da
   await page.locator('[data-book-amortization]').click();
   await expect.poll(() => booked).toEqual({ through: '2026-07-22' });
 });
+
+/* ADR-070: project costs into the books: the to-do view hides what is booked; every state shows; booking through a date
+   is sent and what was not booked is listed with its reason; a rule is sent as typed; a rule is removed */
+test('project costs: states, booking and its failures, rules', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Project costs' }).click();
+  await expect(page.locator('[data-cost-row="Cement delivery"]')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('[data-cost-row="Steel rebar"]')).toContainText('booked 4,000,000');
+  await expect(page.locator('[data-cost-row="Earthworks subcontract"]')).toHaveCount(0);
+  await expect(page.locator('[data-cost-removed]')).toHaveCount(1);
+  await expect(page.locator('[data-count="removed"]')).toContainText('Removed after booking · 1');
+  await page.getByRole('radio', { name: 'All', exact: true }).click();
+  await expect(page.locator('[data-cost-row="Earthworks subcontract"]')).toHaveAttribute('data-state', 'booked');
+  await page.locator('[data-cost-row="Earthworks subcontract"] [data-cost-voucher]').click();
+  await expect(page).toHaveURL(/#\/finance\/voucher\/v2$/);
+  await page.goBack();
+  await page.getByRole('radio', { name: 'Project costs' }).click();
+  let booked: unknown = null;
+  await page.route('**/v1/finance/entities/le1/project-costs/book', async (r) => { booked = r.request().postDataJSON(); await r.fulfill({ status: 200, body: JSON.stringify({ booked: 1, corrected: 2, unchanged: 0, failed: [{ id: 'k1', reason: 'period-closed' }] }), contentType: 'application/json' }); });
+  await page.getByLabel('Through').fill('2026-06-10');
+  await page.locator('[data-book-costs]').click();
+  await expect.poll(() => booked).toEqual({ through: '2026-06-10' });
+  await expect(page.locator('[data-cost-failed]')).toContainText('SP · Cement delivery — its period is closed');
+  let rule: unknown = null;
+  await page.route('**/v1/finance/entities/le1/project-costs/rules', async (r) => { rule = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"r2"}', contentType: 'application/json' }); });
+  await page.locator('[data-new-cost-rule]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Project', { exact: true }).selectOption('p1');
+  await dlg.getByLabel('Cost account').fill('SUB');
+  await dlg.getByLabel('Expense account').fill('511103');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => rule).toEqual({ projectId: 'p1', costCode: 'SUB', debitAccount: '511103', advanceAccount: '111502', creditAccount: '211001', projectDetail: true });
+  let removed = '';
+  await page.route('**/v1/finance/entities/le1/project-costs/rules/r1', async (r) => { removed = r.request().method(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-cost-rule="*|*"] [data-remove-cost-rule]').click();
+  await expect.poll(() => removed).toBe('DELETE');
+});

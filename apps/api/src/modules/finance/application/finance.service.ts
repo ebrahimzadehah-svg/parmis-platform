@@ -229,7 +229,7 @@ export class FinanceService {
   }
   /* ADR-064: a voucher made by the system for an event of another part of finance (treasury, …): one per source key,
      strictly valid, a draft that accounting checks and posts as any other; never changed by hand */
-  async systemVoucher(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, b: { date: string; description: string | null; reference: string | null; lines: LineInput[]; sourceType: string; sourceKey: string }): Promise<string> {
+  async systemVoucher(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, b: { date: string; description: string | null; reference: string | null; lines: LineInput[]; sourceType: string; sourceKey: string; sourceModule?: string }): Promise<string> {
     const book = await this.needBook(trx, le);
     const lines = this.lines(b.lines);
     const { check } = await this.validate(trx, le, lines, book, true);
@@ -239,7 +239,7 @@ export class FinanceService {
     const draftNo = Number(fy!.last_draft) + 1;
     await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', y.id).execute();
     const id = uuidv7();
-    await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: y.id, draft_no: draftNo, date: b.date, description: b.description, reference: b.reference, state: 'draft', kind: 'system', source_module: 'finance', source_type: b.sourceType, source_key: b.sourceKey, author: toBin(me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: me, step: 'draft', note: b.sourceType }]), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: y.id, draft_no: draftNo, date: b.date, description: b.description, reference: b.reference, state: 'draft', kind: 'system', source_module: b.sourceModule ?? 'finance', source_type: b.sourceType, source_key: b.sourceKey, author: toBin(me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: me, step: 'draft', note: b.sourceType }]), created_by: toBin(me), updated_by: toBin(me) }).execute();
     await this.insertLines(trx, id, le, lines);
     await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: 'draft', kind: 'system', source: `${b.sourceType}:${b.sourceKey}`, total: check.debit } });
     return id;

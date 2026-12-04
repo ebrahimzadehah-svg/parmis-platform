@@ -2,6 +2,7 @@ import type { EventHandler, PaxModule } from '../../kernel/module';
 import { ChangeService } from './application/change.service';
 import { PlanService } from './application/plan.service';
 import { CostService } from './application/cost.service';
+import { CostFeed } from './application/cost-feed';
 import { PeriodService } from './application/period.service';
 import { ResourceService } from './application/resource.service';
 import { ScheduleService } from './application/schedule.service';
@@ -33,6 +34,6 @@ export const projectControlsModule: PaxModule = {
   manifest,
   eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress } },
   controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController],
-  providers: [ScheduleService, ResourceService, CostService, PeriodService, ChangeService, PlanService],
+  providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService],
   migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans },
 };

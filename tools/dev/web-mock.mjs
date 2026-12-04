@@ -294,6 +294,18 @@ const routes = [
   ['GET', /^\/hse\/incidents\/[^/]+\/obligations$/, () => [200, { country: 'FR', can: { manage: true }, names, items: [
     { id: 'fr-css-r441-3', jurisdiction: 'FR', authority: { en: 'CPAM', fa: 'صندوق بیمه‌ی درمان (CPAM)', fr: 'CPAM' }, title: { en: 'Declare the work accident', fa: 'اظهار حادثه‌ی کار', fr: 'Déclarer l\'accident du travail' }, reference: 'Code de la sécurité sociale, art. R441-3', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038423383', readOn: '2026-11-28', review: 'official-source-read', amount: 48, unit: 'working-hours', how: { en: '', fa: 'برخط در net-entreprises.fr', fr: '' }, note: { en: '', fa: 'ایراد مستدل تا ده روز کامل', fr: '' }, suggestion: 'yes', decision: null }] }]],
   ['GET', /^\/finance\/entities$/, () => [200, { items: [{ id: 'le1', name: 'پارس سازه', country: 'IR', currency: 'IRR', book: FBOOK, can: { write: true, post: true, chart: true, period: true, treasury: true, treasuryManage: true } }] }]],
+  /* ADR-070: project costs into the books */
+  ['GET', /^\/finance\/entities\/le1\/project-costs(\?|$)/, () => [200, { enabled: true, currency: 'IRR', can: { write: true, rules: true },
+    projects: [{ id: 'p1', code: 'SP', name: 'Site project' }],
+    rules: [{ id: 'r1', key: '*|*', projectId: null, projectCode: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211001', projectDetail: true }],
+    counts: { ready: 1, booked: 1, changed: 1, currency: 1, removed: 1 },
+    items: [
+      { id: 'k1', projectId: 'p1', projectCode: 'SP', projectName: 'Site project', date: '2026-05-10', amount: '4000000', currency: 'IRR', costCode: null, description: 'Cement delivery', vendor: 'Pars cement', reference: 'B-12', advance: false, state: 'ready', booked: null, vouchers: [] },
+      { id: 'k2', projectId: 'p1', projectCode: 'SP', projectName: 'Site project', date: '2026-05-12', amount: '9000000', currency: 'IRR', costCode: 'SUB', description: 'Earthworks subcontract', vendor: null, reference: null, advance: false, state: 'booked', booked: '9000000', vouchers: ['v2'] },
+      { id: 'k3', projectId: 'p1', projectCode: 'SP', projectName: 'Site project', date: '2026-05-13', amount: '5500000', currency: 'IRR', costCode: null, description: 'Steel rebar', vendor: null, reference: null, advance: false, state: 'changed', booked: '4000000', vouchers: ['v2'] },
+      { id: 'k4', projectId: 'p1', projectCode: 'SP', projectName: 'Site project', date: '2026-05-14', amount: '500', currency: 'EUR', costCode: null, description: 'Imported valve', vendor: null, reference: null, advance: false, state: 'currency', booked: null, vouchers: [] },
+    ],
+    removed: [{ id: 'k9', projectId: 'p1', booked: '700000', vouchers: ['v2'] }] }]],
   /* ADR-069: amortization */
   ['GET', /^\/finance\/entities\/le1\/amortizations$/, () => [200, { can: { write: true }, items: [{ id: 'a1', kind: 'expense', description: 'Annual site insurance', total: '12000000', periods: 12, startDate: '2026-04-10', balanceAccount: '111504', resultAccount: '611109', details: [], active: true, bookedPeriods: 2, booked: '2000000', remaining: '10000000', lines: [{ idx: 1, periodEnd: '2026-05-21', amount: '1000000', voucherId: 'v2' }, { idx: 2, periodEnd: '2026-06-21', amount: '1000000', voucherId: 'v2' }] }] }]],
   /* ADR-068: payment requests and batches */

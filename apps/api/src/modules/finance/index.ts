@@ -18,6 +18,9 @@ import { financePayments } from './migrations/0083_finance_payments';
 import { AmortizationService } from './application/amortization.service';
 import { AmortizationController } from './http/amortization.controller';
 import { financeAmortization } from './migrations/0084_finance_amortization';
+import { ProjectCostService } from './application/project-cost.service';
+import { ProjectCostController } from './http/project-cost.controller';
+import { financeProjectCosts } from './migrations/0085_finance_project_costs';
 import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
@@ -25,7 +28,7 @@ import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
 /* Finance and accounting (ADR-050) */
 export const financeModule: PaxModule = {
   manifest,
-  controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController],
-  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization },
+  controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController, ProjectCostController],
+  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts },
 };
