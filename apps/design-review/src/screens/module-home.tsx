@@ -9,7 +9,7 @@ import {
   ArrowDownRight, ArrowUpRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
   Plus, Receipt, ShieldAlert, Sparkles, Users, Wallet,
 } from 'lucide-react';
-import { cn, LineChart, Sparkline } from '@pax/ui';
+import { cn, ProgressChart, Sparkline } from '@pax/ui';
 import { Shell } from '../shell/shell';
 import { useFmt, useL, tri, type Tri } from '../lib/i18n';
 import { Av } from '../ui/kit';
@@ -22,6 +22,8 @@ interface Mod {
   key: ModKey; accent: string; icon: typeof Landmark; title: Tri; tagline: Tri; action: Tri;
   kpis: Kpi[]; ring: { label: Tri; value: number; note: Tri };
   trend: { title: Tri; xs: string[]; actual: number[]; planned: number[]; unit: Fmt };
+  /** how this month's work moves to done: the whole, what started, what is done (Linear-inspired, the owner 1405/09/14) */
+  progress: { title: Tri; labels: [Tri, Tri, Tri]; perLabel: Tri; scope0: number; scope1: number; started: number; done: number };
   work: { label: Tri; count: number; urgent?: boolean }[];
   sections: { label: Tri; items: Tri[]; icon: typeof Landmark }[];
   feed: { who: string; what: Tri; ago: number }[];
@@ -38,6 +40,7 @@ const MODS: Mod[] = [
     ],
     ring: { label: tri('وصول مطالبات در موعد', 'Collected on time', 'Encaissé à temps'), value: 0.83, note: tri('هدف ۹۰٪', 'target 90%', 'cible 90 %') },
     trend: { title: tri('درآمد واقعی در برابر بودجه', 'Revenue against budget', 'Produits et budget'), xs: MONTHS, actual: [3.1, 3.4, 3.2, 3.9, 4.2, 4.6, 4.9], planned: [3.0, 3.3, 3.5, 3.7, 4.0, 4.2, 4.5], unit: 'num' },
+    progress: { title: tri('اسناد این دوره', 'This period\'s vouchers', 'Écritures de la période'), labels: [tri('همه', 'All', 'Toutes'), tri('بررسی‌شده', 'Checked', 'Contrôlées'), tri('قطعی', 'Posted', 'Validées')], perLabel: tri('قطعی در روز', 'Posted that day', 'Validées ce jour'), scope0: 210, scope1: 320, started: 52, done: 248 },
     work: [{ label: tri('سند بررسی‌شده برای قطعی کردن', 'Checked vouchers to post', 'Pièces à valider'), count: 4 }, { label: tri('درخواست پرداخت برای تأیید', 'Payments to approve', 'Paiements à approuver'), count: 2, urgent: true }, { label: tri('مشتری با سررسید گذشته', 'Customers overdue', 'Clients en retard'), count: 3 }, { label: tri('دوره‌ی تمام‌شده‌ی باز', 'Ended periods still open', 'Périodes à clôturer'), count: 1 }],
     sections: [
       { icon: Receipt, label: tri('حسابداری', 'Accounting', 'Comptabilité'), items: [tri('اسناد', 'Vouchers', 'Écritures'), tri('سرفصل', 'Chart', 'Plan'), tri('بستن سال', 'Year end', 'Clôture')] },
@@ -54,6 +57,7 @@ const MODS: Mod[] = [
     ],
     ring: { label: tri('رعایت مهلت رویه‌ها', 'Procedures on time', 'Procédures à temps'), value: 0.71, note: tri('۱۰ از ۱۴', '10 of 14', '10 sur 14') },
     trend: { title: tri('شاخص فراوانی حادثه (TRIR)', 'Incident rate (TRIR)', 'Taux d\'incidents (TRIR)'), xs: MONTHS, actual: [1.4, 1.3, 1.1, 1.05, 0.95, 0.9, 0.82], planned: [1.2, 1.15, 1.1, 1.05, 1.0, 0.95, 0.9], unit: 'num' },
+    progress: { title: tri('اقدام‌های اصلاحی این ماه', 'This month\'s corrective actions', 'Actions correctives du mois'), labels: [tri('همه', 'All', 'Toutes'), tri('در جریان', 'Under way', 'En cours'), tri('بسته‌شده', 'Closed', 'Clôturées')], perLabel: tri('بسته‌شده در روز', 'Closed that day', 'Clôturées ce jour'), scope0: 24, scope1: 32, started: 5, done: 25 },
     work: [{ label: tri('بررسی گذشته از مهلت', 'Investigation overdue', 'Enquête en retard'), count: 1, urgent: true }, { label: tri('رویداد برای طبقه‌بندی', 'Events to classify', 'Événements à classer'), count: 3 }, { label: tri('اقدام برای تأیید اثربخشی', 'Actions to verify', 'Actions à vérifier'), count: 5 }],
     sections: [
       { icon: ShieldAlert, label: tri('رویدادها', 'Events', 'Événements'), items: [tri('حادثه‌ها', 'Incidents', 'Incidents'), tri('مشاهده‌ها', 'Observations', 'Observations'), tri('بررسی', 'Investigations', 'Enquêtes')] },
@@ -70,6 +74,7 @@ const MODS: Mod[] = [
     ],
     ring: { label: tri('چک‌لیست‌های کامل', 'Checklists complete', 'Listes complètes'), value: 0.88, note: tri('۲۲ از ۲۵', '22 of 25', '22 sur 25') },
     trend: { title: tri('عدم‌انطباق‌های باز', 'Open nonconformities', 'Non-conformités ouvertes'), xs: MONTHS, actual: [16, 15, 14, 12, 11, 10, 9], planned: [15, 14, 13, 12, 11, 10, 9], unit: 'num' },
+    progress: { title: tri('بازرسی‌های این ماه', 'This month\'s inspections', 'Contrôles du mois'), labels: [tri('برنامه', 'Planned', 'Prévus'), tri('شروع‌شده', 'Started', 'Commencés'), tri('پذیرفته', 'Passed', 'Conformes')], perLabel: tri('پذیرفته در روز', 'Passed that day', 'Conformes ce jour'), scope0: 60, scope1: 74, started: 9, done: 51 },
     work: [{ label: tri('عدم‌انطباق برای تصمیم', 'NCRs to decide', 'NC à décider'), count: 2, urgent: true }, { label: tri('نقطه‌ی توقف برای آزادسازی', 'Hold points to release', 'Points d\'arrêt'), count: 4 }],
     sections: [
       { icon: ClipboardCheck, label: tri('بازرسی', 'Inspection', 'Contrôle'), items: [tri('چک‌لیست‌ها', 'Checklists', 'Listes'), tri('ورود کالا', 'Receiving', 'Réception')] },
@@ -86,6 +91,7 @@ const MODS: Mod[] = [
     ],
     ring: { label: tri('کارکرد ماه تأییدشده', 'Month approved', 'Mois approuvé'), value: 0.96, note: tri('۱۴۲ از ۱۴۸', '142 of 148', '142 sur 148') },
     trend: { title: tri('ساعت کار در برابر برنامه‌ی شیفت', 'Hours worked against the shift plan', 'Heures et planning'), xs: MONTHS, actual: [24.1, 24.8, 25.2, 25.0, 25.9, 26.4, 26.8], planned: [24, 24.5, 25, 25.5, 26, 26.5, 27], unit: 'num' },
+    progress: { title: tri('روزهای کارکرد این ماه', 'This month\'s working days', 'Jours travaillés du mois'), labels: [tri('همه', 'All', 'Tous'), tri('ثبت‌شده', 'Entered', 'Saisis'), tri('تأییدشده', 'Approved', 'Approuvés')], perLabel: tri('تأیید در روز', 'Approved that day', 'Approuvés ce jour'), scope0: 3100, scope1: 3256, started: 410, done: 2380 },
     work: [{ label: tri('روز ناهمخوان برای تصمیم', 'Mismatched days to decide', 'Jours à arbitrer'), count: 3, urgent: true }, { label: tri('درخواست مرخصی', 'Leave requests', 'Demandes de congé'), count: 6 }, { label: tri('ماه برای تأیید حقوق', 'Months to certify for payroll', 'Mois à certifier'), count: 2 }],
     sections: [
       { icon: Users, label: tri('کارکنان', 'People', 'Personnel'), items: [tri('پرونده‌ها', 'Records', 'Dossiers'), tri('قراردادها', 'Contracts', 'Contrats')] },
@@ -100,6 +106,18 @@ const NEW_EVENTS: Record<ModKey, Tri[]> = {
   quality: [tri('نقطه‌ی توقف را آزاد کرد', 'released a hold point', 'a levé un point d\'arrêt'), tri('رسید کالا را بازرسی کرد', 'inspected a delivery', 'a contrôlé une réception')],
   hr: [tri('روز ناهمخوان را تصمیم گرفت', 'decided a mismatched day', 'a arbitré un jour'), tri('فایل ساعت‌زنی را وارد کرد', 'imported the time-clock file', 'a importé la badgeuse')],
 };
+
+/* a month of daily progress toward this period's total: an S-shaped advance, the scope grows early, today is day 13 */
+const DAYS = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 10, 22 + i)).toISOString().slice(0, 10));
+const TODAY = 12;
+function progressSeries(p: Mod['progress']) {
+  const ease = (k: number) => k * k * (3 - 2 * k);
+  const scope = DAYS.map((_, i) => Math.round(p.scope0 + (p.scope1 - p.scope0) * ease(Math.min(1, i / 9))));
+  const done = DAYS.map((_, i) => (i > TODAY ? null : Math.round(p.done * ease(i / TODAY))));
+  const started = done.map((d, i) => (d === null ? null : Math.round(d + p.started * ease(Math.min(1, i / 5)))));
+  const per = done.map((d, i) => (d === null || i === 0 ? null : Math.max(0, d - (done[i - 1] ?? 0))));
+  return { scope, started, done, per: per.map((v, i) => (i % 3 === 0 ? v : null)) };
+}
 
 /* the reader asked the system for less motion */
 function useReducedMotion() {
@@ -157,21 +175,21 @@ export function ModuleHomeScreen() {
   const Chevron = rtl ? ChevronLeft : ChevronRight;
   const style = useMemo(() => ({ '--mod': m.accent } as CSSProperties), [m.accent]);
   const Icon = m.icon;
+  const prog = useMemo(() => progressSeries(m.progress), [m]);
   return (
     <Shell crumbs={[{ label: L(m.title) }]}>
-      <div key={key} style={style} className="mx-auto flex max-w-[1240px] flex-col gap-5 p-[var(--page-pad)]" data-module-home={key}>
-        {/* hero: the module's accent over a quiet geometric pattern */}
-        <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+6px)] p-6 text-white shadow-[0_24px_60px_-30px_var(--mod)] sm:p-8"
-          style={{ background: 'linear-gradient(135deg, color-mix(in oklab, var(--mod) 92%, black) 0%, var(--mod) 55%, color-mix(in oklab, var(--mod) 70%, white) 100%)' }}>
-          <svg aria-hidden className="pax-drift absolute inset-0 size-full opacity-[0.14]"><defs><pattern id="pax-grid" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M0 14h28M14 0v28" stroke="white" strokeWidth="0.8" /><circle cx="14" cy="14" r="1.6" fill="white" /></pattern></defs><rect width="100%" height="100%" fill="url(#pax-grid)" /></svg>
-          <div aria-hidden className="absolute -end-16 -top-24 size-72 rounded-full bg-white/10 blur-2xl" />
+      <div key={key} style={style} className="mx-auto flex max-w-[1240px] flex-col gap-5 p-[var(--page-pad)]" data-module-home={key} data-viz-palette="night">
+        {/* header: calm surface, the module's accent only as a soft glow, its icon and the main action */}
+        <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+4px)] border border-line bg-surface p-6 sm:p-7">
+          <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(70% 120% at 100% 0%, color-mix(in oklab, var(--mod) 16%, transparent), transparent 60%)' }} />
+          <svg aria-hidden className="pax-drift absolute inset-0 size-full text-[var(--mod)] opacity-[0.07]"><defs><pattern id="pax-grid" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M0 14h28M14 0v28" stroke="currentColor" strokeWidth="0.8" /></pattern></defs><rect width="100%" height="100%" fill="url(#pax-grid)" /></svg>
           <div className="relative flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <div className="mb-2 flex items-center gap-2 text-sm text-white/80"><span className="grid size-8 place-items-center rounded-xl bg-white/15 backdrop-blur"><Icon className="size-4" /></span>{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</div>
-              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{L(m.title)}</h1>
-              <p className="mt-1.5 max-w-xl text-sm text-white/85"><Sparkles className="me-1 inline size-3.5" />{L(m.tagline)}</p>
+              <div className="mb-3 flex items-center gap-2 text-xs text-fg-2"><span className="grid size-7 place-items-center rounded-lg text-white" style={{ background: 'var(--mod)' }}><Icon className="size-3.5" /></span>{hello}، {t('مدیر نمونه', 'Sample manager', 'Responsable')}</div>
+              <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-[28px]">{L(m.title)}</h1>
+              <p className="mt-1.5 max-w-xl text-sm text-fg-2"><Sparkles className="me-1 inline size-3.5 text-[var(--mod)]" />{L(m.tagline)}</p>
             </div>
-            <button type="button" className="pax-press inline-flex h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-sm font-semibold shadow-sm hover:bg-white/90" style={{ color: m.accent }}><Plus className="size-4" />{L(m.action)}</button>
+            <button type="button" className="pax-press inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium text-white shadow-sm hover:brightness-110" style={{ background: 'var(--mod)' }}><Plus className="size-4" />{L(m.action)}</button>
           </div>
         </section>
 
@@ -185,7 +203,7 @@ export function ModuleHomeScreen() {
                 <span className="block truncate text-xs font-medium text-fg-2">{L(k.label)}</span>
                 <span className="mt-1 flex items-end justify-between gap-2">
                   <span className="text-xl font-semibold tracking-tight sm:text-2xl"><CountUp value={k.value} format={(v) => value(k, v)} /></span>
-                  <span className="pax-draw text-[var(--mod)]"><Sparkline values={k.spark} width={64} height={24} color="var(--mod)" /></span>
+                  <span className="pax-draw"><Sparkline values={k.spark} width={64} height={24} color="var(--viz-primary-700)" /></span>
                 </span>
                 <span className={cn('mt-1 inline-flex items-center gap-0.5 text-xs font-medium', k.delta === 0 ? 'text-fg-2' : k.good ? 'text-success' : 'text-danger')}>
                   <Arrow className="size-3.5" />{k.delta === 0 ? t('بدون تغییر', 'no change', 'stable') : `${fmt.num1(Math.abs(k.delta))}٪ ${t('نسبت به ماه قبل', 'vs last month', 'vs mois dernier')}`}
@@ -196,14 +214,23 @@ export function ModuleHomeScreen() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">
-          {/* the trend, from the shared visualization layer */}
-          <section style={rise(5)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4 lg:col-span-2">
-            <h2 className="mb-2 text-sm font-semibold">{L(m.trend.title)}</h2>
-            <LineChart xs={m.trend.xs} height={230} xLabel={(x) => fmt.month(x)} yFormat={(v) => fmt.compact(v)} valueFormat={(v) => fmt.num1(v)} ariaLabel={L(m.trend.title)} legend
-              series={[{ label: t('واقعی', 'Actual', 'Réel'), values: m.trend.actual, role: 'actual' }, { label: t('برنامه', 'Plan', 'Plan'), values: m.trend.planned, role: 'planned' }]} />
+          {/* this month's progress, from the shared visualization layer (ProgressChart, palette "Indigo night") */}
+          <section style={rise(5)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-5 lg:col-span-2" data-progress>
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">{L(m.progress.title)}</h2>
+              <span className="text-xs text-fg-3">{fmt.dateShort(DAYS[0]!)} – {fmt.dateShort(DAYS[DAYS.length - 1]!)}</span>
+            </div>
+            <ProgressChart xs={DAYS} scope={prog.scope} started={prog.started} done={prog.done} perPeriod={prog.per} today={TODAY} height={210}
+              xLabel={(x) => fmt.dateShort(x)} valueFormat={(v) => fmt.num(Math.round(v))} ariaLabel={L(m.progress.title)}
+              labels={{ scope: L(m.progress.labels[0]), started: L(m.progress.labels[1]), done: L(m.progress.labels[2]), perPeriod: L(m.progress.perLabel) }}
+              stats={[
+                { label: L(m.progress.labels[0]), value: fmt.num(prog.scope[TODAY]!), note: `+${fmt.pct((prog.scope[TODAY]! - m.progress.scope0) / m.progress.scope0)}`, noteRole: 'negative' },
+                { label: L(m.progress.labels[1]), value: fmt.num(m.progress.started), note: fmt.pct(m.progress.started / prog.scope[TODAY]!) },
+                { label: L(m.progress.labels[2]), value: fmt.num(m.progress.done), note: fmt.pct(m.progress.done / prog.scope[TODAY]!) },
+              ]} />
           </section>
           <section style={rise(6)} className="pax-rise flex flex-col justify-center gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-5">
-            <Ring value={m.ring.value} accent={m.accent} label={L(m.ring.label)} note={L(m.ring.note)} />
+            <Ring value={m.ring.value} accent="var(--viz-primary-700)" label={L(m.ring.label)} note={L(m.ring.note)} />
           </section>
         </div>
 

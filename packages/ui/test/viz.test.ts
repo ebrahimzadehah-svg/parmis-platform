@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { VIZ_MARKS, VIZ_PALETTES, TOL_MUTED, TOL_YLORBR, areaPath, contrast, linePath, niceScale, ordinal, shares, varianceRole, vizCss, waterfall } from '../src';
+import { smoothPath, VIZ_MARKS, VIZ_PALETTES, TOL_MUTED, TOL_YLORBR, areaPath, contrast, linePath, niceScale, ordinal, shares, varianceRole, vizCss, waterfall } from '../src';
 
 /* The visualization system (ADR-045): the palette CSS is generated from the TypeScript tokens and kept equal; marks
    keep 3:1 against the surface in both themes; colours stay apart under colour-vision deficiency; the arithmetic
@@ -27,6 +27,7 @@ const minDistance = (cs: string[]) => {
   return m;
 };
 const refined = VIZ_PALETTES[0]!;
+const night = VIZ_PALETTES.find((p) => p.id === 'night')!;
 
 describe('visualization palettes', () => {
   it('the stylesheet carries exactly the CSS generated from the tokens', () => {
@@ -42,19 +43,19 @@ describe('visualization palettes', () => {
     expect([t.positive, t.warning, t.critical, t.info]).toEqual(['#4F8064', '#B58B47', '#B45550', '#627B8C']);
   });
   it('the alternatives stay available for comparison, Tol as published (SRON/EPS/TN/09-002 issue 3.2)', () => {
-    expect(VIZ_PALETTES.map((p) => p.id)).toEqual(['refined', 'families', 'tol']);
+    expect(VIZ_PALETTES.map((p) => p.id)).toEqual(['refined', 'families', 'night', 'tol']);
     expect(Object.values(TOL_MUTED)).toEqual(['#CC6677', '#332288', '#DDCC77', '#117733', '#88CCEE', '#882255', '#44AA99', '#999933', '#AA4499']);
     expect(TOL_YLORBR).toEqual(['#FFFFE5', '#FFF7BC', '#FEE391', '#FEC44F', '#FB9A29', '#EC7014', '#CC4C02', '#993404', '#662506']);
     expect(ordinal(3)).toEqual(['var(--viz-ord-1)', 'var(--viz-ord-2)', 'var(--viz-ord-3)']);
   });
   it('every tone that draws a mark on its own keeps 3:1 against the surface in both themes (WCAG 1.4.11)', () => {
-    for (const k of VIZ_MARKS) {
-      expect(contrast(refined.light[k], '#FFFFFF'), `light ${k}`).toBeGreaterThanOrEqual(3);
-      expect(contrast(refined.dark[k], '#111113'), `dark ${k}`).toBeGreaterThanOrEqual(3);
+    for (const p of [refined, night]) for (const k of VIZ_MARKS) {
+      expect(contrast(p.light[k], '#FFFFFF'), `${p.id} light ${k}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(p.dark[k], '#111113'), `${p.id} dark ${k}`).toBeGreaterThanOrEqual(3);
     }
   });
   it('colours stay apart under protanopia and deuteranopia (CIELAB distance)', () => {
-    for (const t of [refined.light, refined.dark]) {
+    for (const t of [refined.light, refined.dark, night.light, night.dark]) {
       expect(minDistance([t.cat1, t.cat2, t.cat3, t.cat4]), 'first four categories').toBeGreaterThanOrEqual(12);
       expect(minDistance([t.cat1, t.cat2, t.cat3, t.cat4, t.cat5, t.cat6]), 'six categories').toBeGreaterThanOrEqual(8);
       expect(minDistance([t.ord1, t.ord2, t.ord3, t.ord4]), 'severity levels').toBeGreaterThanOrEqual(12);
@@ -63,7 +64,7 @@ describe('visualization palettes', () => {
     }
   });
   it('the words of a risk matrix are readable on every level', () => {
-    for (const t of [refined.light, refined.dark]) {
+    for (const t of [refined.light, refined.dark, night.light, night.dark]) {
       for (const c of [t.riskLow, t.riskMedium]) expect(contrast(t.riskInk, c), c).toBeGreaterThanOrEqual(4.5);
       for (const c of [t.riskHigh, t.riskCritical]) expect(contrast(t.riskInkStrong, c), c).toBeGreaterThanOrEqual(4.5);
     }
@@ -90,6 +91,14 @@ describe('chart arithmetic (data integrity)', () => {
   it('a missing value breaks the line instead of falling to zero', () => {
     expect(linePath([1, null, 3], (i) => i, (v) => v)).toBe('M0.0,1.0M2.0,3.0');
     expect(areaPath([1, 2, null, 4], (i) => i, (v) => v, 0).match(/Z/g)).toHaveLength(2);
+  });
+  it('a smooth curve passes through every value, never overshoots a flat run, and breaks at a missing value', () => {
+    const d = smoothPath([0, 10, 10, 20], (i) => i * 10, (v) => v);
+    expect(d.startsWith('M0.0,0.0')).toBe(true);
+    for (const p of ['10.0,10.0', '20.0,10.0', '30.0,20.0']) expect(d).toContain(p);
+    /* the flat run between 10 and 20 stays flat: its control points keep y = 10 */
+    expect(d).toContain('C13.3,10.0 16.7,10.0 20.0,10.0');
+    expect(smoothPath([1, 2, null, 3, 4], (i) => i, (v) => v).match(/M/g)).toHaveLength(2);
   });
   it('a waterfall runs from total to total through its steps', () => {
     const w = waterfall([{ label: 'Budget', value: 100, kind: 'total' }, { label: 'Labour', value: 20 }, { label: 'Savings', value: -15 }, { label: 'Forecast', value: 105, kind: 'total' }]);

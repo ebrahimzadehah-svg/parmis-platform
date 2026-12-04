@@ -78,9 +78,35 @@ const TOL_LIGHT: VizTokens = { ...FAMILIES_LIGHT,
 const TOL_DARK: VizTokens = { ...FAMILIES_DARK,
   cat1: TOL_MUTED.rose, cat2: TOL_MUTED.sand, cat3: TOL_MUTED.cyan, cat4: TOL_MUTED.teal, cat5: TOL_MUTED.olive, cat6: TOL_MUTED.purple, cat7: TOL_MUTED.green, cat8: TOL_MUTED.indigo };
 
+/* Indigo night (the owner, 1405/09/14: "the colours of this chart on linear.app are beautiful, use them"). The family
+   the owner pointed at: graphite surfaces, a calm grey for the whole (scope, budget), warm yellow for what has started,
+   indigo for what is done, with a soft indigo fill; red and green only for a change that is bad or good. Values are
+   PAX's own, tuned for 3:1 marks and colour-vision distance (tested like the default). */
+const NIGHT_LIGHT: VizTokens = {
+  primary900: '#2E3592', primary700: '#5E6AD2', primary500: '#9298E6', primary300: '#C6C9F4', primary100: '#ECEDFC', primary50: '#F5F6FE',
+  neutral900: '#1B1C1F', neutral700: '#4C4F57', neutral500: '#8A8F98', neutral300: '#D3D5DA', neutral100: '#EBECEF', neutral50: '#F7F8F8',
+  secondary900: '#06545E', secondary700: '#0A8494', secondary500: '#4FC0CF', secondary300: '#B5E6EC', secondary100: '#E3F6F8',
+  positive: '#1F8A3A', warning: '#A67C00', critical: '#D23F3F', info: '#0A8494',
+  grid: '#EEEFF2', axis: '#D3D5DA',
+  cat1: '#5E6AD2', cat2: '#A67C00', cat3: '#0A8494', cat4: '#2E3592', cat5: '#F4A47E', cat6: '#145C28', cat7: '#8A8F98', cat8: '#8B5CD6',
+  ord1: '#9E2620', ord2: '#E0622E', ord3: '#D9A400', ord4: '#F3E3A6',
+  riskLow: '#E6F4EA', riskMedium: '#F7E7A6', riskHigh: '#F4B183', riskCritical: '#E58A8A', riskInk: '#1B1C1F', riskInkStrong: '#1B1C1F',
+};
+const NIGHT_DARK: VizTokens = {
+  primary900: '#D3D6FF', primary700: '#7C83F2', primary500: '#4A52A8', primary300: '#363B78', primary100: '#1E2040', primary50: '#16172B',
+  neutral900: '#F7F8F8', neutral700: '#D0D6E0', neutral500: '#8A8F98', neutral300: '#3E4046', neutral100: '#232326', neutral50: '#1C1C1F',
+  secondary900: '#D5F6FA', secondary700: '#4FC9D9', secondary500: '#00A3B5', secondary300: '#0E4F58', secondary100: '#0D2A2F',
+  positive: '#3DBA5E', warning: '#F0BF00', critical: '#EB5757', info: '#4FC9D9',
+  grid: '#1F2023', axis: '#34343A',
+  cat1: '#7C83F2', cat2: '#F0BF00', cat3: '#4FC9D9', cat4: '#E8E9FF', cat5: '#FC7840', cat6: '#3DBA5E', cat7: '#8A8F98', cat8: '#B78CF0',
+  ord1: '#FF8A80', ord2: '#FC7840', ord3: '#F0BF00', ord4: '#5A4E1E',
+  riskLow: '#1B2A22', riskMedium: '#4A3F12', riskHigh: '#E09A5C', riskCritical: '#F08C8C', riskInk: '#F7F8F8', riskInkStrong: '#16172B',
+};
+
 export const VIZ_PALETTES: readonly VizPalette[] = [
   { id: 'refined', name: { fa: 'پالت نهایی (پیش‌فرض)', en: 'Refined (default)', fr: 'Affinée (par défaut)' }, source: 'Owner brief 1405/09/06: Mineral Sage, Warm Stone, Slate Blue', light: REFINED_LIGHT, dark: REFINED_DARK },
   { id: 'families', name: { fa: 'پنج خانواده', en: 'Five families', fr: 'Cinq familles' }, source: 'Owner palette 1405/09/06 (taupe removed); severity Tol YlOrBr', light: FAMILIES_LIGHT, dark: FAMILIES_DARK },
+  { id: 'night', name: { fa: 'نیلی شب', en: 'Indigo night', fr: 'Indigo nuit' }, source: 'Owner 1405/09/14: the chart colours liked on linear.app, values tuned for PAX', light: NIGHT_LIGHT, dark: NIGHT_DARK },
   { id: 'tol', name: { fa: 'پاول تول', en: 'Paul Tol', fr: 'Paul Tol' }, source: 'Paul Tol, SRON/EPS/TN/09-002 issue 3.2: muted and YlOrBr', light: TOL_LIGHT, dark: TOL_DARK },
 ];
 export const VIZ_LIGHT: VizTokens = REFINED_LIGHT;
@@ -182,6 +208,35 @@ export function linePath(values: readonly Value[], x: (i: number) => number, y: 
 export function areaPath(values: readonly Value[], x: (i: number) => number, y: (v: number) => number, base: number): string {
   let d = ''; let run: number[] = [];
   const flush = () => { if (run.length) { d += `M${x(run[0]!).toFixed(1)},${base.toFixed(1)}${run.map((i) => `L${x(i).toFixed(1)},${y(values[i] as number).toFixed(1)}`).join('')}L${x(run[run.length - 1]!).toFixed(1)},${base.toFixed(1)}Z`; run = []; } };
+  values.forEach((v, i) => { if (isValue(v)) run.push(i); else flush(); });
+  flush();
+  return d;
+}
+
+/** a smooth curve through the points that never overshoots them (monotone cubic, Fritsch and Carlson 1980): a running
+ *  total drawn smooth still never seems to go down or past a value it did not reach; a missing value breaks the curve */
+export function smoothPath(values: readonly Value[], x: (i: number) => number, y: (v: number) => number): string {
+  let d = ''; let run: number[] = [];
+  const flush = () => {
+    const n = run.length;
+    if (n === 1) d += `M${x(run[0]!).toFixed(1)},${y(values[run[0]!] as number).toFixed(1)}`;
+    if (n >= 2) {
+      const px = run.map(x); const py = run.map((i) => y(values[i] as number));
+      const dx = px.slice(1).map((v, k) => v - px[k]!); const m = py.slice(1).map((v, k) => (v - py[k]!) / (dx[k] || 1));
+      const t = px.map((_, k) => (k === 0 ? m[0]! : k === n - 1 ? m[n - 2]! : m[k - 1]! * m[k]! <= 0 ? 0 : (m[k - 1]! + m[k]!) / 2));
+      for (let k = 0; k < n - 1; k++) {
+        if (m[k] === 0) { t[k] = 0; t[k + 1] = 0; continue; }
+        const a = t[k]! / m[k]!; const b = t[k + 1]! / m[k]!; const h = a * a + b * b;
+        if (h > 9) { const s3 = 3 / Math.sqrt(h); t[k] = s3 * a * m[k]!; t[k + 1] = s3 * b * m[k]!; }
+      }
+      d += `M${px[0]!.toFixed(1)},${py[0]!.toFixed(1)}`;
+      for (let k = 0; k < n - 1; k++) {
+        const h = dx[k]! / 3;
+        d += `C${(px[k]! + h).toFixed(1)},${(py[k]! + t[k]! * h).toFixed(1)} ${(px[k + 1]! - h).toFixed(1)},${(py[k + 1]! - t[k + 1]! * h).toFixed(1)} ${px[k + 1]!.toFixed(1)},${py[k + 1]!.toFixed(1)}`;
+      }
+    }
+    run = [];
+  };
   values.forEach((v, i) => { if (isValue(v)) run.push(i); else flush(); });
   flush();
   return d;
