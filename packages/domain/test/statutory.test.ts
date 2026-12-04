@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IR_PART_B, IR_T12, IR_T14, IR_T15, IR_T16 } from '../src/ir-tax-return';
+import { IR_PART_B, IR_T12, IR_T14, IR_T15, IR_T16, IR_T9 } from '../src/ir-tax-return';
 import { computeTable, type AccountBalance } from '../src/statutory';
 
 /* a small contractor's year (Iranian chart; debit positive): capital 10,000,000 in cash at the start; contract revenue
@@ -59,5 +59,12 @@ describe('statutory engine and the 1404 Iranian declaration (ADR-077)', () => {
     expect([v(t15, 'after-tax'), v(t15, 'opening'), v(t15, 'closing')]).toEqual(['1550000', '1000000', '2550000']);
     expect(v(t15, 'closing')).toBe(v(computeTable(IR_T16, withRetained, 0), 'retained', 'closing'));
     expect(v(computeTable(IR_T15, withRetained, 0, { refs: refsOf(t14, 't14'), adjustments: { dividends: { movement: '400000' } } }), 'closing')).toBe('2150000');
+  });
+  it('table 9: sales by kind less returns and discounts; equals the operating revenue of table 14', () => {
+    const sales = [...books, B('411002', '0', '-600000'), B('411004', '0', '150000'), B('411010', '0', '-2000000')];
+    const t9 = computeTable(IR_T9, sales, 0);
+    expect([v(t9, 'domestic'), v(t9, 'foreign'), v(t9, 'contracts'), v(t9, 'gross'), v(t9, 'returns'), v(t9, 'net')]).toEqual(['4000000', '600000', '2000000', '6600000', '150000', '6450000']);
+    expect(v(t9, 'net')).toBe(v(computeTable(IR_T14, sales, 0), 'revenue'));
+    expect(t9.uncovered).toEqual([]);
   });
 });

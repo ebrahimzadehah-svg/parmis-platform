@@ -11,6 +11,19 @@ const ref = (key: string, label: string, to: string): FormLine => ({ key, label,
 const formula = (key: string, label: string, terms: [string, 1 | -1][], total = true): FormLine => ({ key, label, kind: 'formula', formula: terms.map(([k, s]) => ({ key: k, sign: s })), total });
 const heading = (key: string, label: string): FormLine => ({ key, label, kind: 'heading' });
 
+/* Table 9: sales of the year (net of returns and discounts); the contracting income is detailed in Table 10 */
+export const IR_T9: FormTable = {
+  key: 't9', title: 'جدول ۹ - اطلاعات فروش (داخلی و خارجی)', covers: ['4110'], measures: ['movement'], lines: [
+    sum('domestic', 'فروش داخلی', ['411001'], -1),
+    sum('foreign', 'فروش خارجی (صادرات)', ['411002'], -1),
+    sum('services', 'فروش خدمات', ['411003', '411011'], -1),
+    sum('contracts', 'درآمد پیمانکاری (تفصیل در جدول ۱۰)', ['411010'], -1),
+    formula('gross', 'جمع فروش', [['domestic', 1], ['foreign', 1], ['services', 1], ['contracts', 1]]),
+    sum('returns', 'کسر می‌شود: برگشت از فروش و تخفیفات', ['411004', '411005', '411006', '411007', '411008', '411009']),
+    formula('net', 'خالص فروش سال جاری', [['gross', 1], ['returns', -1]]),
+  ],
+};
+
 /* Table 12: cost of services (the project cost accounts of the year) */
 export const IR_T12: FormTable = {
   key: 't12', title: 'جدول ۱۲ - بهای تمام شده خدمات', covers: ['51'], measures: ['movement'], lines: [
@@ -132,6 +145,6 @@ export const IR_PART_B: FormTable = {
   ],
 };
 
-export const IR_RETURN_TABLES: readonly FormTable[] = [IR_T12, IR_T14, IR_T15, IR_T16, IR_PART_B];
+export const IR_RETURN_TABLES: readonly FormTable[] = [IR_T9, IR_T12, IR_T14, IR_T15, IR_T16, IR_PART_B];
 /* the advance account and income side read for Table 10 (contracting gross income per project) */
 export const IR_T10_ADVANCES = '2112';

@@ -3375,6 +3375,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         tv(d0, 't14', 'revenue', 'movement') === '4000000' && tv(d0, 't14', 'wages', 'movement') === '2500000' && tv(d0, 't14', 'pre-tax', 'movement') === '1500000' && (d0 as { booksResult: string }).booksResult === '1500000'
           && tv(d0, 't16', 'cash', 'closing') === '11500000' && tv(d0, 't16', 'retained', 'closing') === '1500000' && tv(d0, 't16', 'total-assets', 'closing') === tv(d0, 't16', 'total-equity-liabilities', 'closing') && (d0 as { warnings: unknown[] }).warnings.length === 0,
         JSON.stringify({ t14: ['revenue', 'wages', 'pre-tax'].map((k) => tv(d0, 't14', k, 'movement')), t16: ['cash', 'retained', 'total-assets', 'total-equity-liabilities'].map((k) => tv(d0, 't16', k, 'closing')), warnings: (d0 as { warnings: unknown[] }).warnings }));
+      record('tax return table 9: the year\'s domestic sales 4,000,000 are the net sales and equal the operating revenue of table 14 (ADR-077)',
+        tv(d0, 't9', 'domestic', 'movement') === '4000000' && tv(d0, 't9', 'net', 'movement') === '4000000' && tv(d0, 't9', 'net', 'movement') === tv(d0, 't14', 'revenue', 'movement'),
+        JSON.stringify(['domestic', 'net'].map((k) => tv(d0, 't9', k, 'movement'))));
       const accMap = await slug(txr.setMapping(ctxOf(planner), leY, { table: 't14', line: 'marketing', prefixes: ['611101'] }));
       await txr.setMapping(ctxOf(pm), leY, { table: 't14', line: 'marketing', prefixes: ['611101'] });
       const d1 = await txr.view(ctxOf(pm), leY, y1405.id);
