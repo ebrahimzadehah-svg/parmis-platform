@@ -4,3 +4,4 @@ export { TreasuryService } from './application/treasury.service';
 export { BankReconciliationService } from './application/bank-reconciliation.service';
 export { InvoiceService } from './application/invoice.service';
 export { PettyCashService } from './application/petty-cash.service';
+export { PaymentService } from './application/payment.service';

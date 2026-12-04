@@ -391,3 +391,28 @@ test('petty cash: a claim written, a submitted claim reviewed line by line', asy
   await rv.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => reviewed).toEqual({ decisions: [{ decision: 'accepted', reason: null }, { decision: 'rejected', reason: 'Not a site expense' }], action: 'approve', note: null, expectedVersion: 2 });
 });
+
+/* ADR-068: payments: a waiting request approved (sent); a batch of approved requests (a payee with a bank change
+   waiting cannot be ticked); an exported batch recorded as paid with its date and version */
+test('payments: approve a request, make a batch without the payee whose bank change waits, record a batch paid', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Payments' }).click();
+  let decided: unknown = null;
+  await page.route('**/v1/finance/payment-requests/*/decide', async (r) => { decided = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-request-row="3"] [data-approve-request]').click();
+  await expect.poll(() => decided).toEqual({ approve: true, reason: null, expectedVersion: 1 });
+  let batch: unknown = null;
+  await page.route('**/v1/finance/entities/le1/payment-batches', async (r) => { if (r.request().method() === 'POST') { batch = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x","number":2}', contentType: 'application/json' }); } else await r.fallback(); });
+  await page.locator('[data-new-batch]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-batch-requests] input').nth(1)).toBeDisabled();
+  await dlg.locator('[data-batch-requests] input').first().check();
+  await dlg.getByRole('button', { name: 'Make the batch' }).click();
+  await expect.poll(() => batch).toEqual({ treasuryId: '00000000-0000-7000-8000-0000000000b1', requestIds: ['00000000-0000-7000-8000-0000000000r2'] });
+  let paid: unknown = null;
+  await page.route('**/v1/finance/payment-batches/*/paid', async (r) => { paid = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"payments":1}', contentType: 'application/json' }); });
+  await page.locator('[data-batch-row="1"] [data-mark-paid]').click();
+  await page.getByRole('dialog').getByLabel('Paid on').fill('2026-05-31');
+  await page.getByRole('dialog').getByRole('button', { name: 'Record as paid' }).click();
+  await expect.poll(() => paid).toEqual({ date: '2026-05-31', expectedVersion: 2 });
+});

@@ -87,10 +87,11 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   },
   {
     /* Finance (ADR-050): writes vouchers and reads the books of the companies of its scope */
-    key: 'accountant', version: 2, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
+    key: 'accountant', version: 3, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
     name: { fa: 'حسابدار', en: 'Accountant', fr: 'Comptable' },
     /* v2: drafts invoices, keeps parties and allocates receipts and payments (ADR-066) */
-    permissions: (all) => ['finance.ledger.view', 'finance.voucher.write', 'finance.invoice.write'].filter((p) => all.includes(p)),
+    /* v3: requests payments (ADR-068) */
+    permissions: (all) => ['finance.ledger.view', 'finance.voucher.write', 'finance.invoice.write', 'finance.payment.request'].filter((p) => all.includes(p)),
   },
   {
     /* ADR-067: the custodian of a petty cash fund (often on site) writes and submits its expense claims; no right on the
@@ -108,7 +109,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   },
   {
     /* Finance (ADR-050): posts and reverses vouchers, keeps the chart and closes periods */
-    key: 'chief-accountant', version: 4, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
+    key: 'chief-accountant', version: 5, maxScope: 'company', locked: false, assignableToExternal: false, module: 'finance',
     name: { fa: 'رئیس حسابداری', en: 'Chief accountant', fr: 'Chef comptable' },
     permissions: (all) => ofModule(all, 'finance'),
   },

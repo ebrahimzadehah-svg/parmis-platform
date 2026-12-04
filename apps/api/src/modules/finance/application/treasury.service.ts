@@ -107,26 +107,27 @@ export class TreasuryService {
   /* ---------------------------------------------------------------- receipts, payments, transfers */
   async record(ctx: RequestContext, le: string, b: TxnInput): Promise<{ id: string; voucherId: string }> {
     const r = await this.may(ctx, le, 'write');
-    if (!amountOk(b.amount, r.book.decimals)) throw new ProblemException(400, 'validation', 'A positive amount in the book currency', {}, [{ path: 'amount', message: 'amount' }]);
-    const t = await this.treasury(r.db, le, b.treasuryId);
+    return r.db.transaction().execute((trx) => this.recordIn(trx, ctx, le, r.me, r.book.decimals, b));
+  }
+  /* a receipt, payment or transfer inside a transaction (the payment batches of ADR-068 record several at once) */
+  async recordIn(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, decimals: number, b: TxnInput): Promise<{ id: string; voucherId: string }> {
+    if (!amountOk(b.amount, decimals)) throw new ProblemException(400, 'validation', 'A positive amount in the book currency', {}, [{ path: 'amount', message: 'amount' }]);
+    const t = await this.treasury(trx, le, b.treasuryId);
     let counter: PostTo;
     if (b.kind === 'transfer') {
       if (!b.toTreasuryId || b.toTreasuryId === b.treasuryId) throw new ProblemException(400, 'validation', 'Another bank or cash box', {}, [{ path: 'toTreasuryId', message: 'required' }]);
-      counter = this.postTo(await this.treasury(r.db, le, b.toTreasuryId));
+      counter = this.postTo(await this.treasury(trx, le, b.toTreasuryId));
     } else {
       if (!b.counterAccount) throw new ProblemException(400, 'validation', 'The account on the other side', {}, [{ path: 'counterAccount', message: 'required' }]);
       counter = { account: b.counterAccount.trim(), details: details(b.counterDetails) };
     }
     const id = uuidv7();
     const description = b.description?.trim() || null;
-    const lines = treasuryLines(b.kind, new Decimal(b.amount).toFixed(r.book.decimals), this.postTo(t), counter, description);
-    const voucherId = await r.db.transaction().execute(async (trx) => {
-      const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: description ?? b.kind, reference: b.reference ?? null, lines, sourceType: `treasury-${b.kind}`, sourceKey: id });
-      await trx.insertInto('fin_treasury_txns').values({ id: toBin(id), legal_entity_id: toBin(le), kind: b.kind, date: b.date, treasury_id: t.id, to_treasury_id: b.kind === 'transfer' ? toBin(b.toTreasuryId!) : null, counter_account: b.kind === 'transfer' ? null : counter.account, counter_details: b.kind === 'transfer' ? null : JSON.stringify(counter.details), amount: lines[0]!.debit, method: b.method, reference: b.reference ?? null, description, voucher_id: toBin(vid), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      await this.audit.record(trx, ctx, { action: `finance.treasury.${b.kind}`, objectModule: 'finance', objectType: 'treasury-txn', objectId: id, changes: { entity: le, date: b.date, amount: lines[0]!.debit, treasury: t.code, voucher: vid } });
-      return vid;
-    });
-    return { id, voucherId };
+    const lines = treasuryLines(b.kind, new Decimal(b.amount).toFixed(decimals), this.postTo(t), counter, description);
+    const vid = await this.finance.systemVoucher(trx, ctx, le, me, { date: b.date, description: description ?? b.kind, reference: b.reference ?? null, lines, sourceType: `treasury-${b.kind}`, sourceKey: id });
+    await trx.insertInto('fin_treasury_txns').values({ id: toBin(id), legal_entity_id: toBin(le), kind: b.kind, date: b.date, treasury_id: t.id, to_treasury_id: b.kind === 'transfer' ? toBin(b.toTreasuryId!) : null, counter_account: b.kind === 'transfer' ? null : counter.account, counter_details: b.kind === 'transfer' ? null : JSON.stringify(counter.details), amount: lines[0]!.debit, method: b.method, reference: b.reference ?? null, description, voucher_id: toBin(vid), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(trx, ctx, { action: `finance.treasury.${b.kind}`, objectModule: 'finance', objectType: 'treasury-txn', objectId: id, changes: { entity: le, date: b.date, amount: lines[0]!.debit, treasury: t.code, voucher: vid } });
+    return { id, voucherId: vid };
   }
 
   async txns(ctx: RequestContext, le: string, q: { from?: string; to?: string }) {

@@ -3129,6 +3129,36 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await pc.save(ctxOf(outsider), t01.id, { id: cl2.id, lines: [{ ...pl('100000', 'Fuel'), receipt: 'F-77' }], expectedVersion: ret.version });
       const again = (await pc.claims(ctxOf(outsider), t01.id)).items.find((x) => x.id === cl2.id)!;
       record('petty cash: a claim returned with its reason is corrected by the custodian and can be submitted again (ADR-067)', ret.state === 'returned' && ret.note === 'Attach the fuel receipt number' && again.state === 'draft' && again.lines[0]?.receipt === 'F-77', JSON.stringify({ ret: ret.state, again: again.state }));
+      /* ---------- F-4b: payment requests and batches (ADR-068) ---------- */
+      const { PaymentService } = await import('./modules/finance/application/payment.service');
+      const pay = app.get(PaymentService);
+      await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR060120000000000000000001', paymentDays: 30 });
+      const pinv = await iv.create(ctxOf(planner), le, { kind: 'purchase', partyCode: 'S-001', partyAccount: '211001', date: '2026-05-27', reference: 'SUP-118', deductions: [], lines: [{ description: 'Rebar', quantity: '1', unitPrice: '1000000', account: '511101', taxes: ['VAT'] }] });
+      await iv.issue(ctxOf(pm), pinv.id, (await iv.get(ctxOf(pm), pinv.id)).version);
+      const overReq = await slug(pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '2000000', dueDate: '2026-05-30', reason: 'Rebar invoice', invoiceIds: [pinv.id] }));
+      const prA = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '1100000', dueDate: '2026-05-30', reason: 'Rebar invoice SUP-118', invoiceIds: [pinv.id] });
+      const prS = await pay.request(ctxOf(pm), le, { partyCode: 'S-001', partyAccount: '211001', amount: '5000', dueDate: '2026-05-30', reason: 'Small advance', invoiceIds: [] });
+      const prv = async (id: string) => (await pay.requests(ctxOf(pm), le)).items.find((x) => x.id === id)!.version;
+      const accApprove2 = await slug(pay.decide(ctxOf(planner), prA.id, true, null, await prv(prA.id)));
+      const selfApprove2 = await slug(pay.decide(ctxOf(pm), prS.id, true, null, await prv(prS.id)));
+      await pay.decide(ctxOf(pm), prA.id, true, null, await prv(prA.id));
+      record('payments: a request never exceeds what its invoices owe; the accountant does not approve; nobody approves their own request (ADR-068)', overReq === 'over-invoice' && accApprove2 === 'permission-denied' && selfApprove2 === 'permission-denied', `${overReq} ${accApprove2} ${selfApprove2}`);
+      const bt1 = await pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [prA.id] });
+      const csv1 = await pay.exportFile(ctxOf(rep2), bt1.id);
+      const btv = async () => (await pay.batches(ctxOf(rep2), le)).items.find((x) => x.id === bt1.id)!.version;
+      const approverPays = await slug(pay.markPaid(ctxOf(pm), bt1.id, { date: '2026-05-30', expectedVersion: await btv() }));
+      const paid1 = await pay.markPaid(ctxOf(rep2), bt1.id, { date: '2026-05-30', expectedVersion: await btv() });
+      const paidTwice = await slug(pay.markPaid(ctxOf(rep2), bt1.id, { date: '2026-05-30', expectedVersion: await btv() }));
+      const pinvAfter = (await iv.list(ctxOf(pm), le, { kind: 'purchase' })).items.find((x) => x.id === pinv.id);
+      const prAfter = (await pay.requests(ctxOf(pm), le)).items.find((x) => x.id === prA.id);
+      record('payments: the treasurer batches the approved request, takes the bank file (payee, IBAN, amount, total); an approver does not record it paid; paid once: a payment allocated to the invoice, now settled (ADR-068)',
+        csv1.includes('Steel Co,IR060120000000000000000001,1100000,PR-') && csv1.trim().endsWith('TOTAL,,1100000,1') && approverPays === 'permission-denied' && paid1.payments === 1 && paidTwice === 'invalid-state' && pinvAfter?.open === '0' && prAfter?.state === 'paid',
+        JSON.stringify({ csv: csv1.split('\n')[1], approverPays, paidTwice, open: pinvAfter?.open, state: prAfter?.state }));
+      const prB = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '7000', dueDate: '2026-06-05', reason: 'Transport', invoiceIds: [] });
+      await pay.decide(ctxOf(pm), prB.id, true, null, await prv(prB.id));
+      await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR820540102680020817909002', paymentDays: 30 });
+      const pendingBatch = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [prB.id] }));
+      record('payments: a payee whose bank change waits for approval is not put in a batch (D-80, ADR-068)', pendingBatch === 'batch-refused', pendingBatch);
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
