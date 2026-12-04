@@ -8,6 +8,7 @@ import { useL } from '../lib/i18n';
 
 export const SCREEN_LABELS: Record<Screen, [string, string, string]> = {
   module: ['۱۳. خانه‌ی ماژول زنده (طراحی ۳)', '13. Living module home (design v3)', '13. Accueil de module vivant (v3)'],
+  headings: ['۱۴. سرتیترهای رنگی', '14. Coloured headings', '14. Titres colorés'],
   owner: ['۱. داشبورد مالک پلتفرم', '1. Platform owner dashboard', '1. Tableau de bord propriétaire'],
   companies: ['۲. جدول مدیریت شرکت‌ها', '2. Company management table', '2. Gestion des entreprises'],
   home: ['۳. داشبورد شرکت', '3. Company workspace dashboard', '3. Tableau de bord entreprise'],
