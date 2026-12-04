@@ -21,17 +21,19 @@ const tabs = (page: Page) => page.getByRole('radiogroup', { name: 'Overview' });
 const activeTab = (page: Page) => tabs(page).locator('[role="radio"][aria-checked="true"]');
 /* the target is brought to the top of the screen, and the page moved */
 async function landed(page: Page, what: string) {
-  await page.waitForTimeout(200);
   /* a jump to the procedure lands on the stage itself, any other on the tab bar */
   const onProcedure = /^Procedure/.test((await activeTab(page).innerText()).trim());
   const target = onProcedure ? page.locator('li[id^="stage-"]:has([data-stage-sheet])').first() : page.locator('#case-tabs');
-  const m = await target.evaluate((el) => {
+  const measure = () => target.evaluate((el) => {
     let sc: Element | null = el.parentElement;
     while (sc && !(sc.scrollHeight > sc.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
     const box = sc ?? document.scrollingElement!;
     const r = el.getBoundingClientRect();
     return { top: r.top, h: innerHeight, scrolled: box.scrollTop, atMax: box.scrollTop + box.clientHeight >= box.scrollHeight - 2 };
   });
+  /* the jump scrolls smoothly: wait until it has arrived (up to 5 s) instead of measuring once after a fixed 200 ms (DEF-051) */
+  await expect.poll(async () => { const x = await measure(); return x.top > -10 && x.top < x.h * 0.25 && x.scrolled > 100; }, { timeout: 5000 }).toBe(true).catch(() => undefined);
+  const m = await measure();
   expect(m.top, `${what}: tab bar on screen`).toBeGreaterThan(-10);
   expect(m.top, `${what}: target brought to the top of the screen`).toBeLessThan(m.h * 0.25);
   expect(m.scrolled, `${what}: the page moved down`).toBeGreaterThan(100);
