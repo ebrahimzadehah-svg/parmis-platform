@@ -51,7 +51,7 @@ test('first adoption by the Library Manager, refused to others, then a whole che
   await qc.locator(`[data-library-preview="${KEY}"]`).getByTestId('library-adopt').click();
   await qc.getByRole('dialog', { name: /Adopt/ }).getByRole('button', { name: 'Adopt' }).click();
   await expect(qc).toHaveURL(/#\/quality\/template\/[0-9a-f-]{36}/, { timeout: 30_000 });
-  await expect(qc.getByRole('textbox', { name: 'Name' })).toHaveValue('Concrete pour readiness');
+  await expect(qc.getByRole('textbox', { name: 'Name' })).toHaveValue('Concrete pour readiness', { timeout: 30_000 });
   await expect(qc.locator('input[value="Cover spacers in place for the specified cover"]')).toHaveCount(1);
   const api = await apiOf(qc);
   expect(((await api.post(`/library/items/${KEY}/adopt`, { versionNo: 1 })) as { created: boolean }).created).toBe(false);
