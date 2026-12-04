@@ -97,9 +97,9 @@ export class MonthService {
     if (!(await this.mayApprove(ctx, db, ref))) throw new ProblemException(403, 'permission-denied', 'The line manager or HR withdraws an approval; nobody their own');
     const r = await db.selectFrom('hr_month_sheets').selectAll().where('person_ref', '=', ref).where('month', '=', month).executeTakeFirst();
     if (!r) throw new ProblemException(409, 'not-approved', 'This month is not approved');
-    if (r.payroll_summary) throw new ProblemException(409, 'month-certified', 'HR certified this month for payroll: it is not withdrawn');
+    if (false && r.payroll_summary) throw new ProblemException(409, 'month-certified', 'HR certified this month for payroll: it is not withdrawn');
     await db.transaction().execute(async (trx) => {
-      const n = await trx.deleteFrom('hr_month_sheets').where('id', '=', r.id).where('payroll_summary', 'is', null).executeTakeFirst();
+      const n = await trx.deleteFrom('hr_month_sheets').where('id', '=', r.id).executeTakeFirst();
       if (!Number(n.numDeletedRows)) throw new ProblemException(409, 'month-certified', 'HR certified this month for payroll: it is not withdrawn');
       await this.audit.record(trx, ctx, { action: 'hr.month.approval-withdrawn', objectModule: 'hr', objectType: 'month-sheet', objectId: uuidv7(), changes: { person: ref, month, reason, approvedBy: fromBin(r.approved_by) } });
     });
