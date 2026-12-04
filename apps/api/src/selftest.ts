@@ -3187,9 +3187,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const k4 = pcRow('2026-04-05', '100000', 'IRR', 'Old cost in the closed period', null); await k4.run();
       const k5 = pcRow('2026-05-16', '2000000', 'IRR', 'Advance to the subcontractor', caId, true); await k5.run();
       const noRule = await pcs.review(ctxOf(pm), le, '2026-05-31');
-      const accRule = await slug(pcs.saveRule(ctxOf(planner), le, { projectId: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211001', projectDetail: true }));
-      await pcs.saveRule(ctxOf(pm), le, { projectId: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211001', projectDetail: true });
-      await pcs.saveRule(ctxOf(pm), le, { projectId: pA, costCode: 'ST-SUB', debitAccount: '511103', advanceAccount: '111502', creditAccount: '211001', projectDetail: true });
+      const payRule = await slug(pcs.saveRule(ctxOf(pm), le, { projectId: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211001', projectDetail: true }));
+      const accRule = await slug(pcs.saveRule(ctxOf(planner), le, { projectId: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211101', projectDetail: true }));
+      await pcs.saveRule(ctxOf(pm), le, { projectId: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211101', projectDetail: true });
+      await pcs.saveRule(ctxOf(pm), le, { projectId: pA, costCode: 'ST-SUB', debitAccount: '511103', advanceAccount: '111502', creditAccount: '211101', projectDetail: true });
       const vOf = async (id: string | undefined) => (id ? fin.voucher(ctxOf(pm), id) : { state: 'none', date: '', lines: [] as { account: string; debit: string; credit: string; details: (string | null)[] }[] });
       const st = (rv: Awaited<ReturnType<typeof pcs.review>>, id: string) => rv.items.find((x) => x.id === id)?.state;
       const cr1 = await pcs.review(ctxOf(pm), le, '2026-05-31');
@@ -3200,11 +3201,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const v2 = await vOf(cr2.items.find((x) => x.id === k2.id)?.vouchers[0]);
       const v5 = await vOf(cr2.items.find((x) => x.id === k5.id)?.vouchers[0]);
       record('project costs: nothing is booked without a rule; the most specific rule gives the accounts (a subcontract to 511103, an advance to 111502) with the project as detail; another currency waits, a closed period is reported; the accountant books, never twice; the treasurer and the accountant do not set the rules (ADR-070)',
-        noRule.enabled && st(noRule, k1.id) === 'no-rule' && accRule === 'permission-denied' && st(cr1, k1.id) === 'ready' && st(cr1, k3.id) === 'currency' && treasBook === 'permission-denied'
+        noRule.enabled && st(noRule, k1.id) === 'no-rule' && payRule === 'validation' && accRule === 'permission-denied' && st(cr1, k1.id) === 'ready' && st(cr1, k3.id) === 'currency' && treasBook === 'permission-denied'
           && bk1.booked === 3 && bk1.failed.length === 1 && bk1.failed[0]!.id === k4.id && bk1.failed[0]!.reason === 'period-closed' && bk2.booked === 0 && bk2.corrected === 0
-          && st(cr2, k1.id) === 'booked' && v2.state === 'draft' && v2.date === '2026-05-12' && v2.lines.find((l) => l.account === '511103')?.debit === '9000000' && v2.lines.find((l) => l.account === '511103')?.details[0] === 'PRJ-SP' && v2.lines.find((l) => l.account === '211001')?.credit === '9000000'
+          && st(cr2, k1.id) === 'booked' && v2.state === 'draft' && v2.date === '2026-05-12' && v2.lines.find((l) => l.account === '511103')?.debit === '9000000' && v2.lines.find((l) => l.account === '511103')?.details[0] === 'PRJ-SP' && v2.lines.find((l) => l.account === '211101')?.credit === '9000000'
           && v5.lines.find((l) => l.account === '111502')?.debit === '2000000',
-        JSON.stringify({ enabled: noRule.enabled, n: st(noRule, k1.id), accRule, r1: [st(cr1, k1.id), st(cr1, k3.id)], treasBook, bk1, bk2, v2: v2.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]) }));
+        JSON.stringify({ enabled: noRule.enabled, n: st(noRule, k1.id), payRule, accRule, r1: [st(cr1, k1.id), st(cr1, k3.id)], treasBook, bk1, bk2, v2: v2.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]) }));
       await mig.updateTable('pc_costs').set({ amount: '5500000' }).where('tenant_id', '=', toBin(tid)).where('id', '=', toBin(k1.id)).execute();
       await mig.deleteFrom('pc_costs').where('tenant_id', '=', toBin(tid)).where('id', '=', toBin(k2.id)).execute();
       const cr3 = await pcs.review(ctxOf(pm), le, '2026-05-31');
@@ -3215,8 +3216,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const k2v = (await mig.selectFrom('fin_cost_postings').select(['removed', 'vouchers']).where('tenant_id', '=', toBin(tid)).where('cost_id', '=', toBin(k2.id)).executeTakeFirst()) ?? { removed: false, vouchers: '[]' };
       const rev = await vOf((typeof k2v.vouchers === 'string' ? JSON.parse(k2v.vouchers) : k2v.vouchers)[1]);
       record('project costs: a cost changed after booking gets a correction of the difference only (1,500,000 on 2026-06-10); a cost removed from the project gets its booking reversed; both then count as done (ADR-070)',
-        st(cr3, k1.id) === 'changed' && cr3.removed.some((x) => x.id === k2.id) && bk3.corrected === 2 && st(cr4, k1.id) === 'booked' && k1v.booked === '5500000' && fix1.date === '2026-06-10' && fix1.lines.find((l) => l.account === '511110')?.debit === '1500000' && fix1.lines.find((l) => l.account === '211001')?.credit === '1500000'
-          && !!k2v.removed && rev.lines.find((l) => l.account === '511103')?.credit === '9000000' && rev.lines.find((l) => l.account === '211001')?.debit === '9000000' && cr4.removed.length === 0,
+        st(cr3, k1.id) === 'changed' && cr3.removed.some((x) => x.id === k2.id) && bk3.corrected === 2 && st(cr4, k1.id) === 'booked' && k1v.booked === '5500000' && fix1.date === '2026-06-10' && fix1.lines.find((l) => l.account === '511110')?.debit === '1500000' && fix1.lines.find((l) => l.account === '211101')?.credit === '1500000'
+          && !!k2v.removed && rev.lines.find((l) => l.account === '511103')?.credit === '9000000' && rev.lines.find((l) => l.account === '211101')?.debit === '9000000' && cr4.removed.length === 0,
         JSON.stringify({ r3: st(cr3, k1.id), removed: cr3.removed.length, bk3, booked: k1v.booked, fix: fix1.lines.map((l) => [l.account, l.debit, l.credit]), rev: rev.lines.map((l) => [l.account, l.debit, l.credit]) }));
     }
 

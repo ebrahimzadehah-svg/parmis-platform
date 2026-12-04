@@ -110,7 +110,7 @@ function RuleDialog({ le, std, projects, onClose }: { le: string; std: 'ir' | 'f
   const { t } = useT();
   const K = t.projectCosts;
   const [project, setProject] = useState(''); const [code, setCode] = useState('');
-  const [debit, setDebit] = useState(std === 'ir' ? '511110' : '604000'); const [advance, setAdvance] = useState(std === 'ir' ? '111502' : ''); const [credit, setCredit] = useState(std === 'ir' ? '211001' : '401000');
+  const [debit, setDebit] = useState(std === 'ir' ? '511110' : '604000'); const [advance, setAdvance] = useState(std === 'ir' ? '111502' : ''); const [credit, setCredit] = useState(std === 'ir' ? '211101' : '401000');
   const [detail, setDetail] = useState('yes');
   const acct = (v: string) => /^\d{2,20}$/.test(v);
   const ok = acct(debit) && acct(credit) && (advance === '' || acct(advance)) && code.trim().length <= 40;

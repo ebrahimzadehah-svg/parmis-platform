@@ -297,7 +297,7 @@ const routes = [
   /* ADR-070: project costs into the books */
   ['GET', /^\/finance\/entities\/le1\/project-costs(\?|$)/, () => [200, { enabled: true, currency: 'IRR', can: { write: true, rules: true },
     projects: [{ id: 'p1', code: 'SP', name: 'Site project' }],
-    rules: [{ id: 'r1', key: '*|*', projectId: null, projectCode: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211001', projectDetail: true }],
+    rules: [{ id: 'r1', key: '*|*', projectId: null, projectCode: null, costCode: null, debitAccount: '511110', advanceAccount: '111502', creditAccount: '211101', projectDetail: true }],
     counts: { ready: 1, booked: 1, changed: 1, currency: 1, removed: 1 },
     items: [
       { id: 'k1', projectId: 'p1', projectCode: 'SP', projectName: 'Site project', date: '2026-05-10', amount: '4000000', currency: 'IRR', costCode: null, description: 'Cement delivery', vendor: 'Pars cement', reference: 'B-12', advance: false, state: 'ready', booked: null, vouchers: [] },

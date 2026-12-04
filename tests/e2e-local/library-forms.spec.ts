@@ -471,7 +471,7 @@ test('project costs: states, booking and its failures, rules', async ({ page }) 
   await dlg.getByLabel('Cost account').fill('SUB');
   await dlg.getByLabel('Expense account').fill('511103');
   await dlg.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => rule).toEqual({ projectId: 'p1', costCode: 'SUB', debitAccount: '511103', advanceAccount: '111502', creditAccount: '211001', projectDetail: true });
+  await expect.poll(() => rule).toEqual({ projectId: 'p1', costCode: 'SUB', debitAccount: '511103', advanceAccount: '111502', creditAccount: '211101', projectDetail: true });
   let removed = '';
   await page.route('**/v1/finance/entities/le1/project-costs/rules/r1', async (r) => { removed = r.request().method(); await r.fulfill({ status: 204 }); });
   await page.locator('[data-cost-rule="*|*"] [data-remove-cost-rule]').click();

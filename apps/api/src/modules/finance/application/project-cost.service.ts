@@ -86,8 +86,13 @@ export class ProjectCostService {
     const book = await this.finance.bookOf(r.db, le);
     for (const [k, code] of [['debitAccount', b.debitAccount], ['creditAccount', b.creditAccount], ['advanceAccount', b.advanceAccount]] as const) {
       if (!code) continue;
-      const a = await r.db.selectFrom('fin_accounts').select('active').where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();
+      const a = await r.db.selectFrom('fin_accounts').select(['active', 'details']).where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();
       if (!a?.active || !postable(code, book.standard)) throw new ProblemException(400, 'validation', 'An active ledger account of the last level', {}, [{ path: k, message: 'unknown' }]);
+      /* a level the account requires must be one the rule fills (only the project, at level 1, on the debit side) */
+      const uses = json<string[]>(a.details, []);
+      const filled = (i: number) => i === 0 && k !== 'creditAccount' && b.projectDetail;
+      const bad = uses.findIndex((u, i) => (u === 'required' && !filled(i)) || (u === 'none' && filled(i)));
+      if (bad >= 0) throw new ProblemException(400, 'validation', `Account ${code} ${uses[bad] === 'required' ? 'requires' : 'takes no'} a detail at level ${bad + 1}; a project cost gives only the project`, {}, [{ path: k, message: `detail:${bad + 1}` }]);
     }
     if (b.projectId && !(await this.projectsOf(r.db, le)).some((p) => p.id === b.projectId)) throw new ProblemException(400, 'validation', 'A project of this company', {}, [{ path: 'projectId', message: 'unknown' }]);
     const key = `${b.projectId ?? '*'}|${b.costCode ?? '*'}`;
