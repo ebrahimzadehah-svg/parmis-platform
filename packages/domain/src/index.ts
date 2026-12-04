@@ -57,3 +57,4 @@ export * from './project-pnl';
 export * from './budget';
 export * from './statutory';
 export * from './ir-tax-return';
+export * from './finance-home';

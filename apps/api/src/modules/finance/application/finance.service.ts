@@ -47,6 +47,8 @@ export class FinanceService {
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('The books are kept by people'); return ctx.actor.userId; }
+  /** people's display names, for pages that read through this service (the finance home's activity) */
+  async peopleNames(ids: string[]) { return this.names(ids); }
   private async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
   /* the person's rights on the books of a legal entity */
   async rights(ctx: RequestContext, le: string) {

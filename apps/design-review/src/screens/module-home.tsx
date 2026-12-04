@@ -242,7 +242,7 @@ export function ModuleHomeScreen() {
 
         <div className="grid gap-4 lg:grid-cols-3">
           {/* this month's progress, from the shared visualization layer (ProgressChart, palette "Indigo night") */}
-          <section style={rise(5)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-5 lg:col-span-2" data-progress>
+          <section style={rise(5)} className="pax-rise min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-5 lg:col-span-2" data-progress>
             <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="text-[13px] font-[510] text-fg">{L(m.progress.title)}</h2>
               <span className="text-xs text-fg-3">{fmt.dateShort(DAYS[0]!)} – {fmt.dateShort(DAYS[DAYS.length - 1]!)}</span>
@@ -273,7 +273,7 @@ export function ModuleHomeScreen() {
         {/* the work, what happens and what comes in: side by side on a wide screen, so the width carries information */}
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {/* the work waiting */}
-          <section style={rise(7)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <section style={rise(7)} className="pax-rise min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4">
             <h2 className="mb-2 text-[13px] font-[510] text-fg">{t('منتظر شما', 'Waiting for you', 'En attente de vous')}</h2>
             <ul className="flex flex-col gap-1">{m.work.map((w) => (
               <li key={w.label.en}><button type="button" className="pax-press group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start text-sm hover:bg-surface-2">
@@ -282,7 +282,7 @@ export function ModuleHomeScreen() {
               </button></li>))}</ul>
           </section>
           {/* live activity */}
-          <section style={rise(8)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <section style={rise(8)} className="pax-rise min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4">
             <h2 className="mb-2 flex items-center gap-2 text-[13px] font-[510] text-fg"><span className="pax-live size-2 rounded-full bg-success" />{t('فعالیت زنده', 'Live activity', 'Activité en direct')}</h2>
             <ul className="flex flex-col">{feed.map((f, i) => (
               <li key={`${f.what.en}-${i}-${feed.length}`} className={cn('flex items-center gap-3 border-b border-line py-2 text-sm last:border-0', i === 0 && f.ago === 0 && 'pax-slide')}>
@@ -291,7 +291,7 @@ export function ModuleHomeScreen() {
               </li>))}</ul>
           </section>
           {/* what flows into this module from the others: the shared branch diagram */}
-          <section style={rise(9)} className="pax-rise rounded-[var(--radius-card)] border border-line bg-surface p-4 md:col-span-2 xl:col-span-1" data-links>
+          <section style={rise(9)} className="pax-rise min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4 md:col-span-2 xl:col-span-1" data-links>
             <h2 className="mb-1 text-[13px] font-[510] text-fg">{t('اتصال‌ها', 'Connections', 'Connexions')}</h2>
             <p className="mb-3 text-xs text-fg-3">{t('آنچه از ماژول‌های دیگر به این ماژول می‌رسد', 'What reaches this module from the others', 'Ce qui arrive des autres modules')}</p>
             <FlowDiagram dir={rtl ? 'rtl' : 'ltr'} ariaLabel={t('اتصال‌های ماژول', 'Module connections', 'Connexions du module')} className="mx-auto max-w-[420px]"

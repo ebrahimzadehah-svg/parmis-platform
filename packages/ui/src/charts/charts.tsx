@@ -415,6 +415,24 @@ export function ProgressChart({
   );
 }
 
+/* ---------------------------------------------------------------- ring gauge */
+
+/** the one ratio a page is about (ADR-081): a thin ring in the done colour on a hairline track, drawn on arrival */
+export function RingGauge({ value, label, note, size = 112, ariaValue }: { value: number | null; label: string; note?: string; size?: number; ariaValue: string }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(value ?? 0)); return () => cancelAnimationFrame(id); }, [value]);
+  const r = size / 2 - 5; const c = 2 * Math.PI * r;
+  return (
+    <div className="flex items-center gap-5" data-ring>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${label} ${ariaValue}`} className="shrink-0 -rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={5} />
+        {value !== null && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={viz('primary700')} strokeWidth={5} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0, Math.min(1, shown)))} style={{ transition: 'stroke-dashoffset 900ms cubic-bezier(.2,.7,.2,1)' }} className="motion-reduce:transition-none" />}
+      </svg>
+      <div className="min-w-0"><div className="num text-[28px] font-[510] tracking-[-0.02em] text-fg">{ariaValue}</div><div className="text-[13px] text-fg">{label}</div>{note && <div className="text-xs text-fg-2">{note}</div>}</div>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- horizontal bars and bullets */
 
 /** ranked horizontal bars; an optional reference per row (budget, capacity, target) is drawn as a light band and a tick */

@@ -3,8 +3,8 @@
    statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
    same balance the server checks. */
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Calculator, Lock, LockOpen, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, CaseHero, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
+import { BookOpen, Calculator, FolderKanban, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { Badge, Button, CaseHero, cn, EmptyState, FlowDiagram, KpiTile, Panel, ProgressChart, RingGauge, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -167,16 +167,32 @@ function Books({ e, book }: { e: Entity; book: Book }) {
   );
 }
 
-/* ADR-078: the home of finance: the figures and the work waiting, each one click from where it is done */
-interface Overview { at: string; book: { currency: string; decimals: number }; figures: { cash: string | null; banks: number | null; receivable: string | null; receivableOverdue: string | null; payable: string | null; payableOverdue: string | null; result: string | null; yearStart: string | null }; work: { key: string; count: number; view: View; query?: Record<string, string> }[] }
+/* ADR-078: the home of finance: the figures and the work waiting, each one click from where it is done. ADR-081 (the
+   module-home template the owner approved): the period's vouchers moving to posted, the one ratio with its figures, the
+   work, the latest in the books and what reaches them, side by side on a wide screen; the sections, compact. */
+interface Overview {
+  at: string; book: { currency: string; decimals: number };
+  figures: { cash: string | null; banks: number | null; receivable: string | null; receivableOverdue: string | null; payable: string | null; payableOverdue: string | null; result: string | null; yearStart: string | null };
+  work: { key: string; count: number; view: View; query?: Record<string, string> }[];
+  progress?: { from: string; to: string; days: string[]; all: (number | null)[]; checked: (number | null)[]; posted: (number | null)[]; postedThatDay: (number | null)[]; today: number } | null;
+  activity?: { id: string; number: number | null; draftNo: number; description: string | null; step: string; by: string; at: string }[];
+  names?: Record<string, string | null>;
+}
+
 function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<typeof groupsOf>; label: (v: View) => string; go: (v: View, extra?: Record<string, string>) => void }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const H = t.finance.home;
   const r = useResource((signal) => api<Overview>('GET', `/finance/entities/${e.id}/overview`, { signal }), [e.id], ['finance']);
   const n = (v: string | null) => (v === null ? '—' : fmt.num(Number(v)));
+  const card = 'min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4';
   return (
     <Loaded r={r}>{(d) => {
       const waiting = d.work.filter((w) => w.count > 0);
+      const p = d.progress ?? null;
+      const k = p ? p.today : 0;
+      const rec = Number(d.figures.receivable ?? 0); const recOver = Number(d.figures.receivableOverdue ?? 0);
+      const onTime = d.figures.receivable === null ? null : rec > 0 ? Math.max(0, (rec - recOver) / rec) : 1;
+      const pct = (x: number) => fmt.pct(x);
       return (
         <div className="grid gap-4" data-finance-home>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -185,22 +201,82 @@ function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<t
             {d.figures.payable !== null && <KpiTile label={H.payable} value={<span data-figure="payable">{n(d.figures.payable)}</span>} sub={Number(d.figures.payableOverdue) > 0 ? fill(H.overdue, { a: n(d.figures.payableOverdue) }) : H.noneOverdue} onClick={() => go('aging')} />}
             {d.figures.result !== null && <KpiTile label={H.result} value={<span data-figure="result">{n(d.figures.result)}</span>} sub={d.figures.yearStart ? fill(H.since, { d: fmt.date(d.figures.yearStart) }) : undefined} tone={Number(d.figures.result) < 0 ? 'danger' : 'success'} onClick={() => go('statements')} />}
           </div>
-          <Panel title={H.work}>
-            {waiting.length === 0 ? <p className="text-sm text-fg-2" data-work-empty>{H.nothingWaiting}</p> : (
-              <ul className="divide-y divide-line" data-work>{waiting.map((w) => (
-                <li key={w.key}><button type="button" onClick={() => go(w.view, w.query)} className="flex w-full items-center gap-3 px-1 py-2 text-start text-sm hover:bg-surface-2" data-work-item={w.key}>
-                  <span className="num min-w-8 rounded-md bg-warning-soft px-1.5 py-0.5 text-center text-xs font-semibold text-warning">{fmt.num(w.count)}</span>
-                  <span className="flex-1">{(H.items as Record<string, string>)[w.key] ?? w.key}</span><span className="text-2xs text-fg-3">{label(w.view)}</span>
-                </button></li>))}</ul>
+
+          {(p || onTime !== null) && (
+            <div className="grid gap-4 lg:grid-cols-3">
+              {p && (
+                <section className={cn(card, 'p-5 lg:col-span-2')} data-progress>
+                  <div className="mb-4 flex items-center justify-between gap-2">
+                    <h2 className="text-[13px] font-[510] text-fg"><button type="button" className="hover:underline" onClick={() => go('vouchers')}>{H.progress}</button></h2>
+                    <span className="text-xs text-fg-3">{fmt.date(p.from)} – {fmt.date(p.to)}</span>
+                  </div>
+                  <ProgressChart xs={p.days} scope={p.all} started={p.checked} done={p.posted} perPeriod={p.postedThatDay} today={k} height={200}
+                    xLabel={(x) => fmt.date(x)} valueFormat={(v) => fmt.num(v)} ariaLabel={H.progress}
+                    labels={{ scope: H.pAll, started: H.pChecked, done: H.pPosted, perPeriod: H.pDay }}
+                    stats={[
+                      { label: H.pAll, value: fmt.num(p.all[k] ?? 0) },
+                      { label: H.pChecked, value: fmt.num(p.checked[k] ?? 0), note: (p.all[k] ?? 0) > 0 ? pct((p.checked[k] ?? 0) / p.all[k]!) : undefined },
+                      { label: H.pPosted, value: fmt.num(p.posted[k] ?? 0), note: (p.all[k] ?? 0) > 0 ? pct((p.posted[k] ?? 0) / p.all[k]!) : undefined },
+                    ]} />
+                </section>
+              )}
+              {onTime !== null && (
+                <section className={cn(card, 'flex flex-col gap-5 p-5', !p && 'lg:col-span-3')}>
+                  <RingGauge value={onTime} ariaValue={pct(onTime)} label={H.onTime} note={fill(H.onTimeNote, { a: n(d.figures.receivable) })} />
+                  <dl className="mt-auto divide-y divide-line border-t border-line text-[13px]">
+                    <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{H.receivableOverdue}</dt><dd className={cn('num font-[510]', recOver > 0 ? 'text-danger' : 'text-fg')}>{n(d.figures.receivableOverdue)}</dd></div>
+                    {d.figures.payableOverdue !== null && <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{H.payableOverdue}</dt><dd className={cn('num font-[510]', Number(d.figures.payableOverdue) > 0 ? 'text-danger' : 'text-fg')}>{n(d.figures.payableOverdue)}</dd></div>}
+                    {d.figures.cash !== null && <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{H.cash}</dt><dd className="num font-[510] text-fg">{n(d.figures.cash)}</dd></div>}
+                  </dl>
+                </section>
+              )}
+            </div>
+          )}
+
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <section className={card}>
+              <h2 className="mb-2 text-[13px] font-[510] text-fg">{H.work}</h2>
+              {waiting.length === 0 ? <p className="text-sm text-fg-2" data-work-empty>{H.nothingWaiting}</p> : (
+                <ul className="flex flex-col gap-0.5" data-work>{waiting.map((w) => (
+                  <li key={w.key}><button type="button" onClick={() => go(w.view, w.query)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start text-sm hover:bg-surface-2" data-work-item={w.key}>
+                    <span className="num grid h-6 min-w-6 place-items-center rounded-full bg-warning-soft px-1.5 text-xs font-semibold text-warning">{fmt.num(w.count)}</span>
+                    <span className="flex-1">{(H.items as Record<string, string>)[w.key] ?? w.key}</span><span className="text-2xs text-fg-3">{label(w.view)}</span>
+                  </button></li>))}</ul>
+              )}
+            </section>
+            {d.activity && (
+              <section className={card} data-activity>
+                <h2 className="mb-2 text-[13px] font-[510] text-fg">{H.activity}</h2>
+                {d.activity.length === 0 ? <p className="text-sm text-fg-2">{H.noActivity}</p> : (
+                  <ul className="flex flex-col">{d.activity.map((a) => (
+                    <li key={`${a.id}-${a.at}`}><button type="button" onClick={() => navigate(`/finance/voucher/${a.id}`)} className="flex w-full items-center gap-3 border-b border-line py-2 text-start text-sm last:border-0 hover:bg-surface-2">
+                      <span className="min-w-0 flex-1"><span className="text-fg">{d.names?.[a.by] ?? '—'}</span> <span className="text-fg-2">{(H.did as Record<string, string>)[a.step] ?? a.step}</span>{' '}
+                        <span className="num text-fg">{a.number ? fill(t.finance.voucherNo, { n: fmt.num(a.number) }) : fill(t.finance.draftNo, { n: fmt.num(a.draftNo) })}</span>
+                        {a.description && <span className="block truncate text-xs text-fg-3">{a.description}</span>}</span>
+                      <span className="shrink-0 text-xs text-fg-3">{fmt.ago(a.at)}</span>
+                    </button></li>))}</ul>
+                )}
+              </section>
             )}
-          </Panel>
-          <Panel title={H.modules}>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" data-module-cards>{groups.map((g) => (
-              <div key={g.key} className="rounded-lg border border-line p-3">
-                <div className="mb-1 text-sm font-medium">{t.finance.groups[g.key]}</div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">{g.views.map((v) => <button key={v} type="button" className="text-accent-text hover:underline" onClick={() => go(v)}>{label(v)}</button>)}</div>
-              </div>))}</div>
-          </Panel>
+            <section className={cn(card, 'md:col-span-2 xl:col-span-1')} data-links>
+              <h2 className="mb-1 text-[13px] font-[510] text-fg">{H.connections}</h2>
+              <p className="mb-3 text-xs text-fg-3">{H.connectionsSub}</p>
+              <FlowDiagram dir={lang === 'fa' ? 'rtl' : 'ltr'} ariaLabel={H.connections} className="mx-auto max-w-[440px]"
+                root={{ key: 'books', label: t.finance.title, icon: <Landmark />, tone: 'neutral' }}
+                nodes={[
+                  { key: 'projects', label: H.links.projects, sub: H.links.projectsSub, tone: 'indigo' as const, icon: <FolderKanban />, onSelect: () => go('project-costs') },
+                  { key: 'trade', label: H.links.trade, sub: H.links.tradeSub, tone: 'yellow' as const, icon: <ReceiptText />, onSelect: () => go('invoices') },
+                  { key: 'bank', label: H.links.bank, sub: H.links.bankSub, tone: 'green' as const, icon: <Landmark />, onSelect: () => go('reconciliation') },
+                  { key: 'petty', label: H.links.petty, sub: H.links.pettySub, tone: 'teal' as const, icon: <Wallet />, onSelect: () => go('petty') },
+                ]} />
+            </section>
+          </div>
+
+          <section aria-label={H.modules} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-module-cards>{groups.map((g) => (
+            <div key={g.key} className={cn(card, 'flex items-start gap-3')}>
+              <div className="min-w-0"><div className="text-[13px] font-[510] text-fg">{t.finance.groups[g.key]}</div>
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">{g.views.map((v) => <button key={v} type="button" className="text-fg-2 hover:text-accent-text" onClick={() => go(v)}>{label(v)}</button>)}</div></div>
+            </div>))}</section>
         </div>
       );
     }}</Loaded>

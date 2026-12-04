@@ -712,13 +712,50 @@ test('tax return: tables, warnings, adjustment, mapping, final, Excel', async ({
 /* ADR-078: the home of finance: the figures (a loss in red), the work waiting with its count (none shown at zero) and
    a click to where it is done with the filter applied; the side menu keeps one module open; the statutory module holds
    only the book's own country (the Iranian declaration is not offered to a French company, ADR-079) */
-test('finance home: figures, work waiting, one module open, statutory reports by country', async ({ page }) => {
+test('finance home: figures, progress, ratio, work, activity, connections, one module open, statutory reports by country', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
   await expect(page.locator('[data-finance-view="home"]')).toBeVisible();
   await expect(page.locator('[data-figure="cash"]')).toHaveText('18,500,000');
   await expect(page.locator('[data-figure="receivable"]')).toHaveText('7,200,000');
   await expect(page.locator('[data-work-item="vouchers-to-check"]')).toContainText('3');
   await expect(page.locator('[data-work-item="vouchers-to-post"]')).toHaveCount(0);
+  /* ADR-081: the period's vouchers moving to posted, with today's figures (mock: day 20 of 31) */
+  const prog = page.locator('[data-progress]');
+  await expect(prog.getByRole('img', { name: 'This period’s vouchers' })).toBeVisible();
+  await expect(prog).toContainText('116');
+  await expect(prog).toContainText('77');
+  await expect(prog).toContainText('67');
+  /* the ratio with its figures: 6,000,000 of 7,200,000 not overdue */
+  await expect(page.locator('[data-ring]')).toContainText('83%');
+  await expect(page.locator('[data-ring]')).toContainText('Receivables not overdue');
+  /* the latest in the books, each opening its voucher */
+  const act = page.locator('[data-activity]');
+  await expect(act).toContainText('Sara Accountant');
+  await expect(act).toContainText('posted');
+  await expect(act).toContainText('Voucher 124');
+  /* what reaches the books: every branch is drawn (the middle one too) and each tile opens its section */
+  const links = page.locator('[data-links]');
+  await expect(links.locator('[data-flow] > svg > path')).toHaveCount(4);
+  for (const [name, view] of [['Project costs', 'project-costs'], ['Invoices', 'invoices'], ['Reconciliation', 'reconciliation']] as const) {
+    await page.locator('[data-links]').getByRole('button', { name: new RegExp(name) }).click();
+    await expect(page.locator(`[data-finance-view="${view}"]`)).toBeVisible();
+    await page.goto('/?lang=en#/finance');
+  }
+  await act.getByRole('button', { name: /Draft 2/ }).click();
+  await expect(page).toHaveURL(/#\/finance\/voucher\/v2/);
+  await expect(page.getByRole('heading', { name: 'Draft 2', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-boundary="failed"]')).toHaveCount(0);
+  /* DEF-052: when the window narrows to a phone's width after the page has drawn, every card shrinks with it (the
+     chart kept its wide drawing and held its card wider than the screen) */
+  await page.goto('/?lang=fa#/finance');
+  await expect(page.locator('[data-progress]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(500);
+  const boxes = await page.locator('[data-finance-home] section').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }));
+  for (const [l, r] of boxes) { expect(l).toBeGreaterThanOrEqual(0); expect(r).toBeLessThanOrEqual(375); }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?lang=en#/finance');
   await page.locator('[data-work-item="vouchers-to-check"]').click();
   await expect(page.locator('[data-finance-view="vouchers"]')).toBeVisible();
   await expect(page).toHaveURL(/v=vouchers/);
