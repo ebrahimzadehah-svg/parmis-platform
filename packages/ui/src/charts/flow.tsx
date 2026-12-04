@@ -68,11 +68,11 @@ export function FlowDiagram({ root, nodes, ariaLabel, dir = 'ltr', className }: 
     const left = rtl ? W - x - size : x;
     const box: CSSProperties = { left: `${(left / W) * 100}%`, top: `${((y - size / 2) / H) * 100}%`, width: `${(size / W) * 100}%`, aspectRatio: '1 / 1' };
     /* as in the owner's example: no light falls on or out of the tile. The tile is graphite, a shade lighter at the top
-       corner on the entry side; only its rim takes a faint tint of its kind on the entry edge, fading within a third */
+       corner on the entry side; only its rim takes a very faint tint of its kind on the entry edge, fading within a fifth (the owner: "even finer") */
     const face: CSSProperties = {
       border: '1px solid transparent',
       background: `linear-gradient(${rtl ? '225deg' : '135deg'}, color-mix(in oklab, var(--surface-3) 85%, white 3%), var(--surface) 70%) padding-box,
-        linear-gradient(${from}, color-mix(in oklab, ${tone} 45%, var(--line)), var(--line) 35%) border-box`,
+        linear-gradient(${from}, color-mix(in oklab, ${tone} 26%, var(--line)), var(--line) 22%) border-box`,
       boxShadow: '0 0 0 1px rgb(0 0 0 / 0.3), 0 12px 32px -14px rgb(0 0 0 / 0.85)',
     };
     const body = (
