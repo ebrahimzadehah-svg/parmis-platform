@@ -676,6 +676,17 @@ test('tax return: tables, warnings, adjustment, mapping, final, Excel', async ({
   await page.getByRole('dialog').getByLabel('Account prefixes').fill('6110 611101');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => map).toEqual({ table: 't14', line: 'wages', prefixes: ['6110', '611101'] });
+  /* part B: the rate reads as a percentage and is adjusted within 0..100; a referenced or computed line is not */
+  await expect(page.locator('[data-form-line="b.rate"] [data-value="movement"]')).toHaveText('25%');
+  await expect(page.locator('[data-form-line="b.pre-tax"] [data-adjust]')).toHaveCount(0);
+  await expect(page.locator('[data-form-line="b.tax"] [data-adjust]')).toHaveCount(0);
+  await page.locator('[data-form-line="b.rate"] [data-adjust]').click();
+  await page.getByRole('dialog').getByLabel('Figure').fill('125');
+  await page.getByRole('dialog').getByLabel('Reason').fill('Checking the limit of the rate');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.getByRole('dialog').getByLabel('Figure').fill('18.75');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => adj).toEqual({ table: 'b', line: 'rate', measure: 'movement', value: '18.75', reason: 'Checking the limit of the rate', expectedVersion: 3 });
   const dl = page.waitForEvent('download');
   await page.locator('[data-export-xlsx]').click();
   expect((await dl).suggestedFilename()).toBe('declaration-1405-draft.xlsx');

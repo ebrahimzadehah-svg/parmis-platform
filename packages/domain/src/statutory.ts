@@ -9,10 +9,18 @@
 import Decimal from 'decimal.js';
 
 export type Measure = 'movement' | 'opening' | 'closing';
-export interface FormLine { key: string; label: string; kind: 'sum' | 'formula' | 'manual' | 'heading'; prefixes?: string[]; sign?: 1 | -1; formula?: { key: string; sign: 1 | -1 }[]; total?: boolean }
+export interface FormLine {
+  key: string; label: string; kind: 'sum' | 'formula' | 'manual' | 'heading' | 'ref' | 'percent'; prefixes?: string[]; sign?: 1 | -1; formula?: { key: string; sign: 1 | -1 }[]; total?: boolean;
+  /* a sum reading another measure than the table's (a start-of-year balance in a table of the year's movement) */
+  from?: Measure;
+  /* ref: the value of a line of another table ("table.line"); percent: base x rate / 100, never below zero */
+  ref?: string; base?: string; rate?: string;
+  /* manual: the figure until it is adjusted; unit: how the figure reads */
+  default?: string; unit?: 'amount' | 'percent';
+}
 export interface FormTable { key: string; title: string; covers?: string[]; measures: Measure[]; lines: FormLine[] }
 export interface AccountBalance { account: string; opening: string; movement: string; closing: string }
-export interface LineValue { key: string; label: string; kind: FormLine['kind']; total: boolean; values: Record<string, string>; computed: Record<string, string>; accounts: string[]; adjusted: boolean }
+export interface LineValue { key: string; label: string; kind: FormLine['kind']; total: boolean; unit: 'amount' | 'percent'; values: Record<string, string>; computed: Record<string, string>; accounts: string[]; adjusted: boolean }
 
 /* the line of a table that takes an account: the longest matching prefix among its sum lines */
 export function lineOf(table: FormTable, account: string, prefixesOf: (l: FormLine) => string[]): string | null {
@@ -24,7 +32,7 @@ export function lineOf(table: FormTable, account: string, prefixesOf: (l: FormLi
   return best;
 }
 
-export function computeTable(table: FormTable, balances: readonly AccountBalance[], decimals: number, o: { prefixes?: Readonly<Record<string, string[]>>; adjustments?: Readonly<Record<string, Readonly<Record<string, string>>>> } = {}): { lines: LineValue[]; uncovered: AccountBalance[] } {
+export function computeTable(table: FormTable, balances: readonly AccountBalance[], decimals: number, o: { prefixes?: Readonly<Record<string, string[]>>; adjustments?: Readonly<Record<string, Readonly<Record<string, string>>>>; refs?: Readonly<Record<string, Readonly<Record<string, string>>>> } = {}): { lines: LineValue[]; uncovered: AccountBalance[] } {
   const prefixesOf = (l: FormLine) => o.prefixes?.[l.key] ?? l.prefixes ?? [];
   const sums = new Map<string, Record<Measure, Decimal>>();
   const accountsOf = new Map<string, string[]>();
@@ -43,13 +51,17 @@ export function computeTable(table: FormTable, balances: readonly AccountBalance
     accountsOf.set(k, [...(accountsOf.get(k) ?? []), b.account]);
   }
   const f = (x: Decimal) => x.toFixed(decimals);
+  const fx = (l: FormLine, x: Decimal) => (l.unit === 'percent' ? x.toString() : f(x));
   const value = new Map<string, Record<string, Decimal>>();
   const computed = new Map<string, Record<string, Decimal>>();
   const out: LineValue[] = [];
   for (const l of table.lines) {
     const c: Record<string, Decimal> = {};
     for (const m of table.measures) {
-      if (l.kind === 'sum') c[m] = (sums.get(l.key)?.[m] ?? new Decimal(0)).times(l.sign ?? 1);
+      if (l.kind === 'sum') c[m] = (sums.get(l.key)?.[l.from ?? m] ?? new Decimal(0)).times(l.sign ?? 1);
+      else if (l.kind === 'ref') c[m] = new Decimal(o.refs?.[l.ref ?? '']?.[m] ?? 0);
+      else if (l.kind === 'percent') { const b = value.get(l.base ?? '')?.[m] ?? new Decimal(0); const r = value.get(l.rate ?? '')?.[m] ?? new Decimal(0); c[m] = Decimal.max(b, 0).times(r).div(100).toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP); }
+      else if (l.kind === 'manual') c[m] = new Decimal(l.default ?? 0);
       else if (l.kind === 'formula') c[m] = (l.formula ?? []).reduce((s, t) => s.plus((value.get(t.key)?.[m] ?? new Decimal(0)).times(t.sign)), new Decimal(0));
       else c[m] = new Decimal(0);
     }
@@ -57,7 +69,7 @@ export function computeTable(table: FormTable, balances: readonly AccountBalance
     const v: Record<string, Decimal> = { ...c };
     if (adj && l.kind !== 'heading') for (const [m, x] of Object.entries(adj)) if (table.measures.includes(m as Measure)) v[m] = new Decimal(x);
     computed.set(l.key, c); value.set(l.key, v);
-    out.push({ key: l.key, label: l.label, kind: l.kind, total: !!l.total, values: Object.fromEntries(Object.entries(v).map(([m, x]) => [m, f(x)])), computed: Object.fromEntries(Object.entries(c).map(([m, x]) => [m, f(x)])), accounts: accountsOf.get(l.key) ?? [], adjusted: !!adj && Object.keys(adj).length > 0 });
+    out.push({ key: l.key, label: l.label, kind: l.kind, total: !!l.total, unit: l.unit ?? 'amount', values: Object.fromEntries(Object.entries(v).map(([m, x]) => [m, fx(l, x)])), computed: Object.fromEntries(Object.entries(c).map(([m, x]) => [m, fx(l, x)])), accounts: accountsOf.get(l.key) ?? [], adjusted: !!adj && Object.keys(adj).length > 0 });
   }
   return { lines: out, uncovered };
 }

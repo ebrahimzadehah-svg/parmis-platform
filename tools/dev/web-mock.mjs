@@ -384,7 +384,7 @@ const routes = [
   ['GET', /^\/company-core\/management-profiles$/, () => [200, { settings: [], modules: ['hse-quality', 'quality', 'finance', 'site', 'project-controls', 'forms'], can: { manage: true } }]],
   ['GET', /^\/finance\/entities\/le1\/years$/, () => [200, { items: [{ id: 'y1', year: 1405, startsOn: '2026-03-21', endsOn: '2027-03-20', state: 'open', lastNumber: 1, periods: [{ id: 'pp1', no: 1, from: '2026-03-21', to: '2026-04-20', state: 'open' }] }, { id: 'y0', year: 1404, startsOn: '2025-03-21', endsOn: '2026-03-20', state: 'closed', lastNumber: 40, periods: [{ id: 'pp0', no: 12, from: '2026-02-20', to: '2026-03-20', state: 'closed' }] }], can: { period: true } }]],
   /* ADR-077: the draft of the Iranian performance declaration */
-  ['GET', /^\/finance\/entities\/le1\/tax-returns\/y[01]$/, (u) => { const L = (key, label, kind, values, o = {}) => ({ key, label, kind, total: kind === 'formula', values, computed: values, accounts: [], adjusted: false, prefixes: kind === 'sum' ? ['4110'] : null, mapped: false, ...o });
+  ['GET', /^\/finance\/entities\/le1\/tax-returns\/y[01]$/, (u) => { const L = (key, label, kind, values, o = {}) => ({ key, label, kind, unit: 'amount', total: kind === 'formula', values, computed: values, accounts: [], adjusted: false, prefixes: kind === 'sum' ? ['4110'] : null, mapped: false, ...o });
     return [200, { form: 'ir-110-1404', year: 1405, state: u.endsWith('y0') ? 'final' : 'draft', version: 3, book: { currency: 'IRR', decimals: 0 }, booksResult: '1500000',
       banks: [{ code: 'B01', name: 'Main account', bank: 'Bank Melli', iban: 'IR000000000000000000000001', opening: '10000000', debit: '6500000', credit: '5000000', closing: '11500000' }],
       t10: [{ project: 'PRJ-A', name: 'Project A', income: '4000000', advances: '1000000' }],
@@ -393,7 +393,10 @@ const routes = [
       tables: [{ key: 't14', title: 'جدول ۱۴ - صورت سود و زیان', measures: ['movement'], uncovered: [{ account: '699999', name: null }], lines: [
         L('revenue', 'درآمدهای عملیاتی', 'sum', { movement: '4000000' }, { accounts: ['411001'] }), L('sga', 'هزینه‌های فروش، اداری و عمومی', 'heading', {}),
         L('wages', 'هزینه حقوق، دستمزد و مزایا', 'sum', { movement: '2500000' }, { accounts: ['611101'], prefixes: ['6110', '6111'] }),
-        L('tax', 'هزینه مالیات', 'manual', { movement: '375000' }, { adjusted: true, computed: { movement: '0' } }), L('after-tax', 'سود (زیان) بعد از کسر مالیات', 'formula', { movement: '1125000' }) ] }],
+        L('tax', 'هزینه مالیات', 'manual', { movement: '375000' }, { adjusted: true, computed: { movement: '0' } }), L('after-tax', 'سود (زیان) بعد از کسر مالیات', 'formula', { movement: '1125000' }) ] },
+        { key: 'b', title: 'بخش ب - محاسبه مالیات (پیش‌نویس)', measures: ['movement'], uncovered: [], lines: [
+          L('pre-tax', 'سود/ (زیان) ویژه', 'ref', { movement: '1500000' }), L('taxable', 'درآمد مشمول مالیات', 'formula', { movement: '1500000' }),
+          L('rate', 'نرخ مالیات', 'manual', { movement: '25' }, { unit: 'percent', prefixes: null }), L('tax', 'مالیات', 'percent', { movement: '375000' }) ] }],
       can: { write: !u.endsWith('y0'), finalize: !u.endsWith('y0'), reopen: u.endsWith('y0'), mapping: !u.endsWith('y0') } }]; }],
   /* ADR-076: budgets */
   ['GET', /^\/finance\/entities\/le1\/budgets$/, () => [200, { years: [{ id: 'y1', year: 1405, state: 'open' }], can: { write: true, approve: true }, me: 'u1', items: [

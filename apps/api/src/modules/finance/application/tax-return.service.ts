@@ -67,13 +67,15 @@ export class TaxReturnService {
     const balances: AccountBalance[] = [...per.entries()].filter(([a]) => kindOf(a, book.standard) !== 'memo').sort(([a], [b]) => a.localeCompare(b)).map(([account, v]) => ({ account, opening: v.opening.toString(), movement: v.movement.toString(), closing: v.opening.plus(v.movement).toString() }));
     const mapping = new Map((await db.selectFrom('fin_report_mappings').select(['line_key', 'prefixes']).where('legal_entity_id', '=', toBin(le)).where('form', '=', IR_RETURN_FORM).execute()).map((m: Row) => [String(m.line_key), json<string[]>(m.prefixes, [])]));
     const names = new Map((await db.selectFrom('fin_accounts').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a: Row) => [String(a.code), String(a.name)]));
+    const refs: Record<string, Record<string, string>> = {};
     const tables = IR_RETURN_TABLES.map((t) => {
       const prefixes: Record<string, string[]> = {}; const adj: Record<string, Record<string, string>> = {};
       for (const l of t.lines) {
         const m = mapping.get(`${t.key}.${l.key}`); if (m) prefixes[l.key] = m;
         for (const ms of t.measures) { const a = adjustments[`${t.key}.${l.key}.${ms}`]; if (a) adj[l.key] = { ...(adj[l.key] ?? {}), [ms]: a.value }; }
       }
-      const res = computeTable(t, balances, book.decimals, { prefixes, adjustments: adj });
+      const res = computeTable(t, balances, book.decimals, { prefixes, adjustments: adj, refs });
+      for (const l of res.lines) refs[`${t.key}.${l.key}`] = l.values;
       return { key: t.key, title: t.title, measures: t.measures, lines: res.lines.map((l) => ({ ...l, prefixes: prefixes[l.key] ?? t.lines.find((x) => x.key === l.key)?.prefixes ?? null, mapped: !!prefixes[l.key] })), uncovered: res.uncovered.map((b) => ({ ...b, name: names.get(b.account) ?? null })) };
     });
     /* bank accounts: the bank's ledger account with its detail */
@@ -103,6 +105,9 @@ export class TaxReturnService {
     if (!new Decimal(val(t14, 'pre-tax', 'movement')).eq(booksResult)) warnings.push({ code: 'result-differs', detail: `${val(t14, 'pre-tax', 'movement')} / ${f(booksResult)}` });
     for (const m of ['opening', 'closing']) if (!new Decimal(val(t16, 'total-assets', m)).eq(val(t16, 'total-equity-liabilities', m))) warnings.push({ code: 'balance-sheet-unbalanced', detail: m });
     for (const t of tables) for (const u of t.uncovered) warnings.push({ code: 'uncovered', detail: `${t.key}:${u.account}` });
+    /* the retained earnings at the end: Table 15 against the balance sheet (a tax not booked, a dividend not recorded) */
+    const t15end = refs['t15.closing']?.movement; const t16end = refs['t16.retained']?.closing;
+    if (t15end !== undefined && t16end !== undefined && !new Decimal(t15end).eq(t16end)) warnings.push({ code: 'retained-differs', detail: `${t15end} / ${t16end}` });
     return {
       form: IR_RETURN_FORM, year: Number(y.year), startsOn: day(y.starts_on), endsOn: day(y.ends_on), book: { currency: book.currency, decimals: book.decimals },
       banks: bankRows, t10, tables, booksResult: f(booksResult), warnings,
@@ -116,15 +121,16 @@ export class TaxReturnService {
     const y = await this.year(r.db, le, yearId);
     const t = IR_RETURN_TABLES.find((x) => x.key === b.table);
     const l = t?.lines.find((x) => x.key === b.line);
-    if (!t || !l || l.kind === 'heading' || l.kind === 'formula' || !t.measures.includes(b.measure as never)) throw new ProblemException(400, 'validation', 'A line of the form that takes a figure', {}, [{ path: 'line', message: 'unknown' }]);
+    if (!t || !l || (l.kind !== 'sum' && l.kind !== 'manual') || !t.measures.includes(b.measure as never)) throw new ProblemException(400, 'validation', 'A line of the form that takes a figure', {}, [{ path: 'line', message: 'unknown' }]);
     const book = await this.finance.bookOf(r.db, le);
-    if (b.value !== null && new Decimal(b.value).decimalPlaces() > book.decimals) throw new ProblemException(400, 'validation', 'An amount in the book currency', {}, [{ path: 'value', message: 'amount' }]);
+    if (b.value !== null && l.unit === 'percent' && (new Decimal(b.value).lt(0) || new Decimal(b.value).gt(100) || new Decimal(b.value).decimalPlaces() > 4)) throw new ProblemException(400, 'validation', 'A rate between 0 and 100', {}, [{ path: 'value', message: 'rate' }]);
+    if (b.value !== null && l.unit !== 'percent' && new Decimal(b.value).decimalPlaces() > book.decimals) throw new ProblemException(400, 'validation', 'An amount in the book currency', {}, [{ path: 'value', message: 'amount' }]);
     const row = await this.draftRow(r.db, le, y);
     if (row?.state === 'final') throw new ProblemException(409, 'invalid-state', 'The declaration is final: reopen it first');
     if ((row ? Number(row.version) : 0) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
     const adj = json<Record<string, Adjustment>>(row?.adjustments, {});
     const key = `${b.table}.${b.line}.${b.measure}`;
-    if (b.value === null) delete adj[key]; else adj[key] = { value: new Decimal(b.value).toFixed(book.decimals), reason: b.reason, by: r.me, at: now() };
+    if (b.value === null) delete adj[key]; else adj[key] = { value: l.unit === 'percent' ? new Decimal(b.value).toString() : new Decimal(b.value).toFixed(book.decimals), reason: b.reason, by: r.me, at: now() };
     await r.db.transaction().execute(async (trx) => {
       if (row) {
         const u = await trx.updateTable('fin_tax_returns').set((eb) => ({ adjustments: JSON.stringify(adj), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', row.id).where('version', '=', b.expectedVersion).executeTakeFirst();

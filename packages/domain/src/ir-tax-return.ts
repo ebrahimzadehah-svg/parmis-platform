@@ -6,7 +6,8 @@ import type { FormLine, FormTable } from './statutory';
 
 export const IR_RETURN_FORM = 'ir-110-1404';
 const sum = (key: string, label: string, prefixes: string[], sign: 1 | -1 = 1): FormLine => ({ key, label, kind: 'sum', prefixes, sign });
-const manual = (key: string, label: string): FormLine => ({ key, label, kind: 'manual' });
+const manual = (key: string, label: string, o: Partial<FormLine> = {}): FormLine => ({ key, label, kind: 'manual', ...o });
+const ref = (key: string, label: string, to: string): FormLine => ({ key, label, kind: 'ref', ref: to });
 const formula = (key: string, label: string, terms: [string, 1 | -1][], total = true): FormLine => ({ key, label, kind: 'formula', formula: terms.map(([k, s]) => ({ key: k, sign: s })), total });
 const heading = (key: string, label: string): FormLine => ({ key, label, kind: 'heading' });
 
@@ -94,6 +95,43 @@ export const IR_T16: FormTable = {
   ],
 };
 
-export const IR_RETURN_TABLES: readonly FormTable[] = [IR_T12, IR_T14, IR_T16];
+/* Table 15: the movement of the retained earnings (the year's result from Table 14, the rest by the accountant) */
+export const IR_T15: FormTable = {
+  key: 't15', title: 'جدول ۱۵ - گردش حساب سود و زیان', measures: ['movement'], lines: [
+    ref('after-tax', 'سود (زیان) بعد از کسر مالیات', 't14.after-tax'),
+    { key: 'opening', label: 'سود (زیان) انباشته ابتدای سال', kind: 'sum', prefixes: ['3113', '3114', '3115'], sign: -1, from: 'opening' },
+    manual('corrections', 'اصلاح اشتباهات'),
+    manual('policy-changes', 'تغییر در رویه‌های حسابداری'),
+    formula('adjusted-opening', 'سود (زیان) انباشته ابتدای سال تعدیل شده', [['opening', 1], ['corrections', 1], ['policy-changes', 1]]),
+    manual('from-reserves', 'انتقال از اندوخته‌ها'),
+    formula('distributable', 'سود قابل تخصیص', [['after-tax', 1], ['adjusted-opening', 1], ['from-reserves', 1]]),
+    manual('dividends', 'سود سهام مصوب'),
+    manual('legal-reserve', 'اندوخته قانونی'),
+    manual('capital-increase', 'افزایش سرمایه'),
+    manual('other-reserves', 'سایر اندوخته‌ها'),
+    formula('closing', 'سود (زیان) انباشته پایان سال', [['distributable', 1], ['dividends', -1], ['legal-reserve', -1], ['capital-increase', -1], ['other-reserves', -1]]),
+  ],
+};
+
+/* Part B: the computation of the tax, a draft for the tax expert (Article 105: 25% unless the law sets another rate) */
+export const IR_PART_B: FormTable = {
+  key: 'b', title: 'بخش ب - محاسبه مالیات (پیش‌نویس)', measures: ['movement'], lines: [
+    ref('pre-tax', 'سود/ (زیان) ویژه (نقل از جدول شماره ۱۴)', 't14.pre-tax'),
+    manual('prior-adjustments', 'تعدیلات سود/ (زیان) سنواتی'),
+    manual('non-deductible', 'اضافه می‌شود: هزینه‌های غیرقابل قبول مالیاتی'),
+    manual('depreciation-difference', 'اضافه (کسر) می‌شود: اختلاف استهلاک مالیاتی و دفتری'),
+    manual('exempt', 'کسر می‌شود: سود (زیان) درآمدهای معاف / نرخ صفر (نقل از جدول ۱۷)'),
+    manual('fixed-rate', 'کسر می‌شود: درآمد مشمول مالیات با نرخ مقطوع'),
+    manual('losses', 'کسر می‌شود: زیان‌های قابل کسر'),
+    formula('taxable', 'درآمد مشمول مالیات', [['pre-tax', 1], ['prior-adjustments', 1], ['non-deductible', 1], ['depreciation-difference', 1], ['exempt', -1], ['fixed-rate', -1], ['losses', -1]]),
+    manual('rate', 'نرخ مالیات (٪، ماده‌ی ۱۰۵ مگر نرخ دیگری مقرر باشد)', { default: '25', unit: 'percent' }),
+    { key: 'tax', label: 'مالیات', kind: 'percent', base: 'taxable', rate: 'rate', total: true },
+    manual('credits', 'کسر می‌شود: اعتبارات و بخشودگی‌های مالیاتی'),
+    manual('prepaid', 'کسر می‌شود: پرداخت‌های علی‌الحساب'),
+    formula('payable', 'مالیات قابل پرداخت', [['tax', 1], ['credits', -1], ['prepaid', -1]]),
+  ],
+};
+
+export const IR_RETURN_TABLES: readonly FormTable[] = [IR_T12, IR_T14, IR_T15, IR_T16, IR_PART_B];
 /* the advance account and income side read for Table 10 (contracting gross income per project) */
 export const IR_T10_ADVANCES = '2112';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IR_T12, IR_T14, IR_T16 } from '../src/ir-tax-return';
+import { IR_PART_B, IR_T12, IR_T14, IR_T15, IR_T16 } from '../src/ir-tax-return';
 import { computeTable, type AccountBalance } from '../src/statutory';
 
 /* a small contractor's year (Iranian chart; debit positive): capital 10,000,000 in cash at the start; contract revenue
@@ -41,5 +41,23 @@ describe('statutory engine and the 1404 Iranian declaration (ADR-077)', () => {
     expect(t.lines.find((l) => l.key === 'tax')!.adjusted).toBe(true);
     const gap = computeTable(IR_T14, [...books, B('411001', '0', '0'), B('699999', '0', '70000')], 0, { prefixes: { 'other-sga': ['6112', '6115'] } });
     expect(gap.uncovered.map((x) => x.account)).toEqual(['611306', '699999']);
+  });
+  const refsOf = (t: ReturnType<typeof computeTable>, key: string) => Object.fromEntries(t.lines.map((l) => [`${key}.${l.key}`, l.values]));
+  it('part B: the pre-tax result from table 14, adjustments with their reasons, 25% by default on the taxable income, less what was prepaid', () => {
+    const t14 = computeTable(IR_T14, books, 0);
+    const b = computeTable(IR_PART_B, books, 0, { refs: refsOf(t14, 't14'), adjustments: { 'non-deductible': { movement: '100000' }, prepaid: { movement: '100000' } } });
+    expect([v(b, 'pre-tax'), v(b, 'taxable'), v(b, 'rate'), v(b, 'tax'), v(b, 'payable')]).toEqual(['1550000', '1650000', '25', '412500', '312500']);
+    const rated = computeTable(IR_PART_B, books, 0, { refs: refsOf(t14, 't14'), adjustments: { rate: { movement: '18.75' } } });
+    expect(v(rated, 'tax')).toBe('290625');
+    const loss = computeTable(IR_PART_B, books, 0, { refs: { 't14.pre-tax': { movement: '-500000' } } });
+    expect([v(loss, 'taxable'), v(loss, 'tax')]).toEqual(['-500000', '0']);
+  });
+  it('table 15: the year\'s result, the retained earnings at the start (a balance in a table of movements), dividends; the end matches the balance sheet', () => {
+    const withRetained = [...books.filter((b) => b.account !== '311001'), B('311001', '-9000000', '0'), B('311301', '-1000000', '0')];
+    const t14 = computeTable(IR_T14, withRetained, 0);
+    const t15 = computeTable(IR_T15, withRetained, 0, { refs: refsOf(t14, 't14') });
+    expect([v(t15, 'after-tax'), v(t15, 'opening'), v(t15, 'closing')]).toEqual(['1550000', '1000000', '2550000']);
+    expect(v(t15, 'closing')).toBe(v(computeTable(IR_T16, withRetained, 0), 'retained', 'closing'));
+    expect(v(computeTable(IR_T15, withRetained, 0, { refs: refsOf(t14, 't14'), adjustments: { dividends: { movement: '400000' } } }), 'closing')).toBe('2150000');
   });
 });

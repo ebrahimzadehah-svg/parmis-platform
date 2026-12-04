@@ -13,7 +13,7 @@ import { FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 
 type Measure = 'movement' | 'opening' | 'closing';
-interface Line { key: string; label: string; kind: 'sum' | 'formula' | 'manual' | 'heading'; total: boolean; values: Record<string, string>; computed: Record<string, string>; accounts: string[]; adjusted: boolean; prefixes: string[] | null; mapped: boolean }
+interface Line { key: string; label: string; kind: 'sum' | 'formula' | 'manual' | 'heading' | 'ref' | 'percent'; total: boolean; unit: 'amount' | 'percent'; values: Record<string, string>; computed: Record<string, string>; accounts: string[]; adjusted: boolean; prefixes: string[] | null; mapped: boolean }
 interface Table { key: string; title: string; measures: Measure[]; lines: Line[]; uncovered: { account: string; name: string | null }[] }
 interface Return { form: string; year: number; state: 'draft' | 'final'; version: number; book: { currency: string; decimals: number }; banks: { code: string; name: string; bank: string | null; iban: string | null; opening: string; debit: string; credit: string; closing: string }[]; t10: { project: string; name: string; income: string; advances: string }[]; tables: Table[]; booksResult: string; warnings: { code: string; detail: string }[]; adjustments: { key: string; value: string; reason: string; by: string; at: string }[]; can: { write: boolean; finalize: boolean; reopen: boolean; mapping: boolean } }
 
@@ -84,7 +84,7 @@ function ReturnOf({ le, yearId, years, onYear }: { le: string; yearId: string; y
               <tbody className="divide-y divide-line">{tb.lines.map((l) => (
                 <tr key={l.key} className={`[&>td]:px-3 [&>td]:py-1.5 ${l.kind === 'heading' ? 'bg-surface-2 font-medium' : l.total ? 'font-medium' : ''}`} data-form-line={`${tb.key}.${l.key}`}>
                   <td>{l.label}{l.adjusted && <> <Badge tone="warning">{X.adjusted}</Badge></>}{l.accounts.length > 0 && <span className="block text-2xs text-fg-3" dir="ltr">{l.accounts.join(' · ')}</span>}</td>
-                  {tb.measures.map((m) => <td key={m} className="num" data-value={m}>{l.kind === 'heading' ? '' : n(l.values[m])}</td>)}
+                  {tb.measures.map((m) => <td key={m} className="num" data-value={m}>{l.kind === 'heading' ? '' : l.unit === 'percent' ? fill(X.pct, { n: fmt.qty(Number(l.values[m] ?? 0)) }) : n(l.values[m])}</td>)}
                   <td className="whitespace-nowrap text-end">
                     {d.state === 'draft' && d.can.write && (l.kind === 'sum' || l.kind === 'manual') && tb.measures.map((m) => <Button key={m} size="sm" variant="ghost" onClick={() => setEditing({ table: tb, line: l, measure: m })} data-adjust={m}>{tb.measures.length > 1 ? `${X.adjust} · ${X.measures[m]}` : X.adjust}</Button>)}
                     {d.state === 'draft' && d.can.mapping && l.kind === 'sum' && <Button size="sm" variant="ghost" onClick={() => setMapping({ table: tb, line: l })} data-map>{X.map}</Button>}
@@ -107,7 +107,7 @@ function AdjustDialog({ le, yearId, version, x, onClose }: { le: string; yearId:
   const X = t.taxReturn;
   const [value, setValue] = useState(x.line.values[x.measure] ?? '0'); const [reason, setReason] = useState('');
   const clean = value.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (c) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
-  const ok = /^-?\d+(\.\d+)?$/.test(clean) && reason.trim().length >= 5;
+  const ok = /^-?\d+(\.\d+)?$/.test(clean) && reason.trim().length >= 5 && (x.line.unit !== 'percent' || (Number(clean) >= 0 && Number(clean) <= 100));
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${X.adjust} · ${x.line.label}`} description={fill(X.adjustHelp, { c: fmt.num(Number(x.line.computed[x.measure] ?? 0)) })} submitLabel={t.common.save} canSubmit={ok}
       onSubmit={async () => { await api('PUT', `/finance/entities/${le}/tax-returns/${yearId}/adjustments`, { body: { table: x.table.key, line: x.line.key, measure: x.measure, value: clean, reason: reason.trim(), expectedVersion: version } }); invalidate('finance'); onClose(); }}>

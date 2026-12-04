@@ -3381,6 +3381,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await txr.setMapping(ctxOf(pm), leY, { table: 't14', line: 'marketing', prefixes: null });
       await txr.adjust(ctxOf(planner), leY, y1405.id, { table: 't14', line: 'tax', measure: 'movement', value: '375000', reason: 'Tax at 25% of the result, per our tax expert', expectedVersion: 0 });
       const d2 = await txr.view(ctxOf(pm), leY, y1405.id);
+      const badRate = await slug(txr.adjust(ctxOf(planner), leY, y1405.id, { table: 'b', line: 'rate', measure: 'movement', value: '125', reason: 'not a rate', expectedVersion: (d2 as { version: number }).version }));
+      record('tax return part B: the pre-tax result 1,500,000 from table 14 at the default 25% gives a draft tax of 375,000; table 15 carries the result after tax; a rate above 100 is refused (ADR-077)',
+        tv(d2, 'b', 'pre-tax', 'movement') === '1500000' && tv(d2, 'b', 'rate', 'movement') === '25' && tv(d2, 'b', 'tax', 'movement') === '375000' && tv(d2, 'b', 'payable', 'movement') === '375000' && tv(d2, 't15', 'after-tax', 'movement') === '1125000' && badRate === 'validation',
+        JSON.stringify({ b: ['pre-tax', 'taxable', 'rate', 'tax', 'payable'].map((k) => tv(d2, 'b', k, 'movement')), t15: tv(d2, 't15', 'after-tax', 'movement'), badRate }));
       const formulaAdj = await slug(txr.adjust(ctxOf(planner), leY, y1405.id, { table: 't14', line: 'after-tax', measure: 'movement', value: '1', reason: 'not a figure line', expectedVersion: (d2 as { version: number }).version }));
       const accFinal = await slug(txr.finalize(ctxOf(planner), leY, y1405.id, (d2 as { version: number }).version));
       await txr.finalize(ctxOf(pm), leY, y1405.id, (d2 as { version: number }).version);
