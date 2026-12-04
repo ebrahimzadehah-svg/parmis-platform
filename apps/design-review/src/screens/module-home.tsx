@@ -6,10 +6,10 @@
    "reduce motion". */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  ArrowDownRight, ArrowUpRight, BadgeCheck, Moon, Sun, Sunset, Building2, FolderKanban, PackageCheck, PenTool, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
+  ArrowDownRight, ArrowUpRight, BadgeCheck, Building2, FolderKanban, PackageCheck, PenTool, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
   Plus, Receipt, ShieldAlert, Sparkles, Users, Wallet,
 } from 'lucide-react';
-import { cn, FlowDiagram, ProgressChart, Sparkline, type FlowTone } from '@pax/ui';
+import { cn, FlowDiagram, MoonGlyph, moonPhase, ProgressChart, Sparkline, SunGlyph, type FlowTone } from '@pax/ui';
 import { Shell } from '../shell/shell';
 import { useFmt, useL, tri, type Tri } from '../lib/i18n';
 import { Av } from '../ui/kit';
@@ -184,8 +184,14 @@ const rise = (i: number): CSSProperties => ({ animationDelay: `${60 + i * 55}ms`
 /* The owner (1405/09/14): instead of a glow, a small sun by day, a sunset at dusk and a moon at night, with the time.
    The time that matters: the reader's own, and the other place the company works in (Tehran and Paris), so a manager
    in Paris knows what time it is on the Iranian site. Quiet, small, updated every half minute. */
+const SKY_NAMES: Record<string, Tri> = {
+  new: tri('ماه نو', 'New moon', 'Nouvelle lune'), 'waxing-crescent': tri('هلال رو به رشد', 'Waxing crescent', 'Premier croissant'), 'first-quarter': tri('تربیع اول', 'First quarter', 'Premier quartier'),
+  'waxing-gibbous': tri('رو به بدر', 'Waxing gibbous', 'Gibbeuse croissante'), full: tri('ماه کامل', 'Full moon', 'Pleine lune'), 'waning-gibbous': tri('پس از بدر', 'Waning gibbous', 'Gibbeuse décroissante'),
+  'last-quarter': tri('تربیع دوم', 'Last quarter', 'Dernier quartier'), 'waning-crescent': tri('هلال رو به کاهش', 'Waning crescent', 'Dernier croissant'),
+};
+
 function DayClock() {
-  const { t, lang } = useL();
+  const { t, L, lang } = useL();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 30_000); return () => window.clearInterval(id); }, []);
   const loc = lang === 'fa' ? 'fa-IR-u-nu-arabext' : lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -198,10 +204,15 @@ function DayClock() {
   const date = `${part('weekday')} ${part('day')} ${part('month')} ${part('year')}`;
   const CITY: Record<string, string> = { 'Asia/Tehran': t('تهران', 'Tehran', 'Téhéran'), 'Europe/Paris': t('پاریس', 'Paris', 'Paris') };
   const h = now.getHours();
-  const phase = h >= 6 && h < 17 ? { Icon: Sun, color: 'var(--viz-warning)', name: t('روز', 'day', 'jour') } : h >= 17 && h < 20 ? { Icon: Sunset, color: '#FC7840', name: t('غروب', 'dusk', 'crépuscule') } : { Icon: Moon, color: 'color-mix(in oklab, var(--fg) 75%, #7C83F2)', name: t('شب', 'night', 'nuit') };
+  const moon = moonPhase(now);
+  const MOON = SKY_NAMES;
+  const day = h >= 6 && h < 17; const dusk = h >= 17 && h < 20;
+  const moonName = `${L(MOON[moon.name]!)} · ${new Intl.NumberFormat(loc, { style: 'percent' }).format(moon.illumination)}`;
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-2" data-day-clock>
-      <phase.Icon aria-label={phase.name} className="size-4 shrink-0" style={{ color: phase.color }} />
+      {day ? <SunGlyph label={t('روز', 'Day', 'Jour')} /> : dusk ? <SunGlyph setting label={t('غروب', 'Dusk', 'Crépuscule')} /> : <MoonGlyph at={now} label={moonName} />}
+      {!day && !dusk && <span title={moonName}>{L(MOON[moon.name]!)}</span>}
+      {!day && !dusk && <span className="text-fg-3">·</span>}
       <span>{CITY[here] ? `${CITY[here]} ` : ''}<span className="num font-[510] text-fg">{time()}</span></span>
       <span className="text-fg-3">·</span><span>{date}</span>
       <span className="text-fg-3">·</span><span>{other.name} <span className="num font-[510] text-fg">{time(other.tz)}</span></span>
@@ -337,6 +348,16 @@ export function ModuleHomeScreen() {
             ))}
           </section>
 
+        {/* review only: every sky the header can show, so the owner sees the sun at night and the moon by day */}
+        <section className="rounded-[var(--radius-card)] border border-dashed border-line bg-surface p-4" data-sky-samples>
+          <h2 className="mb-3 text-[13px] font-[510] text-fg">{t('نمونه‌ی آسمانِ سرصفحه (فقط برای بازبینی)', 'Every sky of the header (review only)', 'Tous les ciels de l\'en-tête (revue)')}</h2>
+          <div className="flex flex-wrap items-end gap-6 text-center text-2xs text-fg-2">
+            <div className="flex flex-col items-center gap-1.5"><SunGlyph size={44} label="day" /><span>{t('روز', 'Day', 'Jour')}</span></div>
+            <div className="flex flex-col items-center gap-1.5"><SunGlyph size={44} setting label="dusk" /><span>{t('غروب', 'Dusk', 'Crépuscule')}</span></div>
+            {[0, 3.7, 7.4, 11, 14.8, 18.5, 22.1, 25.8].map((d) => { const at = new Date(Date.UTC(2024, 3, 8, 18, 21) + d * 86_400_000); return (
+              <div key={d} className="flex flex-col items-center gap-1.5"><MoonGlyph size={44} at={at} label="moon" /><span>{L(SKY_NAMES[moonPhase(at).name]!)}</span></div>); })}
+          </div>
+        </section>
         <p className="text-center text-2xs text-fg-3">{lang === 'fa' ? 'نمونه‌ی طراحی با داده‌ی ساختگی؛ با «کاهش حرکت» در تنظیمات سیستم، همه‌ی حرکت‌ها خاموش می‌شوند.' : 'Design sample with synthetic data; with "reduce motion" in the system settings, all motion is off.'}</p>
       </div>
     </Shell>
