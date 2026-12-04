@@ -49,3 +49,10 @@ describe('app tabs', () => {
     expect(wantsNewTab({ metaKey: false, ctrlKey: false, button: 0 })).toBe(false);
   });
 });
+
+import { greetingOf } from '../src/lib/now';
+describe('the greeting of the moment (ADR-083)', () => {
+  it('morning from 5 to noon, afternoon to 18, evening otherwise (never "good morning" at midnight)', () => {
+    expect([0, 4, 5, 11, 12, 17, 18, 23].map(greetingOf)).toEqual(['goodEvening', 'goodEvening', 'goodMorning', 'goodMorning', 'goodAfternoon', 'goodAfternoon', 'goodEvening', 'goodEvening']);
+  });
+});

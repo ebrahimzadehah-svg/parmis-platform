@@ -2,7 +2,8 @@
    state), my requests, the projects I can see with their real schedule figures, then notifications, set-up steps and
    modules. Only real data: nothing is shown for a module the company does not have, and no figure is invented. */
 import { ArrowUpRight, Bell, CalendarRange, CheckCheck, CheckCircle2, Circle, Clock, FilePlus2, FolderKanban, Hourglass, LayoutGrid, Plus, TriangleAlert, ListChecks } from 'lucide-react';
-import { Button, cn, PageHero } from '@pax/ui';
+import { Button, cn, PageHero, HeadingIcon } from '@pax/ui';
+import { NowLine } from '@/lib/now';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -22,7 +23,7 @@ export function Card({ title, icon, actions, children, flush, className }: { tit
   return (
     <section className={cn('flex min-w-0 flex-col rounded-[var(--radius-card)] border border-line bg-surface', className)}>
       <header className="flex min-h-11 items-center justify-between gap-3 border-b border-line px-4 py-2">
-        <h2 className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold [&_svg]:size-4 [&_svg]:text-fg-2">{icon}{title}</h2>
+        <h2 className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold">{icon && <HeadingIcon icon={icon} />}{title}</h2>
         {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </header>
       <div className={cn(flush ? '' : 'p-4', 'min-h-0 flex-1')}>{children}</div>
@@ -41,7 +42,7 @@ export function HomePage() {
   const today = new Date();
   return (
     <Shell crumbs={[{ label: t.home.today }]}>
-      <PageHero icon={<CalendarRange />} title={<>{t.home.greeting.split('{name}')[0]}<bdi data-greeting-name>{ready.user.displayName}</bdi>{t.home.greeting.split('{name}')[1] ?? ''}</>}
+      <PageHero kicker={<NowLine />} icon={<CalendarRange />} title={<>{t.home.greeting.split('{name}')[0]}<bdi data-greeting-name>{ready.user.displayName}</bdi>{t.home.greeting.split('{name}')[1] ?? ''}</>}
         sub={<><span className="font-medium">{fmt.date(today)}</span> · {counts.inbox ? fill(t.home.summary, { n: fmt.num(counts.inbox), o: fmt.num(overdue) }) : t.home.summaryNone}</>}>
         <div className="flex flex-wrap gap-2">
           {can('workflow.general.submit') && <Button size="sm" variant="secondary" onClick={() => navigate('/inbox', { new: '1' })}><FilePlus2 className="size-3.5" />{t.inbox.newRequest}</Button>}

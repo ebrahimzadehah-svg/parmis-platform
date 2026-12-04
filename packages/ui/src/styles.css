@@ -17,6 +17,15 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
+  /* ADR-083: heading icons, one colour per kind of section */
+  --head-work: #5e6ad2;
+  --head-docs: #2f7fd6;
+  --head-money: #1f8a3a;
+  --head-time: #a67c00;
+  --head-safety: #d9622b;
+  --head-people: #8b5cd6;
+  --head-quality: #0a8494;
+  --head-system: #6b6f78;
   /* neutrals (owner palette) */
   --bg: #fafafa;
   --surface: #ffffff;
@@ -90,6 +99,14 @@
 }
 
 [data-theme="dark"] {
+  --head-work: #8c92f5;
+  --head-docs: #4ea7fc;
+  --head-money: #4cb782;
+  --head-time: #f0bf00;
+  --head-safety: #fc7840;
+  --head-people: #b78cf0;
+  --head-quality: #4fc9d9;
+  --head-system: #8a8f98;
   --bg: #08090a;
   --surface: #0f1011;
   --surface-2: #16171a;

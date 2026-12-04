@@ -80,3 +80,16 @@ test('one menu: inside finance the side menu is the finance menu; All modules re
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Finance sections' })).toHaveCount(0);
 });
+
+test('coloured heading icons (ADR-083, option A): the icon alone, in the colour of what the section is about', async ({ page }) => {
+  await page.goto('/?lang=en#/');
+  const kind = (title: string) => page.locator('h2').filter({ hasText: title }).first().locator('[data-heading-kind]').getAttribute('data-heading-kind');
+  expect(await kind('My tasks')).toBe('work');
+  expect(await kind('Latest notifications')).toBe('safety');
+  expect(await kind('Modules in your subscription')).toBe('system');
+  /* option A: no tile behind the icon, and its colour is the kind's colour, not the text's */
+  const icon = page.locator('h2').filter({ hasText: 'My tasks' }).first().locator('[data-heading-kind]');
+  const [color, bg, text] = await icon.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor, getComputedStyle(e.closest('h2')!).color]);
+  expect(bg).toBe('rgba(0, 0, 0, 0)');
+  expect(color).not.toBe(text);
+});

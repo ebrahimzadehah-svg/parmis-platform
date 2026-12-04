@@ -138,15 +138,15 @@ export function AsideStat({ icon, label, children, tone }: { icon?: ReactNode; l
 }
 
 /** The header of a list or workspace page, in the same language as the record hero (ADR-051 expressive layer). */
-export function PageHero({ title, sub, icon, children, tone = 'accent', className }: { title: ReactNode; sub?: ReactNode; icon?: ReactNode; children?: ReactNode; tone?: Tone; className?: string }) {
+export function PageHero({ title, sub, icon, kicker, children, tone = 'accent', className }: { title: ReactNode; sub?: ReactNode; icon?: ReactNode; kicker?: ReactNode; children?: ReactNode; tone?: Tone; className?: string }) {
   const style = { '--hero': TONE_VAR[tone] } as CSSProperties;
   return (
     <header style={style} className={cn('relative mb-4 mt-5 overflow-hidden rounded-2xl border border-line bg-surface', className)}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_160%_at_0%_0%,color-mix(in_srgb,var(--hero)_5%,transparent)_0%,transparent_60%)] rtl:bg-[radial-gradient(90%_160%_at_100%_0%,color-mix(in_srgb,var(--hero)_5%,transparent)_0%,transparent_60%)]" />
       <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)] rtl:bg-[linear-gradient(270deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)]" />
       <div className="relative flex flex-wrap items-center gap-4 px-5 pb-4 pt-5">
         {icon && <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--hero)] text-white shadow-sm [&_svg]:size-5">{icon}</span>}
         <div className="min-w-0 flex-1">
+          {kicker && <div className="mb-2">{kicker}</div>}
           <h1 className="text-balance break-words text-2xl font-bold leading-tight tracking-[-0.02em] text-fg [overflow-wrap:anywhere]">{title}</h1>
           {sub && <div className="mt-1 text-sm text-fg-2">{sub}</div>}
         </div>

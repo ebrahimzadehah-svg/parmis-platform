@@ -12,6 +12,8 @@ import { href, navigate, useRoute } from '@/lib/router';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Decimal } from '@pax/domain';
 import { Shell, type ModuleNav } from '@/shell/shell';
+import { useReady } from '@/lib/session';
+import { NowLine, ZONE_OF_COUNTRY } from '@/lib/now';
 import { Loaded, PageHeader } from '../common';
 import { ChequesView, TreasuryView } from './treasury';
 import { ReconciliationView } from './reconciliation';
@@ -36,6 +38,7 @@ const D = (v: string | number | null | undefined) => { try { return new Decimal(
 
 export function FinancePage() {
   const { t } = useT();
+  const { ready } = useReady();
   const f = t.finance;
   const route = useRoute();
   const r = useResource((signal) => api<{ items: Entity[] }>('GET', '/finance/entities', { signal }), [], ['finance']);
@@ -63,7 +66,7 @@ export function FinancePage() {
         if (!e) return <Panel><p className="p-2 text-sm text-fg-2">{f.noEntity}</p></Panel>;
         return (
           <>
-            <PageHeader title={f.title} sub={e.book ? fill(f.bookSub, { s: f.standards[e.book.standard], c: e.book.currency, k: f.calendars[e.book.calendar] }) : f.notSetUp}>
+            <PageHeader kicker={<NowLine name={ready.user.displayName} zones={d.items.map((x) => ZONE_OF_COUNTRY[x.country]).filter((z): z is string => !!z)} />} title={f.title} sub={e.book ? fill(f.bookSub, { s: f.standards[e.book.standard], c: e.book.currency, k: f.calendars[e.book.calendar] }) : f.notSetUp}>
               {d.items.length > 1 && <select aria-label={f.entity} value={e.id} onChange={(x) => setSel(x.target.value)} className="h-ctl rounded-lg border border-line-input bg-surface px-2 text-sm">{d.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
             </PageHeader>
             {e.book ? <Books e={e} book={e.book} /> : <Setup e={e} />}

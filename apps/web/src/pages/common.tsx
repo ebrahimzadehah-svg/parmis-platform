@@ -43,8 +43,8 @@ export function usePeople() {
   return (id: string | null | undefined) => (id ? map.get(id) || null : null);
 }
 
-export function PageHeader({ title, sub, children, icon }: { title: string; sub?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
-  return <PageHero title={title} sub={sub} icon={icon}>{children}</PageHero>;
+export function PageHeader({ title, sub, children, icon, kicker }: { title: string; sub?: ReactNode; children?: ReactNode; icon?: ReactNode; kicker?: ReactNode }) {
+  return <PageHero title={title} sub={sub} icon={icon} kicker={kicker}>{children}</PageHero>;
 }
 
 /* Role names are stored per language ({fa, en, fr}); fall back to English, then the key */

@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react';
 import { Check, Clock } from 'lucide-react';
 import { cn } from '../cn';
+import { HeadingIcon, type HeadingKind } from './heading-icon';
 import { toneClass, type Tone } from '../components/primitives';
 
 /* Generic page building blocks (DESIGN.md §4 and §6): panel, page title, KPI tile, approval timeline. */
 
 /** Card with a 40-px header: white surface, 1-px border, 8-px radius, no shadow. */
 export function Panel({
-  title, meta, actions, icon, children, className, bodyClassName, flush, id,
+  title, meta, actions, icon, kind, children, className, bodyClassName, flush, id,
 }: {
+  /** what the section is about, when its icon does not say it (ADR-083) */
+  kind?: HeadingKind;
   title?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
@@ -24,7 +27,7 @@ export function Panel({
     <section id={id} className={cn('flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.04)]', className)}>
       {title && (
         <header className="flex min-h-12 items-center gap-2.5 border-b border-line px-4 py-2">
-          {icon && <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text [&_svg]:size-4">{icon}</span>}
+          {icon && <HeadingIcon icon={icon} kind={kind} />}
           <h2 className="truncate text-[15px] font-bold tracking-[-0.01em] text-fg">{title}</h2>
           {meta !== undefined && <span className="num truncate text-xs text-fg-2">{meta}</span>}
           {actions && <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>}

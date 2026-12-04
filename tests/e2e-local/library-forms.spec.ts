@@ -718,6 +718,12 @@ test('finance home: figures, progress, ratio, work, activity, connections, one m
   await expect(page.locator('[data-figure="receivable"]')).toHaveText('7,200,000');
   await expect(page.locator('[data-work-item="vouchers-to-check"]')).toContainText('3');
   await expect(page.locator('[data-work-item="vouchers-to-post"]')).toHaveCount(0);
+  /* ADR-083: the line of the moment: the sky first (a sun or tonight's moon), the greeting, the time, the date, and
+     Tehran's time when the reader is elsewhere (the books are Iranian) */
+  const nowLine = page.locator('[data-now-line]');
+  await expect(nowLine.locator('svg[data-moon], svg[data-sun]')).toHaveCount(1);
+  await expect(nowLine).toContainText(/Good (morning|afternoon|evening), /);
+  await expect(nowLine).toContainText(/\d{1,2}:\d{2}/);
   /* ADR-081: the period's vouchers moving to posted, with today's figures (mock: day 20 of 31) */
   const prog = page.locator('[data-progress]');
   await expect(prog.getByRole('img', { name: 'This period’s vouchers' })).toBeVisible();
