@@ -251,6 +251,14 @@ export class FinanceService {
   }
   async bookOf(db: Kysely<any>, le: string) { return this.needBook(db, le); }
   tenantDb(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+  /* one permission at the legal entity (for the other parts of finance) */
+  async can(ctx: RequestContext, le: string, permission: string): Promise<boolean> { return (await this.authz.check(ctx, permission, { projectId: null, legalEntityId: le, orgUnitId: null } as never)).allowed; }
+  /* a detail account written in a transaction (created or renamed) */
+  async saveDetailIn(trx: Kysely<any>, le: string, me: string, code: string, name: string, type: string, nationalId: string | null): Promise<void> {
+    const cur = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();
+    if (cur) await trx.updateTable('fin_details').set((eb) => ({ name, type, national_id: nationalId, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
+    else await trx.insertInto('fin_details').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, type, national_id: nationalId, active: true, created_by: toBin(me), updated_by: toBin(me) }).execute();
+  }
 
   private async voucherRow(ctx: RequestContext, id: string) {
     const db = this.database.tenant(ctx);

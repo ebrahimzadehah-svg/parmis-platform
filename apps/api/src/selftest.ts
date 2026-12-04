@@ -3052,6 +3052,49 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const rec2 = await br.reconciliation(ctxOf(planner), le, b01.id, '2026-05-31', '11450000');
       record('bank reconciliation: unmatched and matched again by hand; different amounts or a line already matched are refused (ADR-065)',
         wrongPair === 'amounts-differ' && twice === 'invalid-state' && rec2.matched === 3 && rec2.matchedLines.some((x) => x.id === wd.id && x.method === 'manual'), `${wrongPair} ${twice}`);
+      /* ---------- F-3a: parties, invoices, taxes and deductions, settlement, aging (ADR-066) ---------- */
+      const { InvoiceService } = await import('./modules/finance/application/invoice.service');
+      const iv = app.get(InvoiceService);
+      const codes = await iv.codes(ctxOf(planner), le);
+      record('invoices: the company starts from draft tax and deduction codes of its standard (VAT 10 %, retention, insurance, withholding) (ADR-066)',
+        codes.items.find((c) => c.code === 'VAT')?.rate === '10' && codes.items.every((c) => c.draft) && codes.items.some((c) => c.code === 'RET' && c.kind === 'deduction') && !codes.can.manage, JSON.stringify(codes.items.map((c) => [c.code, c.rate])));
+      await iv.saveParty(ctxOf(planner), le, { code: 'C-010', name: 'Client Co', role: 'customer', nationalId: '10101010101', iban: 'IR820540102680020817909002', paymentDays: 30 });
+      const chg = await iv.saveParty(ctxOf(planner), le, { code: 'C-010', name: 'Client Co', role: 'customer', nationalId: '10101010101', iban: 'IR060120000000000000000001', paymentDays: 30 });
+      const p1 = (await iv.parties(ctxOf(pm), le)).items.find((x) => x.code === 'C-010')!;
+      const accApprove = await slug(iv.decideBank(ctxOf(planner), le, 'C-010', true));
+      await iv.decideBank(ctxOf(pm), le, 'C-010', true);
+      await iv.saveParty(ctxOf(pm), le, { code: 'C-010', name: 'Client Co', role: 'customer', nationalId: '10101010101', iban: 'IR820540102680020817909002', paymentDays: 30 });
+      const selfApprove = await slug(iv.decideBank(ctxOf(pm), le, 'C-010', true));
+      const p2 = (await iv.parties(ctxOf(pm), le)).items.find((x) => x.code === 'C-010')!;
+      record('invoices: a party\'s bank change waits for a second person; the accountant or the person who changed it does not approve it (D-80, ADR-066)',
+        chg.pendingBankChange && p1.iban === 'IR820540102680020817909002' && p1.pendingIban === 'IR060120000000000000000001' && accApprove === 'permission-denied' && selfApprove === 'permission-denied' && p2.iban === 'IR060120000000000000000001' && p2.pendingIban === 'IR820540102680020817909002',
+        JSON.stringify({ p1: [p1.iban, p1.pendingIban], accApprove, selfApprove, p2: [p2.iban, p2.pendingIban] }));
+      const invIn = { kind: 'sales' as const, partyCode: 'C-010', partyAccount: '111201', date: '2026-05-20', reference: 'IPC-3', description: 'Interim payment certificate 3', deductions: ['RET', 'INS'], lines: [
+        { description: 'Concrete works', quantity: '120', unitPrice: '250000', account: '411003', taxes: ['VAT'] }, { description: 'Exempt item', quantity: '1', unitPrice: '1000000', account: '411003', taxes: [] }] };
+      const inv1 = await iv.create(ctxOf(planner), le, invIn);
+      const accIssue = await slug(iv.issue(ctxOf(planner), inv1.id, (await iv.get(ctxOf(planner), inv1.id)).version));
+      const is1 = await iv.issue(ctxOf(pm), inv1.id, (await iv.get(ctxOf(pm), inv1.id)).version);
+      const g1 = await iv.get(ctxOf(pm), inv1.id);
+      const iv1v = await fin.voucher(ctxOf(pm), is1.voucherId);
+      const editIssued = await slug(iv.update(ctxOf(planner), inv1.id, { ...invIn, expectedVersion: g1.version }));
+      const amt = (acc: string, side: 'debit' | 'credit') => iv1v.lines.filter((l) => l.account === acc).reduce((n, l) => n + Number(l[side]), 0);
+      record('invoices: issued by the chief accountant (not the accountant): numbered, its voucher a draft — customer 29,350,000, retention 3,100,000 and insurance 1,550,000 debited, revenue 31,000,000 and VAT 3,000,000 credited; never edited after (ADR-066)',
+        accIssue === 'permission-denied' && is1.number === 1 && g1.dueDate === '2026-06-19' && g1.totals.payable === '29350000' && iv1v.state === 'draft' && iv1v.kind === 'system' && amt('111201', 'debit') === 29350000 && amt('111206', 'debit') === 3100000 && amt('111207', 'debit') === 1550000 && amt('411003', 'credit') === 31000000 && amt('211105', 'credit') === 3000000 && editIssued === 'invalid-state',
+        JSON.stringify({ accIssue, n: is1.number, due: g1.dueDate, pay: g1.totals.payable, editIssued }));
+      const overCredit = await slug(iv.creditNote(ctxOf(pm), inv1.id, { date: '2026-05-25', reason: 'Quantity measured again', lines: [{ index: 0, quantity: '121' }] }));
+      const cn = await iv.creditNote(ctxOf(pm), inv1.id, { date: '2026-05-25', reason: 'Quantity measured again', lines: [{ index: 0, quantity: '20' }] });
+      const cnv = await fin.voucher(ctxOf(pm), cn.voucherId);
+      const overAgain = await slug(iv.creditNote(ctxOf(pm), inv1.id, { date: '2026-05-26', reason: 'Too much again', lines: [{ index: 0, quantity: '101' }] }));
+      record('invoices: a credit note reverses part of an issued invoice in its own series (payable 4,750,000), never more than was invoiced (ADR-066)',
+        overCredit === 'validation' && overAgain === 'validation' && cn.number === 1 && cnv.lines.find((l) => l.account === '111201')?.credit === '4750000' && cnv.lines.find((l) => l.account === '411003')?.debit === '5000000', `${overCredit} ${overAgain} ${cn.number}`);
+      await iv.allocate(ctxOf(planner), le, rc.id, [{ invoiceId: inv1.id, amount: '3000000' }]);
+      const overAlloc = await slug(iv.allocate(ctxOf(planner), le, rc.id, [{ invoiceId: inv1.id, amount: '1' }]));
+      const wrongSide = await slug(iv.allocate(ctxOf(planner), le, py.id, [{ invoiceId: inv1.id, amount: '1' }]));
+      const ag = await iv.aging(ctxOf(pm), le, 'sales', '2026-08-01');
+      const agC = ag.parties.find((x) => x.party === 'C-010');
+      record('invoices: a receipt is allocated to the invoice (not more than the receipt, not from a payment); the aging puts the open amount 43 days late and the credit note against it (ADR-066)',
+        overAlloc === 'over-allocation' && wrongSide === 'validation' && (await iv.list(ctxOf(pm), le, { kind: 'sales' })).items.find((x) => x.id === inv1.id)?.open === '26350000' && agC?.buckets['31-60'] === '26350000' && agC.buckets['61-90'] === '-4750000' && agC.total === '21600000',
+        JSON.stringify({ overAlloc, wrongSide, ag: agC }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */

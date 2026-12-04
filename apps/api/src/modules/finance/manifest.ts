@@ -4,7 +4,7 @@ import { defineManifest } from '@pax/shared';
    France. Step F-1: the general ledger (chart, floating details, fiscal years and periods, vouchers, reports). */
 export const manifest = defineManifest({
   id: 'finance',
-  version: '0.3.0',
+  version: '0.4.0',
   kind: 'business',
   tablePrefix: 'fin_',
   entitlement: 'finance',
@@ -24,8 +24,12 @@ export const manifest = defineManifest({
     'finance.treasury.write',
     /* ADR-064: the banks and cash boxes and the cheque accounts */
     'finance.treasury.manage',
+    /* ADR-066: draft invoices, parties and allocations */
+    'finance.invoice.write',
+    /* ADR-066: issue invoices and credit notes, set tax codes, approve a party's bank change */
+    'finance.invoice.issue',
   ],
   /* posting fixes the books; closing a period fixes everything in it */
-  sensitivePermissions: ['finance.voucher.post', 'finance.period.manage', 'finance.treasury.write', 'finance.treasury.manage'],
+  sensitivePermissions: ['finance.voucher.post', 'finance.period.manage', 'finance.treasury.write', 'finance.treasury.manage', 'finance.invoice.issue'],
   events: { emits: [], consumes: [] },
 });

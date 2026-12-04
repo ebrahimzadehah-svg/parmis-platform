@@ -324,3 +324,41 @@ test('bank reconciliation: the difference, a match by hand, a statement previewe
   await expect(page.locator('[data-statement-result="imported"]')).toContainText('Matched: 3');
   expect(bodies).toEqual(['preview', 'import']);
 });
+
+/* ADR-066: a sales invoice written with the totals the server will compute (VAT on a line, retention and insurance),
+   sent; a draft issued with its version; a party's bank change approved by another person; the aging by bucket */
+test('invoices: totals while writing, a draft issued, a bank change approved, the aging', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Invoices' }).click();
+  await expect(page.locator('[data-invoice-row="IPC-3"]')).toContainText('26,350,000');
+  let sent: unknown = null;
+  await page.route('**/v1/finance/entities/le1/invoices', async (r) => { if (r.request().method() === 'POST') { sent = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x"}', contentType: 'application/json' }); } else await r.fallback(); });
+  await page.locator('[data-new-invoice]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Party').selectOption('C-010');
+  await dlg.getByLabel('Date', { exact: true }).fill('2026-05-20');
+  await dlg.getByLabel('Line 1').fill('Concrete works');
+  await dlg.getByLabel('Qty 1').fill('120');
+  await dlg.getByLabel('Unit price 1').fill('250,000');
+  await dlg.getByRole('button', { name: 'Add a line' }).click();
+  await dlg.getByLabel('Line 2').fill('Exempt item');
+  await dlg.getByLabel('Unit price 2').fill('1000000');
+  await dlg.getByLabel('Tax 2').selectOption('');
+  await dlg.getByLabel(/سپرده/).check();
+  await dlg.getByLabel(/کسر بیمه/).check();
+  await expect(dlg.locator('[data-payable]')).toHaveText('29,350,000');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => (sent as { lines?: unknown[] } | null)?.lines?.length).toBe(2);
+  expect(sent).toMatchObject({ kind: 'sales', partyCode: 'C-010', partyAccount: '111201', deductions: ['RET', 'INS'], lines: [{ description: 'Concrete works', quantity: '120', unitPrice: '250000', account: '411003', taxes: ['VAT'] }, { description: 'Exempt item', quantity: '1', unitPrice: '1000000', taxes: [] }] });
+  let issued: unknown = null;
+  await page.route('**/v1/finance/invoices/*/issue', async (r) => { issued = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"number":2,"voucherId":"v9"}', contentType: 'application/json' }); });
+  await page.locator('[data-invoice-row="IPC-4"] [data-issue]').click();
+  await expect.poll(() => issued).toEqual({ expectedVersion: 1 });
+  await page.getByRole('radio', { name: 'Parties' }).click();
+  let bank: unknown = null;
+  await page.route('**/v1/finance/entities/le1/parties/*/bank', async (r) => { bank = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-party-row="C-010"] [data-approve-bank]').click();
+  await expect.poll(() => bank).toEqual({ approve: true });
+  await page.getByRole('radio', { name: 'Aging' }).click();
+  await expect(page.locator('[data-aging-row="C-010"] [data-bucket="31-60"]')).toContainText('26,350,000');
+});

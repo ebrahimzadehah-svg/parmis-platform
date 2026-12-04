@@ -2,3 +2,4 @@
 export {};
 export { TreasuryService } from './application/treasury.service';
 export { BankReconciliationService } from './application/bank-reconciliation.service';
+export { InvoiceService } from './application/invoice.service';
