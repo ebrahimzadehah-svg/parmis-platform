@@ -48,3 +48,4 @@ export * from './bank-reconciliation';
 export * from './invoicing';
 export * from './petty-cash';
 export * from './payments';
+export * from './amortization';

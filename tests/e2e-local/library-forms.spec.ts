@@ -416,3 +416,27 @@ test('payments: approve a request, make a batch without the payee whose bank cha
   await page.getByRole('dialog').getByRole('button', { name: 'Record as paid' }).click();
   await expect.poll(() => paid).toEqual({ date: '2026-05-31', expectedVersion: 2 });
 });
+
+/* ADR-069: amortization: a schedule's progress and booked periods; a new schedule shows its per-period amounts and is
+   sent; booking through a date is sent */
+test('amortization: progress, a new schedule with its plan, booking through a date', async ({ page }) => {
+  await page.goto('/?lang=en#/finance');
+  await page.getByRole('radio', { name: 'Amortization' }).click();
+  await expect(page.locator('[data-amortization-row="Annual site insurance"] [data-progress]')).toHaveText('2 / 12');
+  let created: unknown = null;
+  await page.route('**/v1/finance/entities/le1/amortizations', async (r) => { if (r.request().method() === 'POST') { created = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x"}', contentType: 'application/json' }); } else await r.fallback(); });
+  await page.locator('[data-new-amortization]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Description').fill('Office rent paid ahead');
+  await dlg.getByLabel('Total').fill('1000');
+  await dlg.getByLabel('Periods').fill('3');
+  await dlg.getByLabel('Start').fill('2026-05-01');
+  await expect(dlg.locator('[data-plan]')).toHaveText('2 periods of 333, then 334.');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => created).toEqual({ kind: 'expense', description: 'Office rent paid ahead', total: '1000', periods: 3, startDate: '2026-05-01', balanceAccount: '111504', resultAccount: '611109', details: [null] });
+  let booked: unknown = null;
+  await page.route('**/v1/finance/entities/le1/amortizations/book', async (r) => { booked = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"booked":1,"closed":0,"waiting":0}', contentType: 'application/json' }); });
+  await page.getByLabel('Through').fill('2026-07-22');
+  await page.locator('[data-book-amortization]').click();
+  await expect.poll(() => booked).toEqual({ through: '2026-07-22' });
+});

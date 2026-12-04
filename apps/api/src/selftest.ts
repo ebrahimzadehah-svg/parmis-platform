@@ -3159,6 +3159,19 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR820540102680020817909002', paymentDays: 30 });
       const pendingBatch = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [prB.id] }));
       record('payments: a payee whose bank change waits for approval is not put in a batch (D-80, ADR-068)', pendingBatch === 'batch-refused', pendingBatch);
+      /* ---------- F-4c: amortization (ADR-069) ---------- */
+      const { AmortizationService } = await import('./modules/finance/application/amortization.service');
+      const am = app.get(AmortizationService);
+      const badPeriods = await slug(am.create(ctxOf(planner), le, { kind: 'expense', description: 'Annual site insurance', total: '12000000', periods: 1, startDate: '2026-04-10', balanceAccount: '111504', resultAccount: '611109', details: [] }));
+      const treasNo = await slug(am.create(ctxOf(rep2), le, { kind: 'expense', description: 'Annual site insurance', total: '12000000', periods: 12, startDate: '2026-04-10', balanceAccount: '111504', resultAccount: '611109', details: [] }));
+      await am.create(ctxOf(planner), le, { kind: 'expense', description: 'Annual site insurance', total: '12000000', periods: 12, startDate: '2026-04-10', balanceAccount: '111504', resultAccount: '611109', details: [] });
+      const run1 = await am.bookThrough(ctxOf(planner), le, '2026-06-21');
+      const run2 = await am.bookThrough(ctxOf(planner), le, '2026-06-21');
+      const sch = (await am.list(ctxOf(pm), le)).items.find((x) => x.description === 'Annual site insurance')!;
+      const av = await fin.voucher(ctxOf(pm), sch.lines[0]!.voucherId);
+      record('amortization: an annual insurance over twelve periods of the book: the closed first period is skipped and reported, the next two booked (expense debited, prepayment credited, on each period\'s last day), never twice (ADR-069)',
+        badPeriods === 'validation' && treasNo === 'permission-denied' && run1.booked === 2 && run1.closed === 1 && run2.booked === 0 && sch.bookedPeriods === 2 && sch.remaining === '10000000' && sch.lines[0]!.periodEnd === '2026-05-21' && av.state === 'draft' && av.lines.find((l) => l.account === '611109')?.debit === '1000000' && av.lines.find((l) => l.account === '111504')?.credit === '1000000',
+        JSON.stringify({ badPeriods, treasNo, run1, run2, booked: sch.bookedPeriods, rem: sch.remaining, first: sch.lines[0] }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
