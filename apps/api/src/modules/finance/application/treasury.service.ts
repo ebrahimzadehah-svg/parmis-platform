@@ -21,7 +21,7 @@ const day = (v: unknown) => String(v).slice(0, 10);
 const amountOk = (a: string, decimals: number) => { try { const d = new Decimal(a); return d.gt(0) && d.decimalPlaces() <= decimals; } catch { return false; } };
 const details = (d: (string | null)[] | undefined | null) => [0, 1, 2, 3].map((i) => d?.[i]?.trim() || null);
 
-export interface TreasuryAccountInput { code: string; name: string; kind: 'bank' | 'cash'; ledgerAccount: string; bankName?: string | null; accountNo?: string | null; iban?: string | null; active?: boolean }
+export interface TreasuryAccountInput { code: string; name: string; kind: 'bank' | 'cash' | 'petty'; ledgerAccount: string; bankName?: string | null; accountNo?: string | null; iban?: string | null; active?: boolean; custodianUserId?: string | null; ceiling?: string | null }
 export interface TxnInput { kind: TreasuryKind; date: string; treasuryId: string; toTreasuryId?: string | null; counterAccount?: string | null; counterDetails?: (string | null)[]; amount: string; method: 'cash' | 'transfer' | 'card' | 'other'; reference?: string | null; description?: string | null }
 export interface ChequeInput { direction: ChequeDirection; number: string; bankName: string | null; dueDate: string; date: string; amount: string; partyAccount: string; partyDetails?: (string | null)[]; treasuryId?: string | null; description?: string | null }
 export interface ChequeStepInput { step: ChequeStep; date: string; treasuryId?: string | null; endorseeAccount?: string | null; endorseeDetails?: (string | null)[]; note?: string | null; expectedVersion: number }
@@ -65,7 +65,7 @@ export class TreasuryService {
     const s = await this.settings(r.db, le, r.book.standard);
     return {
       book: { currency: r.book.currency, decimals: r.book.decimals, standard: r.book.standard },
-      accounts: accounts.map((a: Row) => ({ id: fromBin(a.id), code: a.code, name: a.name, kind: a.kind, ledgerAccount: a.ledger_account, bankName: a.bank_name ?? null, accountNo: a.account_no ?? null, iban: a.iban ?? null, currency: a.currency, active: !!a.active, balance: balanceOf(a), version: Number(a.version) })),
+      accounts: accounts.map((a: Row) => ({ id: fromBin(a.id), code: a.code, name: a.name, kind: a.kind, custodianUserId: a.custodian_user_id ? fromBin(a.custodian_user_id) : null, ceiling: a.ceiling === null || a.ceiling === undefined ? null : new Decimal(a.ceiling).toString(), ledgerAccount: a.ledger_account, bankName: a.bank_name ?? null, accountNo: a.account_no ?? null, iban: a.iban ?? null, currency: a.currency, active: !!a.active, balance: balanceOf(a), version: Number(a.version) })),
       settings: { receivable: s.receivable, inCollection: s.inCollection, payable: s.payable },
       can: { write: r.treasury, manage: r.treasuryManage },
     };
@@ -81,11 +81,12 @@ export class TreasuryService {
     const id = cur ? fromBin(cur.id) : uuidv7();
     await r.db.transaction().execute(async (trx) => {
       await this.finance.ensureDetail(trx, le, r.me, b.code, b.name);
-      const v = { kind: b.kind, name: b.name, ledger_account: b.ledgerAccount, bank_name: b.bankName ?? null, account_no: b.accountNo ?? null, iban: b.iban ? b.iban.replace(/\s+/g, '') : null, active: b.active ?? true };
+      if (b.kind === 'petty' && !b.custodianUserId) throw new ProblemException(400, 'validation', 'The custodian of the fund', {}, [{ path: 'custodianUserId', message: 'required' }]);
+      const v = { kind: b.kind, name: b.name, ledger_account: b.ledgerAccount, bank_name: b.bankName ?? null, account_no: b.accountNo ?? null, iban: b.iban ? b.iban.replace(/\s+/g, '') : null, active: b.active ?? true, custodian_user_id: b.kind === 'petty' && b.custodianUserId ? toBin(b.custodianUserId) : null, ceiling: b.kind === 'petty' ? b.ceiling ?? null : null };
       if (cur) await trx.updateTable('fin_treasury_accounts').set((eb) => ({ ...v, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
       else await trx.insertInto('fin_treasury_accounts').values({ id: toBin(id), legal_entity_id: toBin(le), code: b.code, currency: r.book.currency, ...v, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       /* a change of bank details is audited with what it was (FINANCE_DESIGN §9, D-80) */
-      await this.audit.record(trx, ctx, { action: cur ? 'finance.treasury.account.changed' : 'finance.treasury.account.added', objectModule: 'finance', objectType: 'treasury-account', objectId: id, changes: { entity: le, code: b.code, before: cur ? { iban: cur.iban, accountNo: cur.account_no, ledger: cur.ledger_account } : null, after: { iban: v.iban, accountNo: v.account_no, ledger: v.ledger_account } } });
+      await this.audit.record(trx, ctx, { action: cur ? 'finance.treasury.account.changed' : 'finance.treasury.account.added', objectModule: 'finance', objectType: 'treasury-account', objectId: id, changes: { entity: le, code: b.code, kind: b.kind, before: cur ? { iban: cur.iban, accountNo: cur.account_no, ledger: cur.ledger_account, custodian: cur.custodian_user_id ? fromBin(cur.custodian_user_id) : null } : null, after: { iban: v.iban, accountNo: v.account_no, ledger: v.ledger_account, custodian: b.custodianUserId ?? null, ceiling: v.ceiling } } });
     });
     return { id };
   }

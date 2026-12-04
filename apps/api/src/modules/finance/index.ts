@@ -9,6 +9,9 @@ import { financeBankReconciliation } from './migrations/0080_finance_bank_reconc
 import { InvoiceService } from './application/invoice.service';
 import { InvoiceController } from './http/invoice.controller';
 import { financeInvoicing } from './migrations/0081_finance_invoicing';
+import { PettyCashService } from './application/petty-cash.service';
+import { PettyCashController } from './http/petty-cash.controller';
+import { financePettyCash } from './migrations/0082_finance_petty_cash';
 import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
@@ -16,7 +19,7 @@ import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
 /* Finance and accounting (ADR-050) */
 export const financeModule: PaxModule = {
   manifest,
-  controllers: [FinanceController, TreasuryController, InvoiceController],
-  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing },
+  controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController],
+  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash },
 };

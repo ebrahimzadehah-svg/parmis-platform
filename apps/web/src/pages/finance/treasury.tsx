@@ -13,7 +13,7 @@ import { Loaded } from '../common';
 
 interface Entity { id: string; can: { treasury?: boolean; treasuryManage?: boolean } }
 interface Book { currency: string; decimals: number }
-interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cash'; ledgerAccount: string; bankName: string | null; accountNo: string | null; iban: string | null; currency: string; active: boolean; balance: string }
+interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cash' | 'petty'; custodianUserId?: string | null; ceiling?: string | null; ledgerAccount: string; bankName: string | null; accountNo: string | null; iban: string | null; currency: string; active: boolean; balance: string }
 interface Overview { book: Book & { standard: 'ir' | 'fr' }; accounts: TAccount[]; settings: { receivable: string | null; inCollection: string | null; payable: string | null }; can: { write: boolean; manage: boolean } }
 interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; voucher: { id: string; state: string; number: number | null; draftNo: number } }
 type CState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled';
@@ -85,17 +85,20 @@ function AccountDialog({ le, a, onClose }: { le: string; a: TAccount | null; onC
   const { t } = useT();
   const T = t.treasury;
   const [code, setCode] = useState(a?.code ?? ''); const [name, setName] = useState(a?.name ?? '');
-  const [kind, setKind] = useState<'bank' | 'cash'>(a?.kind ?? 'bank'); const [ledger, setLedger] = useState(a?.ledgerAccount ?? '111001');
+  const [kind, setKind] = useState<'bank' | 'cash' | 'petty'>(a?.kind ?? 'bank'); const [ledger, setLedger] = useState(a?.ledgerAccount ?? '111001');
   const [bankName, setBankName] = useState(a?.bankName ?? ''); const [accountNo, setAccountNo] = useState(a?.accountNo ?? ''); const [iban, setIban] = useState(a?.iban ?? '');
   const [active, setActive] = useState(a?.active ?? true);
+  const [custodian, setCustodian] = useState(a?.custodianUserId ?? ''); const [ceiling, setCeiling] = useState(a?.ceiling ?? '');
+  const people = useResource((signal) => api<{ items: { userId: string; displayName: string | null }[] }>('GET', '/company-core/people', { signal }), []);
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={a ? `${T.edit} · ${a.code}` : T.addAccount} description={T.accountHelp} submitLabel={t.common.save} canSubmit={!!code.trim() && !!name.trim() && /^\d+$/.test(ledger)}
-      onSubmit={async () => { await api('POST', `/finance/entities/${le}/treasury/accounts`, { body: { code: code.trim(), name: name.trim(), kind, ledgerAccount: ledger.trim(), bankName: kind === 'bank' ? bankName.trim() || null : null, accountNo: kind === 'bank' ? accountNo.trim() || null : null, iban: kind === 'bank' ? iban.replace(/\s+/g, '').toUpperCase() || null : null, active } }); invalidate('finance'); onClose(); }}>
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={a ? `${T.edit} · ${a.code}` : T.addAccount} description={T.accountHelp} submitLabel={t.common.save} canSubmit={!!code.trim() && !!name.trim() && /^\d+$/.test(ledger) && (kind !== 'petty' || !!custodian)}
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/treasury/accounts`, { body: { code: code.trim(), name: name.trim(), kind, ledgerAccount: ledger.trim(), bankName: kind === 'bank' ? bankName.trim() || null : null, accountNo: kind === 'bank' ? accountNo.trim() || null : null, iban: kind === 'bank' ? iban.replace(/\s+/g, '').toUpperCase() || null : null, active, custodianUserId: kind === 'petty' ? custodian : null, ceiling: kind === 'petty' && ceiling.trim() ? ceiling.replace(/[,٬\s]/g, '') : null } }); invalidate('finance'); onClose(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         {a ? <p className="grid gap-1 text-sm">{T.code}<b className="font-mono">{a.code}</b></p> : <TextField label={T.code} value={code} onChange={setCode} dir="ltr" />}
         <TextField label={T.name} value={name} onChange={setName} />
-        <SelectField label={T.kind} value={kind} onChange={(v) => { setKind(v as 'bank' | 'cash'); if (!a) setLedger(v === 'cash' ? '111003' : '111001'); }} options={[{ value: 'bank', label: T.kinds.bank }, { value: 'cash', label: T.kinds.cash }]} />
+        <SelectField label={T.kind} value={kind} onChange={(v) => { setKind(v as 'bank' | 'cash' | 'petty'); if (!a) setLedger(v === 'cash' ? '111003' : v === 'petty' ? '111005' : '111001'); }} options={[{ value: 'bank', label: T.kinds.bank }, { value: 'cash', label: T.kinds.cash }, { value: 'petty', label: T.kinds.petty }]} />
         <TextField label={T.ledgerAccount} value={ledger} onChange={setLedger} inputMode="numeric" dir="ltr" />
+        {kind === 'petty' && <><SelectField label={T.custodian} value={custodian} onChange={setCustodian} options={[{ value: '', label: '—' }, ...(people.data?.items ?? []).map((p) => ({ value: p.userId, label: p.displayName ?? p.userId }))]} /><TextField label={T.ceiling} value={ceiling} onChange={setCeiling} inputMode="numeric" dir="ltr" /></>}
         {kind === 'bank' && <><TextField label={T.bankName} value={bankName} onChange={setBankName} /><TextField label={T.accountNo} value={accountNo} onChange={setAccountNo} dir="ltr" />
           <TextField label={T.iban} value={iban} onChange={setIban} dir="ltr" /></>}
       </div>

@@ -362,3 +362,32 @@ test('invoices: totals while writing, a draft issued, a bank change approved, th
   await page.getByRole('radio', { name: 'Aging' }).click();
   await expect(page.locator('[data-aging-row="C-010"] [data-bucket="31-60"]')).toContainText('26,350,000');
 });
+
+/* ADR-067: petty cash: a fund asking to be topped up; a claim written (total shown, sent); a submitted claim reviewed:
+   a rejected line needs its reason before approving (decisions sent) */
+test('petty cash: a claim written, a submitted claim reviewed line by line', async ({ page }) => {
+  await page.goto('/?lang=en#/petty-cash');
+  await expect(page.locator('[data-fund="T01"] [data-needs-topup]')).toBeVisible();
+  await expect(page.locator('[data-claim-row="1"]')).toContainText('Personal expense');
+  let saved: unknown = null;
+  await page.route('**/v1/finance/petty/funds/*/claims', async (r) => { if (r.request().method() === 'POST') { saved = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"id":"x"}', contentType: 'application/json' }); } else await r.fallback(); });
+  await page.locator('[data-new-claim]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Date 1').fill('2026-05-30');
+  await dlg.getByLabel('Description 1').fill('Gloves');
+  await dlg.getByLabel('Amount 1').fill('25,000');
+  await dlg.getByLabel('Receipt no. 1').fill('R-9');
+  await expect(dlg.locator('[data-claim-total]')).toHaveText('25,000');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ id: null, expectedVersion: null, lines: [{ date: '2026-05-30', description: 'Gloves', amount: '25000', account: '511108', details: [null], receipt: 'R-9' }] });
+  let reviewed: unknown = null;
+  await page.route('**/v1/finance/petty/claims/*/review', async (r) => { reviewed = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"voucherId":"v9"}', contentType: 'application/json' }); });
+  await page.locator('[data-claim-row="2"] [data-review-claim]').click();
+  const rv = page.getByRole('dialog');
+  await rv.getByLabel('Decision 2').selectOption('rejected');
+  await expect(rv.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await expect(rv.locator('[data-review-accepted]')).toHaveText('60,000');
+  await rv.getByLabel('Reason 2').fill('Not a site expense');
+  await rv.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => reviewed).toEqual({ decisions: [{ decision: 'accepted', reason: null }, { decision: 'rejected', reason: 'Not a site expense' }], action: 'approve', note: null, expectedVersion: 2 });
+});

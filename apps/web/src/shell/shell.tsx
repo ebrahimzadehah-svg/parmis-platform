@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, CalendarCheck2, Library } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, CalendarCheck2, Library, Wallet } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -54,6 +54,8 @@ function useNav() {
     { key: 'leave', label: t.leave.title, icon: CalendarDays, path: '/leave', active: first === 'leave' },
     /* ADR-058: daily attendance (the HR module) */
     ...(ready.access.modules.includes('hr') ? [{ key: 'attendance', label: t.attendance.title, icon: CalendarCheck2, path: '/attendance', active: first === 'attendance' }] : []),
+    /* ADR-067: petty cash (its custodians and accounting) */
+    ...(ready.access.modules.includes('finance') && (can('finance.pettycash.claim') || can('finance.voucher.write')) ? [{ key: 'petty-cash', label: t.petty.title, icon: Wallet, path: '/petty-cash', active: first === 'petty-cash' }] : []),
     { key: 'actions', label: t.actions.nav, icon: ListTodo, path: '/forms/actions', query: { mine: '1' }, active: first === 'forms' && route.segments[1] === 'actions' },
   ];
   const company: Item[] = [

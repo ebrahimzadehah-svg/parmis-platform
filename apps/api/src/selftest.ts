@@ -3095,6 +3095,40 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('invoices: a receipt is allocated to the invoice (not more than the receipt, not from a payment); the aging puts the open amount 43 days late and the credit note against it (ADR-066)',
         overAlloc === 'over-allocation' && wrongSide === 'validation' && (await iv.list(ctxOf(pm), le, { kind: 'sales' })).items.find((x) => x.id === inv1.id)?.open === '26350000' && agC?.buckets['31-60'] === '26350000' && agC.buckets['61-90'] === '-4750000' && agC.total === '21600000',
         JSON.stringify({ overAlloc, wrongSide, ag: agC }));
+      /* ---------- F-4a: petty cash (ADR-067) ---------- */
+      const { PettyCashService } = await import('./modules/finance/application/petty-cash.service');
+      const pc = app.get(PettyCashService);
+      await gle(outsider, 'petty-cash-holder');
+      const t01 = await tr.saveAccount(ctxOf(pm), le, { code: 'T01', name: 'Site petty cash', kind: 'petty', ledgerAccount: '111005', custodianUserId: outsider, ceiling: '2000000' });
+      const top = await tr.record(ctxOf(rep2), le, { kind: 'transfer', date: '2026-05-26', treasuryId: b01.id, toTreasuryId: t01.id, amount: '2000000', method: 'cash' });
+      await fin.step(ctxOf(planner), top.voucherId, 'check', null, await vv(top.voucherId)); await fin.step(ctxOf(pm), top.voucherId, 'post', null, await vv(top.voucherId));
+      const mine = await pc.funds(ctxOf(outsider));
+      const custBooks = await slug(fin.chart(ctxOf(outsider), le));
+      const pl = (amount: string, description: string, account = '511108') => ({ date: '2026-05-28', description, amount, account, details: [] as (string | null)[], receipt: 'R-1' });
+      const overFund = await slug(pc.save(ctxOf(outsider), t01.id, { id: null, lines: [pl('2500000', 'Too much')], expectedVersion: null }));
+      const notCust = await slug(pc.save(ctxOf(rep2), t01.id, { id: null, lines: [pl('10', 'x')], expectedVersion: null }));
+      const cl = await pc.save(ctxOf(outsider), t01.id, { id: null, lines: [pl('1200000', 'Cement bags'), pl('300000', 'Lunch'), pl('450000', 'Nails', '511101')], expectedVersion: null });
+      const clv = async () => (await pc.claims(ctxOf(outsider), t01.id)).items.find((x) => x.id === cl.id)!.version;
+      await pc.submit(ctxOf(outsider), cl.id, await clv());
+      record('petty cash: the custodian sees only their fund (not the books), writes a claim within what the fund holds and submits it; nobody else writes it (ADR-067)',
+        mine.items.length === 1 && mine.items[0]!.code === 'T01' && mine.items[0]!.balance === '2000000' && custBooks === 'permission-denied' && overFund === 'over-fund' && notCust === 'permission-denied',
+        JSON.stringify({ funds: mine.items.map((x) => [x.code, x.balance]), custBooks, overFund, notCust }));
+      const selfReview = await slug(pc.review(ctxOf(outsider), cl.id, { decisions: [{ decision: 'accepted', reason: null }, { decision: 'accepted', reason: null }, { decision: 'accepted', reason: null }], action: 'approve', note: null, expectedVersion: await clv() }));
+      const noReason = await slug(pc.review(ctxOf(planner), cl.id, { decisions: [{ decision: 'accepted', reason: null }, { decision: 'rejected', reason: null }, { decision: 'accepted', reason: null }], action: 'approve', note: null, expectedVersion: await clv() }));
+      const rv1 = await pc.review(ctxOf(planner), cl.id, { decisions: [{ decision: 'accepted', reason: null }, { decision: 'rejected', reason: 'Personal expense' }, { decision: 'accepted', reason: null }], action: 'approve', note: null, expectedVersion: await clv() });
+      const pcv = await fin.voucher(ctxOf(pm), rv1.voucherId!);
+      await fin.step(ctxOf(planner), rv1.voucherId!, 'check', null, pcv.version); await fin.step(ctxOf(pm), rv1.voucherId!, 'post', null, await vv(rv1.voucherId!));
+      const after = (await pc.funds(ctxOf(outsider))).items[0]!;
+      record('petty cash: accounting (never the custodian) rejects a line with its reason and approves: the voucher debits the accepted expenses and credits the fund; the fund then asks to be topped up (ADR-067)',
+        selfReview === 'permission-denied' && noReason === 'review-invalid' && pcv.lines.length === 3 && pcv.lines.find((l) => l.account === '111005')?.credit === '1650000' && pcv.lines.find((l) => l.account === '511108')?.debit === '1200000' && after.balance === '350000' && after.needsTopUp,
+        JSON.stringify({ selfReview, noReason, lines: pcv.lines.map((l) => [l.account, l.debit, l.credit]), bal: after.balance, top: after.needsTopUp }));
+      const cl2 = await pc.save(ctxOf(outsider), t01.id, { id: null, lines: [pl('100000', 'Fuel')], expectedVersion: null });
+      await pc.submit(ctxOf(outsider), cl2.id, (await pc.claims(ctxOf(outsider), t01.id)).items.find((x) => x.id === cl2.id)!.version);
+      await pc.review(ctxOf(planner), cl2.id, { decisions: [], action: 'return', note: 'Attach the fuel receipt number', expectedVersion: (await pc.claims(ctxOf(planner), t01.id)).items.find((x) => x.id === cl2.id)!.version });
+      const ret = (await pc.claims(ctxOf(outsider), t01.id)).items.find((x) => x.id === cl2.id)!;
+      await pc.save(ctxOf(outsider), t01.id, { id: cl2.id, lines: [{ ...pl('100000', 'Fuel'), receipt: 'F-77' }], expectedVersion: ret.version });
+      const again = (await pc.claims(ctxOf(outsider), t01.id)).items.find((x) => x.id === cl2.id)!;
+      record('petty cash: a claim returned with its reason is corrected by the custodian and can be submitted again (ADR-067)', ret.state === 'returned' && ret.note === 'Attach the fuel receipt number' && again.state === 'draft' && again.lines[0]?.receipt === 'F-77', JSON.stringify({ ret: ret.state, again: again.state }));
     }
 
     /* AUD-004: the database itself keeps each line with its voucher, even for a script that bypasses the application */
