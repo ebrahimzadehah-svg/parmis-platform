@@ -25,7 +25,25 @@ async function openApp(page: Page) {
   if (await hostBlockedPage(page)) throw hostFailure('the application page');
 }
 
+/* every later page.goto of a scenario: the host's block page is waited out once, as at sign-in (DEF-042 class) */
+function guardNavigation(page: Page): Page {
+  const goto = page.goto.bind(page);
+  page.goto = (async (url: string, options?: Parameters<Page['goto']>[1]) => {
+    const r = await goto(url, options);
+    if (!(await hostBlockedPage(page))) return r;
+    await page.waitForTimeout(HOST_WAIT_MS);
+    const again = await goto(url, options);
+    if (await hostBlockedPage(page)) throw hostFailure(`the page ${url}`);
+    return again;
+  }) as Page['goto'];
+  return page;
+}
+
 export async function signedIn(browser: Browser, email: string): Promise<Page> {
+  return guardNavigation(await signIn(browser, email));
+}
+
+async function signIn(browser: Browser, email: string): Promise<Page> {
   const saved = sessions.get(email);
   if (saved) {
     const page = await (await browser.newContext({ storageState: saved })).newPage();
