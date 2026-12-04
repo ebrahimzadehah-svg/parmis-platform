@@ -2,7 +2,7 @@
    (owner console, company, project), compact rail, mobile drawer and bottom bar, command palette, Ask PAX panel. */
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, Bell, Check, ChevronDown, ChevronsUpDown, CircleHelp, Command, FolderKanban, Home, Languages, Menu, Moon, PanelLeft, Plus,
+  ArrowLeft, Bell, Gauge, Check, ChevronDown, ChevronsUpDown, CircleHelp, Command, FolderKanban, Home, Languages, Menu, Moon, PanelLeft, Plus,
   Search, Sparkles, Sun, X, CheckCheck, LogOut, LayoutGrid, ShieldCheck,
 } from 'lucide-react';
 import {
@@ -13,7 +13,7 @@ import { useL } from '../lib/i18n';
 import { usePrefs, type Screen } from '../lib/prefs';
 import { ACTIVITY, COMPANY, PROJECTS, project } from '../data/core';
 import { Av, HealthDot } from '../ui/kit';
-import { COMPANY_NAV, contextOf, OWNER_NAV, PROJECT_NAV, SETTINGS_ITEMS, type NavItem, type NavSection } from './nav';
+import { COMPANY_NAV, contextOf, moduleNav, OWNER_NAV, PROJECT_NAV, SETTINGS_ITEMS, type NavItem, type NavSection } from './nav';
 import { AskPanel } from './ask';
 
 interface ShellState { askOpen: boolean; setAsk: (v: boolean) => void; palette: boolean; setPalette: (v: boolean) => void }
@@ -72,7 +72,11 @@ function SideNav({ ctx, rail, projectId, onToggle, onNavigate }: { ctx: 'owner' 
   const { t, L } = useL();
   const { go, screen, sub } = usePrefs();
   const { setPalette } = useShell();
-  const sections: NavSection[] = ctx === 'owner' ? OWNER_NAV : ctx === 'project' ? PROJECT_NAV : COMPANY_NAV;
+  /* Design System v3: an open module takes over this same sidebar with its own sections (no second menu on the page) */
+  const mod = screen === 'module' ? moduleNav(sub) : null;
+  const sections: NavSection[] = mod
+    ? [{ items: [{ key: 'overview', label: { fa: 'نمای کلی', en: 'Overview', fr: 'Vue d’ensemble' }, icon: Gauge, screen: 'module', sub: sub ?? 'finance' }] }, ...mod.sections]
+    : ctx === 'owner' ? OWNER_NAV : ctx === 'project' ? PROJECT_NAV : COMPANY_NAV;
   const p = project(projectId);
   const nav = (i: NavItem) => { if (i.screen) { go(i.screen, i.sub ?? null); onNavigate?.(); } };
   const active = (i: NavItem) => i.screen === screen && (i.sub ?? null) === (sub ?? null) && !i.key.startsWith('fav');
@@ -94,6 +98,13 @@ function SideNav({ ctx, rail, projectId, onToggle, onNavigate }: { ctx: 'owner' 
             <Search className="size-3.5" /><span className="flex-1 text-start">{t('جست‌وجو یا فرمان', 'Search or jump to', 'Rechercher ou aller à')}</span><kbd className="ltr rounded border border-[var(--sb-line)] px-1 text-[10px]">⌘K</kbd>
           </button>
           {ctx !== 'owner' && <QuickCreate />}
+        </div>
+      )}
+
+      {mod && !rail && (
+        <div className="mx-3 mb-3 rounded-lg border border-[var(--sb-line)] p-2" data-module-header>
+          <button type="button" onClick={() => { go('home'); onNavigate?.(); }} className="mb-1.5 flex items-center gap-1 text-[11px] text-[var(--sb-fg-2)] hover:text-[var(--sb-fg)]"><ArrowLeft className="size-3 rtl:-scale-x-100" />{t('همه‌ی ماژول‌ها', 'All modules', 'Tous les modules')}</button>
+          <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--sb-fg)]"><span className="grid size-6 place-items-center rounded-md text-white" style={{ background: mod.accent }}><mod.icon className="size-3.5" /></span>{L(mod.title)}</div>
         </div>
       )}
 
@@ -141,7 +152,7 @@ function SideItem({ item, rail, active, onClick }: { item: NavItem; rail: boolea
         active ? 'bg-[var(--sb-active)] font-medium text-[var(--sb-active-fg)]' : 'text-[var(--sb-fg)] hover:bg-[var(--sb-hover)]',
         item.planned && 'opacity-60', rail && 'justify-center px-0')}>
       {active && <span className="absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-[var(--sb-tile)]" aria-hidden />}
-      <Icon className={cn('size-4 shrink-0', active ? 'text-[var(--sb-active-fg)]' : 'text-[var(--sb-fg-2)] group-hover:text-[var(--sb-fg)]')} />
+      <Icon className={cn('size-4 shrink-0', active ? 'text-[var(--sb-active-fg)]' : 'text-[var(--sb-fg-2)] group-hover:text-[var(--sb-fg)]')} style={item.accent ? { color: item.accent } : undefined} />
       {!rail && <span className="flex-1 truncate text-start">{L(item.label)}</span>}
       {!rail && item.count !== undefined && <span className="num rounded-full bg-[var(--sb-tile)] px-1.5 text-[10px] font-semibold leading-4 text-white">{item.count}</span>}
       {!rail && item.planned && <span className="rounded border border-[var(--sb-line)] px-1 text-[9px] text-[var(--sb-fg-2)]">{t('برنامه', 'planned', 'prévu')}</span>}

@@ -9,10 +9,11 @@ import {
   ArrowDownRight, ArrowUpRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, HardHat, Landmark,
   Plus, Receipt, ShieldAlert, Sparkles, Users, Wallet,
 } from 'lucide-react';
-import { Button, cn, LineChart, Sparkline } from '@pax/ui';
+import { cn, LineChart, Sparkline } from '@pax/ui';
 import { Shell } from '../shell/shell';
 import { useFmt, useL, tri, type Tri } from '../lib/i18n';
 import { Av } from '../ui/kit';
+import { usePrefs } from '../lib/prefs';
 
 type ModKey = 'finance' | 'hse' | 'quality' | 'hr';
 type Fmt = 'money' | 'num' | 'pct' | 'days';
@@ -138,7 +139,9 @@ const rise = (i: number): CSSProperties => ({ animationDelay: `${60 + i * 55}ms`
 export function ModuleHomeScreen() {
   const { L, t, rtl, lang } = useL();
   const fmt = useFmt();
-  const [key, setKey] = useState<ModKey>('finance');
+  /* the open module comes from the sidebar (one navigation, Design System v3) */
+  const { sub } = usePrefs();
+  const key: ModKey = (['finance', 'hse', 'quality', 'hr'] as const).includes(sub as ModKey) ? (sub as ModKey) : 'finance';
   const m = MODS.find((x) => x.key === key)!;
   const [feed, setFeed] = useState(m.feed);
   const tick = useRef(0);
@@ -155,18 +158,8 @@ export function ModuleHomeScreen() {
   const style = useMemo(() => ({ '--mod': m.accent } as CSSProperties), [m.accent]);
   const Icon = m.icon;
   return (
-    <Shell crumbs={[{ label: L(tri('خانه‌ی ماژول', 'Module home', 'Accueil du module')) }]}>
+    <Shell crumbs={[{ label: L(m.title) }]}>
       <div key={key} style={style} className="mx-auto flex max-w-[1240px] flex-col gap-5 p-[var(--page-pad)]" data-module-home={key}>
-        {/* the module switch of the preview */}
-        <div role="tablist" aria-label="module" className="flex w-fit gap-1 rounded-full border border-line bg-surface p-1 text-sm">
-          {MODS.map((x) => (
-            <button key={x.key} role="tab" aria-selected={x.key === key} onClick={() => setKey(x.key)} style={{ '--mod': x.accent } as CSSProperties}
-              className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-all duration-300', x.key === key ? 'bg-[var(--mod)] text-white shadow-[0_6px_18px_-8px_var(--mod)]' : 'text-fg-2 hover:bg-surface-2')}>
-              <x.icon className="size-3.5" />{L(x.title)}
-            </button>
-          ))}
-        </div>
-
         {/* hero: the module's accent over a quiet geometric pattern */}
         <section className="pax-rise relative overflow-hidden rounded-[calc(var(--radius-card)+6px)] p-6 text-white shadow-[0_24px_60px_-30px_var(--mod)] sm:p-8"
           style={{ background: 'linear-gradient(135deg, color-mix(in oklab, var(--mod) 92%, black) 0%, var(--mod) 55%, color-mix(in oklab, var(--mod) 70%, white) 100%)' }}>
@@ -178,7 +171,7 @@ export function ModuleHomeScreen() {
               <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{L(m.title)}</h1>
               <p className="mt-1.5 max-w-xl text-sm text-white/85"><Sparkles className="me-1 inline size-3.5" />{L(m.tagline)}</p>
             </div>
-            <Button className="pax-press bg-white text-[var(--mod)] shadow-sm hover:bg-white/90"><Plus className="size-4" />{L(m.action)}</Button>
+            <button type="button" className="pax-press inline-flex h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-sm font-semibold shadow-sm hover:bg-white/90" style={{ color: m.accent }}><Plus className="size-4" />{L(m.action)}</button>
           </div>
         </section>
 
