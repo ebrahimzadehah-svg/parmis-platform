@@ -20,6 +20,10 @@ export class MonthController {
   @Post('approve') @Authenticated() @HttpCode(204)
   async approve(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ month, person: ref }))) b: { month: string; person: string }) { await this.months.approve(ctx, b.month, b.person); }
 
+  /* ADR-074: an approval made by mistake is withdrawn, with its reason, before HR certifies the month */
+  @Post('withdraw') @Authenticated() @HttpCode(204)
+  async withdraw(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ month, person: ref, reason: z.string().trim().min(5).max(500) }))) b: { month: string; person: string; reason: string }) { await this.months.withdraw(ctx, b.month, b.person, b.reason); }
+
   @Post('lock') @Authenticated() @HttpCode(204)
   async lock(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ month }))) b: { month: string }) { await this.months.lock(ctx, b.month); }
 

@@ -578,3 +578,17 @@ test('fixed assets: register, new asset, depreciation, disposal with its result'
   await d2.getByRole('button', { name: 'Dispose' }).click();
   await expect.poll(() => disposed).toEqual({ date: '2027-08-10', proceeds: '1000000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: 3 });
 });
+
+/* ADR-074: an approval made by mistake is withdrawn with its reason (only on an approved month not yet certified) */
+test('monthly time: an approval made by mistake is withdrawn with its reason', async ({ page }) => {
+  await page.goto('/?lang=en#/attendance?view=months&month=2027-03');
+  await expect(page.locator('[data-month-row="Sara Karimi"] [data-withdraw]')).toHaveCount(0);
+  let sent: unknown = null;
+  await page.route('**/v1/hr/months/withdraw', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
+  await page.locator('[data-month-row="Ali Rahimi"] [data-withdraw]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByRole('button', { name: 'Withdraw approval' })).toBeDisabled();
+  await dlg.getByLabel('Reason').fill('Approved the wrong person');
+  await dlg.getByRole('button', { name: 'Withdraw approval' }).click();
+  await expect.poll(() => sent).toEqual({ month: '2027-03', person: 'u3', reason: 'Approved the wrong person' });
+});

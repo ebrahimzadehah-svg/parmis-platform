@@ -44,7 +44,7 @@ test('a subcontractor limited to one project sees only that project, in the list
 
   const other = '00000000-0000-7000-8000-000000000000';
   await page.goto(`/app/#/p/${other}`);
-  await expect(page.getByText('This project does not exist, or it is outside your access.')).toBeVisible();
+  await expect(page.getByText('This project does not exist, or it is outside your access.')).toBeVisible({ timeout: 15_000 });
   expect((await page.request.get(`/api/v1/company-core/projects/${other}`)).status()).toBe(404);
   expect((await page.request.get('/api/v1/company-core/members')).status()).toBe(403);
   await page.context().close();

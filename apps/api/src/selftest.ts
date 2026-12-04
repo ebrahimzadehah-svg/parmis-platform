@@ -1398,6 +1398,12 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const lm = await months.list(ctxOf(hr), M, 'all');
       const eLine = lm.items.find((x) => x.ref === emp);
       record('months: settled, the line manager approves; the approved summary is kept (ADR-059)', ok1 === 'ok' && !!eLine?.approved && eLine.approved.summary.worked === 1 && eLine.approved.summary.hours === 9 && !eLine.changedSinceApproval, JSON.stringify(eLine?.approved ?? null).slice(0, 200));
+      /* ADR-074: an approval made by mistake is withdrawn with its reason (never one's own), then given again */
+      const ownWd = await slug(months.withdraw(ctxOf(emp), M, emp, 'approved by mistake'));
+      const mWd = await slug(months.withdraw(ctxOf(mate), M, emp, 'approved by mistake'));
+      const afterWd = (await months.list(ctxOf(hr), M, 'all')).items.find((x) => x.ref === emp);
+      const wdAgain = await slug(months.withdraw(ctxOf(mate), M, emp, 'approved by mistake'));
+      await months.approve(ctxOf(mate), M, emp);
       const notAll = await slug(months.lock(ctxOf(hr), M));
       /* HR approves the others; HR's own month is approved by HR's line manager */
       for (const x of lm.items) if (x.ref !== emp && x.ref !== hr) await months.approve(ctxOf(hr), M, x.ref);
@@ -1411,6 +1417,9 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       await grant(admin, 'hr-officer', null);
       await months.certify(ctxOf(admin), M, hr);
       const certLine = (await months.list(ctxOf(hr), M, 'all')).items.find((x) => x.ref === emp);
+      const certWd = await slug(months.withdraw(ctxOf(mate), M, emp, 'too late'));
+      record('months: an approval made by mistake is withdrawn by the line manager with its reason (not by the person), and the month waits again; once certified for payroll it is not withdrawn (ADR-074)',
+        ownWd === 'permission-denied' && mWd === 'ok' && afterWd?.approved === null && wdAgain === 'not-approved' && certWd === 'month-certified', JSON.stringify({ ownWd, mWd, after: afterWd?.approved ?? null, wdAgain, certWd }));
       record('months: the payroll certification is a second stage: the lock waits for it; nobody certifies their own month; only HR certifies (ADR-062)',
         notCert === 'months-not-certified' && ownCert === 'permission-denied' && empCert === 'permission-denied' && !!certLine?.certified && JSON.stringify(certLine.certified.summary) === JSON.stringify(certLine.approved?.summary),
         `${notCert} ${ownCert} ${empCert}`);

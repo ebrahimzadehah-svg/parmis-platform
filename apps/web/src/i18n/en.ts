@@ -28,6 +28,7 @@ export const en = {
     "periods-open": "Some periods of the year are still open.", "year-closing-prepared": "The closing of this year is prepared: withdraw it first.", "closing-not-posted": "The closing vouchers are not all posted yet.", "closing-posted": "A closing voucher is posted already: close the year instead.", "closing-stale": "Some balances are not closed: withdraw and prepare the closing again.", "books-unbalanced": "The posted vouchers do not balance.", "year-closed": "The fiscal year of this date is closed.",
     "rate-missing": "A rate is missing for the date.", "revaluation-pending": "A revaluation voucher waits to be posted.",
     "depreciation-due": "Book the depreciation of the earlier periods first.",
+    "month-certified": "HR certified this month for payroll: the approval is not withdrawn.",
     "period-closed": "The period of this date is closed.",
     "open-vouchers": "Some vouchers of the period are not posted yet.",
     "no-fiscal-year": "No fiscal year covers this date: open it in Fiscal periods.",
@@ -108,6 +109,7 @@ export const en = {
     viewActive: 'Active', viewPlanned: 'Planned', viewAll: 'All projects', created: 'Project created.',
   },
   attendance: {
+    withdraw: 'Withdraw approval', withdrawHint: 'An approval made by mistake is withdrawn with its reason; the month then waits for approval again. Once HR has certified it for payroll, it is not withdrawn.',
     months: 'Monthly time', locked: 'Month locked', lock: 'Lock the month', unlock: 'Unlock', unlockHint: 'Say why: it stays in the audit trail.', reason: 'Reason', export: 'Export for payroll (CSV)', approve: 'Approve the month', approved: 'Approved', changed: 'Changed since approval', notApproved: 'Not approved', settleFirst: 'Settle the conflicts first', sum: { worked: 'Worked days', hours: 'Hours', restDayHours: 'Hours on days off', absent: 'Absent', sick: 'Sick', leave: 'Leave', mission: 'Trips', unrecorded: 'Not recorded' }, 
     title: 'Attendance', sub: 'Each day of each person, from approved daily site reports, the daily entry, the calendar, leave and trip orders', mine: 'My days', team: 'My team', all: 'Whole company', entry: 'Daily entry',
     month: 'Month', person: 'Person', conflicts: 'Conflicts', none: 'No one to show.', noTeam: 'No one reports to you.', date: 'Date', save: 'Save the day', status: 'Status', hours: 'Hours', report: 'Daily report',

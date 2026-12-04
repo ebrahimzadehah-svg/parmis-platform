@@ -30,6 +30,7 @@ export const fr: Dict = {
     "periods-open": "Des périodes de l’exercice sont encore ouvertes.", "year-closing-prepared": "La clôture de cet exercice est préparée : retirez-la d’abord.", "closing-not-posted": "Les pièces de clôture ne sont pas toutes validées.", "closing-posted": "Une pièce de clôture est validée : clôturez plutôt l’exercice.", "closing-stale": "Des soldes ne sont pas soldés : retirez et préparez de nouveau la clôture.", "books-unbalanced": "Les pièces validées ne sont pas équilibrées.", "year-closed": "L’exercice de cette date est clôturé.",
     "rate-missing": "Un cours de change manque pour cette date.", "revaluation-pending": "Une pièce de réévaluation attend d’être validée.",
     "depreciation-due": "Comptabilisez d’abord les dotations des périodes antérieures.",
+    "month-certified": "Les RH ont certifié ce mois pour la paie : l’approbation n’est pas retirée.",
     "period-closed": "La période de cette date est clôturée.",
     "open-vouchers": "Des écritures de la période ne sont pas encore validées.",
     "no-fiscal-year": "Aucun exercice ne couvre cette date : ouvrez-le dans Exercices et périodes.",
@@ -110,6 +111,7 @@ export const fr: Dict = {
     viewActive: 'Actifs', viewPlanned: 'Prévus', viewAll: 'Tous les projets', created: 'Projet créé.',
   },
   attendance: {
+    withdraw: 'Retirer l’approbation', withdrawHint: 'Une approbation donnée par erreur est retirée avec son motif ; le mois attend de nouveau son approbation. Une fois certifié pour la paie par les RH, il ne l’est plus.',
     months: 'Temps du mois', locked: 'Mois clôturé', lock: 'Clôturer le mois', unlock: 'Rouvrir', unlockHint: 'Dites pourquoi : cela reste dans le journal d’audit.', reason: 'Motif', export: 'Exporter pour la paie (CSV)', approve: 'Approuver le mois', approved: 'Approuvé', changed: 'Modifié depuis l’approbation', notApproved: 'Non approuvé', settleFirst: 'Réglez d’abord les écarts', sum: { worked: 'Jours travaillés', hours: 'Heures', restDayHours: 'Heures les jours de repos', absent: 'Absences', sick: 'Maladie', leave: 'Congés', mission: 'Missions', unrecorded: 'Non saisis' }, 
     title: 'Présences', sub: 'Chaque jour de chaque personne, d’après les rapports journaliers approuvés, la saisie du jour, le calendrier, les congés et les missions', mine: 'Mes jours', team: 'Mon équipe', all: 'Toute la société', entry: 'Saisie du jour',
     month: 'Mois', person: 'Personne', conflicts: 'Écarts', none: 'Personne à afficher.', noTeam: 'Personne ne vous est rattaché.', date: 'Date', save: 'Enregistrer la journée', status: 'État', hours: 'Heures', report: 'Rapport journalier',

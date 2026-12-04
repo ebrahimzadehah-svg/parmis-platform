@@ -154,6 +154,7 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
   const scope = can('hr.attendance.view') ? 'all' : 'team';
   const r = useResource((signal) => api<{ month: string; locked: boolean; canLock: boolean; items: MonthLine[] }>('GET', `/hr/months?month=${month}&view=${scope}`, { signal }), [month, scope], ['attendance']);
   const [unlocking, setUnlocking] = useState(false);
+  const [withdrawing, setWithdrawing] = useState<{ ref: string; name: string } | null>(null);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); invalidate('attendance'); toast(t.common.saved); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
   const download = async () => {
     const res = await fetch(`${API_BASE}/hr/months/export?month=${month}`, { credentials: 'same-origin' });
@@ -186,6 +187,7 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
                     <span className="ms-1 text-2xs text-fg-3">{A.stage2}:</span>{x.certified && !x.changedSinceApproval ? <span data-certified><Badge tone="success">{A.certified}</Badge></span> : <span className="text-xs text-fg-3">{A.notCertified}</span>}
                   </span></td>
                   <td className="whitespace-nowrap text-end">{x.canApprove && !d.locked && (!x.approved || x.changedSinceApproval) && <Button size="sm" variant="secondary" disabled={x.summary.conflicts > 0} title={x.summary.conflicts ? A.settleFirst : undefined} onClick={() => void act(() => api('POST', '/hr/months/approve', { body: { month, person: x.ref } }))}>{A.approve}</Button>}
+                    {x.canApprove && !d.locked && x.approved && !x.certified && <Button size="sm" variant="ghost" className="ms-1" data-withdraw onClick={() => setWithdrawing({ ref: x.ref, name: x.name })}>{A.withdraw}</Button>}
                     {x.canCertify && <Button size="sm" variant="secondary" className="ms-1" data-certify onClick={() => void act(() => api('POST', '/hr/months/certify', { body: { month, person: x.ref } }))}>{A.certify}</Button>}</td>
                 </tr>
               ))}
@@ -195,6 +197,7 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
         <p className="border-t border-line px-4 py-2 text-xs text-fg-2">{A.twoStageHint}</p>
         {d.canLock && <Exports month={month} />}
         {unlocking && <UnlockDialog month={month} onClose={() => setUnlocking(false)} />}
+        {withdrawing && <WithdrawDialog month={month} who={withdrawing} onClose={() => setWithdrawing(null)} />}
       </Panel>
     )}</Loaded>
   );
@@ -212,6 +215,20 @@ function Exports({ month }: { month: string }) {
         <ul className="space-y-0.5 text-xs">{d.items.map((x) => <li key={x.no} data-export-no={x.no}>{A.exportNo} <b className="num">{fmt.qty(x.no)}</b> · {fmt.dateTime(x.at)} · {fmt.qty(x.people)} {A.exportPeople}</li>)}</ul>
       )}</Loaded>
     </div>
+  );
+}
+
+/* ADR-074: an approval made by mistake is withdrawn with its reason, before HR certifies the month */
+function WithdrawDialog({ month, who, onClose }: { month: string; who: { ref: string; name: string }; onClose: () => void }) {
+  const { t } = useT();
+  const A = t.attendance;
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${A.withdraw} · ${who.name} · ${month}`} description={A.withdrawHint} submitLabel={A.withdraw} canSubmit={reason.trim().length >= 5}
+      onSubmit={async () => { await api('POST', '/hr/months/withdraw', { body: { month, person: who.ref, reason: reason.trim() } }); invalidate('attendance'); toast(t.common.saved); onClose(); }}>
+      <TextField label={A.reason} value={reason} onChange={setReason} />
+    </FormDialog>
   );
 }
 
