@@ -1,3 +1,4 @@
+import { isWorkday } from './calendar';
 /* Engineering and document control (ADR-089, docs/modules/ENGINEERING_DESIGN.md): the rules of controlled documents, their
    revisions, internal review, transmittals and the client's answer. Pure: the server stores and checks rights.
 
@@ -15,11 +16,79 @@ export const DEFAULT_DISCIPLINES = ['GN', 'CV', 'ST', 'AR', 'ME', 'EL', 'IC', 'H
 export type IssuePurpose = 'IFI' | 'IFR' | 'IFA' | 'IFC' | 'ABD';
 export const ISSUE_PURPOSES: readonly IssuePurpose[] = ['IFI', 'IFR', 'IFA', 'IFC', 'ABD'];
 export type RevisionState = 'draft' | 'in-review' | 'approved' | 'issued' | 'superseded' | 'cancelled';
-/* The client's answer to a document on a transmittal. ONE vocabulary (the legacy had three: 1-4 on forms, A-D on
-   comments, others for vendor documents, and its "4" meant both rejected and for information): 1 approved, 2 approved
-   with comments, 3 revise and resubmit, 4 rejected, I noted (for information, no approval asked). */
-export type ClientCode = '1' | '2' | '3' | '4' | 'I';
-export const CLIENT_CODES: readonly ClientCode[] = ['1', '2', '3', '4', 'I'];
+/* ---------------------------------------------------------------- the client's codes (research 1405/09/15) */
+/* The client's answer to a document is a code of the PROJECT's code set: owners use different sets, and the same sign
+   means different things (Code 4 is "rejected" in most practice but "review not required" in the Saudi EXPRO manual;
+   the legacy itself had three vocabularies). So a code never acts by its sign: each carries what it means, and every
+   rule reads those meanings. One set per project, chosen from presets or written by the project. */
+export type ClientCode = string;
+export type CodeKind = 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required';
+export interface CodeDef {
+  code: string; label: { fa: string; en: string; fr: string }; kind: CodeKind;
+  /* may the work this document governs go ahead */
+  proceed: boolean;
+  /* must a new revision be sent back */
+  resubmit: boolean;
+  /* does it count as the client's approval (progress, usable for construction, completion) */
+  approval: boolean;
+}
+const L = (fa: string, en: string, fr: string) => ({ fa, en, fr });
+export const CODE_PRESETS: Readonly<Record<'pax' | 'abcde' | 'expro-internal' | 'ir-epc' | 'fr-visa', readonly CodeDef[]>> = {
+  /* PAX's own: 1 approved, 2 approved with comments, 3 revise and resubmit, 4 rejected, I noted */
+  pax: [
+    { code: '1', label: L('تأیید', 'Approved', 'Approuvé'), kind: 'approved', proceed: true, resubmit: false, approval: true },
+    { code: '2', label: L('تأیید با نظر', 'Approved with comments', 'Approuvé avec observations'), kind: 'approved-with-comments', proceed: true, resubmit: false, approval: true },
+    { code: '3', label: L('اصلاح و ارسال دوباره', 'Revise and resubmit', 'À reprendre et resoumettre'), kind: 'revise-resubmit', proceed: false, resubmit: true, approval: false },
+    { code: '4', label: L('رد', 'Rejected', 'Refusé'), kind: 'rejected', proceed: false, resubmit: true, approval: false },
+    { code: 'I', label: L('دیده شد', 'Noted', 'Pris note'), kind: 'noted', proceed: true, resubmit: false, approval: false },
+  ],
+  /* A to E, as the formal review of the Saudi EXPRO project manual (owners' practice) */
+  abcde: [
+    { code: 'A', label: L('بررسی شد، ادامه دهید', 'Reviewed, proceed', 'Revu, poursuivre'), kind: 'approved', proceed: true, resubmit: false, approval: true },
+    { code: 'B', label: L('با نظر؛ اصلاح و ارسال، ادامه دهید', 'Comments: revise and resubmit, proceed', 'Observations : reprendre, poursuivre'), kind: 'approved-with-comments', proceed: true, resubmit: true, approval: false },
+    { code: 'C', label: L('اعتراض؛ ادامه ندهید', 'Objection: do not proceed', 'Objection : ne pas poursuivre'), kind: 'revise-resubmit', proceed: false, resubmit: true, approval: false },
+    { code: 'D', label: L('رد؛ ادامه ندهید', 'Rejected: do not proceed', 'Refusé : ne pas poursuivre'), kind: 'rejected', proceed: false, resubmit: true, approval: false },
+    { code: 'E', label: L('بررسی لازم نیست', 'Review not required', 'Revue non requise'), kind: 'not-required', proceed: true, resubmit: false, approval: true },
+  ],
+  /* 1 to 4 where Code 4 is "review not required" (EXPRO internal review) */
+  'expro-internal': [
+    { code: '1', label: L('کار ادامه یابد', 'Work may proceed', 'Les travaux peuvent commencer'), kind: 'approved', proceed: true, resubmit: false, approval: true },
+    { code: '2', label: L('ادامه با اعمال نظرها', 'Proceed, incorporate comments', 'Poursuivre en intégrant les observations'), kind: 'approved-with-comments', proceed: true, resubmit: true, approval: false },
+    { code: '3', label: L('ادامه ندهید؛ ارسال دوباره', 'May not proceed, resubmit', 'Ne pas poursuivre, resoumettre'), kind: 'revise-resubmit', proceed: false, resubmit: true, approval: false },
+    { code: '4', label: L('بررسی لازم نیست', 'Review not required', 'Revue non requise'), kind: 'not-required', proceed: true, resubmit: false, approval: true },
+  ],
+  /* Iranian EPC practice (AP, AN, CM, RJ, NC; from practitioners: projects vary, edit as the contract says) */
+  'ir-epc': [
+    { code: 'AP', label: L('تأیید', 'Approved', 'Approuvé'), kind: 'approved', proceed: true, resubmit: false, approval: true },
+    { code: 'AN', label: L('تأیید با یادداشت', 'Approved as noted', 'Approuvé avec annotations'), kind: 'approved-with-comments', proceed: true, resubmit: false, approval: true },
+    { code: 'CM', label: L('دارای نظر؛ اصلاح و ارسال', 'Commented: revise and resubmit', 'Commenté : reprendre'), kind: 'revise-resubmit', proceed: false, resubmit: true, approval: false },
+    { code: 'RJ', label: L('رد', 'Rejected', 'Refusé'), kind: 'rejected', proceed: false, resubmit: true, approval: false },
+    { code: 'NC', label: L('بدون نظر (برای اطلاع)', 'No comment (information)', 'Sans observation (information)'), kind: 'noted', proceed: true, resubmit: false, approval: false },
+  ],
+  /* French practice of the visa of execution documents (professional usage, not the CCAG text) */
+  'fr-visa': [
+    { code: 'VSO', label: L('ویزا بدون نظر', 'Visa without observation', 'Visa sans observation'), kind: 'approved', proceed: true, resubmit: false, approval: true },
+    { code: 'VAO', label: L('ویزا با نظر', 'Visa with observations', 'Visa avec observations'), kind: 'approved-with-comments', proceed: true, resubmit: false, approval: true },
+    { code: 'REF', label: L('رد', 'Refused', 'Refusé'), kind: 'rejected', proceed: false, resubmit: true, approval: false },
+  ],
+};
+export const DEFAULT_CODES = CODE_PRESETS.pax;
+export const codeOf = (codes: readonly CodeDef[], code: ClientCode | null | undefined): CodeDef | null => (code ? codes.find((c) => c.code === code) ?? null : null);
+/* A code set is sound when its codes are 1 to 4 letters or digits, all different, labelled, with one approval, one
+   resubmission and nothing that both stops the work and counts as approval. */
+export function codeSetIssues(codes: readonly CodeDef[]): ('empty' | 'code' | 'duplicate' | 'label' | 'no-approval' | 'no-resubmit' | 'contradiction')[] {
+  const out = new Set<'empty' | 'code' | 'duplicate' | 'label' | 'no-approval' | 'no-resubmit' | 'contradiction'>();
+  if (!codes.length) return ['empty'];
+  for (const c of codes) {
+    if (!/^[A-Z0-9]{1,4}$/.test(c.code)) out.add('code');
+    if (!c.label.fa.trim() && !c.label.en.trim() && !c.label.fr.trim()) out.add('label');
+    if (c.approval && !c.proceed) out.add('contradiction');
+  }
+  if (new Set(codes.map((c) => c.code)).size !== codes.length) out.add('duplicate');
+  if (!codes.some((c) => c.approval)) out.add('no-approval');
+  if (!codes.some((c) => c.resubmit)) out.add('no-resubmit');
+  return [...out];
+}
 
 /* ---------------------------------------------------------------- revision codes */
 /* The project chooses its revision format (the legacy's settings): 'alpha-then-numeric' (A, B, C… before the first issue
@@ -76,15 +145,15 @@ export function currentRevision<T extends RevFacts>(revs: readonly T[]): T | nul
   return [...revs].filter((r) => r.state === 'issued').sort((a, b) => (a.issuedOn ?? '').localeCompare(b.issuedOn ?? '')).at(-1) ?? null;
 }
 /* May site and quality work from this document? Only its current revision, issued for construction (or as built), and,
-   where the client's approval is required, approved by the client (code 1 or 2). */
+   where the client's approval is required, answered with a code that lets the work proceed. */
 export type UseVerdict = { usable: true; revisionId: string; code: string } | { usable: false; reason: 'not-issued' | 'not-for-construction' | 'awaiting-client' | 'client-rejected' };
-export function constructionUse(revs: readonly RevFacts[], clientApprovalRequired: boolean): UseVerdict {
+export function constructionUse(revs: readonly RevFacts[], clientApprovalRequired: boolean, codes: readonly CodeDef[] = DEFAULT_CODES): UseVerdict {
   const cur = currentRevision(revs);
   if (!cur) return { usable: false, reason: 'not-issued' };
   if (cur.purpose !== 'IFC' && cur.purpose !== 'ABD') return { usable: false, reason: 'not-for-construction' };
   if (clientApprovalRequired) {
     if (cur.clientCode === null) return { usable: false, reason: 'awaiting-client' };
-    if (cur.clientCode === '3' || cur.clientCode === '4') return { usable: false, reason: 'client-rejected' };
+    if (!codeOf(codes, cur.clientCode)?.proceed) return { usable: false, reason: 'client-rejected' };
   }
   return { usable: true, revisionId: cur.id, code: cur.code };
 }
@@ -98,23 +167,25 @@ export function referenceStale(referencedRevisionId: string | null, revs: readon
 /* ---------------------------------------------------------------- the review status shown */
 /* What a person sees for a revision, derived from the facts, never stored (the legacy's REV_ST, without its copies) */
 export type ReviewStatus = 'draft' | 'internal-review' | 'ready' | 'with-client' | 'client-overdue' | 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'issued' | 'superseded' | 'cancelled';
-export function reviewStatus(r: RevFacts & { awaitingClient: boolean; dueOn: string | null }, today: string): ReviewStatus {
+export function reviewStatus(r: RevFacts & { awaitingClient: boolean; dueOn: string | null }, today: string, codes: readonly CodeDef[] = DEFAULT_CODES): ReviewStatus {
   if (r.state === 'draft') return 'draft';
   if (r.state === 'in-review') return 'internal-review';
   if (r.state === 'approved') return 'ready';
   if (r.state === 'cancelled') return 'cancelled';
   if (r.state === 'superseded') return 'superseded';
-  if (r.clientCode) return ({ '1': 'approved', '2': 'approved-with-comments', '3': 'revise-resubmit', '4': 'rejected', I: 'noted' } as const)[r.clientCode];
+  if (r.clientCode) { const k = codeOf(codes, r.clientCode)?.kind ?? 'noted'; return k === 'not-required' ? 'approved' : k; }
   if (r.awaitingClient) return r.dueOn && r.dueOn < today ? 'client-overdue' : 'with-client';
   return 'issued';
 }
-/* final approval: code 1, or code 2 where the project counts it as final (the legacy's awcFinal, on by default) */
-export const finalApproval = (code: ClientCode | null, approvedWithCommentsIsFinal = true) => code === '1' || (code === '2' && approvedWithCommentsIsFinal);
+/* the client's approval: a code that counts as approval in the project's set */
+export const finalApproval = (code: ClientCode | null, codes: readonly CodeDef[] = DEFAULT_CODES) => !!codeOf(codes, code)?.approval;
 
 /* ---------------------------------------------------------------- client answers */
 /* what the client's code asks of the next revision */
-export function clientCodeEffect(code: ClientCode): 'none' | 'incorporate-comments' | 'resubmit' {
-  return code === '1' || code === 'I' ? 'none' : code === '2' ? 'incorporate-comments' : 'resubmit';
+export function clientCodeEffect(code: ClientCode, codes: readonly CodeDef[] = DEFAULT_CODES): 'none' | 'incorporate-comments' | 'resubmit' {
+  const c = codeOf(codes, code);
+  if (!c) return 'none';
+  return c.resubmit ? 'resubmit' : c.kind === 'approved-with-comments' ? 'incorporate-comments' : 'none';
 }
 
 /* ---------------------------------------------------------------- transmittals */
@@ -138,18 +209,38 @@ export function transmittalStatus(t: { state: TransmittalState; dueOn: string | 
 
 /* ---------------------------------------------------------------- the register's progress */
 /* Progress of a document from the furthest step it reached, ONE source (the legacy kept a second, from daily reports, that
-   disagreed with the review status). Default credits are the legacy's engineering stages (DR_EST): started 10%, internal
-   review 30%, issued for review 60%, for approval 80%, approved by the client or issued for construction 100%; issued
-   for information alone is not a production step. The register's progress is the weighted mean; no weight counts 1. */
-export const DEFAULT_CREDITS: Readonly<Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC', number>> = { STARTED: 0.1, IDC: 0.3, IFR: 0.6, IFA: 0.8, APPROVED: 1, IFC: 1 };
-export function documentProgress(revs: readonly RevFacts[], credits = DEFAULT_CREDITS): number {
+   disagreed with the review status). No credit between steps. The credits are the project's, by document type: owners
+   weigh a drawing and a calculation differently. Presets: the legacy's engineering stages (DR_EST: started 10%, internal
+   review 30%, for review 60%, for approval 80%, approved or for construction 100%) and the Saudi EXPRO drawing table
+   (start 5, IFR 20, IFA 30, IFC 80, as built 100; its "issued for design" 60 is read as the client's approval). Issued for
+   information alone is not a production step. The register's progress is the weighted mean; no weight counts 1. */
+export type CreditStage = 'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD';
+export type Credits = Readonly<Record<CreditStage, number>>;
+export const CREDIT_PRESETS: Readonly<Record<'pax' | 'expro-drawing', Credits>> = {
+  pax: { STARTED: 0.1, IDC: 0.3, IFR: 0.6, IFA: 0.8, APPROVED: 1, IFC: 1, ABD: 1 },
+  'expro-drawing': { STARTED: 0.05, IDC: 0.05, IFR: 0.2, IFA: 0.3, APPROVED: 0.6, IFC: 0.8, ABD: 1 },
+};
+export const DEFAULT_CREDITS: Credits = CREDIT_PRESETS.pax;
+/* the credits of one document type: the project's for that type, else the project's default */
+export interface CreditTable { default: Credits; byType?: Partial<Record<string, Credits>> }
+export const creditsFor = (t: CreditTable | null | undefined, docType: string): Credits => t?.byType?.[docType] ?? t?.default ?? DEFAULT_CREDITS;
+/* credits only grow along the steps and stay between 0 and 1 */
+export function creditIssues(c: Credits): ('range' | 'order')[] {
+  const v = [c.STARTED, c.IDC, c.IFR, c.IFA, c.IFC, c.ABD];
+  const out: ('range' | 'order')[] = [];
+  if ([...v, c.APPROVED].some((x) => !(x >= 0 && x <= 1))) out.push('range');
+  if (v.some((x, i) => i > 0 && x < v[i - 1]!) || c.APPROVED < c.IFA) out.push('order');
+  return out;
+}
+export function documentProgress(revs: readonly RevFacts[], credits: Credits = DEFAULT_CREDITS, codes: readonly CodeDef[] = DEFAULT_CODES): number {
   let p = 0;
   for (const r of revs) {
     if (r.state === 'draft') p = Math.max(p, credits.STARTED);
     if (r.state === 'in-review' || r.state === 'approved') p = Math.max(p, credits.IDC);
     if (r.state !== 'issued' && r.state !== 'superseded') continue;
-    if (r.purpose === 'IFC' || r.purpose === 'ABD') p = Math.max(p, credits.IFC);
-    if (r.clientCode === '1' || r.clientCode === '2') p = Math.max(p, credits.APPROVED);
+    if (r.purpose === 'ABD') p = Math.max(p, credits.ABD);
+    if (r.purpose === 'IFC') p = Math.max(p, credits.IFC);
+    if (finalApproval(r.clientCode, codes)) p = Math.max(p, credits.APPROVED);
     if (r.purpose === 'IFA') p = Math.max(p, credits.IFA);
     if (r.purpose === 'IFR') p = Math.max(p, credits.IFR);
   }
@@ -185,12 +276,26 @@ export function activityFromDocuments(docs: readonly LinkedDoc[]): { percent: nu
   const finish = done ? live.map((d) => d.completedOn!).sort().at(-1)! : null;
   return { percent: Math.round(p * 10000) / 100, actualStart: starts[0] ?? null, actualFinish: finish };
 }
-/* the day a document reached 100%: its issue for construction (or as built), or the client's final approval, whichever
-   came first */
-export function completedOn(revs: readonly (RevFacts & { clientAnsweredOn?: string | null })[], approvedWithCommentsIsFinal = true): string | null {
+/* the day a document reached 100%: the first step whose credit is full (its issue for construction or as built, or the
+   client's approval, as the project's credits say) */
+export function completedOn(revs: readonly (RevFacts & { clientAnsweredOn?: string | null })[], credits: Credits = DEFAULT_CREDITS, codes: readonly CodeDef[] = DEFAULT_CODES): string | null {
+  const full = (x: number) => x >= 1 - 1e-9;
   const days = revs.flatMap((r) => [
-    ...((r.state === 'issued' || r.state === 'superseded') && (r.purpose === 'IFC' || r.purpose === 'ABD') && r.issuedOn ? [r.issuedOn] : []),
-    ...(r.clientCode && finalApproval(r.clientCode, approvedWithCommentsIsFinal) && r.clientAnsweredOn ? [r.clientAnsweredOn] : []),
+    ...((r.state === 'issued' || r.state === 'superseded') && r.issuedOn && ((r.purpose === 'IFC' && full(credits.IFC)) || (r.purpose === 'ABD' && full(credits.ABD))) ? [r.issuedOn] : []),
+    ...(full(credits.APPROVED) && finalApproval(r.clientCode, codes) && r.clientAnsweredOn ? [r.clientAnsweredOn] : []),
   ]).sort();
   return days[0] ?? null;
+}
+
+/* ---------------------------------------------------------------- answer and resubmission dates (research 1405/09/15) */
+/* The client's answer is due n days after the issue, and the contractor's resubmission n days after the answer: calendar
+   days, or working days of the place's work calendar (weekends and holidays skipped; France's CCAG gives 15 days, EPC
+   contracts often 10 working days, Iran's special conditions set their own). */
+export function dueDate(from: string, days: number, cal: import('./calendar').WorkCalendar | null): string {
+  const t = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  if (!cal) return iso(t(from) + days * 86_400_000);
+  let d = from; let left = days;
+  for (let guard = 0; left > 0 && guard < 3660; guard++) { d = iso(t(d) + 86_400_000); if (isWorkday(d, cal)) left--; }
+  return d;
 }

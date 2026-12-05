@@ -7,7 +7,7 @@ import { dom } from './mock-incident-scenario.mjs';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1';
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف' };
-const settings0 = { revFormat: 'alpha-then-numeric', awcFinal: true, clientApproval: true, answerDays: 14 };
+const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false });
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 let seq = 0; const nid = (p) => `${p}${++seq}`;
@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { settings: { ...settings0 }, docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0 };
+  S = { settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0 };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -38,12 +38,12 @@ function awaiting() {
   return m;
 }
 const revView = (r, w = awaiting()) => ({ ...facts(r), documentId: r.documentId, description: r.description, author: r.author, requestId: r.requestId, transmittalId: null, clientAnsweredOn: null, history: r.history, version: r.version,
-  status: dom.reviewStatus({ ...facts(r), awaitingClient: w.has(r.id), dueOn: w.get(r.id) ?? null }, today()), files: (S.files[r.id] ?? []) });
+  status: dom.reviewStatus({ ...facts(r), awaitingClient: w.has(r.id), dueOn: w.get(r.id) ?? null }, today(), S.settings.codes), files: (S.files[r.id] ?? []) });
 function registerItem(d) {
   const revs = revsOf(d.id); const f = revs.map(facts); const cur = dom.currentRevision(f); const last = revs.at(-1);
   return { ...d, current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null, latest: last ? revView(last) : null,
-    progress: d.status === 'cancelled' ? 0 : dom.documentProgress(f), late: d.status === 'active' && !!d.plannedOn && d.plannedOn < today() && !f.some((r) => r.state === 'issued' || r.state === 'superseded'),
-    openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length, construction: dom.constructionUse(f, d.clientApproval) };
+    progress: d.status === 'cancelled' ? 0 : dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes), late: d.status === 'active' && !!d.plannedOn && d.plannedOn < today() && !f.some((r) => r.state === 'issued' || r.state === 'superseded'),
+    openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length, construction: dom.constructionUse(f, d.clientApproval, S.settings.codes), resubmitDue: null };
 }
 const register = () => ({ project, settings: S.settings, items: S.docs.map(registerItem), disciplines: [...new Set([...dom.DEFAULT_DISCIPLINES, ...S.docs.map((d) => d.discipline)])], docTypes: dom.DOC_TYPES, can: { manage: true, approve: true, send: true } });
 function trView(t) {
@@ -77,7 +77,7 @@ export const engineeringRoutes = [
   }],
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, () => [200, { items: [{ id: 'act-e1', code: 'E1', name: 'طراحی سازه', plannedStart: '2026-05-01', plannedFinish: '2026-08-30', progress: 40, drivenByDocuments: true }] }]],
   ['GET', /^\/engineering\/projects\/[^/]+\/settings$/, () => [200, { settings: S.settings, can: { manage: true } }]],
-  ['PUT', /^\/engineering\/projects\/[^/]+\/settings$/, (_u, raw) => { S.settings = body(raw); return [204, null]; }],
+  ['PUT', /^\/engineering\/projects\/[^/]+\/settings$/, (_u, raw) => { const b = body(raw); const issues = dom.codeSetIssues(b.codes ?? []); if (issues.length) return problem(400, 'validation', 'The code set is not sound', issues.map((x) => `codes:${x}`)); S.settings = b; return [204, null]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/comments$/, () => [200, { items: S.comments.map((c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); return { ...c, documentNumber: d.number, documentTitle: d.title, revisionCode: r.code }; }), names: {}, can: { manage: true, close: true } }]],
   ['GET', /^\/engineering\/projects\/[^/]+\/transmittals$/, () => [200, { items: [...S.trs].reverse().map(trView), ready: ready(), settings: S.settings, can: { send: true } }]],
   ['POST', /^\/engineering\/projects\/[^/]+\/transmittals$/, (_u, raw) => {
@@ -86,11 +86,11 @@ export const engineeringRoutes = [
     for (const l of b.lines) { const r = S.revs.find((x) => x.id === l.revisionId); S.lines.push({ id: nid('l'), transmittalId: t.id, documentId: r.documentId, revisionId: r.id, sheets: l.sheets ?? null, copies: null, clientCode: null, answeredOn: null, answerRef: null }); }
     return [201, { id: t.id }];
   }],
-  ['GET', /^\/engineering\/projects\/[^/]+\/construction$/, () => [200, { items: S.docs.filter((d) => d.status === 'active').map((d) => { const v = dom.constructionUse(revsOf(d.id).map(facts), d.clientApproval); return { documentId: d.id, number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null }; }) }]],
+  ['GET', /^\/engineering\/projects\/[^/]+\/construction$/, () => [200, { items: S.docs.filter((d) => d.status === 'active').map((d) => { const v = dom.constructionUse(revsOf(d.id).map(facts), d.clientApproval, S.settings.codes); return { documentId: d.id, number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null }; }) }]],
   ['GET', /^\/engineering\/documents\/[^/]+$/, (u) => {
     const d = S.docs.find((x) => x.id === u.split('/').pop()); if (!d) return problem(404, 'not-found', 'Not found');
     const revs = revsOf(d.id); const f = revs.map(facts); const w = awaiting();
-    return [200, { project, settings: S.settings, document: { ...d, clientNumber: d.clientNumber ?? null, activityId: d.activityId ?? null, activity: d.activityId ? { code: 'E1', name: 'طراحی سازه', progress: 40 } : null }, revisions: revs.map((r) => revView(r, w)), current: dom.currentRevision(f)?.id ?? null, construction: dom.constructionUse(f, d.clientApproval), progress: dom.documentProgress(f),
+    return [200, { project, settings: S.settings, document: { ...d, clientNumber: d.clientNumber ?? null, activityId: d.activityId ?? null, activity: d.activityId ? { code: 'E1', name: 'طراحی سازه', progress: 40 } : null }, revisions: revs.map((r) => revView(r, w)), current: dom.currentRevision(f)?.id ?? null, construction: dom.constructionUse(f, d.clientApproval, S.settings.codes), progress: dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes),
       nextCode: dom.nextRevCode(f, S.settings.revFormat), comments: S.comments.filter((c) => c.documentId === d.id),
       transmittals: S.lines.filter((l) => l.documentId === d.id).map((l) => { const t = S.trs.find((x) => x.id === l.transmittalId); return { id: t.id, number: t.number, purpose: t.purpose, state: t.state, sentOn: t.sentOn, dueOn: t.dueOn, recipient: t.recipient, revisionId: l.revisionId, clientCode: l.clientCode, answeredOn: l.answeredOn, answerRef: l.answerRef }; }),
       review: null, names: {}, can: { manage: d.status === 'active', approve: true, send: true } }];
@@ -114,7 +114,7 @@ export const engineeringRoutes = [
   ['POST', /^\/engineering\/revisions\/[^/]+\/cancel$/, (u) => { const r = S.revs.find((x) => x.id === u.split('/')[3]); if (!dom.revisionTarget('cancel', r.state)) return problem(409, 'invalid-state', 'Not cancellable'); r.state = 'cancelled'; r.version++; return [204, null]; }],
   ['POST', /^\/engineering\/revisions\/[^/]+\/comments$/, (u, raw) => { const r = S.revs.find((x) => x.id === u.split('/')[3]); const b = body(raw); S.comments.push({ id: nid('c'), revisionId: r.id, documentId: r.documentId, seq: S.comments.filter((c) => c.revisionId === r.id).length + 1, source: b.source, text: b.text, responsible: null, dueOn: b.dueOn ?? null, state: 'open', response: null, responseKind: null, overdue: false, history: [hist('raise')], version: 1 }); return [201, { id: 'c' }]; }],
   ['POST', /^\/engineering\/comments\/[^/]+\/step$/, (u, raw) => { const c = S.comments.find((x) => x.id === u.split('/')[3]); const b = body(raw); const next = dom.commentTarget(b.step, c.state); if (!next) return problem(409, 'invalid-state', 'Not possible'); c.state = next; if (b.step === 'answer') { c.response = b.response; c.responseKind = b.responseKind; } c.version++; return [204, null]; }],
-  ['GET', /^\/engineering\/transmittals\/[^/]+$/, (u) => { const t = S.trs.find((x) => x.id === u.split('/').pop()); return t ? [200, { project, transmittal: trView(t), names: {}, can: { send: true } }] : problem(404, 'not-found', 'Not found'); }],
+  ['GET', /^\/engineering\/transmittals\/[^/]+$/, (u) => { const t = S.trs.find((x) => x.id === u.split('/').pop()); return t ? [200, { project, codes: S.settings.codes, transmittal: trView(t), names: {}, can: { send: true } }] : problem(404, 'not-found', 'Not found'); }],
   ['POST', /^\/engineering\/transmittals\/[^/]+\/send$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const ls = S.lines.filter((l) => l.transmittalId === t.id);
     const dueOn = b.dueOn ?? (['IFR', 'IFA'].includes(t.purpose) ? addDays(b.sentOn, S.settings.answerDays) : null);

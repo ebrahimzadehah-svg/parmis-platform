@@ -138,3 +138,32 @@ test('the module in Persian and French: labels of the codes and states are trans
     await expect(page.locator('[data-doc="A-ME-SPC-002"] [data-status]')).toContainText(txt);
   }
 });
+
+test('the project\'s client codes: an owner\'s A-E set, and the answer form offers exactly those codes', async ({ page }) => {
+  await page.goto('/?lang=en#/eng?view=settings');
+  await expect(page.locator('[data-code-row]')).toHaveCount(5);
+  await page.locator('[data-code-preset]').selectOption('abcde');
+  await expect(page.locator('[data-code-row="E"]')).toBeVisible();
+  /* E means "review not required": the work may proceed and it counts as approval */
+  await expect(page.locator('[data-code-row="E"]').getByLabel('Work may proceed')).toBeChecked();
+  await expect(page.locator('[data-code-row="E"]').getByLabel('Counts as approval')).toBeChecked();
+  /* the EXPRO drawing table: issued for construction is 80% */
+  await page.locator('[data-credit-preset]').selectOption('expro-drawing');
+  await expect(page.locator('[data-credit-row="default"]').getByLabel('For construction All types')).toHaveValue('80');
+  await page.locator('[data-save-settings]').click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  /* the transmittal with the client offers A..E, not 1..4 */
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await page.locator('[data-transmittal="A-TR-0001"] [data-row-link]').click();
+  await page.locator('[data-record-answer]').click();
+  const opts = await page.getByRole('dialog').getByLabel('Code A-ME-SPC-002').locator('option').allTextContents();
+  expect(opts.slice(1).map((o) => o.split(' ')[0])).toEqual(['A', 'B', 'C', 'D', 'E']);
+});
+
+test('a code set that stops the work while counting as approval is refused with its reason', async ({ page }) => {
+  await page.goto('/?lang=en#/eng?view=settings');
+  const first = page.locator('[data-code-row="1"]');
+  await first.getByLabel('Work may proceed').uncheck();
+  await page.locator('[data-save-settings]').click();
+  await expect(page.locator('[data-eng-settings] [role="alert"]')).toBeVisible();
+});

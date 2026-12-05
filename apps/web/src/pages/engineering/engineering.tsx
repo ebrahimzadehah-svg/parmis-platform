@@ -2,7 +2,7 @@
    overview of a project's documents, the document register (MDR), the transmittals, the comment sheet, the drawings
    usable for construction and the project's settings. The rules are the server's (@pax/domain engineering.ts): the page
    shows the review status and the construction verdict the server derives, never its own. */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BadgeCheck, CheckCircle2, FileText, FolderKanban, HardHat, Plus, Send } from 'lucide-react';
 import { Badge, BarChart, Button, cn, EmptyState, FlowDiagram, KpiTile, Panel, RingGauge, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
@@ -27,10 +27,18 @@ export type Construction = { usable: true; revisionId: string; code: string } | 
 interface RegisterItem {
   id: string; number: string; clientNumber: string | null; activityId: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled';
   current: { id: string; code: string; purpose: string | null; clientCode: string | null; issuedOn: string | null } | null;
-  latest: { id: string; code: string; state: string; status: ReviewStatus; requestId: string | null } | null; progress: number; late: boolean; openComments: number; construction: Construction; version: number;
+  latest: { id: string; code: string; state: string; status: ReviewStatus; requestId: string | null } | null; progress: number; late: boolean; openComments: number; construction: Construction; version: number; resubmitDue: string | null;
 }
 interface Register { project: { id: string; code: string; name: string }; settings: Settings; items: RegisterItem[]; disciplines: string[]; docTypes: string[]; can: { manage: boolean; approve: boolean; send: boolean } }
-interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; awcFinal: boolean; clientApproval: boolean; answerDays: number }
+export interface CodeDef { code: string; label: { fa: string; en: string; fr: string }; kind: 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required'; proceed: boolean; resubmit: boolean; approval: boolean }
+type Credits = Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD', number>;
+export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean }
+/* the client's code as the project's set names it (research 1405/09/15: each project has its own set) */
+export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 'en' | 'fr'): string {
+  const c = codes.find((x) => x.code === code);
+  return c ? `${c.code} · ${c.label[lang] || c.label.en || c.label.fa}` : code;
+}
+export const codeTone = (codes: readonly CodeDef[], code: string): Tone => { const c = codes.find((x) => x.code === code); return !c ? 'neutral' : c.approval ? 'success' : c.resubmit ? 'warning' : 'neutral'; };
 interface Overview {
   project: { id: string; code: string; name: string };
   indicators: { documents: number; progress: number | null; inReview: number; ready: number; withClient: number; overdueAnswers: number; late: number; openComments: number; overdueComments: number; forConstruction: number };
@@ -183,7 +191,7 @@ function RegisterView({ projectId }: { projectId: string }) {
                   <td className="text-xs">{i.discipline}</td>
                   <td className="text-xs">{(E.types as Record<string, string>)[i.docType] ?? i.docType}</td>
                   <td className="num text-xs" dir="ltr">{i.current?.code ?? i.latest?.code ?? '—'}</td>
-                  <td>{i.status === 'cancelled' ? <Badge tone="neutral">{E.cancelled}</Badge> : i.latest ? <span data-status={i.latest.status}><Badge tone={STATUS_TONE[i.latest.status]}>{E.statuses[i.latest.status]}</Badge></span> : '—'}</td>
+                  <td>{i.resubmitDue && <div className="mb-0.5 text-2xs text-warning" data-resubmit-due>{fill(E.resubmitDue, { d: fmt.date(i.resubmitDue) })}</div>}{i.status === 'cancelled' ? <Badge tone="neutral">{E.cancelled}</Badge> : i.latest ? <span data-status={i.latest.status}><Badge tone={STATUS_TONE[i.latest.status]}>{E.statuses[i.latest.status]}</Badge></span> : '—'}</td>
                   <td className="num text-xs">{fmt.pct(i.progress)}</td>
                   <td className={cn('num text-xs', i.openComments > 0 && 'font-medium text-warning')}>{fmt.num(i.openComments)}</td>
                 </tr>))}</tbody>
@@ -349,27 +357,88 @@ function ConstructionView({ projectId }: { projectId: string }) {
 
 /* ---------------------------------------------------------------- the project's settings */
 function SettingsView({ projectId }: { projectId: string }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const E = t.eng;
   const toast = useToast();
   const r = useResource((signal) => api<{ settings: Settings; can: { manage: boolean } }>('GET', `/engineering/projects/${projectId}/settings`, { signal }), [projectId], ['engineering']);
   const [s, setS] = useState<Settings | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (r.data) setS(r.data.settings); }, [r.data]);
-  const days = useMemo(() => String(s?.answerDays ?? ''), [s?.answerDays]);
+  const setCode = (i: number, patch: Partial<CodeDef>) => setS((x) => x && { ...x, codes: x.codes.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
+  const setLabel = (i: number, v: string) => setS((x) => x && { ...x, codes: x.codes.map((c, k) => (k === i ? { ...c, label: { ...c.label, [lang]: v } } : c)) });
+  const STAGES = ['STARTED', 'IDC', 'IFR', 'IFA', 'APPROVED', 'IFC', 'ABD'] as const;
   return (
     <Loaded r={r}>{(d) => s && (
-      <Panel title={E.settings}>
-        <div className="grid max-w-xl gap-3" data-eng-settings>
-          <SelectField label={E.revFormat} value={s.revFormat} onChange={(v) => setS({ ...s, revFormat: v as Settings['revFormat'] })} options={Object.entries(E.formats).map(([value, label]) => ({ value, label }))} />
-          <p className="-mt-2 text-2xs text-fg-3">{E.formatFixed}</p>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.awcFinal} onChange={(e) => setS({ ...s, awcFinal: e.target.checked })} />{E.awcFinal}</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.clientApproval} onChange={(e) => setS({ ...s, clientApproval: e.target.checked })} />{E.clientDefault}</label>
-          <TextField label={E.answerDays} value={days} onChange={(v) => setS({ ...s, answerDays: Number(v.replace(/\D/g, '') || 0) })} inputMode="numeric" dir="ltr" />
-          {err && <Alert>{err}</Alert>}
-          {d.can.manage && <div><Button onClick={async () => { setErr(null); try { await api('PUT', `/engineering/projects/${projectId}/settings`, { body: s }); invalidate('engineering'); toast(E.saved); } catch (e) { setErr(errorText(t, e)); } }}>{t.common.save}</Button></div>}
-        </div>
-      </Panel>
+      <div className="grid gap-4" data-eng-settings>
+        <Panel title={E.settings}>
+          <div className="grid max-w-xl gap-3">
+            <SelectField label={E.revFormat} value={s.revFormat} onChange={(v) => setS({ ...s, revFormat: v as Settings['revFormat'] })} options={Object.entries(E.formats).map(([value, label]) => ({ value, label }))} />
+            <p className="-mt-2 text-2xs text-fg-3">{E.formatFixed}</p>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.clientApproval} onChange={(e) => setS({ ...s, clientApproval: e.target.checked })} />{E.clientDefault}</label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField label={E.answerDays} value={String(s.answerDays)} onChange={(v) => setS({ ...s, answerDays: Number(v.replace(/\D/g, '') || 0) })} inputMode="numeric" dir="ltr" />
+              <TextField label={E.resubmitDays} value={s.resubmitDays === null ? '' : String(s.resubmitDays)} onChange={(v) => setS({ ...s, resubmitDays: v.replace(/\D/g, '') ? Number(v.replace(/\D/g, '')) : null })} inputMode="numeric" dir="ltr" optional />
+            </div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.workingDays} onChange={(e) => setS({ ...s, workingDays: e.target.checked })} />{E.workingDays}</label>
+          </div>
+        </Panel>
+        {/* the client's code set: each code says what it means (research 1405/09/15) */}
+        <Panel title={E.codeSet} flush actions={d.can.manage ? <select aria-label={E.codePreset} defaultValue="" onChange={(e) => { const p = CODE_PRESETS_WEB[e.target.value]; if (p) setS({ ...s, codes: p.map((c) => ({ ...c, label: { ...c.label } })) }); e.target.value = ''; }} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs" data-code-preset>
+          <option value="">{E.codePreset}</option>{Object.keys(CODE_PRESETS_WEB).map((k) => <option key={k} value={k}>{(E.codePresets as Record<string, string>)[k] ?? k}</option>)}</select> : undefined}>
+          <p className="border-b border-line px-4 py-2 text-xs text-fg-2">{E.codeSetHelp}</p>
+          <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[760px] text-sm" data-code-set>
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.code}</th><th>{E.codeName}</th><th>{E.codeKind}</th><th>{E.proceed}</th><th>{E.resubmit}</th><th>{E.approval}</th><th /></tr></thead>
+            <tbody className="divide-y divide-line">{s.codes.map((c, i) => (
+              <tr key={i} className="[&>td]:px-3 [&>td]:py-1" data-code-row={c.code}>
+                <td><input aria-label={E.code} value={c.code} onChange={(e) => setCode(i, { code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) })} className="h-8 w-16 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" /></td>
+                <td><input aria-label={E.codeName} value={c.label[lang]} onChange={(e) => setLabel(i, e.target.value)} className="h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm" /></td>
+                <td><select aria-label={E.codeKind} value={c.kind} onChange={(e) => setCode(i, { kind: e.target.value as CodeDef['kind'] })} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs">{Object.entries(E.kinds).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
+                <td><input type="checkbox" aria-label={E.proceed} checked={c.proceed} onChange={(e) => setCode(i, { proceed: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={E.resubmit} checked={c.resubmit} onChange={(e) => setCode(i, { resubmit: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={E.approval} checked={c.approval} onChange={(e) => setCode(i, { approval: e.target.checked })} /></td>
+                <td>{s.codes.length > 1 && <button type="button" className="text-xs text-fg-2 hover:text-danger" onClick={() => setS({ ...s, codes: s.codes.filter((_, k) => k !== i) })}>{t.common.remove}</button>}</td>
+              </tr>))}</tbody>
+          </table></div>
+          {s.codes.length < 12 && <div className="border-t border-line px-4 py-2"><Button size="sm" variant="ghost" onClick={() => setS({ ...s, codes: [...s.codes, { code: '', label: { fa: '', en: '', fr: '' }, kind: 'noted', proceed: true, resubmit: false, approval: false }] })}><Plus className="size-3.5" />{E.addCode}</Button></div>}
+        </Panel>
+        {/* the progress credits, the project's default and per document type */}
+        <Panel title={E.credits} flush actions={d.can.manage ? <select aria-label={E.creditPreset} defaultValue="" onChange={(e) => { const p = CREDIT_PRESETS_WEB[e.target.value]; if (p) setS({ ...s, credits: { ...s.credits, default: { ...p } } }); e.target.value = ''; }} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs" data-credit-preset>
+          <option value="">{E.creditPreset}</option>{Object.keys(CREDIT_PRESETS_WEB).map((k) => <option key={k} value={k}>{(E.creditPresets as Record<string, string>)[k] ?? k}</option>)}</select> : undefined}>
+          <p className="border-b border-line px-4 py-2 text-xs text-fg-2">{E.creditsHelp}</p>
+          <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[640px] text-sm" data-credits>
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.docType}</th>{STAGES.map((k) => <th key={k}>{(E.stageNames as Record<string, string>)[k]}</th>)}</tr></thead>
+            <tbody className="divide-y divide-line">
+              {[['', s.credits.default] as const, ...Object.entries(s.credits.byType ?? {})].map(([type, c]) => c && (
+                <tr key={type || 'default'} className="[&>td]:px-3 [&>td]:py-1" data-credit-row={type || 'default'}>
+                  <td className="text-xs">{type ? (E.types as Record<string, string>)[type] ?? type : E.allTypes}</td>
+                  {STAGES.map((k) => <td key={k}><input aria-label={`${(E.stageNames as Record<string, string>)[k]} ${type || E.allTypes}`} value={String(Math.round(c[k] * 100))} inputMode="numeric" dir="ltr" className="h-8 w-14 rounded-lg border border-line-input bg-surface px-2 text-sm"
+                    onChange={(e) => { const v = Math.min(100, Number(e.target.value.replace(/\D/g, '') || 0)) / 100; setS({ ...s, credits: type ? { ...s.credits, byType: { ...s.credits.byType, [type]: { ...c, [k]: v } } } : { ...s.credits, default: { ...c, [k]: v } } }); }} /></td>)}
+                </tr>))}
+            </tbody>
+          </table></div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2">
+            <select aria-label={E.addTypeCredits} defaultValue="" onChange={(e) => { const k = e.target.value; if (k && !s.credits.byType?.[k]) setS({ ...s, credits: { ...s.credits, byType: { ...s.credits.byType, [k]: { ...s.credits.default } } } }); e.target.value = ''; }} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs">
+              <option value="">{E.addTypeCredits}</option>{Object.entries(E.types).filter(([k]) => !s.credits.byType?.[k]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          </div>
+        </Panel>
+        {err && <Alert>{err}</Alert>}
+        {d.can.manage && <div><Button onClick={async () => { setErr(null); try { await api('PUT', `/engineering/projects/${projectId}/settings`, { body: s }); invalidate('engineering'); toast(E.saved); } catch (e) { setErr(engError(t, e)); } }} data-save-settings>{t.common.save}</Button></div>}
+      </div>
     )}</Loaded>
   );
 }
+
+/* the presets the server knows (packages/domain engineering.ts CODE_PRESETS, CREDIT_PRESETS), offered to start from */
+const L3 = (fa: string, en: string, fr: string) => ({ fa, en, fr });
+const C = (code: string, label: { fa: string; en: string; fr: string }, kind: CodeDef['kind'], proceed: boolean, resubmit: boolean, approval: boolean): CodeDef => ({ code, label, kind, proceed, resubmit, approval });
+const CODE_PRESETS_WEB: Record<string, CodeDef[]> = {
+  pax: [C('1', L3('تأیید', 'Approved', 'Approuvé'), 'approved', true, false, true), C('2', L3('تأیید با نظر', 'Approved with comments', 'Approuvé avec observations'), 'approved-with-comments', true, false, true), C('3', L3('اصلاح و ارسال دوباره', 'Revise and resubmit', 'À reprendre et resoumettre'), 'revise-resubmit', false, true, false), C('4', L3('رد', 'Rejected', 'Refusé'), 'rejected', false, true, false), C('I', L3('دیده شد', 'Noted', 'Pris note'), 'noted', true, false, false)],
+  abcde: [C('A', L3('بررسی شد، ادامه دهید', 'Reviewed, proceed', 'Revu, poursuivre'), 'approved', true, false, true), C('B', L3('با نظر؛ اصلاح و ارسال، ادامه دهید', 'Comments: revise and resubmit, proceed', 'Observations : reprendre, poursuivre'), 'approved-with-comments', true, true, false), C('C', L3('اعتراض؛ ادامه ندهید', 'Objection: do not proceed', 'Objection : ne pas poursuivre'), 'revise-resubmit', false, true, false), C('D', L3('رد؛ ادامه ندهید', 'Rejected: do not proceed', 'Refusé : ne pas poursuivre'), 'rejected', false, true, false), C('E', L3('بررسی لازم نیست', 'Review not required', 'Revue non requise'), 'not-required', true, false, true)],
+  'expro-internal': [C('1', L3('کار ادامه یابد', 'Work may proceed', 'Les travaux peuvent commencer'), 'approved', true, false, true), C('2', L3('ادامه با اعمال نظرها', 'Proceed, incorporate comments', 'Poursuivre en intégrant les observations'), 'approved-with-comments', true, true, false), C('3', L3('ادامه ندهید؛ ارسال دوباره', 'May not proceed, resubmit', 'Ne pas poursuivre, resoumettre'), 'revise-resubmit', false, true, false), C('4', L3('بررسی لازم نیست', 'Review not required', 'Revue non requise'), 'not-required', true, false, true)],
+  'ir-epc': [C('AP', L3('تأیید', 'Approved', 'Approuvé'), 'approved', true, false, true), C('AN', L3('تأیید با یادداشت', 'Approved as noted', 'Approuvé avec annotations'), 'approved-with-comments', true, false, true), C('CM', L3('دارای نظر؛ اصلاح و ارسال', 'Commented: revise and resubmit', 'Commenté : reprendre'), 'revise-resubmit', false, true, false), C('RJ', L3('رد', 'Rejected', 'Refusé'), 'rejected', false, true, false), C('NC', L3('بدون نظر (برای اطلاع)', 'No comment (information)', 'Sans observation (information)'), 'noted', true, false, false)],
+  'fr-visa': [C('VSO', L3('ویزا بدون نظر', 'Visa without observation', 'Visa sans observation'), 'approved', true, false, true), C('VAO', L3('ویزا با نظر', 'Visa with observations', 'Visa avec observations'), 'approved-with-comments', true, false, true), C('REF', L3('رد', 'Refused', 'Refusé'), 'rejected', false, true, false)],
+};
+const CREDIT_PRESETS_WEB: Record<string, Credits> = {
+  pax: { STARTED: 0.1, IDC: 0.3, IFR: 0.6, IFA: 0.8, APPROVED: 1, IFC: 1, ABD: 1 },
+  'expro-drawing': { STARTED: 0.05, IDC: 0.05, IFR: 0.2, IFA: 0.3, APPROVED: 0.6, IFC: 0.8, ABD: 1 },
+};

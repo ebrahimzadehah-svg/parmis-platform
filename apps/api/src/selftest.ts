@@ -3733,6 +3733,12 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     record('engineering: the reference for quality is the current revision; the home counts the register at 100% with nothing waiting (ADR-089)',
       ref?.currentRevisionId === rB.id && ref.usable && ov.indicators.documents === 1 && ov.indicators.progress === 1 && ov.indicators.forConstruction === 1 && ov.indicators.openComments === 0,
       JSON.stringify({ ref, ind: ov.indicators }));
+    /* research 1405/09/15: a code the client already gave keeps its meaning; a sound new set is accepted */
+    const st0 = (await eng.getSettings(ctxOf(dcc), pA)).settings;
+    const redefine = await issuesOf(eng.saveSettings(ctxOf(dcc), pA, { ...st0, codes: st0.codes.map((c) => (c.code === '3' ? { ...c, kind: 'approved', proceed: true, resubmit: false, approval: true } : c)) }));
+    const extended = await slug(eng.saveSettings(ctxOf(dcc), pA, { ...st0, codes: [...st0.codes, { code: 'H', label: { fa: 'نگه‌داشته', en: 'On hold', fr: 'En attente' }, kind: 'noted', proceed: false, resubmit: true, approval: false }], resubmitDays: 10, workingDays: true }));
+    record('engineering: a code the client already gave cannot change its meaning; adding a code and working-day delays is accepted (ADR-089)',
+      redefine.includes('codes:used:3') && extended === 'ok' && (await eng.getSettings(ctxOf(dcc), pA)).settings.codes.some((c) => c.code === 'H'), `${redefine} ${extended}`);
     record('engineering: an issued revision is never cancelled and a sent transmittal stays on record (ADR-089)',
       (await slug(eng.cancelRevision(ctxOf(dcc), rB.id, 'try to cancel'))) === 'invalid-state' && (await slug(eng.cancelTransmittal(ctxOf(dcc), t2.id, 'try to cancel'))) === 'invalid-state');
   } finally {

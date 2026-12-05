@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activityFromDocuments, clientCodeEffect, commentTarget, completedOn, constructionUse, currentRevision, documentProgress, finalApproval, nextRevCode, referenceStale,
+  activityFromDocuments, dueDate, CODE_PRESETS, codeSetIssues, CREDIT_PRESETS, creditIssues, creditsFor, clientCodeEffect, commentTarget, completedOn, constructionUse, currentRevision, documentProgress, finalApproval, nextRevCode, referenceStale,
   registerProgress, revCodeIssue, reviewStatus, revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type RevFacts,
 } from '../src/engineering';
 
@@ -70,10 +70,10 @@ describe('the client\'s answer: one vocabulary', () => {
     expect(clientCodeEffect('3')).toBe('resubmit');
     expect(clientCodeEffect('4')).toBe('resubmit');
   });
-  it('code 2 is final approval unless the project says otherwise', () => {
+  it('code 2 counts as approval in PAX\'s set; a project may say otherwise', () => {
     expect(finalApproval('2')).toBe(true);
-    expect(finalApproval('2', false)).toBe(false);
     expect(finalApproval('3')).toBe(false);
+    expect(finalApproval('2', CODE_PRESETS.pax.map((c) => (c.code === '2' ? { ...c, approval: false } : c)))).toBe(false);
   });
   it('the review status is derived from the facts', () => {
     const base = { awaitingClient: false, dueOn: null };
@@ -147,5 +147,66 @@ describe('an engineering activity takes its progress from its documents (ADR-089
     expect(completedOn([{ ...R('a', 'A', 'IFA', 'superseded', '2026-02-01', '1'), clientAnsweredOn: '2026-02-10' }, R('b', '0', 'IFC', 'issued', '2026-03-01')])).toBe('2026-02-10');
     expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], false)).toBeNull();
     expect(completedOn([R('a', 'A', 'IFR', 'issued', '2026-02-01')])).toBeNull();
+  });
+});
+
+describe('the project\'s code set: a code acts by its meaning, never by its sign (research 1405/09/15)', () => {
+  const ifc = [R('c', '0', 'IFC', 'issued', '2026-03-01', '4')];
+  it('Code 4 stops the work in PAX\'s set and lets it go on where it means "review not required" (EXPRO)', () => {
+    expect(constructionUse(ifc, true, CODE_PRESETS.pax)).toEqual({ usable: false, reason: 'client-rejected' });
+    expect(constructionUse(ifc, true, CODE_PRESETS['expro-internal'])).toMatchObject({ usable: true });
+    expect(clientCodeEffect('4', CODE_PRESETS.pax)).toBe('resubmit');
+    expect(clientCodeEffect('4', CODE_PRESETS['expro-internal'])).toBe('none');
+  });
+  it('B of the A-E set lets the work go on but asks for a new revision, and is not yet approval', () => {
+    const b = [R('c', '0', 'IFC', 'issued', '2026-03-01', 'B')];
+    expect(constructionUse(b, true, CODE_PRESETS.abcde)).toMatchObject({ usable: true });
+    expect(clientCodeEffect('B', CODE_PRESETS.abcde)).toBe('resubmit');
+    expect(finalApproval('B', CODE_PRESETS.abcde)).toBe(false);
+  });
+  it('the review status reads the meaning; every preset is a sound set', () => {
+    const base = { awaitingClient: false, dueOn: null };
+    expect(reviewStatus({ ...R('x', 'A', 'IFA', 'issued', '2026-01-01', 'RJ'), ...base }, '2026-02-01', CODE_PRESETS['ir-epc'])).toBe('rejected');
+    expect(reviewStatus({ ...R('x', 'A', 'IFA', 'issued', '2026-01-01', 'VAO'), ...base }, '2026-02-01', CODE_PRESETS['fr-visa'])).toBe('approved-with-comments');
+    for (const set of Object.values(CODE_PRESETS)) expect(codeSetIssues(set)).toEqual([]);
+  });
+  it('a set without approval, with a code twice, or that approves while stopping the work is refused', () => {
+    const one = CODE_PRESETS.pax[0]!;
+    expect(codeSetIssues([{ ...one, approval: false }, { ...CODE_PRESETS.pax[2]! }])).toContain('no-approval');
+    expect(codeSetIssues([one, one, CODE_PRESETS.pax[2]!])).toContain('duplicate');
+    expect(codeSetIssues([{ ...one, proceed: false }, CODE_PRESETS.pax[2]!])).toContain('contradiction');
+    expect(codeSetIssues([{ ...one, code: 'toolong' }, CODE_PRESETS.pax[2]!])).toContain('code');
+  });
+});
+
+describe('credits by document type (EXPRO: no credit between steps, 100% only as built)', () => {
+  it('a drawing issued for construction is at 80% under the EXPRO table, 100% once as built', () => {
+    const e = CREDIT_PRESETS['expro-drawing'];
+    expect(documentProgress([R('c', '0', 'IFC', 'issued', '2026-03-01')], e)).toBe(0.8);
+    expect(documentProgress([R('c', '0', 'IFC', 'superseded', '2026-03-01'), R('d', '1', 'ABD', 'issued', '2026-09-01')], e)).toBe(1);
+    expect(completedOn([R('c', '0', 'IFC', 'issued', '2026-03-01')], e)).toBeNull();
+    expect(completedOn([R('d', '1', 'ABD', 'issued', '2026-09-01')], e)).toBe('2026-09-01');
+  });
+  it('the type\'s own table wins over the project default; tables must grow along the steps', () => {
+    const t = { default: CREDIT_PRESETS.pax, byType: { calculation: CREDIT_PRESETS['expro-drawing'] } };
+    expect(creditsFor(t, 'calculation')).toBe(CREDIT_PRESETS['expro-drawing']);
+    expect(creditsFor(t, 'drawing')).toBe(CREDIT_PRESETS.pax);
+    expect(creditsFor(null, 'drawing')).toBe(CREDIT_PRESETS.pax);
+    for (const c of Object.values(CREDIT_PRESETS)) expect(creditIssues(c)).toEqual([]);
+    expect(creditIssues({ ...CREDIT_PRESETS.pax, IFR: 0.9 })).toContain('order');
+    expect(creditIssues({ ...CREDIT_PRESETS.pax, ABD: 1.5 })).toContain('range');
+  });
+});
+
+describe('due dates in calendar or working days', () => {
+  /* Iran: Friday off (and a holiday); France: Saturday and Sunday off */
+  const ir = { timeZone: 'Asia/Tehran', workDays: [6, 0, 1, 2, 3, 4], hours: [{ start: '08:00', end: '16:00' }], holidays: ['2026-03-21'], extraWorkdays: [] };
+  const fr = { timeZone: 'Europe/Paris', workDays: [1, 2, 3, 4, 5], hours: [{ start: '08:00', end: '17:00' }], holidays: [], extraWorkdays: [] };
+  it('14 calendar days, or 10 working days skipping weekends and holidays', () => {
+    expect(dueDate('2026-03-02', 14, null)).toBe('2026-03-16');
+    /* Monday 2 March 2026 + 10 French working days = Monday 16 March */
+    expect(dueDate('2026-03-02', 10, fr)).toBe('2026-03-16');
+    /* Thursday 19 March 2026 + 3 Iranian working days: Saturday 21 is a holiday, Friday off → 22, 23, 24 */
+    expect(dueDate('2026-03-19', 3, ir)).toBe('2026-03-24');
   });
 });

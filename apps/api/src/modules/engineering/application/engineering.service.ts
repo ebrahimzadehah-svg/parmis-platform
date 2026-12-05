@@ -7,13 +7,14 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
+  clientCodeEffect, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
-import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { AuthzService, CalendarService, CompanyService } from '../../company-core/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
@@ -29,7 +30,6 @@ export const REVIEW_REQUEST = 'engineering.document-review';
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v instanceof Date ? v.toISOString() : v).slice(0, 10));
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
-const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const notFound = () => new ProblemException(404, 'not-found', 'Not found');
 const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
 const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 'validation', m, {}, issues.map((x) => ({ path: 'engineering', message: x })));
@@ -38,8 +38,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
 
 export interface Access { db: Kysely<any>; me: string; view: boolean; manage: boolean; approve: boolean; send: boolean; project: { id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null; unitId: string | null } }
-export interface Settings { revFormat: RevFormat; awcFinal: boolean; clientApproval: boolean; answerDays: number }
-const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', awcFinal: true, clientApproval: true, answerDays: 14 };
+/* The project's choices (research 1405/09/15): its revision format, its client code set (each code with its meaning),
+   its progress credits by document type, whether new documents need the client's approval, the client's answer delay
+   and the contractor's resubmission delay, in calendar or working days. */
+export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean }
+const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false };
 export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null }
 
 @Injectable()
@@ -56,7 +59,10 @@ export class EngineeringService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ScheduleService) private readonly schedule: ScheduleService,
+    @Inject(CalendarService) private readonly calendars: CalendarService,
   ) {}
+  /* the project's work calendar when its delays count working days, else none (calendar days) */
+  private async calendarOf(db: Kysely<any>, projectId: string, settings: Settings) { return settings.workingDays ? this.calendars.forPlace(db, { projectId }) : null; }
 
   /* ---------------------------------------------------------------- access */
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Documents are handled by people'); return ctx.actor.userId; }
@@ -78,22 +84,33 @@ export class EngineeringService {
   /* ---------------------------------------------------------------- settings */
   async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
     const r = await db.selectFrom('eng_project_settings').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    return r ? { revFormat: r.rev_format, awcFinal: Boolean(r.awc_final), clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days) } : DEFAULT_SETTINGS;
+    return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? { default: CREDIT_PRESETS.pax },
+      clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days) } : DEFAULT_SETTINGS;
   }
   async getSettings(ctx: RequestContext, projectId: string) { const a = await this.access(ctx, projectId); return { settings: await this.settings(a.db, projectId), can: { manage: a.manage } }; }
   async saveSettings(ctx: RequestContext, projectId: string, b: Settings): Promise<void> {
     const a = await this.access(ctx, projectId);
     if (!a.manage) throw denied('Managing the project\'s documents');
     if (!(Number.isInteger(b.answerDays) && b.answerDays >= 1 && b.answerDays <= 120)) throw invalid('The answer delay is 1 to 120 days');
+    if (b.resubmitDays !== null && !(Number.isInteger(b.resubmitDays) && b.resubmitDays >= 1 && b.resubmitDays <= 120)) throw invalid('The resubmission delay is 1 to 120 days');
+    const ci = codeSetIssues(b.codes);
+    if (ci.length) throw invalid('The code set is not sound', ci.map((x) => `codes:${x}`));
+    const cr = [b.credits.default, ...Object.values(b.credits.byType ?? {})].flatMap((c) => (c ? creditIssues(c) : []));
+    if (cr.length) throw invalid('The progress credits must stay between 0 and 1 and grow along the steps', cr.map((x) => `credits:${x}`));
     /* the revision format is fixed once a revision exists: codes already given keep their meaning */
     const cur = await this.settings(a.db, projectId);
+    /* a code already given by the client keeps its meaning: such a code stays in the set */
+    const used = (await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select('r.client_code').distinct().where('d.project_id', '=', toBin(projectId)).where('r.client_code', 'is not', null).execute()).map((x) => x.client_code as string);
+    const dropped = used.filter((c) => { const was = codeOf(cur.codes, c); const now = codeOf(b.codes, c); return !now || !was || now.proceed !== was.proceed || now.resubmit !== was.resubmit || now.approval !== was.approval || now.kind !== was.kind; });
+    if (dropped.length) throw invalid('A code the client has already given keeps its meaning', dropped.map((c) => `codes:used:${c}`));
     if (cur.revFormat !== b.revFormat) {
       const any = await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select('r.id').where('d.project_id', '=', toBin(projectId)).executeTakeFirst();
       if (any) throw state('The revision format is fixed once the project has revisions');
     }
     await a.db.transaction().execute(async (trx) => {
-      await trx.insertInto('eng_project_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), rev_format: b.revFormat, awc_final: b.awcFinal, client_approval: b.clientApproval, answer_days: b.answerDays, created_by: toBin(a.me), updated_by: toBin(a.me) })
-        .onDuplicateKeyUpdate({ rev_format: b.revFormat, awc_final: b.awcFinal, client_approval: b.clientApproval, answer_days: b.answerDays, updated_by: toBin(a.me) }).execute();
+      const cols = { rev_format: b.revFormat, code_set: JSON.stringify(b.codes), credits: JSON.stringify(b.credits), client_approval: b.clientApproval, answer_days: b.answerDays, resubmit_days: b.resubmitDays, working_days: b.workingDays };
+      await trx.insertInto('eng_project_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), ...cols, created_by: toBin(a.me), updated_by: toBin(a.me) })
+        .onDuplicateKeyUpdate({ ...cols, updated_by: toBin(a.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'engineering.settings.saved', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { ...b } });
     });
   }
@@ -111,11 +128,11 @@ export class EngineeringService {
     return new Map(rows.filter((r) => r.purpose === 'IFR' || r.purpose === 'IFA' || r.purpose === 'IFC').map((r) => [fromBin(r.revision_id), day(r.due_on)]));
   }
   private facts(r: Row): RevFacts & { clientAnsweredOn: string | null } { return { id: fromBin(r.id), code: r.code, purpose: r.purpose ?? null, state: r.state, issuedOn: day(r.issued_on), clientCode: r.client_code ?? null, clientAnsweredOn: day(r.client_answered_on) }; }
-  private revisionView(r: Row, waiting: Map<string, string | null>, t: string) {
+  private revisionView(r: Row, waiting: Map<string, string | null>, t: string, codes: readonly CodeDef[]) {
     const f = this.facts(r);
     return { ...f, documentId: fromBin(r.document_id), description: r.description ?? null, author: fromBin(r.author_user_id), requestId: r.request_id ? fromBin(r.request_id) : null,
       transmittalId: r.transmittal_id ? fromBin(r.transmittal_id) : null, clientAnsweredOn: day(r.client_answered_on), history: json<Step[]>(r.history, []), version: Number(r.version),
-      status: reviewStatus({ ...f, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t) };
+      status: reviewStatus({ ...f, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t, codes) };
   }
 
   /* ---------------------------------------------------------------- the schedule (ADR-089) */
@@ -140,7 +157,8 @@ export class EngineeringService {
       const v = activityFromDocuments(mine.map((d) => {
         const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
         const f = rs.map((r) => this.facts(r));
-        return { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, settings.awcFinal), cancelled: d.status === 'cancelled' };
+        const cr = creditsFor(settings.credits, d.doc_type);
+        return { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' };
       }));
       if (v) items.push({ activityId: aid, ...v }); else released.push(aid);
     }
@@ -161,6 +179,7 @@ export class EngineeringService {
     const waiting = await this.awaiting(a.db, revs.map((r) => r.id));
     const open = docs.length ? await a.db.selectFrom('eng_comments').select(['document_id']).select((eb) => eb.fn.countAll().as('n')).where('document_id', 'in', docs.map((d) => d.id)).where('state', '!=', 'closed').groupBy('document_id').execute() : [];
     const settings = await this.settings(a.db, projectId);
+    const cal = settings.resubmitDays ? await this.calendarOf(a.db, projectId, settings) : null;
     const items = docs.map((d) => {
       const mine = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
       const facts = mine.map((r) => this.facts(r));
@@ -170,11 +189,13 @@ export class EngineeringService {
         id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
         weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on), clientApproval: Boolean(d.client_approval), status: d.status as 'active' | 'cancelled', cancelReason: d.cancel_reason ?? null,
         current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null,
-        latest: last ? this.revisionView(last, waiting, t) : null,
-        progress: d.status === 'cancelled' ? 0 : documentProgress(facts),
+        latest: last ? this.revisionView(last, waiting, t, settings.codes) : null,
+        progress: d.status === 'cancelled' ? 0 : documentProgress(facts, creditsFor(settings.credits, d.doc_type), settings.codes),
         late: d.status === 'active' && !!d.planned_on && day(d.planned_on)! < t && !facts.some((r) => r.state === 'issued' || r.state === 'superseded'),
         openComments: Number(open.find((o) => Buffer.compare(o.document_id, d.id) === 0)?.n ?? 0),
-        construction: constructionUse(facts, Boolean(d.client_approval)), version: Number(d.version),
+        /* the contractor's resubmission is due this day (the client asked for a new revision and none is written yet) */
+        resubmitDue: (() => { const lf = last ? this.facts(last) : null; return settings.resubmitDays && lf?.clientCode && lf.clientAnsweredOn && clientCodeEffect(lf.clientCode, settings.codes) === 'resubmit' ? dueDate(lf.clientAnsweredOn, settings.resubmitDays, cal) : null; })(),
+        construction: constructionUse(facts, Boolean(d.client_approval), settings.codes), version: Number(d.version),
       };
     });
     return { project: a.project, settings, items, disciplines: [...new Set([...DEFAULT_DISCIPLINES, ...items.map((i) => i.discipline)])], docTypes: DOC_TYPES, can: { manage: a.manage, approve: a.approve, send: a.send } };
@@ -265,8 +286,8 @@ export class EngineeringService {
         activity: d.activity_id ? ((x) => (x ? { code: x.code, name: x.name, progress: x.progress } : null))((await this.schedule.linkableActivities(a.db, a.project.id)).find((x) => x.id === fromBin(d.activity_id))) : null,
         title: d.title, discipline: d.discipline, docType: d.doc_type, originator: d.originator, weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on),
         clientApproval: Boolean(d.client_approval), status: d.status, cancelReason: d.cancel_reason ?? null, history: json<Step[]>(d.history, []), version: Number(d.version) },
-      revisions: revs.map((r) => ({ ...this.revisionView(r, waiting, t), files: files.get(fromBin(r.id)) ?? [] })),
-      current: currentRevision(facts)?.id ?? null, construction: constructionUse(facts, Boolean(d.client_approval)), progress: d.status === 'cancelled' ? 0 : documentProgress(facts),
+      revisions: revs.map((r) => ({ ...this.revisionView(r, waiting, t, settings.codes), files: files.get(fromBin(r.id)) ?? [] })),
+      current: currentRevision(facts)?.id ?? null, construction: constructionUse(facts, Boolean(d.client_approval), settings.codes), progress: d.status === 'cancelled' ? 0 : documentProgress(facts, creditsFor(settings.credits, d.doc_type), settings.codes),
       nextCode: nextRevCode(facts, settings.revFormat),
       comments: comments.map((c) => this.commentView(c)),
       transmittals: lines.map((l) => ({ id: fromBin(l.id), number: l.number ?? null, purpose: l.purpose, state: l.state, sentOn: day(l.sent_on), dueOn: day(l.due_on), recipient: l.recipient, revisionId: fromBin(l.revision_id), clientCode: l.client_code ?? null, answeredOn: day(l.answered_on), answerRef: l.answer_ref ?? null })),
@@ -469,7 +490,7 @@ export class EngineeringService {
     const t = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!t) throw notFound();
     const a = await this.access(ctx, fromBin(t.project_id));
-    return { project: a.project, transmittal: this.transmittalView(t, await this.lines(a.db, [t.id]), today()), names: await this.names(json<Step[]>(t.history, []).map((h) => h.by)), can: { send: a.send } };
+    return { project: a.project, codes: (await this.settings(a.db, a.project.id)).codes, transmittal: this.transmittalView(t, await this.lines(a.db, [t.id]), today()), names: await this.names(json<Step[]>(t.history, []).map((h) => h.by)), can: { send: a.send } };
   }
   async createTransmittal(ctx: RequestContext, projectId: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[] }): Promise<{ id: string }> {
     const a = await this.access(ctx, projectId);
@@ -518,7 +539,7 @@ export class EngineeringService {
     if (!a.send) throw denied('Sending transmittals');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.sentOn)) throw invalid('Give the date it was sent');
     const settings = await this.settings(a.db, a.project.id);
-    const dueOn = b.dueOn ?? (t0.purpose === 'IFR' || t0.purpose === 'IFA' ? addDays(b.sentOn, settings.answerDays) : null);
+    const dueOn = b.dueOn ?? (t0.purpose === 'IFR' || t0.purpose === 'IFA' ? dueDate(b.sentOn, settings.answerDays, await this.calendarOf(a.db, a.project.id, settings)) : null);
     return a.db.transaction().execute(async (trx) => {
       const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
       if (t.state !== 'draft') throw state('Already sent');
@@ -559,9 +580,11 @@ export class EngineeringService {
       const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
       if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
       const ls = await trx.selectFrom('eng_transmittal_lines').selectAll().where('transmittal_id', '=', t.id).execute();
+      const { codes } = await this.settings(trx, a.project.id);
       for (const x of b.lines) {
         const l = ls.find((y) => fromBin(y.id) === x.lineId);
         if (!l) throw invalid('A line of another transmittal');
+        if (!codeOf(codes, x.code)) throw invalid('This code is not one of the project\'s codes', ['code']);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(x.answeredOn) || (t.sent_on && x.answeredOn < day(t.sent_on)!)) throw invalid('The answer comes on or after the day it was sent');
         await trx.updateTable('eng_transmittal_lines').set({ client_code: x.code, answered_on: x.answeredOn, answer_ref: x.ref?.trim() || null, updated_by: toBin(a.me) }).where('id', '=', l.id).execute();
         const r = await trx.selectFrom('eng_revisions').selectAll().where('id', '=', l.revision_id).executeTakeFirstOrThrow();
@@ -636,8 +659,9 @@ export class EngineeringService {
   async constructionSet(db: Kysely<any>, projectId: string): Promise<{ documentId: string; number: string; title: string; discipline: string; usable: boolean; reason: string | null; revisionId: string | null; code: string | null }[]> {
     const docs = await db.selectFrom('eng_documents').selectAll().where('project_id', '=', toBin(projectId)).where('status', '=', 'active').orderBy('number').execute();
     const revs = await this.revisionsOf(db, docs.map((d) => d.id));
+    const { codes } = await this.settings(db, projectId);
     return docs.map((d) => {
-      const v = constructionUse(revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0).map((r) => this.facts(r)), Boolean(d.client_approval));
+      const v = constructionUse(revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0).map((r) => this.facts(r)), Boolean(d.client_approval), codes);
       return { documentId: fromBin(d.id), number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null };
     });
   }
@@ -647,7 +671,7 @@ export class EngineeringService {
     if (!d) return null;
     const facts = (await this.revisionsOf(db, [d.id])).map((r) => this.facts(r));
     const cur = currentRevision(facts);
-    return { documentId, number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, Boolean(d.client_approval)).usable };
+    return { documentId, number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, Boolean(d.client_approval), (await this.settings(db, fromBin(d.project_id))).codes).usable };
   }
   async constructionFor(ctx: RequestContext, projectId: string) {
     await this.access(ctx, projectId);

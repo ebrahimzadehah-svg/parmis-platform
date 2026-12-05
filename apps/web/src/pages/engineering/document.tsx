@@ -14,13 +14,13 @@ import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
 import { FileChips, FilesInput } from '../forms/files';
 import { Loaded } from '../common';
-import { DocumentDialog, engError, STATUS_TONE, type Comment, type Construction, type ReviewStatus } from './engineering';
+import { codeLabel, codeTone, DocumentDialog, engError, STATUS_TONE, type Comment, type Construction, type ReviewStatus, type Settings } from './engineering';
 
 interface Step { at: string; by: string; step: string; note: string | null }
 interface Revision { id: string; code: string; purpose: string | null; state: 'draft' | 'in-review' | 'approved' | 'issued' | 'superseded' | 'cancelled'; status: ReviewStatus; clientCode: string | null; issuedOn: string | null; description: string | null; author: string; requestId: string | null; files: FileMeta[]; history: Step[]; version: number }
 interface Detail {
   project: { id: string; code: string; name: string };
-  settings: { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; awcFinal: boolean; clientApproval: boolean; answerDays: number };
+  settings: Settings;
   document: { id: string; number: string; clientNumber: string | null; activityId: string | null; activity: { code: string; name: string; progress: number } | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled'; cancelReason: string | null; history: Step[]; version: number };
   revisions: Revision[]; current: string | null; construction: Construction; progress: number; nextCode: string;
   comments: Comment[]; transmittals: { id: string; number: string | null; purpose: string; state: string; sentOn: string | null; dueOn: string | null; recipient: string; revisionId: string; clientCode: string | null; answeredOn: string | null }[];
@@ -28,7 +28,7 @@ interface Detail {
 }
 
 export function EngDocumentPage({ id }: { id: string }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const E = t.eng;
   const r = useResource((signal) => api<Detail>('GET', `/engineering/documents/${id}`, { signal }), [id], ['engineering']);
   const moduleNav = useEngineeringNav(r.data?.project.id ?? null, 'register');
@@ -48,7 +48,7 @@ export function EngDocumentPage({ id }: { id: string }) {
           { key: 'issued', label: E.stages.issued }, { key: 'answered', label: E.stages.answered },
         ];
         const at = !latest ? -1 : latest.state === 'draft' ? 0 : latest.state === 'in-review' ? 1 : latest.state === 'approved' ? 2 : latest.state === 'issued' || latest.state === 'superseded' ? (answered ? 4 : 3) : -1;
-        const resubmit = !!latest && (answered === '3' || answered === '4');
+        const resubmit = !!latest && !!answered && !!d.settings.codes.find((c) => c.code === answered)?.resubmit;
         const nextKey: keyof typeof E.next = !latest || latest.state === 'cancelled' || latest.state === 'superseded' ? 'none' : resubmit ? 'resubmit' : latest.state === 'draft' ? 'draft' : latest.state === 'in-review' ? (d.review?.participant ? 'reviewYou' : 'review') : latest.state === 'approved' ? 'approved' : answered ? 'answered' : 'issued';
         const canNewRev = d.can.manage && doc.status === 'active' && (!latest || ['issued', 'superseded', 'cancelled'].includes(latest.state));
         const primary = doc.status !== 'active' ? undefined
@@ -96,7 +96,7 @@ export function EngDocumentPage({ id }: { id: string }) {
                       <Badge tone={STATUS_TONE[v.status]}>{E.statuses[v.status]}</Badge>
                       {v.purpose && <span className="text-xs text-fg-2">{(E.purposes as Record<string, string>)[v.purpose]}</span>}
                       {v.issuedOn && <span className="num text-xs text-fg-3">{fmt.date(v.issuedOn)}</span>}
-                      {v.clientCode && <Badge tone={v.clientCode === '1' || v.clientCode === '2' ? 'success' : v.clientCode === 'I' ? 'neutral' : 'warning'}>{(E.codes as Record<string, string>)[v.clientCode]}</Badge>}
+                      {v.clientCode && <Badge tone={codeTone(d.settings.codes, v.clientCode)}>{codeLabel(d.settings.codes, v.clientCode, lang)}</Badge>}
                     </div>
                     {v.description && <p className="text-sm text-fg-2">{v.description}</p>}
                     {v.state === 'draft' && d.can.manage ? <DraftFiles rev={v} onError={setErr} /> : <FileChips ids={v.files.map((f) => f.id)} meta={Object.fromEntries(v.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/engineering/revisions/${v.id}/files/${f}`} />}
@@ -111,7 +111,7 @@ export function EngDocumentPage({ id }: { id: string }) {
                     <a className="num text-accent-text hover:underline" href={`#/eng/tr/${x.id}`} dir="ltr">{x.number ?? `(${E.draftTr})`}</a>
                     <span className="text-xs text-fg-2">{(E.purposes as Record<string, string>)[x.purpose]} · {x.recipient}</span>
                     <span className="num text-xs text-fg-3">{x.sentOn ? fmt.date(x.sentOn) : ''}</span>
-                    {x.clientCode && <Badge tone="neutral">{(E.codes as Record<string, string>)[x.clientCode]}</Badge>}
+                    {x.clientCode && <Badge tone={codeTone(d.settings.codes, x.clientCode)}>{codeLabel(d.settings.codes, x.clientCode, lang)}</Badge>}
                   </li>))}</ul>
               </Panel>
             )}

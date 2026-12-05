@@ -10,7 +10,7 @@ import { EngineeringService } from '../application/engineering.service';
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const uuid = z.string().uuid();
 const purpose = z.enum(['IFI', 'IFR', 'IFA', 'IFC', 'ABD']);
-const code = z.enum(['1', '2', '3', '4', 'I']);
+const code = z.string().regex(/^[A-Z0-9]{1,4}$/);
 const version = { expectedVersion: z.number().int().min(1) };
 const docBody = {
   number: z.string().trim().min(1).max(80), clientNumber: z.string().trim().max(80).nullable().optional(), activityId: uuid.nullable().optional(), title: z.string().trim().min(1).max(300), discipline: z.string().trim().regex(/^[A-Z]{2,10}$/),
@@ -20,7 +20,11 @@ const docBody = {
 const createDoc = z.strictObject(docBody);
 const updateDoc = z.strictObject({ ...docBody, ...version });
 const reason = z.strictObject({ reason: z.string().trim().min(3).max(500) });
-const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), awcFinal: z.boolean(), clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120) });
+const l3 = z.strictObject({ fa: z.string().trim().max(80), en: z.string().trim().max(80), fr: z.string().trim().max(80) });
+const codeDef = z.strictObject({ code: z.string().regex(/^[A-Z0-9]{1,4}$/), label: l3, kind: z.enum(['approved', 'approved-with-comments', 'revise-resubmit', 'rejected', 'noted', 'not-required']), proceed: z.boolean(), resubmit: z.boolean(), approval: z.boolean() });
+const credit = z.strictObject({ STARTED: z.number(), IDC: z.number(), IFR: z.number(), IFA: z.number(), APPROVED: z.number(), IFC: z.number(), ABD: z.number() });
+const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), codes: z.array(codeDef).min(1).max(12), credits: z.strictObject({ default: credit, byType: z.record(z.string().max(30), credit).optional() }),
+  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean() });
 const createRev = z.strictObject({ code: z.string().trim().max(3).nullable().optional(), description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30).optional() });
 const updateRev = z.strictObject({ description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30), ...version });
 const versionBody = z.strictObject(version);

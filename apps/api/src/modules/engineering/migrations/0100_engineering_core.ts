@@ -5,7 +5,8 @@
 import { sql, type Migration } from 'kysely';
 import { createTenantTable, tenantForeignKey, UUID, withStd } from '@pax/db';
 
-const CODE = sql`enum('1','2','3','4','I')`;
+/* a code of the project's code set (ADR-089: owners use different sets) */
+const CODE = sql`varchar(4)`;
 const PURPOSE = sql`enum('IFI','IFR','IFA','IFC','ABD')`;
 
 export const engineeringCore: Migration = {
@@ -14,7 +15,6 @@ export const engineeringCore: Migration = {
     await withStd(createTenantTable(db, 'eng_project_settings')
       .addColumn('project_id', UUID, (c) => c.notNull())
       .addColumn('rev_format', sql`enum('alpha-then-numeric','n','n2','a')`, (c) => c.notNull())
-      .addColumn('awc_final', 'boolean', (c) => c.notNull())
       .addColumn('client_approval', 'boolean', (c) => c.notNull())
       .addColumn('answer_days', 'integer', (c) => c.notNull())
       /* the client's code set (each code says whether work may proceed, whether a resubmission is needed and whether it

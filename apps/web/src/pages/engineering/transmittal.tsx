@@ -10,16 +10,15 @@ import { Alert, FormDialog, TextField } from '@/lib/ui';
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
-import { engError, type Transmittal } from './engineering';
+import { codeLabel, codeTone, engError, type CodeDef, type Transmittal } from './engineering';
 import { ReasonDialog } from './document';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
-const CODES = ['1', '2', '3', '4', 'I'] as const;
 
 export function EngTransmittalPage({ id }: { id: string }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const E = t.eng;
-  const r = useResource((signal) => api<{ project: { id: string; code: string; name: string }; transmittal: Transmittal; names: Record<string, string | null>; can: { send: boolean } }>('GET', `/engineering/transmittals/${id}`, { signal }), [id], ['engineering']);
+  const r = useResource((signal) => api<{ project: { id: string; code: string; name: string }; codes: CodeDef[]; transmittal: Transmittal; names: Record<string, string | null>; can: { send: boolean } }>('GET', `/engineering/transmittals/${id}`, { signal }), [id], ['engineering']);
   const moduleNav = useEngineeringNav(r.data?.project.id ?? null, 'transmittals');
   const [sending, setSending] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -53,13 +52,13 @@ export function EngTransmittalPage({ id }: { id: string }) {
                   <tr key={l.id} className="[&>td]:px-3 [&>td]:py-1.5" data-tr-line={l.number}>
                     <td className="num whitespace-nowrap text-xs" dir="ltr"><a className="hover:underline" href={`#/eng/doc/${l.documentId}`}>{l.number}</a></td>
                     <td>{l.title}</td><td className="num text-xs" dir="ltr">{l.code}</td><td className="num text-xs">{l.sheets ?? '—'}</td>
-                    <td>{l.clientCode ? <span data-code={l.clientCode}><Badge tone={l.clientCode === '1' || l.clientCode === '2' ? 'success' : l.clientCode === 'I' ? 'neutral' : 'warning'}>{(E.codes as Record<string, string>)[l.clientCode]}</Badge></span> : '—'}</td>
+                    <td>{l.clientCode ? <span data-code={l.clientCode}><Badge tone={codeTone(d.codes, l.clientCode)}>{codeLabel(d.codes, l.clientCode, lang)}</Badge></span> : '—'}</td>
                     <td className="num text-xs">{l.answeredOn ? fmt.date(l.answeredOn) : '—'}{l.answerRef && <span className="ms-1 text-fg-3" dir="ltr">{l.answerRef}</span>}</td>
                   </tr>))}</tbody>
               </table>
             </Panel>
             {sending && <SendDialog x={x} onClose={() => setSending(false)} />}
-            {answering && <AnswerDialog x={x} onClose={() => setAnswering(false)} />}
+            {answering && <AnswerDialog x={x} codes={d.codes} onClose={() => setAnswering(false)} />}
             {cancelling && <ReasonDialog title={E.cancelTr} onClose={() => setCancelling(false)} onSubmit={async (reason) => { await api('POST', `/engineering/transmittals/${x.id}/cancel`, { body: { reason } }); invalidate('engineering'); }} />}
           </div>
         );
@@ -87,8 +86,8 @@ function SendDialog({ x, onClose }: { x: Transmittal; onClose: () => void }) {
   );
 }
 
-function AnswerDialog({ x, onClose }: { x: Transmittal; onClose: () => void }) {
-  const { t } = useT();
+function AnswerDialog({ x, codes, onClose }: { x: Transmittal; codes: CodeDef[]; onClose: () => void }) {
+  const { t, lang } = useT();
   const E = t.eng;
   const [rows, setRows] = useState(x.lines.map((l) => ({ lineId: l.id, number: l.number, code: l.clientCode ?? '', answeredOn: l.answeredOn ?? todayIso(), ref: l.answerRef ?? '', comment: '' })));
   const upd = (i: number, k: 'code' | 'answeredOn' | 'ref' | 'comment', v: string) => setRows((r) => r.map((y, j) => (j === i ? { ...y, [k]: v } : y)));
@@ -104,7 +103,7 @@ function AnswerDialog({ x, onClose }: { x: Transmittal; onClose: () => void }) {
           <legend className="num px-1 text-xs font-semibold" dir="ltr">{r.number}</legend>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="grid gap-1 text-xs"><span className="text-fg-2">{E.code}</span>
-              <select aria-label={`${E.code} ${r.number}`} value={r.code} onChange={(e) => upd(i, 'code', e.target.value)} className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm"><option value="">—</option>{CODES.map((c) => <option key={c} value={c}>{(E.codes as Record<string, string>)[c]}</option>)}</select></label>
+              <select aria-label={`${E.code} ${r.number}`} value={r.code} onChange={(e) => upd(i, 'code', e.target.value)} className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm"><option value="">—</option>{codes.map((c) => <option key={c.code} value={c.code}>{codeLabel(codes, c.code, lang)}</option>)}</select></label>
             <TextField label={E.answeredOn} type="date" value={r.answeredOn} onChange={(v) => upd(i, 'answeredOn', v)} dir="ltr" />
             <TextField label={E.answerRef} value={r.ref} onChange={(v) => upd(i, 'ref', v)} dir="ltr" optional maxLength={120} />
           </div>
