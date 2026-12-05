@@ -10,7 +10,7 @@ import {
   clientCodeEffect, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
-import type { RequestContext } from '@pax/shared';
+import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -18,6 +18,7 @@ import { AuthzService, CalendarService, CompanyService } from '../../company-cor
 import { DocumentsService } from '../../documents/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { PlatformService } from '../../platform/public-api';
 import { NotificationService } from '../../notification/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { WorkflowService } from '../../workflow/public-api';
@@ -56,6 +57,7 @@ export class EngineeringService {
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ScheduleService) private readonly schedule: ScheduleService,
@@ -205,37 +207,48 @@ export class EngineeringService {
 
   /* ---------------------------------------------------------------- the schedule (ADR-089) */
   /* a document drives a leaf activity of its own project's schedule */
-  private async checkActivity(db: Kysely<any>, projectId: string, activityId: string | null | undefined): Promise<Buffer | null> {
+  private async checkActivity(db: Kysely<any>, projectId: string, activityId: string | null | undefined, ctx: RequestContext): Promise<Buffer | null> {
     if (!activityId) return null;
+    if (!(await this.withSchedule(ctx))) throw invalid('This company has no project controls: a document drives no activity', ['activity']);
     const ok = (await this.schedule.linkableActivities(db, projectId)).some((x) => x.id === activityId);
     if (!ok) throw invalid('Choose an activity of this project\'s schedule (not a summary or a milestone)', ['activity']);
     return toBin(activityId);
   }
   /* The activities these documents drive get their progress again from all their documents, in the same transaction
      (the outbox delivers it to project controls once committed); an activity left with no document is given back. */
+  private async withSchedule(ctx: RequestContext): Promise<boolean> {
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    return !!snap && hasEntitlement(snap, 'project-controls');
+  }
   async progress(db: Kysely<any>, ctx: RequestContext, projectId: string, activityIds: (string | null)[], actorId: string): Promise<void> {
+    if (!(await this.withSchedule(ctx))) return;
     const ids = [...new Set(activityIds.filter((x): x is string => !!x))];
     if (!ids.length) return;
     const settings = await this.settings(db, projectId);
     const docs = await db.selectFrom('eng_documents').selectAll().where('project_id', '=', toBin(projectId)).where('activity_id', 'in', ids.map(toBin)).execute();
     const revs = await this.revisionsOf(db, docs.map((d) => d.id));
-    const items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[] = []; const released: string[] = [];
+    const items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null; detail: { number: string; title: string; rev: string | null; progress: number; weight: number | null; cancelled: boolean }[] }[] = []; const released: string[] = [];
     for (const aid of ids) {
       const mine = docs.filter((d) => d.activity_id && fromBin(d.activity_id) === aid);
-      const v = activityFromDocuments(mine.map((d) => {
+      const each = mine.map((d) => {
         const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
         const f = rs.map((r) => this.facts(r));
         const cr = creditsFor(settings.credits, d.doc_type);
-        return { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' };
-      }));
-      if (v) items.push({ activityId: aid, ...v }); else released.push(aid);
+        return { d, cur: currentRevision(f), v: { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
+      });
+      const v = activityFromDocuments(each.map((x) => x.v));
+      /* what project controls sees before approving: each document, its current revision and its own progress */
+      if (v) items.push({ activityId: aid, ...v, detail: each.map((x) => ({ number: String(x.d.number), title: String(x.d.title), rev: x.cur?.code ?? null, progress: x.v.cancelled ? 0 : x.v.progress, weight: x.v.weight, cancelled: x.v.cancelled })) });
+      else released.push(aid);
     }
-    await this.outbox.publish(db, ctx, { type: 'engineering.progress.reported', aggregateType: 'project', aggregateId: projectId, payload: { projectId, reportDate: today(), items, released, actorId } });
+    await this.outbox.publish(db, ctx, { type: 'engineering.progress.reported', aggregateType: 'project', aggregateId: projectId, payload: { projectId, reportDate: today(), items, released, actorId, ref: null } });
   }
   /* the activities a document may drive, for the register's form */
   async activities(ctx: RequestContext, projectId: string) {
     const a = await this.access(ctx, projectId);
-    return { items: await this.schedule.linkableActivities(a.db, projectId) };
+    /* modules stay independent: without project controls there is nothing to link to (the owner, 1405/09/15) */
+    if (!(await this.withSchedule(ctx))) return { items: [], schedule: false };
+    return { items: await this.schedule.linkableActivities(a.db, projectId), schedule: true };
   }
 
   /* ---------------------------------------------------------------- the register (MDR) */
@@ -285,7 +298,7 @@ export class EngineeringService {
     const id = uuidv7();
     await a.db.transaction().execute(async (trx) => {
       try {
-        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: await this.checkActivity(trx, projectId, b.activityId), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
+        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: await this.checkActivity(trx, projectId, b.activityId, ctx), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
           weight: b.weight ?? null, planned_on: b.plannedOn || null, client_approval: b.clientApproval ?? settings.clientApproval, status: 'active', history: this.hist(null, a.me, 'register', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
       await this.audit.record(trx, ctx, { action: 'engineering.document.registered', objectModule: 'engineering', objectType: 'document', objectId: id, projectId, changes: { number: b.number, discipline: b.discipline, docType: b.docType, activity: b.activityId ?? null } });
@@ -341,7 +354,7 @@ export class EngineeringService {
         await trx.updateTable('eng_documents').set((eb) => ({ number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: b.activityId === undefined ? d.activity_id : null, title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator, weight: b.weight ?? null, planned_on: b.plannedOn || null,
           client_approval: b.clientApproval ?? Boolean(d.client_approval), history: this.hist(d, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).where('version', '=', b.expectedVersion).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
-      if (b.activityId !== undefined) await trx.updateTable('eng_documents').set({ activity_id: await this.checkActivity(trx, a.project.id, b.activityId) }).where('id', '=', d.id).execute();
+      if (b.activityId !== undefined) await trx.updateTable('eng_documents').set({ activity_id: await this.checkActivity(trx, a.project.id, b.activityId, ctx) }).where('id', '=', d.id).execute();
       await this.audit.record(trx, ctx, { action: 'engineering.document.edited', objectModule: 'engineering', objectType: 'document', objectId: id, projectId: a.project.id, changes: { number: b.number, title: b.title, activity: b.activityId ?? null } });
       await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null, b.activityId ?? null], a.me);
     });
@@ -381,7 +394,7 @@ export class EngineeringService {
     return {
       project: a.project, settings,
       document: { id, number: d.number, clientNumber: d.client_number ?? null, activityId: d.activity_id ? fromBin(d.activity_id) : null,
-        activity: d.activity_id ? ((x) => (x ? { code: x.code, name: x.name, progress: x.progress } : null))((await this.schedule.linkableActivities(a.db, a.project.id)).find((x) => x.id === fromBin(d.activity_id))) : null,
+        activity: d.activity_id && (await this.withSchedule(ctx)) ? ((x) => (x ? { code: x.code, name: x.name, progress: x.progress, proposed: x.proposed } : null))((await this.schedule.linkableActivities(a.db, a.project.id)).find((x) => x.id === fromBin(d.activity_id))) : null,
         title: d.title, discipline: d.discipline, docType: d.doc_type, originator: d.originator, weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on),
         clientApproval: Boolean(d.client_approval), status: d.status, cancelReason: d.cancel_reason ?? null, history: json<Step[]>(d.history, []), version: Number(d.version) },
       revisions: revs.map((r) => ({ ...this.revisionView(r, waiting, t, settings.codes), files: files.get(fromBin(r.id)) ?? [] })),

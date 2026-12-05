@@ -17,6 +17,7 @@ import { CostPage } from './schedule/cost';
 import { ReportPage } from './schedule/report';
 import { ChangesPage } from './schedule/changes';
 import { LookaheadPage } from './schedule/lookahead';
+import { ProposalsPage } from './schedule/proposals';
 import { FormsRegister } from './forms/register';
 import { SitePage } from './site/site';
 import { HsePage } from './hse/hse';
@@ -56,6 +57,7 @@ export function ProjectPage({ id }: { id: string }) {
             {pages.some((pg) => pg.path === 'resources') && <TabsContent value="resources"><ResourcesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'cost') && <TabsContent value="cost"><CostPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'lookahead') && <TabsContent value="lookahead"><LookaheadPage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'progress') && <TabsContent value="progress"><ProposalsPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'changes') && <TabsContent value="changes"><ChangesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'daily') && <TabsContent value="daily"><SitePage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'hse') && <TabsContent value="hse"><HsePage projectId={id} projectCode={p.code} /></TabsContent>}

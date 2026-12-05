@@ -1979,9 +1979,20 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const payload = ev ? (typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload) : null;
     record('site: once approved, the report sends the progress of its activities', d1b.status === 'approved' && !!payload && payload.items.some((i: { activityId: string; percent: number; actualStart: string }) => i.activityId === a1 && i.percent === 60 && i.actualStart === '2026-01-10')
       && payload.items.some((i: { activityId: string; percent: number }) => i.activityId === a2 && i.percent === 100), JSON.stringify(payload?.items ?? null).slice(0, 200));
-    const applied = payload ? await schedule.applyReportedProgress(sys, pA, payload.reportDate, payload.items, sup) : 'none';
+    /* ADR-089 (the owner, 1405/09/15): the report proposes; project controls approves before the schedule changes */
+    const proposed = payload ? await schedule.proposeProgress(sys, pA, payload.reportDate, payload.items, sup, 'site', payload.ref ?? null) : 'none';
+    const waiting = await schedule.proposals(ctxOf(planner), pA);
+    const before = await schedule.siteActivities(sys, pA);
+    const supDecides = await slug(schedule.decideProposals(ctxOf(sup), pA, { ids: waiting.pending.map((x) => x.id), decision: 'approve' }, sup));
+    record('site: an approved report proposes its progress; the schedule waits for project controls, whom the site supervisor cannot replace (ADR-089)',
+      proposed === 'proposed' && waiting.pending.length === 2 && waiting.pending.every((x) => x.source === 'site') && before.find((a) => a.id === a1)?.progress === 0 && supDecides === 'permission-denied',
+      `${proposed} ${waiting.pending.length} ${supDecides} ${JSON.stringify(before.map((a) => a.progress))}`);
+    await schedule.decideProposals(ctxOf(planner), pA, { ids: waiting.pending.map((x) => x.id), decision: 'approve' }, planner);
     const acts = await schedule.siteActivities(sys, pA);
-    record('site: the schedule takes the reported progress and actual dates', applied === 'applied' && acts.find((a) => a.id === a1)?.progress === 60 && acts.find((a) => a.id === a2)?.progress === 100, `${applied} ${JSON.stringify(acts.map((a) => a.progress))}`);
+    const afterDecision = await schedule.proposals(ctxOf(planner), pA);
+    record('site: once project controls approves, the schedule takes the reported progress and actual dates, and keeps who approved what (ADR-089)',
+      acts.find((a) => a.id === a1)?.progress === 60 && acts.find((a) => a.id === a2)?.progress === 100 && afterDecision.pending.length === 0
+      && afterDecision.decided.filter((x) => x.state === 'approved' && x.decidedBy === planner && x.source === 'site').length === 2, JSON.stringify(acts.map((a) => a.progress)));
     record('site: the writer cannot take back the approval of his own report', (await slug(site.unapprove(ctxOf(rep), r1, 'my mistake'))) !== 'ok');
     await site.unapprove(ctxOf(sup), r1, 'quantity to check');
     const d1c = await site.get(ctxOf(rep), r1);
@@ -3634,12 +3645,15 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     ] } as never, planner);
     const tdbE = app.get(Database).tenant(sys);
     /* the last engineering progress event, delivered to project controls as the outbox would */
-    const deliver = async () => {
+    const deliver = async (approve = true) => {
       const ev = await tdbE.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'engineering.progress.reported').orderBy('occurred_at', 'desc').orderBy('id', 'desc').executeTakeFirst();
       const p = ev ? (typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload) : null;
       if (!p) return null;
       if (p.released?.length) await schedule.releaseFromDocuments(sys, pA, p.released);
-      if (p.items?.length) await schedule.applyReportedProgress(sys, pA, p.reportDate, p.items, dcc, 'engineering');
+      if (p.items?.length) await schedule.proposeProgress(sys, pA, p.reportDate, p.items, dcc, 'engineering', p.ref ?? null);
+      /* ADR-089: project controls approves what the documents propose */
+      const open = (await schedule.proposals(ctxOf(planner), pA)).pending;
+      if (approve && open.length) await schedule.decideProposals(ctxOf(planner), pA, { ids: open.map((x) => x.id), decision: 'approve' }, planner);
       return p;
     };
     const progressOf = async (aid: string) => { const r = await tdbE.selectFrom('pc_activities').select(['progress', 'actual_start', 'actual_finish']).where('id', '=', toBin(aid)).executeTakeFirst(); return r ? { p: Number(r.progress), s: r.actual_start ? String(r.actual_start instanceof Date ? r.actual_start.toISOString() : r.actual_start).slice(0, 10) : null, f: r.actual_finish ? 'set' : null } : null; };
@@ -3669,7 +3683,17 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const up = await files.upload(ctxOf(dcc), 'EP-ST-DWG-001-A.pdf', pdf);
     await eng.updateRevision(ctxOf(dcc), rA.id, { description: 'First issue', fileIds: [up.id], expectedVersion: await vOf(rA.id) });
     const sub = await eng.submit(ctxOf(dcc), rA.id, await vOf(rA.id));
-    await deliver();
+    await deliver(false);
+    const pWaiting = await progressOf(aDesign);
+    const open1 = (await schedule.proposals(ctxOf(planner), pA)).pending;
+    const noReason = await slug(schedule.decideProposals(ctxOf(planner), pA, { ids: open1.map((x) => x.id), decision: 'reject' }, planner));
+    const notPlanner = await slug(schedule.decideProposals(ctxOf(dcc), pA, { ids: open1.map((x) => x.id), decision: 'approve' }, dcc));
+    const det = (open1[0]?.detail ?? []) as { number: string; rev: string | null; progress: number }[];
+    record('engineering: the documents propose the activity\'s progress, with each document and its stage; the schedule waits for project controls; a rejection needs its reason (ADR-089)',
+      pWaiting?.p === 0 && open1.length === 1 && open1[0]!.source === 'engineering' && open1[0]!.percent === 22.5 && open1[0]!.current === 0
+      && det.length === 2 && det.some((d) => d.number === 'EP-ST-DWG-001' && d.rev === 'A' && d.progress === 0.3) && noReason === 'validation' && notPlanner === 'permission-denied',
+      JSON.stringify({ pWaiting, open1: open1.map((x) => [x.percent, x.current]), det, noReason, notPlanner }));
+    await schedule.decideProposals(ctxOf(planner), pA, { ids: open1.map((x) => x.id), decision: 'approve' }, planner);
     const pReview = await progressOf(aDesign);
     const reqA = (await eng.document(ctxOf(dcc), doc.id)).revisions.find((r) => r.id === rA.id)!.requestId!;
     await approveAll(reqA);
@@ -3723,9 +3747,16 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     await eng.answer(ctxOf(dcc), t2.id, { lines: [{ lineId: t2v.lines[0]!.id, code: '1', answeredOn: '2026-03-25' }], expectedVersion: t2v.version });
     const usable = (await eng.constructionFor(ctxOf(sup), pA)).items.find((x) => x.documentId === doc.id)!;
     await eng.cancelDocument(ctxOf(dcc), doc2.id, 'Calculation merged into the drawing');
-    await deliver();
+    /* the project lets engineering apply at once: recorded as applied automatically */
+    const policyByDcc = await slug(schedule.setPolicy(ctxOf(dcc), pA, { engineering: 'auto' }, dcc));
+    await schedule.setPolicy(ctxOf(planner), pA, { engineering: 'auto' }, planner);
+    await deliver(false);
     const pDone = await progressOf(aDesign);
+    const autoRec = (await schedule.proposals(ctxOf(planner), pA)).decided.find((x) => x.state === 'auto');
     record('engineering: with its last open document cancelled and the drawing approved, the activity is at 100% and finished (ADR-089)', pDone?.p === 100 && pDone?.f === 'set', JSON.stringify(pDone));
+    record('engineering: a project may let engineering apply at once (project controls decides it, not document control); the change is still recorded (ADR-089)',
+      policyByDcc === 'permission-denied' && autoRec?.percent === 100 && autoRec.previous < 100 && autoRec.decidedBy === dcc, `${policyByDcc} ${JSON.stringify(autoRec)}`);
+    await schedule.setPolicy(ctxOf(planner), pA, { engineering: 'approve' }, planner);
     record('engineering: an issue for construction supersedes the earlier revision; site sees it usable only after the client\'s approval (ADR-089)',
       s2.number === 'EP-TR-0002' && d3.revisions.find((r) => r.id === rA.id)!.state === 'superseded' && d3.current === rB.id
       && waitClient.usable === false && waitClient.reason === 'awaiting-client' && usable.usable && usable.code === 'B' && usable.revisionId === rB.id,
@@ -3798,6 +3829,22 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       JSON.stringify({ before: regBefore.staleInspections, after: regAfter.staleInspections }));
     record('engineering: an issued revision is never cancelled and a sent transmittal stays on record (ADR-089)',
       (await slug(eng.cancelRevision(ctxOf(dcc), rB.id, 'try to cancel'))) === 'invalid-state' && (await slug(eng.cancelTransmittal(ctxOf(dcc), t2.id, 'try to cancel'))) === 'invalid-state');
+
+    /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
+       progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
+    await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });
+    const verNow = (await tdbE.selectFrom('pc_schedules').select('version').where('project_id', '=', toBin(pA)).executeTakeFirstOrThrow()).version;
+    const later = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const manualAlone = await slug(schedule.saveProgress(ctxOf(planner), pA, { version: Number(verNow), dataDate: later, items: [{ id: aDesign, progress: 90, actualStart: '2026-01-05', actualFinish: null }] } as never, planner));
+    const srcAlone = (await schedule.proposals(ctxOf(planner), pA)).sources;
+    const ignored = await schedule.proposeProgress(sys, pA, later, [{ activityId: aDesign, percent: 10, actualStart: null, actualFinish: null }], dcc, 'engineering', null);
+    record('engineering: without engineering in the subscription, project controls records the activity\'s progress by hand and takes no proposal from it (module independence)',
+      manualAlone === 'ok' && !srcAlone.includes('engineering') && ignored === 'off', `${manualAlone} ${JSON.stringify(srcAlone)} ${ignored}`);
+    await platform.addOverride(tid, { kind: 'revoke', key: 'project-controls', expiresAt: null, reason: 'selftest: engineering alone' });
+    const actsAlone = await eng.activities(ctxOf(dcc), pA);
+    const linkAlone = await slug(eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-DWG-099', title: 'Alone', discipline: 'ST', docType: 'drawing', originator: 'own', activityId: aDesign }));
+    record('engineering: without project controls, the register offers no activity and a document cannot be linked to one (module independence)',
+      actsAlone.schedule === false && actsAlone.items.length === 0 && linkAlone === 'validation', `${JSON.stringify(actsAlone)} ${linkAlone}`);
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();

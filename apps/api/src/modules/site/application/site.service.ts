@@ -298,7 +298,7 @@ export class SiteService {
     const overrides = await this.overrides(db, projectId);
     const progress = progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content), overrides: overrides.get(fromBin(a.id)) })), items);
     const out = [...touched].map((aid) => progress.find((p) => p.activityId === aid) ?? { activityId: aid, percent: 0, actualStart: null, actualFinish: null });
-    await this.outbox.publish(db, ctx, { type: 'site.progress.reported', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId, reportDate: day(r.report_date), items: out, actorId } });
+    await this.outbox.publish(db, ctx, { type: 'site.progress.reported', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId, reportDate: day(r.report_date), items: out, actorId, ref: r.number ? String(r.number) : null } });
   }
 
   /* the client's figures we accepted or agreed on (legacy rule 15): report id → work line id → quantity */

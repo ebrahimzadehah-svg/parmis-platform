@@ -101,6 +101,18 @@ export const saveProgressBody = z.strictObject({
 });
 export type SaveProgressBody = z.infer<typeof saveProgressBody>;
 
+/* ADR-089: progress proposed by another module (site, engineering) is approved or rejected by project controls */
+export const PROGRESS_SOURCES = ['site', 'engineering'] as const;
+export const progressDecisionBody = z.strictObject({
+  ids: z.array(uuid).min(1).max(500),
+  decision: z.enum(['approve', 'reject']),
+  note: z.string().trim().max(500).nullable().optional(),
+});
+export type ProgressDecisionBody = z.infer<typeof progressDecisionBody>;
+/* per project: does a source wait for approval, or apply at once */
+export const progressPolicyBody = z.strictObject({ site: z.enum(['approve', 'auto']).optional(), engineering: z.enum(['approve', 'auto']).optional() });
+export type ProgressPolicyBody = z.infer<typeof progressPolicyBody>;
+
 /* Baselines (PC-4) */
 export const BASELINE_REASONS = ['initial', 'variation', 'extension-of-time', 'excusable-delay', 'resequencing', 'other'] as const;
 export const createBaselineBody = z.strictObject({ reason: z.enum(BASELINE_REASONS), note: z.string().trim().max(1000).optional(), makeCurrent: z.boolean().optional(), submitted: z.boolean().optional() });

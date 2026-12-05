@@ -75,7 +75,7 @@ export const engineeringRoutes = [
     const d = { id: nid('d'), number: b.number, clientNumber: b.clientNumber ?? null, activityId: b.activityId ?? null, title: b.title, discipline: b.discipline, docType: b.docType, originator: b.originator, weight: b.weight ?? null, plannedOn: b.plannedOn ?? null, clientApproval: b.clientApproval ?? true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
     S.docs.push(d); return [201, { id: d.id }];
   }],
-  ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, () => [200, { items: [{ id: 'act-e1', code: 'E1', name: 'طراحی سازه', plannedStart: '2026-05-01', plannedFinish: '2026-08-30', progress: 40, drivenByDocuments: true }] }]],
+  ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, () => [200, { items: [{ id: 'act-e1', code: 'E1', name: 'طراحی سازه', plannedStart: '2026-05-01', plannedFinish: '2026-08-30', progress: 40, drivenByDocuments: true, proposed: null }], schedule: true }]],
   ['POST', /^\/engineering\/projects\/[^/]+\/documents\/import$/, (_u, raw) => {
     const b = body(raw); const have = new Set(S.docs.map((d) => d.number.toUpperCase()));
     const exists = []; const ready = []; const issues = [];

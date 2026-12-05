@@ -8,12 +8,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely, Transaction } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { applyVariation, calculateSchedule, variationBaseline, type BaselineEntry, type ScheduleInput, type ScheduledActivity, type ScheduleTotals } from '@pax/domain';
-import type { BaselineResponseBody, CreateBaselineBody, RequestContext, SaveProgressBody, SaveScheduleBody } from '@pax/shared';
+import { hasEntitlement, type BaselineResponseBody, type CreateBaselineBody, type ProgressDecisionBody, type ProgressPolicyBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { IdentityService } from '../../identity/public-api';
+import { NotificationService } from '../../notification/public-api';
+import { PlatformService } from '../../platform/public-api';
 import { CostService } from './cost.service';
 import { PeriodService, periodClosed, type PeriodView } from './period.service';
 import { ResourceService, type OverheadView, type ResourceView } from './resource.service';
@@ -26,6 +29,9 @@ const day = (v: unknown) => (v === null || v === undefined ? null : String(v).sl
 const invalid = (issues: { code: string; activityIds: string[] }[]) => new ProblemException(422, 'schedule-invalid', 'The schedule is not valid', {}, issues.map((i) => ({ path: i.code, message: i.activityIds.join(',') })));
 
 type Cal = 'all' | 'fri' | 'thufri';
+type Row = Record<string, any>;
+export type ProgressSource = 'site' | 'engineering';
+export interface ReportedItem { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null; detail?: unknown }
 interface CalendarRow { id: string; name: string; workdays: number[]; holidays: string[]; extraWorkdays: string[] }
 type WeightMode = 'duration' | 'manual' | 'cost';
 interface Settings {
@@ -95,6 +101,9 @@ export class ScheduleService {
     @Inject(ResourceService) private readonly resourceService: ResourceService,
     @Inject(CostService) private readonly costService: CostService,
     @Inject(PeriodService) private readonly periods: PeriodService,
+    @Inject(PlatformService) private readonly platform: PlatformService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(IdentityService) private readonly identity: IdentityService,
   ) {}
 
   /* PC-8: nothing on or before the closed date may change: no data date in it, no actual date into or out of it */
@@ -348,7 +357,7 @@ export class ScheduleService {
     /* steps decide the percentage; a calendar must be one of the schedule's */
     for (const a of acts) if (a.steps && !a.actualFinish) a.progress = stepsPct(a.steps) ?? a.progress;
     /* ADR-089: an activity whose progress comes from engineering's documents keeps it; the plan may change around it */
-    const driven = await this.drivenActivities(trx, projectId);
+    const driven = await this.drivenActivities(trx, projectId, await this.entitled(ctx, 'engineering'));
     if (driven.size) {
       const kept = await trx.selectFrom('pc_activities').select(['id', 'progress', 'actual_start', 'actual_finish']).where('project_id', '=', toBin(projectId)).where('id', 'in', [...driven].map(toBin)).execute();
       for (const k of kept) { const a = acts.find((x) => x.id === fromBin(k.id)); if (a) { a.progress = Number(k.progress); a.actualStart = day(k.actual_start); a.actualFinish = day(k.actual_finish); } }
@@ -496,7 +505,7 @@ export class ScheduleService {
       const acts = await this.load(trx, s.id);
       const before = acts.map((a) => ({ ...a }));
       const byId = new Map(acts.map((a) => [a.id, a]));
-      const driven = await this.drivenActivities(trx, projectId);
+      const driven = await this.drivenActivities(trx, projectId, await this.entitled(ctx, 'engineering'));
       for (const it of body.items) {
         const a = byId.get(it.id);
         if (!a) throw new ProblemException(404, 'not-found', 'Not found');
@@ -572,14 +581,17 @@ export class ScheduleService {
   /* Progress reported by approved daily reports (event site.progress.reported): the activities named get their percent and
      actual dates, the schedule is recalculated and a progress point is recorded at the report's date (never moving the data
      date back). Nothing changes inside the closed period. Activities that are not leaves or no longer exist are skipped. */
-  async applyReportedProgress(ctx: RequestContext, projectId: string, reportDate: string, items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[], actorUserId: string, source: 'site' | 'engineering' = 'site'): Promise<'applied' | 'no-schedule' | 'locked' | 'nothing'> {
-    return this.db(ctx).transaction().execute(async (trx) => {
+  async applyReportedProgress(ctx: RequestContext, projectId: string, reportDate: string, items: ReportedItem[], actorUserId: string, source: ProgressSource = 'site'): Promise<'applied' | 'no-schedule' | 'locked' | 'nothing'> {
+    return this.db(ctx).transaction().execute(async (trx) => (await this.applyIn(trx, ctx, projectId, reportDate, items, actorUserId, source)).status);
+  }
+  private async applyIn(trx: Transaction<any>, ctx: RequestContext, projectId: string, reportDate: string, items: ReportedItem[], actorUserId: string, source: ProgressSource): Promise<{ status: 'applied' | 'no-schedule' | 'locked' | 'nothing'; version: number | null }> {
+    {
       const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
-      if (!s) return 'no-schedule';
+      if (!s) return { status: 'no-schedule', version: null };
       const lock = await this.periods.lockOf(trx, projectId);
       const stored = day(s.data_date);
       const dataDate = stored && stored > reportDate ? stored : reportDate;
-      if (lock && (reportDate <= lock || dataDate <= lock)) return 'locked';
+      if (lock && (reportDate <= lock || dataDate <= lock)) return { status: 'locked', version: null };
       const acts = await this.load(trx, s.id);
       const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
       const byId = new Map(acts.map((a) => [a.id, a]));
@@ -595,10 +607,10 @@ export class ScheduleService {
         if (a.actualFinish && a.actualFinish > dataDate) a.actualFinish = dataDate;
         touched.push(a);
       }
-      if (!touched.length) return 'nothing';
+      if (!touched.length) return { status: 'nothing', version: null };
       const settings = await this.settingsOf(trx, s, dataDate);
       const result = calculateSchedule(engineInput(settings, acts, (await this.currentBaseline(trx, s.id))?.dates ?? null, await this.weightsFor(trx, projectId, settings, acts)));
-      if (!result.ok) return 'nothing';
+      if (!result.ok) return { status: 'nothing', version: null };
       const now = new Date(); const version = Number(s.version) + 1;
       await trx.updateTable('pc_schedules').set({
         data_date: dataDate, calc_engine: SCHEDULE_ENGINE, calc_at: instant(now), calc_finish: result.projectFinish,
@@ -609,34 +621,157 @@ export class ScheduleService {
           .where('id', '=', toBin(a.id)).where('schedule_id', '=', s.id).execute();
       }
       await this.point(trx, s.id, dataDate, result.totals, version, actorUserId, await this.evmOf(trx, projectId, settings, result, acts));
-      await this.audit.record(trx, ctx, { action: 'project-controls.progress.recorded', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(s.id), projectId, changes: { version, dataDate, items: touched.length, source: 'site' } });
-      await this.outbox.publish(trx, ctx, { type: 'project-controls.progress.recorded', aggregateType: 'schedule', aggregateId: fromBin(s.id), payload: { projectId, version, dataDate, actual: result.totals.actualPct, planned: result.totals.plannedPct, forecastFinish: result.totals.forecastFinish, source: 'site' } });
-      return 'applied';
-    });
+      await this.audit.record(trx, ctx, { action: 'project-controls.progress.recorded', objectModule: 'project-controls', objectType: 'schedule', objectId: fromBin(s.id), projectId, changes: { version, dataDate, items: touched.length, source } });
+      await this.outbox.publish(trx, ctx, { type: 'project-controls.progress.recorded', aggregateType: 'schedule', aggregateId: fromBin(s.id), payload: { projectId, version, dataDate, actual: result.totals.actualPct, planned: result.totals.plannedPct, forecastFinish: result.totals.forecastFinish, source } });
+      return { status: 'applied', version };
+    }
   }
 
   /* ---------------------------------------------------------------- ADR-089: engineering drives activities */
-  private async drivenActivities(db: Kysely<any>, projectId: string): Promise<Set<string>> {
+  /* only while the company has engineering: a company that has project controls alone records every progress by hand */
+  private async drivenActivities(db: Kysely<any>, projectId: string, engineeringOn: boolean): Promise<Set<string>> {
+    if (!engineeringOn) return new Set();
     return new Set((await db.selectFrom('pc_progress_sources').select('activity_id').where('project_id', '=', toBin(projectId)).where('source', '=', 'engineering').execute()).map((r) => fromBin(r.activity_id)));
   }
   /* an activity no longer linked to any document is given back to manual progress (its last progress stays) */
   async releaseFromDocuments(ctx: RequestContext, projectId: string, activityIds: string[]): Promise<void> {
     if (!activityIds.length) return;
+    /* what it still proposed is void: the documents no longer drive it */
+    await this.db(ctx).updateTable('pc_progress_proposals').set({ state: 'void', decided_at: instant(new Date()), decision_note: 'unlinked' }).where('project_id', '=', toBin(projectId)).where('activity_id', 'in', activityIds.map(toBin)).where('source', '=', 'engineering').where('state', '=', 'pending').execute();
     await this.db(ctx).deleteFrom('pc_progress_sources').where('project_id', '=', toBin(projectId)).where('activity_id', 'in', activityIds.map(toBin)).execute();
   }
   /* the leaf activities of a project's schedule, with their baseline dates, for linking documents to them; no
      permission check: the calling module checks its own and only lists them to someone who may see the project */
-  async linkableActivities(db: Kysely<any>, projectId: string): Promise<{ id: string; code: string; name: string; plannedStart: string | null; plannedFinish: string | null; progress: number; drivenByDocuments: boolean }[]> {
+  async linkableActivities(db: Kysely<any>, projectId: string): Promise<{ id: string; code: string; name: string; plannedStart: string | null; plannedFinish: string | null; progress: number; drivenByDocuments: boolean; proposed: number | null }[]> {
     const s = await db.selectFrom('pc_schedules').select(['id', 'calc_result']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
     if (!s) return [];
     const acts = await db.selectFrom('pc_activities').select(['id', 'parent_id', 'code', 'name', 'progress', 'milestone']).where('schedule_id', '=', s.id).orderBy('sort').execute();
     const parents = new Set(acts.map((a) => (a.parent_id ? fromBin(a.parent_id) : '')).filter(Boolean));
     const calc = json<{ activities?: { id: string; earlyStart?: string; earlyFinish?: string; start?: string; finish?: string }[] }>(s.calc_result ?? null) ?? {};
     const dates = new Map((calc.activities ?? []).map((x) => [x.id, x]));
-    const driven = await this.drivenActivities(db, projectId);
+    const driven = await this.drivenActivities(db, projectId, true);
+    const pending = new Map((await db.selectFrom('pc_progress_proposals').select(['activity_id', 'percent']).where('project_id', '=', toBin(projectId)).where('source', '=', 'engineering').where('state', '=', 'pending').execute()).map((r) => [fromBin(r.activity_id), Number(r.percent)]));
     return acts.filter((a) => !parents.has(fromBin(a.id)) && !a.milestone).map((a) => {
       const d = dates.get(fromBin(a.id));
-      return { id: fromBin(a.id), code: a.code, name: a.name, plannedStart: d?.start ?? d?.earlyStart ?? null, plannedFinish: d?.finish ?? d?.earlyFinish ?? null, progress: Number(a.progress), drivenByDocuments: driven.has(fromBin(a.id)) };
+      return { id: fromBin(a.id), code: a.code, name: a.name, plannedStart: d?.start ?? d?.earlyStart ?? null, plannedFinish: d?.finish ?? d?.earlyFinish ?? null, progress: Number(a.progress), drivenByDocuments: driven.has(fromBin(a.id)), proposed: pending.get(fromBin(a.id)) ?? null };
+    });
+  }
+
+  /* ---------------------------------------------------------------- progress from other modules (ADR-089, the owner 1405/09/15)
+     Site's approved daily reports and engineering's documents propose progress; project controls approves it before the
+     schedule changes, so it knows how the schedule moved and where each percentage came from. A project may let a source
+     apply at once (policy 'auto'); that is recorded the same way. A company without project controls records nothing. */
+  private async entitled(ctx: RequestContext, module: string): Promise<boolean> {
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    return !!snap && hasEntitlement(snap, module);
+  }
+  private async policyOf(db: Kysely<any>, projectId: string): Promise<Record<ProgressSource, 'approve' | 'auto'>> {
+    const rows = await db.selectFrom('pc_progress_policy').select(['source', 'mode']).where('project_id', '=', toBin(projectId)).execute();
+    const out: Record<ProgressSource, 'approve' | 'auto'> = { site: 'approve', engineering: 'approve' };
+    for (const r of rows) if (r.source in out) out[r.source as ProgressSource] = r.mode;
+    return out;
+  }
+  private async recordOf(db: Kysely<any>, projectId: string) {
+    const p = await db.selectFrom('core_projects').select(['code', 'legal_entity_id', 'responsible_org_unit_id']).where('id', '=', toBin(projectId)).executeTakeFirst();
+    return p ? { code: String(p.code), scope: { projectId, legalEntityId: fromBin(p.legal_entity_id), orgUnitId: p.responsible_org_unit_id ? fromBin(p.responsible_org_unit_id) : null, operationalUnitId: null } } : null;
+  }
+
+  /* Called by the event handlers: one proposal per activity named, replacing the source's earlier pending one; nothing
+     is proposed when it says what the schedule already holds. */
+  async proposeProgress(ctx: RequestContext, projectId: string, asOf: string, items: ReportedItem[], reportedBy: string, source: ProgressSource, sourceRef: string | null): Promise<'proposed' | 'applied' | 'no-schedule' | 'nothing' | 'locked' | 'off'> {
+    if (!(await this.entitled(ctx, 'project-controls')) || !(await this.entitled(ctx, source))) return 'off';
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const s = await trx.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+      if (!s) return 'no-schedule';
+      const acts = await this.load(trx, s.id);
+      const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
+      const byId = new Map(acts.map((a) => [a.id, a]));
+      const now = instant(new Date());
+      const ids: Buffer[] = [];
+      for (const it of items) {
+        const a = byId.get(it.activityId);
+        if (!a || parents.has(a.id)) continue;
+        const pct = Math.max(0, Math.min(100, Math.round(it.percent * 100) / 100));
+        await trx.updateTable('pc_progress_proposals').set({ state: 'superseded', decided_at: now }).where('activity_id', '=', toBin(a.id)).where('source', '=', source).where('state', '=', 'pending').execute();
+        if (pct === a.progress && (pct > 0) === Boolean(a.actualStart) && (pct >= 100) === Boolean(a.actualFinish)) continue;
+        const id = toBin(uuidv7()); ids.push(id);
+        await trx.insertInto('pc_progress_proposals').values({ id, project_id: toBin(projectId), activity_id: toBin(a.id), source, source_ref: sourceRef?.slice(0, 200) ?? null, detail: it.detail === undefined ? null : JSON.stringify(it.detail),
+          as_of: asOf, percent: pct, actual_start: it.actualStart, actual_finish: pct >= 100 ? (it.actualFinish ?? asOf) : null, previous: a.progress, state: 'pending', reported_by: toBin(reportedBy), created_by: toBin(reportedBy), updated_by: toBin(reportedBy) }).execute();
+      }
+      if (!ids.length) return 'nothing';
+      if ((await this.policyOf(trx, projectId))[source] === 'auto') {
+        const r = await this.decideIn(trx, ctx, projectId, ids, 'auto', reportedBy, null);
+        return r === 'locked' ? 'locked' : 'applied';
+      }
+      const rec = await this.recordOf(trx, projectId);
+      if (rec) for (const u of await this.company.holdersOf(trx, 'project-controller', rec.scope as never)) {
+        await this.notifications.notify(trx, { recipientUserId: u, kind: 'project-controls.progress.proposed', title: rec.code, body: `${source}: ${ids.length}`, link: `/p/${projectId}?tab=progress` });
+      }
+      return 'proposed';
+    });
+  }
+
+  /* apply the proposals, oldest report first; one recalculation per report date */
+  private async decideIn(trx: Transaction<any>, ctx: RequestContext, projectId: string, ids: Buffer[], state: 'approved' | 'auto', actor: string, note: string | null): Promise<'applied' | 'locked' | 'nothing'> {
+    const rows = await trx.selectFrom('pc_progress_proposals').selectAll().where('id', 'in', ids).orderBy('as_of').execute();
+    const groups = new Map<string, Row[]>();
+    for (const r of rows) { const k = `${day(r.as_of)}|${r.source}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
+    let any = false;
+    for (const [k, rs] of groups) {
+      const [asOf, source] = k.split('|') as [string, ProgressSource];
+      const out = await this.applyIn(trx, ctx, projectId, asOf, rs.map((r) => ({ activityId: fromBin(r.activity_id), percent: Number(r.percent), actualStart: day(r.actual_start), actualFinish: day(r.actual_finish) })), actor, source);
+      if (out.status === 'locked') throw periodClosed((await this.periods.lockOf(trx, projectId))!);
+      if (out.status === 'applied') any = true;
+      await trx.updateTable('pc_progress_proposals').set({ state, decided_by: toBin(actor), decided_at: instant(new Date()), decision_note: note, schedule_version: out.version, updated_by: toBin(actor) }).where('id', 'in', rs.map((r) => r.id)).execute();
+    }
+    return any ? 'applied' : 'nothing';
+  }
+
+  /* the proposals of a project: those waiting, and the latest decided, for the person who may see the schedule */
+  async proposals(ctx: RequestContext, projectId: string) {
+    const { record } = await this.project(ctx, projectId, 'project-controls.schedule.view');
+    const db = this.db(ctx);
+    const canDecide = (await this.authz.check(ctx, 'project-controls.progress.approve', record)).allowed;
+    const s = await db.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    const acts = s ? await this.load(db, s.id) : [];
+    const byId = new Map(acts.map((a) => [a.id, a]));
+    const on: ProgressSource[] = [];
+    for (const x of ['site', 'engineering'] as const) if (await this.entitled(ctx, x)) on.push(x);
+    const view = (r: Row) => {
+      const a = byId.get(fromBin(r.activity_id));
+      return { id: fromBin(r.id), activityId: fromBin(r.activity_id), code: a?.code ?? null, name: a?.name ?? null, current: a ? a.progress : null, source: r.source as ProgressSource, sourceRef: r.source_ref ?? null,
+        detail: r.detail ? json<unknown>(r.detail) : null, asOf: day(r.as_of)!, percent: Number(r.percent), previous: Number(r.previous), actualStart: day(r.actual_start), actualFinish: day(r.actual_finish), state: r.state as string,
+        reportedBy: r.reported_by ? fromBin(r.reported_by) : null, decidedBy: r.decided_by ? fromBin(r.decided_by) : null, decidedAt: r.decided_at ? `${String(r.decided_at).replace(' ', 'T')}Z` : null, note: r.decision_note ?? null };
+    };
+    const pending = await db.selectFrom('pc_progress_proposals').selectAll().where('project_id', '=', toBin(projectId)).where('state', '=', 'pending').orderBy('as_of').orderBy('id').execute();
+    const decided = await db.selectFrom('pc_progress_proposals').selectAll().where('project_id', '=', toBin(projectId)).where('state', 'in', ['approved', 'rejected', 'auto']).orderBy('decided_at', 'desc').limit(200).execute();
+    const people = [...new Set([...pending, ...decided].flatMap((r) => [r.reported_by, r.decided_by]).filter(Boolean).map((b) => fromBin(b)))];
+    const names = Object.fromEntries([...(await this.identity.namesOf(people))].map(([k, v]) => [k, v.displayName ?? '']));
+    return { pending: pending.filter((r) => on.includes(r.source as ProgressSource)).map(view), decided: decided.map(view), policy: await this.policyOf(db, projectId), sources: on, canDecide, hasSchedule: !!s, names };
+  }
+
+  async decideProposals(ctx: RequestContext, projectId: string, b: ProgressDecisionBody, actor: string): Promise<{ applied: number; rejected: number }> {
+    await this.project(ctx, projectId, 'project-controls.progress.approve');
+    if (b.decision === 'reject' && !b.note?.trim()) throw new ProblemException(400, 'validation', 'Say why', {}, [{ path: 'note', message: 'required' }]);
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const rows = await trx.selectFrom('pc_progress_proposals').select(['id', 'state']).where('project_id', '=', toBin(projectId)).where('id', 'in', b.ids.map(toBin)).forUpdate().execute();
+      if (rows.length !== b.ids.length) throw new ProblemException(404, 'not-found', 'Not found');
+      if (rows.some((r) => r.state !== 'pending')) throw new ProblemException(409, 'proposal-decided', 'One of them was decided or replaced meanwhile; reload');
+      const ids = rows.map((r) => r.id);
+      if (b.decision === 'approve') await this.decideIn(trx, ctx, projectId, ids, 'approved', actor, b.note?.trim() || null);
+      else await trx.updateTable('pc_progress_proposals').set({ state: 'rejected', decided_by: toBin(actor), decided_at: instant(new Date()), decision_note: b.note!.trim().slice(0, 500), updated_by: toBin(actor) }).where('id', 'in', ids).execute();
+      await this.audit.record(trx, ctx, { action: b.decision === 'approve' ? 'project-controls.progress.approved' : 'project-controls.progress.rejected', objectModule: 'project-controls', objectType: 'progress-proposal', objectId: projectId, projectId, changes: { ids: b.ids, note: b.note ?? null } });
+      return b.decision === 'approve' ? { applied: ids.length, rejected: 0 } : { applied: 0, rejected: ids.length };
+    });
+  }
+
+  async setPolicy(ctx: RequestContext, projectId: string, b: ProgressPolicyBody, actor: string): Promise<void> {
+    await this.project(ctx, projectId, 'project-controls.progress.approve');
+    await this.db(ctx).transaction().execute(async (trx) => {
+      for (const [source, mode] of Object.entries(b) as [ProgressSource, 'approve' | 'auto'][]) {
+        await trx.insertInto('pc_progress_policy').values({ id: toBin(uuidv7()), project_id: toBin(projectId), source, mode, created_by: toBin(actor), updated_by: toBin(actor) }).onDuplicateKeyUpdate({ mode, updated_by: toBin(actor) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'project-controls.progress.policy', objectModule: 'project-controls', objectType: 'schedule', objectId: projectId, projectId, changes: b });
     });
   }
 

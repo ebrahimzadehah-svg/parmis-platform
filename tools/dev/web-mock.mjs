@@ -5,6 +5,7 @@ import http from 'node:http';
 import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
 import { ncrRoutes } from './mock-ncr-scenario.mjs';
 import { engineeringRoutes } from './mock-engineering-scenario.mjs';
+import { progressRoutes } from './mock-progress-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
   { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
@@ -215,6 +216,11 @@ const NCR1 = { ...QREG.ncrs[0], description: 'در بازرسی آرماتورب
   place: { code: 'A', name: 'برج مسکونی الف' }, work: null, history: [{ at: '2026-11-25T11:05:00Z', by: U1, step: 'raise', note: null }, { at: '2026-11-25T14:00:00Z', by: U2, step: 'propose', note: null }], version: 2, actions: [], files: [],
   can: { manage: true, request: true, steps: ['approve', 'reject-proposal', 'void'], edit: true, selfApproval: true, addAction: true }, blockers: { openActions: 0, cause: false }, names };
 const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, resultAccount: '311301' };
+/* the modules the company has; a test may add some (project controls) or drop some (module independence, ADR-089) */
+const BASE_MODULES = ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr', 'engineering'];
+let extraModules = [];
+let droppedModules = [];
+const modulesOn = () => [...BASE_MODULES, ...extraModules].filter((m) => !droppedModules.includes(m));
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
@@ -276,7 +282,7 @@ const routes = [
     { id: 'lv1', person: { userId: 'u2', name: null }, type: 'annual', from: '2027-03-01', to: '2027-03-03', days: 3, submission: { id: 'f-lv1', number: 'LV-0007' }, status: 'approved', approvedAt: '2027-02-20 09:00:00' },
     { id: 'lv2', person: { userId: null, name: 'Reza Ahmadi (site worker)' }, type: 'sick', from: '2027-02-10', to: null, days: 1, submission: { id: 'f-lv2', number: 'LV-0005' }, status: 'cancelled', approvedAt: '2027-02-09 09:00:00' },
   ] }]],
-  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr', 'engineering'] }]],
+  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: modulesOn() }]],
   ['GET', /^\/company-core\/projects$/, () => [200, { items: [project] }]],
   ['GET', /^\/company-core\/projects\/[^/]+$/, () => [200, project]],
   ['GET', /^\/company-core\/people$/, () => [200, { items: [{ userId: U1, displayName: names[U1] }, { userId: U2, displayName: names[U2] }] }]],
@@ -498,7 +504,11 @@ const routes = [
   ['GET', /./, () => [200, { items: [] }]],
   ['POST', /./, () => [200, { ok: true }]], ['PUT', /./, () => [204, null]], ['DELETE', /./, () => [204, null]],
 ];
-routes.unshift(...scenarioRoutes, ...ncrRoutes, ...engineeringRoutes,
+routes.unshift(
+  /* a company without project controls: engineering offers no activity to link (module independence, ADR-089) */
+  ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, (u, raw) => (droppedModules.includes('project-controls') ? [200, { items: [], schedule: false }] : engineeringRoutes.find(([m, re]) => m === 'GET' && re.test(u))[2](u, raw))],
+  ...scenarioRoutes, ...ncrRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn),
+  ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }],
   /* a file sent by the file field: synthetic metadata only (ADR-089 tests attach a drawing) */
   ['POST', /^\/documents\/uploads$/, () => [201, { id: `f${Date.now().toString(36)}`, name: 'drawing.pdf', mime: 'application/pdf', kind: 'pdf', size: 1000, warning: null }]]);
 http.createServer((req, res) => {

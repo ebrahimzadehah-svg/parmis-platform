@@ -9,8 +9,10 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'pc_',
   entitlement: 'project-controls',
-  dependsOn: { required: ['company-core', 'audit', 'jobs'] },
+  dependsOn: { required: ['company-core', 'audit', 'jobs', 'platform', 'identity', 'notification'] },
   permissions: ['project-controls.schedule.view', 'project-controls.schedule.manage', 'project-controls.progress.update', 'project-controls.baseline.manage',
+    /* ADR-089: approves the progress other modules (site, engineering) propose before the schedule changes */
+    'project-controls.progress.approve',
     /* PC-6: the resource library and project resources (prices included); seeing unit prices and costs */
     'project-controls.resources.manage', 'project-controls.cost.view',
     /* PC-7: cost accounts, commitments, recorded costs and EVM settings */

@@ -18,6 +18,8 @@ export const BUSINESS_MODULES: WebModule[] = [
     { path: 'resources', labelKey: 'res', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'cost', labelKey: 'cost', permission: 'project-controls.cost.view', scope: 'project' },
     { path: 'lookahead', labelKey: 'la', permission: 'project-controls.schedule.view', scope: 'project' },
+    /* ADR-089: progress other modules propose, waiting for project controls */
+    { path: 'progress', labelKey: 'pgp', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'changes', labelKey: 'chg', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'report', labelKey: 'report', permission: 'project-controls.schedule.view', scope: 'project' },
   ] },

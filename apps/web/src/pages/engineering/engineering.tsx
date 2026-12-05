@@ -229,7 +229,7 @@ export function DocumentDialog({ projectId, register, doc, onClose }: { projectI
   const [plannedOn, setPlannedOn] = useState(doc?.plannedOn ?? ''); const [clientApproval, setClientApproval] = useState(doc?.clientApproval ?? register.settings.clientApproval);
   const [clientNumber, setClientNumber] = useState(doc?.clientNumber ?? ''); const [activityId, setActivityId] = useState(doc?.activityId ?? '');
   /* ADR-089: the schedule's activities this document may drive */
-  const acts = useResource((signal) => api<{ items: { id: string; code: string; name: string }[] }>('GET', `/engineering/projects/${projectId}/activities`, { signal, quiet: true }), [projectId], ['engineering']);
+  const acts = useResource((signal) => api<{ items: { id: string; code: string; name: string }[]; schedule: boolean }>('GET', `/engineering/projects/${projectId}/activities`, { signal, quiet: true }), [projectId], ['engineering']);
   const body = { number: number.trim(), clientNumber: clientNumber.trim() || null, activityId: activityId || null, title: title.trim(), discipline, docType, originator, weight: weight.trim() ? Number(weight) : null, plannedOn: plannedOn || null, clientApproval };
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={doc ? E.editDoc : E.newDoc} submitLabel={t.common.save} canSubmit={!!number.trim() && !!title.trim()}
@@ -241,9 +241,12 @@ export function DocumentDialog({ projectId, register, doc, onClose }: { projectI
       <TextField label={E.number} hint={E.numberHelp} value={number} onChange={(v) => setNumber(v.toUpperCase())} dir="ltr" maxLength={80} />
       <TextField label={E.clientNumber} hint={E.clientNumberHelp} value={clientNumber} onChange={setClientNumber} dir="ltr" optional maxLength={80} />
       <TextField label={E.docTitle} value={title} onChange={setTitle} maxLength={300} />
-      <SelectField label={E.activity} value={activityId} onChange={setActivityId} optional
-        options={[{ value: '', label: (acts.data?.items.length ?? 0) ? E.noActivity : E.noSchedule }, ...(acts.data?.items ?? []).map((a) => ({ value: a.id, label: `${a.code} — ${a.name}` }))]} />
-      <p className="-mt-2 text-2xs text-fg-3">{E.activityHelp}</p>
+      {/* modules stay independent: only a company that also has project controls links documents to its schedule */}
+      {acts.data?.schedule !== false && <>
+        <SelectField label={E.activity} value={activityId} onChange={setActivityId} optional
+          options={[{ value: '', label: (acts.data?.items.length ?? 0) ? E.noActivity : E.noSchedule }, ...(acts.data?.items ?? []).map((a) => ({ value: a.id, label: `${a.code} — ${a.name}` }))]} />
+        <p className="-mt-2 text-2xs text-fg-3">{E.activityHelp}</p>
+      </>}
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label={E.discipline} value={discipline} onChange={setDiscipline} options={register.disciplines.map((x) => ({ value: x, label: x }))} />
         <SelectField label={E.docType} value={docType} onChange={setDocType} options={register.docTypes.map((x) => ({ value: x, label: (E.types as Record<string, string>)[x] ?? x }))} />

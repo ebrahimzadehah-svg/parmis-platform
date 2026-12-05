@@ -28,11 +28,13 @@
 
 ## ۳. مجوزها (`<module>.<resource>.<action>`؛ پیاده‌شده: `schedule.view` و `schedule.manage`، قالب `project-controller`؛ بقیه با بخش خودشان)
 
-`project-controls.schedule.view`، `project-controls.schedule.manage` (فعالیت، رابطه، قید)، `project-controls.progress.update`، `project-controls.baseline.manage` (حساس: تعیین مبنا)، `project-controls.resources.manage` (منابع و قیمت‌ها؛ کتابخانه فقط در سطح شرکت)، `project-controls.cost.view` (دیدن قیمت و هزینه)، `project-controls.cost.manage` (حساب‌های هزینه، تعهدات، هزینه‌ها و تنظیمات EVM)، `project-controls.change.manage` (دفتر تغییرات، تصمیم کارفرما و اعمال)، `project-controls.period.close` (حساس: بستن و بازگشایی دوره‌ی گزارش؛ ساخته شد در PC-8)، `project-controls.evm.view`. همه با Scope پروژه یا واحد مسئول یا کل شرکت (PERMISSION_MODEL ۴). نقش‌های پیشنهادی: «مدیر پروژه» (همه در پروژه‌ی خود)، «کنترل پروژه» (برنامه و پیشرفت)، «عضو پروژه» (دیدن).
+`project-controls.schedule.view`، `project-controls.schedule.manage` (فعالیت، رابطه، قید)، `project-controls.progress.update`، `project-controls.progress.approve` (تأیید پیشرفتی که ماژول‌های دیگر پیشنهاد می‌دهند، ADR-089)، `project-controls.baseline.manage` (حساس: تعیین مبنا)، `project-controls.resources.manage` (منابع و قیمت‌ها؛ کتابخانه فقط در سطح شرکت)، `project-controls.cost.view` (دیدن قیمت و هزینه)، `project-controls.cost.manage` (حساب‌های هزینه، تعهدات، هزینه‌ها و تنظیمات EVM)، `project-controls.change.manage` (دفتر تغییرات، تصمیم کارفرما و اعمال)، `project-controls.period.close` (حساس: بستن و بازگشایی دوره‌ی گزارش؛ ساخته شد در PC-8)، `project-controls.evm.view`. همه با Scope پروژه یا واحد مسئول یا کل شرکت (PERMISSION_MODEL ۴). نقش‌های پیشنهادی: «مدیر پروژه» (همه در پروژه‌ی خود)، «کنترل پروژه» (برنامه و پیشرفت)، «عضو پروژه» (دیدن).
 
 ## ۴. رویدادها
 
 `project-controls.schedule.calculated`، `project-controls.baseline.set`، `project-controls.period.closed` (برای `contracts` و گزارش‌ها)، مصرف `site.report.approved` (پیشنهاد پیشرفت، بدون بازنویسی ورود دستی).
+
+**پیشرفت از ماژول‌های دیگر (ADR-089، تصمیم مالک ۱۴۰۵/۰۹/۱۵):** رویدادهای `site.progress.reported` و `engineering.progress.reported` فقط پیشنهاد می‌سازند (`pc_progress_proposals`). کنترل پروژه با مجوز `project-controls.progress.approve` آن‌ها را تأیید یا با دلیل رد می‌کند، و هر پروژه می‌تواند برای یک منبع «اعمال فوری» بگذارد (`pc_progress_policy`). فقط منابعی که شرکت خریده دیده می‌شوند. بدون مهندسی، هیچ فعالیتی «از مدارک» قفل نیست و پیشرفت دستی ثبت می‌شود.
 
 ## ۵. اصلاح‌ها (LOGIC_OWNERSHIP)
 

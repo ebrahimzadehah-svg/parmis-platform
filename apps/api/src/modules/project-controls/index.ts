@@ -5,7 +5,7 @@ import { CostService } from './application/cost.service';
 import { CostFeed } from './application/cost-feed';
 import { PeriodService } from './application/period.service';
 import { ResourceService } from './application/resource.service';
-import { ScheduleService } from './application/schedule.service';
+import { ScheduleService, type ReportedItem } from './application/schedule.service';
 import { ChangeController } from './http/change.controller';
 import { PlanController } from './http/plan.controller';
 import { CostController } from './http/cost.controller';
@@ -23,21 +23,23 @@ import { projectControlsChanges } from './migrations/0026_project-controls_chang
 import { projectControlsCalendarsWeights } from './migrations/0027_project-controls_calendars_weights';
 import { projectControlsWeeklyPlans } from './migrations/0028_project-controls_weekly_plans';
 import { projectControlsProgressSources } from './migrations/0102_project-controls_progress_sources';
+import { projectControlsProgressProposals } from './migrations/0103_project-controls_progress_proposals';
 
-/* ADR-089: the documents linked to an engineering activity drive its progress; one source per activity */
+/* ADR-089: the documents linked to an engineering activity propose its progress; one source per activity. Project
+   controls approves the proposal before the schedule changes (the owner, 1405/09/15). */
 const engineeringProgress: EventHandler = async (e, c) => {
-  const p = e.payload as { projectId: string; reportDate: string; items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[]; released?: string[]; actorId: string };
+  const p = e.payload as { projectId: string; reportDate: string; items: ReportedItem[]; released?: string[]; actorId: string; ref?: string | null };
   if (!p?.projectId) return;
   const svc = c.get<ScheduleService>(ScheduleService);
   if (p.released?.length) await svc.releaseFromDocuments(c.ctx, p.projectId, p.released);
-  if (Array.isArray(p.items) && p.items.length) await svc.applyReportedProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'engineering');
+  if (Array.isArray(p.items) && p.items.length) await svc.proposeProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'engineering', p.ref ?? null);
 };
 
-/* approved daily reports drive the progress of the schedule (site 6.3); a company without a schedule is left alone */
+/* approved daily reports propose the progress of the schedule (site 6.3); a company without a schedule is left alone */
 const siteProgress: EventHandler = async (e, c) => {
-  const p = e.payload as { projectId: string; reportDate: string; items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[]; actorId: string };
+  const p = e.payload as { projectId: string; reportDate: string; items: ReportedItem[]; actorId: string; ref?: string | null };
   if (!p?.projectId || !Array.isArray(p.items) || !p.items.length) return;
-  await c.get<ScheduleService>(ScheduleService).applyReportedProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000');
+  await c.get<ScheduleService>(ScheduleService).proposeProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'site', p.ref ?? null);
 };
 
 export const projectControlsModule: PaxModule = {
@@ -45,5 +47,5 @@ export const projectControlsModule: PaxModule = {
   eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress } },
   controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController],
   providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService],
-  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources },
+  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources, '0103_project-controls_progress_proposals': projectControlsProgressProposals },
 };

@@ -21,7 +21,7 @@ interface Revision { id: string; code: string; purpose: string | null; state: 'd
 interface Detail {
   project: { id: string; code: string; name: string };
   settings: Settings;
-  document: { id: string; number: string; clientNumber: string | null; activityId: string | null; activity: { code: string; name: string; progress: number } | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled'; cancelReason: string | null; history: Step[]; version: number };
+  document: { id: string; number: string; clientNumber: string | null; activityId: string | null; activity: { code: string; name: string; progress: number; proposed: number | null } | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled'; cancelReason: string | null; history: Step[]; version: number };
   revisions: Revision[]; current: string | null; construction: Construction; progress: number; nextCode: string;
   comments: Comment[]; transmittals: { id: string; number: string | null; purpose: string; state: string; sentOn: string | null; dueOn: string | null; recipient: string; revisionId: string; clientCode: string | null; answeredOn: string | null }[];
   review: { requestId: string; participant: boolean } | null; names: Record<string, string | null>;
@@ -75,7 +75,7 @@ export function EngDocumentPage({ id }: { id: string }) {
                 <div><dt className="text-fg-3">{E.originator}</dt><dd>{(E.originators as Record<string, string>)[doc.originator]}</dd></div>
                 <div><dt className="text-fg-3">{E.cols.planned}</dt><dd className="num">{doc.plannedOn ? fmt.date(doc.plannedOn) : '—'}</dd></div>
                 {doc.clientNumber && <div><dt className="text-fg-3">{E.clientNumber}</dt><dd className="num" dir="ltr">{doc.clientNumber}</dd></div>}
-                <div data-doc-activity><dt className="text-fg-3">{E.activity}</dt><dd>{doc.activity ? <a className="hover:underline" href={`#/p/${d.project.id}?tab=schedule`}><span className="num" dir="ltr">{doc.activity.code}</span> {doc.activity.name} · <span className="num">{fmt.pct(doc.activity.progress / 100)}</span></a> : '—'}</dd></div>
+                <div data-doc-activity><dt className="text-fg-3">{E.activity}</dt><dd>{doc.activity ? <a className="hover:underline" href={`#/p/${d.project.id}?tab=schedule`}><span className="num" dir="ltr">{doc.activity.code}</span> {doc.activity.name} · <span className="num">{fmt.pct(doc.activity.progress / 100)}</span></a> : '—'}{doc.activity?.proposed != null && <span className="ms-2 text-2xs text-warning" data-activity-proposed>{fill(E.proposedWaiting, { p: fmt.pct(doc.activity.proposed / 100) })}</span>}</dd></div>
               </dl>} />
             {doc.status === 'cancelled' && <Alert tone="warning">{E.cancelled}: {doc.cancelReason}</Alert>}
             {latest && <StageRail label={latest ? fill(E.rev, { c: latest.code }) : ''} stages={stages.map((s, i) => ({ key: s.key, label: s.label, state: i < at ? 'done' : i === at ? 'current' : 'todo' }))} />}

@@ -10,7 +10,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'eng_',
   entitlement: 'engineering',
-  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'workflow', 'jobs'], optional: ['project-controls'] },
+  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'workflow', 'jobs', 'platform'], optional: ['project-controls'] },
   permissions: [
     /* see the project's documents, revisions, files, transmittals and comments */
     'engineering.document.view',

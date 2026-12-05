@@ -2,7 +2,7 @@
    is decided in the service. The module entitlement is checked by the kernel guard for every route (manifest). */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
 import {
-  baselineResponseBody, closePeriodBody, createBaselineBody, idParam, reopenPeriodBody, type ClosePeriodBody, type ReopenPeriodBody, saveProgressBody, saveScheduleBody, type BaselineResponseBody, type CreateBaselineBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody,
+  baselineResponseBody, closePeriodBody, progressDecisionBody, progressPolicyBody, type ProgressDecisionBody, type ProgressPolicyBody, createBaselineBody, idParam, reopenPeriodBody, type ClosePeriodBody, type ReopenPeriodBody, saveProgressBody, saveScheduleBody, type BaselineResponseBody, type CreateBaselineBody, type RequestContext, type SaveProgressBody, type SaveScheduleBody,
 } from '@pax/shared';
 import { RequirePermission } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
@@ -40,6 +40,20 @@ export class ScheduleController {
   @Put('projects/:projectId/schedule/progress') @RequirePermission('project-controls.progress.update')
   async progress(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(saveProgressBody)) b: SaveProgressBody) {
     return this.schedules.saveProgress(ctx, projectId, b, userOf(ctx));
+  }
+
+  /* progress proposed by other modules, waiting for project controls (ADR-089) */
+  @Get('projects/:projectId/schedule/proposals') @RequirePermission('project-controls.schedule.view')
+  async proposals(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string) {
+    return this.schedules.proposals(ctx, projectId);
+  }
+  @Post('projects/:projectId/schedule/proposals/decide') @RequirePermission('project-controls.progress.approve')
+  async decide(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(progressDecisionBody)) b: ProgressDecisionBody) {
+    return this.schedules.decideProposals(ctx, projectId, b, userOf(ctx));
+  }
+  @Put('projects/:projectId/schedule/proposals/policy') @RequirePermission('project-controls.progress.approve') @HttpCode(204)
+  async policy(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Body(new ZodPipe(progressPolicyBody)) b: ProgressPolicyBody) {
+    await this.schedules.setPolicy(ctx, projectId, b, userOf(ctx));
   }
 
   /* baselines and revisions (PC-4) */
