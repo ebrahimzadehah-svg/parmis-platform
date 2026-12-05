@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {} };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0 };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -342,3 +342,57 @@ export const compareRoutes = [
   }],
 ];
 export const blobOf = (fid) => S.blobs[fid] ?? null;
+
+/* ---------------------------------------------------------------- E-2d: the handover */
+function hoLines() {
+  return S.docs.map((d) => {
+    const rs = revsOf(d.id); const f = rs.map(facts); const cur = dom.currentRevision(f);
+    const gaps = dom.handoverGaps({ docType: d.docType, status: d.status, handoverRequired: d.handoverRequired ?? true, needsCode: needsCode(d), openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length }, f, S.settings.codes, S.settings.asBuiltRequired ?? true);
+    return gaps === null ? null : { documentId: d.id, number: d.number, clientNumber: d.clientNumber ?? null, title: d.title, section: dom.sectionOf({ handoverSection: d.handoverSection ?? null, discipline: d.discipline }), discipline: d.discipline, docType: d.docType,
+      ready: gaps.length === 0, gaps, revisionId: cur?.id ?? null, rev: cur?.code ?? null, purpose: cur?.purpose ?? null, code: cur?.clientCode ?? null, issuedOn: cur?.issuedOn ?? null,
+      files: cur ? (S.files[cur.id] ?? []).map((x) => ({ id: x.id, name: x.name, size: x.size, sha256: `sha-${x.id}` })) : [] };
+  }).filter(Boolean);
+}
+export const handoverRoutes = [
+  ['GET', /^\/engineering\/projects\/[^/]+\/handover$/, () => {
+    const ls = hoLines(); const r = dom.readiness(ls);
+    return [200, { ...r, missing: ls.filter((l) => !l.ready), sections: [...new Set(ls.map((l) => l.section))].sort(), disciplines: [...new Set(ls.map((l) => l.discipline))].sort(), asBuiltRequired: S.settings.asBuiltRequired ?? true,
+      books: S.books.map((b) => ({ id: b.id, number: b.number, title: b.title, state: b.state, compiledOn: b.compiledOn, issuedOn: b.issuedOn, recipient: b.recipient, documents: b.lines.length, missing: b.missing.length })), can: { compile: true } }];
+  }],
+  ['POST', /^\/engineering\/projects\/[^/]+\/handover\/books$/, (_u, raw) => {
+    const b = body(raw); const sc = b.scope ?? {};
+    const all = hoLines().filter((l) => (!sc.sections?.length || sc.sections.includes(l.section)) && (!sc.disciplines?.length || sc.disciplines.includes(l.discipline)));
+    if (!all.length) return problem(400, 'validation', 'Nothing in scope', ['scope']);
+    const { included, missing } = dom.bookIndex(all);
+    if (!included.length) return problem(400, 'validation', 'Nothing ready', ['nothing-ready']);
+    const book = { id: nid('hb'), number: `A-HOB-${String(++S.hoNo).padStart(3, '0')}`, title: b.title, state: 'compiled', compiledOn: today(), issuedOn: null, recipient: null, note: b.note ?? null, lines: included, missing, history: [], version: 1 };
+    S.books.push(book); return [201, { id: book.id, number: book.number }];
+  }],
+  ['GET', /^\/engineering\/handover\/books\/[^/]+$/, (u) => {
+    const b = S.books.find((x) => x.id === u.split('/').pop()); if (!b) return problem(404, 'not-found', 'Not found');
+    return [200, { project: { ...project, legalEntityId: 'le1' }, book: { ...b, files: b.lines.reduce((n, l) => n + l.files.length, 0), bytes: b.lines.reduce((n, l) => n + l.files.reduce((m, f) => m + f.size, 0), 0) }, names: {}, can: { issue: b.state === 'compiled', void: b.state === 'compiled' } }];
+  }],
+  ['POST', /^\/engineering\/handover\/books\/[^/]+\/step$/, (u, raw) => {
+    const b = S.books.find((x) => x.id === u.split('/')[4]); const x = body(raw);
+    if (b.state !== 'compiled') return problem(409, 'invalid-state', 'Not compiled');
+    if (x.step === 'issue') { if (!x.recipient?.trim()) return problem(400, 'validation', 'To whom', ['recipient']); Object.assign(b, { state: 'issued', recipient: x.recipient, issuedOn: x.issuedOn }); }
+    else Object.assign(b, { state: 'void' });
+    b.version++; return [200, { ok: true }];
+  }],
+  /* a document edited (the fields of the register's form, E-2d's handover ones included) */
+  ['PUT', /^\/engineering\/documents\/[^/]+$/, (u, raw) => {
+    const d = S.docs.find((x) => x.id === u.split('/').pop()); const b = body(raw);
+    if (!d) return problem(404, 'not-found', 'Not found');
+    if (b.expectedVersion !== d.version) return problem(409, 'version-conflict', 'Changed');
+    for (const k of ['number', 'clientNumber', 'title', 'discipline', 'docType', 'originator', 'weight', 'plannedOn', 'clientApproval', 'vendorNumber', 'handoverSection', 'handoverRequired']) if (b[k] !== undefined) d[k] = b[k];
+    d.version++; return [204, null];
+  }],
+  /* E-2d test helper: the drawing d1 issued as built and approved */
+  ['POST', /^\/__e2e\/eng\/as-built\/[^/]+$/, (u) => {
+    const d = S.docs.find((x) => x.id === u.split('/').pop());
+    for (const o of revsOf(d.id).filter((x) => x.state === 'issued')) o.state = 'superseded';
+    const r = { id: nid('r'), documentId: d.id, code: '1', purpose: 'ABD', state: 'issued', issuedOn: today(), clientCode: '1', description: 'As built', author: U1, requestId: null, history: [], version: 1 };
+    S.revs.push(r); S.files[r.id] = [{ id: `${r.id}-f`, name: `${d.number}-1.pdf`, mime: 'application/pdf', kind: 'pdf', size: 2048 }];
+    return [200, { id: r.id }];
+  }],
+];

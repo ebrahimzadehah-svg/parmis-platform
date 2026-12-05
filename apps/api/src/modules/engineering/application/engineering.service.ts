@@ -44,11 +44,14 @@ export interface Access { db: Kysely<any>; me: string; view: boolean; manage: bo
 /* The project's choices (research 1405/09/15): its revision format, its client code set (each code with its meaning),
    its progress credits by document type, whether new documents need the client's approval, the client's answer delay
    and the contractor's resubmission delay, in calendar or working days. */
-export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean }
-const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false };
+export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean;
+  /* E-2d: drawings and models are handed over as built (Iran's general conditions art. 22; on by default) */ asBuiltRequired?: boolean }
+const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, asBuiltRequired: true };
 export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null;
   /* E-2a: a line of a vendor package's document list, with the vendor's own number */
-  packageId?: string | null; vendorNumber?: string | null }
+  packageId?: string | null; vendorNumber?: string | null;
+  /* E-2d: its section of the handover book (else its discipline), and whether it is handed over at all */
+  handoverSection?: string | null; handoverRequired?: boolean | null }
 
 @Injectable()
 export class EngineeringService {
@@ -97,7 +100,7 @@ export class EngineeringService {
   async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
     const r = await db.selectFrom('eng_project_settings').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
     return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? { default: CREDIT_PRESETS.pax },
-      clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days), externalReview: Boolean(r.external_review) } : DEFAULT_SETTINGS;
+      clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days), externalReview: Boolean(r.external_review), asBuiltRequired: r.as_built_required === undefined || r.as_built_required === null ? true : Boolean(r.as_built_required) } : DEFAULT_SETTINGS;
   }
   async getSettings(ctx: RequestContext, projectId: string) { const a = await this.access(ctx, projectId); return { settings: await this.settings(a.db, projectId), can: { manage: a.manage } }; }
   async saveSettings(ctx: RequestContext, projectId: string, b: Settings): Promise<void> {
@@ -120,7 +123,7 @@ export class EngineeringService {
       if (any) throw state('The revision format is fixed once the project has revisions');
     }
     await a.db.transaction().execute(async (trx) => {
-      const cols = { rev_format: b.revFormat, code_set: JSON.stringify(b.codes), credits: JSON.stringify(b.credits), client_approval: b.clientApproval, answer_days: b.answerDays, resubmit_days: b.resubmitDays, working_days: b.workingDays, external_review: b.externalReview };
+      const cols = { rev_format: b.revFormat, code_set: JSON.stringify(b.codes), credits: JSON.stringify(b.credits), client_approval: b.clientApproval, answer_days: b.answerDays, resubmit_days: b.resubmitDays, working_days: b.workingDays, external_review: b.externalReview, as_built_required: b.asBuiltRequired ?? true };
       await trx.insertInto('eng_project_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), ...cols, created_by: toBin(a.me), updated_by: toBin(a.me) })
         .onDuplicateKeyUpdate({ ...cols, updated_by: toBin(a.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'engineering.settings.saved', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { ...b } });
@@ -283,7 +286,7 @@ export class EngineeringService {
       const last = mine.at(-1) ?? null;
       const cur = currentRevision(facts);
       return {
-        id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, vendorNumber: (d.vendor_number ?? null) as string | null, packageId: d.package_id ? fromBin(d.package_id) : null, activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
+        id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, vendorNumber: (d.vendor_number ?? null) as string | null, packageId: d.package_id ? fromBin(d.package_id) : null, handoverSection: (d.handover_section ?? null) as string | null, handoverRequired: d.handover_required === undefined ? true : Boolean(d.handover_required), activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
         weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on), clientApproval: Boolean(d.client_approval), status: d.status as 'active' | 'cancelled', cancelReason: d.cancel_reason ?? null,
         current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null,
         latest: last ? this.revisionView(last, waiting, t, settings.codes) : null,
@@ -306,6 +309,7 @@ export class EngineeringService {
     if (b.weight !== null && b.weight !== undefined && !(b.weight > 0 && b.weight <= 100000)) throw invalid('The weight is positive');
     if (b.plannedOn && !/^\d{4}-\d{2}-\d{2}$/.test(b.plannedOn)) throw invalid('Give a valid planned date');
     if (b.vendorNumber && b.vendorNumber.trim().length > 80) throw invalid('The vendor\'s number is at most 80 characters');
+    if (b.handoverSection && b.handoverSection.trim().length > 40) throw invalid('The handover section is at most 40 characters', ['handover-section']);
     if (b.packageId && b.originator !== 'vendor' && b.originator !== 'subcontractor') throw invalid('A package document is the vendor\'s or the subcontractor\'s', ['originator']);
   }
   async createDocument(ctx: RequestContext, projectId: string, b: DocumentInput): Promise<{ id: string }> {
@@ -318,7 +322,7 @@ export class EngineeringService {
     const id = uuidv7();
     await a.db.transaction().execute(async (trx) => {
       try {
-        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, package_id: b.packageId ? toBin(b.packageId) : null, vendor_number: b.vendorNumber?.trim() || null, activity_id: await this.checkActivity(trx, projectId, b.activityId, ctx), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
+        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, package_id: b.packageId ? toBin(b.packageId) : null, vendor_number: b.vendorNumber?.trim() || null, handover_section: b.handoverSection?.trim() || null, handover_required: b.handoverRequired ?? true, activity_id: await this.checkActivity(trx, projectId, b.activityId, ctx), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
           weight: b.weight ?? null, planned_on: b.plannedOn || null, client_approval: b.clientApproval ?? settings.clientApproval, status: 'active', history: this.hist(null, a.me, 'register', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
       await this.audit.record(trx, ctx, { action: 'engineering.document.registered', objectModule: 'engineering', objectType: 'document', objectId: id, projectId, changes: { number: b.number, discipline: b.discipline, docType: b.docType, activity: b.activityId ?? null } });
@@ -371,7 +375,7 @@ export class EngineeringService {
     }
     await a.db.transaction().execute(async (trx) => {
       try {
-        await trx.updateTable('eng_documents').set((eb) => ({ number: b.number.trim(), client_number: b.clientNumber?.trim() || null, vendor_number: b.vendorNumber === undefined ? d.vendor_number : b.vendorNumber?.trim() || null, activity_id: b.activityId === undefined ? d.activity_id : null, title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator, weight: b.weight ?? null, planned_on: b.plannedOn || null,
+        await trx.updateTable('eng_documents').set((eb) => ({ number: b.number.trim(), client_number: b.clientNumber?.trim() || null, vendor_number: b.vendorNumber === undefined ? d.vendor_number : b.vendorNumber?.trim() || null, handover_section: b.handoverSection === undefined ? d.handover_section : b.handoverSection?.trim() || null, handover_required: b.handoverRequired === undefined || b.handoverRequired === null ? d.handover_required : b.handoverRequired, activity_id: b.activityId === undefined ? d.activity_id : null, title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator, weight: b.weight ?? null, planned_on: b.plannedOn || null,
           client_approval: b.clientApproval ?? Boolean(d.client_approval), history: this.hist(d, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).where('version', '=', b.expectedVersion).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
       if (b.activityId !== undefined) await trx.updateTable('eng_documents').set({ activity_id: await this.checkActivity(trx, a.project.id, b.activityId, ctx) }).where('id', '=', d.id).execute();
@@ -413,7 +417,7 @@ export class EngineeringService {
     const inReview = revs.find((r) => r.state === 'in-review' && r.request_id);
     return {
       project: a.project, settings,
-      document: { id, number: d.number, clientNumber: d.client_number ?? null, vendorNumber: d.vendor_number ?? null,
+      document: { id, number: d.number, clientNumber: d.client_number ?? null, vendorNumber: d.vendor_number ?? null, handoverSection: d.handover_section ?? null, handoverRequired: d.handover_required === undefined ? true : Boolean(d.handover_required),
         package: d.package_id ? await a.db.selectFrom('eng_packages').select(['number', 'supplier']).where('id', '=', d.package_id).executeTakeFirst().then((x) => (x ? { id: fromBin(d.package_id), number: x.number as string, supplier: x.supplier as string } : null)) : null,
         activityId: d.activity_id ? fromBin(d.activity_id) : null,
         activity: d.activity_id && (await this.withSchedule(ctx)) ? ((x) => (x ? { code: x.code, name: x.name, progress: x.progress, proposed: x.proposed } : null))((await this.schedule.linkableActivities(a.db, a.project.id)).find((x) => x.id === fromBin(d.activity_id))) : null,

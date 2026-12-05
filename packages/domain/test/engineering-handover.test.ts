@@ -14,6 +14,8 @@ describe('a document ready to hand over (E-2d, ADR-089)', () => {
     expect(handoverGaps(D(), [R('0', 'IFC', 'issued', '1')], pax, true)).toEqual(['as-built-missing']);
     expect(handoverGaps(D(), [R('1', 'ABD', 'issued', null)], pax, true)).toEqual(['not-approved']);
     expect(handoverGaps(D({ openComments: 2 }), [R('1', 'ABD', 'issued', '3')], pax, true)).toEqual(['not-approved', 'open-comments']);
+    /* a single comment left open is enough to hold it back */
+    expect(handoverGaps(D({ openComments: 1 }), [R('1', 'ABD', 'issued', '1')], pax, true)).toEqual(['open-comments']);
   });
   it('nothing issued is not issued; a project that asks no as-built takes the approved construction issue', () => {
     expect(handoverGaps(D(), [R('A', 'IFA', 'draft')], pax, true)).toEqual(['not-issued']);

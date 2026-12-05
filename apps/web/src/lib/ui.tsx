@@ -188,6 +188,9 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
 export const useStepUp = () => useContext(StepUpCtx);
 
 /* ---------------------------------------------------------------- form dialog */
+/* a refusal the page has already put in the reader's words (DEF-066): the dialog stays open and adds no generic line */
+export function shownError(e: unknown): Error & { shown: true } { return Object.assign(e instanceof Error ? e : new Error(String(e)), { shown: true as const }); }
+const isShown = (e: unknown) => typeof e === 'object' && e !== null && (e as { shown?: unknown }).shown === true;
 export function FormDialog({ open, onOpenChange, title, description, submitLabel, canSubmit = true, onSubmit, children, wide }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: string; submitLabel: string; canSubmit?: boolean;
   onSubmit: () => Promise<void>; children: ReactNode; wide?: boolean;
@@ -200,7 +203,7 @@ export function FormDialog({ open, onOpenChange, title, description, submitLabel
       <DialogContent title={title} description={description} closeLabel={t.common.close} className={wide ? 'w-[min(680px,calc(100vw-32px))]' : undefined}>
         <form className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto p-4" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(null);
-          try { await onSubmit(); onOpenChange(false); } catch (err) { setError(errorText(t, err)); } finally { setBusy(false); }
+          try { await onSubmit(); onOpenChange(false); } catch (err) { setError(isShown(err) ? null : errorText(t, err)); } finally { setBusy(false); }
         }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">{children}</fieldset>
           {error && <Alert>{error}</Alert>}

@@ -20,6 +20,7 @@ import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { IncomingView, PackagesView } from './vendor';
 import { QueriesView } from './queries';
+import { HandoverView } from './handover';
 
 export type ReviewStatus = 'draft' | 'internal-review' | 'ready' | 'with-client' | 'client-overdue' | 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'issued' | 'superseded' | 'cancelled';
 export const STATUS_TONE: Record<ReviewStatus, Tone> = {
@@ -35,7 +36,7 @@ interface RegisterItem {
 interface Register { project: { id: string; code: string; name: string }; settings: Settings; items: RegisterItem[]; disciplines: string[]; docTypes: string[]; can: { manage: boolean; approve: boolean; send: boolean } }
 export interface CodeDef { code: string; label: { fa: string; en: string; fr: string }; kind: 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required'; proceed: boolean; resubmit: boolean; approval: boolean }
 type Credits = Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD', number>;
-export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean }
+export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean }
 /* the client's code as the project's set names it (research 1405/09/15: each project has its own set) */
 export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 'en' | 'fr'): string {
   const c = codes.find((x) => x.code === code);
@@ -93,6 +94,7 @@ function EngView({ projectId, view }: { projectId: string; view: EngView }) {
     case 'packages': return <PackagesView projectId={projectId} />;
     case 'incoming': return <IncomingView projectId={projectId} />;
     case 'queries': return <QueriesView projectId={projectId} />;
+    case 'handover': return <HandoverView projectId={projectId} />;
     default: return <HomeView projectId={projectId} />;
   }
 }
@@ -224,7 +226,7 @@ function RegisterView({ projectId }: { projectId: string }) {
   );
 }
 
-export function DocumentDialog({ projectId, register, doc, pkg, onClose }: { projectId: string; register: { disciplines: string[]; docTypes: string[]; settings: Settings }; doc?: { id: string; number: string; clientNumber?: string | null; vendorNumber?: string | null; packageId?: string | null; activityId?: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; version: number };
+export function DocumentDialog({ projectId, register, doc, pkg, onClose }: { projectId: string; register: { disciplines: string[]; docTypes: string[]; settings: Settings }; doc?: { id: string; number: string; clientNumber?: string | null; vendorNumber?: string | null; packageId?: string | null; handoverSection?: string | null; handoverRequired?: boolean; activityId?: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; version: number };
   /* E-2a: a line of a vendor package's document list */ pkg?: { id: string; discipline: string }; onClose: () => void }) {
   const { t } = useT();
   const E = t.eng;
@@ -232,13 +234,15 @@ export function DocumentDialog({ projectId, register, doc, pkg, onClose }: { pro
   const [number, setNumber] = useState(doc?.number ?? ''); const [title, setTitle] = useState(doc?.title ?? '');
   const [discipline, setDiscipline] = useState(doc?.discipline ?? pkg?.discipline ?? register.disciplines[0] ?? 'GN'); const [docType, setDocType] = useState(doc?.docType ?? (pkg ? 'vendor-document' : 'drawing'));
   const [originator, setOriginator] = useState(doc?.originator ?? (pkg ? 'vendor' : 'own'));
-  const inPackage = !!(pkg ?? doc?.packageId); const [vendorNumber, setVendorNumber] = useState(doc?.vendorNumber ?? ''); const [weight, setWeight] = useState(doc?.weight === null || doc?.weight === undefined ? '' : String(doc.weight));
+  const inPackage = !!(pkg ?? doc?.packageId); const [vendorNumber, setVendorNumber] = useState(doc?.vendorNumber ?? '');
+  /* E-2d: its section of the handover book, and whether it is handed over at all */
+  const [hoSection, setHoSection] = useState(doc?.handoverSection ?? ''); const [hoRequired, setHoRequired] = useState(doc?.handoverRequired ?? true); const [weight, setWeight] = useState(doc?.weight === null || doc?.weight === undefined ? '' : String(doc.weight));
   const [plannedOn, setPlannedOn] = useState(doc?.plannedOn ?? ''); const [clientApproval, setClientApproval] = useState(doc?.clientApproval ?? register.settings.clientApproval);
   const [clientNumber, setClientNumber] = useState(doc?.clientNumber ?? ''); const [activityId, setActivityId] = useState(doc?.activityId ?? '');
   /* ADR-089: the schedule's activities this document may drive */
   const acts = useResource((signal) => api<{ items: { id: string; code: string; name: string }[]; schedule: boolean }>('GET', `/engineering/projects/${projectId}/activities`, { signal, quiet: true }), [projectId], ['engineering']);
   const body = { number: number.trim(), clientNumber: clientNumber.trim() || null, activityId: activityId || null, title: title.trim(), discipline, docType, originator, weight: weight.trim() ? Number(weight) : null, plannedOn: plannedOn || null, clientApproval,
-    ...(inPackage ? { vendorNumber: vendorNumber.trim() || null } : {}), ...(pkg && !doc ? { packageId: pkg.id } : {}) };
+    ...(inPackage ? { vendorNumber: vendorNumber.trim() || null } : {}), ...(pkg && !doc ? { packageId: pkg.id } : {}), handoverSection: hoSection.trim() || null, handoverRequired: hoRequired };
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={doc ? E.editDoc : E.newDoc} submitLabel={t.common.save} canSubmit={!!number.trim() && !!title.trim()}
       onSubmit={async () => {
@@ -264,6 +268,10 @@ export function DocumentDialog({ projectId, register, doc, pkg, onClose }: { pro
         <TextField label={inPackage ? E.v.expectedOn : E.plannedOn} type="date" value={plannedOn} onChange={setPlannedOn} dir="ltr" optional />
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clientApproval} onChange={(e) => setClientApproval(e.target.checked)} />{E.clientApproval}</label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={E.ho.docSection} hint={E.ho.sectionHelp} value={hoSection} onChange={(v) => setHoSection(v.slice(0, 40))} dir="ltr" optional />
+        <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={!hoRequired} onChange={(e) => setHoRequired(!e.target.checked)} data-not-handed-over />{E.ho.notHandedOver}</label>
+      </div>
     </FormDialog>
   );
 }
@@ -443,6 +451,8 @@ function SettingsView({ projectId }: { projectId: string }) {
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.workingDays} onChange={(e) => setS({ ...s, workingDays: e.target.checked })} />{E.workingDays}</label>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.externalReview} onChange={(e) => setS({ ...s, externalReview: e.target.checked })} data-external-review /><span>{E.externalReview}<span className="block text-2xs text-fg-3">{E.externalReviewHelp}</span></span></label>
+            {/* E-2d */}
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.asBuiltRequired ?? true} onChange={(e) => setS({ ...s, asBuiltRequired: e.target.checked })} data-as-built-required /><span>{E.ho.asBuiltRequired}<span className="block text-2xs text-fg-3">{E.ho.asBuiltRequiredHelp}</span></span></label>
           </div>
         </Panel>
         {/* the client's code set: each code says what it means (research 1405/09/15) */}

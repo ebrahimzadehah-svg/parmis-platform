@@ -30,7 +30,7 @@ export function CaseHero({ reference, title, kicker, tone = 'accent', chips, act
           <h1 className="mt-2 text-2xl font-bold leading-tight tracking-[-0.02em] text-fg sm:text-[28px]">{title}</h1>
           {chips && <div className="mt-3 flex flex-wrap items-center gap-1.5">{chips}</div>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div>}
+        {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">{actions}</div>}
       </div>
       {facts && <div className="relative grid grid-cols-2 border-t border-line bg-surface/60 backdrop-blur sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">{facts}</div>}
     </header>

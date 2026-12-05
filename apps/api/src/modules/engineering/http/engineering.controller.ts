@@ -18,6 +18,8 @@ const docBody = {
   plannedOn: date.nullable().optional(), clientApproval: z.boolean().nullable().optional(),
   /* E-2a */
   packageId: uuid.nullable().optional(), vendorNumber: z.string().trim().max(80).nullable().optional(),
+  /* E-2d */
+  handoverSection: z.string().trim().max(40).nullable().optional(), handoverRequired: z.boolean().nullable().optional(),
 };
 const createDoc = z.strictObject(docBody);
 const importBody = z.strictObject({ dryRun: z.boolean(), docs: z.array(z.strictObject({ ...docBody, row: z.number().int().min(2).max(100000), activityCode: z.string().trim().max(40).nullable().optional() })).max(5000) });
@@ -27,7 +29,7 @@ const l3 = z.strictObject({ fa: z.string().trim().max(80), en: z.string().trim()
 const codeDef = z.strictObject({ code: z.string().regex(/^[A-Z0-9]{1,4}$/), label: l3, kind: z.enum(['approved', 'approved-with-comments', 'revise-resubmit', 'rejected', 'noted', 'not-required']), proceed: z.boolean(), resubmit: z.boolean(), approval: z.boolean() });
 const credit = z.strictObject({ STARTED: z.number(), IDC: z.number(), IFR: z.number(), IFA: z.number(), APPROVED: z.number(), IFC: z.number(), ABD: z.number() });
 const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), codes: z.array(codeDef).min(1).max(12), credits: z.strictObject({ default: credit, byType: z.record(z.string().max(30), credit).optional() }),
-  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean(), externalReview: z.boolean() });
+  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean(), externalReview: z.boolean(), asBuiltRequired: z.boolean().optional() });
 const createRev = z.strictObject({ code: z.string().trim().max(3).nullable().optional(), description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30).optional() });
 const updateRev = z.strictObject({ description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30), ...version });
 const versionBody = z.strictObject(version);

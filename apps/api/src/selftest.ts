@@ -4065,6 +4065,33 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       cmp.a.code === 'A' && cmp.b.code === 'B' && cmp.a.files.length === 1 && !!cmp.a.files[0]!.sha256 && cmp.sameFiles === (cmp.a.files[0]!.sha256 === cmp.b.files[0]!.sha256) && cmp.changes.comments.length >= 1
       && cmp.changes.queries.some((q) => q.id === iq.id) && cmpBad === 'validation', JSON.stringify({ a: cmp.a.code, b: cmp.b.code, same: cmp.sameFiles, c: cmp.changes.comments.length, q: cmp.changes.queries.map((x) => x.number), cmpBad }));
 
+    /* ---------- E-2d: the handover: readiness, a book kept with its files' SHA-256, issued, downloaded as one ZIP (ADR-089) ---------- */
+    const { HandoverService } = await import('./modules/engineering/public-api');
+    const ho = app.get(HandoverService);
+    const rd = await ho.readiness(ctxOf(dcc), pA);
+    const drawingGap = rd.missing.find((m) => m.documentId === doc.id);
+    const supCompile = await slug(ho.compile(ctxOf(sup), pA, { title: 'x' }));
+    const noneReady = await slug(ho.compile(ctxOf(dcc), pA, { title: 'Structure', scope: { sections: ['ST'] } }));
+    /* the vendor's comment carried from revision A is answered and closed: nothing open is left on the pump drawing */
+    const vdOpen = await slug(ho.compile(ctxOf(dcc), pA, { title: 'Mechanical', scope: { disciplines: ['ME'] } }));
+    for (const c of (await eng.document(ctxOf(dcc), vd.id)).comments.filter((x) => x.state !== 'closed')) {
+      await eng.commentStep(ctxOf(dcc), c.id, { step: 'answer', response: 'Incorporated in revision B', responseKind: 'accepted', expectedVersion: c.version });
+      const c2 = (await eng.document(ctxOf(dcc), vd.id)).comments.find((x) => x.id === c.id)!;
+      await eng.commentStep(ctxOf(lead), c.id, { step: 'close', expectedVersion: c2.version });
+    }
+    const hb = await ho.compile(ctxOf(dcc), pA, { title: 'Mechanical — vendor documents', scope: { disciplines: ['ME'] } });
+    const hbv = await ho.book(ctxOf(dcc), hb.id);
+    const zz = await ho.zip(ctxOf(dcc), hb.id);
+    const noRecipient = await slug(ho.step(ctxOf(dcc), hb.id, { step: 'issue', issuedOn: '2026-03-30', expectedVersion: hbv.book.version }));
+    await ho.step(ctxOf(dcc), hb.id, { step: 'issue', recipient: 'Client operations', issuedOn: '2026-03-30', expectedVersion: hbv.book.version });
+    const hbv2 = await ho.book(ctxOf(dcc), hb.id);
+    const voidIssued = await slug(ho.step(ctxOf(dcc), hb.id, { step: 'void', reason: 'try', expectedVersion: hbv2.book.version }));
+    record('engineering E-2d: the drawing issued for construction but not as built is not ready; site does not compile books; a scope with nothing ready is refused; a book keeps each ready document at its revision with its files\' SHA-256 and downloads as one ZIP; issued, it stays (ADR-089)',
+      !!drawingGap && drawingGap.gaps.includes('as-built-missing') && rd.all.counted >= 3 && supCompile === 'permission-denied' && noneReady === 'validation' && vdOpen === 'validation'
+      && /^EP-HOB-\d{3}$/.test(hb.number) && hbv.book.lines.some((l) => l.documentId === vd.id && l.rev === 'B' && l.files.length === 1 && !!l.files[0]!.sha256)
+      && zz.bytes.subarray(0, 2).toString() === 'PK' && zz.name === `${hb.number}.zip` && noRecipient === 'validation' && hbv2.book.state === 'issued' && hbv2.book.recipient === 'Client operations' && voidIssued === 'invalid-state',
+      JSON.stringify({ gap: drawingGap?.gaps, counted: rd.all.counted, supCompile, noneReady, n: hb.number, lines: hbv.book.lines.map((l) => [l.number, l.rev, l.files.length]), zip: zz.bytes.length, noRecipient, st: hbv2.book.state, voidIssued }));
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });

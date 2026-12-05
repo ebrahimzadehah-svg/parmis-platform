@@ -7,8 +7,8 @@ import { useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
 import type { ModuleNav, ModuleNavItem } from '@/shell/shell';
 
-export type EngView = 'home' | 'register' | 'transmittals' | 'comments' | 'construction' | 'settings' | 'packages' | 'incoming' | 'queries';
-const VIEWS: readonly EngView[] = ['home', 'register', 'transmittals', 'comments', 'construction', 'settings', 'packages', 'incoming', 'queries'];
+export type EngView = 'home' | 'register' | 'transmittals' | 'comments' | 'construction' | 'settings' | 'packages' | 'incoming' | 'queries' | 'handover';
+const VIEWS: readonly EngView[] = ['home', 'register', 'transmittals', 'comments', 'construction', 'settings', 'packages', 'incoming', 'queries', 'handover'];
 export const engViewOf = (v: string | null): EngView => (VIEWS as readonly string[]).includes(v ?? '') ? (v as EngView) : 'home';
 
 export function useEngineeringNav(projectId: string | null, active: EngView | null): ModuleNav | undefined {
@@ -28,7 +28,7 @@ export function useEngineeringNav(projectId: string | null, active: EngView | nu
       { key: 'exchange', label: E.nav.groups.exchange, items: [item('transmittals', E.nav.transmittals), item('incoming', E.nav.incoming), item('queries', E.nav.queries)] },
       /* E-2a: what vendors owe and send */
       { key: 'vendors', label: E.nav.groups.vendors, items: [item('packages', E.nav.packages)] },
-      { key: 'use', label: E.nav.groups.use, items: [item('construction', E.nav.construction), ...(can('engineering.document.manage') ? [item('settings', E.nav.settings)] : [])] },
+      { key: 'use', label: E.nav.groups.use, items: [item('construction', E.nav.construction), item('handover', E.nav.handover), ...(can('engineering.document.manage') ? [item('settings', E.nav.settings)] : [])] },
     ],
   };
 }
