@@ -118,6 +118,10 @@ test('a drawing from registration to usable for construction, through review, tr
   await expect(page.locator('[data-construction-doc="A-AR-DWG-010"]')).toContainText('rev. B');
   await page.goto(`/?lang=en#/eng/doc/${docId}`);
   await expect(page.locator('[data-revision="A"]')).toContainText('Superseded');
+  // DEF-060: the history names each step in the reader's words, never the stored key
+  await expect(page.locator('[data-history]')).toContainText('Registered');
+  await expect(page.locator('[data-history]')).toContainText('Sent for internal review');
+  await expect(page.locator('[data-history]')).not.toContainText(' register ');
 });
 
 test('the register keeps its filters in the address and every row opens from the keyboard', async ({ page }) => {

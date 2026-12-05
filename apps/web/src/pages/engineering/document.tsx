@@ -128,7 +128,7 @@ export function EngDocumentPage({ id }: { id: string }) {
             )}
             <Panel title={E.history}>
               <ol className="flex flex-col gap-1 text-xs" data-history>{[...doc.history.map((h) => ({ ...h, rev: null as string | null })), ...d.revisions.flatMap((v) => v.history.map((h) => ({ ...h, rev: v.code })))].sort((a, b) => a.at.localeCompare(b.at)).map((h, i) => (
-                <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {h.rev ? `${fill(E.rev, { c: h.rev })} · ` : ''}{h.step} · {d.names[h.by] ?? ''}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>))}</ol>
+                <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {h.rev ? `${fill(E.rev, { c: h.rev })} · ` : ''}{(E.histSteps as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? ''}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>))}</ol>
             </Panel>
             {editing && <DocumentDialog projectId={d.project.id} register={{ disciplines: [...new Set(['GN', 'CV', 'ST', 'AR', 'ME', 'EL', 'IC', 'HS', 'QC', 'CM', doc.discipline])], docTypes: Object.keys(E.types), settings: d.settings }} doc={doc} onClose={() => setEditing(false)} />}
             {newRev && <NewRevisionDialog documentId={doc.id} suggested={d.nextCode} onClose={() => setNewRev(false)} />}
