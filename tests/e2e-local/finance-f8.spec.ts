@@ -158,3 +158,32 @@ test('GL-14: a voucher prints on A4 line by line or in summary at the general-le
   await expect(rows.first()).toContainText('هزینه‌های مستقیم پیمان');
   await expect(rows.nth(1)).toContainText('2110');
 });
+
+test('GL-16: a voucher is saved as a recurring template; a due one is made into a new voucher that names its template', async ({ page }) => {
+  /* save as template, every month on the 1st */
+  await page.goto('/?lang=en#/finance/voucher/v1');
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Template name' }).fill('Office rent');
+  await dialog.getByLabel('Recurring (every few months)').check();
+  await dialog.getByRole('textbox', { name: 'Day of the month' }).fill('1');
+  const saved = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/templates'));
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  expect((await saved).postDataJSON()).toEqual({ name: 'Office rent', fromVoucher: 'v1', recurrence: { everyMonths: 1, day: 1 } });
+  /* the templates: the due one is flagged and made into a voucher */
+  await page.goto('/?lang=en#/finance?le=le1&v=templates');
+  await expect(page.locator('[data-templates-due]')).toContainText('1 recurring vouchers are due');
+  const row = page.locator('[data-template="اجاره‌ی دفتر"]');
+  await expect(row).toContainText('every 1 month(s), day 1');
+  await expect(row).toContainText('due');
+  await row.getByRole('button', { name: 'Make voucher' }).click();
+  await expect(page).toHaveURL(/voucher\/new\?le=le1&template=0190a000-0000-7000-8000-0000000000a1/);
+  await expect(page.locator('[data-from-template]')).toContainText('اجاره‌ی دفتر');
+  await expect(page.getByRole('combobox', { name: 'Account' }).first()).toHaveValue('511101');
+  const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/vouchers'));
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  const body = (await made).postDataJSON();
+  expect(body.templateId).toBe('0190a000-0000-7000-8000-0000000000a1');
+  expect(body.lines[0]).toMatchObject({ account: '511101', debit: '90000000' });
+  expect(body.description).toBe('اجاره‌ی ماهانه‌ی دفتر مرکزی');
+});

@@ -43,11 +43,13 @@ import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
 import { financeLineTracking } from './migrations/0110_finance_line_tracking';
+import { financeVoucherTemplates } from './migrations/0112_finance_voucher_templates';
+import { VoucherTemplateService } from './application/template.service';
 
 /* Finance and accounting (ADR-050) */
 export const financeModule: PaxModule = {
   manifest,
   controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController, ProjectCostController, YearEndController, FxRevaluationController, FixedAssetController, ProjectPnlController, BudgetController, TaxReturnController, FinanceOverviewController],
-  providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService, BudgetService, TaxReturnService, FinanceOverviewService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets, '0089_finance_tax_returns': financeTaxReturns, '0110_finance_line_tracking': financeLineTracking },
+  providers: [FinanceService, VoucherTemplateService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService, BudgetService, TaxReturnService, FinanceOverviewService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets, '0089_finance_tax_returns': financeTaxReturns, '0110_finance_line_tracking': financeLineTracking, '0112_finance_voucher_templates': financeVoucherTemplates },
 };

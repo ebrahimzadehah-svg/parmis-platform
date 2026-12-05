@@ -3,7 +3,7 @@
    statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
    same balance the server checks. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Calculator, Copy, Printer, Stamp, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { BookmarkPlus, BookOpen, Calculator, Copy, Printer, Repeat, Stamp, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, EmptyState, FlowDiagram, KpiTile, Panel, ProgressChart, RingGauge, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -117,11 +117,11 @@ function Setup({ e }: { e: Entity }) {
   );
 }
 
-type View = 'home' | 'vouchers' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
+type View = 'home' | 'vouchers' | 'templates' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
 /* ADR-078: the modules of finance, in the order a finance person works; the statutory module only holds the reports of
    the book's own country (ADR-079: rules follow the country of the legal entity, never the language) */
 const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
-  { key: 'accounting', views: ['vouchers', 'chart', 'details', 'periods'] },
+  { key: 'accounting', views: ['vouchers', 'templates', 'chart', 'details', 'periods'] },
   { key: 'reports', views: ['trial', 'ledger', 'statements'] },
   { key: 'cash', views: ['treasury', 'cheques', 'reconciliation', 'payments', 'petty'] },
   { key: 'trade', views: ['invoices', 'parties', 'aging'] },
@@ -158,6 +158,7 @@ function Books({ e, book }: { e: Entity; book: Book }) {
       <div className="min-w-0" data-finance-view={view}>
         {view === 'home' && <FinanceHome e={e} groups={groups} label={label} go={go} />}
         {view === 'vouchers' && <Vouchers e={e} book={book} />}
+        {view === 'templates' && <Templates e={e} book={book} />}
         {view === 'invoices' && <InvoicesView e={{ id: e.id, book }} />}
         {view === 'parties' && <PartiesView e={{ id: e.id, book }} />}
         {view === 'aging' && <AgingView e={{ id: e.id, book }} />}
@@ -301,6 +302,85 @@ function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<t
 
 const money = (v: string | null | undefined, dec: number, fmt: (n: number) => string) => (v === null || v === undefined ? '—' : Number(v) === 0 ? '—' : fmt(Number(D(v).toFixed(dec))));
 
+/* GL-16 (F-8): voucher templates and recurring vouchers. A template is saved from a voucher; a recurring one is due on a
+   day of the book's calendar, every N months. Nothing is made on its own: the due ones are shown here (and on the finance
+   home), a person opens one as a new voucher, and saving it moves the template to its next due date. */
+interface Template { id: string; name: string; description: string | null; reference: string | null; lines: Line[]; recurrence: { everyMonths: number; day: number } | null; nextOn: string | null; due: boolean; active: boolean; lastVoucherId: string | null }
+
+function RecurrenceFields({ on, setOn, every, setEvery, dayN, setDay }: { on: boolean; setOn: (v: boolean) => void; every: string; setEvery: (v: string) => void; dayN: string; setDay: (v: string) => void }) {
+  const { t } = useT();
+  const f = t.finance;
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={on} onChange={(x) => setOn(x.target.checked)} />{f.tpl.recurring}</label>
+      {on && <div className="grid grid-cols-2 gap-2"><TextField label={f.tpl.every} value={every} onChange={(v) => setEvery(v.replace(/\D/g, '').slice(0, 2))} dir="ltr" inputMode="numeric" /><TextField label={f.tpl.day} value={dayN} onChange={(v) => setDay(v.replace(/\D/g, '').slice(0, 2))} dir="ltr" inputMode="numeric" /></div>}
+      {on && <p className="text-xs text-fg-2">{f.tpl.recurringHelp}</p>}
+    </div>
+  );
+}
+const recOk = (on: boolean, every: string, dayN: string) => !on || (Number(every) >= 1 && Number(every) <= 12 && Number(dayN) >= 1 && Number(dayN) <= 31);
+
+function SaveTemplate({ d, onClose }: { d: VoucherDetail; onClose: () => void }) {
+  const { t } = useT();
+  const f = t.finance;
+  const toast = useToast();
+  const [name, setName] = useState(d.description ?? '');
+  const [on, setOn] = useState(false); const [every, setEvery] = useState('1'); const [dayN, setDay] = useState('1');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={f.tpl.save} description={f.tpl.saveHelp} submitLabel={t.common.save} canSubmit={name.trim().length >= 2 && recOk(on, every, dayN)}
+      onSubmit={async () => { await api('POST', `/finance/entities/${d.entity.id}/templates`, { body: { name: name.trim(), fromVoucher: d.id, recurrence: on ? { everyMonths: Number(every), day: Number(dayN) } : null } }); invalidate('finance'); toast(t.common.saved, 'success'); }}>
+      <TextField label={f.tpl.name} value={name} onChange={setName} maxLength={200} />
+      <RecurrenceFields on={on} setOn={setOn} every={every} setEvery={setEvery} dayN={dayN} setDay={setDay} />
+    </FormDialog>
+  );
+}
+
+function Templates({ e, book }: { e: Entity; book: Book }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const toast = useToast();
+  const r = useResource((signal) => api<{ items: Template[]; due: number; can: { write: boolean } }>('GET', `/finance/entities/${e.id}/templates`, { signal }), [e.id], ['finance']);
+  const [editing, setEditing] = useState<Template | null>(null);
+  const total = (x: Template) => x.lines.reduce((n, l) => n.plus(D(l.debit)), new Decimal(0)).toFixed(book.decimals);
+  const setActive = async (x: Template, active: boolean) => { try { await api('PUT', `/finance/templates/${x.id}`, { body: { active } }); invalidate('finance'); } catch (err) { const m = errorText(t, err); if (m) toast(m, 'danger'); } };
+  return (
+    <Panel flush title={f.views.templates} icon={<Repeat className="size-4" />}>
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={f.tpl.none} hint={f.tpl.noneHelp} /> : (
+        <div className="flex flex-col">
+          {d.due > 0 && <div className="border-b border-line p-3" data-templates-due><Alert tone="info">{fill(f.tpl.dueN, { n: fmt.num(d.due) })}</Alert></div>}
+          <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.tpl.name}</th><th>{f.amount}</th><th>{f.tpl.recurrence}</th><th>{f.tpl.nextOn}</th><th /></tr></thead>
+            <tbody className="divide-y divide-line">{d.items.map((x) => (
+              <tr key={x.id} data-template={x.name} className={cn('[&>td]:px-3 [&>td]:py-1.5', !x.active && 'text-fg-3')}>
+                <td>{x.name}{x.description && x.description !== x.name && <span className="block text-2xs text-fg-2">{x.description}</span>}</td>
+                <td className="num">{money(total(x), book.decimals, fmt.num)}</td>
+                <td className="text-xs">{x.recurrence ? fill(f.tpl.everyText, { m: fmt.num(x.recurrence.everyMonths), d: fmt.num(x.recurrence.day) }) : '—'}</td>
+                <td className="num text-xs">{x.nextOn ? fmt.date(x.nextOn) : '—'}{x.active && x.due && <Badge tone="warning" className="ms-1">{f.tpl.due}</Badge>}{!x.active && <Badge tone="neutral" className="ms-1">{f.tpl.inactive}</Badge>}</td>
+                <td className="text-end">{d.can.write && <div className="flex justify-end gap-1">
+                  {x.active && <Button size="sm" variant={x.due ? 'primary' : 'secondary'} onClick={() => navigate('/finance/voucher/new', { le: e.id, template: x.id })}>{f.tpl.make}</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(x)}>{f.tpl.edit}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setActive(x, !x.active)}>{x.active ? f.tpl.deactivate : f.tpl.activate}</Button></div>}</td>
+              </tr>))}</tbody></table>
+        </div>
+      )}</Loaded>
+      {editing && <EditTemplate x={editing} onClose={() => setEditing(null)} />}
+    </Panel>
+  );
+}
+
+function EditTemplate({ x, onClose }: { x: Template; onClose: () => void }) {
+  const { t } = useT();
+  const f = t.finance;
+  const [name, setName] = useState(x.name);
+  const [on, setOn] = useState(!!x.recurrence); const [every, setEvery] = useState(String(x.recurrence?.everyMonths ?? 1)); const [dayN, setDay] = useState(String(x.recurrence?.day ?? 1));
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={f.tpl.edit} submitLabel={t.common.save} canSubmit={name.trim().length >= 2 && recOk(on, every, dayN)}
+      onSubmit={async () => { await api('PUT', `/finance/templates/${x.id}`, { body: { name: name.trim(), recurrence: on ? { everyMonths: Number(every), day: Number(dayN) } : null } }); invalidate('finance'); }}>
+      <TextField label={f.tpl.name} value={name} onChange={setName} maxLength={200} />
+      <RecurrenceFields on={on} setOn={setOn} every={every} setEvery={setEvery} dayN={dayN} setDay={setDay} />
+    </FormDialog>
+  );
+}
+
 /* GL-14 (F-8): the printed voucher (the shared print layout): its lines, or a summary at the general-ledger level where
    the lines of one parent account and one side are added (never netted); the totals, in words for a rial book; and the
    signatures of the people who wrote, checked and posted it, only as far as it went */
@@ -418,10 +498,13 @@ export function VoucherPage({ id }: { id: string | null }) {
   const le = route.query.get('le');
   /* GL-10: a new voucher may start as a copy of another (any year): its lines and descriptions, dated today */
   const copy = id ? null : route.query.get('copy');
+  /* GL-16: or from a template (its lines, description and reference) */
+  const tplId = id || copy ? null : route.query.get('template');
+  const tpl = useResource((signal) => (tplId ? api<Template & { entity: string }>('GET', `/finance/templates/${tplId}`, { signal }) : Promise.resolve(null)), [tplId], ['finance']);
   const r = useResource((signal) => (id || copy ? api<VoucherDetail>('GET', `/finance/vouchers/${id ?? copy}`, { signal }) : Promise.resolve(null)), [id, copy], ['finance']);
   return (
     <Shell crumbs={[{ label: f.title, path: '/finance' }, { label: id ? (r.data?.number ? fill(f.voucherNo, { n: String(r.data.number) }) : fill(f.draftNo, { n: String(r.data?.draftNo ?? '') })) : f.newVoucher }]}>
-      <Loaded r={r}>{(d) => copy && d ? <VoucherEditor key={`copy-${copy}`} d={null} from={d} le={d.entity.id} /> : d || le ? <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} /> : <PickEntity />}</Loaded>
+      <Loaded r={r}>{(d) => tplId ? <Loaded r={tpl}>{(x) => x && <VoucherEditor key={`tpl-${x.id}`} d={null} le={x.entity} template={x} />}</Loaded> : copy && d ? <VoucherEditor key={`copy-${copy}`} d={null} from={d} le={d.entity.id} /> : d || le ? <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} /> : <PickEntity />}</Loaded>
     </Shell>
   );
 }
@@ -458,17 +541,17 @@ function RialHint({ value, words }: { value: string; words?: boolean }) {
   );
 }
 
-function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; from?: VoucherDetail }) {
+function VoucherEditor({ d, le, from, template }: { d: VoucherDetail | null; le: string; from?: VoucherDetail; template?: Template }) {
   const { t, fmt } = useT();
   const f = t.finance;
   const toast = useToast();
   const chart = useResource((signal) => api<{ items: ChartRow[]; book: Book }>('GET', `/finance/entities/${le}/accounts`, { signal }), [le], ['finance']);
   const details = useResource((signal) => api<{ items: { code: string; name: string; active: boolean }[] }>('GET', `/finance/entities/${le}/details`, { signal }), [le], ['finance']);
   const descs = useResource((signal) => api<{ voucher: string[]; line: string[] }>('GET', `/finance/entities/${le}/descriptions`, { signal }), [le], ['finance']);
-  const src = d ?? from ?? null;
+  const src = d ?? from ?? (template ? { description: template.description, lines: template.lines.map((l) => ({ ...l, details: l.details ?? [null, null, null, null] })) as Line[] } : null);
   const [date, setDate] = useState(d?.date ?? today());
   const [description, setDescription] = useState(src?.description ?? '');
-  const [reference, setReference] = useState(d?.reference ?? '');
+  const [reference, setReference] = useState(d?.reference ?? template?.reference ?? '');
   const [files, setFiles] = useState<string[]>(d?.files?.map((x) => x.id) ?? []);
   const [meta, setMeta] = useState<Record<string, FileMeta>>(Object.fromEntries((d?.files ?? []).map((x) => [x.id, x])));
   const [lines, setLines] = useState<Line[]>(src?.lines.map((l) => ({ ...l, details: [...l.details, null, null, null, null].slice(0, 4) })) ?? [{ account: '', details: [null, null, null, null], debit: '', credit: '' }, { account: '', details: [null, null, null, null], debit: '', credit: '' }]);
@@ -482,7 +565,7 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
   const dr = lines.reduce((n, l) => n.plus(D(l.debit)), new Decimal(0));
   const cr = lines.reduce((n, l) => n.plus(D(l.credit)), new Decimal(0));
   const set = (i: number, p: Partial<Line>) => setLines((x) => x.map((l, j) => (j === i ? { ...l, ...p } : l)));
-  const body = (state?: 'note' | 'draft') => ({ date, description: description.trim() || null, reference: reference.trim() || null, state, expectedVersion: d?.version,
+  const body = (state?: 'note' | 'draft') => ({ date, description: description.trim() || null, reference: reference.trim() || null, state, expectedVersion: d?.version, ...(template && !d ? { templateId: template.id } : {}),
     lines: lines.filter((l) => l.account || D(l.debit).gt(0) || D(l.credit).gt(0)).map((l) => ({ account: l.account.trim(), details: l.details.map((x) => x?.trim() || null), debit: D(l.debit).toString(), credit: D(l.credit).toString(), currency: l.currency || null, fxAmount: l.fxAmount ? D(l.fxAmount).toString() : null, rate: l.rate ? D(l.rate).toString() : null, description: l.description?.trim() || null, followNo: l.followNo?.trim() || null, followDate: l.followNo?.trim() && l.followDate ? l.followDate : null })) });
   const save = async (state: 'note' | 'draft') => {
     try {
@@ -510,6 +593,7 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
   const viewLabel = useViewLabel();
   /* GL-14: the voucher on A4, line by line or in summary at the general-ledger level */
   const [printMode, setPrintMode] = useState<'full' | 'summary'>('full');
+  const [saving, setSaving] = useState(false);
   const printAs = (m: 'full' | 'summary') => { setPrintMode(m); setTimeout(() => window.print(), 50); };
   const srcView = d?.source ? sourceView(d.source.type) : null;
   const attach = !d || !!d.can.attach;
@@ -526,6 +610,7 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
           {srcView && <a data-voucher-source className="text-xs font-semibold text-accent-text hover:underline" href={srcView === 'petty' ? href('/petty-cash') : href('/finance', { le, v: srcView })}>{fill(f.fromSource, { s: viewLabel(srcView) })}</a>}</>} />
       {d && !d.periodOpen && d.state !== 'posted' && <Alert tone="warning">{f.periodClosed}</Alert>}
       {d?.can.selfPosting && <Alert tone="info">{f.selfPosting}</Alert>}
+      {template && <div data-from-template><Alert tone="info">{fill(f.tpl.fromTemplate, { n: template.name })}</Alert></div>}
       {from && <div data-copied-from><Alert tone="info">{fill(f.copiedFrom, { n: from.number ? fill(f.voucherNo, { n: fmt.num(from.number) }) : fill(f.draftNo, { n: fmt.num(from.draftNo) }) })}</Alert></div>}
       <div className="grid gap-3 sm:grid-cols-[180px_1fr_200px]">
         <TextField label={f.date} type="date" dir="ltr" value={date} onChange={setDate} />
@@ -583,10 +668,12 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
         {d?.can.steps.map((s) => <Button key={s} variant={s === 'post' || s === 'check' || s === 'draft' ? 'primary' : 'ghost'} disabled={s === 'post' && d.can.selfPosting} onClick={() => step(s)}>{(f.steps as Record<string, string>)[s]}</Button>)}
         {d && <Button variant="ghost" className="ms-auto" onClick={() => printAs('full')}><Printer className="size-3.5" />{f.print.full}</Button>}
         {d && <Button variant="ghost" onClick={() => printAs('summary')}>{f.print.summary}</Button>}
+        {d && d.can.attach && <Button variant="ghost" onClick={() => setSaving(true)}><BookmarkPlus className="size-3.5" />{f.tpl.save}</Button>}
         {d && d.can.attach && <Button variant="ghost" onClick={() => navigate(`/finance/voucher/new?le=${le}&copy=${d.id}`)}><Copy className="size-3.5" />{f.copyVoucher}</Button>}
         {d?.can.steps.includes('reverse') && <TextField label={f.reverseWhy} value={note} onChange={setNote} maxLength={1000} optional />}
       </div>
       {d && <VoucherPrint d={d} mode={printMode} chart={chart.data?.items ?? []} />}
+      {d && saving && <SaveTemplate d={d} onClose={() => setSaving(false)} />}
       {(attach || files.length > 0) && <Panel title={f.attachments} icon={<Paperclip className="size-4" />}><div data-voucher-files className="flex flex-col gap-2">
         <p className="text-xs text-fg-2">{kept.length ? f.evidenceKept : d ? f.attachmentsHelp : f.attachOnSave}</p>
         {attach ? <FilesInput value={files} onChange={changeFiles} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={20} locked={kept} compact href={d ? (fid) => `/api/v1/finance/vouchers/${d.id}/files/${fid}` : undefined} />

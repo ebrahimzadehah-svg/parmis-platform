@@ -3124,6 +3124,29 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         tl.rows.length === 2 && tl.closing === '0' && tl.rows.every((x) => x.followNo === 'ST-TRACK-1') && all.rows.length > tl.rows.length && stored?.followNo === 'ST-TRACK-1' && stored.followDate === '2026-04-14',
         JSON.stringify({ rows: tl.rows.length, closing: tl.closing, all: all.rows.length, stored: [stored?.followNo, stored?.followDate] }));
     }
+    {
+      /* GL-16 (F-8): a template saved from a voucher; a recurring one that is due moves one period each time a voucher is
+         made from it (catching up missed months), never on its own; the vouchers made here are notes, voided after */
+      const { VoucherTemplateService } = await import('./modules/finance/application/template.service');
+      const { nextDue } = await import('@pax/domain');
+      const tps = app.get(VoucherTemplateService);
+      const tp = await tps.create(ctxOf(planner), le, { name: 'Selftest rent', fromVoucher: fv1.id, recurrence: { everyMonths: 1, day: 1 } });
+      const dup = await slug(tps.create(ctxOf(planner), le, { name: 'Selftest rent', fromVoucher: fv1.id }));
+      const fresh = (await tps.list(ctxOf(planner), le)).items.find((x) => x.id === tp.id)!;
+      await mig.updateTable('fin_voucher_templates').set({ next_on: '2026-04-01' }).where('id', '=', toBin(tp.id)).execute();
+      const dueList = await tps.list(ctxOf(planner), le);
+      const lines = fresh.lines.map((l) => ({ account: l.account, details: l.details ?? [], debit: l.debit, credit: l.credit }));
+      const m1 = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-14', state: 'note', lines, templateId: tp.id });
+      const after1 = (await tps.get(ctxOf(planner), tp.id)).nextOn;
+      const m2 = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-14', state: 'note', lines, templateId: tp.id });
+      const after2 = (await tps.get(ctxOf(planner), tp.id)).nextOn;
+      const e1 = nextDue('2026-04-01', { everyMonths: 1, day: 1 }, 'persian');
+      for (const x of [m1, m2]) await fin.step(ctxOf(planner), x.id, 'void', null, await vv(x.id));
+      record('finance: a voucher saved as a recurring template; a due template moves one period per voucher made from it, the last voucher is remembered, a name is used once (GL-16)',
+        dup === 'name-taken' && fresh.lines.length === 2 && fresh.nextOn !== null && fresh.nextOn >= '2026-12-01' && dueList.due >= 1 && after1 === e1 && after2 === nextDue(e1, { everyMonths: 1, day: 1 }, 'persian') && (await tps.get(ctxOf(planner), tp.id)).lastVoucherId === m2.id,
+        JSON.stringify({ dup, fresh: fresh.nextOn, due: dueList.due, after1, after2, e1 }));
+      await tps.update(ctxOf(planner), tp.id, { active: false });
+    }
     const ffx = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', description: 'EUR deposit', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' }, L('311001', '0', '1300000000')] });
     record('finance: a foreign-currency line without its rate is refused; with the rate of its date it is kept', !!ffx.id
       && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000' }, L('311001', '0', '1300000000')] }))) === 'voucher-invalid');

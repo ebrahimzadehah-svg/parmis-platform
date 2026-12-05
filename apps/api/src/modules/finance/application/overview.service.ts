@@ -54,6 +54,8 @@ export class FinanceOverviewService {
     /* the work waiting, for the rights the person holds */
     const db = r.db; const L = toBin(le);
     const work: WorkItem[] = [];
+    /* GL-16: recurring vouchers whose day has come; a person makes them */
+    if (r.write) work.push({ key: 'templates-due', view: 'templates', count: await count(db.selectFrom('fin_voucher_templates').where('legal_entity_id', '=', L).where('active', '=', true).where('next_on', '<=', at)) });
     if (r.write) work.push({ key: 'vouchers-to-check', view: 'vouchers', query: { state: 'draft' }, count: await count(db.selectFrom('fin_vouchers').where('legal_entity_id', '=', L).where('state', '=', 'draft')) });
     if (r.post) work.push({ key: 'vouchers-to-post', view: 'vouchers', query: { state: 'checked' }, count: await count(db.selectFrom('fin_vouchers').where('legal_entity_id', '=', L).where('state', '=', 'checked')) });
     if (await this.finance.can(ctx, le, 'finance.payment.approve')) work.push({ key: 'payments-to-approve', view: 'payments', count: await count(db.selectFrom('fin_payment_requests').where('legal_entity_id', '=', L).where('state', '=', 'submitted')) });

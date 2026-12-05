@@ -2,21 +2,22 @@
    legal entity's rights in the service. */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, postBatchBody, voucherStepBody, vouchersQuery,
-  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type PostBatchBody, type VoucherStepBody,
+  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, postBatchBody, templateBody, templateUpdateBody, voucherStepBody, vouchersQuery,
+  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type PostBatchBody, type TemplateBody, type TemplateUpdateBody, type VoucherStepBody,
 } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { FinanceService } from '../application/finance.service';
+import { VoucherTemplateService } from '../application/template.service';
 
 const id = new ZodPipe(idParam);
 type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown };
 
 @Controller('v1/finance')
 export class FinanceController {
-  constructor(@Inject(FinanceService) private readonly fin: FinanceService) {}
+  constructor(@Inject(FinanceService) private readonly fin: FinanceService, @Inject(VoucherTemplateService) private readonly templates: VoucherTemplateService) {}
 
   @Get('entities') @Authenticated()
   entities(@Ctx() ctx: RequestContext) { return this.fin.entities(ctx); }
@@ -72,6 +73,18 @@ export class FinanceController {
 
   @Post('entities/:le/vouchers/post-batch') @Authenticated()
   postBatch(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Body(new ZodPipe(postBatchBody)) b: PostBatchBody) { return this.fin.postBatch(ctx, le, b.to); }
+
+  @Get('entities/:le/templates') @Authenticated()
+  templateList(@Ctx() ctx: RequestContext, @Param('le', id) le: string) { return this.templates.list(ctx, le); }
+
+  @Post('entities/:le/templates') @Authenticated() @HttpCode(201)
+  templateCreate(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Body(new ZodPipe(templateBody)) b: TemplateBody) { return this.templates.create(ctx, le, b); }
+
+  @Get('templates/:tid') @Authenticated()
+  template(@Ctx() ctx: RequestContext, @Param('tid', id) tid: string) { return this.templates.get(ctx, tid); }
+
+  @Put('templates/:tid') @Authenticated() @HttpCode(204)
+  async templateUpdate(@Ctx() ctx: RequestContext, @Param('tid', id) tid: string, @Body(new ZodPipe(templateUpdateBody)) b: TemplateUpdateBody) { await this.templates.update(ctx, tid, b); }
 
   @Get('entities/:le/descriptions') @Authenticated()
   descriptions(@Ctx() ctx: RequestContext, @Param('le', id) le: string) { return this.fin.descriptions(ctx, le); }

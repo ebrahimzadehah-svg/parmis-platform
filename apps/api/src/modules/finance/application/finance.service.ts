@@ -9,7 +9,7 @@ import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   FR_CHART, IR_CHART, checkChart, checkVoucher, checkVoucherStep, dn2iso, fiscalPeriods, j2dn, jMonthLen, kindOf, levelOf, natureOf, postable, reverseLines, statements, trialBalance, voucherTarget,
-  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep, bookStandardOf, voucherFilesChange } from '@pax/domain';
+  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep, bookStandardOf, nextDue, voucherFilesChange } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -34,7 +34,7 @@ const num = (v: unknown) => new Decimal(v === null || v === undefined ? 0 : Stri
 
 export interface BookSetup { standard: ChartStandard; calendar: FiscalCalendar; currency: string; decimals: number; firstYear: number; template: 'standard' | 'empty' }
 export interface LineInput { account: string; details?: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; followNo?: string | null; followDate?: string | null }
-export interface VoucherInput { date: string; description?: string | null; reference?: string | null; lines: LineInput[]; state?: 'note' | 'draft'; expectedVersion?: number }
+export interface VoucherInput { date: string; description?: string | null; reference?: string | null; lines: LineInput[]; state?: 'note' | 'draft'; expectedVersion?: number; templateId?: string | null }
 
 @Injectable()
 export class FinanceService {
@@ -236,7 +236,16 @@ export class FinanceService {
       await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', y.id).execute();
       await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: y.id, draft_no: draftNo, date: b.date, description: b.description ?? null, reference: b.reference ?? null, state: st, kind: 'manual', author: toBin(r.me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: r.me, step: st, note: null }]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.insertLines(trx, id, le, lines);
-      await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: st, total: check.debit, lines: lines.length } });
+      /* GL-16: made from a template; a recurring one that is due moves to its next due date, once (a second voucher made
+         from it before then does not move it again) */
+      if (b.templateId) {
+        const t = await trx.selectFrom('fin_voucher_templates').selectAll().where('id', '=', toBin(b.templateId)).where('legal_entity_id', '=', toBin(le)).forUpdate().executeTakeFirst();
+        if (!t) throw invalid('The template is not one of this company', 'templateId');
+        const next = day(t.next_on);
+        const due = !!(t.every_months && next && next <= new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10));
+        await trx.updateTable('fin_voucher_templates').set({ last_voucher_id: toBin(id), ...(due ? { next_on: nextDue(next!, { everyMonths: Number(t.every_months), day: Number(t.day) }, book.calendar) } : {}), updated_by: toBin(r.me) }).where('id', '=', t.id).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: st, total: check.debit, lines: lines.length, template: b.templateId ?? null } });
       return { id, draftNo };
     });
   }
@@ -263,6 +272,8 @@ export class FinanceService {
     if (!cur) await trx.insertInto('fin_details').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, type: 'bank', active: true, created_by: toBin(me), updated_by: toBin(me) }).execute();
   }
   async bookOf(db: Kysely<any>, le: string) { return this.needBook(db, le); }
+  /** the stored row of a voucher template (VoucherTemplateService checks the rights on its legal entity) */
+  async rawTemplate(ctx: RequestContext, id: string) { return this.database.tenant(ctx).selectFrom('fin_voucher_templates').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); }
   /* ADR-071: every posted line through a date (all kinds), per account and details */
   async postedThrough(db: Kysely<any>, le: string, to: string) { return (await this.posted(db, le, to)).map((l) => ({ account: l.account, details: l.details ?? [], debit: l.debit, credit: l.credit })); }
   /* ADR-071: the fiscal year of a number, opened when missing */
