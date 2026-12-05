@@ -19,7 +19,11 @@ export const manifest = defineManifest({
     'staff.employee.manage',
     /* the leave rules, opening balances and corrections (ADR-057 H-1) */
     'staff.leave.manage',
+    /* ADR-087 (J-0): jobs, establishments, positions and who holds which position when; manage proposes, approves,
+       ends and corrects assignments and their cost split */
+    'staff.position.view',
+    'staff.position.manage',
   ],
-  sensitivePermissions: ['staff.leave.view', 'staff.employee.manage', 'staff.leave.manage'],
+  sensitivePermissions: ['staff.leave.view', 'staff.employee.manage', 'staff.leave.manage', 'staff.position.manage'],
   events: { emits: [], consumes: ['forms.submission.decided', 'forms.submission.voided'] },
 });

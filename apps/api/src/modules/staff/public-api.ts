@@ -2,3 +2,5 @@
 export { LeaveService, type LeaveEntry } from './application/leave.service';
 export { EmployeeService, type Employee } from './application/employee.service';
 export { BalanceService, type BalanceLine, type PolicyView } from './application/balance.service';
+/* ADR-087 (J-0): who holds which position, when. Payroll and cost reporting read between()/asOf() and keep no copy. */
+export { PositionService as AssignmentReader, type AssignmentSegment, type Classification } from './application/positions.service';

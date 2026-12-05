@@ -1318,6 +1318,67 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       const w = await staff.create(ctxOf(hr), { fullName: 'Selftest Site Worker', staffCode: `W-${stamp}`, hireDate: '2025-01-06', position: 'Welder', managerUserId: mate });
       record('employees: a staff code is unique in the company (ADR-057)', (await slug(staff.create(ctxOf(hr), { fullName: 'Another Worker', staffCode: `W-${stamp}` }))) === 'duplicate-code');
       const wRef = `emp:${w.id}`;
+
+      /* ---------- ADR-087 J-0: jobs, positions and who holds which position when (the owner's AUD-006 case) ---------- */
+      {
+        const { AssignmentReader } = await import('./modules/staff/public-api');
+        const pos = app.get(AssignmentReader);
+        const L = (en: string) => ({ fa: en, en, fr: en });
+        record('positions: an employee without the right sees no job or position; HR does (ADR-087)', (await slug(pos.jobs(ctxOf(emp)))) === 'permission-denied' && (await pos.jobs(ctxOf(hr))).can.manage);
+        const jPE = await pos.createJob(ctxOf(hr), { code: `PC-001-${stamp}`, title: L('Planning engineer'), validFrom: '2026-01-01', classification: { 'fr-ccn': { idcc: '1702', category: 'etam', coefficient: 400 } } });
+        const jPM = await pos.createJob(ctxOf(hr), { code: `PC-002-${stamp}`, title: L('Planning manager'), validFrom: '2026-01-01', classification: { 'fr-ccn': { idcc: '1702', category: 'cadre', coefficient: 100 } } });
+        const est = await pos.createEstablishment(ctxOf(hr), { legalEntityId: le, code: `EST-${stamp}`, name: 'Selftest site office', identifiers: { siret: '12345678900011' } });
+        record('positions: an establishment takes its country from its legal entity and checks its identifiers (ADR-087, ADR-079)',
+          (await pos.establishments(ctxOf(hr))).items.find((x) => x.id === est.id)?.country === 'FR' && (await slug(pos.createEstablishment(ctxOf(hr), { legalEntityId: le, code: `EST2-${stamp}`, name: 'Bad', identifiers: { siret: '123' } }))) === 'validation');
+        const mk = (c: string, jobId: string, headcount = 1) => pos.createPosition(ctxOf(hr), { code: `${c}-${stamp}`, jobId, legalEntityId: le, establishmentId: est.id, costCenter: 'CC-PLAN', headcount, validFrom: '2026-01-01' });
+        const posPE = await mk('POS-PE', jPE.id); const posPM = await mk('POS-PM', jPM.id); const posX = await mk('POS-X', jPE.id, 5);
+        const approve = async (id: string) => { const r = (await pos.assignmentsOf(ctxOf(hr), w.id)).items.find((x) => x.id === id)!; return pos.approve(ctxOf(hr), id, r.version); };
+        /* the first record says "planning engineer from January, open": the promotion ends it on June 30 */
+        const a1 = await pos.propose(ctxOf(hr), { employeeId: w.id, positionId: posPE.id, kind: 'primary', allocationPct: 100, validFrom: '2026-01-01', validTo: null });
+        await approve(a1.id);
+        await pos.end(ctxOf(hr), a1.id, '2026-06-30', 'Promoted to planning manager');
+        const a2 = await pos.propose(ctxOf(hr), { employeeId: w.id, positionId: posPM.id, kind: 'primary', allocationPct: 100, managerUserId: mate, validFrom: '2026-07-01', validTo: null });
+        await approve(a2.id);
+        const t1 = await pos.propose(ctxOf(hr), { employeeId: w.id, positionId: posX.id, kind: 'temporary', allocationPct: 0, validFrom: '2026-08-01', validTo: '2026-08-31', reason: 'Covering the shutdown planning' });
+        await approve(t1.id);
+        const tdb = (await import('./kernel/db')).Database;
+        const db = app.get(tdb).tenant(ctxOf(hr));
+        const jun30 = await pos.asOf(db, w.id, '2026-06-30'); const jul1 = await pos.asOf(db, w.id, '2026-07-01'); const aug = await pos.between(db, w.id, '2026-08-01', '2026-08-31');
+        const hist = (await pos.assignmentsOf(ctxOf(hr), w.id)).items;
+        record('positions: history reopened on June 30 and July 1 is exact; the temporary duty of August stands beside the permanent one; the first record is kept as superseded (ADR-087, AUD-006)',
+          jun30.length === 1 && jun30[0]!.job.code === `PC-001-${stamp}` && jul1.length === 1 && jul1[0]!.job.code === `PC-002-${stamp}` && jul1[0]!.managerUserId === mate
+          && aug.length === 2 && aug.every((x) => x.days === 31) && (await pos.asOf(db, w.id, '2026-09-01')).length === 1
+          && hist.some((x) => x.id === a1.id && x.state === 'superseded') && hist.filter((x) => x.state === 'approved').length === 3,
+          JSON.stringify({ jun30: jun30.map((x) => x.job.code), jul1: jul1.map((x) => x.job.code), aug: aug.map((x) => [x.kind, x.days]), hist: hist.map((x) => [x.kind, x.state, x.validFrom, x.validTo]) }));
+        /* a month across the promotion, as payroll reads it: two clipped segments, the classification of each job, the establishment's identifiers */
+        const jun = await pos.between(db, w.id, '2026-06-15', '2026-07-14');
+        record('positions: a period gives clipped segments with job classification, legal entity and establishment, for payroll (ADR-087)',
+          jun.length === 2 && jun[0]!.days === 16 && jun[1]!.days === 14 && jun[0]!.job.classification['fr-ccn']?.category === 'etam' && jun[1]!.job.classification['fr-ccn']?.category === 'cadre'
+          && jun[1]!.legalEntityId === le && jun[1]!.establishment?.identifiers.siret === '12345678900011', JSON.stringify(jun.map((x) => [x.from, x.to, x.days, x.job.classification])));
+        /* a new job version from October cuts the segment there; September stays on version 1 */
+        const jobRow = (await pos.jobs(ctxOf(hr))).items.find((x) => x.id === jPM.id)!;
+        await pos.newJobVersion(ctxOf(hr), jPM.id, { title: L('Planning manager'), validFrom: '2026-10-01', classification: { 'fr-ccn': { idcc: '1702', category: 'cadre', coefficient: 110 } }, expectedVersion: jobRow.version });
+        const q3 = await pos.between(db, w.id, '2026-09-01', '2026-10-31');
+        record('positions: a new job version applies from its date only; the month before reads the old one (ADR-087)',
+          q3.length === 2 && q3[0]!.job.versionNo === 1 && q3[1]!.job.versionNo === 2 && q3[1]!.from === '2026-10-01' && q3[1]!.job.classification['fr-ccn']?.coefficient === 110, JSON.stringify(q3.map((x) => [x.from, x.job.versionNo])));
+        /* the seat is full; a second primary on the same days, or 20% more time, is refused at approval */
+        const other = await staff.create(ctxOf(hr), { fullName: 'Selftest Second Planner', staffCode: `W2-${stamp}` });
+        const clash = await pos.propose(ctxOf(hr), { employeeId: other.id, positionId: posPM.id, kind: 'primary', allocationPct: 100, validFrom: '2026-12-01', validTo: null });
+        const clashV = (await pos.assignmentsOf(ctxOf(hr), other.id)).items[0]!.version;
+        const over = await pos.propose(ctxOf(hr), { employeeId: w.id, positionId: posX.id, kind: 'additional', allocationPct: 20, validFrom: '2026-11-01', validTo: '2026-11-30' });
+        const overV = (await pos.assignmentsOf(ctxOf(hr), w.id)).items.find((x) => x.id === over.id)!.version;
+        const clashErr = await pos.approve(ctxOf(hr), clash.id, clashV).then(() => 'ok', (e) => JSON.stringify((e as { errors?: unknown }).errors ?? (e as Error).message));
+        const overErr = await pos.approve(ctxOf(hr), over.id, overV).then(() => 'ok', (e) => JSON.stringify((e as { errors?: unknown }).errors ?? (e as Error).message));
+        record('positions: approval refuses a full seat and more than 100% of the time of a person (ADR-087)', clashErr.includes('over-headcount') && overErr.includes('over-allocated'), `${clashErr} | ${overErr}`);
+        /* the cost split: 60% planning, 40% the project from July; from October all on planning; July to September stays as it was */
+        await pos.setSplits(ctxOf(hr), a2.id, '2026-07-01', [{ validFrom: '2026-07-01', validTo: null, costCenter: 'CC-PLAN', pct: 60 }, { validFrom: '2026-07-01', validTo: null, projectId: pA, pct: 40 }]);
+        await pos.setSplits(ctxOf(hr), a2.id, '2026-10-01', [{ validFrom: '2026-10-01', validTo: null, costCenter: 'CC-PLAN', pct: 100 }]);
+        const badSplit = await slug(pos.setSplits(ctxOf(hr), a2.id, '2026-11-01', [{ validFrom: '2026-11-01', validTo: null, costCenter: 'CC-PLAN', pct: 70 }]));
+        const sep = await pos.between(db, w.id, '2026-09-01', '2026-09-30'); const oct = await pos.between(db, w.id, '2026-10-01', '2026-10-31');
+        const pm = (xs: typeof sep) => xs.find((x) => x.kind === 'primary')!.splits.map((s) => [s.costCenter ?? s.projectId, s.pct, s.days]);
+        record('positions: a cost split changes from a date on; the months before keep theirs; a split not summing to 100% is refused (ADR-087)',
+          JSON.stringify(pm(sep)) === JSON.stringify([['CC-PLAN', 60, 30], [pA, 40, 30]]) && JSON.stringify(pm(oct)) === JSON.stringify([['CC-PLAN', 100, 31]]) && badSplit === 'validation', JSON.stringify({ sep: pm(sep), oct: pm(oct), badSplit }));
+      }
       const picked = await staff.picker(ctxOf(hr));
       const wPrev = await forms.previewRoute(ctxOf(hr), { form: 'leave', projectId: null, data: { p: wRef } });
       record('employees: HR picks a worker without an account; the leave goes to the worker\'s line manager (ADR-057)',
