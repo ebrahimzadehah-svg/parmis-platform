@@ -6,6 +6,7 @@ import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
 import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { useHrNav } from '@/lib/hr-nav';
 import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
 
@@ -20,13 +21,14 @@ interface Employee {
 export function EmployeesPage() {
   const { t, fmt } = useT();
   const E = t.employees;
+  const moduleNav = useHrNav();
   const r = useResource((signal) => api<{ items: Employee[]; canManage: boolean }>('GET', '/staff/employees', { signal }), [], ['employees', 'members']);
   const people = usePeopleList();
   const [editing, setEditing] = useState<Employee | 'new' | null>(null);
   const [ending, setEnding] = useState<Employee | null>(null);
   const nameOf = (u: string | null) => (u ? people.data?.items.find((p) => p.userId === u)?.displayName ?? '—' : '—');
   return (
-    <Shell crumbs={[{ label: E.title }]}>
+    <Shell crumbs={moduleNav ? [{ label: t.hr.title, path: '/hr' }, { label: E.title }] : [{ label: E.title }]} moduleNav={moduleNav}>
       <Loaded r={r}>{(d) => (
         <>
           <PageHeader title={E.title} sub={E.sub}>

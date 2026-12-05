@@ -266,7 +266,8 @@ test('shifts: a new night shift, an assignment to a cost centre from a date, the
   await a.getByLabel('Cost centre').fill('WORKSHOP');
   await a.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => asg).toEqual({ ref: 'emp:00000000-0000-7000-8000-0000000000e1', from: '2027-04-01', shiftId: '00000000-0000-7000-8000-0000000000s2', projectId: null, costCenter: 'WORKSHOP' });
-  await page.getByRole('radio', { name: 'Allocation' }).click();
+  /* ADR-084: the HR pages are in the HR menu (one menu) */
+  await page.getByRole('navigation', { name: 'Human resources sections' }).getByRole('button', { name: 'Allocation', exact: true }).click();
   const sara = page.locator('[data-allocation-row="Sara Karimi"]');
   await expect(sara).toContainText('+6');
   await expect(sara.locator('[data-line="cc:WS"]')).toContainText('32');

@@ -8,6 +8,7 @@ import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { useHrNav } from '@/lib/hr-nav';
 import { Loaded, PageHeader } from '../common';
 import { ClockPanel } from './clock';
 import { ExceptionsPanel } from './exceptions';
@@ -37,17 +38,17 @@ export function AttendancePage() {
   const q = route.query.get('view');
   const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' || q === 'exceptions' || (q === 'shifts' && can('hr.attendance.manage')) || (q === 'allocation' && can('hr.attendance.view')) || (q === 'clock' && can('hr.clock.import')) ? q : 'mine';
   const month = route.query.get('month') ?? new Date().toISOString().slice(0, 7);
-  const manage = can('hr.attendance.manage');
   const r = useResource((signal) => (view === 'entry' || view === 'months' || view === 'clock' || view === 'exceptions' || view === 'shifts' || view === 'allocation' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
   const go = (v: View, m = month) => navigate('/attendance', { view: v === 'mine' ? undefined : v, month: m }, { replace: true });
-  const opts: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : []), ...(manage ? [{ value: 'entry' as View, label: A.entry }] : []), { value: 'exceptions' as View, label: A.exceptions.tab }, { value: 'months' as View, label: A.months }, ...(can('hr.clock.import') ? [{ value: 'clock' as View, label: A.clock.tab }] : []), ...(manage ? [{ value: 'shifts' as View, label: A.shifts.tab }] : []), ...(can('hr.attendance.view') ? [{ value: 'allocation' as View, label: A.shifts.allocationTab }] : [])];
+  /* ADR-084: the pages are in the HR menu (one menu); who is shown (mine, my team, everyone) is a filter of the month */
+  const moduleNav = useHrNav();
+  const scopes: { value: View; label: string }[] = [{ value: 'mine', label: A.mine }, { value: 'team', label: A.team }, ...(can('hr.attendance.view') ? [{ value: 'all' as View, label: A.all }] : [])];
+  const pageLabel = view === 'entry' ? A.entry : view === 'exceptions' ? A.exceptions.tab : view === 'months' ? t.hr.approval : view === 'shifts' ? A.shifts.tab : view === 'allocation' ? A.shifts.allocationTab : view === 'clock' ? A.clock.tab : t.hr.month;
   return (
-    <Shell crumbs={[{ label: A.title }]}>
-      <PageHeader title={A.title} sub={A.sub}>
-        <Segmented ariaLabel={A.title} value={view} onChange={(v) => go(v)} options={opts} />
-      </PageHeader>
+    <Shell crumbs={moduleNav ? [{ label: t.hr.title, path: '/hr' }, { label: pageLabel }] : [{ label: A.title }]} moduleNav={moduleNav}>
+      <PageHeader title={moduleNav ? pageLabel : A.title} sub={A.sub} />
       {view === 'shifts' ? <ShiftsPanel /> : view === 'allocation' ? <AllocationPanel month={month} onMonth={(m2) => go('allocation', m2)} /> : view === 'clock' ? <ClockPanel /> : view === 'exceptions' ? <ExceptionsPanel month={month} onMonth={(m2) => go('exceptions', m2)} /> : view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
-        <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && go(view, e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" />}>
+        <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<><Segmented ariaLabel={t.hr.scope} value={view} onChange={(v) => go(v)} options={scopes} /><input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && go(view, e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" /></>}>
           <Loaded r={r}>{(d) => !d || d.people.length === 0 ? <p className="p-4 text-sm text-fg-2" data-attendance-empty>{view === 'team' ? A.noTeam : A.none}</p> : <MonthGrid d={d} />}</Loaded>
         </Panel>
       )}

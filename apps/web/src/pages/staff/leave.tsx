@@ -8,6 +8,7 @@ import { navigate, useRoute } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { useHrNav } from '@/lib/hr-nav';
 import { Loaded, PageHeader } from '../common';
 
 interface LeaveEntry {
@@ -30,16 +31,18 @@ export function LeavePage() {
   const view: View = q === 'team' || q === 'all' || q === 'balances' ? q : 'mine';
   const r = useResource((signal) => api<LeaveList>('GET', `/staff/leave?view=${view === 'balances' ? 'mine' : view}`, { signal }), [view], ['forms', 'leave']);
   const mayRequest = can('forms.entry.create') || !!ready.access.selfService;
+  /* ADR-084: in the HR module, balances are a page of its menu; mine, my team, everyone stay a filter here */
+  const moduleNav = useHrNav();
   return (
-    <Shell crumbs={[{ label: L.title }]}>
-      <PageHeader title={L.title} sub={L.sub}>
+    <Shell crumbs={moduleNav ? [{ label: t.hr.title, path: '/hr' }, { label: view === 'balances' ? L.balances : L.title }] : [{ label: L.title }]} moduleNav={moduleNav}>
+      <PageHeader title={view === 'balances' && moduleNav ? L.balances : L.title} sub={L.sub}>
         {mayRequest && <Button variant="primary" onClick={() => navigate('/forms/new', { form: 'leave' })} data-request-leave><Plus className="size-4" />{L.request}</Button>}
       </PageHeader>
       <Loaded r={r}>{(d) => {
-        const options: { value: View; label: string }[] = [{ value: 'mine', label: L.mine }, ...(d.hasTeam || view === 'team' ? [{ value: 'team' as View, label: L.team }] : []), ...(d.canAll ? [{ value: 'all' as View, label: L.all }, { value: 'balances' as View, label: L.balances }] : [])];
+        const options: { value: View; label: string }[] = [{ value: 'mine', label: L.mine }, ...(d.hasTeam || view === 'team' ? [{ value: 'team' as View, label: L.team }] : []), ...(d.canAll ? [{ value: 'all' as View, label: L.all }, ...(moduleNav ? [] : [{ value: 'balances' as View, label: L.balances }])] : [])];
         const who = (e: LeaveEntry) => (e.person.userId ? d.names[e.person.userId] ?? '—' : e.person.name ?? '—');
         const tabs = options.length > 1 ? <Segmented ariaLabel={L.title} value={view} onChange={(v) => navigate('/leave', { view: v === 'mine' ? undefined : v }, { replace: true })} options={options} /> : undefined;
-        if (view === 'balances') return <><div className="mb-3 flex justify-end">{tabs}</div><BalancesPanel /><PoliciesPanel /></>;
+        if (view === 'balances') return <>{!moduleNav && <div className="mb-3 flex justify-end">{tabs}</div>}<BalancesPanel /><PoliciesPanel /></>;
         return (
           <>
           {view === 'mine' && <MyBalance />}

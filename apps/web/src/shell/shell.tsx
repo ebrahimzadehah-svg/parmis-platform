@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, CalendarCheck2, Library, Wallet } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, Library, Wallet } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -58,7 +58,7 @@ function useNav() {
     /* ADR-056: the leave register (my leave, my team's, the whole register for HR) */
     { key: 'leave', label: t.leave.title, icon: CalendarDays, path: '/leave', active: first === 'leave' },
     /* ADR-058: daily attendance (the HR module) */
-    ...(ready.access.modules.includes('hr') ? [{ key: 'attendance', label: t.attendance.title, icon: CalendarCheck2, path: '/attendance', active: first === 'attendance' }] : []),
+    /* ADR-084: with the HR module, attendance is inside it (one module, one menu) */
     /* ADR-067: petty cash (its custodians and accounting) */
     ...(ready.access.modules.includes('finance') && (can('finance.pettycash.claim') || can('finance.voucher.write')) ? [{ key: 'petty-cash', label: t.petty.title, icon: Wallet, path: '/petty-cash', active: first === 'petty-cash' }] : []),
     { key: 'actions', label: t.actions.nav, icon: ListTodo, path: '/forms/actions', query: { mine: '1' }, active: first === 'forms' && route.segments[1] === 'actions' },
@@ -67,10 +67,10 @@ function useNav() {
     ...(showPortfolios ? [{ key: 'portfolios', label: t.nav.portfolios, icon: Briefcase, path: '/portfolios', active: first === 'portfolios' }] : []),
     ...(showUnits ? [{ key: 'operations', label: t.nav.operations, icon: Factory, path: '/operations', active: first === 'operations' || first === 'u' }] : []),
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
-    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : m.key === 'quality' && can('quality.record.view') ? '/quality' : m.key === 'finance' && (can('finance.ledger.view') || can('finance.voucher.write') || can('finance.chart.manage')) ? '/finance' : `/m/${m.key}`, active: (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && (!route.segments[1] || ['lessons', 'validation'].includes(route.segments[1]!))) || (m.key === 'quality' && first === 'quality' && (!route.segments[1] || route.segments[1] === 'template')) || (m.key === 'finance' && first === 'finance') })),
+    ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : m.key === 'quality' && can('quality.record.view') ? '/quality' : m.key === 'finance' && (can('finance.ledger.view') || can('finance.voucher.write') || can('finance.chart.manage')) ? '/finance' : m.key === 'hr' ? '/hr' : `/m/${m.key}`, active: (m.key === 'hr' && (first === 'hr' || first === 'attendance' || first === 'employees')) || (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && (!route.segments[1] || ['lessons', 'validation'].includes(route.segments[1]!))) || (m.key === 'quality' && first === 'quality' && (!route.segments[1] || route.segments[1] === 'template')) || (m.key === 'finance' && first === 'finance') })),
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
     /* ADR-057: employee records (HR) */
-    ...(can('staff.employee.view') ? [{ key: 'employees', label: t.employees.title, icon: Users, path: '/employees', active: first === 'employees' }] : []),
+    ...(can('staff.employee.view') && !ready.access.modules.includes('hr') ? [{ key: 'employees', label: t.employees.title, icon: Users, path: '/employees', active: first === 'employees' }] : []),
     /* ADR-054: the library, a shared service of the platform */
     ...(can('library.template.view') ? [{ key: 'library', label: t.library.nav, icon: Library, path: '/library', active: first === 'library' }] : []),
     ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),
