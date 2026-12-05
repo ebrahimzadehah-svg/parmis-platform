@@ -1,0 +1,656 @@
+/* Engineering and document control, E-1 (ADR-089; docs/modules/ENGINEERING_DESIGN.md). The project's documents and their
+   revisions (files in the documents service), the internal review on the shared approval engine, the transmittals with
+   the client's answer per document, and the comment resolution sheet. The rules are the domain's (engineering.ts); this
+   service stores, checks rights at the project and keeps the history. Nothing is deleted. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import {
+  activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
+  revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
+} from '@pax/domain';
+import type { RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { DocumentsService } from '../../documents/public-api';
+import { IdentityService } from '../../identity/public-api';
+import { OutboxService } from '../../jobs/public-api';
+import { NotificationService } from '../../notification/public-api';
+import { NumberingService } from '../../numbering/public-api';
+import { WorkflowService } from '../../workflow/public-api';
+import { ScheduleService } from '../../project-controls/public-api';
+
+type Row = Record<string, any>;
+type Step = { at: string; by: string; step: string; note: string | null };
+const P = { view: 'engineering.document.view', manage: 'engineering.document.manage', approve: 'engineering.document.approve', send: 'engineering.transmittal.send' } as const;
+export const REVIEW_REQUEST = 'engineering.document-review';
+const day = (v: unknown) => (v === null || v === undefined ? null : String(v instanceof Date ? v.toISOString() : v).slice(0, 10));
+const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
+const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
+const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 'validation', m, {}, issues.map((x) => ({ path: 'engineering', message: x })));
+const state = (m: string) => new ProblemException(409, 'invalid-state', m);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
+
+export interface Access { db: Kysely<any>; me: string; view: boolean; manage: boolean; approve: boolean; send: boolean; project: { id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null; unitId: string | null } }
+export interface Settings { revFormat: RevFormat; awcFinal: boolean; clientApproval: boolean; answerDays: number }
+const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', awcFinal: true, clientApproval: true, answerDays: 14 };
+export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null }
+
+@Injectable()
+export class EngineeringService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(CompanyService) private readonly company: CompanyService,
+    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(NumberingService) private readonly numbering: NumberingService,
+    @Inject(WorkflowService) private readonly workflow: WorkflowService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ScheduleService) private readonly schedule: ScheduleService,
+  ) {}
+
+  /* ---------------------------------------------------------------- access */
+  private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Documents are handled by people'); return ctx.actor.userId; }
+  async access(ctx: RequestContext, projectId: string): Promise<Access> {
+    const me = this.me(ctx);
+    const p = await this.company.getProject(ctx, projectId);
+    const scope = { projectId: p.id, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId, operationalUnitId: p.operationalUnitId ?? null } as never;
+    const ok = async (perm: string) => (await this.authz.check(ctx, perm, scope)).allowed;
+    const [manage, approve, send] = [await ok(P.manage), await ok(P.approve), await ok(P.send)];
+    const view = manage || approve || send || (await ok(P.view));
+    if (!view) throw denied('Not on this project\'s documents');
+    return { db: this.database.tenant(ctx), me, view, manage, approve, send, project: { id: p.id, code: p.code, name: p.name, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId ?? null, unitId: p.operationalUnitId ?? null } };
+  }
+  private hist(r: Row | null, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r?.history, []), { at: new Date().toISOString(), by, step, note }].slice(-120)); }
+  private async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
+  private async docRow(db: Kysely<any>, id: string): Promise<Row> { const r = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); if (!r) throw notFound(); return r; }
+  private async revRow(db: Kysely<any>, id: string): Promise<Row> { const r = await db.selectFrom('eng_revisions').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); if (!r) throw notFound(); return r; }
+
+  /* ---------------------------------------------------------------- settings */
+  async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
+    const r = await db.selectFrom('eng_project_settings').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    return r ? { revFormat: r.rev_format, awcFinal: Boolean(r.awc_final), clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days) } : DEFAULT_SETTINGS;
+  }
+  async getSettings(ctx: RequestContext, projectId: string) { const a = await this.access(ctx, projectId); return { settings: await this.settings(a.db, projectId), can: { manage: a.manage } }; }
+  async saveSettings(ctx: RequestContext, projectId: string, b: Settings): Promise<void> {
+    const a = await this.access(ctx, projectId);
+    if (!a.manage) throw denied('Managing the project\'s documents');
+    if (!(Number.isInteger(b.answerDays) && b.answerDays >= 1 && b.answerDays <= 120)) throw invalid('The answer delay is 1 to 120 days');
+    /* the revision format is fixed once a revision exists: codes already given keep their meaning */
+    const cur = await this.settings(a.db, projectId);
+    if (cur.revFormat !== b.revFormat) {
+      const any = await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select('r.id').where('d.project_id', '=', toBin(projectId)).executeTakeFirst();
+      if (any) throw state('The revision format is fixed once the project has revisions');
+    }
+    await a.db.transaction().execute(async (trx) => {
+      await trx.insertInto('eng_project_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), rev_format: b.revFormat, awc_final: b.awcFinal, client_approval: b.clientApproval, answer_days: b.answerDays, created_by: toBin(a.me), updated_by: toBin(a.me) })
+        .onDuplicateKeyUpdate({ rev_format: b.revFormat, awc_final: b.awcFinal, client_approval: b.clientApproval, answer_days: b.answerDays, updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.settings.saved', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { ...b } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- facts of a document's revisions */
+  private async revisionsOf(db: Kysely<any>, documentIds: Buffer[]) {
+    if (!documentIds.length) return [] as Row[];
+    return db.selectFrom('eng_revisions').selectAll().where('document_id', 'in', documentIds).orderBy('created_at').execute();
+  }
+  /* revisions waiting for the client: issued on a transmittal asking for an answer, no code yet */
+  private async awaiting(db: Kysely<any>, revisionIds: Buffer[]): Promise<Map<string, string | null>> {
+    if (!revisionIds.length) return new Map();
+    const rows = await db.selectFrom('eng_transmittal_lines as l').innerJoin('eng_transmittals as t', 't.id', 'l.transmittal_id').select(['l.revision_id', 't.due_on', 't.purpose'])
+      .where('l.revision_id', 'in', revisionIds).where('t.state', '=', 'sent').where('l.client_code', 'is', null).execute();
+    return new Map(rows.filter((r) => r.purpose === 'IFR' || r.purpose === 'IFA' || r.purpose === 'IFC').map((r) => [fromBin(r.revision_id), day(r.due_on)]));
+  }
+  private facts(r: Row): RevFacts & { clientAnsweredOn: string | null } { return { id: fromBin(r.id), code: r.code, purpose: r.purpose ?? null, state: r.state, issuedOn: day(r.issued_on), clientCode: r.client_code ?? null, clientAnsweredOn: day(r.client_answered_on) }; }
+  private revisionView(r: Row, waiting: Map<string, string | null>, t: string) {
+    const f = this.facts(r);
+    return { ...f, documentId: fromBin(r.document_id), description: r.description ?? null, author: fromBin(r.author_user_id), requestId: r.request_id ? fromBin(r.request_id) : null,
+      transmittalId: r.transmittal_id ? fromBin(r.transmittal_id) : null, clientAnsweredOn: day(r.client_answered_on), history: json<Step[]>(r.history, []), version: Number(r.version),
+      status: reviewStatus({ ...f, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t) };
+  }
+
+  /* ---------------------------------------------------------------- the schedule (ADR-089) */
+  /* a document drives a leaf activity of its own project's schedule */
+  private async checkActivity(db: Kysely<any>, projectId: string, activityId: string | null | undefined): Promise<Buffer | null> {
+    if (!activityId) return null;
+    const ok = (await this.schedule.linkableActivities(db, projectId)).some((x) => x.id === activityId);
+    if (!ok) throw invalid('Choose an activity of this project\'s schedule (not a summary or a milestone)', ['activity']);
+    return toBin(activityId);
+  }
+  /* The activities these documents drive get their progress again from all their documents, in the same transaction
+     (the outbox delivers it to project controls once committed); an activity left with no document is given back. */
+  async progress(db: Kysely<any>, ctx: RequestContext, projectId: string, activityIds: (string | null)[], actorId: string): Promise<void> {
+    const ids = [...new Set(activityIds.filter((x): x is string => !!x))];
+    if (!ids.length) return;
+    const settings = await this.settings(db, projectId);
+    const docs = await db.selectFrom('eng_documents').selectAll().where('project_id', '=', toBin(projectId)).where('activity_id', 'in', ids.map(toBin)).execute();
+    const revs = await this.revisionsOf(db, docs.map((d) => d.id));
+    const items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[] = []; const released: string[] = [];
+    for (const aid of ids) {
+      const mine = docs.filter((d) => d.activity_id && fromBin(d.activity_id) === aid);
+      const v = activityFromDocuments(mine.map((d) => {
+        const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
+        const f = rs.map((r) => this.facts(r));
+        return { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, settings.awcFinal), cancelled: d.status === 'cancelled' };
+      }));
+      if (v) items.push({ activityId: aid, ...v }); else released.push(aid);
+    }
+    await this.outbox.publish(db, ctx, { type: 'engineering.progress.reported', aggregateType: 'project', aggregateId: projectId, payload: { projectId, reportDate: today(), items, released, actorId } });
+  }
+  /* the activities a document may drive, for the register's form */
+  async activities(ctx: RequestContext, projectId: string) {
+    const a = await this.access(ctx, projectId);
+    return { items: await this.schedule.linkableActivities(a.db, projectId) };
+  }
+
+  /* ---------------------------------------------------------------- the register (MDR) */
+  async register(ctx: RequestContext, projectId: string) {
+    const a = await this.access(ctx, projectId);
+    const t = today();
+    const docs = await a.db.selectFrom('eng_documents').selectAll().where('project_id', '=', toBin(projectId)).orderBy('discipline').orderBy('number').execute();
+    const revs = await this.revisionsOf(a.db, docs.map((d) => d.id));
+    const waiting = await this.awaiting(a.db, revs.map((r) => r.id));
+    const open = docs.length ? await a.db.selectFrom('eng_comments').select(['document_id']).select((eb) => eb.fn.countAll().as('n')).where('document_id', 'in', docs.map((d) => d.id)).where('state', '!=', 'closed').groupBy('document_id').execute() : [];
+    const settings = await this.settings(a.db, projectId);
+    const items = docs.map((d) => {
+      const mine = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
+      const facts = mine.map((r) => this.facts(r));
+      const last = mine.at(-1) ?? null;
+      const cur = currentRevision(facts);
+      return {
+        id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
+        weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on), clientApproval: Boolean(d.client_approval), status: d.status as 'active' | 'cancelled', cancelReason: d.cancel_reason ?? null,
+        current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null,
+        latest: last ? this.revisionView(last, waiting, t) : null,
+        progress: d.status === 'cancelled' ? 0 : documentProgress(facts),
+        late: d.status === 'active' && !!d.planned_on && day(d.planned_on)! < t && !facts.some((r) => r.state === 'issued' || r.state === 'superseded'),
+        openComments: Number(open.find((o) => Buffer.compare(o.document_id, d.id) === 0)?.n ?? 0),
+        construction: constructionUse(facts, Boolean(d.client_approval)), version: Number(d.version),
+      };
+    });
+    return { project: a.project, settings, items, disciplines: [...new Set([...DEFAULT_DISCIPLINES, ...items.map((i) => i.discipline)])], docTypes: DOC_TYPES, can: { manage: a.manage, approve: a.approve, send: a.send } };
+  }
+
+  private checkDoc(b: DocumentInput): void {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(b.number.trim())) throw invalid('The document number is letters, digits and . _ / -');
+    if (!b.title.trim()) throw invalid('Give the document a title');
+    if (!/^[A-Z]{2,10}$/.test(b.discipline)) throw invalid('The discipline is a code of 2 to 10 capital letters');
+    if (!(DOC_TYPES as readonly string[]).includes(b.docType)) throw invalid('Unknown document type');
+    if (b.weight !== null && b.weight !== undefined && !(b.weight > 0 && b.weight <= 100000)) throw invalid('The weight is positive');
+    if (b.plannedOn && !/^\d{4}-\d{2}-\d{2}$/.test(b.plannedOn)) throw invalid('Give a valid planned date');
+  }
+  async createDocument(ctx: RequestContext, projectId: string, b: DocumentInput): Promise<{ id: string }> {
+    const a = await this.access(ctx, projectId);
+    if (!a.manage) throw denied('Registering documents');
+    this.checkDoc(b);
+    const settings = await this.settings(a.db, projectId);
+    const id = uuidv7();
+    await a.db.transaction().execute(async (trx) => {
+      try {
+        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: await this.checkActivity(trx, projectId, b.activityId), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
+          weight: b.weight ?? null, planned_on: b.plannedOn || null, client_approval: b.clientApproval ?? settings.clientApproval, status: 'active', history: this.hist(null, a.me, 'register', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
+      await this.audit.record(trx, ctx, { action: 'engineering.document.registered', objectModule: 'engineering', objectType: 'document', objectId: id, projectId, changes: { number: b.number, discipline: b.discipline, docType: b.docType, activity: b.activityId ?? null } });
+      await this.progress(trx, ctx, projectId, [b.activityId ?? null], a.me);
+    });
+    return { id };
+  }
+  /* the number is fixed from the first issue: what was sent under it stays traceable */
+  async updateDocument(ctx: RequestContext, id: string, b: DocumentInput & { expectedVersion: number }): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const d = await this.docRow(db0, id);
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Editing documents');
+    this.checkDoc(b);
+    if (d.status !== 'active') throw state('A cancelled document is not edited');
+    if (Number(d.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The document was changed meanwhile; reload');
+    if (b.number.trim() !== d.number) {
+      const issued = await a.db.selectFrom('eng_revisions').select('id').where('document_id', '=', d.id).where('state', 'in', ['issued', 'superseded']).executeTakeFirst();
+      if (issued) throw state('The number is fixed once the document has been issued');
+    }
+    await a.db.transaction().execute(async (trx) => {
+      try {
+        await trx.updateTable('eng_documents').set((eb) => ({ number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: b.activityId === undefined ? d.activity_id : null, title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator, weight: b.weight ?? null, planned_on: b.plannedOn || null,
+          client_approval: b.clientApproval ?? Boolean(d.client_approval), history: this.hist(d, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).where('version', '=', b.expectedVersion).execute();
+      } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
+      if (b.activityId !== undefined) await trx.updateTable('eng_documents').set({ activity_id: await this.checkActivity(trx, a.project.id, b.activityId) }).where('id', '=', d.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.document.edited', objectModule: 'engineering', objectType: 'document', objectId: id, projectId: a.project.id, changes: { number: b.number, title: b.title, activity: b.activityId ?? null } });
+      await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null, b.activityId ?? null], a.me);
+    });
+  }
+  async cancelDocument(ctx: RequestContext, id: string, reason: string): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const d = await this.docRow(db0, id);
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Cancelling documents');
+    if (d.status !== 'active') throw state('Already cancelled');
+    const busy = await a.db.selectFrom('eng_revisions').select('id').where('document_id', '=', d.id).where('state', '=', 'in-review').executeTakeFirst();
+    if (busy) throw state('A revision is in review: cancel or finish it first');
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_documents').set((eb) => ({ status: 'cancelled', cancel_reason: reason, history: this.hist(d, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.document.cancelled', objectModule: 'engineering', objectType: 'document', objectId: id, projectId: a.project.id, changes: { reason } });
+      await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null], a.me);
+    });
+  }
+
+  /* one document: its revisions with their files and comments, its transmittals */
+  async document(ctx: RequestContext, id: string) {
+    const db0 = this.database.tenant(ctx);
+    const d = await this.docRow(db0, id);
+    const a = await this.access(ctx, fromBin(d.project_id));
+    const t = today();
+    const revs = await this.revisionsOf(a.db, [d.id]);
+    const waiting = await this.awaiting(a.db, revs.map((r) => r.id));
+    const comments = await a.db.selectFrom('eng_comments').selectAll().where('document_id', '=', d.id).orderBy('created_at').execute();
+    const lines = await a.db.selectFrom('eng_transmittal_lines as l').innerJoin('eng_transmittals as tr', 'tr.id', 'l.transmittal_id').select(['tr.id', 'tr.number', 'tr.purpose', 'tr.state', 'tr.sent_on', 'tr.due_on', 'tr.recipient', 'l.revision_id', 'l.client_code', 'l.answered_on', 'l.answer_ref'])
+      .where('l.document_id', '=', d.id).orderBy('tr.created_at').execute();
+    const files = new Map<string, unknown[]>();
+    for (const r of revs) files.set(fromBin(r.id), await this.documents.list(a.db, REV_OWNER(fromBin(r.id)), 'attachment'));
+    const facts = revs.map((r) => this.facts(r));
+    const settings = await this.settings(a.db, a.project.id);
+    const people = [...revs.map((r) => fromBin(r.author_user_id)), ...comments.flatMap((c) => [c.responsible_user_id ? fromBin(c.responsible_user_id) : '']), ...revs.flatMap((r) => json<Step[]>(r.history, []).map((h) => h.by)), ...json<Step[]>(d.history, []).map((h) => h.by)];
+    const inReview = revs.find((r) => r.state === 'in-review' && r.request_id);
+    return {
+      project: a.project, settings,
+      document: { id, number: d.number, clientNumber: d.client_number ?? null, activityId: d.activity_id ? fromBin(d.activity_id) : null,
+        activity: d.activity_id ? ((x) => (x ? { code: x.code, name: x.name, progress: x.progress } : null))((await this.schedule.linkableActivities(a.db, a.project.id)).find((x) => x.id === fromBin(d.activity_id))) : null,
+        title: d.title, discipline: d.discipline, docType: d.doc_type, originator: d.originator, weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on),
+        clientApproval: Boolean(d.client_approval), status: d.status, cancelReason: d.cancel_reason ?? null, history: json<Step[]>(d.history, []), version: Number(d.version) },
+      revisions: revs.map((r) => ({ ...this.revisionView(r, waiting, t), files: files.get(fromBin(r.id)) ?? [] })),
+      current: currentRevision(facts)?.id ?? null, construction: constructionUse(facts, Boolean(d.client_approval)), progress: d.status === 'cancelled' ? 0 : documentProgress(facts),
+      nextCode: nextRevCode(facts, settings.revFormat),
+      comments: comments.map((c) => this.commentView(c)),
+      transmittals: lines.map((l) => ({ id: fromBin(l.id), number: l.number ?? null, purpose: l.purpose, state: l.state, sentOn: day(l.sent_on), dueOn: day(l.due_on), recipient: l.recipient, revisionId: fromBin(l.revision_id), clientCode: l.client_code ?? null, answeredOn: day(l.answered_on), answerRef: l.answer_ref ?? null })),
+      review: inReview ? { requestId: fromBin(inReview.request_id), participant: await this.workflow.isParticipant(a.db, [fromBin(inReview.request_id)], a.me) } : null,
+      names: await this.names(people),
+      can: { manage: a.manage && d.status === 'active', approve: a.approve, send: a.send },
+    };
+  }
+
+  /* ---------------------------------------------------------------- revisions */
+  async createRevision(ctx: RequestContext, documentId: string, b: { code?: string | null; description?: string | null; fileIds?: string[] }): Promise<{ id: string; code: string }> {
+    const db0 = this.database.tenant(ctx);
+    const d = await this.docRow(db0, documentId);
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Writing revisions');
+    if (d.status !== 'active') throw state('A cancelled document gets no revision');
+    const id = uuidv7();
+    const code = await a.db.transaction().execute(async (trx) => {
+      /* one open revision at a time: the previous one is issued or cancelled first */
+      await trx.selectFrom('eng_documents').select('id').where('id', '=', d.id).forUpdate().executeTakeFirst();
+      const prev = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', d.id).orderBy('created_at').execute();
+      if (prev.some((r) => r.state === 'draft' || r.state === 'in-review' || r.state === 'approved')) throw state('The document has a revision in progress: finish or cancel it first');
+      const settings = await this.settings(trx, a.project.id);
+      const c = b.code?.trim().toUpperCase() || nextRevCode(prev.map((r) => this.facts(r)), settings.revFormat);
+      const issue = revCodeIssue(c, prev.map((r) => ({ code: r.code })));
+      if (issue) throw invalid(issue === 'duplicate' ? 'This revision code was already used' : 'A revision code is 1 to 3 letters or digits', [issue]);
+      await trx.insertInto('eng_revisions').values({ id: toBin(id), document_id: d.id, code: c, purpose: null, description: b.description?.trim() || null, state: 'draft', author_user_id: toBin(a.me), history: this.hist(null, a.me, 'create', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      if (b.fileIds?.length) await this.documents.sync(trx, ctx, REV_OWNER(id), 'attachment', b.fileIds);
+      await this.audit.record(trx, ctx, { action: 'engineering.revision.created', objectModule: 'engineering', objectType: 'revision', objectId: id, projectId: a.project.id, changes: { document: d.number, code: c } });
+      await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null], a.me);
+      return c;
+    });
+    return { id, code };
+  }
+  /* the files and the description of a revision change only while it is a draft */
+  async updateRevision(ctx: RequestContext, id: string, b: { description?: string | null; fileIds: string[]; expectedVersion: number }): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.revRow(db0, id);
+    const d = await this.docRow(db0, fromBin(r.document_id));
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Writing revisions');
+    if (r.state !== 'draft') throw state('Only a draft revision is changed');
+    if (Number(r.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The revision was changed meanwhile; reload');
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_revisions').set((eb) => ({ description: b.description?.trim() || null, history: this.hist(r, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).where('version', '=', b.expectedVersion).execute();
+      await this.documents.sync(trx, ctx, REV_OWNER(id), 'attachment', b.fileIds);
+      await this.audit.record(trx, ctx, { action: 'engineering.revision.edited', objectModule: 'engineering', objectType: 'revision', objectId: id, projectId: a.project.id, changes: { files: b.fileIds.length } });
+    });
+  }
+
+  /* submitted for the internal review: the shared approval engine (discipline lead, then project manager by default) */
+  async submit(ctx: RequestContext, id: string, expectedVersion: number): Promise<{ state: RevisionState }> {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.revRow(db0, id);
+    const d = await this.docRow(db0, fromBin(r.document_id));
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Submitting revisions');
+    if (revisionTarget('submit', r.state) === null) throw state('Only a draft revision is submitted');
+    if (Number(r.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The revision was changed meanwhile; reload');
+    const files = (await this.documents.list(a.db, REV_OWNER(id), 'attachment')).length;
+    const prev = await a.db.selectFrom('eng_revisions').select('id').where('document_id', '=', d.id).where('id', '!=', r.id).where('state', 'in', ['issued', 'superseded']).execute();
+    const openBefore = prev.length ? Number((await a.db.selectFrom('eng_comments').select((eb) => eb.fn.countAll().as('n')).where('revision_id', 'in', prev.map((p) => p.id)).where('state', '=', 'open').executeTakeFirst())?.n ?? 0) : 0;
+    const issues = submitIssues({ files, openCommentsBefore: openBefore });
+    if (issues.length) throw invalid(issues.includes('no-file') ? 'Attach the file of the revision first' : 'Answer every comment of the previous revision first', issues);
+    let next: RevisionState = 'in-review';
+    await a.db.transaction().execute(async (trx) => {
+      const started = await this.workflow.startRequest(trx, ctx, {
+        requestType: REVIEW_REQUEST, subject: { module: 'engineering', type: 'revision', id, title: `${d.number} rev ${r.code} — ${d.title}`.slice(0, 300) },
+        context: { projectId: a.project.id, legalEntityId: a.project.legalEntityId, orgUnitId: a.project.orgUnitId, operationalUnitId: null, amount: null, currency: null, fields: { discipline: d.discipline } },
+      });
+      next = started.state.status === 'approved' ? 'approved' : 'in-review';
+      await trx.updateTable('eng_revisions').set((eb) => ({ state: next, request_id: toBin(started.requestId), history: this.hist(r, a.me, 'submit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.revision.submitted', objectModule: 'engineering', objectType: 'revision', objectId: id, projectId: a.project.id, changes: { document: d.number, code: r.code } });
+      await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null], a.me);
+    });
+    return { state: next };
+  }
+
+  /* the approval engine decided: the revision follows (run by the workflow event handlers) */
+  async onRequestClosed(ctx: RequestContext, subject: { module: string; type: string; id: string }): Promise<void> {
+    if (subject.module !== 'engineering' || subject.type !== 'revision') return;
+    const db = this.database.tenant(ctx);
+    const r = await db.selectFrom('eng_revisions').selectAll().where('id', '=', toBin(subject.id)).executeTakeFirst();
+    if (!r || r.state !== 'in-review' || !r.request_id) return;
+    const st = (await this.workflow.statuses(db, [fromBin(r.request_id)])).get(fromBin(r.request_id));
+    if (!st || st.status === 'in_progress') return;
+    const step = st.status === 'approved' ? 'approve' : 'return';
+    const next = revisionTarget(step, 'in-review')!;
+    const ret = step === 'return' ? await this.workflow.lastReturn(db, fromBin(r.request_id)) : null;
+    const by = ret?.actor ?? 'system';
+    const u = await db.updateTable('eng_revisions').set((eb) => ({ state: next, history: this.hist(r, by, step === 'approve' ? 'approved' : st.status === 'withdrawn' ? 'withdrawn' : 'returned', ret?.reason ?? null), version: eb('version', '+', 1) }))
+      .where('id', '=', r.id).where('state', '=', 'in-review').executeTakeFirst();
+    if (Number(u.numUpdatedRows) !== 1) return;
+    const d = await db.selectFrom('eng_documents').select(['number', 'project_id', 'activity_id']).where('id', '=', r.document_id).executeTakeFirstOrThrow();
+    await this.progress(db, ctx, fromBin(d.project_id), [d.activity_id ? fromBin(d.activity_id) : null], by === 'system' ? fromBin(r.author_user_id) : by);
+    await this.notifications.notify(db, { recipientUserId: fromBin(r.author_user_id), kind: step === 'approve' ? 'engineering.revision.approved' : 'engineering.revision.returned', title: `${d.number} rev ${r.code}`,
+      body: step === 'approve' ? 'Approved inside the company; ready for a transmittal' : ret?.reason ?? 'Returned', link: `/eng/doc/${fromBin(r.document_id)}` });
+  }
+
+  async cancelRevision(ctx: RequestContext, id: string, reason: string): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.revRow(db0, id);
+    const d = await this.docRow(db0, fromBin(r.document_id));
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Cancelling revisions');
+    if (revisionTarget('cancel', r.state) === null) throw state('An issued revision is never cancelled: issue a new one');
+    await a.db.transaction().execute(async (trx) => {
+      if (r.state === 'in-review' && r.request_id) await this.workflow.cancelRequest(trx, ctx, fromBin(r.request_id), reason);
+      await trx.updateTable('eng_revisions').set((eb) => ({ state: 'cancelled', history: this.hist(r, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.revision.cancelled', objectModule: 'engineering', objectType: 'revision', objectId: id, projectId: a.project.id, changes: { reason } });
+      await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null], a.me);
+    });
+  }
+
+  /* a revision's file, after the project's check (a cancelled or superseded revision stays readable: it is history) */
+  async revisionFile(ctx: RequestContext, revisionId: string, fileId: string) {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.revRow(db0, revisionId);
+    const d = await this.docRow(db0, fromBin(r.document_id));
+    await this.access(ctx, fromBin(d.project_id));
+    return this.documents.read(ctx, fileId, REV_OWNER(revisionId));
+  }
+
+  /* ---------------------------------------------------------------- comments (comment resolution sheet) */
+  private commentView(c: Row) {
+    return { id: fromBin(c.id), revisionId: fromBin(c.revision_id), documentId: fromBin(c.document_id), seq: Number(c.seq), source: c.source, text: c.text, responsible: c.responsible_user_id ? fromBin(c.responsible_user_id) : null,
+      dueOn: day(c.due_on), state: c.state, response: c.response ?? null, responseKind: c.response_kind ?? null, overdue: c.state === 'open' && !!c.due_on && day(c.due_on)! < today(), history: json<Step[]>(c.history, []), version: Number(c.version) };
+  }
+  async addComment(ctx: RequestContext, revisionId: string, b: { source: 'client' | 'consultant' | 'internal'; text: string; responsibleUserId?: string | null; dueOn?: string | null }): Promise<{ id: string }> {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.revRow(db0, revisionId);
+    const d = await this.docRow(db0, fromBin(r.document_id));
+    const a = await this.access(ctx, fromBin(d.project_id));
+    if (!(a.manage || a.approve || a.send)) throw denied('Writing comments');
+    if (r.state === 'cancelled' || r.state === 'draft') throw state('Comments are written on a revision under review or issued');
+    if (!b.text.trim()) throw invalid('Write the comment');
+    const id = uuidv7();
+    await a.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('eng_revisions').select('id').where('id', '=', r.id).forUpdate().executeTakeFirst();
+      const last = await trx.selectFrom('eng_comments').select((eb) => eb.fn.max('seq').as('n')).where('revision_id', '=', r.id).executeTakeFirst();
+      await trx.insertInto('eng_comments').values({ id: toBin(id), revision_id: r.id, document_id: r.document_id, seq: Number(last?.n ?? 0) + 1, source: b.source, text: b.text.trim(), responsible_user_id: b.responsibleUserId ? toBin(b.responsibleUserId) : null,
+        due_on: b.dueOn || null, state: 'open', history: this.hist(null, a.me, 'raise', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.comment.raised', objectModule: 'engineering', objectType: 'comment', objectId: id, projectId: a.project.id, changes: { document: d.number, rev: r.code, source: b.source } });
+      if (b.responsibleUserId && b.responsibleUserId !== a.me) await this.notifications.notify(trx, { recipientUserId: b.responsibleUserId, kind: 'engineering.comment.assigned', title: `${d.number} rev ${r.code}`, body: b.text.trim().slice(0, 200), link: `/eng/doc/${fromBin(d.id)}` });
+    });
+    return { id };
+  }
+  async commentStep(ctx: RequestContext, id: string, b: { step: CommentStep; response?: string | null; responseKind?: 'accepted' | 'not-accepted' | null; note?: string | null; expectedVersion: number }): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const c = await db0.selectFrom('eng_comments').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!c) throw notFound();
+    const d = await this.docRow(db0, fromBin(c.document_id));
+    const a = await this.access(ctx, fromBin(d.project_id));
+    /* the author's side answers; the reviewing side closes or reopens */
+    if (b.step === 'answer' ? !a.manage : !(a.approve || a.send)) throw denied(b.step === 'answer' ? 'Answering comments' : 'Closing comments');
+    const next = commentTarget(b.step, c.state);
+    if (!next) throw state(`"${b.step}" is not possible from "${c.state}"`);
+    if (Number(c.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The comment was changed meanwhile; reload');
+    if (b.step === 'answer' && (!b.response?.trim() || !b.responseKind)) throw invalid('Give the answer and whether it is accepted');
+    if (b.step === 'answer' && b.responseKind === 'not-accepted' && (b.response?.trim().length ?? 0) < 10) throw invalid('Say why the comment is not accepted');
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_comments').set((eb) => ({ state: next, ...(b.step === 'answer' ? { response: b.response!.trim(), response_kind: b.responseKind } : {}), history: this.hist(c, a.me, b.step, b.note?.trim() || null), updated_by: toBin(a.me), version: eb('version', '+', 1) }))
+        .where('id', '=', c.id).where('version', '=', b.expectedVersion).execute();
+      await this.audit.record(trx, ctx, { action: `engineering.comment.${b.step}`, objectModule: 'engineering', objectType: 'comment', objectId: id, projectId: a.project.id, changes: { from: c.state, to: next } });
+    });
+  }
+  /* the comment register of the project: every comment with its document */
+  async comments(ctx: RequestContext, projectId: string) {
+    const a = await this.access(ctx, projectId);
+    const rows = await a.db.selectFrom('eng_comments as c').innerJoin('eng_documents as d', 'd.id', 'c.document_id').innerJoin('eng_revisions as r', 'r.id', 'c.revision_id').selectAll('c').select(['d.number as doc_number', 'd.title as doc_title', 'r.code as rev_code'])
+      .where('d.project_id', '=', toBin(projectId)).orderBy('c.created_at', 'desc').limit(2000).execute();
+    return { items: rows.map((c) => ({ ...this.commentView(c), documentNumber: c.doc_number as string, documentTitle: c.doc_title as string, revisionCode: c.rev_code as string })), names: await this.names(rows.map((c) => (c.responsible_user_id ? fromBin(c.responsible_user_id) : ''))), can: { manage: a.manage, close: a.approve || a.send } };
+  }
+
+  /* ---------------------------------------------------------------- transmittals */
+  private transmittalView(t: Row, lines: Row[], td: string) {
+    const ls = lines.filter((l) => Buffer.compare(l.transmittal_id, t.id) === 0).map((l) => ({ id: fromBin(l.id), documentId: fromBin(l.document_id), revisionId: fromBin(l.revision_id), number: l.doc_number as string, title: l.doc_title as string, code: l.rev_code as string,
+      sheets: l.sheets === null ? null : Number(l.sheets), copies: l.copies === null ? null : Number(l.copies), clientCode: (l.client_code ?? null) as ClientCode | null, answeredOn: day(l.answered_on), answerRef: l.answer_ref ?? null }));
+    const st = transmittalStatus({ state: t.state, dueOn: day(t.due_on), lines: ls.map((l) => ({ documentId: l.documentId, revisionId: l.revisionId, clientCode: l.clientCode })) }, td);
+    return { id: fromBin(t.id), number: t.number ?? null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), version: Number(t.version) };
+  }
+  private async lines(db: Kysely<any>, ids: Buffer[]) {
+    if (!ids.length) return [] as Row[];
+    return db.selectFrom('eng_transmittal_lines as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').innerJoin('eng_revisions as r', 'r.id', 'l.revision_id').selectAll('l').select(['d.number as doc_number', 'd.title as doc_title', 'r.code as rev_code'])
+      .where('l.transmittal_id', 'in', ids).orderBy('d.number').execute();
+  }
+  async transmittals(ctx: RequestContext, projectId: string) {
+    const a = await this.access(ctx, projectId);
+    const rows = await a.db.selectFrom('eng_transmittals').selectAll().where('project_id', '=', toBin(projectId)).orderBy('created_at', 'desc').execute();
+    const ls = await this.lines(a.db, rows.map((r) => r.id));
+    /* the revisions ready to go: approved inside the company, not yet on a transmittal */
+    const ready = await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.code', 'd.id as doc_id', 'd.number', 'd.title'])
+      .where('d.project_id', '=', toBin(projectId)).where('d.status', '=', 'active').where('r.state', '=', 'approved').orderBy('d.number').execute();
+    const t = today();
+    return { items: rows.map((r) => this.transmittalView(r, ls, t)), ready: ready.map((r) => ({ revisionId: fromBin(r.id), documentId: fromBin(r.doc_id), number: r.number as string, title: r.title as string, code: r.code as string })),
+      settings: await this.settings(a.db, projectId), can: { send: a.send } };
+  }
+  async transmittal(ctx: RequestContext, id: string) {
+    const db0 = this.database.tenant(ctx);
+    const t = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t) throw notFound();
+    const a = await this.access(ctx, fromBin(t.project_id));
+    return { project: a.project, transmittal: this.transmittalView(t, await this.lines(a.db, [t.id]), today()), names: await this.names(json<Step[]>(t.history, []).map((h) => h.by)), can: { send: a.send } };
+  }
+  async createTransmittal(ctx: RequestContext, projectId: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[] }): Promise<{ id: string }> {
+    const a = await this.access(ctx, projectId);
+    if (!a.send) throw denied('Preparing transmittals');
+    if (!b.recipient.trim()) throw invalid('Name the recipient');
+    const id = uuidv7();
+    await a.db.transaction().execute(async (trx) => {
+      await trx.insertInto('eng_transmittals').values({ id: toBin(id), project_id: toBin(projectId), number: null, recipient: b.recipient.trim(), via: b.via, purpose: b.purpose, note: b.note?.trim() || null, state: 'draft', history: this.hist(null, a.me, 'prepare', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.putLines(trx, a, id, b.lines);
+      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.prepared', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId, changes: { recipient: b.recipient, purpose: b.purpose, lines: b.lines.length } });
+    });
+    return { id };
+  }
+  private async putLines(trx: Kysely<any>, a: Access, id: string, lines: { revisionId: string; sheets?: number | null; copies?: number | null }[]): Promise<void> {
+    await trx.deleteFrom('eng_transmittal_lines').where('transmittal_id', '=', toBin(id)).execute();
+    for (const l of lines) {
+      const r = await trx.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.document_id', 'd.project_id']).where('r.id', '=', toBin(l.revisionId)).executeTakeFirst();
+      if (!r || fromBin(r.project_id) !== a.project.id) throw invalid('A revision of another project');
+      try {
+        await trx.insertInto('eng_transmittal_lines').values({ id: toBin(uuidv7()), transmittal_id: toBin(id), document_id: r.document_id, revision_id: r.id, sheets: l.sheets ?? null, copies: l.copies ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw invalid('A document appears twice on the transmittal', ['duplicate-document']); throw e; }
+    }
+  }
+  async updateTransmittal(ctx: RequestContext, id: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[]; expectedVersion: number }): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const t = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t) throw notFound();
+    const a = await this.access(ctx, fromBin(t.project_id));
+    if (!a.send) throw denied('Preparing transmittals');
+    if (t.state !== 'draft') throw state('A sent transmittal does not change');
+    if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_transmittals').set((eb) => ({ recipient: b.recipient.trim(), via: b.via, purpose: b.purpose, note: b.note?.trim() || null, history: this.hist(t, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      await this.putLines(trx, a, id, b.lines);
+    });
+  }
+
+  /* Sending: the number from the numbering service, every revision issued with the transmittal's purpose, every earlier
+     issued revision of those documents superseded, all in one transaction (two transmittals cannot issue the same
+     revision: the revision row is locked and must still be "approved"). */
+  async send(ctx: RequestContext, id: string, b: { sentOn: string; dueOn?: string | null; expectedVersion: number }): Promise<{ number: string }> {
+    const db0 = this.database.tenant(ctx);
+    const t0 = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t0) throw notFound();
+    const a = await this.access(ctx, fromBin(t0.project_id));
+    if (!a.send) throw denied('Sending transmittals');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.sentOn)) throw invalid('Give the date it was sent');
+    const settings = await this.settings(a.db, a.project.id);
+    const dueOn = b.dueOn ?? (t0.purpose === 'IFR' || t0.purpose === 'IFA' ? addDays(b.sentOn, settings.answerDays) : null);
+    return a.db.transaction().execute(async (trx) => {
+      const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
+      if (t.state !== 'draft') throw state('Already sent');
+      if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
+      const ls = await trx.selectFrom('eng_transmittal_lines').selectAll().where('transmittal_id', '=', t.id).execute();
+      const revs = ls.length ? await trx.selectFrom('eng_revisions').selectAll().where('id', 'in', ls.map((l) => l.revision_id)).forUpdate().execute() : [];
+      const docs = ls.length ? await trx.selectFrom('eng_documents').select(['id', 'status']).where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
+      if (docs.some((d) => d.status !== 'active')) throw state('A cancelled document is on the transmittal');
+      const issues = transmittalIssues({ lines: ls.map((l) => ({ documentId: fromBin(l.document_id), revisionState: revs.find((r) => Buffer.compare(r.id, l.revision_id) === 0)?.state ?? 'draft' })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
+      if (issues.length) throw invalid('The transmittal cannot be sent', issues);
+      const number = await this.numbering.next(trx, {
+        documentType: 'eng.transmittal', scope: { projectId: a.project.id, operationalUnitId: null, legalEntityId: a.project.legalEntityId, orgUnitId: a.project.orgUnitId }, date: b.sentOn, vars: { PRJ: a.project.code }, owner: { module: 'engineering', type: 'transmittal', id },
+        fallback: { scope: { type: 'project', id: a.project.id }, pattern: '{PRJ}-TR-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
+      });
+      for (const r of revs) {
+        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').execute();
+        for (const o of older) await trx.updateTable('eng_revisions').set((eb) => ({ state: 'superseded', history: this.hist(o, a.me, 'superseded', `${number} rev ${r.code}`), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
+        await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', purpose: t.purpose, issued_on: b.sentOn, transmittal_id: t.id, history: this.hist(r, a.me, 'issue', number), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      }
+      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.sent', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { number, purpose: t.purpose, lines: ls.length, dueOn } });
+      const acts = ls.length ? await trx.selectFrom('eng_documents').select('activity_id').where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
+      await this.progress(trx, ctx, a.project.id, acts.map((x) => (x.activity_id ? fromBin(x.activity_id) : null)), a.me);
+      await this.outbox.publish(trx, ctx, { type: 'engineering.revision.issued', aggregateType: 'transmittal', aggregateId: id, payload: { projectId: a.project.id, number, purpose: t.purpose, revisions: revs.map((r) => fromBin(r.id)) } });
+      return { number };
+    });
+  }
+
+  /* the client's answer, document by document (one code vocabulary); the transmittal is answered when every line is */
+  async answer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[]; comments?: { lineId: string; text: string }[]; expectedVersion: number }): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const t0 = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t0) throw notFound();
+    const a = await this.access(ctx, fromBin(t0.project_id));
+    if (!a.send) throw denied('Recording the client\'s answer');
+    if (t0.state !== 'sent' && t0.state !== 'answered') throw state('Only a sent transmittal is answered');
+    await a.db.transaction().execute(async (trx) => {
+      const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
+      if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
+      const ls = await trx.selectFrom('eng_transmittal_lines').selectAll().where('transmittal_id', '=', t.id).execute();
+      for (const x of b.lines) {
+        const l = ls.find((y) => fromBin(y.id) === x.lineId);
+        if (!l) throw invalid('A line of another transmittal');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(x.answeredOn) || (t.sent_on && x.answeredOn < day(t.sent_on)!)) throw invalid('The answer comes on or after the day it was sent');
+        await trx.updateTable('eng_transmittal_lines').set({ client_code: x.code, answered_on: x.answeredOn, answer_ref: x.ref?.trim() || null, updated_by: toBin(a.me) }).where('id', '=', l.id).execute();
+        const r = await trx.selectFrom('eng_revisions').selectAll().where('id', '=', l.revision_id).executeTakeFirstOrThrow();
+        await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, a.me, `client:${x.code}`, x.ref?.trim() || null), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+        l.client_code = x.code;
+      }
+      /* the client's comments go to the comment resolution sheet of the revision */
+      for (const c of b.comments ?? []) {
+        const l = ls.find((y) => fromBin(y.id) === c.lineId);
+        if (!l || !c.text.trim()) continue;
+        const last = await trx.selectFrom('eng_comments').select((eb) => eb.fn.max('seq').as('n')).where('revision_id', '=', l.revision_id).executeTakeFirst();
+        await trx.insertInto('eng_comments').values({ id: toBin(uuidv7()), revision_id: l.revision_id, document_id: l.document_id, seq: Number(last?.n ?? 0) + 1, source: 'client', text: c.text.trim().slice(0, 2000), state: 'open', history: this.hist(null, a.me, 'raise', t.number ?? null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      }
+      const all = ls.every((l) => l.client_code !== null && l.client_code !== undefined);
+      await trx.updateTable('eng_transmittals').set((eb) => ({ state: all ? 'answered' : 'sent', history: this.hist(t, a.me, 'answer', `${b.lines.length}`), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      const acts = ls.length ? await trx.selectFrom('eng_documents').select('activity_id').where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
+      await this.progress(trx, ctx, a.project.id, acts.map((x) => (x.activity_id ? fromBin(x.activity_id) : null)), a.me);
+      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.answered', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { lines: b.lines.map((l) => ({ line: l.lineId, code: l.code })) } });
+    });
+  }
+  async cancelTransmittal(ctx: RequestContext, id: string, reason: string): Promise<void> {
+    const db0 = this.database.tenant(ctx);
+    const t = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t) throw notFound();
+    const a = await this.access(ctx, fromBin(t.project_id));
+    if (!a.send) throw denied('Cancelling transmittals');
+    if (t.state !== 'draft') throw state('A sent transmittal is not cancelled: what was sent stays on record');
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'cancelled', history: this.hist(t, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.cancelled', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { reason } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- the module's home */
+  async overview(ctx: RequestContext, projectId: string) {
+    const reg = await this.register(ctx, projectId);
+    const a = await this.access(ctx, projectId);
+    const tr = await this.transmittals(ctx, projectId);
+    const live = reg.items.filter((i) => i.status === 'active');
+    const byDiscipline = [...new Set(live.map((i) => i.discipline))].sort().map((k) => {
+      const xs = live.filter((i) => i.discipline === k);
+      return { discipline: k, documents: xs.length, progress: registerProgress(xs.map((i) => ({ weight: i.weight, progress: i.progress }))) ?? 0 };
+    });
+    const openComments = await a.db.selectFrom('eng_comments as c').innerJoin('eng_documents as d', 'd.id', 'c.document_id').select(['c.state', 'c.due_on', 'c.responsible_user_id']).where('d.project_id', '=', toBin(projectId)).where('c.state', '!=', 'closed').execute();
+    const t = today();
+    const waitingMe = live.filter((i) => i.latest?.state === 'in-review' && i.latest.requestId);
+    const mine = waitingMe.length ? await Promise.all(waitingMe.map(async (i) => ((await this.workflow.isParticipant(a.db, [i.latest!.requestId!], a.me)) ? i : null))) : [];
+    return {
+      project: reg.project,
+      indicators: {
+        documents: live.length, progress: registerProgress(live.map((i) => ({ weight: i.weight, progress: i.progress }))), inReview: live.filter((i) => i.latest?.state === 'in-review').length,
+        ready: tr.ready.length, withClient: live.filter((i) => i.latest?.status === 'with-client' || i.latest?.status === 'client-overdue').length,
+        overdueAnswers: tr.items.filter((x) => x.overdue).length, late: live.filter((i) => i.late).length,
+        openComments: openComments.filter((c) => c.state === 'open').length, overdueComments: openComments.filter((c) => c.state === 'open' && c.due_on && day(c.due_on)! < t).length,
+        forConstruction: live.filter((i) => i.construction.usable).length,
+      },
+      byDiscipline,
+      work: [
+        ...mine.filter(Boolean).map((i) => ({ kind: 'review' as const, id: i!.id, label: `${i!.number} rev ${i!.latest!.code}`, sub: i!.title })),
+        ...(a.send ? tr.ready.map((r) => ({ kind: 'transmit' as const, id: r.documentId, label: `${r.number} rev ${r.code}`, sub: r.title })) : []),
+        ...tr.items.filter((x) => x.overdue).map((x) => ({ kind: 'chase' as const, id: x.id, label: x.number ?? '', sub: x.recipient })),
+        ...(a.manage ? openComments.filter((c) => c.state === 'open' && c.responsible_user_id && fromBin(c.responsible_user_id) === a.me).length ? [{ kind: 'comments' as const, id: projectId, label: String(openComments.filter((c) => c.state === 'open' && c.responsible_user_id && fromBin(c.responsible_user_id) === a.me).length), sub: '' }] : [] : []),
+      ].slice(0, 40),
+      can: reg.can,
+    };
+  }
+
+  /* ---------------------------------------------------------------- what site and quality build from (public-api) */
+  /* The project's documents with their construction verdict: the current revision issued for construction (and approved
+     by the client where required) or the reason it is not usable. No permission check: the calling module checks its
+     own (site, quality), and only what this returns is shown. */
+  async constructionSet(db: Kysely<any>, projectId: string): Promise<{ documentId: string; number: string; title: string; discipline: string; usable: boolean; reason: string | null; revisionId: string | null; code: string | null }[]> {
+    const docs = await db.selectFrom('eng_documents').selectAll().where('project_id', '=', toBin(projectId)).where('status', '=', 'active').orderBy('number').execute();
+    const revs = await this.revisionsOf(db, docs.map((d) => d.id));
+    return docs.map((d) => {
+      const v = constructionUse(revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0).map((r) => this.facts(r)), Boolean(d.client_approval));
+      return { documentId: fromBin(d.id), number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null };
+    });
+  }
+  /* one document as a reference: its current revision and whether a given revision is still current */
+  async reference(db: Kysely<any>, documentId: string): Promise<{ documentId: string; number: string; title: string; currentRevisionId: string | null; currentCode: string | null; usable: boolean } | null> {
+    const d = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(documentId)).executeTakeFirst();
+    if (!d) return null;
+    const facts = (await this.revisionsOf(db, [d.id])).map((r) => this.facts(r));
+    const cur = currentRevision(facts);
+    return { documentId, number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, Boolean(d.client_approval)).usable };
+  }
+  async constructionFor(ctx: RequestContext, projectId: string) {
+    await this.access(ctx, projectId);
+    return { items: await this.constructionSet(this.database.tenant(ctx), projectId) };
+  }
+}

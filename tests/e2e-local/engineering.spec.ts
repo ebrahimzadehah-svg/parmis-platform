@@ -1,0 +1,140 @@
+import { expect, test } from '@playwright/test';
+
+/* ADR-089: engineering and document control in the browser, against the mock whose rules are the real domain
+   (tools/dev/mock-engineering-scenario.mjs). One module, one menu; a drawing from registration to "usable for
+   construction"; the client's code 3 opens a comment that blocks the next revision until answered. */
+
+test.beforeEach(async ({ request, baseURL }) => { await request.post(`${baseURL}/api/v1/__e2e/eng/reset`); });
+
+test('the module: one menu, the home with its figures, ring, disciplines, work and connections', async ({ page }) => {
+  await page.goto('/?lang=en#/eng');
+  const nav = page.getByRole('navigation', { name: 'Engineering sections' });
+  await expect(nav).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  await expect(page).toHaveURL(/project=/);
+  await expect(page.locator('[data-now-line]')).toBeVisible();
+  await expect(page.locator('[data-eng-home]')).toBeVisible();
+  await expect(page.locator('[data-figure="with-client"]')).toHaveText('1');
+  await expect(page.locator('[data-figure="construction"]')).toHaveText('1');
+  await expect(page.locator('[data-eng-ring] [data-ring]')).toBeVisible();
+  await expect(page.locator('[data-links] [data-flow] > svg > path')).toHaveCount(3);
+  for (const [name, view] of [['Document register (MDR)', 'register'], ['Transmittals', 'transmittals'], ['Comment sheet', 'comments'], ['For construction', 'construction'], ['Project settings', 'settings']] as const) {
+    await nav.getByRole('button', { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`view=${view}`));
+    await expect(nav.getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('[data-boundary="failed"]')).toHaveCount(0);
+  }
+});
+
+test('a drawing from registration to usable for construction, through review, transmittals and the client\'s answers', async ({ page, baseURL }) => {
+  await page.goto('/?lang=en#/eng?view=register');
+  await page.locator('[data-new-doc]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Document number').fill('a-ar-dwg-010');
+  await dlg.getByLabel('Title').fill('Ground floor plan');
+  await dlg.getByLabel('Discipline').selectOption('AR');
+  /* ADR-089: its progress drives an activity of the schedule */
+  await dlg.getByLabel('Schedule activity').selectOption({ label: 'E1 — طراحی سازه' });
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  /* the number is written in capitals; the new document opens */
+  await expect(page.locator('[data-eng-document="A-AR-DWG-010"]')).toBeVisible();
+  await expect(page.locator('[data-not-usable="not-issued"]')).toBeVisible();
+  await expect(page.locator('[data-doc-activity]')).toContainText('E1');
+
+  /* revision A with its file */
+  await page.locator('[data-new-revision]').click();
+  await expect(page.getByRole('dialog').getByLabel('Revision code')).toHaveValue('A');
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'A-AR-DWG-010-A.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Save the revision' }).click();
+  await expect(page.locator('[data-revision="A"]')).toBeVisible();
+  await page.locator('[data-submit]').click();
+  await expect(page.locator('[data-status="internal-review"]').first()).toBeVisible();
+
+  /* the approval engine approves (lead, then project manager); the revision waits for a transmittal */
+  const docId = (await page.url()).split('/').pop()!;
+  const revs = await (await page.request.get(`${baseURL}/api/v1/engineering/documents/${docId}`)).json();
+  await page.request.post(`${baseURL}/api/v1/__e2e/eng/approve/${revs.revisions[0].id}`);
+  await page.reload();
+  await expect(page.locator('[data-status="ready"]').first()).toBeVisible();
+
+  /* a transmittal for approval: numbered when sent, 14 days to answer */
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await expect(page.locator('[data-ready]')).toContainText('A-AR-DWG-010');
+  await page.locator('[data-new-transmittal]').click();
+  await page.getByRole('dialog').getByLabel('To').fill('Client engineering');
+  await page.getByRole('dialog').getByLabel('Purpose').selectOption('IFA');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-eng-transmittal="draft"]')).toBeVisible();
+  await page.locator('[data-send]').click();
+  await page.getByRole('dialog').getByLabel('Sent on').fill('2026-12-01');
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('[data-eng-transmittal="A-TR-0002"]')).toBeVisible();
+  await expect(page.locator('[data-tr-state="sent"]')).toBeVisible();
+
+  /* the client answers 3 with a comment: it goes to the comment sheet and blocks the next revision */
+  await page.locator('[data-record-answer]').click();
+  const ans = page.getByRole('dialog');
+  await ans.getByLabel('Code A-AR-DWG-010').selectOption('3');
+  await ans.getByLabel('Client\'s comment (goes to the comment sheet)').fill('Stair width below the code');
+  await ans.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-code="3"]')).toBeVisible();
+  await page.locator('[data-tr-line="A-AR-DWG-010"] a').click();
+  await expect(page.locator('[data-status="revise-resubmit"]').first()).toBeVisible();
+  await expect(page.locator('[data-comment-state="open"]')).toHaveCount(1);
+  await page.locator('[data-new-revision]').click();
+  await expect(page.getByRole('dialog').getByLabel('Revision code')).toHaveValue('B');
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'B.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Save the revision' }).click();
+  await page.locator('[data-submit]').click();
+  await expect(page.getByText('Answer every comment of the previous revision first')).toBeVisible();
+
+  /* answered, then B goes to review, is approved and issued for construction: A is superseded */
+  await page.locator('[data-answer-comment]').click();
+  await page.getByRole('dialog').getByLabel('Answer').fill('Stair widened to 1.20 m');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-comment-state="answered"]')).toHaveCount(1);
+  await page.locator('[data-submit]').click();
+  const revs2 = await (await page.request.get(`${baseURL}/api/v1/engineering/documents/${docId}`)).json();
+  await page.request.post(`${baseURL}/api/v1/__e2e/eng/approve/${revs2.revisions.at(-1).id}`);
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await page.locator('[data-new-transmittal]').click();
+  await page.getByRole('dialog').getByLabel('To').fill('Client engineering');
+  await page.getByRole('dialog').getByLabel('Purpose').selectOption('IFC');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.locator('[data-send]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('[data-eng-transmittal="A-TR-0003"]')).toBeVisible();
+
+  /* waiting for the client's approval, then usable for construction */
+  await page.goto('/?lang=en#/eng?view=construction');
+  await expect(page.locator('[data-construction-doc="A-AR-DWG-010"]')).toHaveAttribute('data-usable', 'no');
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await page.locator('[data-transmittal="A-TR-0003"] [data-row-link]').click();
+  await page.locator('[data-record-answer]').click();
+  await page.getByRole('dialog').getByLabel('Code A-AR-DWG-010').selectOption('1');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.goto('/?lang=en#/eng?view=construction');
+  await expect(page.locator('[data-construction-doc="A-AR-DWG-010"]')).toHaveAttribute('data-usable', 'yes');
+  await expect(page.locator('[data-construction-doc="A-AR-DWG-010"]')).toContainText('rev. B');
+  await page.goto(`/?lang=en#/eng/doc/${docId}`);
+  await expect(page.locator('[data-revision="A"]')).toContainText('Superseded');
+});
+
+test('the register keeps its filters in the address and every row opens from the keyboard', async ({ page }) => {
+  await page.goto('/?lang=en#/eng?view=register&disc=ME');
+  await expect(page.locator('[data-doc]')).toHaveCount(1);
+  const link = page.locator('[data-doc="A-ME-SPC-002"] [data-row-link]');
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-eng-document="A-ME-SPC-002"]')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/disc=ME/);
+  await expect(page.locator('[data-doc]')).toHaveCount(1);
+});
+
+test('the module in Persian and French: labels of the codes and states are translated', async ({ page }) => {
+  for (const [lang, txt] of [['fa', 'نزد کارفرما'], ['fr', 'Chez le client']] as const) {
+    await page.goto(`/?lang=${lang}#/eng?view=register`);
+    await expect(page.locator('[data-doc="A-ME-SPC-002"] [data-status]')).toContainText(txt);
+  }
+});

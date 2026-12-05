@@ -4,6 +4,7 @@
 import http from 'node:http';
 import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
 import { ncrRoutes } from './mock-ncr-scenario.mjs';
+import { engineeringRoutes } from './mock-engineering-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
   { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
@@ -13,7 +14,8 @@ const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-700
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
 const perms = ['hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
-  'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view'];
+  'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view',
+  'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
 const Lz = (fa, en, fr) => ({ fa, en, fr });
@@ -274,7 +276,7 @@ const routes = [
     { id: 'lv1', person: { userId: 'u2', name: null }, type: 'annual', from: '2027-03-01', to: '2027-03-03', days: 3, submission: { id: 'f-lv1', number: 'LV-0007' }, status: 'approved', approvedAt: '2027-02-20 09:00:00' },
     { id: 'lv2', person: { userId: null, name: 'Reza Ahmadi (site worker)' }, type: 'sick', from: '2027-02-10', to: null, days: 1, submission: { id: 'f-lv2', number: 'LV-0005' }, status: 'cancelled', approvedAt: '2027-02-09 09:00:00' },
   ] }]],
-  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr'] }]],
+  ['GET', /^\/company-core\/me\/access$/, () => [200, { tenantId: 't1', membershipId: 'm1', permissions: perms, accessMode: 'full', modules: ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr', 'engineering'] }]],
   ['GET', /^\/company-core\/projects$/, () => [200, { items: [project] }]],
   ['GET', /^\/company-core\/projects\/[^/]+$/, () => [200, project]],
   ['GET', /^\/company-core\/people$/, () => [200, { items: [{ userId: U1, displayName: names[U1] }, { userId: U2, displayName: names[U2] }] }]],
@@ -496,7 +498,9 @@ const routes = [
   ['GET', /./, () => [200, { items: [] }]],
   ['POST', /./, () => [200, { ok: true }]], ['PUT', /./, () => [204, null]], ['DELETE', /./, () => [204, null]],
 ];
-routes.unshift(...scenarioRoutes, ...ncrRoutes);
+routes.unshift(...scenarioRoutes, ...ncrRoutes, ...engineeringRoutes,
+  /* a file sent by the file field: synthetic metadata only (ADR-089 tests attach a drawing) */
+  ['POST', /^\/documents\/uploads$/, () => [201, { id: `f${Date.now().toString(36)}`, name: 'drawing.pdf', mime: 'application/pdf', kind: 'pdf', size: 1000, warning: null }]]);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
     const path = req.url.replace(/^\/v1/, '');
@@ -505,4 +509,4 @@ http.createServer((req, res) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(body === null ? '' : JSON.stringify(body));
   });
-}).listen(3998, '127.0.0.1');
+}).listen(Number(process.env.MOCK_PORT ?? 3998), '127.0.0.1');

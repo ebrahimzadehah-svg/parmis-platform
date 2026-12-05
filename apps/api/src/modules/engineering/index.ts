@@ -1,0 +1,33 @@
+import type { EventHandler, PaxModule } from '../../kernel/module';
+import { EngineeringService, REVIEW_REQUEST } from './application/engineering.service';
+import { EngineeringController } from './http/engineering.controller';
+import { manifest } from './manifest';
+import { engineeringCore } from './migrations/0100_engineering_core';
+
+/* a revision follows its internal review */
+const follow: EventHandler = async (e, c) => {
+  const p = e.payload as { subject?: { module: string; type: string; id: string } };
+  if (p.subject) await c.get<EngineeringService>(EngineeringService).onRequestClosed(c.ctx, p.subject);
+};
+
+/* Engineering and document control (ADR-089) */
+export const engineeringModule: PaxModule = {
+  manifest,
+  controllers: [EngineeringController],
+  providers: [EngineeringService],
+  migrations: { '0100_engineering_core': engineeringCore },
+  /* the internal review: the discipline lead, then the project manager (the company may change the route) */
+  requestTypes: [{
+    key: REVIEW_REQUEST, money: false, approvePermission: 'engineering.document.approve',
+    template: { name: 'Document review', version: { thresholds: {}, options: { merge: true, same: true, allowSelfWhenNoOther: false }, stages: [
+      { key: 'lead', name: 'Discipline lead', kind: 'approve', completion: 'one', groups: [{ label: 'Engineering lead', resolver: 'role:engineering-lead' }], slaDays: 3 },
+      { key: 'pm', name: 'Project manager', kind: 'approve', completion: 'one', groups: [{ label: 'Project manager', resolver: 'role:project-manager' }], slaDays: 2 },
+    ] } },
+  }],
+  eventHandlers: {
+    'workflow.request.decided': { 'engineering-revision': follow },
+    'workflow.request.returned': { 'engineering-revision': follow },
+    'workflow.request.withdrawn': { 'engineering-revision': follow },
+    'workflow.request.cancelled': { 'engineering-revision': follow },
+  },
+};

@@ -347,6 +347,12 @@ export class ScheduleService {
     }));
     /* steps decide the percentage; a calendar must be one of the schedule's */
     for (const a of acts) if (a.steps && !a.actualFinish) a.progress = stepsPct(a.steps) ?? a.progress;
+    /* ADR-089: an activity whose progress comes from engineering's documents keeps it; the plan may change around it */
+    const driven = await this.drivenActivities(trx, projectId);
+    if (driven.size) {
+      const kept = await trx.selectFrom('pc_activities').select(['id', 'progress', 'actual_start', 'actual_finish']).where('project_id', '=', toBin(projectId)).where('id', 'in', [...driven].map(toBin)).execute();
+      for (const k of kept) { const a = acts.find((x) => x.id === fromBin(k.id)); if (a) { a.progress = Number(k.progress); a.actualStart = day(k.actual_start); a.actualFinish = day(k.actual_finish); } }
+    }
     const calIds = new Set(settings.calendars.map((c) => c.id));
     const badCal = acts.filter((a) => a.calendarId && !calIds.has(a.calendarId));
     if (badCal.length) throw new ProblemException(422, 'unknown-calendar', 'An activity names a calendar that is not one of the schedule\'s', {}, badCal.map((a) => ({ path: 'calendarId', message: a.id })));
@@ -490,9 +496,14 @@ export class ScheduleService {
       const acts = await this.load(trx, s.id);
       const before = acts.map((a) => ({ ...a }));
       const byId = new Map(acts.map((a) => [a.id, a]));
+      const driven = await this.drivenActivities(trx, projectId);
       for (const it of body.items) {
         const a = byId.get(it.id);
         if (!a) throw new ProblemException(404, 'not-found', 'Not found');
+        /* ADR-089: its progress comes from its documents (one source per activity, AUD-009 G3) */
+        if (driven.has(a.id) && (it.progress !== a.progress || (it.actualStart ?? null) !== (a.actualStart ?? null) || (it.actualFinish ?? null) !== (a.actualFinish ?? null))) {
+          throw new ProblemException(409, 'progress-from-documents', 'The progress of this activity comes from its engineering documents', {}, [{ path: 'activity', message: a.code }]);
+        }
         if (it.actualFinish && it.actualStart && it.actualFinish < it.actualStart) throw invalid([{ code: 'finish-before-start', activityIds: [a.id] }]);
         if ((it.actualStart && it.actualStart > body.dataDate) || (it.actualFinish && it.actualFinish > body.dataDate)) throw invalid([{ code: 'actual-after-data-date', activityIds: [a.id] }]);
         a.progress = it.actualFinish ? 100 : it.progress; a.actualStart = it.actualStart ?? (it.progress > 0 ? a.actualStart : null); a.actualFinish = it.actualFinish;
@@ -561,7 +572,7 @@ export class ScheduleService {
   /* Progress reported by approved daily reports (event site.progress.reported): the activities named get their percent and
      actual dates, the schedule is recalculated and a progress point is recorded at the report's date (never moving the data
      date back). Nothing changes inside the closed period. Activities that are not leaves or no longer exist are skipped. */
-  async applyReportedProgress(ctx: RequestContext, projectId: string, reportDate: string, items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[], actorUserId: string): Promise<'applied' | 'no-schedule' | 'locked' | 'nothing'> {
+  async applyReportedProgress(ctx: RequestContext, projectId: string, reportDate: string, items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[], actorUserId: string, source: 'site' | 'engineering' = 'site'): Promise<'applied' | 'no-schedule' | 'locked' | 'nothing'> {
     return this.db(ctx).transaction().execute(async (trx) => {
       const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
       if (!s) return 'no-schedule';
@@ -578,6 +589,8 @@ export class ScheduleService {
         if (!a || parents.has(a.id)) continue;
         const pct = Math.max(0, Math.min(100, Math.round(it.percent * 100) / 100));
         a.progress = pct; a.actualStart = pct > 0 || it.actualStart ? (it.actualStart ?? a.actualStart) : null; a.actualFinish = pct >= 100 ? (it.actualFinish ?? reportDate) : null;
+        /* ADR-089: from now on its documents drive it */
+        if (source === 'engineering') await trx.insertInto('pc_progress_sources').values({ id: toBin(uuidv7()), project_id: toBin(projectId), activity_id: toBin(a.id), source: 'engineering', created_by: toBin(actorUserId), updated_by: toBin(actorUserId) }).onDuplicateKeyUpdate({ source: 'engineering' }).execute();
         if (a.actualStart && a.actualStart > dataDate) a.actualStart = dataDate;
         if (a.actualFinish && a.actualFinish > dataDate) a.actualFinish = dataDate;
         touched.push(a);
@@ -601,4 +614,30 @@ export class ScheduleService {
       return 'applied';
     });
   }
+
+  /* ---------------------------------------------------------------- ADR-089: engineering drives activities */
+  private async drivenActivities(db: Kysely<any>, projectId: string): Promise<Set<string>> {
+    return new Set((await db.selectFrom('pc_progress_sources').select('activity_id').where('project_id', '=', toBin(projectId)).where('source', '=', 'engineering').execute()).map((r) => fromBin(r.activity_id)));
+  }
+  /* an activity no longer linked to any document is given back to manual progress (its last progress stays) */
+  async releaseFromDocuments(ctx: RequestContext, projectId: string, activityIds: string[]): Promise<void> {
+    if (!activityIds.length) return;
+    await this.db(ctx).deleteFrom('pc_progress_sources').where('project_id', '=', toBin(projectId)).where('activity_id', 'in', activityIds.map(toBin)).execute();
+  }
+  /* the leaf activities of a project's schedule, with their baseline dates, for linking documents to them; no
+     permission check: the calling module checks its own and only lists them to someone who may see the project */
+  async linkableActivities(db: Kysely<any>, projectId: string): Promise<{ id: string; code: string; name: string; plannedStart: string | null; plannedFinish: string | null; progress: number; drivenByDocuments: boolean }[]> {
+    const s = await db.selectFrom('pc_schedules').select(['id', 'calc_result']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (!s) return [];
+    const acts = await db.selectFrom('pc_activities').select(['id', 'parent_id', 'code', 'name', 'progress', 'milestone']).where('schedule_id', '=', s.id).orderBy('sort').execute();
+    const parents = new Set(acts.map((a) => (a.parent_id ? fromBin(a.parent_id) : '')).filter(Boolean));
+    const calc = json<{ activities?: { id: string; earlyStart?: string; earlyFinish?: string; start?: string; finish?: string }[] }>(s.calc_result ?? null) ?? {};
+    const dates = new Map((calc.activities ?? []).map((x) => [x.id, x]));
+    const driven = await this.drivenActivities(db, projectId);
+    return acts.filter((a) => !parents.has(fromBin(a.id)) && !a.milestone).map((a) => {
+      const d = dates.get(fromBin(a.id));
+      return { id: fromBin(a.id), code: a.code, name: a.name, plannedStart: d?.start ?? d?.earlyStart ?? null, plannedFinish: d?.finish ?? d?.earlyFinish ?? null, progress: Number(a.progress), drivenByDocuments: driven.has(fromBin(a.id)) };
+    });
+  }
+
 }

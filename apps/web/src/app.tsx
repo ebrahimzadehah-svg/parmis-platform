@@ -49,6 +49,9 @@ import { CalendarsPage } from '@/pages/company/calendars';
 import { FinancePage, VoucherPage } from '@/pages/finance/finance';
 import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
+import { EngineeringPage } from './pages/engineering/engineering';
+import { EngDocumentPage } from './pages/engineering/document';
+import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
@@ -146,6 +149,14 @@ function Router() {
             if (second === 'checklist' && qid) return <ChecklistPage key={qid} id={qid} />;
             if (second === 'audit' && qid) return <AuditPage key={qid} id={qid} />;
             if (second === 'template' && qid) return <TemplateEditorPage key={qid} id={qid === 'new' ? null : qid} />;
+            return <NotFound />;
+          }
+          /* ADR-089: engineering and document control */
+          case 'eng': {
+            const eid = route.segments[2];
+            if (!second) return <EngineeringPage />;
+            if (second === 'doc' && eid) return <EngDocumentPage key={eid} id={eid} />;
+            if (second === 'tr' && eid) return <EngTransmittalPage key={eid} id={eid} />;
             return <NotFound />;
           }
           case 'library': return <LibraryPage />;

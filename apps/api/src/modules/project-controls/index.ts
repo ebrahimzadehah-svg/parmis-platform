@@ -22,6 +22,16 @@ import { projectControlsPeriods } from './migrations/0025_project-controls_perio
 import { projectControlsChanges } from './migrations/0026_project-controls_changes';
 import { projectControlsCalendarsWeights } from './migrations/0027_project-controls_calendars_weights';
 import { projectControlsWeeklyPlans } from './migrations/0028_project-controls_weekly_plans';
+import { projectControlsProgressSources } from './migrations/0102_project-controls_progress_sources';
+
+/* ADR-089: the documents linked to an engineering activity drive its progress; one source per activity */
+const engineeringProgress: EventHandler = async (e, c) => {
+  const p = e.payload as { projectId: string; reportDate: string; items: { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null }[]; released?: string[]; actorId: string };
+  if (!p?.projectId) return;
+  const svc = c.get<ScheduleService>(ScheduleService);
+  if (p.released?.length) await svc.releaseFromDocuments(c.ctx, p.projectId, p.released);
+  if (Array.isArray(p.items) && p.items.length) await svc.applyReportedProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'engineering');
+};
 
 /* approved daily reports drive the progress of the schedule (site 6.3); a company without a schedule is left alone */
 const siteProgress: EventHandler = async (e, c) => {
@@ -32,8 +42,8 @@ const siteProgress: EventHandler = async (e, c) => {
 
 export const projectControlsModule: PaxModule = {
   manifest,
-  eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress } },
+  eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress } },
   controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController],
   providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService],
-  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans },
+  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources },
 };

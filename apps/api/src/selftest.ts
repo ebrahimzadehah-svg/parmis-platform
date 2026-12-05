@@ -175,6 +175,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 14. Site and daily reports (PHASE6_PLAN 6.3) */
     await siteSelftest(app, mig, selftestEmails, selftestTenants);
+
+    /* 15. Engineering and document control (ADR-089) */
+    await engineeringSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -3574,6 +3577,164 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       }
     }
 
+  } finally {
+    await app.close();
+    for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
+  }
+}
+
+/* 15. Engineering and document control (ADR-089; docs/modules/ENGINEERING_DESIGN.md): a drawing from registration to
+   "usable for construction": revision with its file, internal review on the approval engine (discipline lead, then
+   project manager), transmittal for approval with its number, the client's code 3 with a comment, the next revision
+   blocked until the comment is answered, an issue for construction superseding the earlier revision, the client's
+   code 1, and what site and quality may then build from. */
+async function engineeringSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['engineering'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
+    const { DocumentsService } = await import('./modules/documents/public-api');
+    const { EngineeringService } = await import('./modules/engineering/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const wf = app.get(WorkflowService); const files = app.get(DocumentsService); const eng = app.get(EngineeringService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-eng-${stamp}`, displayName: 'Selftest engineering', kind: 'sandbox', country: 'FR', locale: 'en', timezone: 'Europe/Paris', currency: 'EUR', createdVia: 'test' });
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+eng${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `ENG ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, dcc, lead, pm, sup, outsider, planner] = [await user('admin'), await user('dcc'), await user('lead'), await user('pm'), await user('sup'), await user('out'), await user('plan')];
+    await company.setupCompany(tid, { name: 'Selftest ENG', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest engineering' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-eng'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [dcc, lead, pm, sup, outsider, planner]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-eng'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'EP', name: 'Engineering project', legalEntityId: le }, admin);
+    const pB = await company.createProject(ctxOf(admin), { code: 'EQ', name: 'Other', legalEntityId: le }, admin);
+    const grant = (u: string, role: string, project: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'project', id: project }, reason: 'selftest' }, admin);
+    await grant(dcc, 'document-controller', pA); await grant(lead, 'engineering-lead', pA); await grant(pm, 'project-manager', pA); await grant(sup, 'site-supervisor', pA); await grant(outsider, 'project-member', pB);
+    await grant(planner, 'project-controller', pA);
+    /* ADR-089: the project's schedule has an engineering activity the documents drive */
+    const { ScheduleService } = await import('./modules/project-controls/public-api');
+    const schedule = app.get(ScheduleService);
+    const aDesign = uuidv7(); const aBuild = uuidv7();
+    await schedule.save(ctxOf(planner), pA, { version: null, startDate: '2026-01-05', calendar: 'all', holidays: [], deadline: null, dataDate: null, activities: [
+      { id: aDesign, parentId: null, code: 'E1', name: 'Foundation design', durationDays: 60, milestone: false, predecessors: [] },
+      { id: aBuild, parentId: null, code: 'C1', name: 'Foundations', durationDays: 40, milestone: false, predecessors: [] },
+    ] } as never, planner);
+    const tdbE = app.get(Database).tenant(sys);
+    /* the last engineering progress event, delivered to project controls as the outbox would */
+    const deliver = async () => {
+      const ev = await tdbE.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'engineering.progress.reported').orderBy('occurred_at', 'desc').orderBy('id', 'desc').executeTakeFirst();
+      const p = ev ? (typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload) : null;
+      if (!p) return null;
+      if (p.released?.length) await schedule.releaseFromDocuments(sys, pA, p.released);
+      if (p.items?.length) await schedule.applyReportedProgress(sys, pA, p.reportDate, p.items, dcc, 'engineering');
+      return p;
+    };
+    const progressOf = async (aid: string) => { const r = await tdbE.selectFrom('pc_activities').select(['progress', 'actual_start', 'actual_finish']).where('id', '=', toBin(aid)).executeTakeFirst(); return r ? { p: Number(r.progress), s: r.actual_start ? String(r.actual_start instanceof Date ? r.actual_start.toISOString() : r.actual_start).slice(0, 10) : null, f: r.actual_finish ? 'set' : null } : null; };
+    const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message).slice(0, 80); } };
+    const issuesOf = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return JSON.stringify((e as { errors?: unknown }).errors ?? (e as { slug?: string }).slug ?? ''); } };
+    const approveAll = async (requestId: string) => {
+      for (const u of [lead, pm]) { const st = await wf.get(ctxOf(u), requestId, u); await wf.act(ctxOf(u), { requestId, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); }
+    };
+    const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF');
+
+    record('engineering: someone outside the project does not see its documents (ADR-089)', (await slug(eng.register(ctxOf(outsider), pA))) === 'permission-denied');
+    record('engineering: a document drives a leaf activity of its own schedule only (ADR-089)',
+      (await slug(eng.createDocument(ctxOf(dcc), pA, { number: 'EP-X-0', title: 'Bad link', discipline: 'ST', docType: 'drawing', originator: 'own', activityId: uuidv7() }))) === 'validation'
+      && (await eng.activities(ctxOf(dcc), pA)).items.length === 2);
+    const doc = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-DWG-001', title: 'Foundation plan', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, activityId: aDesign });
+    const doc2 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-CAL-002', title: 'Foundation calculation', discipline: 'ST', docType: 'calculation', originator: 'own', weight: 1, activityId: aDesign });
+    await deliver();
+    const p0 = await progressOf(aDesign);
+    record('engineering: a document number is unique in the project; a site supervisor may not register documents',
+      (await slug(eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-DWG-001', title: 'Again', discipline: 'ST', docType: 'drawing', originator: 'own' }))) === 'duplicate-number'
+      && (await slug(eng.createDocument(ctxOf(sup), pA, { number: 'EP-X-1', title: 'No', discipline: 'ST', docType: 'drawing', originator: 'own' }))) === 'permission-denied');
+
+    /* revision A: no file, no review */
+    const rA = await eng.createRevision(ctxOf(dcc), doc.id, { description: 'First issue' });
+    const vOf = async (rid: string) => (await eng.document(ctxOf(dcc), doc.id)).revisions.find((r) => r.id === rid)!.version;
+    const noFile = await issuesOf(eng.submit(ctxOf(dcc), rA.id, await vOf(rA.id)));
+    const up = await files.upload(ctxOf(dcc), 'EP-ST-DWG-001-A.pdf', pdf);
+    await eng.updateRevision(ctxOf(dcc), rA.id, { description: 'First issue', fileIds: [up.id], expectedVersion: await vOf(rA.id) });
+    const sub = await eng.submit(ctxOf(dcc), rA.id, await vOf(rA.id));
+    await deliver();
+    const pReview = await progressOf(aDesign);
+    const reqA = (await eng.document(ctxOf(dcc), doc.id)).revisions.find((r) => r.id === rA.id)!.requestId!;
+    await approveAll(reqA);
+    await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: rA.id });
+    const afterA = (await eng.document(ctxOf(dcc), doc.id)).revisions.find((r) => r.id === rA.id)!;
+    record('engineering: a revision goes to review only with its file; the discipline lead then the project manager approve it on the approval engine (ADR-089)',
+      rA.code === 'A' && noFile.includes('no-file') && sub.state === 'in-review' && afterA.state === 'approved', JSON.stringify({ code: rA.code, noFile, sub, after: afterA.state }));
+
+    /* transmittal for approval: number, issue, due date from the project's answer delay */
+    const t1 = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client engineering department', via: 'email', purpose: 'IFA', lines: [{ revisionId: rA.id, sheets: 1 }] });
+    const tv = async (id: string) => (await eng.transmittal(ctxOf(dcc), id)).transmittal;
+    const s1 = await eng.send(ctxOf(dcc), t1.id, { sentOn: '2026-03-01', expectedVersion: (await tv(t1.id)).version });
+    await deliver();
+    const pIfa = await progressOf(aDesign);
+    /* (3 × 80% + 1 × 0%) / 4 = 60%: the calculation not started keeps the activity below its drawing */
+    record('engineering: the activity takes the weighted progress of its documents at each step: registered 0%, in review 22.5%, issued for approval 60% (ADR-089)',
+      p0?.p === 0 && pReview?.p === 22.5 && pIfa?.p === 60 && pIfa?.s !== null && pIfa?.f === null, JSON.stringify({ p0, pReview, pIfa }));
+    record('engineering: a manual progress change of an activity driven by documents is refused; the whole-schedule save keeps its progress (ADR-089, AUD-009 G3)',
+      (await slug(schedule.saveProgress(ctxOf(planner), pA, { version: (await tdbE.selectFrom('pc_schedules').select('version').where('project_id', '=', toBin(pA)).executeTakeFirstOrThrow()).version, dataDate: '2026-03-02', items: [{ id: aDesign, progress: 90, actualStart: '2026-01-05', actualFinish: null }] } as never, planner))) === 'progress-from-documents');
+    const t1v = await tv(t1.id);
+    const reg1 = await eng.register(ctxOf(dcc), pA);
+    record('engineering: sending gives the transmittal its number, issues the revision for approval and sets the answer date (14 days); it is not yet usable for construction (ADR-089)',
+      s1.number === 'EP-TR-0001' && t1v.state === 'sent' && t1v.dueOn === '2026-03-15' && reg1.items.find((x) => x.id === doc.id)!.current?.purpose === 'IFA' && ['with-client', 'client-overdue'].includes(String(reg1.items.find((x) => x.id === doc.id)!.latest?.status))
+      && reg1.items.find((x) => x.id === doc.id)!.construction.usable === false && Math.abs(reg1.items.find((x) => x.id === doc.id)!.progress - 0.8) < 1e-9, JSON.stringify({ n: s1.number, due: t1v.dueOn, cur: reg1.items.find((x) => x.id === doc.id)!.current, st: reg1.items.find((x) => x.id === doc.id)!.latest?.status, use: reg1.items.find((x) => x.id === doc.id)!.construction, p: reg1.items.find((x) => x.id === doc.id)!.progress }));
+    record('engineering: a revision already sent cannot go on a second transmittal', (await issuesOf((async () => { const t = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'X', via: 'hand', purpose: 'IFI', lines: [{ revisionId: rA.id }] }); await eng.send(ctxOf(dcc), t.id, { sentOn: '2026-03-02', expectedVersion: (await tv(t.id)).version }); })())).includes('not-approved'));
+
+    /* the client: code 3 with a comment, which goes to the comment resolution sheet */
+    await eng.answer(ctxOf(dcc), t1.id, { lines: [{ lineId: t1v.lines[0]!.id, code: '3', answeredOn: '2026-03-10', ref: 'CL-LTR-0042' }], comments: [{ lineId: t1v.lines[0]!.id, text: 'Pile cap reinforcement does not match the calculation' }], expectedVersion: t1v.version });
+    const d2 = await eng.document(ctxOf(dcc), doc.id);
+    const cm = d2.comments[0]!;
+    record('engineering: the client\'s code 3 marks the revision "revise and resubmit" and its comment opens on the resolution sheet (ADR-089)',
+      d2.revisions[0]!.clientCode === '3' && d2.revisions[0]!.status === 'revise-resubmit' && cm.source === 'client' && cm.state === 'open' && (await tv(t1.id)).state === 'answered');
+
+    /* revision B: blocked until the comment is answered */
+    const rB = await eng.createRevision(ctxOf(dcc), doc.id, {});
+    const upB = await files.upload(ctxOf(dcc), 'EP-ST-DWG-001-B.pdf', pdf);
+    await eng.updateRevision(ctxOf(dcc), rB.id, { fileIds: [upB.id], expectedVersion: await vOf(rB.id) });
+    const blocked = await issuesOf(eng.submit(ctxOf(dcc), rB.id, await vOf(rB.id)));
+    await eng.commentStep(ctxOf(dcc), cm.id, { step: 'answer', response: 'Reinforcement redrawn from calculation C-12 rev 2', responseKind: 'accepted', expectedVersion: cm.version });
+    await eng.submit(ctxOf(dcc), rB.id, await vOf(rB.id));
+    await approveAll((await eng.document(ctxOf(dcc), doc.id)).revisions.find((r) => r.id === rB.id)!.requestId!);
+    await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: rB.id });
+    record('engineering: the next revision is coded B and goes to review only once the client\'s comment is answered (ADR-089)', rB.code === 'B' && blocked.includes('open-comments'), `${rB.code} ${blocked}`);
+
+    /* issued for construction: A superseded; usable only once the client approves */
+    const t2 = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client engineering department', via: 'client-system', purpose: 'IFC', lines: [{ revisionId: rB.id }] });
+    const s2 = await eng.send(ctxOf(dcc), t2.id, { sentOn: '2026-03-20', expectedVersion: (await tv(t2.id)).version });
+    const d3 = await eng.document(ctxOf(sup), doc.id);
+    const waitClient = (await eng.constructionFor(ctxOf(sup), pA)).items.find((x) => x.documentId === doc.id)!;
+    const t2v = await tv(t2.id);
+    await eng.answer(ctxOf(dcc), t2.id, { lines: [{ lineId: t2v.lines[0]!.id, code: '1', answeredOn: '2026-03-25' }], expectedVersion: t2v.version });
+    const usable = (await eng.constructionFor(ctxOf(sup), pA)).items.find((x) => x.documentId === doc.id)!;
+    await eng.cancelDocument(ctxOf(dcc), doc2.id, 'Calculation merged into the drawing');
+    await deliver();
+    const pDone = await progressOf(aDesign);
+    record('engineering: with its last open document cancelled and the drawing approved, the activity is at 100% and finished (ADR-089)', pDone?.p === 100 && pDone?.f === 'set', JSON.stringify(pDone));
+    record('engineering: an issue for construction supersedes the earlier revision; site sees it usable only after the client\'s approval (ADR-089)',
+      s2.number === 'EP-TR-0002' && d3.revisions.find((r) => r.id === rA.id)!.state === 'superseded' && d3.current === rB.id
+      && waitClient.usable === false && waitClient.reason === 'awaiting-client' && usable.usable && usable.code === 'B' && usable.revisionId === rB.id,
+      JSON.stringify({ n: s2.number, a: d3.revisions.map((r) => [r.code, r.state]), waitClient, usable }));
+    const ref = await eng.reference(app.get(Database).tenant(ctxOf(sup)), doc.id);
+    const ov = await eng.overview(ctxOf(lead), pA);
+    record('engineering: the reference for quality is the current revision; the home counts the register at 100% with nothing waiting (ADR-089)',
+      ref?.currentRevisionId === rB.id && ref.usable && ov.indicators.documents === 1 && ov.indicators.progress === 1 && ov.indicators.forConstruction === 1 && ov.indicators.openComments === 0,
+      JSON.stringify({ ref, ind: ov.indicators }));
+    record('engineering: an issued revision is never cancelled and a sent transmittal stays on record (ADR-089)',
+      (await slug(eng.cancelRevision(ctxOf(dcc), rB.id, 'try to cancel'))) === 'invalid-state' && (await slug(eng.cancelTransmittal(ctxOf(dcc), t2.id, 'try to cancel'))) === 'invalid-state');
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
