@@ -3,7 +3,7 @@
    statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
    same balance the server checks. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Calculator, Copy, Stamp, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { BookOpen, Calculator, Copy, Printer, Stamp, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, EmptyState, FlowDiagram, KpiTile, Panel, ProgressChart, RingGauge, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -11,7 +11,8 @@ import { fill, useT } from '@/lib/i18n';
 import { href, navigate, useRoute } from '@/lib/router';
 import { RowLink } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
-import { bookConsistent, bookStandardOf, Decimal, persianWords, rialToToman, statutoryApplies } from '@pax/domain';
+import { bookConsistent, bookStandardOf, Decimal, persianWords, rialToToman, statutoryApplies, summarizeVoucher } from '@pax/domain';
+import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { Shell, type ModuleNav } from '@/shell/shell';
 import { useReady } from '@/lib/session';
 import { NowLine, ZONE_OF_COUNTRY } from '@/lib/now';
@@ -300,6 +301,46 @@ function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<t
 
 const money = (v: string | null | undefined, dec: number, fmt: (n: number) => string) => (v === null || v === undefined ? '—' : Number(v) === 0 ? '—' : fmt(Number(D(v).toFixed(dec))));
 
+/* GL-14 (F-8): the printed voucher (the shared print layout): its lines, or a summary at the general-ledger level where
+   the lines of one parent account and one side are added (never netted); the totals, in words for a rial book; and the
+   signatures of the people who wrote, checked and posted it, only as far as it went */
+function VoucherPrint({ d, mode, chart }: { d: VoucherDetail; mode: 'full' | 'summary'; chart: ChartRow[] }) {
+  const { t, fmt, lang } = useT();
+  const f = t.finance;
+  const dec = d.book.decimals;
+  const m = (v: string) => (D(v).gt(0) ? money(v, dec, fmt.num) : '');
+  const names = new Map(chart.map((a) => [a.code, a.name]));
+  const parents = chart.filter((a) => a.level === 2).map((a) => a.code).sort((a, b) => b.length - a.length);
+  const parentOf = (code: string) => parents.find((p) => code.startsWith(p) && code !== p) ?? code;
+  const rows = mode === 'summary' ? summarizeVoucher(d.lines, parentOf, dec).map((x) => ({ account: x.account, name: names.get(x.account) ?? null, details: '', description: '', follow: null as string | null, debit: x.debit, credit: x.credit }))
+    : d.lines.map((l) => ({ account: l.account, name: l.accountName ?? names.get(l.account) ?? null, details: l.details.filter(Boolean).join(' / '), description: l.description ?? '', follow: l.followNo ?? null, debit: l.debit, credit: l.credit }));
+  const total = d.lines.reduce((n, l) => n.plus(D(l.debit)), new Decimal(0));
+  const when = (step: string) => { const h = [...d.history].reverse().find((x) => x.step === step); return h ? fmt.date(h.at) : ''; };
+  const title = d.number ? fill(f.voucherNo, { n: fmt.num(d.number) }) : fill(f.draftNo, { n: fmt.num(d.draftNo) });
+  return (
+    <PrintDocument title={f.print.title} subtitle={mode === 'summary' ? f.print.summaryNote : undefined} entityId={d.entity.id} reference={title}
+      meta={[{ label: f.number, value: d.number ? fmt.num(d.number) : `(${fmt.num(d.draftNo)})` }, { label: f.date, value: fmt.date(d.date) }, { label: f.state, value: f.states[d.state] }, { label: f.reference, value: d.reference }]}>
+      <div data-print-voucher={mode}>
+        {d.description && <p className="mb-2 text-[12px]">{d.description}</p>}
+        <PrintSection>
+          <table className="w-full border-collapse text-[10.5px]" data-print-lines>
+            <thead><tr className="[&>th]:border [&>th]:border-black/40 [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{f.code}</th><th>{f.account}</th>{mode === 'full' && <><th>{f.details}</th><th>{f.lineDescription}</th></>}<th>{f.debit}</th><th>{f.credit}</th></tr></thead>
+            <tbody>{rows.map((x, i) => (
+              <tr key={i} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{x.account}</td><td>{x.name}</td>{mode === 'full' && <><td dir="ltr">{x.details}</td><td>{x.description}{x.follow && <>{x.description && ' · '}<bdi dir="ltr">#{x.follow}</bdi></>}</td></>}<td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td></tr>))}</tbody>
+            <tfoot><tr className="font-bold [&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td colSpan={mode === 'full' ? 5 : 3}>{f.total}</td><td className="num">{money(total.toFixed(dec), dec, fmt.num)}</td><td className="num">{money(total.toFixed(dec), dec, fmt.num)}</td></tr></tfoot>
+          </table>
+          {d.book.currency === 'IRR' && lang === 'fa' && total.gt(0) && <p className="mt-1 text-[11px]" data-print-words>{f.print.inWords}: {persianWords(total.toFixed(0))} {f.rial}</p>}
+        </PrintSection>
+        <PrintSignatures boxes={[
+          { key: 'author', title: f.print.author, name: d.names[d.author] ?? '', date: when('draft') || when('note') },
+          { key: 'checked', title: f.print.checked, name: d.checkedBy ? d.names[d.checkedBy] ?? '' : '', date: d.checkedBy ? when('check') : '' },
+          { key: 'posted', title: f.print.posted, name: d.postedBy ? d.names[d.postedBy] ?? '' : '', date: d.postedAt ? fmt.date(d.postedAt) : '' },
+        ]} />
+      </div>
+    </PrintDocument>
+  );
+}
+
 /* GL-07 (F-8): every checked voucher up to a date is posted at once, oldest first, so the numbers follow the dates;
    each goes through the same checks as by hand, and the ones that cannot be posted are listed with their reason */
 function PostBatch({ e, onClose }: { e: Entity; onClose: () => void }) {
@@ -467,6 +508,9 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
   };
   const kept = d && !d.can.detach ? files : [];
   const viewLabel = useViewLabel();
+  /* GL-14: the voucher on A4, line by line or in summary at the general-ledger level */
+  const [printMode, setPrintMode] = useState<'full' | 'summary'>('full');
+  const printAs = (m: 'full' | 'summary') => { setPrintMode(m); setTimeout(() => window.print(), 50); };
   const srcView = d?.source ? sourceView(d.source.type) : null;
   const attach = !d || !!d.can.attach;
   const issueOf = (i: number) => d?.check.lines.filter((x) => x.index === i).map((x) => (f.issues as Record<string, string>)[x.issue] ?? x.issue).join('، ');
@@ -537,9 +581,12 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
         {edit && !d && <Button onClick={() => save('draft')}>{f.saveDraft}</Button>}
         {d && edit && d.state === 'draft' && <Button variant="secondary" onClick={() => save('draft')}>{t.common.save}</Button>}
         {d?.can.steps.map((s) => <Button key={s} variant={s === 'post' || s === 'check' || s === 'draft' ? 'primary' : 'ghost'} disabled={s === 'post' && d.can.selfPosting} onClick={() => step(s)}>{(f.steps as Record<string, string>)[s]}</Button>)}
-        {d && d.can.attach && <Button variant="ghost" className="ms-auto" onClick={() => navigate(`/finance/voucher/new?le=${le}&copy=${d.id}`)}><Copy className="size-3.5" />{f.copyVoucher}</Button>}
+        {d && <Button variant="ghost" className="ms-auto" onClick={() => printAs('full')}><Printer className="size-3.5" />{f.print.full}</Button>}
+        {d && <Button variant="ghost" onClick={() => printAs('summary')}>{f.print.summary}</Button>}
+        {d && d.can.attach && <Button variant="ghost" onClick={() => navigate(`/finance/voucher/new?le=${le}&copy=${d.id}`)}><Copy className="size-3.5" />{f.copyVoucher}</Button>}
         {d?.can.steps.includes('reverse') && <TextField label={f.reverseWhy} value={note} onChange={setNote} maxLength={1000} optional />}
       </div>
+      {d && <VoucherPrint d={d} mode={printMode} chart={chart.data?.items ?? []} />}
       {(attach || files.length > 0) && <Panel title={f.attachments} icon={<Paperclip className="size-4" />}><div data-voucher-files className="flex flex-col gap-2">
         <p className="text-xs text-fg-2">{kept.length ? f.evidenceKept : d ? f.attachmentsHelp : f.attachOnSave}</p>
         {attach ? <FilesInput value={files} onChange={changeFiles} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={20} locked={kept} compact href={d ? (fid) => `/api/v1/finance/vouchers/${d.id}/files/${fid}` : undefined} />

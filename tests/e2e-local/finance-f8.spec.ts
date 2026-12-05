@@ -127,3 +127,34 @@ test('GL-05: a line carries a tracking number and date, and the ledger follows o
   await asked;
   await expect(page.getByRole('textbox', { name: /^Tracking no\./ })).toHaveValue('CHQ-4471');
 });
+
+test('GL-14: a voucher prints on A4 line by line or in summary at the general-ledger level, with its total in words and its signatures', async ({ page }) => {
+  await page.goto('/?lang=fa#/finance/voucher/v2');
+  await page.evaluate(() => { window.print = () => undefined; });
+  const doc = page.locator('[data-print-voucher]');
+  await page.getByRole('button', { name: 'چاپ', exact: true }).click();
+  await page.emulateMedia({ media: 'print' });
+  await expect(doc).toBeVisible();
+  await expect(doc).toHaveAttribute('data-print-voucher', 'full');
+  await expect(doc.locator('[data-print-lines] tbody tr')).toHaveCount(2);
+  await expect(doc.locator('[data-print-lines] tbody tr').first()).toContainText('511101');
+  await expect(doc.locator('[data-print-lines] tbody tr').nth(1)).toContainText('#INV-118');
+  await expect(doc.locator('[data-print-words]')).toContainText('یک میلیارد و دویست میلیون ریال');
+  /* signed as far as it went: written and checked, not posted */
+  const sig = doc.locator('[data-print-signature]');
+  await expect(sig).toHaveCount(3);
+  await expect(sig.nth(0)).toContainText('سارا احمدی');
+  await expect(sig.nth(1)).toContainText('سارا احمدی');
+  await expect(sig.nth(2)).not.toContainText('سارا احمدی');
+  /* the summary: one line per general-ledger account and side */
+  await page.emulateMedia({ media: 'screen' });
+  await expect(doc).toBeHidden();
+  await page.getByRole('button', { name: 'چاپ خلاصه (سطح کل)' }).click();
+  await page.emulateMedia({ media: 'print' });
+  await expect(doc).toHaveAttribute('data-print-voucher', 'summary');
+  const rows = doc.locator('[data-print-lines] tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('5111');
+  await expect(rows.first()).toContainText('هزینه‌های مستقیم پیمان');
+  await expect(rows.nth(1)).toContainText('2110');
+});
