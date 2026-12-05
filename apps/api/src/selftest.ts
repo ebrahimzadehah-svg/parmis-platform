@@ -3056,6 +3056,28 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const fv2r = await fin.voucher(ctxOf(pm), fv2.id);
     record('finance: the reversal is a new posted voucher with the sides swapped, and the original points at it',
       frv.number === 3 && fv2r.reversedById === frv.reversalId && (await fin.voucher(ctxOf(pm), frv.reversalId!)).lines[0]?.credit === '1200000');
+    {
+      /* GL-12 (F-8): a posted voucher keeps its documents and takes a late one; a draft gives one up; GL-09 descriptions */
+      const { DocumentsService: Docs } = await import('./modules/documents/public-api');
+      const docs = app.get(Docs);
+      const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF');
+      const a1 = await docs.upload(ctxOf(planner), 'minutes.pdf', pdf);
+      const a2 = await docs.upload(ctxOf(planner), 'late-receipt.pdf', pdf);
+      await fin.setVoucherFiles(ctxOf(planner), fv1.id, [a1.id]);
+      await fin.setVoucherFiles(ctxOf(planner), fv1.id, [a1.id, a2.id]);
+      const kept = await slug(fin.setVoucherFiles(ctxOf(planner), fv1.id, [a2.id]));
+      const fdraft = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-11', description: 'Capital', lines: [L('111001', '7', '0'), L('311001', '0', '7')] });
+      const a3 = await docs.upload(ctxOf(planner), 'draft.pdf', pdf);
+      await fin.setVoucherFiles(ctxOf(planner), fdraft.id, [a3.id]);
+      await fin.setVoucherFiles(ctxOf(planner), fdraft.id, []);
+      const back = await fin.voucher(ctxOf(pm), fv1.id);
+      const read = await fin.voucherFile(ctxOf(pm), fv1.id, a1.id);
+      const descs = await fin.descriptions(ctxOf(planner), le);
+      await fin.step(ctxOf(planner), fdraft.id, 'void', null, await vv(fdraft.id));
+      record('finance: a posted voucher keeps its attachments and takes a late one; a draft gives one up; the descriptions written most are offered (GL-12, GL-09)',
+        kept === 'evidence-kept' && back.files.length === 2 && read.bytes.length === pdf.length && (await fin.voucher(ctxOf(pm), fdraft.id)).files.length === 0 && descs.voucher[0] === 'Capital',
+        JSON.stringify({ kept, files: back.files.length, top: descs.voucher[0] }));
+    }
     const ffx = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', description: 'EUR deposit', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' }, L('311001', '0', '1300000000')] });
     record('finance: a foreign-currency line without its rate is refused; with the rate of its date it is kept', !!ffx.id
       && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000' }, L('311001', '0', '1300000000')] }))) === 'voucher-invalid');

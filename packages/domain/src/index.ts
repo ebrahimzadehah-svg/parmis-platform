@@ -61,3 +61,4 @@ export * from './finance-home';
 export * from './assignments';
 export * from './country-pack';
 export * from './amount-words';
+export * from './voucher-files';

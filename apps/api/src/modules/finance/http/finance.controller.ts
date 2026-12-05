@@ -1,9 +1,9 @@
 /* Finance API, step F-1 (ADR-050; FINANCE_DESIGN.md). The module's entitlement is checked at the door (finance); the
    legal entity's rights in the service. */
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherStepBody, vouchersQuery,
-  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherStepBody,
+  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, voucherStepBody, vouchersQuery,
+  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type VoucherStepBody,
 } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated } from '../../../kernel/access';
@@ -12,6 +12,7 @@ import { ZodPipe } from '../../../kernel/validation';
 import { FinanceService } from '../application/finance.service';
 
 const id = new ZodPipe(idParam);
+type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown };
 
 @Controller('v1/finance')
 export class FinanceController {
@@ -55,6 +56,22 @@ export class FinanceController {
 
   @Put('vouchers/:vid') @Authenticated() @HttpCode(204)
   async update(@Ctx() ctx: RequestContext, @Param('vid', id) vid: string, @Body(new ZodPipe(voucherBody)) b: VoucherBody) { await this.fin.updateVoucher(ctx, vid, b as never); }
+
+  @Put('vouchers/:vid/files') @Authenticated() @HttpCode(204)
+  async files(@Ctx() ctx: RequestContext, @Param('vid', id) vid: string, @Body(new ZodPipe(voucherFilesBody)) b: VoucherFilesBody) { await this.fin.setVoucherFiles(ctx, vid, b.fileIds); }
+
+  @Get('vouchers/:vid/files/:fid') @Authenticated()
+  async file(@Ctx() ctx: RequestContext, @Param('vid', id) vid: string, @Param('fid', id) fid: string, @Res() reply: Reply) {
+    const f = await this.fin.voucherFile(ctx, vid, fid);
+    reply.header('content-type', f.mime);
+    reply.header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header('cache-control', 'private, max-age=300');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    return reply.send(Buffer.from(f.bytes));
+  }
+
+  @Get('entities/:le/descriptions') @Authenticated()
+  descriptions(@Ctx() ctx: RequestContext, @Param('le', id) le: string) { return this.fin.descriptions(ctx, le); }
 
   @Post('vouchers/:vid/step') @Authenticated()
   step(@Ctx() ctx: RequestContext, @Param('vid', id) vid: string, @Body(new ZodPipe(voucherStepBody)) b: VoucherStepBody) { return this.fin.step(ctx, vid, b.step, b.note ?? null, b.expectedVersion); }

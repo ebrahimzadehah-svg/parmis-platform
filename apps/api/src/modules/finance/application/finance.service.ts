@@ -9,13 +9,14 @@ import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   FR_CHART, IR_CHART, checkChart, checkVoucher, checkVoucherStep, dn2iso, fiscalPeriods, j2dn, jMonthLen, kindOf, levelOf, natureOf, postable, reverseLines, statements, trialBalance, voucherTarget,
-  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep, bookStandardOf } from '@pax/domain';
+  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep, bookStandardOf, voucherFilesChange } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, ProfileService } from '../../company-core/public-api';
 import { IdentityService } from '../../identity/public-api';
+import { DocumentsService } from '../../documents/public-api';
 
 type Row = Record<string, any>;
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
@@ -43,6 +44,7 @@ export class FinanceService {
     @Inject(ProfileService) private readonly profiles: ProfileService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('The books are kept by people'); return ctx.actor.userId; }
@@ -392,9 +394,37 @@ export class FinanceService {
       id, entity: r.entity, book, number: v.number === null ? null : Number(v.number), draftNo: Number(v.draft_no), date: day(v.date)!, description: v.description ?? null, reference: v.reference ?? null, state: v.state as VoucherState, kind: v.kind as string,
       reversesId: v.reverses_id ? fromBin(v.reverses_id) : null, reversedById: v.reversed_by_id ? fromBin(v.reversed_by_id) : null, author: fromBin(v.author), checkedBy: v.checked_by ? fromBin(v.checked_by) : null, postedBy: v.posted_by ? fromBin(v.posted_by) : null, postedAt: iso(v.posted_at),
       lines: lines.map((l) => ({ ...l, accountName: accounts.get(l.account)?.name ?? null })), check, unknownDetails, periodOpen: open, version: Number(v.version), history: json<{ at: string; by: string; step: string; note: string | null }[]>(v.history, []),
-      can: { edit: (v.state === 'note' || v.state === 'draft') && r.write && v.kind === 'manual', steps, selfPosting: independent && author && v.state === 'checked' },
+      files: await this.documents.list(r.db, { module: 'finance', type: 'voucher', id }, 'attachment'),
+      can: { edit: (v.state === 'note' || v.state === 'draft') && r.write && v.kind === 'manual', steps, selfPosting: independent && author && v.state === 'checked', attach: r.write, detach: r.write && v.state !== 'posted' && v.state !== 'void' },
       names: await this.names([fromBin(v.author), v.checked_by ? fromBin(v.checked_by) : '', v.posted_by ? fromBin(v.posted_by) : '', ...json<{ by: string }[]>(v.history, []).map((h) => h.by)]),
     };
+  }
+  /* GL-12: the supporting documents of a voucher (rule: @pax/domain voucher-files.ts) */
+  async setVoucherFiles(ctx: RequestContext, id: string, fileIds: string[]): Promise<void> {
+    const { v, r } = await this.voucherRow(ctx, id);
+    const owner = { module: 'finance', type: 'voucher', id };
+    await r.db.transaction().execute(async (trx) => {
+      /* the voucher row is locked so two people changing its files see each other */
+      const cur = await trx.selectFrom('fin_vouchers').select('state').where('id', '=', v.id).forUpdate().executeTakeFirst();
+      const have = (await this.documents.list(trx, owner, 'attachment')).map((x) => x.id);
+      const issue = voucherFilesChange(String(cur?.state ?? v.state), have, fileIds.map((x) => x.toLowerCase()), r.write);
+      if (issue === 'not-allowed') throw denied('Writing vouchers');
+      if (issue === 'evidence-kept') throw new ProblemException(409, 'evidence-kept', 'The documents of a posted voucher are kept; a late one may be added');
+      if (issue === 'too-many') throw invalid('Too many files', 'fileIds');
+      await this.documents.sync(trx, ctx, owner, 'attachment', fileIds);
+    });
+  }
+  async voucherFile(ctx: RequestContext, id: string, fileId: string) {
+    await this.voucherRow(ctx, id);
+    return this.documents.read(ctx, fileId, { module: 'finance', type: 'voucher', id });
+  }
+  /* GL-09: the descriptions this company writes most, offered while typing */
+  async descriptions(ctx: RequestContext, le: string): Promise<{ voucher: string[]; line: string[] }> {
+    const r = await this.rights(ctx, le);
+    const top = async (table: 'fin_vouchers' | 'fin_voucher_lines') => (await r.db.selectFrom(table).select(['description']).select((eb) => eb.fn.countAll().as('n'))
+      .where('legal_entity_id', '=', toBin(le)).where('description', 'is not', null).where('description', '!=', '').groupBy('description').orderBy('n', 'desc').limit(40).execute())
+      .map((x) => String(x.description)).filter((x) => !x.startsWith('↺'));
+    return { voucher: await top('fin_vouchers'), line: await top('fin_voucher_lines') };
   }
   async vouchers(ctx: RequestContext, le: string, q: { from?: string; to?: string; state?: string; q?: string }) {
     const r = await this.rights(ctx, le);

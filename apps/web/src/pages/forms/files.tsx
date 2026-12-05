@@ -12,8 +12,9 @@ export const fileIcon = (kind: string) => ICON[kind] ?? FileIcon;
 
 interface Busy { key: string; name: string; progress: number; error: string | null }
 
-export function FilesInput({ value, onChange, meta, onMeta, max = 10, id, compact }: {
+export function FilesInput({ value, onChange, meta, onMeta, max = 10, id, compact, locked, href }: {
   value: string[]; onChange: (ids: string[]) => void; meta: Record<string, FileMeta>; onMeta: (m: FileMeta) => void; max?: number; id?: string; compact?: boolean;
+  /* files that stay (the evidence of a posted voucher): shown without a remove button */ locked?: string[]; href?: (id: string) => string | null;
 }) {
   const { t, lang } = useT();
   const input = useRef<HTMLInputElement>(null);
@@ -45,9 +46,9 @@ export function FilesInput({ value, onChange, meta, onMeta, max = 10, id, compac
             const m = meta[fid]; const Icon = fileIcon(m?.kind ?? '');
             return (
               <li key={fid} className="flex max-w-full items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-xs">
-                <Icon className="size-3.5 shrink-0 text-fg-2" /><span className="max-w-[220px] truncate" dir="auto">{m?.name ?? fid.slice(0, 8)}</span>
+                <Icon className="size-3.5 shrink-0 text-fg-2" />{href?.(fid) ? <a href={href(fid)!} download={m?.name} className="max-w-[220px] truncate hover:underline" dir="auto">{m?.name ?? fid.slice(0, 8)}</a> : <span className="max-w-[220px] truncate" dir="auto">{m?.name ?? fid.slice(0, 8)}</span>}
                 {m && <span className="num text-fg-3">{sizeText(m.size, lang)}</span>}
-                <button type="button" className="rounded p-0.5 text-fg-3 hover:bg-surface-2 hover:text-fg" aria-label={fill(t.files.remove, { n: m?.name ?? '' })} onClick={() => onChange(value.filter((x) => x !== fid))}><X className="size-3" /></button>
+                {!locked?.includes(fid) && <button type="button" className="rounded p-0.5 text-fg-3 hover:bg-surface-2 hover:text-fg" aria-label={fill(t.files.remove, { n: m?.name ?? '' })} onClick={() => onChange(value.filter((x) => x !== fid))}><X className="size-3" /></button>}
               </li>
             );
           })}

@@ -36,3 +36,42 @@ test('GL-22: the trial balance in eight columns: opening, the period, their tota
   await page.locator('[data-trial-account="11"]').click();
   await expect(page).toHaveURL(/v=ledger&account=11&/);
 });
+
+test('GL-12: a voucher files its supporting documents; a posted voucher keeps them and only takes a late one', async ({ page }) => {
+  await page.goto('/?lang=en#/finance/voucher/v2');
+  const box = page.locator('[data-voucher-files]');
+  await expect(box).toContainText('فاکتور-۱۱۸.pdf');
+  await expect(box.getByRole('link', { name: 'فاکتور-۱۱۸.pdf' })).toHaveAttribute('href', /\/finance\/vouchers\/v2\/files\/0190a000-0000-7000-8000-0000000000f1$/);
+  /* not posted: the file can be removed, and the change is filed at once */
+  const removed = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/finance/vouchers/v2/files'));
+  await box.getByRole('button', { name: 'Remove فاکتور-۱۱۸.pdf' }).click();
+  expect((await removed).postDataJSON()).toEqual({ fileIds: [] });
+  /* posted: no remove button, but a late document can be added */
+  await page.goto('/?lang=en#/finance/voucher/v1');
+  const kept = page.locator('[data-voucher-files]');
+  await expect(kept).toContainText('its attachments stay');
+  await expect(kept.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  const added = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/finance/vouchers/v1/files'));
+  await kept.locator('input[type=file]').setInputFiles({ name: 'receipt.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n') });
+  expect((await added).postDataJSON()).toEqual({ fileIds: ['0190a000-0000-7000-8000-0000000000f2', '0190a000-0000-7000-8000-0000000000f9'] });
+});
+
+test('GL-10 and GL-09: a voucher is copied into a new one dated today; the descriptions written most are offered', async ({ page }) => {
+  await page.goto('/?lang=en#/finance/voucher/v1');
+  await page.getByRole('button', { name: 'Copy voucher' }).click();
+  await expect(page).toHaveURL(/voucher\/new\?le=le1&copy=v1/);
+  await expect(page.locator('[data-copied-from]')).toContainText('Copy of Voucher 1');
+  await expect(page.getByRole('combobox', { name: 'Account' }).first()).toHaveValue('111001');
+  await expect(page.getByRole('textbox', { name: 'Debit' }).first()).toHaveValue('5000000000');
+  await expect(page.getByRole('combobox', { name: /^Description/ })).toHaveValue('افزایش سرمایه');
+  await expect(page.getByLabel('Date')).toHaveValue(new Date().toISOString().slice(0, 10));
+  /* saving makes a new voucher, never changes the original */
+  const created = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/vouchers'));
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  expect((await created).postDataJSON().lines[0]).toMatchObject({ account: '111001', debit: '5000000000' });
+  /* GL-09 */
+  await page.goto('/?lang=en#/finance/voucher/new?le=le1');
+  await expect(page.locator('#fin-desc option')).toHaveCount(2);
+  await expect(page.locator('#fin-line-desc option[value="میلگرد فونداسیون"]')).toHaveCount(1);
+  await expect(page.getByRole('combobox', { name: /^Description/ })).toHaveAttribute('list', 'fin-desc');
+});

@@ -3,7 +3,7 @@
    statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
    same balance the server checks. */
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Calculator, FolderKanban, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { BookOpen, Calculator, Copy, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, EmptyState, FlowDiagram, KpiTile, Panel, ProgressChart, RingGauge, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -15,6 +15,8 @@ import { bookConsistent, bookStandardOf, Decimal, persianWords, rialToToman, sta
 import { Shell, type ModuleNav } from '@/shell/shell';
 import { useReady } from '@/lib/session';
 import { NowLine, ZONE_OF_COUNTRY } from '@/lib/now';
+import type { FileMeta } from '@/lib/files';
+import { FilesInput } from '../forms/files';
 import { Loaded, PageHeader } from '../common';
 import { ChequesView, TreasuryView } from './treasury';
 import { ReconciliationView } from './reconciliation';
@@ -327,17 +329,19 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
 
 /* ---------------------------------------------------------------- one voucher */
 interface Line { account: string; details: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; accountName?: string | null }
-interface VoucherDetail { id: string; entity: { id: string; name: string }; book: Book; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; reversesId: string | null; reversedById: string | null; author: string; checkedBy: string | null; postedBy: string | null; postedAt: string | null; lines: Line[]; check: { balanced: boolean; difference: string; lines: { index: number; issue: string; level?: number }[] }; unknownDetails: string[]; periodOpen: boolean; version: number; history: { at: string; by: string; step: string; note: string | null }[]; can: { edit: boolean; steps: string[]; selfPosting: boolean }; names: Record<string, string | null> }
+interface VoucherDetail { id: string; entity: { id: string; name: string }; book: Book; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; reversesId: string | null; reversedById: string | null; author: string; checkedBy: string | null; postedBy: string | null; postedAt: string | null; lines: Line[]; check: { balanced: boolean; difference: string; lines: { index: number; issue: string; level?: number }[] }; unknownDetails: string[]; periodOpen: boolean; version: number; history: { at: string; by: string; step: string; note: string | null }[]; can: { edit: boolean; steps: string[]; selfPosting: boolean; attach?: boolean; detach?: boolean }; names: Record<string, string | null>; files?: FileMeta[] }
 
 export function VoucherPage({ id }: { id: string | null }) {
   const { t } = useT();
   const f = t.finance;
   const route = useRoute();
   const le = route.query.get('le');
-  const r = useResource((signal) => (id ? api<VoucherDetail>('GET', `/finance/vouchers/${id}`, { signal }) : Promise.resolve(null)), [id], ['finance']);
+  /* GL-10: a new voucher may start as a copy of another (any year): its lines and descriptions, dated today */
+  const copy = id ? null : route.query.get('copy');
+  const r = useResource((signal) => (id || copy ? api<VoucherDetail>('GET', `/finance/vouchers/${id ?? copy}`, { signal }) : Promise.resolve(null)), [id, copy], ['finance']);
   return (
     <Shell crumbs={[{ label: f.title, path: '/finance' }, { label: id ? (r.data?.number ? fill(f.voucherNo, { n: String(r.data.number) }) : fill(f.draftNo, { n: String(r.data?.draftNo ?? '') })) : f.newVoucher }]}>
-      <Loaded r={r}>{(d) => d || le ? <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} /> : <PickEntity />}</Loaded>
+      <Loaded r={r}>{(d) => copy && d ? <VoucherEditor key={`copy-${copy}`} d={null} from={d} le={d.entity.id} /> : d || le ? <VoucherEditor key={d?.version ?? 0} d={d} le={d?.entity.id ?? le ?? ''} /> : <PickEntity />}</Loaded>
     </Shell>
   );
 }
@@ -374,16 +378,20 @@ function RialHint({ value, words }: { value: string; words?: boolean }) {
   );
 }
 
-function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
+function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; from?: VoucherDetail }) {
   const { t, fmt } = useT();
   const f = t.finance;
   const toast = useToast();
   const chart = useResource((signal) => api<{ items: ChartRow[]; book: Book }>('GET', `/finance/entities/${le}/accounts`, { signal }), [le], ['finance']);
   const details = useResource((signal) => api<{ items: { code: string; name: string; active: boolean }[] }>('GET', `/finance/entities/${le}/details`, { signal }), [le], ['finance']);
+  const descs = useResource((signal) => api<{ voucher: string[]; line: string[] }>('GET', `/finance/entities/${le}/descriptions`, { signal }), [le], ['finance']);
+  const src = d ?? from ?? null;
   const [date, setDate] = useState(d?.date ?? today());
-  const [description, setDescription] = useState(d?.description ?? '');
+  const [description, setDescription] = useState(src?.description ?? '');
   const [reference, setReference] = useState(d?.reference ?? '');
-  const [lines, setLines] = useState<Line[]>(d?.lines.map((l) => ({ ...l, details: [...l.details, null, null, null, null].slice(0, 4) })) ?? [{ account: '', details: [null, null, null, null], debit: '', credit: '' }, { account: '', details: [null, null, null, null], debit: '', credit: '' }]);
+  const [files, setFiles] = useState<string[]>(d?.files?.map((x) => x.id) ?? []);
+  const [meta, setMeta] = useState<Record<string, FileMeta>>(Object.fromEntries((d?.files ?? []).map((x) => [x.id, x])));
+  const [lines, setLines] = useState<Line[]>(src?.lines.map((l) => ({ ...l, details: [...l.details, null, null, null, null].slice(0, 4) })) ?? [{ account: '', details: [null, null, null, null], debit: '', credit: '' }, { account: '', details: [null, null, null, null], debit: '', credit: '' }]);
   const [note, setNote] = useState('');
   const edit = !d || d.can.edit;
   const book = d?.book ?? chart.data?.book;
@@ -399,7 +407,11 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
   const save = async (state: 'note' | 'draft') => {
     try {
       if (d) await api('PUT', `/finance/vouchers/${d.id}`, { body: body() });
-      else { const x = await api<{ id: string }>('POST', `/finance/entities/${le}/vouchers`, { body: body(state) }); navigate(`/finance/voucher/${x.id}`, undefined, { replace: true }); }
+      else {
+        const x = await api<{ id: string }>('POST', `/finance/entities/${le}/vouchers`, { body: body(state) });
+        if (files.length) await api('PUT', `/finance/vouchers/${x.id}/files`, { body: { fileIds: files } });
+        navigate(`/finance/voucher/${x.id}`, undefined, { replace: true });
+      }
       invalidate('finance'); toast(t.common.saved, 'success');
     } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
@@ -407,6 +419,15 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
     try { const x = await api<{ number: number | null; reversalId: string | null }>('POST', `/finance/vouchers/${d!.id}/step`, { body: { step: s, note: note.trim() || null, expectedVersion: d!.version } }); invalidate('finance'); if (s === 'reverse' && x.reversalId) navigate(`/finance/voucher/${x.reversalId}`); }
     catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
+  /* GL-12: on a saved voucher the files are filed at once; a posted voucher keeps the ones it has */
+  const changeFiles = async (ids: string[]) => {
+    const before = files; setFiles(ids);
+    if (!d) return;
+    try { await api('PUT', `/finance/vouchers/${d.id}/files`, { body: { fileIds: ids } }); toast(t.common.saved, 'success'); }
+    catch (x) { setFiles(before); const m = errorText(t, x); if (m) toast(m, 'danger'); }
+  };
+  const kept = d && !d.can.detach ? files : [];
+  const attach = !d || !!d.can.attach;
   const issueOf = (i: number) => d?.check.lines.filter((x) => x.index === i).map((x) => (f.issues as Record<string, string>)[x.issue] ?? x.issue).join('، ');
   const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
   return (
@@ -419,11 +440,14 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
           {d?.reversedById && <a className="text-xs font-semibold text-warning hover:underline" href={`#/finance/voucher/${d.reversedById}`}>{f.reversedBy}</a>}</>} />
       {d && !d.periodOpen && d.state !== 'posted' && <Alert tone="warning">{f.periodClosed}</Alert>}
       {d?.can.selfPosting && <Alert tone="info">{f.selfPosting}</Alert>}
+      {from && <div data-copied-from><Alert tone="info">{fill(f.copiedFrom, { n: from.number ? fill(f.voucherNo, { n: fmt.num(from.number) }) : fill(f.draftNo, { n: fmt.num(from.draftNo) }) })}</Alert></div>}
       <div className="grid gap-3 sm:grid-cols-[180px_1fr_200px]">
         <TextField label={f.date} type="date" dir="ltr" value={date} onChange={setDate} />
-        <TextField label={f.description} value={description} onChange={setDescription} maxLength={1000} optional />
+        <TextField label={f.description} value={description} onChange={setDescription} maxLength={1000} optional list="fin-desc" />
         <TextField label={f.reference} value={reference} onChange={setReference} maxLength={120} optional />
       </div>
+      <datalist id="fin-desc">{(descs.data?.voucher ?? []).map((x) => <option key={x} value={x} />)}</datalist>
+      <datalist id="fin-line-desc">{(descs.data?.line ?? []).map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="fin-accounts">{leafs.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>
       <datalist id="fin-details">{(details.data?.items ?? []).filter((x) => x.active).map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</datalist>
       <Panel flush title={f.lines}>
@@ -448,7 +472,7 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
                   </div>}</td>
                 <td><input aria-label={f.debit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.debit === '0' ? '' : l.debit} onChange={(x) => set(i, { debit: x.target.value, ...(x.target.value ? { credit: '' } : {}) })} className={cn(inp, 'num')} />{rial && l.debit && <RialHint value={l.debit} />}</td>
                 <td><input aria-label={f.credit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.credit === '0' ? '' : l.credit} onChange={(x) => set(i, { credit: x.target.value, ...(x.target.value ? { debit: '' } : {}) })} className={cn(inp, 'num')} />{rial && l.credit && <RialHint value={l.credit} />}</td>
-                <td><input aria-label={f.lineDescription} disabled={!edit} value={l.description ?? ''} onChange={(x) => set(i, { description: x.target.value })} className={inp} /></td>
+                <td><input list="fin-line-desc" aria-label={f.lineDescription} disabled={!edit} value={l.description ?? ''} onChange={(x) => set(i, { description: x.target.value })} className={inp} /></td>
                 <td>{edit && lines.length > 2 && <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setLines((x) => x.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>}</td>
               </tr>
             );
@@ -466,8 +490,14 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
         {edit && !d && <Button onClick={() => save('draft')}>{f.saveDraft}</Button>}
         {d && edit && d.state === 'draft' && <Button variant="secondary" onClick={() => save('draft')}>{t.common.save}</Button>}
         {d?.can.steps.map((s) => <Button key={s} variant={s === 'post' || s === 'check' || s === 'draft' ? 'primary' : 'ghost'} disabled={s === 'post' && d.can.selfPosting} onClick={() => step(s)}>{(f.steps as Record<string, string>)[s]}</Button>)}
+        {d && d.can.attach && <Button variant="ghost" className="ms-auto" onClick={() => navigate(`/finance/voucher/new?le=${le}&copy=${d.id}`)}><Copy className="size-3.5" />{f.copyVoucher}</Button>}
         {d?.can.steps.includes('reverse') && <TextField label={f.reverseWhy} value={note} onChange={setNote} maxLength={1000} optional />}
       </div>
+      {(attach || files.length > 0) && <Panel title={f.attachments} icon={<Paperclip className="size-4" />}><div data-voucher-files className="flex flex-col gap-2">
+        <p className="text-xs text-fg-2">{kept.length ? f.evidenceKept : d ? f.attachmentsHelp : f.attachOnSave}</p>
+        {attach ? <FilesInput value={files} onChange={changeFiles} meta={meta} onMeta={(m) => setMeta((x) => ({ ...x, [m.id]: m }))} max={20} locked={kept} compact href={d ? (fid) => `/api/v1/finance/vouchers/${d.id}/files/${fid}` : undefined} />
+          : <ul className="flex flex-wrap gap-2 text-xs">{files.map((fid) => <li key={fid}><a className="hover:underline" href={`/api/v1/finance/vouchers/${d!.id}/files/${fid}`} download={meta[fid]?.name}>{meta[fid]?.name}</a></li>)}</ul>}
+      </div></Panel>}
       {d && d.history.length > 0 && <Panel title={f.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {(f.steps as Record<string, string>)[h.step] ?? (f.states as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? '—'}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>}
     </div>
   );
