@@ -15,6 +15,7 @@ import { Shell } from '@/shell/shell';
 import { FileChips } from '../forms/files';
 import { Loaded, PageHeader } from '../common';
 import { codeLabel, codeTone, engError, type CodeDef, type Comment, type Transmittal } from './engineering';
+import { ReviewerQueries } from './queries';
 
 export function EngReviewListPage() {
   const { t, fmt } = useT();
@@ -23,6 +24,8 @@ export function EngReviewListPage() {
   return (
     <Shell crumbs={[{ label: E.review.title }]}>
       <PageHeader title={E.review.title} sub={E.review.sub} />
+      {/* E-2b: the technical queries sent to them in PAX */}
+      <div className="mb-4"><ReviewerQueries /></div>
       <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={E.review.none} /> : (
         <Panel flush title={E.transmittals}>
           <table className="w-full text-sm" data-review-list>

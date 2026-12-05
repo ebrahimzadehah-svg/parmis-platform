@@ -15,6 +15,7 @@ import { Shell } from '@/shell/shell';
 import { FileChips, FilesInput } from '../forms/files';
 import { Loaded } from '../common';
 import { VendorReviewPanel } from './vendor';
+import { DocumentQueries } from './queries';
 import { codeLabel, codeTone, DocumentDialog, engError, STATUS_TONE, type Comment, type Construction, type ReviewStatus, type Settings } from './engineering';
 
 interface Step { at: string; by: string; step: string; note: string | null }
@@ -102,6 +103,7 @@ export function EngDocumentPage({ id }: { id: string }) {
             )}
             {d.vendorReview && d.can.approve && doc.status === 'active' && <VendorReviewPanel revisionId={d.vendorReview.revisionId} version={d.vendorReview.version} code={latest?.code ?? ''} codes={d.settings.codes} />}
             {err && <Alert>{err}</Alert>}
+            <DocumentQueries documentId={doc.id} />
             <Panel title={E.revisions} flush>
               {d.revisions.length === 0 ? <p className="p-4 text-sm text-fg-2">{E.next.none}</p> : (
                 <ul className="divide-y divide-line" data-revisions>{[...d.revisions].reverse().map((v) => (

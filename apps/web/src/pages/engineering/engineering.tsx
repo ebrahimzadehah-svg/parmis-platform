@@ -19,6 +19,7 @@ import { engViewOf, useEngineeringNav, type EngView } from '@/lib/engineering-na
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { IncomingView, PackagesView } from './vendor';
+import { QueriesView } from './queries';
 
 export type ReviewStatus = 'draft' | 'internal-review' | 'ready' | 'with-client' | 'client-overdue' | 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'issued' | 'superseded' | 'cancelled';
 export const STATUS_TONE: Record<ReviewStatus, Tone> = {
@@ -91,6 +92,7 @@ function EngView({ projectId, view }: { projectId: string; view: EngView }) {
     case 'settings': return <SettingsView projectId={projectId} />;
     case 'packages': return <PackagesView projectId={projectId} />;
     case 'incoming': return <IncomingView projectId={projectId} />;
+    case 'queries': return <QueriesView projectId={projectId} />;
     default: return <HomeView projectId={projectId} />;
   }
 }

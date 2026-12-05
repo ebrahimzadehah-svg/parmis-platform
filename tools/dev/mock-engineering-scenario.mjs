@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0 };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [] };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -253,4 +253,49 @@ export const vendorRoutes = [
     S.trs.push(t); return [200, { id: t.id, number: t.number }];
   }],
   ['GET', /^\/engineering\/incoming\/lines\/[^/]+\/files\/[^/]+$/, () => [200, { ok: true }]],
+];
+
+/* ---------------------------------------------------------------- E-2b: technical queries (RFI / TQ) */
+const qView = (q) => ({ ...q, ball: dom.ballInCourt(q.direction, q.state), overdue: dom.queryOverdue(q, today()) });
+const qNum = () => `A-RFI-${String(++S.qNo).padStart(4, '0')}`;
+export const queryRoutes = [
+  ['GET', /^\/engineering\/projects\/[^/]+\/queries$/, () => { const items = [...S.qs].reverse().map(qView); return [200, { items, stats: dom.queryStats(items.filter((x) => x.state !== 'draft' && x.state !== 'void'), today()), names: { [U1]: 'مدیر نمونه' }, can: { raise: true, raiseOutside: true }, settings: S.settings }]; }],
+  ['POST', /^\/engineering\/projects\/[^/]+\/queries$/, (_u, raw) => {
+    const b = body(raw); const issues = dom.queryIssues({ direction: b.direction, subject: b.subject ?? '', question: b.question ?? '', party: b.party ?? null, packageId: b.packageId ?? null, senderIsVendor: !!b.senderKind, requiredBy: b.requiredBy ?? null, raisedOn: today(), scheduleImpact: b.scheduleImpact ?? 'none', scheduleDays: b.scheduleDays ?? null });
+    if (issues.length) return problem(400, 'validation', 'Not complete', issues);
+    const open = b.direction !== 'outgoing';
+    const refs = (b.refs ?? []).map((r) => ({ documentId: r.documentId, revisionId: r.revisionId ?? dom.currentRevision(revsOf(r.documentId).map(facts))?.id ?? null }));
+    const q = { id: nid('q'), number: open ? qNum() : null, direction: b.direction, party: b.party ?? null, packageId: b.packageId ?? null, theirRef: b.theirRef ?? null, via: b.via ?? null, subject: b.subject, question: b.question, proposal: b.proposal ?? null,
+      discipline: b.discipline, priority: b.priority ?? 'normal', location: b.location ?? null, refs, requiredBy: b.requiredBy ?? null, raisedOn: open ? today() : null, dueOn: open ? dom.queryDue(today(), b.requiredBy ?? null, S.settings.answerDays, null) : null,
+      costImpact: b.costImpact ?? 'none', costNote: b.costNote ?? null, scheduleImpact: b.scheduleImpact ?? 'none', scheduleDays: b.scheduleImpact === 'yes' ? b.scheduleDays : null, revisionNeeded: false, responsible: null, state: open ? 'open' : 'draft',
+      answer: null, answerRef: null, answeredOn: null, answeredBy: null, closedOn: null, closedBy: null, voidReason: null, changeProposedOn: null, raisedBy: U1, history: [hist(open ? 'raise' : 'create')], version: 1, files: (b.fileIds ?? []).map((id) => ({ id, name: `${id}.pdf`, mime: 'application/pdf', kind: 'pdf', size: 1000 })), answerFiles: [] };
+    S.qs.push(q); return [201, { id: q.id, number: q.number }];
+  }],
+  ['GET', /^\/engineering\/queries\/[^/]+$/, (u) => {
+    const q = S.qs.find((x) => x.id === u.split('/').pop()); if (!q) return problem(404, 'not-found', 'Not found');
+    const refs = q.refs.map((r) => { const d = S.docs.find((x) => x.id === r.documentId); const rs = revsOf(r.documentId); const cur = dom.currentRevision(rs.map(facts)); return { documentId: r.documentId, number: d?.number ?? '', title: d?.title ?? '', revisionId: r.revisionId, code: rs.find((x) => x.id === r.revisionId)?.code ?? null, currentCode: cur?.code ?? null, stale: !!cur && !!r.revisionId && cur.id !== r.revisionId }; });
+    const st = q.state;
+    const impact = dom.proposesChange(q);
+    return [200, { project: { ...project, legalEntityId: 'le1' }, query: { ...qView(q), refs, package: null }, files: q.files, answerFiles: q.answerFiles, names: { [U1]: 'مدیر نمونه' },
+      can: { edit: st === 'draft' || st === 'open', send: st === 'draft', answer: st === 'open', close: st === 'answered', reopen: st === 'answered' || st === 'closed', void: st === 'draft' || st === 'open', proposeChange: st === 'closed' && !q.changeProposedOn && impact } }];
+  }],
+  ['PUT', /^\/engineering\/queries\/[^/]+$/, (u, raw) => { const q = S.qs.find((x) => x.id === u.split('/').pop()); const b = body(raw); if (q.version !== b.expectedVersion) return problem(409, 'version-conflict', 'Changed'); Object.assign(q, { subject: q.state === 'open' ? q.subject : b.subject, priority: b.priority, requiredBy: b.requiredBy ?? null, costImpact: b.costImpact, scheduleImpact: b.scheduleImpact, scheduleDays: b.scheduleDays ?? null }); q.version++; return [200, { ok: true }]; }],
+  ['POST', /^\/engineering\/queries\/[^/]+\/step$/, (u, raw) => {
+    const q = S.qs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+    if (q.version !== b.expectedVersion) return problem(409, 'version-conflict', 'Changed');
+    const next = dom.queryTarget(b.step, q.state); if (!next) return problem(409, 'invalid-state', 'Not possible now');
+    if ((b.step === 'reopen' || b.step === 'void') && !b.note?.trim()) return problem(400, 'validation', 'Say why', ['note']);
+    if (b.step === 'answer' && !b.answer?.trim()) return problem(400, 'validation', 'Write the answer', ['answer']);
+    if (b.step === 'send') Object.assign(q, { number: qNum(), raisedOn: today(), dueOn: dom.queryDue(today(), q.requiredBy, S.settings.answerDays, null) });
+    if (b.step === 'answer') Object.assign(q, { answer: b.answer, answerRef: b.answerRef ?? null, answeredOn: b.answeredOn || today(), answeredBy: U1, revisionNeeded: !!b.revisionNeeded, ...(b.costImpact ? { costImpact: b.costImpact } : {}), ...(b.scheduleImpact ? { scheduleImpact: b.scheduleImpact, scheduleDays: b.scheduleImpact === 'yes' ? b.scheduleDays : null } : {}), answerFiles: (b.fileIds ?? []).map((id) => ({ id, name: `${id}.pdf`, mime: 'application/pdf', kind: 'pdf', size: 1000 })) });
+    if (b.step === 'close') { Object.assign(q, { closedOn: today(), closedBy: U1, ...(b.costImpact ? { costImpact: b.costImpact } : {}), ...(b.scheduleImpact ? { scheduleImpact: b.scheduleImpact, scheduleDays: b.scheduleImpact === 'yes' ? b.scheduleDays : null } : {}) }); if (b.proposeChange && dom.proposesChange(q)) { q.changeProposedOn = today(); S.trends.push({ ref: `RFI:${q.number}` }); } }
+    if (b.step === 'void') q.voidReason = b.note;
+    q.state = next; q.version++; q.history.push(hist(b.step, b.note ?? null));
+    return [200, { number: q.number }];
+  }],
+  ['POST', /^\/engineering\/queries\/[^/]+\/propose-change$/, (u) => { const q = S.qs.find((x) => x.id === u.split('/')[3]); if (q.changeProposedOn) return problem(409, 'invalid-state', 'Already'); q.changeProposedOn = today(); S.trends.push({ ref: `RFI:${q.number}` }); return [200, { ok: true }]; }],
+  ['GET', /^\/engineering\/documents\/[^/]+\/queries$/, (u) => { const id = u.split('/')[3]; return [200, { items: S.qs.filter((q) => q.state !== 'draft' && q.refs.some((r) => r.documentId === id)).map(qView) }]; }],
+  ['GET', /^\/engineering\/review\/queries$/, () => [200, { items: S.settings.externalReview ? S.qs.filter((q) => q.via === 'pax' && q.state !== 'draft').map(qView) : [] }]],
+  ['POST', /^\/engineering\/review\/queries\/[^/]+\/answer$/, (u, raw) => { const q = S.qs.find((x) => x.id === u.split('/')[4]); const b = body(raw); if (q.state !== 'open') return problem(409, 'invalid-state', 'Not open'); Object.assign(q, { state: 'answered', answer: b.answer, answeredOn: today(), answeredBy: U1 }); q.version++; return [200, { ok: true }]; }],
+  ['GET', /^\/__e2e\/eng\/trends$/, () => [200, { items: S.trends }]],
 ];

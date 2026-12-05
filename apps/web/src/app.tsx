@@ -53,6 +53,7 @@ import { EngineeringPage } from './pages/engineering/engineering';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
+import { QueryPage } from './pages/engineering/queries';
 import { EngReviewListPage, EngReviewPage } from './pages/engineering/review';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
@@ -162,6 +163,8 @@ function Router() {
             /* E-2a: a vendor package, an incoming transmittal */
             if (second === 'pkg' && eid) return <PackagePage key={eid} id={eid} />;
             if (second === 'in' && eid) return <IncomingPage key={eid} id={eid} />;
+            /* E-2b: a technical query */
+            if (second === 'q' && eid) return <QueryPage key={eid} id={eid} />;
             if (second === 'review') return eid ? <EngReviewPage key={eid} id={eid} /> : <EngReviewListPage />;
             return <NotFound />;
           }
