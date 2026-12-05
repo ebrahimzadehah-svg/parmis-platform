@@ -8,6 +8,7 @@ import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { Alert, FormDialog, TextField } from '@/lib/ui';
 import { useEngineeringNav } from '@/lib/engineering-nav';
+import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { codeLabel, codeTone, engError, type CodeDef, type Transmittal } from './engineering';
@@ -18,7 +19,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 export function EngTransmittalPage({ id }: { id: string }) {
   const { t, fmt, lang } = useT();
   const E = t.eng;
-  const r = useResource((signal) => api<{ project: { id: string; code: string; name: string }; codes: CodeDef[]; transmittal: Transmittal; names: Record<string, string | null>; can: { send: boolean } }>('GET', `/engineering/transmittals/${id}`, { signal }), [id], ['engineering']);
+  const r = useResource((signal) => api<{ project: { id: string; code: string; name: string; legalEntityId: string }; codes: CodeDef[]; transmittal: Transmittal; names: Record<string, string | null>; can: { send: boolean } }>('GET', `/engineering/transmittals/${id}`, { signal }), [id], ['engineering']);
   const moduleNav = useEngineeringNav(r.data?.project.id ?? null, 'transmittals');
   const [sending, setSending] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -57,6 +58,20 @@ export function EngTransmittalPage({ id }: { id: string }) {
                   </tr>))}</tbody>
               </table>
             </Panel>
+            {/* ADR-089: the cover of the transmittal on A4 (the shared print layout): what is sent, why, and the receipt */}
+            <PrintDocument title={E.transmittal} subtitle={`${d.project.code} — ${d.project.name}`} entityId={d.project.legalEntityId} reference={x.number}
+              meta={[{ label: E.cols.number, value: x.number ?? E.draftTr, ltr: true }, { label: E.recipient, value: x.recipient }, { label: E.via, value: (E.vias as Record<string, string>)[x.via] },
+                { label: E.purpose, value: (E.purposes as Record<string, string>)[x.purpose] }, { label: E.sentOn, value: x.sentOn ? fmt.date(x.sentOn) : null }, { label: E.dueOn2, value: x.dueOn ? fmt.date(x.dueOn) : null }]}>
+              <PrintSection title={E.lines}>
+                <table className="w-full border-collapse text-[11px]" data-print-lines>
+                  <thead><tr className="[&>th]:border [&>th]:border-black/40 [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{E.cols.number}</th><th>{E.cols.title}</th><th>{E.cols.rev}</th><th>{E.sheets}</th><th>{E.copies}</th><th>{E.code}</th></tr></thead>
+                  <tbody>{x.lines.map((l, i) => (
+                    <tr key={l.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{l.number}</td><td>{l.title}</td><td dir="ltr">{l.code}</td><td>{l.sheets ?? ''}</td><td>{l.copies ?? ''}</td><td>{l.clientCode ? codeLabel(d.codes, l.clientCode, lang) : ''}</td></tr>))}</tbody>
+                </table>
+              </PrintSection>
+              {x.note && <PrintSection title={E.note}><p className="text-[12px]">{x.note}</p></PrintSection>}
+              <PrintSignatures boxes={[{ key: 'sent', title: E.printSentBy, name: '', date: x.sentOn ? fmt.date(x.sentOn) : '' }, { key: 'received', title: E.printReceivedBy, name: '', date: '' }]} />
+            </PrintDocument>
             {sending && <SendDialog x={x} onClose={() => setSending(false)} />}
             {answering && <AnswerDialog x={x} codes={d.codes} onClose={() => setAnswering(false)} />}
             {cancelling && <ReasonDialog title={E.cancelTr} onClose={() => setCancelling(false)} onSubmit={async (reason) => { await api('POST', `/engineering/transmittals/${x.id}/cancel`, { body: { reason } }); invalidate('engineering'); }} />}

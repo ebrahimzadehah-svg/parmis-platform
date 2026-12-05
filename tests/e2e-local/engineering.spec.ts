@@ -189,3 +189,13 @@ test('the register to Excel and back: download, then import with a preview that 
   await page.getByRole('dialog').getByRole('button', { name: 'Import 1 documents' }).click();
   await expect(page.locator('[data-doc="A-CV-DWG-020"]')).toBeVisible();
 });
+
+test('the transmittal prints on A4 with its lines and the receipt boxes', async ({ page }) => {
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await page.locator('[data-transmittal="A-TR-0001"] [data-row-link]').click();
+  await expect(page.locator('[data-eng-transmittal="A-TR-0001"]')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('[data-print-lines]')).toBeVisible();
+  await expect(page.locator('[data-print-lines]')).toContainText('A-ME-SPC-002');
+  await expect(page.getByText('Received by (name, date, signature)')).toBeVisible();
+});
