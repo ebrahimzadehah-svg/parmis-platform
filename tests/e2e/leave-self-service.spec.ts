@@ -36,22 +36,33 @@ test('an employee files their own leave; their line manager, not a role holder, 
   await emp.getByRole('button', { name: 'Send for approval' }).click();
   await expect(emp.getByText(/^Sent: /).first()).toBeVisible({ timeout: 30_000 });
 
+  /* DEF-061: our own request, never an older one an earlier run left pending in the manager's inbox */
+  type Sub = { id: string; status: string; number: string | null };
+  const mine0 = (await api.get('/forms/submissions') as { items: Sub[] }).items.filter((x) => x.status === 'in_approval');
+  let ours: Sub | undefined;
+  for (const x of mine0) { const dd = await api.get(`/forms/submissions/${x.id}`) as { data: Record<string, unknown> }; if (JSON.stringify(dd.data).includes(why)) { ours = x; break; } }
+  expect(ours, 'the request just filed is found by its description').toBeTruthy();
+
   /* the line manager finds it in the inbox and approves it */
   const mgr = await signedIn(browser, OPS);
+  const mapi = await apiOf(mgr);
+  const inbox = (await mapi.get('/workflow/inbox') as { items: { requestId: string; title: string }[] }).items;
+  let rid: string | null = null;
+  for (const i of inbox) { const r = await mapi.get(`/workflow/requests/${i.requestId}`) as { subject?: { id: string } }; if (r.subject?.id === ours!.id) { rid = i.requestId; break; } }
+  expect(rid, 'the request reaches the line manager\'s inbox').toBeTruthy();
   await mgr.goto('/app/?lang=en#/inbox');
-  const item = mgr.getByRole('button').filter({ hasText: 'Quality engineer (synthetic)' }).filter({ hasText: /Leave/ }).first();
+  /* the inbox lists the items in the order the server gives them: open ours by its place */
+  const item = mgr.locator(`main li button`).nth(inbox.findIndex((i) => i.requestId === rid));
   await expect(item).toBeVisible({ timeout: 30_000 });
   await item.click();
+  await expect(mgr).toHaveURL(new RegExp(`#/requests/${rid}$`));
   await expect(mgr).toHaveURL(/#\/requests\//);
   await expect(mgr.getByText(why)).toBeVisible({ timeout: 30_000 });
   await mgr.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(mgr.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0, { timeout: 30_000 });
 
   /* the employee sees the manager's approval; the request goes on to HR */
-  const mine = (await api.get('/forms/submissions') as { items: { id: string; title: string; status: string }[] }).items;
-  const sent = mine.find((x) => x.status === 'in_approval' || x.status === 'approved');
-  expect(sent, 'the leave request is in the employee\'s list').toBeTruthy();
-  const d = await api.get(`/forms/submissions/${sent!.id}`) as { data: { p: string }; request: { currentStage: string | null; route: { key: string }[] } | null };
+  const d = await api.get(`/forms/submissions/${ours!.id}`) as { data: { p: string }; request: { currentStage: string | null; route: { key: string }[] } | null };
   expect(d.request?.currentStage).not.toBe('supervisor');
 
   await emp.context().close(); await mgr.context().close();
