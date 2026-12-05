@@ -508,9 +508,7 @@ routes.unshift(
   /* a company without project controls: engineering offers no activity to link (module independence, ADR-089) */
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, (u, raw) => (droppedModules.includes('project-controls') ? [200, { items: [], schedule: false }] : engineeringRoutes.find(([m, re]) => m === 'GET' && re.test(u))[2](u, raw))],
   ...scenarioRoutes, ...ncrRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn),
-  ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }],
-  /* a file sent by the file field: synthetic metadata only (ADR-089 tests attach a drawing) */
-  ['POST', /^\/documents\/uploads$/, () => [201, { id: `f${Date.now().toString(36)}`, name: 'drawing.pdf', mime: 'application/pdf', kind: 'pdf', size: 1000, warning: null }]]);
+  ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }]);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
     const path = req.url.replace(/^\/v1/, '');
