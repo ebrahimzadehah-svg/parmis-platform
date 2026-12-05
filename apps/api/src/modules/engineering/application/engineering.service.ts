@@ -7,7 +7,7 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
-  clientCodeEffect, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable,
+  clientCodeEffect, decisiveCode, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -37,6 +37,8 @@ const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 
 const state = (m: string) => new ProblemException(409, 'invalid-state', m);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
+/* a document needs a code before site may use it: the client's when its approval is required, ours for a vendor's (E-2a) */
+export const needsCode = (d: Row) => Boolean(d.client_approval) || !!d.package_id;
 
 export interface Access { db: Kysely<any>; me: string; view: boolean; manage: boolean; approve: boolean; send: boolean; project: { id: string; code: string; name: string; legalEntityId: string; orgUnitId: string | null; unitId: string | null } }
 /* The project's choices (research 1405/09/15): its revision format, its client code set (each code with its meaning),
@@ -44,7 +46,9 @@ export interface Access { db: Kysely<any>; me: string; view: boolean; manage: bo
    and the contractor's resubmission delay, in calendar or working days. */
 export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean }
 const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false };
-export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null }
+export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null;
+  /* E-2a: a line of a vendor package's document list, with the vendor's own number */
+  packageId?: string | null; vendorNumber?: string | null }
 
 @Injectable()
 export class EngineeringService {
@@ -64,10 +68,12 @@ export class EngineeringService {
     @Inject(CalendarService) private readonly calendars: CalendarService,
   ) {}
   /* the project's work calendar when its delays count working days, else none (calendar days) */
-  private async calendarOf(db: Kysely<any>, projectId: string, settings: Settings) { return settings.workingDays ? this.calendars.forPlace(db, { projectId }) : null; }
+  /* shared with the vendor service (E-2a) */
+  async calendarOf(db: Kysely<any>, projectId: string, settings: Settings) { return settings.workingDays ? this.calendars.forPlace(db, { projectId }) : null; }
 
   /* ---------------------------------------------------------------- access */
-  private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Documents are handled by people'); return ctx.actor.userId; }
+  /* shared with the vendor service (E-2a) */
+  me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Documents are handled by people'); return ctx.actor.userId; }
   async access(ctx: RequestContext, projectId: string): Promise<Access> {
     const me = this.me(ctx);
     const p = await this.company.getProject(ctx, projectId);
@@ -78,10 +84,14 @@ export class EngineeringService {
     if (!view) throw denied('Not on this project\'s documents');
     return { db: this.database.tenant(ctx), me, view, manage, approve, send, project: { id: p.id, code: p.code, name: p.name, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId ?? null, unitId: p.operationalUnitId ?? null } };
   }
-  private hist(r: Row | null, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r?.history, []), { at: new Date().toISOString(), by, step, note }].slice(-120)); }
-  private async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
-  private async docRow(db: Kysely<any>, id: string): Promise<Row> { const r = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); if (!r) throw notFound(); return r; }
-  private async revRow(db: Kysely<any>, id: string): Promise<Row> { const r = await db.selectFrom('eng_revisions').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); if (!r) throw notFound(); return r; }
+  /* shared with the vendor service (E-2a) */
+  hist(r: Row | null, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r?.history, []), { at: new Date().toISOString(), by, step, note }].slice(-120)); }
+  /* shared with the vendor service (E-2a) */
+  async names(ids: string[]) { const n = await this.identity.namesOf([...new Set(ids.filter((x) => UUID_RE.test(x)))]); return Object.fromEntries([...n].map(([k, v]) => [k, v.displayName ?? null])); }
+  /* shared with the vendor service (E-2a) */
+  async docRow(db: Kysely<any>, id: string): Promise<Row> { const r = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); if (!r) throw notFound(); return r; }
+  /* shared with the vendor service (E-2a) */
+  async revRow(db: Kysely<any>, id: string): Promise<Row> { const r = await db.selectFrom('eng_revisions').selectAll().where('id', '=', toBin(id)).executeTakeFirst(); if (!r) throw notFound(); return r; }
 
   /* ---------------------------------------------------------------- settings */
   async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
@@ -102,7 +112,7 @@ export class EngineeringService {
     /* the revision format is fixed once a revision exists: codes already given keep their meaning */
     const cur = await this.settings(a.db, projectId);
     /* a code already given by the client keeps its meaning: such a code stays in the set */
-    const used = (await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select('r.client_code').distinct().where('d.project_id', '=', toBin(projectId)).where('r.client_code', 'is not', null).execute()).map((x) => x.client_code as string);
+    const used = (await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.client_code', 'r.vendor_code']).where('d.project_id', '=', toBin(projectId)).where((eb) => eb.or([eb('r.client_code', 'is not', null), eb('r.vendor_code', 'is not', null)])).execute()).flatMap((x) => [x.client_code, x.vendor_code].filter(Boolean) as string[]).filter((c, i, all) => all.indexOf(c) === i);
     const dropped = used.filter((c) => { const was = codeOf(cur.codes, c); const now = codeOf(b.codes, c); return !now || !was || now.proceed !== was.proceed || now.resubmit !== was.resubmit || now.approval !== was.approval || now.kind !== was.kind; });
     if (dropped.length) throw invalid('A code the client has already given keeps its meaning', dropped.map((c) => `codes:used:${c}`));
     if (cur.revFormat !== b.revFormat) {
@@ -118,7 +128,8 @@ export class EngineeringService {
   }
 
   /* ---------------------------------------------------------------- facts of a document's revisions */
-  private async revisionsOf(db: Kysely<any>, documentIds: Buffer[]) {
+  /* shared with the vendor service (E-2a) */
+  async revisionsOf(db: Kysely<any>, documentIds: Buffer[]) {
     if (!documentIds.length) return [] as Row[];
     return db.selectFrom('eng_revisions').selectAll().where('document_id', 'in', documentIds).orderBy('created_at').execute();
   }
@@ -129,11 +140,13 @@ export class EngineeringService {
       .where('l.revision_id', 'in', revisionIds).where('t.state', '=', 'sent').where('l.client_code', 'is', null).execute();
     return new Map(rows.filter((r) => r.purpose === 'IFR' || r.purpose === 'IFA' || r.purpose === 'IFC').map((r) => [fromBin(r.revision_id), day(r.due_on)]));
   }
-  private facts(r: Row): RevFacts & { clientAnsweredOn: string | null } { return { id: fromBin(r.id), code: r.code, purpose: r.purpose ?? null, state: r.state, issuedOn: day(r.issued_on), clientCode: r.client_code ?? null, clientAnsweredOn: day(r.client_answered_on) }; }
+  /* shared with the vendor service (E-2a) */
+  facts(r: Row): RevFacts & { clientAnsweredOn: string | null } { return { id: fromBin(r.id), code: r.code, purpose: r.purpose ?? null, state: r.state, issuedOn: day(r.issued_on), clientCode: decisiveCode(r.client_code ?? null, r.vendor_code ?? null), clientAnsweredOn: day(r.client_answered_on) }; }
   private revisionView(r: Row, waiting: Map<string, string | null>, t: string, codes: readonly CodeDef[]) {
     const f = this.facts(r);
     return { ...f, documentId: fromBin(r.document_id), description: r.description ?? null, author: fromBin(r.author_user_id), requestId: r.request_id ? fromBin(r.request_id) : null,
-      transmittalId: r.transmittal_id ? fromBin(r.transmittal_id) : null, clientAnsweredOn: day(r.client_answered_on), history: json<Step[]>(r.history, []), version: Number(r.version),
+      transmittalId: r.transmittal_id ? fromBin(r.transmittal_id) : null, clientAnsweredOn: day(r.client_answered_on),
+      vendorCode: (r.vendor_code ?? null) as ClientCode | null, reviewedOn: day(r.reviewed_on), receivedOn: day(r.received_on), resubmitDueOn: day(r.resubmit_due_on), history: json<Step[]>(r.history, []), version: Number(r.version),
       status: reviewStatus({ ...f, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t, codes) };
   }
 
@@ -141,13 +154,15 @@ export class EngineeringService {
   /* Who decided what, when, how, and on exactly which files (their SHA-256 from the documents service). 'session': the
      person in their own PAX session; 'recorded': someone recorded it for them (an answer received by letter); a later
      'certificate' method adds a licensed authority's certificate without changing this record. */
-  private async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
+  /* shared with the vendor service (E-2a) */
+  async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer' | 'vendor-review'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
     const files = await this.documents.list(db, REV_OWNER(x.revisionId), 'attachment');
     const digests = files.length ? await this.documents.integrityOf(db, files.map((f) => f.id)) : {};
     await db.insertInto('eng_signatures').values({ id: toBin(uuidv7()), project_id: toBin(x.projectId), object_type: x.type, object_id: toBin(x.objectId), revision_id: toBin(x.revisionId), signer_user_id: toBin(x.signer), method: x.method,
       statement: x.statement.slice(0, 200), files: JSON.stringify(files.map((f) => ({ id: f.id, name: f.name, sha256: digests[f.id]?.sha256 ?? null }))), certificate: null, signed_at: new Date().toISOString().slice(0, 23).replace('T', ' '), created_by: toBin(x.signer), updated_by: toBin(x.signer) }).execute();
   }
-  private async signaturesOf(db: Kysely<any>, revisionIds: Buffer[]) {
+  /* shared with the vendor service (E-2a) */
+  async signaturesOf(db: Kysely<any>, revisionIds: Buffer[]) {
     if (!revisionIds.length) return [] as { revisionId: string; type: string; signer: string; method: string; statement: string; at: string; files: { name: string; sha256: string | null }[] }[];
     const rows = await db.selectFrom('eng_signatures').selectAll().where('revision_id', 'in', revisionIds).orderBy('signed_at').execute();
     return rows.map((s) => ({ revisionId: fromBin(s.revision_id), type: s.object_type as string, signer: fromBin(s.signer_user_id), method: s.method as string, statement: s.statement as string, at: `${String(s.signed_at instanceof Date ? s.signed_at.toISOString() : s.signed_at).replace(' ', 'T').slice(0, 23)}Z`, files: json<{ name: string; sha256: string | null }[]>(s.files, []) }));
@@ -267,7 +282,7 @@ export class EngineeringService {
       const last = mine.at(-1) ?? null;
       const cur = currentRevision(facts);
       return {
-        id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
+        id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, vendorNumber: (d.vendor_number ?? null) as string | null, packageId: d.package_id ? fromBin(d.package_id) : null, activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
         weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on), clientApproval: Boolean(d.client_approval), status: d.status as 'active' | 'cancelled', cancelReason: d.cancel_reason ?? null,
         current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null,
         latest: last ? this.revisionView(last, waiting, t, settings.codes) : null,
@@ -276,7 +291,7 @@ export class EngineeringService {
         openComments: Number(open.find((o) => Buffer.compare(o.document_id, d.id) === 0)?.n ?? 0),
         /* the contractor's resubmission is due this day (the client asked for a new revision and none is written yet) */
         resubmitDue: (() => { const lf = last ? this.facts(last) : null; return settings.resubmitDays && lf?.clientCode && lf.clientAnsweredOn && clientCodeEffect(lf.clientCode, settings.codes) === 'resubmit' ? dueDate(lf.clientAnsweredOn, settings.resubmitDays, cal) : null; })(),
-        construction: constructionUse(facts, Boolean(d.client_approval), settings.codes), version: Number(d.version),
+        construction: constructionUse(facts, needsCode(d), settings.codes), version: Number(d.version),
       };
     });
     return { project: a.project, settings, items, disciplines: [...new Set([...DEFAULT_DISCIPLINES, ...items.map((i) => i.discipline)])], docTypes: DOC_TYPES, can: { manage: a.manage, approve: a.approve, send: a.send } };
@@ -289,16 +304,20 @@ export class EngineeringService {
     if (!(DOC_TYPES as readonly string[]).includes(b.docType)) throw invalid('Unknown document type');
     if (b.weight !== null && b.weight !== undefined && !(b.weight > 0 && b.weight <= 100000)) throw invalid('The weight is positive');
     if (b.plannedOn && !/^\d{4}-\d{2}-\d{2}$/.test(b.plannedOn)) throw invalid('Give a valid planned date');
+    if (b.vendorNumber && b.vendorNumber.trim().length > 80) throw invalid('The vendor\'s number is at most 80 characters');
+    if (b.packageId && b.originator !== 'vendor' && b.originator !== 'subcontractor') throw invalid('A package document is the vendor\'s or the subcontractor\'s', ['originator']);
   }
   async createDocument(ctx: RequestContext, projectId: string, b: DocumentInput): Promise<{ id: string }> {
     const a = await this.access(ctx, projectId);
     if (!a.manage) throw denied('Registering documents');
     this.checkDoc(b);
     const settings = await this.settings(a.db, projectId);
+    /* a VDRL line: the package is of this project */
+    if (b.packageId && !(await a.db.selectFrom('eng_packages').select('id').where('id', '=', toBin(b.packageId)).where('project_id', '=', toBin(projectId)).executeTakeFirst())) throw invalid('A package of another project', ['package']);
     const id = uuidv7();
     await a.db.transaction().execute(async (trx) => {
       try {
-        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: await this.checkActivity(trx, projectId, b.activityId, ctx), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
+        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: b.number.trim(), client_number: b.clientNumber?.trim() || null, package_id: b.packageId ? toBin(b.packageId) : null, vendor_number: b.vendorNumber?.trim() || null, activity_id: await this.checkActivity(trx, projectId, b.activityId, ctx), title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator,
           weight: b.weight ?? null, planned_on: b.plannedOn || null, client_approval: b.clientApproval ?? settings.clientApproval, status: 'active', history: this.hist(null, a.me, 'register', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
       await this.audit.record(trx, ctx, { action: 'engineering.document.registered', objectModule: 'engineering', objectType: 'document', objectId: id, projectId, changes: { number: b.number, discipline: b.discipline, docType: b.docType, activity: b.activityId ?? null } });
@@ -351,7 +370,7 @@ export class EngineeringService {
     }
     await a.db.transaction().execute(async (trx) => {
       try {
-        await trx.updateTable('eng_documents').set((eb) => ({ number: b.number.trim(), client_number: b.clientNumber?.trim() || null, activity_id: b.activityId === undefined ? d.activity_id : null, title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator, weight: b.weight ?? null, planned_on: b.plannedOn || null,
+        await trx.updateTable('eng_documents').set((eb) => ({ number: b.number.trim(), client_number: b.clientNumber?.trim() || null, vendor_number: b.vendorNumber === undefined ? d.vendor_number : b.vendorNumber?.trim() || null, activity_id: b.activityId === undefined ? d.activity_id : null, title: b.title.trim(), discipline: b.discipline, doc_type: b.docType, originator: b.originator, weight: b.weight ?? null, planned_on: b.plannedOn || null,
           client_approval: b.clientApproval ?? Boolean(d.client_approval), history: this.hist(d, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).where('version', '=', b.expectedVersion).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-number', 'Another document of the project has this number'); throw e; }
       if (b.activityId !== undefined) await trx.updateTable('eng_documents').set({ activity_id: await this.checkActivity(trx, a.project.id, b.activityId, ctx) }).where('id', '=', d.id).execute();
@@ -393,16 +412,20 @@ export class EngineeringService {
     const inReview = revs.find((r) => r.state === 'in-review' && r.request_id);
     return {
       project: a.project, settings,
-      document: { id, number: d.number, clientNumber: d.client_number ?? null, activityId: d.activity_id ? fromBin(d.activity_id) : null,
+      document: { id, number: d.number, clientNumber: d.client_number ?? null, vendorNumber: d.vendor_number ?? null,
+        package: d.package_id ? await a.db.selectFrom('eng_packages').select(['number', 'supplier']).where('id', '=', d.package_id).executeTakeFirst().then((x) => (x ? { id: fromBin(d.package_id), number: x.number as string, supplier: x.supplier as string } : null)) : null,
+        activityId: d.activity_id ? fromBin(d.activity_id) : null,
         activity: d.activity_id && (await this.withSchedule(ctx)) ? ((x) => (x ? { code: x.code, name: x.name, progress: x.progress, proposed: x.proposed } : null))((await this.schedule.linkableActivities(a.db, a.project.id)).find((x) => x.id === fromBin(d.activity_id))) : null,
         title: d.title, discipline: d.discipline, docType: d.doc_type, originator: d.originator, weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on),
         clientApproval: Boolean(d.client_approval), status: d.status, cancelReason: d.cancel_reason ?? null, history: json<Step[]>(d.history, []), version: Number(d.version) },
       revisions: revs.map((r) => ({ ...this.revisionView(r, waiting, t, settings.codes), files: files.get(fromBin(r.id)) ?? [] })),
-      current: currentRevision(facts)?.id ?? null, construction: constructionUse(facts, Boolean(d.client_approval), settings.codes), progress: d.status === 'cancelled' ? 0 : documentProgress(facts, creditsFor(settings.credits, d.doc_type), settings.codes),
+      current: currentRevision(facts)?.id ?? null, construction: constructionUse(facts, needsCode(d), settings.codes), progress: d.status === 'cancelled' ? 0 : documentProgress(facts, creditsFor(settings.credits, d.doc_type), settings.codes),
       nextCode: nextRevCode(facts, settings.revFormat),
       comments: comments.map((c) => this.commentView(c)),
       transmittals: lines.map((l) => ({ id: fromBin(l.id), number: l.number ?? null, purpose: l.purpose, state: l.state, sentOn: day(l.sent_on), dueOn: day(l.due_on), recipient: l.recipient, revisionId: fromBin(l.revision_id), clientCode: l.client_code ?? null, answeredOn: day(l.answered_on), answerRef: l.answer_ref ?? null })),
       signatures: await this.signaturesOf(a.db, revs.map((r) => r.id)),
+      /* E-2a: a vendor's revision waiting for our code (no approval request: the reviewer gives the code) */
+      vendorReview: (() => { const r = revs.find((x) => x.state === 'in-review' && !x.request_id && d.package_id); return r ? { revisionId: fromBin(r.id), version: Number(r.version) } : null; })(),
       review: inReview ? { requestId: fromBin(inReview.request_id), participant: await this.workflow.isParticipant(a.db, [fromBin(inReview.request_id)], a.me) } : null,
       names: await this.names(people),
       can: { manage: a.manage && d.status === 'active', approve: a.approve, send: a.send },
@@ -416,6 +439,8 @@ export class EngineeringService {
     const a = await this.access(ctx, fromBin(d.project_id));
     if (!a.manage) throw denied('Writing revisions');
     if (d.status !== 'active') throw state('A cancelled document gets no revision');
+    /* a vendor's revision comes through an incoming transmittal and the holding area (E-2a) */
+    if (d.package_id) throw state('A vendor document\'s revision comes through an incoming transmittal');
     const id = uuidv7();
     const code = await a.db.transaction().execute(async (trx) => {
       /* one open revision at a time: the previous one is issued or cancelled first */
@@ -582,7 +607,7 @@ export class EngineeringService {
     const ls = lines.filter((l) => Buffer.compare(l.transmittal_id, t.id) === 0).map((l) => ({ id: fromBin(l.id), documentId: fromBin(l.document_id), revisionId: fromBin(l.revision_id), number: l.doc_number as string, title: l.doc_title as string, code: l.rev_code as string,
       sheets: l.sheets === null ? null : Number(l.sheets), copies: l.copies === null ? null : Number(l.copies), clientCode: (l.client_code ?? null) as ClientCode | null, answeredOn: day(l.answered_on), answerRef: l.answer_ref ?? null }));
     const st = transmittalStatus({ state: t.state, dueOn: day(t.due_on), lines: ls.map((l) => ({ documentId: l.documentId, revisionId: l.revisionId, clientCode: l.clientCode })) }, td);
-    return { id: fromBin(t.id), number: t.number ?? null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), version: Number(t.version) };
+    return { id: fromBin(t.id), number: t.number ?? null, kind: (t.kind ?? 'issue') as 'issue' | 'return', packageId: t.package_id ? fromBin(t.package_id) : null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), version: Number(t.version) };
   }
   private async lines(db: Kysely<any>, ids: Buffer[]) {
     if (!ids.length) return [] as Row[];
@@ -595,7 +620,7 @@ export class EngineeringService {
     const ls = await this.lines(a.db, rows.map((r) => r.id));
     /* the revisions ready to go: approved inside the company, not yet on a transmittal */
     const ready = await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.code', 'd.id as doc_id', 'd.number', 'd.title'])
-      .where('d.project_id', '=', toBin(projectId)).where('d.status', '=', 'active').where('r.state', '=', 'approved').orderBy('d.number').execute();
+      .where('d.project_id', '=', toBin(projectId)).where('d.status', '=', 'active').where('d.package_id', 'is', null).where('r.state', '=', 'approved').orderBy('d.number').execute();
     const t = today();
     return { items: rows.map((r) => this.transmittalView(r, ls, t)), ready: ready.map((r) => ({ revisionId: fromBin(r.id), documentId: fromBin(r.doc_id), number: r.number as string, title: r.title as string, code: r.code as string })),
       settings: await this.settings(a.db, projectId), can: { send: a.send } };
@@ -622,8 +647,10 @@ export class EngineeringService {
   private async putLines(trx: Kysely<any>, a: Access, id: string, lines: { revisionId: string; sheets?: number | null; copies?: number | null }[]): Promise<void> {
     await trx.deleteFrom('eng_transmittal_lines').where('transmittal_id', '=', toBin(id)).execute();
     for (const l of lines) {
-      const r = await trx.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.document_id', 'd.project_id']).where('r.id', '=', toBin(l.revisionId)).executeTakeFirst();
+      const r = await trx.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.document_id', 'd.project_id', 'd.package_id']).where('r.id', '=', toBin(l.revisionId)).executeTakeFirst();
       if (!r || fromBin(r.project_id) !== a.project.id) throw invalid('A revision of another project');
+      /* a vendor's document goes back to its vendor on a return transmittal (E-2a) */
+      if (r.package_id) throw invalid('A vendor document goes back on its package\'s return transmittal', ['vendor-document']);
       try {
         await trx.insertInto('eng_transmittal_lines').values({ id: toBin(uuidv7()), transmittal_id: toBin(id), document_id: r.document_id, revision_id: r.id, sheets: l.sheets ?? null, copies: l.copies ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw invalid('A document appears twice on the transmittal', ['duplicate-document']); throw e; }
@@ -695,6 +722,8 @@ export class EngineeringService {
     if (!t0) throw notFound();
     const a = await this.access(ctx, fromBin(t0.project_id));
     if (!a.send) throw denied('Recording the client\'s answer');
+    /* a return to a vendor carries our codes: nobody answers it (E-2a) */
+    if (t0.kind === 'return') throw state('A return transmittal is not answered');
     await a.db.transaction().execute(async (trx) => { await this.applyAnswer(trx, ctx, t0, a.project.id, b.lines, b.comments ?? [], a.me, 'recorded', b.expectedVersion); });
   }
   /* the client's answer, document by document, in the project's code set; the transmittal is answered when every line is;
@@ -785,7 +814,7 @@ export class EngineeringService {
     const revs = await this.revisionsOf(db, docs.map((d) => d.id));
     const { codes } = await this.settings(db, projectId);
     return docs.map((d) => {
-      const v = constructionUse(revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0).map((r) => this.facts(r)), Boolean(d.client_approval), codes);
+      const v = constructionUse(revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0).map((r) => this.facts(r)), needsCode(d), codes);
       return { documentId: fromBin(d.id), number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null };
     });
   }
@@ -795,7 +824,7 @@ export class EngineeringService {
     if (!d) return null;
     const facts = (await this.revisionsOf(db, [d.id])).map((r) => this.facts(r));
     const cur = currentRevision(facts);
-    return { documentId, projectId: fromBin(d.project_id), number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, Boolean(d.client_approval), (await this.settings(db, fromBin(d.project_id))).codes).usable };
+    return { documentId, projectId: fromBin(d.project_id), number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, needsCode(d), (await this.settings(db, fromBin(d.project_id))).codes).usable };
   }
   async constructionFor(ctx: RequestContext, projectId: string) {
     await this.access(ctx, projectId);

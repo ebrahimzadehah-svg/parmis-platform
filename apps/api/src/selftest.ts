@@ -3846,6 +3846,87 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     record('engineering: an issued revision is never cancelled and a sent transmittal stays on record (ADR-089)',
       (await slug(eng.cancelRevision(ctxOf(dcc), rB.id, 'try to cancel'))) === 'invalid-state' && (await slug(eng.cancelTransmittal(ctxOf(dcc), t2.id, 'try to cancel'))) === 'invalid-state');
 
+    /* ---------- E-2a: vendor documents (VDRL), the holding area, our review and the return to the vendor (ADR-089) ---------- */
+    const { VendorService } = await import('./modules/engineering/public-api');
+    const ven = app.get(VendorService);
+    /* calendar days for the dates below (an earlier record switched the project to working days) */
+    await eng.saveSettings(ctxOf(dcc), pA, { ...(await eng.getSettings(ctxOf(dcc), pA)).settings, workingDays: false });
+    const pkgDenied = await slug(ven.createPackage(ctxOf(sup), pA, { number: 'PO-100', supplier: 'Pump Co', title: 'Process pumps', discipline: 'ME' }));
+    const pkg = await ven.createPackage(ctxOf(dcc), pA, { number: 'PO-100', supplier: 'Pump Co', title: 'Process pumps', discipline: 'ME', critical: true, orderedOn: '2026-01-10', resubmitDays: 7 });
+    const pkgTwice = await slug(ven.createPackage(ctxOf(dcc), pA, { number: 'PO-100', supplier: 'Other', title: 'Again', discipline: 'ME' }));
+    const vd = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ME-VD-001', title: 'Pump general arrangement', discipline: 'ME', docType: 'vendor-document', originator: 'vendor', packageId: pkg.id, vendorNumber: 'PC-GA-7781', plannedOn: '2026-02-01' });
+    const ownInPkg = await slug(eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ME-X-1', title: 'Own in a package', discipline: 'ME', docType: 'drawing', originator: 'own', packageId: pkg.id }));
+    const directRev = await slug(eng.createRevision(ctxOf(dcc), vd.id, { description: 'typed by us' }));
+    record('engineering E-2a: document control opens a vendor package (one per order) and lists the documents it owes; a site supervisor does not; a vendor document gets no revision typed by us (ADR-089)',
+      pkgDenied === 'permission-denied' && pkgTwice === 'duplicate-number' && ownInPkg === 'validation' && directRev === 'invalid-state', `${pkgDenied} ${pkgTwice} ${ownInPkg} ${directRev}`);
+
+    const f1 = await files.upload(ctxOf(dcc), 'PC-GA-7781-A.pdf', pdf);
+    const f2 = await files.upload(ctxOf(dcc), 'PUMP-DS-02-001.pdf', pdf);
+    const badIn = await issuesOf(ven.registerIncoming(ctxOf(dcc), pA, { senderKind: 'vendor', packageId: pkg.id, sender: 'Pump Co', receivedOn: '2026-03-05', lines: [
+      { documentId: doc.id, code: 'X', purpose: 'IFA', fileIds: [f1.id] },
+      { documentId: vd.id, code: 'A', purpose: 'IFA', fileIds: [f1.id] }, { documentId: vd.id, code: 'a', purpose: 'IFA', fileIds: [f1.id] }] }));
+    const in1 = await ven.registerIncoming(ctxOf(dcc), pA, { senderKind: 'vendor', packageId: pkg.id, sender: 'Pump Co', theirNumber: 'PC-T-0012', receivedOn: '2026-03-05', lines: [
+      { documentId: vd.id, code: 'A', purpose: 'IFA', fileIds: [f1.id] },
+      { number: 'PUMP-DS-02', title: 'Pump datasheet', code: '001', purpose: 'IFA', fileIds: [f2.id] }] });
+    const reg0 = await eng.register(ctxOf(dcc), pA);
+    const hold = await ven.incomingList(ctxOf(dcc), pA);
+    const pk0 = (await ven.package(ctxOf(dcc), pkg.id)).status;
+    record('engineering E-2a: an incoming transmittal takes its number; a line for another side\'s document or the same revision twice is refused; what came in waits in the holding area, out of the register (ADR-089)',
+      in1.number === 'EP-IN-0001' && badIn.includes('1:not-theirs') && badIn.includes('3:twice') && !reg0.items.some((x) => x.number === 'PUMP-DS-02') && hold.holding.length === 2
+      && pk0.required === 1 && pk0.received === 0 && pk0.missingLate === 1 && pk0.holding === 1, JSON.stringify({ n: in1.number, badIn, hold: hold.holding.length, pk0 }));
+
+    const inv1 = await ven.incoming(ctxOf(dcc), in1.id);
+    const lineA = inv1.lines.find((l) => l.code === 'A')!; const lineDs = inv1.lines.find((l) => l.code === '001')!;
+    const noReasonV = await slug(ven.intake(ctxOf(dcc), lineDs.id, { decision: 'refuse' }));
+    await ven.intake(ctxOf(dcc), lineDs.id, { decision: 'refuse', reason: 'Wrong title block, resend' });
+    const acc = await ven.intake(ctxOf(dcc), lineA.id, { decision: 'accept' });
+    const again = await slug(ven.intake(ctxOf(dcc), lineA.id, { decision: 'accept' }));
+    const vdv = await eng.document(ctxOf(dcc), vd.id);
+    const rVa = vdv.revisions.find((r) => r.code === 'A')!;
+    const pk1 = (await ven.package(ctxOf(dcc), pkg.id)).status;
+    const regV1 = await eng.register(ctxOf(dcc), pA);
+    record('engineering E-2a: document control refuses a line only with its reason (nothing enters the register) and accepts the other: it becomes the revision with its file, waiting for our review; received 32 days late (ADR-089)',
+      noReasonV === 'validation' && again === 'invalid-state' && acc.revisionId === rVa.id && rVa.state === 'in-review' && rVa.receivedOn === '2026-03-05' && rVa.files.length === 1
+      && !regV1.items.some((x) => x.number === 'PUMP-DS-02') && !!vdv.vendorReview && vdv.document.vendorNumber === 'PC-GA-7781' && vdv.document.package?.number === 'PO-100'
+      && pk1.received === 1 && pk1.receivedLate === 1 && pk1.inReview === 1 && pk1.holding === 0, JSON.stringify({ noReasonV, again, st: rVa.state, files: rVa.files.length, pk1 }));
+
+    const supReview = await slug(ven.review(ctxOf(sup), rVa.id, { code: '3', comments: ['x'], expectedVersion: rVa.version }));
+    const noComment = await slug(ven.review(ctxOf(lead), rVa.id, { code: '3', expectedVersion: rVa.version }));
+    await ven.review(ctxOf(lead), rVa.id, { code: '3', comments: ['Nozzle loads missing on sheet 2'], expectedVersion: rVa.version });
+    const rVa2 = (await eng.document(ctxOf(dcc), vd.id)).revisions.find((r) => r.code === 'A')!;
+    const onClientTr = await issuesOf(eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client', via: 'email', purpose: 'IFA', lines: [{ revisionId: rVa.id }] }));
+    const ret1 = await ven.returnToVendor(ctxOf(dcc), pkg.id, { revisionIds: [rVa.id], sentOn: '2026-03-10', via: 'email' });
+    const vdv2 = await eng.document(ctxOf(dcc), vd.id);
+    const rVa3 = vdv2.revisions.find((r) => r.code === 'A')!;
+    const pk2 = (await ven.package(ctxOf(dcc), pkg.id)).status;
+    record('engineering E-2a: only an engineering approver gives our code, and a code asking for a new revision needs its comment; signed; it goes back on the package\'s return transmittal (never to the client), issued with the vendor\'s resubmission due 7 days later (ADR-089)',
+      supReview === 'permission-denied' && noComment === 'validation' && rVa2.state === 'approved' && rVa2.vendorCode === '3' && onClientTr.includes('vendor-document')
+      && /^EP-TR-\d{4}$/.test(ret1.number) && rVa3.state === 'issued' && rVa3.resubmitDueOn === '2026-03-17' && vdv2.signatures.some((s) => s.type === 'vendor-review' && s.signer === lead && s.files.length === 1)
+      && vdv2.comments.some((c) => c.text.includes('Nozzle')) && pk2.resubmitOverdue === 1 && vdv2.construction.usable === false,
+      JSON.stringify({ supReview, noComment, st: rVa2.state, onClientTr, n: ret1.number, due: rVa3.resubmitDueOn, pk2 }));
+
+    /* the vendor resubmits for construction; our code 1; returned: usable on site, the overdue resubmission is cleared */
+    const f3 = await files.upload(ctxOf(dcc), 'PC-GA-7781-B.pdf', pdf);
+    const in2 = await ven.registerIncoming(ctxOf(dcc), pA, { senderKind: 'vendor', packageId: pkg.id, sender: 'Pump Co', receivedOn: '2026-03-15', lines: [{ documentId: vd.id, code: 'B', purpose: 'IFC', fileIds: [f3.id] }] });
+    await ven.intake(ctxOf(dcc), (await ven.incoming(ctxOf(dcc), in2.id)).lines[0]!.id, { decision: 'accept' });
+    const rVb = (await eng.document(ctxOf(dcc), vd.id)).revisions.find((r) => r.code === 'B')!;
+    await ven.review(ctxOf(lead), rVb.id, { code: '1', expectedVersion: rVb.version });
+    await ven.returnToVendor(ctxOf(dcc), pkg.id, { revisionIds: [rVb.id], sentOn: '2026-03-16', via: 'email' });
+    const vdv3 = await eng.document(ctxOf(dcc), vd.id);
+    const pk3 = (await ven.package(ctxOf(dcc), pkg.id)).status;
+    const usableVd = (await eng.constructionFor(ctxOf(sup), pA)).items.find((x) => x.documentId === vd.id);
+    record('engineering E-2a: the vendor\'s resubmission for construction, coded 1 and returned, supersedes the earlier revision and is usable on site; the package has nothing overdue (ADR-089)',
+      vdv3.revisions.find((r) => r.code === 'A')!.state === 'superseded' && vdv3.current === rVb.id && vdv3.construction.usable === true && usableVd?.usable === true && pk3.resubmitOverdue === 0 && pk3.inReview === 0,
+      JSON.stringify({ revs: vdv3.revisions.map((r) => [r.code, r.state, r.vendorCode]), c: vdv3.construction, pk3 }));
+
+    /* the client's own specification, received for information: in the register at once, current, nothing to review */
+    const f4 = await files.upload(ctxOf(dcc), 'CL-SPEC-01.pdf', pdf);
+    const in3 = await ven.registerIncoming(ctxOf(dcc), pA, { senderKind: 'client', sender: 'Client engineering', receivedOn: '2026-03-20', lines: [{ number: 'CL-SPEC-01', title: 'Painting specification', code: '0', purpose: 'IFI', fileIds: [f4.id] }] });
+    const cl = await ven.intake(ctxOf(dcc), (await ven.incoming(ctxOf(dcc), in3.id)).lines[0]!.id, { decision: 'accept' });
+    const clv = await eng.document(ctxOf(dcc), cl.documentId!);
+    record('engineering E-2a: the client\'s document received for information enters the register as the client\'s, current at once, with nothing to review (ADR-089)',
+      clv.document.originator === 'client' && clv.revisions[0]?.state === 'issued' && clv.current === cl.revisionId && !clv.vendorReview, JSON.stringify({ o: clv.document.originator, st: clv.revisions[0]?.state }));
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });

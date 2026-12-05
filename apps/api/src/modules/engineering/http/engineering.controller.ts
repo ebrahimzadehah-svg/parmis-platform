@@ -16,6 +16,8 @@ const docBody = {
   number: z.string().trim().min(1).max(80), clientNumber: z.string().trim().max(80).nullable().optional(), activityId: uuid.nullable().optional(), title: z.string().trim().min(1).max(300), discipline: z.string().trim().regex(/^[A-Z]{2,10}$/),
   docType: z.string().trim().max(30), originator: z.enum(['own', 'client', 'vendor', 'subcontractor']), weight: z.number().positive().max(100000).nullable().optional(),
   plannedOn: date.nullable().optional(), clientApproval: z.boolean().nullable().optional(),
+  /* E-2a */
+  packageId: uuid.nullable().optional(), vendorNumber: z.string().trim().max(80).nullable().optional(),
 };
 const createDoc = z.strictObject(docBody);
 const importBody = z.strictObject({ dryRun: z.boolean(), docs: z.array(z.strictObject({ ...docBody, row: z.number().int().min(2).max(100000), activityCode: z.string().trim().max(40).nullable().optional() })).max(5000) });

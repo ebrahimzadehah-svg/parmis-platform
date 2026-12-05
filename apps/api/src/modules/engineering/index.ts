@@ -1,8 +1,11 @@
 import type { EventHandler, PaxModule } from '../../kernel/module';
 import { EngineeringService, REVIEW_REQUEST } from './application/engineering.service';
 import { EngineeringController } from './http/engineering.controller';
+import { VendorService } from './application/vendor.service';
+import { VendorController } from './http/vendor.controller';
 import { manifest } from './manifest';
 import { engineeringCore } from './migrations/0100_engineering_core';
+import { engineeringVendor } from './migrations/0111_engineering_vendor';
 
 /* a revision follows its internal review */
 const follow: EventHandler = async (e, c) => {
@@ -13,9 +16,9 @@ const follow: EventHandler = async (e, c) => {
 /* Engineering and document control (ADR-089) */
 export const engineeringModule: PaxModule = {
   manifest,
-  controllers: [EngineeringController],
-  providers: [EngineeringService],
-  migrations: { '0100_engineering_core': engineeringCore },
+  controllers: [EngineeringController, VendorController],
+  providers: [EngineeringService, VendorService],
+  migrations: { '0100_engineering_core': engineeringCore, '0111_engineering_vendor': engineeringVendor },
   /* the internal review: the discipline lead, then the project manager (the company may change the route) */
   requestTypes: [{
     key: REVIEW_REQUEST, money: false, approvePermission: 'engineering.document.approve',
