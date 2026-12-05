@@ -83,7 +83,7 @@ export class FinanceController {
   trial(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Query(new ZodPipe(trialQuery)) q: { from: string; to: string; level?: number; detail?: number }) { return this.fin.trial(ctx, le, q); }
 
   @Get('entities/:le/ledger') @Authenticated()
-  ledger(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Query(new ZodPipe(ledgerQuery)) q: { account: string; from: string; to: string; detail?: string }) { return this.fin.ledger(ctx, le, q); }
+  ledger(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Query(new ZodPipe(ledgerQuery)) q: { account: string; from: string; to: string; detail?: string; follow?: string }) { return this.fin.ledger(ctx, le, q); }
 
   @Get('entities/:le/statements') @Authenticated()
   statements(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Query(new ZodPipe(z.strictObject({ at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))) q: { at: string }) { return this.fin.statements(ctx, le, q.at); }

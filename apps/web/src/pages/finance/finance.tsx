@@ -367,7 +367,7 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
 }
 
 /* ---------------------------------------------------------------- one voucher */
-interface Line { account: string; details: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; accountName?: string | null }
+interface Line { account: string; details: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; accountName?: string | null; followNo?: string | null; followDate?: string | null }
 interface VoucherDetail { id: string; entity: { id: string; name: string }; book: Book; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; reversesId: string | null; reversedById: string | null; author: string; checkedBy: string | null; postedBy: string | null; postedAt: string | null; lines: Line[]; check: { balanced: boolean; difference: string; lines: { index: number; issue: string; level?: number }[] }; unknownDetails: string[]; periodOpen: boolean; version: number; history: { at: string; by: string; step: string; note: string | null }[]; can: { edit: boolean; steps: string[]; selfPosting: boolean; attach?: boolean; detach?: boolean }; names: Record<string, string | null>; files?: FileMeta[]; source?: { module: string; type: string } | null }
 
 export function VoucherPage({ id }: { id: string | null }) {
@@ -442,7 +442,7 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
   const cr = lines.reduce((n, l) => n.plus(D(l.credit)), new Decimal(0));
   const set = (i: number, p: Partial<Line>) => setLines((x) => x.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const body = (state?: 'note' | 'draft') => ({ date, description: description.trim() || null, reference: reference.trim() || null, state, expectedVersion: d?.version,
-    lines: lines.filter((l) => l.account || D(l.debit).gt(0) || D(l.credit).gt(0)).map((l) => ({ account: l.account.trim(), details: l.details.map((x) => x?.trim() || null), debit: D(l.debit).toString(), credit: D(l.credit).toString(), currency: l.currency || null, fxAmount: l.fxAmount ? D(l.fxAmount).toString() : null, rate: l.rate ? D(l.rate).toString() : null, description: l.description?.trim() || null })) });
+    lines: lines.filter((l) => l.account || D(l.debit).gt(0) || D(l.credit).gt(0)).map((l) => ({ account: l.account.trim(), details: l.details.map((x) => x?.trim() || null), debit: D(l.debit).toString(), credit: D(l.credit).toString(), currency: l.currency || null, fxAmount: l.fxAmount ? D(l.fxAmount).toString() : null, rate: l.rate ? D(l.rate).toString() : null, description: l.description?.trim() || null, followNo: l.followNo?.trim() || null, followDate: l.followNo?.trim() && l.followDate ? l.followDate : null })) });
   const save = async (state: 'note' | 'draft') => {
     try {
       if (d) await api('PUT', `/finance/vouchers/${d.id}`, { body: body() });
@@ -514,7 +514,12 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
                   </div>}</td>
                 <td><input aria-label={f.debit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.debit === '0' ? '' : l.debit} onChange={(x) => set(i, { debit: x.target.value, ...(x.target.value ? { credit: '' } : {}) })} className={cn(inp, 'num')} />{rial && l.debit && <RialHint value={l.debit} />}</td>
                 <td><input aria-label={f.credit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.credit === '0' ? '' : l.credit} onChange={(x) => set(i, { credit: x.target.value, ...(x.target.value ? { debit: '' } : {}) })} className={cn(inp, 'num')} />{rial && l.credit && <RialHint value={l.credit} />}</td>
-                <td><input list="fin-line-desc" aria-label={f.lineDescription} disabled={!edit} value={l.description ?? ''} onChange={(x) => set(i, { description: x.target.value })} className={inp} /></td>
+                <td><input list="fin-line-desc" aria-label={f.lineDescription} disabled={!edit} value={l.description ?? ''} onChange={(x) => set(i, { description: x.target.value })} className={inp} />
+                  {/* GL-05: a tracking number and date to follow one matter (a cheque, a bill of lading, an instalment) across vouchers */}
+                  {l.followNo !== undefined && l.followNo !== null ? <div className="mt-1 grid grid-cols-[1fr_130px] gap-1" data-follow>
+                    <input aria-label={f.followNo} placeholder={f.followNo} disabled={!edit} dir="ltr" maxLength={40} value={l.followNo} onChange={(x) => set(i, { followNo: x.target.value })} className={inp} />
+                    <input aria-label={f.followDate} type="date" disabled={!edit} dir="ltr" value={l.followDate ?? ''} onChange={(x) => set(i, { followDate: x.target.value || null })} className={inp} />
+                  </div> : edit && <button type="button" className="mt-1 text-2xs text-accent hover:underline" onClick={() => set(i, { followNo: '' })}>{f.addFollow}</button>}</td>
                 <td>{edit && lines.length > 2 && <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setLines((x) => x.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>}</td>
               </tr>
             );
@@ -714,15 +719,16 @@ function Ledger({ e, book }: { e: Entity; book: Book }) {
   const [account, setAccount] = useState(route.query.get('account') ?? '');
   const [from, setFrom] = useState(route.query.get('from') ?? (book.calendar === 'persian' ? yearStart() : `${new Date().getFullYear()}-01-01`));
   const [to, setTo] = useState(route.query.get('to') ?? today());
+  const [follow, setFollow] = useState(route.query.get('follow') ?? '');
   const ok = /^\d{1,20}$/.test(account);
-  const r = useResource((signal) => (ok ? api<{ opening: string; closing: string; rows: { voucherId: string; number: number | null; date: string; account: string; description: string | null; details: (string | null)[]; debit: string; credit: string; balance: string }[] }>('GET', `/finance/entities/${e.id}/ledger?account=${account}&from=${from}&to=${to}`, { signal }) : Promise.resolve(null)), [e.id, account, from, to, ok], ['finance']);
+  const r = useResource((signal) => (ok ? api<{ opening: string; closing: string; rows: { voucherId: string; number: number | null; date: string; account: string; description: string | null; details: (string | null)[]; debit: string; credit: string; balance: string; followNo?: string | null; followDate?: string | null }[] }>('GET', `/finance/entities/${e.id}/ledger?account=${account}&from=${from}&to=${to}${follow.trim() ? `&follow=${encodeURIComponent(follow.trim())}` : ''}`, { signal }) : Promise.resolve(null)), [e.id, account, from, to, ok, follow], ['finance']);
   const m = (v: string) => money(v, book.decimals, fmt.num);
   return (
-    <Panel flush title={f.views.ledger} actions={<div className="flex items-end gap-2"><TextField label={f.account} value={account} onChange={(v) => setAccount(v.replace(/\D/g, ''))} dir="ltr" /><Range from={from} to={to} setFrom={setFrom} setTo={setTo} /></div>}>
+    <Panel flush title={f.views.ledger} actions={<div className="flex items-end gap-2"><TextField label={f.account} value={account} onChange={(v) => setAccount(v.replace(/\D/g, ''))} dir="ltr" /><TextField label={f.followNo} value={follow} onChange={setFollow} dir="ltr" maxLength={40} optional /><Range from={from} to={to} setFrom={setFrom} setTo={setTo} /></div>}>
       {!ok ? <EmptyState title={f.pickAccount} /> : <Loaded r={r}>{(d) => d && (
         <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.date}</th><th>{f.number}</th><th>{f.description}</th><th>{f.debit}</th><th>{f.credit}</th><th>{f.balance}</th></tr></thead>
           <tbody className="divide-y divide-line"><tr className="bg-surface-2/40 [&>td]:px-3 [&>td]:py-1"><td colSpan={5}>{f.opening}</td><td className="num">{fmt.num(Number(d.opening))}</td></tr>
-            {d.rows.map((x, i) => <tr key={i} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}><td className="num">{fmt.date(x.date)}</td><td className="num"><RowLink to={`/finance/voucher/${x.voucherId}`}>{x.number}</RowLink></td><td>{x.description ?? '—'}<span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.account}{x.details.filter(Boolean).length > 0 && ` · ${x.details.filter(Boolean).join(' / ')}`}</span></td><td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{fmt.num(Number(x.balance))}</td></tr>)}
+            {d.rows.map((x, i) => <tr key={i} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}><td className="num">{fmt.date(x.date)}</td><td className="num"><RowLink to={`/finance/voucher/${x.voucherId}`}>{x.number}</RowLink></td><td>{x.description ?? '—'}<span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.account}{x.details.filter(Boolean).length > 0 && ` · ${x.details.filter(Boolean).join(' / ')}`}</span>{x.followNo && <button type="button" data-follow-chip className="ms-1 rounded bg-surface-2 px-1 text-2xs text-fg-2 hover:text-fg" dir="ltr" onClick={(ev) => { ev.stopPropagation(); setFollow(x.followNo!); }}>#{x.followNo}{x.followDate && ` · ${fmt.date(x.followDate)}`}</button>}</td><td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{fmt.num(Number(x.balance))}</td></tr>)}
             <tr className="bg-surface-2 font-medium [&>td]:px-3 [&>td]:py-1.5"><td colSpan={5}>{f.closing}</td><td className="num">{fmt.num(Number(d.closing))}</td></tr></tbody></table>
       )}</Loaded>}
     </Panel>

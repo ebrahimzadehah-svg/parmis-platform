@@ -42,11 +42,12 @@ import { FinanceOverviewController } from './http/overview.controller';
 import { manifest } from './manifest';
 import { financeLedger } from './migrations/0058_finance_ledger';
 import { financeLineIntegrity } from './migrations/0064_finance_line_integrity';
+import { financeLineTracking } from './migrations/0110_finance_line_tracking';
 
 /* Finance and accounting (ADR-050) */
 export const financeModule: PaxModule = {
   manifest,
   controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController, ProjectCostController, YearEndController, FxRevaluationController, FixedAssetController, ProjectPnlController, BudgetController, TaxReturnController, FinanceOverviewController],
   providers: [FinanceService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService, BudgetService, TaxReturnService, FinanceOverviewService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets, '0089_finance_tax_returns': financeTaxReturns },
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets, '0089_finance_tax_returns': financeTaxReturns, '0110_finance_line_tracking': financeLineTracking },
 };

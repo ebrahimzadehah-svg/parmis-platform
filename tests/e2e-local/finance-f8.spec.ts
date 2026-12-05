@@ -100,3 +100,30 @@ test('GL-15: a voucher made by another part of finance links back to where it ca
   await page.goto('/?lang=en#/finance/voucher/v1');
   await expect(page.locator('[data-voucher-source]')).toHaveCount(0);
 });
+
+test('GL-05: a line carries a tracking number and date, and the ledger follows one tracking number', async ({ page }) => {
+  /* a saved voucher shows its tracking */
+  await page.goto('/?lang=en#/finance/voucher/v2');
+  await expect(page.getByRole('textbox', { name: 'Tracking no.' })).toHaveValue('INV-118');
+  /* a new line takes one; without a number the date is not sent */
+  await page.goto('/?lang=en#/finance/voucher/new?le=le1');
+  await page.getByRole('combobox', { name: 'Account' }).first().fill('111001');
+  await page.getByRole('textbox', { name: 'Debit' }).first().fill('100');
+  await page.getByRole('combobox', { name: 'Account' }).nth(1).fill('311001');
+  await page.getByRole('textbox', { name: 'Credit' }).nth(1).fill('100');
+  await page.getByRole('button', { name: '+ tracking' }).first().click();
+  await page.getByRole('textbox', { name: 'Tracking no.' }).fill('CHQ-4471');
+  await page.getByLabel('Tracking date').fill('2026-05-01');
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/vouchers'));
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  const lines = (await sent).postDataJSON().lines;
+  expect(lines[0]).toMatchObject({ followNo: 'CHQ-4471', followDate: '2026-05-01' });
+  expect(lines[1]).toMatchObject({ followNo: null, followDate: null });
+  await expect(page).toHaveURL(/voucher\/v2$/);
+  /* the ledger: the chip of a line filters the ledger by its tracking number */
+  await page.goto('/?lang=en#/finance?le=le1&v=ledger&account=111001&from=2026-03-21&to=2026-12-31');
+  const asked = page.waitForRequest((r) => r.url().includes('/ledger?') && r.url().includes('follow=CHQ-4471'));
+  await page.locator('[data-follow-chip]').first().click();
+  await asked;
+  await expect(page.getByRole('textbox', { name: /^Tracking no\./ })).toHaveValue('CHQ-4471');
+});

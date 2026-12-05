@@ -79,6 +79,8 @@ export interface VoucherLine {
   debit: string; credit: string; description?: string | null;
   /* a foreign-currency line: its own amount and the rate of the transaction date (book units per unit) */
   currency?: string | null; fxAmount?: string | null; rate?: string | null;
+  /* GL-05: a tracking number and date (a cheque, a bill of lading, an instalment) to follow one matter across vouchers */
+  followNo?: string | null; followDate?: string | null;
 }
 export type LineIssue = 'account' | 'not-postable' | 'inactive' | 'detail-required' | 'detail-forbidden' | 'both-sides' | 'empty' | 'negative' | 'precision' | 'rate' | 'fx-amount';
 export interface VoucherCheck { lines: { index: number; issue: LineIssue; level?: number }[]; balanced: boolean; debit: string; credit: string; difference: string; enough: boolean }

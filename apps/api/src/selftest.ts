@@ -3110,6 +3110,20 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await fin.step(ctxOf(planner), bLater.id, 'uncheck', null, await vv(bLater.id));
       await fin.step(ctxOf(planner), bLater.id, 'void', null, await vv(bLater.id));
     }
+    {
+      /* GL-05 (F-8): a tracking number on the lines; the ledger of one tracking number runs to zero once it is settled.
+         The two vouchers net to zero so the balances checked below do not move. */
+      const T = (account: string, debit: string, credit: string, followNo: string | null) => ({ account, debit, credit, details: [], followNo, followDate: followNo ? '2026-04-14' : null });
+      const tA = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-14', lines: [T('511101', '4', '0', 'ST-TRACK-1'), T('311001', '0', '4', null)] });
+      const tB = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-14', lines: [T('311001', '4', '0', null), T('511101', '0', '4', 'ST-TRACK-1')] });
+      for (const x of [tA, tB]) { await fin.step(ctxOf(planner), x.id, 'check', null, await vv(x.id)); await fin.step(ctxOf(pm), x.id, 'post', null, await vv(x.id)); }
+      const tl = await fin.ledger(ctxOf(pm), le, { account: '511101', from: '2026-03-21', to: '2026-06-30', follow: 'ST-TRACK-1' });
+      const all = await fin.ledger(ctxOf(pm), le, { account: '511101', from: '2026-03-21', to: '2026-06-30' });
+      const stored = (await fin.voucher(ctxOf(pm), tA.id)).lines[0];
+      record('finance: a line keeps its tracking number and date; the ledger of one tracking number shows only its lines and runs to zero when settled (GL-05)',
+        tl.rows.length === 2 && tl.closing === '0' && tl.rows.every((x) => x.followNo === 'ST-TRACK-1') && all.rows.length > tl.rows.length && stored?.followNo === 'ST-TRACK-1' && stored.followDate === '2026-04-14',
+        JSON.stringify({ rows: tl.rows.length, closing: tl.closing, all: all.rows.length, stored: [stored?.followNo, stored?.followDate] }));
+    }
     const ffx = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', description: 'EUR deposit', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' }, L('311001', '0', '1300000000')] });
     record('finance: a foreign-currency line without its rate is refused; with the rate of its date it is kept', !!ffx.id
       && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000' }, L('311001', '0', '1300000000')] }))) === 'voucher-invalid');

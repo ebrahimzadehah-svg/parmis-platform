@@ -33,7 +33,7 @@ const RESULT: Record<ChartStandard, string> = { ir: '311301', fr: '120000' };
 const num = (v: unknown) => new Decimal(v === null || v === undefined ? 0 : String(v));
 
 export interface BookSetup { standard: ChartStandard; calendar: FiscalCalendar; currency: string; decimals: number; firstYear: number; template: 'standard' | 'empty' }
-export interface LineInput { account: string; details?: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null }
+export interface LineInput { account: string; details?: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; followNo?: string | null; followDate?: string | null }
 export interface VoucherInput { date: string; description?: string | null; reference?: string | null; lines: LineInput[]; state?: 'note' | 'draft'; expectedVersion?: number }
 
 @Injectable()
@@ -202,7 +202,7 @@ export class FinanceService {
     return new Map<string, Account>(rows.map((a) => [a.code as string, { code: a.code, name: a.name, active: Boolean(a.active), details: json<DetailUse[]>(a.details, []), nature: a.nature, kind: a.kind }]));
   }
   private lines(b: LineInput[]): VoucherLine[] {
-    return b.map((l) => ({ account: l.account.trim(), details: [0, 1, 2, 3].map((i) => l.details?.[i]?.trim() || null), debit: l.debit || '0', credit: l.credit || '0', currency: l.currency || null, fxAmount: l.fxAmount || null, rate: l.rate || null, description: l.description ?? null }));
+    return b.map((l) => ({ account: l.account.trim(), details: [0, 1, 2, 3].map((i) => l.details?.[i]?.trim() || null), debit: l.debit || '0', credit: l.credit || '0', currency: l.currency || null, fxAmount: l.fxAmount || null, rate: l.rate || null, description: l.description ?? null, followNo: l.followNo?.trim() || null, followDate: l.followNo?.trim() ? l.followDate || null : null }));
   }
   private async validate(db: Kysely<any>, le: string, lines: VoucherLine[], book: Awaited<ReturnType<FinanceService['needBook']>>, strict: boolean) {
     const check = checkVoucher(lines, { accounts: await this.accountsMap(db, le), standard: book.standard, bookCurrency: book.currency, decimals: book.decimals });
@@ -218,7 +218,7 @@ export class FinanceService {
   }
   private async insertLines(trx: Kysely<any>, vid: string, le: string, lines: VoucherLine[]) {
     await trx.deleteFrom('fin_voucher_lines').where('voucher_id', '=', toBin(vid)).execute();
-    for (const [i, l] of lines.entries()) await trx.insertInto('fin_voucher_lines').values({ id: toBin(uuidv7()), voucher_id: toBin(vid), legal_entity_id: toBin(le), seq: i + 1, account: l.account, d1: l.details[0] ?? null, d2: l.details[1] ?? null, d3: l.details[2] ?? null, d4: l.details[3] ?? null, debit: l.debit, credit: l.credit, currency: l.currency ?? null, fx_amount: l.fxAmount ?? null, rate: l.rate ?? null, description: l.description ?? null }).execute();
+    for (const [i, l] of lines.entries()) await trx.insertInto('fin_voucher_lines').values({ id: toBin(uuidv7()), voucher_id: toBin(vid), legal_entity_id: toBin(le), seq: i + 1, account: l.account, d1: l.details[0] ?? null, d2: l.details[1] ?? null, d3: l.details[2] ?? null, d4: l.details[3] ?? null, debit: l.debit, credit: l.credit, currency: l.currency ?? null, fx_amount: l.fxAmount ?? null, rate: l.rate ?? null, description: l.description ?? null, follow_no: l.followNo ?? null, follow_date: l.followDate ?? null }).execute();
   }
   async createVoucher(ctx: RequestContext, le: string, b: VoucherInput): Promise<{ id: string; draftNo: number }> {
     const r = await this.rights(ctx, le);
@@ -378,7 +378,7 @@ export class FinanceService {
   }
   private async storedLines(db: Kysely<any>, id: string): Promise<VoucherLine[]> {
     const rows = await db.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', toBin(id)).orderBy('seq').execute();
-    return rows.map((l) => ({ account: l.account, details: [l.d1, l.d2, l.d3, l.d4], debit: num(l.debit).toString(), credit: num(l.credit).toString(), currency: l.currency ?? null, fxAmount: l.fx_amount === null ? null : num(l.fx_amount).toString(), rate: l.rate === null ? null : num(l.rate).toString(), description: l.description ?? null }));
+    return rows.map((l) => ({ account: l.account, details: [l.d1, l.d2, l.d3, l.d4], debit: num(l.debit).toString(), credit: num(l.credit).toString(), currency: l.currency ?? null, fxAmount: l.fx_amount === null ? null : num(l.fx_amount).toString(), rate: l.rate === null ? null : num(l.rate).toString(), description: l.description ?? null, followNo: l.follow_no ?? null, followDate: day(l.follow_date) }));
   }
   async voucher(ctx: RequestContext, id: string) {
     const { v, r, le } = await this.voucherRow(ctx, id);
@@ -474,14 +474,16 @@ export class FinanceService {
     const dnames = new Map((await r.db.selectFrom('fin_details').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((a) => [a.code as string, a.name as string]));
     return { book, from: q.from, to: q.to, rows: rows.map((x) => { const [code, det] = x.account.split('|'); return { ...x, code: code!, detail: det ?? null, name: names.get(code!) ?? null, detailName: det ? dnames.get(det) ?? null : null }; }) };
   }
-  async ledger(ctx: RequestContext, le: string, q: { account: string; from: string; to: string; detail?: string }) {
+  async ledger(ctx: RequestContext, le: string, q: { account: string; from: string; to: string; detail?: string; follow?: string }) {
     const r = await this.rights(ctx, le);
     if (!r.view) throw denied('Reading the books');
     const book = await this.needBook(r.db, le);
     let sel = r.db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id')
-      .select(['v.id', 'v.number', 'v.date', 'v.description as vdesc', 'l.description', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'l.account', 'l.currency', 'l.fx_amount'])
+      .select(['v.id', 'v.number', 'v.date', 'v.description as vdesc', 'l.description', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'l.account', 'l.currency', 'l.fx_amount', 'l.follow_no', 'l.follow_date'])
       .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('l.account', 'like', `${q.account}%`).where('v.date', '<=', q.to);
     if (q.detail) sel = sel.where((eb) => eb.or([eb('l.d1', '=', q.detail!), eb('l.d2', '=', q.detail!), eb('l.d3', '=', q.detail!), eb('l.d4', '=', q.detail!)]));
+    /* GL-05: the lines of one tracking number; the balance then shows whether the matter is settled */
+    if (q.follow) sel = sel.where('l.follow_no', '=', q.follow);
     const rows = await sel.orderBy('v.date').orderBy('v.number').execute();
     let opening = new Decimal(0);
     let run = new Decimal(0);
@@ -491,7 +493,7 @@ export class FinanceService {
       if (day(x.date)! < q.from) { opening = opening.plus(v); continue; }
       if (!out.length) run = opening;
       run = run.plus(v);
-      out.push({ voucherId: fromBin(x.id), number: x.number === null ? null : Number(x.number), date: day(x.date)!, account: x.account, description: x.description ?? x.vdesc ?? null, details: [x.d1, x.d2, x.d3, x.d4], debit: num(x.debit).toFixed(book.decimals), credit: num(x.credit).toFixed(book.decimals), balance: run.toFixed(book.decimals), currency: x.currency ?? null, fxAmount: x.fx_amount === null ? null : num(x.fx_amount).toString() });
+      out.push({ voucherId: fromBin(x.id), number: x.number === null ? null : Number(x.number), date: day(x.date)!, account: x.account, description: x.description ?? x.vdesc ?? null, details: [x.d1, x.d2, x.d3, x.d4], debit: num(x.debit).toFixed(book.decimals), credit: num(x.credit).toFixed(book.decimals), balance: run.toFixed(book.decimals), currency: x.currency ?? null, fxAmount: x.fx_amount === null ? null : num(x.fx_amount).toString(), followNo: x.follow_no ?? null, followDate: day(x.follow_date) });
     }
     return { book, account: q.account, opening: opening.toFixed(book.decimals), closing: (out.length ? run : opening).toFixed(book.decimals), rows: out };
   }
