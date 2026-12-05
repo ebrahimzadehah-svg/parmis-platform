@@ -604,25 +604,29 @@ function Trial({ e, book }: { e: Entity; book: Book }) {
   const [from, setFrom] = useState(book.calendar === 'persian' ? yearStart() : `${new Date().getFullYear()}-01-01`);
   const [to, setTo] = useState(today());
   const [level, setLevel] = useState('3');
-  const [cols, setCols] = useState<'4' | '6'>('6');
+  const [cols, setCols] = useState<'4' | '6' | '8'>('6');
   const r = useResource((signal) => api<{ rows: { code: string; name: string | null; level: number; openingDebit: string; openingCredit: string; debit: string; credit: string; closingDebit: string; closingCredit: string }[] }>('GET', `/finance/entities/${e.id}/trial?from=${from}&to=${to}&level=${level}`, { signal }), [e.id, from, to, level], ['finance']);
   const m = (v: string) => money(v, book.decimals, fmt.num);
   return (
     <Panel flush title={f.views.trial} icon={<Calculator className="size-4" />} actions={<div className="flex items-end gap-2"><Range from={from} to={to} setFrom={setFrom} setTo={setTo} />
       <SelectField label={f.level} value={level} onChange={setLevel} options={[{ value: '1', label: f.levels[0]! }, { value: '2', label: f.levels[1]! }, { value: '3', label: f.levels[2]! }]} />
-      <Segmented ariaLabel={f.columns} value={cols} onChange={(v) => setCols(v as '4' | '6')} options={[{ value: '4', label: f.cols4 }, { value: '6', label: f.cols6 }]} /></div>}>
+      <Segmented ariaLabel={f.columns} value={cols} onChange={(v) => setCols(v as '4' | '6' | '8')} options={[{ value: '4', label: f.cols4 }, { value: '6', label: f.cols6 }, { value: '8', label: f.cols8 }]} /></div>}>
       <Loaded r={r}>{(d) => {
         const leaf = d.rows.filter((x) => x.level === Number(level));
         const s = (k: keyof (typeof leaf)[number]) => leaf.reduce((n, x) => n.plus(D(x[k] as string)), new Decimal(0)).toFixed(book.decimals);
+        /* GL-22, eight columns: the opening balance, the period's movement, their total (the turnover to date) and the closing balance */
+        const opening = cols !== '4';
+        const eight = cols === '8';
+        const sum = (a: string, b: string) => D(a).plus(D(b)).toFixed(book.decimals);
         return d.rows.length === 0 ? <EmptyState title={f.noPosted} /> : (
-          <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[800px] text-sm">
-            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.account}</th>{cols === '6' && <><th>{f.openingDebit}</th><th>{f.openingCredit}</th></>}<th>{f.debit}</th><th>{f.credit}</th><th>{f.closingDebit}</th><th>{f.closingCredit}</th></tr></thead>
+          <div className="overflow-x-auto scroll-thin"><table className={cn('w-full text-sm', eight ? 'min-w-[1100px]' : 'min-w-[800px]')} data-trial-cols={cols}>
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.account}</th>{opening && <><th>{f.openingDebit}</th><th>{f.openingCredit}</th></>}<th>{eight ? f.periodDebit : f.debit}</th><th>{eight ? f.periodCredit : f.credit}</th>{eight && <><th>{f.turnoverDebit}</th><th>{f.turnoverCredit}</th></>}<th>{f.closingDebit}</th><th>{f.closingCredit}</th></tr></thead>
             <tbody className="divide-y divide-line">{d.rows.filter((x) => x.level <= Number(level)).map((x) => (
               <tr key={x.code} className={cn('[&>td]:px-3 [&>td]:py-1', x.level < Number(level) && 'bg-surface-2/40 font-medium')}>
                 <td style={{ paddingInlineStart: `${12 + (x.level - 1) * 16}px` }}><a className="hover:underline" href={`#/finance?le=${e.id}&v=ledger&account=${x.code}&from=${from}&to=${to}`} data-trial-account={x.code}><span className="num inline-block text-xs text-fg-2" dir="ltr">{x.code}</span> {x.name}</a></td>
-                {cols === '6' && <><td className="num">{m(x.openingDebit)}</td><td className="num">{m(x.openingCredit)}</td></>}<td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{m(x.closingDebit)}</td><td className="num">{m(x.closingCredit)}</td>
+                {opening && <><td className="num">{m(x.openingDebit)}</td><td className="num">{m(x.openingCredit)}</td></>}<td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td>{eight && <><td className="num" data-turnover="debit">{m(sum(x.openingDebit, x.debit))}</td><td className="num" data-turnover="credit">{m(sum(x.openingCredit, x.credit))}</td></>}<td className="num">{m(x.closingDebit)}</td><td className="num">{m(x.closingCredit)}</td>
               </tr>))}</tbody>
-            <tfoot className="bg-surface-2 font-medium"><tr className="[&>td]:px-3 [&>td]:py-1.5"><td>{f.total}</td>{cols === '6' && <><td className="num">{m(s('openingDebit'))}</td><td className="num">{m(s('openingCredit'))}</td></>}<td className="num">{m(s('debit'))}</td><td className="num">{m(s('credit'))}</td><td className="num">{m(s('closingDebit'))}</td><td className="num">{m(s('closingCredit'))}</td></tr></tfoot>
+            <tfoot className="bg-surface-2 font-medium"><tr className="[&>td]:px-3 [&>td]:py-1.5"><td>{f.total}</td>{opening && <><td className="num">{m(s('openingDebit'))}</td><td className="num">{m(s('openingCredit'))}</td></>}<td className="num">{m(s('debit'))}</td><td className="num">{m(s('credit'))}</td>{eight && <><td className="num" data-turnover="debit">{m(sum(s('openingDebit'), s('debit')))}</td><td className="num" data-turnover="credit">{m(sum(s('openingCredit'), s('credit')))}</td></>}<td className="num">{m(s('closingDebit'))}</td><td className="num">{m(s('closingCredit'))}</td></tr></tfoot>
           </table></div>
         );
       }}</Loaded>
