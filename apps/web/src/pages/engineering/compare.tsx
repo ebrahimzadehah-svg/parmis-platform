@@ -150,7 +150,7 @@ function Overlay({ aUrl, bUrl, aCode, bCode }: { aUrl: string; bUrl: string; aCo
         <Button size="sm" variant="ghost" aria-label={C.down} onClick={() => nudge(0, 1)}><ArrowDown className="size-3.5" /></Button>
         <span className="num">({fmt.num(off.x)}, {fmt.num(off.y)})</span>
       </div>
-      <div className="overflow-auto rounded-lg border border-line bg-white scroll-thin"><canvas ref={canvas} className="block max-w-full" data-overlay-canvas /></div>
+      <div className="overflow-auto rounded-lg border border-line bg-white scroll-thin"><canvas ref={canvas} className="mx-auto block max-w-full" data-overlay-canvas /></div>
     </div>
   );
 }
