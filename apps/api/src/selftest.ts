@@ -3664,7 +3664,9 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     };
     const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF');
 
-    record('engineering: someone outside the project does not see its documents (ADR-089)', (await slug(eng.register(ctxOf(outsider), pA))) === 'permission-denied');
+    const outsiderSees = await slug(eng.register(ctxOf(outsider), pA));
+    /* a project outside the person's scope answers as if it did not exist (404), like every other module */
+    record('engineering: someone outside the project does not see its documents (ADR-089)', ['not-found', 'permission-denied'].includes(outsiderSees), outsiderSees);
     record('engineering: a document drives a leaf activity of its own schedule only (ADR-089)',
       (await slug(eng.createDocument(ctxOf(dcc), pA, { number: 'EP-X-0', title: 'Bad link', discipline: 'ST', docType: 'drawing', originator: 'own', activityId: uuidv7() }))) === 'validation'
       && (await eng.activities(ctxOf(dcc), pA)).items.length === 2);
@@ -3841,6 +3843,8 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     record('engineering: without engineering in the subscription, project controls records the activity\'s progress by hand and takes no proposal from it (module independence)',
       manualAlone === 'ok' && !srcAlone.includes('engineering') && ignored === 'off', `${manualAlone} ${JSON.stringify(srcAlone)} ${ignored}`);
     await platform.addOverride(tid, { kind: 'revoke', key: 'project-controls', expiresAt: null, reason: 'selftest: engineering alone' });
+    /* engineering again, project controls taken away (a later grant restores the module; overrides apply in order) */
+    await platform.addOverride(tid, { kind: 'grant', key: 'engineering', expiresAt: null, reason: 'selftest: engineering again' });
     const actsAlone = await eng.activities(ctxOf(dcc), pA);
     const linkAlone = await slug(eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-DWG-099', title: 'Alone', discipline: 'ST', docType: 'drawing', originator: 'own', activityId: aDesign }));
     record('engineering: without project controls, the register offers no activity and a document cannot be linked to one (module independence)',

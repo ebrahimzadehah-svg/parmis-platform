@@ -234,10 +234,10 @@ export class EngineeringService {
         const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
         const f = rs.map((r) => this.facts(r));
         const cr = creditsFor(settings.credits, d.doc_type);
-        return { d, cur: currentRevision(f), v: { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
+        return { d, cur: f.filter((x) => x.state !== 'cancelled').at(-1) ?? null, v: { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
       });
       const v = activityFromDocuments(each.map((x) => x.v));
-      /* what project controls sees before approving: each document, its current revision and its own progress */
+      /* what project controls sees before approving: each document, its latest revision and its own progress */
       if (v) items.push({ activityId: aid, ...v, detail: each.map((x) => ({ number: String(x.d.number), title: String(x.d.title), rev: x.cur?.code ?? null, progress: x.v.cancelled ? 0 : x.v.progress, weight: x.v.weight, cancelled: x.v.cancelled })) });
       else released.push(aid);
     }
