@@ -998,6 +998,13 @@ export const en = {
     externalReview: 'The client\'s or consultant\'s reviewers answer in PAX', externalReviewHelp: 'Give their people the role "External reviewer" on this project. They see only what is sent to them in PAX and answer it there; nothing else of the project.', signatures: 'Records of approval', signatureTypes: { 'revision-approval': 'Internal approval', 'client-answer': 'Client\'s answer' }, signatureMethods: { session: 'in their own session', recorded: 'recorded for them', certificate: 'with a certificate' }, review: { title: 'Documents for review', sub: 'What is sent to you in PAX: open each transmittal, read the files and answer each document.', none: 'Nothing is waiting for your review.', comment: 'Comment (optional)', submit: 'Send the answer of {n} documents', signNote: 'Your answer is recorded with your name, the time and the exact files you reviewed.' }, 
     tab: 'Engineering and documents', title: 'Engineering and documents', homeSub: 'The project\'s documents and drawings, their review, the transmittals to the client and what site may build from.',
     sections: 'Engineering sections', project: 'Project', pickProject: 'Choose a project', noProject: 'No project where you may see engineering documents.',
+    cmp: {
+      open: 'Compare revisions', title: 'Compare', heading: 'Compare revisions of {n}', earlier: 'Earlier revision', later: 'Later revision',
+      sameFiles: 'The files of these two revisions are identical (same SHA-256): the drawing did not change.', sheets: 'The sheets', fileOf: 'File of rev. {c}', noFiles: 'One of the revisions has no file.',
+      overlay: 'Overlay', only: 'Rev. {c} only', onlyIn: 'only in rev. {c}', both: 'in both', regions: '{n} changed areas', noChange: 'No change found', align: 'Align the later sheet:', left: 'Left', right: 'Right', up: 'Up', down: 'Down',
+      loadError: 'The files could not be read.', pdfNote: 'PDF sheets side by side. The overlay works on image sheets (PNG, JPG).', notComparable: 'These files cannot be shown side by side; open them:',
+      why: 'What explains the change', description: 'Description of rev. {c}', comments: 'Comments on rev. {c} and their answers', queries: 'Technical queries that asked for a new revision',
+    },
     q: {
       title: 'Technical queries (RFI)', new: 'New query', edit: 'Edit query', none: 'No query here.', draftNo: 'draft', urgent: 'Urgent', normal: 'Normal', overdue: 'overdue', hasImpact: 'impact',
       k: { open: 'Open', onUs: 'Waiting for us', onThem: 'Waiting for them', overdue: 'Overdue', answerDays: 'Days to an answer', answerDaysSub: 'mean, over the queries answered' },

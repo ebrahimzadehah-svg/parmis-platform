@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { z } from 'zod';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
@@ -82,6 +82,9 @@ export class EngineeringController {
   @Post('documents/:id/revisions') @Authenticated() @HttpCode(201)
   createRevision(@Ctx() ctx: RequestContext, @Param('id', id) d: string, @Body(new ZodPipe(createRev)) b: z.infer<typeof createRev>) { return this.eng.createRevision(ctx, d, b); }
 
+  /* E-2c: two revisions side by side */
+  @Get('documents/:id/compare') @Authenticated()
+  compare(@Ctx() ctx: RequestContext, @Param('id', id) d: string, @Query('a', id) ra: string, @Query('b', id) rb: string) { return this.eng.compare(ctx, d, ra, rb); }
   @Get('revisions/:id/files/:fid') @Authenticated()
   async file(@Ctx() ctx: RequestContext, @Param('id', id) r: string, @Param('fid', id) fid: string, @Res() reply: Reply) {
     const f = await this.eng.revisionFile(ctx, r, fid);

@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [] };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {} };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -299,3 +299,34 @@ export const queryRoutes = [
   ['POST', /^\/engineering\/review\/queries\/[^/]+\/answer$/, (u, raw) => { const q = S.qs.find((x) => x.id === u.split('/')[4]); const b = body(raw); if (q.state !== 'open') return problem(409, 'invalid-state', 'Not open'); Object.assign(q, { state: 'answered', answer: b.answer, answeredOn: today(), answeredBy: U1 }); q.version++; return [200, { ok: true }]; }],
   ['GET', /^\/__e2e\/eng\/trends$/, () => [200, { items: S.trends }]],
 ];
+
+/* ---------------------------------------------------------------- E-2c: two revisions compared */
+/* two sheets drawn as SVG: the later moves a wall and adds a door (two changed areas) */
+const SHEET = (extra) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect width="600" height="400" fill="#fff"/><rect x="40" y="40" width="520" height="320" fill="none" stroke="#000" stroke-width="4"/>${extra}</svg>`;
+export const compareRoutes = [
+  ['POST', /^\/__e2e\/eng\/sheets\/[^/]+$/, (u, raw) => {
+    const d = S.docs.find((x) => x.id === u.split('/').pop()); const b = body(raw);
+    for (const o of revsOf(d.id).filter((x) => x.state === 'issued')) o.state = 'superseded';
+    const mk = (code, svg, state, desc) => { const r = { id: nid('r'), documentId: d.id, code, purpose: 'IFC', state, issuedOn: '2026-11-01', clientCode: null, description: desc, author: U1, requestId: null, history: [], version: 1 }; const fid = `${r.id}-f`; S.revs.push(r); S.files[r.id] = [{ id: fid, name: `${d.number}-${code}.svg`, mime: 'image/svg+xml', kind: 'image', size: svg.length, sha256: b.same ? 'same' : `sha-${code}` }]; S.blobs[fid] = svg; return r; };
+    const base = '<line x1="300" y1="40" x2="300" y2="360" stroke="#000" stroke-width="4"/>';
+    const a = mk('1', SHEET(base), 'superseded', null);
+    const later = b.same ? SHEET(base) : SHEET('<line x1="340" y1="40" x2="340" y2="360" stroke="#000" stroke-width="4"/><rect x="460" y="300" width="60" height="50" fill="none" stroke="#000" stroke-width="4"/>');
+    const bb = mk('2', later, 'issued', 'Wall at axis 3 moved 40 mm east; door D-14 added.');
+    S.comments.push({ id: nid('c'), revisionId: a.id, documentId: d.id, seq: 1, source: 'client', text: 'Show the door to the plant room', responsible: null, dueOn: null, state: 'closed', response: 'Door D-14 added', responseKind: 'accepted', overdue: false, history: [], version: 1 });
+    return [200, { a: a.id, b: bb.id }];
+  }],
+  ['GET', /^\/engineering\/documents\/[^/]+\/compare/, (u) => {
+    const [path, qs] = u.split('?'); const id = path.split('/')[3]; const q = new URLSearchParams(qs ?? '');
+    const d = S.docs.find((x) => x.id === id); const revs = revsOf(id);
+    const ra = revs.find((r) => r.id === q.get('a')); const rb = revs.find((r) => r.id === q.get('b'));
+    if (!ra || !rb) return problem(400, 'validation', 'Two revisions', ['revisions']);
+    const files = (r) => (S.files[r.id] ?? []).map((f) => ({ ...f, sha256: f.sha256 ?? null }));
+    const v = (r) => ({ id: r.id, code: r.code, state: r.state, purpose: r.purpose, issuedOn: r.issuedOn, description: r.description ?? null });
+    const fa = files(ra); const fb = files(rb);
+    return [200, { project, document: { id, number: d.number, title: d.title }, revisions: revs.filter((r) => r.state !== 'cancelled').map(v), a: { ...v(ra), files: fa }, b: { ...v(rb), files: fb },
+      sameFiles: !!fa[0]?.sha256 && fa.map((f) => f.sha256).join() === fb.map((f) => f.sha256).join(),
+      changes: { description: rb.description ?? null, comments: S.comments.filter((c) => c.revisionId === ra.id).map((c) => ({ seq: c.seq, source: c.source, text: c.text, response: c.response, state: c.state })),
+        queries: S.qs.filter((x) => x.revisionNeeded && x.refs.some((r) => r.documentId === id)).map((x) => ({ id: x.id, number: x.number, subject: x.subject, answer: x.answer })) } }];
+  }],
+];
+export const blobOf = (fid) => S.blobs[fid] ?? null;

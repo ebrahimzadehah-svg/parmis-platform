@@ -2,7 +2,7 @@
    one next step, the revisions with their files, the comments (the resolution sheet) and the history. The server says
    what each person may do; the page never decides a status. */
 import { useState } from 'react';
-import { Inbox, Pencil, Plus, Send, Undo2, X } from 'lucide-react';
+import { GitCompare, Inbox, Pencil, Plus, Send, Undo2, X } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, NextActionCard, Panel, StageRail } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -104,7 +104,11 @@ export function EngDocumentPage({ id }: { id: string }) {
             {d.vendorReview && d.can.approve && doc.status === 'active' && <VendorReviewPanel revisionId={d.vendorReview.revisionId} version={d.vendorReview.version} code={latest?.code ?? ''} codes={d.settings.codes} />}
             {err && <Alert>{err}</Alert>}
             <DocumentQueries documentId={doc.id} />
-            <Panel title={E.revisions} flush>
+            <Panel title={E.revisions} flush actions={(() => {
+              /* E-2c: the two latest revisions with files, compared */
+              const withFiles = d.revisions.filter((v) => v.files.length && v.state !== 'cancelled');
+              return withFiles.length >= 2 ? <Button size="sm" variant="secondary" onClick={() => navigate(`/eng/cmp/${doc.id}`, { a: withFiles.at(-2)!.id, b: withFiles.at(-1)!.id })} data-compare-revisions><GitCompare className="size-3.5" />{E.cmp.open}</Button> : undefined;
+            })()}>
               {d.revisions.length === 0 ? <p className="p-4 text-sm text-fg-2">{E.next.none}</p> : (
                 <ul className="divide-y divide-line" data-revisions>{[...d.revisions].reverse().map((v) => (
                   <li key={v.id} className={cn('grid gap-2 px-4 py-3', v.state === 'superseded' || v.state === 'cancelled' ? 'opacity-70' : '')} data-revision={v.code}>

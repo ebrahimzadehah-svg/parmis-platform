@@ -544,6 +544,34 @@ export class EngineeringService {
   }
 
   /* a revision's file, after the project's check (a cancelled or superseded revision stays readable: it is history) */
+  /* E-2c: two revisions of a document side by side: their files with their SHA-256 (the same fingerprint means the file
+     did not change), and what explains the change: the later revision's description, the comments on the earlier one
+     with their answers, and the technical queries whose answer asked for a new revision of this document. */
+  async compare(ctx: RequestContext, documentId: string, aId: string, bId: string) {
+    const d = await this.docRow(this.database.tenant(ctx), documentId);
+    const a = await this.access(ctx, fromBin(d.project_id));
+    const revs = await this.revisionsOf(a.db, [d.id]);
+    const ra = revs.find((r) => fromBin(r.id) === aId); const rb = revs.find((r) => fromBin(r.id) === bId);
+    if (!ra || !rb) throw invalid('Two revisions of this document', ['revisions']);
+    const filesOf = async (r: Row) => {
+      const fs = await this.documents.list(a.db, REV_OWNER(fromBin(r.id)), 'attachment');
+      const dg = fs.length ? await this.documents.integrityOf(a.db, fs.map((f) => f.id)) : {};
+      return fs.map((f) => ({ id: f.id, name: f.name, mime: f.mime, kind: f.kind, size: f.size, sha256: dg[f.id]?.sha256 ?? null }));
+    };
+    const fa = await filesOf(ra); const fb = await filesOf(rb);
+    const shaA = fa.map((f) => f.sha256).filter(Boolean).sort().join(); const shaB = fb.map((f) => f.sha256).filter(Boolean).sort().join();
+    const comments = await a.db.selectFrom('eng_comments').selectAll().where('revision_id', '=', ra.id).orderBy('seq').execute();
+    const queries = (await a.db.selectFrom('eng_queries').select(['id', 'number', 'subject', 'answer', 'refs', 'revision_needed', 'state']).where('project_id', '=', d.project_id).where('revision_needed', '=', true).execute())
+      .filter((q) => json<{ documentId: string }[]>(q.refs, []).some((r) => r.documentId === documentId));
+    const view = (r: Row) => ({ id: fromBin(r.id), code: r.code as string, state: r.state as string, purpose: r.purpose ?? null, issuedOn: day(r.issued_on), description: r.description ?? null });
+    return {
+      project: a.project, document: { id: documentId, number: d.number as string, title: d.title as string },
+      revisions: revs.filter((r) => r.state !== 'cancelled').map(view), a: { ...view(ra), files: fa }, b: { ...view(rb), files: fb },
+      sameFiles: !!shaA && shaA === shaB,
+      changes: { description: rb.description ?? null, comments: comments.map((c) => ({ seq: Number(c.seq), source: c.source as string, text: c.text as string, response: c.response ?? null, state: c.state as string })),
+        queries: queries.map((q) => ({ id: fromBin(q.id), number: q.number as string | null, subject: q.subject as string, answer: q.answer ?? null })) },
+    };
+  }
   async revisionFile(ctx: RequestContext, revisionId: string, fileId: string) {
     const db0 = this.database.tenant(ctx);
     const r = await this.revRow(db0, revisionId);

@@ -54,6 +54,7 @@ import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
 import { QueryPage } from './pages/engineering/queries';
+import { ComparePage } from './pages/engineering/compare';
 import { EngReviewListPage, EngReviewPage } from './pages/engineering/review';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
@@ -165,6 +166,8 @@ function Router() {
             if (second === 'in' && eid) return <IncomingPage key={eid} id={eid} />;
             /* E-2b: a technical query */
             if (second === 'q' && eid) return <QueryPage key={eid} id={eid} />;
+            /* E-2c: two revisions of a document compared */
+            if (second === 'cmp' && eid) return <ComparePage key={eid} documentId={eid} />;
             if (second === 'review') return eid ? <EngReviewPage key={eid} id={eid} /> : <EngReviewListPage />;
             return <NotFound />;
           }
