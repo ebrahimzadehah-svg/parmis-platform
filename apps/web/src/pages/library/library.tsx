@@ -22,11 +22,43 @@ interface Offered {
   adopted: { versionNo: number; state: UpdateState } | null;
 }
 interface Catalog { categories: { key: string; module: string; status: 'available' | 'planned'; entitled: boolean }[]; items: Offered[]; can: { manage: boolean } }
-interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; recall?: { reason: string | null; at: string | null } | null; inFlight?: { total: number; items: { label: string; link: string | null }[] } | null; update: { state: UpdateState; latest: number | null } | null }[] }
+interface Mine { items: { key: string; category: string; module: string; title: L3; origin: 'pax' | 'company'; originVersionNo: number | null; versionNo: number; customized: boolean; engineKey: string | null; recall?: { reason: string | null; at: string | null } | null; recalls?: RecallGroup[]; update: { state: UpdateState; latest: number | null } | null }[] }
+/* AUD-001: one recalled PAX version a template's revision came from, and what is still in progress on it (only what the
+   reader may open is counted) */
+interface RecallGroup { versionNo: number; reason: string | null; at: string | null; current: boolean; total: number; items: { label: string; link: string | null }[]; offset: number }
 interface FormField { key: string; type: string; label?: Partial<L3>; required?: boolean; columns?: FormField[] }
 interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[]; definition?: { fields: FormField[] }; graph?: { nodes: { id: string; kind: string; name: Partial<L3> }[] } } } }
 
 export const VALIDITY_TONE: Record<ShownValidity, Tone> = { draft: 'warning', 'source-read': 'info', tested: 'info', 'specialist-confirmed': 'success', 'confirmed-with-remarks': 'success', rejected: 'danger', 'review-due': 'warning', expired: 'danger' };
+/* AUD-001: the reason PAX gave, then the records still in progress on that version, all of them on request (page by
+   page, nothing cut); the reader sees only what they may open */
+function RecallReview({ itemKey, g }: { itemKey: string; g: RecallGroup }) {
+  const { t } = useT();
+  const L = t.library;
+  const [items, setItems] = useState(g.items);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setItems(g.items), [g]);
+  const more = async () => {
+    setBusy(true);
+    try { const r = await api<{ groups: RecallGroup[] }>('GET', `/library/mine/${encodeURIComponent(itemKey)}/recalls?version=${g.versionNo}&offset=${items.length}&limit=50`); setItems((x) => [...x, ...(r.groups[0]?.items ?? [])]); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-2" data-recalled data-recall-version={g.versionNo}>
+      <Alert tone="danger">{fill(L.recalled, { v: String(g.versionNo), r: g.reason ?? '' })}</Alert>
+      {g.total > 0 && (
+        <div className="mt-2 text-sm" data-in-flight>
+          <p className="font-medium">{fill(L.inFlight, { n: String(g.total) })}</p>
+          <ul className="mt-1 list-disc ps-5">
+            {items.map((x, k) => <li key={k}>{x.link ? <a className="text-accent-text underline" href={`#${x.link}`}>{x.label}</a> : x.label}</li>)}
+          </ul>
+          {g.total > items.length && <Button size="sm" variant="ghost" disabled={busy} onClick={more} data-recall-more>{fill(L.inFlightMore, { n: String(g.total - items.length) })}</Button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const UPDATE_TONE: Record<UpdateState, Tone> = { current: 'success', 'update-available': 'info', 'update-available-customized': 'warning', 'retired-upstream': 'neutral' };
 /* where the engine shows an adopted template (one per available category) */
 const OPEN: Record<string, (engineKey: string) => void> = { checklist: (k) => navigate(`/quality/template/${k}`), form: (k) => navigate('/forms/new', { form: k }) };
@@ -188,16 +220,7 @@ function MineView() {
                   <p className="font-medium">{title}</p>
                   <p className="text-2xs text-fg-2">{(L.categories as Record<string, string>)[i.category]} · {i.origin === 'pax' ? fill(L.origin.pax, { v: String(i.originVersionNo ?? '') }) : L.origin.company}{i.customized && ` · ${L.customized}`}</p>
                   {i.customized && <p className="mt-1 text-2xs text-warning" data-customized-note>{L.customizedValidity}</p>}
-                  {i.recall && <div className="mt-2" data-recalled><Alert tone="danger">{fill(L.recalled, { v: String(i.originVersionNo ?? ''), r: i.recall.reason ?? '' })}</Alert></div>}
-                  {i.inFlight && i.inFlight.total > 0 && (
-                    <div className="mt-2 text-sm" data-in-flight>
-                      <p className="font-medium">{fill(L.inFlight, { n: String(i.inFlight.total) })}</p>
-                      <ul className="mt-1 list-disc ps-5">
-                        {i.inFlight.items.map((x, k) => <li key={k}>{x.link ? <button type="button" className="text-accent underline" onClick={() => navigate(x.link!)}>{x.label}</button> : x.label}</li>)}
-                      </ul>
-                      {i.inFlight.total > i.inFlight.items.length && <p className="text-xs text-fg-2">{fill(L.inFlightMore, { n: String(i.inFlight.total - i.inFlight.items.length) })}</p>}
-                    </div>
-                  )}
+                  {(i.recalls ?? []).map((g) => <RecallReview key={g.versionNo} itemKey={i.key} g={g} />)}
                 </div>
                 {st && <Badge tone={UPDATE_TONE[st]}>{fill(L.update[st], { v: String(i.update?.latest ?? '') })}</Badge>}
                 {i.engineKey && OPEN[i.category] && <Button size="sm" variant="ghost" onClick={() => OPEN[i.category]!(i.engineKey!)}>{L.open}</Button>}

@@ -2,7 +2,7 @@
    A project outside the user's scope answers 404 from the API, so a typed address shows "not found" (scenario 7). */
 import { useState } from 'react';
 import { CalendarDays, Factory, FileSignature, FolderKanban, Plus, UserMinus } from 'lucide-react';
-import { Badge, Button, cn, EmptyState, LineChart, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '@pax/ui';
+import { Badge, Button, cn, EmptyState, LineChart, Panel, Tabs, TabsContent } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -44,18 +44,12 @@ export function ProjectPage({ id }: { id: string }) {
   }
   return (
     <Loaded r={r}>{(p) => (
-      <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: `${p.code} — ${p.name}` }]}>
+      <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: `${p.code} — ${p.name}`, path: `/p/${id}` }, ...(tab === 'overview' ? [] : [{ label: tab === 'team' ? t.project.team : tab === 'forms' ? t.forms.tab : tab === 'modules' ? t.nav.modules : (t as unknown as Record<string, { tab?: string }>)[pages.find((pg) => pg.path === tab)?.labelKey ?? '']?.tab ?? tab }])]}>
         <PageHeader title={`${p.code} — ${p.name}`} sub={<span className="flex flex-wrap items-center gap-2"><FolderKanban className="size-4" />{t.project.workspace}<StatusBadge status={p.status} />
           {(() => { const u = opUnits.data?.items.find((x) => x.id === p.operationalUnitId); if (!u) return null; const I = unitIcon(u.type); return <a href={`#/u/${u.id}`} className="inline-flex items-center gap-1 hover:underline"><I className="size-3.5" />{u.code} · {u.name}</a>; })()}</span>} />
         <Tabs value={tab} onValueChange={(v) => navigate(`/p/${id}`, { tab: v }, { replace: true })}>
-          <TabsList>
-            <TabsTrigger value="overview">{t.project.overview}</TabsTrigger>
-            <TabsTrigger value="team">{t.project.team}</TabsTrigger>
-            {pages.map((pg) => <TabsTrigger key={pg.path} value={pg.path}>{(t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey}</TabsTrigger>)}
-            {formsOn && <TabsTrigger value="forms">{t.forms.tab}</TabsTrigger>}
-            <TabsTrigger value="modules">{t.nav.modules}</TabsTrigger>
-          </TabsList>
-          <div className="pt-4">
+          {/* ADR-086: the project's sections are in the side menu (one menu); the page has no tab bar of its own */}
+          <div>
             <TabsContent value="overview"><Overview p={p} /></TabsContent>
             <TabsContent value="team"><Team id={id} /></TabsContent>
             {pages.some((pg) => pg.path === 'milestones') && <TabsContent value="milestones"><MilestonesPage projectId={id} /></TabsContent>}

@@ -48,13 +48,23 @@ test('taking a newer version shows what it adds and changes before confirming', 
    the company adopted says so, with its reason */
 test('a version that needs a missing role cannot be taken, and a recalled template says so with its reason', async ({ page }) => {
   await page.goto('/?lang=en#/library?view=mine');
-  await expect(page.locator('[data-recalled]')).toContainText('Guardrail height check was wrong');
-  const flight = page.locator('[data-in-flight]');
-  await expect(flight).toContainText('(23)');
-  await expect(flight.getByRole('button')).toHaveCount(20);
-  await expect(flight).toContainText('and 3 more');
-  await flight.getByRole('button', { name: 'QC-CHK-001' }).click();
-  await expect(page).toHaveURL(/#\/quality\/checklist\/c1/);
+  /* AUD-001: 25 records across two recalled versions: one group per version, each with its own reason and count, a
+     short preview, and every record reachable page by page with no loss and no repetition */
+  const v1 = page.locator('[data-recall-version="1"]'); const v2 = page.locator('[data-recall-version="2"]');
+  await expect(v1).toContainText('Guardrail height check was wrong');
+  await expect(v2).toContainText('Toe-board check missing');
+  await expect(v1.locator('[data-in-flight]')).toContainText('(20)');
+  await expect(v2.locator('[data-in-flight]')).toContainText('(5)');
+  await expect(v1.locator('[data-in-flight] li')).toHaveCount(5);
+  await expect(v2.locator('[data-recall-more]')).toHaveCount(0);
+  await v1.locator('[data-recall-more]').click();
+  await expect(v1.locator('[data-in-flight] li')).toHaveCount(20);
+  await expect(v1.locator('[data-recall-more]')).toHaveCount(0);
+  const labels = await page.locator('[data-in-flight] li').allTextContents();
+  expect(labels.length).toBe(25);
+  expect(new Set(labels).size).toBe(25);
+  await v1.getByRole('link', { name: 'QC-CHK-020' }).click();
+  await expect(page).toHaveURL(/#\/quality\/checklist\/c20/);
   await page.goto('/?lang=en#/library?view=mine');
   await page.getByRole('button', { name: /Take version 2/ }).nth(1).click();
   const dlg = page.getByRole('dialog');

@@ -93,3 +93,17 @@ test('coloured heading icons (ADR-083, option A): the icon alone, in the colour 
   expect(bg).toBe('rgba(0, 0, 0, 0)');
   expect(color).not.toBe(text);
 });
+
+test('a project has one menu (ADR-086): its sections are in the side menu, the page has no tab bar, each section names its tab', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  /* the only tab list on the screen is the open pages */
+  await expect(page.getByRole('tablist')).toHaveCount(1);
+  await expect(page.getByRole('tablist', { name: 'Open pages' })).toBeVisible();
+  const side = page.getByRole('navigation', { name: 'Main navigation' });
+  await side.getByRole('button', { name: 'Team', exact: true }).click();
+  await expect(page).toHaveURL(/tab=team/);
+  await expect(side.getByRole('button', { name: 'Team', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('tablist', { name: 'Open pages' }).getByRole('tab', { selected: true })).toHaveText('Team');
+  await expect(page.locator('[data-boundary="failed"]')).toHaveCount(0);
+});
