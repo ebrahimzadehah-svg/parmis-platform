@@ -11,7 +11,7 @@ import { fill, useT } from '@/lib/i18n';
 import { href, navigate, useRoute } from '@/lib/router';
 import { RowLink } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
-import { bookConsistent, bookStandardOf, Decimal, statutoryApplies } from '@pax/domain';
+import { bookConsistent, bookStandardOf, Decimal, persianWords, rialToToman, statutoryApplies } from '@pax/domain';
 import { Shell, type ModuleNav } from '@/shell/shell';
 import { useReady } from '@/lib/session';
 import { NowLine, ZONE_OF_COUNTRY } from '@/lib/now';
@@ -358,6 +358,22 @@ function PickEntity() {
   );
 }
 
+/* GL-28 (F-8): a rial amount is read back in toman (and in words in Persian), so a toman typed where rials are meant is
+   seen at once; nothing is changed or guessed, it is only shown */
+function RialHint({ value, words }: { value: string; words?: boolean }) {
+  const { t, fmt, lang } = useT();
+  const v = value.replace(/[,٬\s]/g, '');
+  const tm = rialToToman(v);
+  if (!tm || v === '0') return null;
+  const w = words && lang === 'fa' ? persianWords(v) : null;
+  return (
+    <span className="block text-2xs text-fg-3" data-rial-hint>
+      {`= ${fmt.num(Number(tm.toman))}${tm.rest !== '0' ? `٫${tm.rest}` : ''} ${t.finance.toman}`}
+      {w && <span className="block text-fg-2">{w} {t.finance.rial}</span>}
+    </span>
+  );
+}
+
 function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
   const { t, fmt } = useT();
   const f = t.finance;
@@ -372,6 +388,7 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
   const edit = !d || d.can.edit;
   const book = d?.book ?? chart.data?.book;
   const dec = book?.decimals ?? 0;
+  const rial = book?.currency === 'IRR';
   const acc = useMemo(() => new Map((chart.data?.items ?? []).map((a) => [a.code, a])), [chart.data]);
   const leafs = useMemo(() => (chart.data?.items ?? []).filter((a) => a.postable && a.active), [chart.data]);
   const dr = lines.reduce((n, l) => n.plus(D(l.debit)), new Decimal(0));
@@ -429,8 +446,8 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
                     <input aria-label={f.fxAmount} placeholder={f.fxAmount} disabled={!edit} dir="ltr" value={l.fxAmount ?? ''} onChange={(x) => { const fxA = x.target.value; set(i, { fxAmount: fxA, ...(l.rate ? (l.credit && D(l.credit).gt(0) ? { credit: D(fxA).times(D(l.rate)).toFixed(dec) } : { debit: D(fxA).times(D(l.rate)).toFixed(dec) }) : {}) }); }} className={inp} />
                     <input aria-label={f.rate} placeholder={f.rate} disabled={!edit} dir="ltr" value={l.rate ?? ''} onChange={(x) => { const rt = x.target.value; set(i, { rate: rt, ...(l.fxAmount ? (l.credit && D(l.credit).gt(0) ? { credit: D(l.fxAmount).times(D(rt)).toFixed(dec) } : { debit: D(l.fxAmount).times(D(rt)).toFixed(dec) }) : {}) }); }} className={inp} />
                   </div>}</td>
-                <td><input aria-label={f.debit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.debit === '0' ? '' : l.debit} onChange={(x) => set(i, { debit: x.target.value, ...(x.target.value ? { credit: '' } : {}) })} className={cn(inp, 'num')} /></td>
-                <td><input aria-label={f.credit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.credit === '0' ? '' : l.credit} onChange={(x) => set(i, { credit: x.target.value, ...(x.target.value ? { debit: '' } : {}) })} className={cn(inp, 'num')} /></td>
+                <td><input aria-label={f.debit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.debit === '0' ? '' : l.debit} onChange={(x) => set(i, { debit: x.target.value, ...(x.target.value ? { credit: '' } : {}) })} className={cn(inp, 'num')} />{rial && l.debit && <RialHint value={l.debit} />}</td>
+                <td><input aria-label={f.credit} disabled={!edit} inputMode="decimal" dir="ltr" value={l.credit === '0' ? '' : l.credit} onChange={(x) => set(i, { credit: x.target.value, ...(x.target.value ? { debit: '' } : {}) })} className={cn(inp, 'num')} />{rial && l.credit && <RialHint value={l.credit} />}</td>
                 <td><input aria-label={f.lineDescription} disabled={!edit} value={l.description ?? ''} onChange={(x) => set(i, { description: x.target.value })} className={inp} /></td>
                 <td>{edit && lines.length > 2 && <Button size="icon-sm" variant="ghost" aria-label={t.common.remove} onClick={() => setLines((x) => x.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>}</td>
               </tr>
@@ -438,7 +455,7 @@ function VoucherEditor({ d, le }: { d: VoucherDetail | null; le: string }) {
           })}</tbody>
           <tfoot className="bg-surface-2 text-sm font-medium"><tr className="[&>td]:px-2 [&>td]:py-2">
             <td colSpan={3}>{edit && <Button size="sm" variant="secondary" onClick={() => setLines((x) => [...x, { account: '', details: [null, null, null, null], debit: '', credit: '' }])}><Plus className="size-3.5" />{f.addLine}</Button>}</td>
-            <td className="num">{fmt.num(Number(dr.toFixed(dec)))}</td><td className="num">{fmt.num(Number(cr.toFixed(dec)))}</td>
+            <td className="num">{fmt.num(Number(dr.toFixed(dec)))}{rial && dr.gt(0) && <RialHint value={dr.toFixed(0)} words />}</td><td className="num">{fmt.num(Number(cr.toFixed(dec)))}{rial && cr.gt(0) && <RialHint value={cr.toFixed(0)} words />}</td>
             <td colSpan={2}>{dr.eq(cr) && dr.gt(0) ? <Badge tone="success">{f.balanced}</Badge> : <Badge tone="danger">{fill(f.difference, { n: fmt.num(Number(dr.minus(cr).abs().toFixed(dec))) })}</Badge>}</td>
           </tr></tfoot>
         </table></div>
