@@ -3078,6 +3078,24 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         kept === 'evidence-kept' && back.files.length === 2 && read.bytes.length === pdf.length && (await fin.voucher(ctxOf(pm), fdraft.id)).files.length === 0 && descs.voucher[0] === 'Capital',
         JSON.stringify({ kept, files: back.files.length, top: descs.voucher[0] }));
     }
+    {
+      /* GL-07 (F-8): bulk posting up to a date, oldest first; the poster's own checked voucher (fown) is left with its
+         reason; the two vouchers net to zero so the balances checked below do not move */
+      const bA = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-14', description: 'Batch A', lines: [L('511101', '3', '0'), L('311001', '0', '3')] });
+      const bB = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-13', description: 'Batch B', lines: [L('311001', '3', '0'), L('511101', '0', '3')] });
+      const bLater = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-16', description: 'Batch later', lines: [L('511101', '3', '0'), L('311001', '0', '3')] });
+      for (const x of [bA, bB, bLater]) await fin.step(ctxOf(planner), x.id, 'check', null, await vv(x.id));
+      const denied = await slug(fin.postBatch(ctxOf(planner), le, '2026-04-15'));
+      const res = await fin.postBatch(ctxOf(pm), le, '2026-04-15');
+      const nA = (await fin.voucher(ctxOf(pm), bA.id)).number, nB = (await fin.voucher(ctxOf(pm), bB.id)).number;
+      const later = (await fin.voucher(ctxOf(pm), bLater.id)).state;
+      record('finance: bulk posting posts the checked vouchers up to the date, oldest first, leaves the poster\'s own with its reason and a later one untouched; an accountant cannot (GL-07)',
+        denied === 'permission-denied' && res.posted.length === 2 && nB !== null && nA !== null && nB < nA && res.skipped.some((x) => x.id === fown.id && x.reason === 'permission-denied') && later === 'checked',
+        JSON.stringify({ denied, posted: res.posted, skipped: res.skipped.map((x) => x.reason), nA, nB, later }));
+      /* the later one is set aside (unchecked and voided) so the period below can close */
+      await fin.step(ctxOf(planner), bLater.id, 'uncheck', null, await vv(bLater.id));
+      await fin.step(ctxOf(planner), bLater.id, 'void', null, await vv(bLater.id));
+    }
     const ffx = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', description: 'EUR deposit', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' }, L('311001', '0', '1300000000')] });
     record('finance: a foreign-currency line without its rate is refused; with the rate of its date it is kept', !!ffx.id
       && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000' }, L('311001', '0', '1300000000')] }))) === 'voucher-invalid');

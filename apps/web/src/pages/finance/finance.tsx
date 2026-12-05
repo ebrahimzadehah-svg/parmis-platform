@@ -2,8 +2,8 @@
    them up, the vouchers, the chart of accounts and floating details, the reports (trial balance, account ledger,
    statements) and the fiscal periods. The rules are the server's (@pax/domain ledger.ts); the voucher screen shows the
    same balance the server checks. */
-import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Calculator, Copy, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Calculator, Copy, Stamp, FolderKanban, Paperclip, Landmark, Lock, LockOpen, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, EmptyState, FlowDiagram, KpiTile, Panel, ProgressChart, RingGauge, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -129,6 +129,10 @@ const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accoun
   /* FIN-LOC-01: the statutory reports of the entity's country, and only when its books are that country's */
   { key: 'statutory', views: statutoryApplies(country, standard, 'ir-tax-return') ? ['tax-return'] : [] },
 ].filter((g) => g.views.length > 0) as never;
+
+/* GL-15 (F-8): the page where each kind of system voucher comes from */
+const SOURCE_VIEW: Record<string, View> = { invoice: 'invoices', 'credit-note': 'invoices', 'petty-claim': 'petty', 'cheque-open': 'cheques', 'cheque-step': 'cheques', depreciation: 'assets', 'asset-disposal': 'assets', amortization: 'amortization', 'fx-revaluation': 'fx', 'project-cost': 'project-costs' };
+export const sourceView = (type: string): View | null => SOURCE_VIEW[type] ?? (type.startsWith('treasury-') ? 'treasury' : null);
 
 /* the name of each view, shared by the side menu and the pages */
 function useViewLabel() {
@@ -296,6 +300,38 @@ function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<t
 
 const money = (v: string | null | undefined, dec: number, fmt: (n: number) => string) => (v === null || v === undefined ? '—' : Number(v) === 0 ? '—' : fmt(Number(D(v).toFixed(dec))));
 
+/* GL-07 (F-8): every checked voucher up to a date is posted at once, oldest first, so the numbers follow the dates;
+   each goes through the same checks as by hand, and the ones that cannot be posted are listed with their reason */
+function PostBatch({ e, onClose }: { e: Entity; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const toast = useToast();
+  const [to, setTo] = useState(today());
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(to);
+  const waiting = useResource((signal) => (ok ? api<{ items: { id: string }[] }>('GET', `/finance/entities/${e.id}/vouchers?state=checked&to=${to}`, { signal }) : Promise.resolve({ items: [] })), [e.id, to, ok], ['finance']);
+  const n = waiting.data?.items.length ?? 0;
+  type Result = { posted: { id: string; number: number | null }[]; skipped: { id: string; draftNo: number; reason: string }[] };
+  const [result, setResult] = useState<Result | null>(null);
+  /* after posting, the dialog stays to show what was posted and what was left */
+  const submitted = useRef(false);
+  const reason = (r: string) => (f.batch.reasons as Record<string, string>)[r] ?? r;
+  return result ? (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={f.batch.title} submitLabel={t.common.close} onSubmit={async () => undefined}>
+      <div data-batch-result className="flex flex-col gap-2 text-sm">
+        <p>{fill(f.batch.done, { n: fmt.num(result.posted.length) })}</p>
+        {result.skipped.length > 0 && <><p className="text-fg-2">{fill(f.batch.skippedN, { n: fmt.num(result.skipped.length) })}</p>
+          <ul className="flex flex-col gap-1 text-xs">{result.skipped.map((x) => <li key={x.id}><a className="hover:underline" href={`#/finance/voucher/${x.id}`}>{fill(f.draftNo, { n: fmt.num(x.draftNo) })}</a> — {reason(x.reason)}</li>)}</ul></>}
+      </div>
+    </FormDialog>
+  ) : (
+    <FormDialog open onOpenChange={(o) => { if (!o && !submitted.current) onClose(); submitted.current = false; }} title={f.batch.title} description={f.batch.help} submitLabel={fill(f.batch.go, { n: fmt.num(n) })} canSubmit={ok && n > 0}
+      onSubmit={async () => { const x = await api<Result>('POST', `/finance/entities/${e.id}/vouchers/post-batch`, { body: { to } }); invalidate('finance'); toast(fill(f.batch.done, { n: fmt.num(x.posted.length) }), 'success'); submitted.current = true; setResult(x); }}>
+      <TextField label={f.batch.to} type="date" dir="ltr" value={to} onChange={setTo} />
+      <p data-batch-count className="text-sm text-fg-2">{fill(f.batch.count, { n: fmt.num(n) })}</p>
+    </FormDialog>
+  );
+}
+
 function Vouchers({ e, book }: { e: Entity; book: Book }) {
   const { t, fmt } = useT();
   const f = t.finance;
@@ -305,6 +341,7 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
   const state = get('state'), from = get('from'), to = get('to'), q = get('q');
   const set = (k: string, v: string) => { const next = Object.fromEntries(route.query.entries()); if (v) next[k] = v; else delete next[k]; navigate(route.path, next, { replace: true }); };
   const [text, setText] = useState(q);
+  const [batch, setBatch] = useState(false);
   useEffect(() => { const h = setTimeout(() => { if (text.trim() !== q) set('q', text.trim()); }, 300); return () => clearTimeout(h); }, [text]);
   const qs = new URLSearchParams(Object.entries({ state, from, to, q }).filter(([, v]) => v)).toString();
   const r = useResource((signal) => api<{ items: { id: string; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; total: string; author: string; reversed: boolean }[]; can: { write: boolean }; names: Record<string, string | null> }>('GET', `/finance/entities/${e.id}/vouchers?${qs}`, { signal }), [e.id, qs], ['finance']);
@@ -313,7 +350,9 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
       <TextField label={f.search} value={text} onChange={setText} />
       <Range from={from} to={to} setFrom={(v) => set('from', v)} setTo={(v) => set('to', v)} />
       <select aria-label={f.state} value={state} onChange={(x) => set('state', x.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs"><option value="">{f.all}</option>{(['note', 'draft', 'checked', 'posted', 'void'] as const).map((s) => <option key={s} value={s}>{f.states[s]}</option>)}</select>
+      {e.can.post && <Button size="sm" variant="secondary" onClick={() => setBatch(true)}><Stamp className="size-3.5" />{f.batch.open}</Button>}
       {e.can.write && <Button size="sm" onClick={() => navigate('/finance/voucher/new', { le: e.id })}><Plus className="size-3.5" />{f.newVoucher}</Button>}</div>}>
+      {batch && <PostBatch e={e} onClose={() => setBatch(false)} />}
       <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={f.noVouchers} /> : (
         <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.number}</th><th>{f.date}</th><th>{f.description}</th><th>{f.amount}</th><th>{f.author}</th><th>{f.state}</th></tr></thead>
           <tbody className="divide-y divide-line">{d.items.map((v) => (
@@ -329,7 +368,7 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
 
 /* ---------------------------------------------------------------- one voucher */
 interface Line { account: string; details: (string | null)[]; debit: string; credit: string; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; accountName?: string | null }
-interface VoucherDetail { id: string; entity: { id: string; name: string }; book: Book; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; reversesId: string | null; reversedById: string | null; author: string; checkedBy: string | null; postedBy: string | null; postedAt: string | null; lines: Line[]; check: { balanced: boolean; difference: string; lines: { index: number; issue: string; level?: number }[] }; unknownDetails: string[]; periodOpen: boolean; version: number; history: { at: string; by: string; step: string; note: string | null }[]; can: { edit: boolean; steps: string[]; selfPosting: boolean; attach?: boolean; detach?: boolean }; names: Record<string, string | null>; files?: FileMeta[] }
+interface VoucherDetail { id: string; entity: { id: string; name: string }; book: Book; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; reversesId: string | null; reversedById: string | null; author: string; checkedBy: string | null; postedBy: string | null; postedAt: string | null; lines: Line[]; check: { balanced: boolean; difference: string; lines: { index: number; issue: string; level?: number }[] }; unknownDetails: string[]; periodOpen: boolean; version: number; history: { at: string; by: string; step: string; note: string | null }[]; can: { edit: boolean; steps: string[]; selfPosting: boolean; attach?: boolean; detach?: boolean }; names: Record<string, string | null>; files?: FileMeta[]; source?: { module: string; type: string } | null }
 
 export function VoucherPage({ id }: { id: string | null }) {
   const { t } = useT();
@@ -427,6 +466,8 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
     catch (x) { setFiles(before); const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
   const kept = d && !d.can.detach ? files : [];
+  const viewLabel = useViewLabel();
+  const srcView = d?.source ? sourceView(d.source.type) : null;
   const attach = !d || !!d.can.attach;
   const issueOf = (i: number) => d?.check.lines.filter((x) => x.index === i).map((x) => (f.issues as Record<string, string>)[x.issue] ?? x.issue).join('، ');
   const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
@@ -437,7 +478,8 @@ function VoucherEditor({ d, le, from }: { d: VoucherDetail | null; le: string; f
         tone={!d ? 'accent' : d.state === 'posted' ? 'success' : d.state === 'void' ? 'neutral' : 'accent'}
         chips={<>{d && <Badge tone={STATE_TONE[d.state]}>{f.states[d.state]}</Badge>}
           {d?.kind === 'reversal' && d.reversesId && <a className="text-xs font-semibold text-accent-text hover:underline" href={`#/finance/voucher/${d.reversesId}`}>{f.reversalOf}</a>}
-          {d?.reversedById && <a className="text-xs font-semibold text-warning hover:underline" href={`#/finance/voucher/${d.reversedById}`}>{f.reversedBy}</a>}</>} />
+          {d?.reversedById && <a className="text-xs font-semibold text-warning hover:underline" href={`#/finance/voucher/${d.reversedById}`}>{f.reversedBy}</a>}
+          {srcView && <a data-voucher-source className="text-xs font-semibold text-accent-text hover:underline" href={srcView === 'petty' ? href('/petty-cash') : href('/finance', { le, v: srcView })}>{fill(f.fromSource, { s: viewLabel(srcView) })}</a>}</>} />
       {d && !d.periodOpen && d.state !== 'posted' && <Alert tone="warning">{f.periodClosed}</Alert>}
       {d?.can.selfPosting && <Alert tone="info">{f.selfPosting}</Alert>}
       {from && <div data-copied-from><Alert tone="info">{fill(f.copiedFrom, { n: from.number ? fill(f.voucherNo, { n: fmt.num(from.number) }) : fill(f.draftNo, { n: fmt.num(from.draftNo) }) })}</Alert></div>}

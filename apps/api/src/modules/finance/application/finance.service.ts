@@ -395,9 +395,28 @@ export class FinanceService {
       reversesId: v.reverses_id ? fromBin(v.reverses_id) : null, reversedById: v.reversed_by_id ? fromBin(v.reversed_by_id) : null, author: fromBin(v.author), checkedBy: v.checked_by ? fromBin(v.checked_by) : null, postedBy: v.posted_by ? fromBin(v.posted_by) : null, postedAt: iso(v.posted_at),
       lines: lines.map((l) => ({ ...l, accountName: accounts.get(l.account)?.name ?? null })), check, unknownDetails, periodOpen: open, version: Number(v.version), history: json<{ at: string; by: string; step: string; note: string | null }[]>(v.history, []),
       files: await this.documents.list(r.db, { module: 'finance', type: 'voucher', id }, 'attachment'),
+      /* GL-15: where a system voucher came from, so the page links back to it */
+      source: v.source_type ? { module: String(v.source_module ?? 'finance'), type: String(v.source_type) } : null,
       can: { edit: (v.state === 'note' || v.state === 'draft') && r.write && v.kind === 'manual', steps, selfPosting: independent && author && v.state === 'checked', attach: r.write, detach: r.write && v.state !== 'posted' && v.state !== 'void' },
       names: await this.names([fromBin(v.author), v.checked_by ? fromBin(v.checked_by) : '', v.posted_by ? fromBin(v.posted_by) : '', ...json<{ by: string }[]>(v.history, []).map((h) => h.by)]),
     };
+  }
+  /* GL-07 (F-8): post every checked voucher up to a date at once, oldest first, so the permanent numbers follow the
+     dates. Each one goes through the same step as by hand (rights, independence, open period, validity); one that cannot
+     be posted is left as it is and reported with its reason, the others still go. */
+  async postBatch(ctx: RequestContext, le: string, to: string): Promise<{ posted: { id: string; number: number | null }[]; skipped: { id: string; draftNo: number; reason: string }[] }> {
+    const r = await this.rights(ctx, le);
+    if (!r.post) throw denied('Posting needs the right to post vouchers');
+    const rows = await r.db.selectFrom('fin_vouchers').select(['id', 'draft_no', 'version']).where('legal_entity_id', '=', toBin(le)).where('state', '=', 'checked').where('date', '<=', to)
+      .orderBy('date').orderBy('draft_no').limit(500).execute();
+    const posted: { id: string; number: number | null }[] = []; const skipped: { id: string; draftNo: number; reason: string }[] = [];
+    for (const v of rows) {
+      const id = fromBin(v.id);
+      try { posted.push({ id, number: (await this.step(ctx, id, 'post', null, Number(v.version))).number }); }
+      catch (e) { skipped.push({ id, draftNo: Number(v.draft_no), reason: e instanceof ProblemException ? e.slug : 'error' }); }
+    }
+    await this.audit.record(r.db, ctx, { action: 'finance.voucher.post-batch', objectModule: 'finance', objectType: 'voucher', objectId: le, changes: { entity: le, to, posted: posted.length, skipped: skipped.length } });
+    return { posted, skipped };
   }
   /* GL-12: the supporting documents of a voucher (rule: @pax/domain voucher-files.ts) */
   async setVoucherFiles(ctx: RequestContext, id: string, fileIds: string[]): Promise<void> {

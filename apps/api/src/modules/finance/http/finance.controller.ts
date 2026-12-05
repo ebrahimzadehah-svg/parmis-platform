@@ -2,8 +2,8 @@
    legal entity's rights in the service. */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, voucherStepBody, vouchersQuery,
-  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type VoucherStepBody,
+  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, postBatchBody, voucherStepBody, vouchersQuery,
+  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type PostBatchBody, type VoucherStepBody,
 } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated } from '../../../kernel/access';
@@ -69,6 +69,9 @@ export class FinanceController {
     reply.header('content-security-policy', "default-src 'none'; sandbox");
     return reply.send(Buffer.from(f.bytes));
   }
+
+  @Post('entities/:le/vouchers/post-batch') @Authenticated()
+  postBatch(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Body(new ZodPipe(postBatchBody)) b: PostBatchBody) { return this.fin.postBatch(ctx, le, b.to); }
 
   @Get('entities/:le/descriptions') @Authenticated()
   descriptions(@Ctx() ctx: RequestContext, @Param('le', id) le: string) { return this.fin.descriptions(ctx, le); }

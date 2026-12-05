@@ -22,11 +22,13 @@ const line = z.strictObject({
 });
 export const voucherBody = z.strictObject({ date, description: text(1000), reference: text(120), lines: z.array(line).min(1).max(500), state: z.enum(['note', 'draft']).optional(), expectedVersion: z.number().int().optional() });
 export const voucherStepBody = z.strictObject({ step: z.enum(['draft', 'check', 'uncheck', 'post', 'reverse', 'void']), note: text(1000), expectedVersion: z.number().int() });
+export const postBatchBody = z.strictObject({ to: date });
 export const voucherFilesBody = z.strictObject({ fileIds: z.array(z.string().uuid()).max(20) });
 export const periodBody = z.strictObject({ close: z.boolean(), reason: text(1000) });
 export const vouchersQuery = z.strictObject({ from: date.optional(), to: date.optional(), state: z.enum(['note', 'draft', 'checked', 'posted', 'void']).optional(), q: z.string().max(100).optional() });
 export const trialQuery = z.strictObject({ from: date, to: date, level: z.coerce.number().int().min(1).max(3).optional(), detail: z.coerce.number().int().min(1).max(4).optional() });
 export const ledgerQuery = z.strictObject({ account: code, from: date, to: date, detail: detailCode.optional() });
+export type PostBatchBody = z.infer<typeof postBatchBody>;
 export type VoucherFilesBody = z.infer<typeof voucherFilesBody>;
 export type FinanceSetupBody = z.infer<typeof financeSetupBody>;
 export type AccountBody = z.infer<typeof accountBody>;

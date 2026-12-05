@@ -75,3 +75,28 @@ test('GL-10 and GL-09: a voucher is copied into a new one dated today; the descr
   await expect(page.locator('#fin-line-desc option[value="میلگرد فونداسیون"]')).toHaveCount(1);
   await expect(page.getByRole('combobox', { name: /^Description/ })).toHaveAttribute('list', 'fin-desc');
 });
+
+test('GL-07: the checked vouchers up to a date are posted at once; the ones that cannot be are listed with their reason', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=vouchers');
+  await page.getByRole('button', { name: 'Post in bulk' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-batch-count]')).toContainText('2 checked vouchers');
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/vouchers/post-batch'));
+  await dialog.getByRole('button', { name: 'Post 2 vouchers' }).click();
+  expect((await sent).postDataJSON()).toEqual({ to: new Date().toISOString().slice(0, 10) });
+  const result = page.locator('[data-batch-result]');
+  await expect(result).toContainText('Vouchers posted: 1.');
+  await expect(result).toContainText('your own voucher; someone else posts it');
+  await expect(result.getByRole('link', { name: 'Draft 5' })).toHaveAttribute('href', '#/finance/voucher/v5');
+});
+
+test('GL-15: a voucher made by another part of finance links back to where it came from', async ({ page }) => {
+  await page.goto('/?lang=en#/finance/voucher/v2');
+  const src = page.locator('[data-voucher-source]');
+  await expect(src).toHaveText('From: Invoices');
+  await src.click();
+  await expect(page).toHaveURL(/v=invoices/);
+  /* a voucher written by hand has none */
+  await page.goto('/?lang=en#/finance/voucher/v1');
+  await expect(page.locator('[data-voucher-source]')).toHaveCount(0);
+});
