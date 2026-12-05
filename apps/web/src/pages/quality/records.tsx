@@ -11,6 +11,7 @@ import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { navigate, useRoute } from '@/lib/router';
+import { RowLink } from '@/lib/row-link';
 import { useQualityNav, qualityViewOf } from '@/lib/quality-nav';
 import { NowLine } from '@/lib/now';
 import { useReady } from '@/lib/session';
@@ -467,7 +468,7 @@ function QualityOverview() {
                   <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{Q.place}</th><th>{Q.ftp}</th><th>{Q.inspections}</th><th>{Q.awaiting}</th><th>{Q.ncrOpen}</th><th>{Q.punchOpen}</th></tr></thead>
                   <tbody className="divide-y divide-line">{list.map((p) => (
                     <tr key={p.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5 [&>td]:text-xs" onClick={() => open(p)} data-quality-place={p.code}>
-                      <td><span className="num me-1 text-fg-2" dir="ltr">{p.code}</span>{p.name}</td>
+                      <td><RowLink to={p.kind === 'projects' ? `/p/${p.id}` : `/u/${p.id}`} query={{ tab: 'quality' }}><span className="num me-1 text-fg-2" dir="ltr">{p.code}</span>{p.name}</RowLink></td>
                       <td className="num">{p.ind.firstTimePass === null ? '—' : fmt.pct(p.ind.firstTimePass / 100)}</td><td className="num">{fmt.num(p.ind.inspections)}</td>
                       <td className="num">{fmt.num(p.ind.awaiting)}</td><td className={cn('num', p.ind.ncrOpen > 0 && 'font-medium text-danger')}>{fmt.num(p.ind.ncrOpen)}</td>
                       <td className="num">{(['A', 'B', 'C'] as const).map((c) => fmt.num(p.ind.punchOpen[c] ?? 0)).join(' / ')}</td>

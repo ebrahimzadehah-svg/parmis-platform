@@ -9,6 +9,7 @@ import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
+import { RowButton } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
@@ -71,7 +72,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
               <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{q.work}</th><th>{q.points}</th><th>{q.holds}</th><th>NCR</th><th>{q.punch}</th><th>{q.dossier}</th></tr></thead>
                 <tbody className="divide-y divide-line">{d.works.map((w) => (
                   <tr key={w.key} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-2" onClick={() => setWork(w)}>
-                    <td>{w.unassigned ? <span className="italic text-fg-2" title={q.unassignedHint} data-unassigned-work>{q.unassigned}</span> : <>{w.number && <span className="num me-1 text-xs text-fg-2" dir="ltr">{w.number}</span>}{w.label}</>}</td>
+                    <td>{w.unassigned ? <RowButton onOpen={() => setWork(w)}><span className="italic text-fg-2" title={q.unassignedHint} data-unassigned-work>{q.unassigned}</span></RowButton> : <RowButton onOpen={() => setWork(w)}>{w.number && <span className="num me-1 text-xs text-fg-2" dir="ltr">{w.number}</span>}{w.label}</RowButton>}</td>
                     <td className="num">{w.dossier.points ? `${fmt.num(w.dossier.passed)} / ${fmt.num(w.dossier.points)}` : <span className="text-fg-3">{q.noPlan}</span>}</td>
                     <td>{w.dossier.holdsOpen ? <Badge tone="warning" icon={<Lock className="size-3" />}>{fmt.num(w.dossier.holdsOpen)}</Badge> : '—'}</td>
                     <td className={cn('num', w.dossier.ncrOpen > 0 && 'font-medium text-danger')}>{fmt.num(w.dossier.ncrOpen)}</td>

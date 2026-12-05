@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
+import { RowLink } from '@/lib/row-link';
 import { Alert } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
@@ -65,7 +66,7 @@ export function SafetyOverviewPage() {
                 <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{o.place}</th><th>{t.hse.kpi.manHours}</th><th>{o.incidents}</th><th>{o.recordable}</th><th>LTI</th><th>{o.hipo}</th><th>TRIR</th><th>LTIFR</th><th>{o.overdueActions}</th></tr></thead>
                 <tbody className="divide-y divide-line">{d.places.map((p) => (
                   <tr key={`${p.kind}:${p.id}`} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5 [&>td]:text-xs" onClick={() => navigate(p.kind === 'project' ? `/p/${p.id}` : `/u/${p.id}`, { tab: 'hse' })}>
-                    <td><span className="num me-1 text-fg-2" dir="ltr">{p.code}</span>{p.name} <Badge tone="neutral">{p.kind === 'project' ? o.project : o.site}</Badge></td>
+                    <td><RowLink to={p.kind === 'project' ? `/p/${p.id}` : `/u/${p.id}`} query={{ tab: 'hse' }}><span className="num me-1 text-fg-2" dir="ltr">{p.code}</span>{p.name}</RowLink> <Badge tone="neutral">{p.kind === 'project' ? o.project : o.site}</Badge></td>
                     <td className="num">{p.hours === null ? <span className="text-warning">{o.noHours}</span> : fmt.compact(p.hours)}</td>
                     <td className="num">{fmt.num(p.incidents)}</td><td className="num">{fmt.num(p.counts.recordable)}</td><td className="num">{fmt.num(p.counts.lti)}</td><td className="num">{fmt.num(p.highPotential)}</td>
                     <td className="num">{rate(p.rates.trir)}</td><td className="num">{rate(p.rates.ltifr)}</td>

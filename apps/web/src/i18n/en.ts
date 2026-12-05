@@ -851,7 +851,7 @@ export const en = {
     statuses: { draft: 'Draft', in_approval: 'In approval', returned: 'Returned', approved: 'Approved', rejected: 'Rejected', final: 'Final', voided: 'Voided' },
     clientStatuses: { sent: 'Waiting for the client', closed: 'Answered', revise: 'Revise and resubmit' }, overdue: 'Overdue',
     kpi: { mine: 'My forms', inApproval: 'In approval', returned: 'Returned to me', waiting: 'Waiting for the client', overdue: 'Client answers overdue' },
-    none: 'No form yet. Start with “New form”.', noneFiltered: 'No form matches the filters.', noAccess: 'You cannot fill in forms in this company yet. Ask your administrator for a role.',
+    none: 'No form yet. Start with “New form”.', noneSelf: 'You have no request yet. Start with “{b}”.', noneFiltered: 'No form matches the filters.', noAccess: 'You cannot fill in forms in this company yet. Ask your administrator for a role.',
     saveDraft: 'Save draft', send: 'Send for approval', record: 'Record', saved: 'Draft saved', sentOk: 'Sent: {n}', recorded: 'Recorded: {n}', edit: 'Edit', print: 'Print', open: 'Open',
     withdraw: 'Withdraw', withdrawConfirm: 'Withdraw this form from approval? It becomes a draft again and keeps its number.',
     void: 'Void', voidTitle: 'Void this form', voidHint: 'The form keeps its number and stays in the register, marked as voided.', voidReason: 'Reason', voidedOk: 'Form voided',

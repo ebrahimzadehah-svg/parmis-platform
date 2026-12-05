@@ -14,6 +14,7 @@ import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { navigate, useRoute } from '@/lib/router';
+import { RowLink } from '@/lib/row-link';
 import { Alert, ConfirmDialog, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { ActionSheet } from './capa';
 import { Loaded } from '../common';
@@ -308,7 +309,7 @@ export function IncidentRegister({ base, code }: { base: string; code: string })
             <tbody className="divide-y divide-line">
               {d.items.map((i) => (
                 <tr key={i.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-2 [&>td]:py-1.5" onClick={() => navigate(`/hse/inc/${i.id}`)}>
-                  <td className="num whitespace-nowrap text-xs" dir="ltr">{i.number}</td>
+                  <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/hse/inc/${i.id}`}>{i.number}</RowLink></td>
                   <td className="num whitespace-nowrap text-xs">{fmt.date(i.occurredOn)}</td>
                   <td className="text-xs">{i.title}{i.highPotential && <Badge className="ms-2" tone="danger">{h.hipoShort}</Badge>}{i.regulatoryOverdue && <Badge className="ms-2" tone="danger">{h.regOverdue}</Badge>}
                     {i.eventTypes && i.eventTypes.length > 0 && <p className="text-2xs text-fg-2">{i.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join('، ')}</p>}</td>
@@ -444,7 +445,7 @@ function Observations({ projectId, code }: { projectId: string; code: string }) 
             <tbody className="divide-y divide-line">
               {d.items.map((o) => (
                 <tr key={o.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-2 [&>td]:py-1.5" onClick={() => navigate(`/hse/obs/${o.id}`)}>
-                  <td className="num whitespace-nowrap text-xs" dir="ltr">{o.number}</td>
+                  <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/hse/obs/${o.id}`}>{o.number}</RowLink></td>
                   <td className="num whitespace-nowrap text-xs">{fmt.date(o.observedOn)}</td>
                   <td className="text-xs"><span className="text-fg-2">{h.obsKinds[o.kind as keyof typeof h.obsKinds]}</span> · {o.description}{o.stopWork && <Badge className="ms-2" tone="danger">{h.stopWork}</Badge>}</td>
                   <td className="text-xs">{h.categories[o.category as keyof typeof h.categories]}</td>

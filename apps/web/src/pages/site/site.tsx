@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate, useRoute } from '@/lib/router';
+import { RowLink } from '@/lib/row-link';
 import { Alert, errorText, Field, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
@@ -184,7 +185,7 @@ function ReportList({ projectId, o }: { projectId: string; o: SiteOverview }) {
               {d.items.map((x) => (
                 <tr key={x.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/dr/${x.id}`)}>
                   <td className="num whitespace-nowrap text-xs">{fmt.date(x.date)}</td>
-                  <td className="num text-xs" dir="ltr">{x.number ?? '—'}</td>
+                  <td className="num text-xs" dir="ltr"><RowLink to={`/dr/${x.id}`}>{x.number ?? '—'}</RowLink></td>
                   <td className="text-xs">{x.unitName}</td>
                   <td className="text-xs">{d.names[x.author] ?? '—'}</td>
                   <td className="num text-xs">{fmt.num(x.people)} · {fmt.num(x.manHours)}</td>

@@ -853,7 +853,7 @@ export const fr: Dict = {
     statuses: { draft: 'Brouillon', in_approval: 'En approbation', returned: 'Renvoyé', approved: 'Approuvé', rejected: 'Refusé', final: 'Définitif', voided: 'Annulé' },
     clientStatuses: { sent: 'En attente du client', closed: 'Répondu', revise: 'À reprendre et renvoyer' }, overdue: 'En retard',
     kpi: { mine: 'Mes formulaires', inApproval: 'En approbation', returned: 'Renvoyés vers moi', waiting: 'En attente du client', overdue: 'Réponses du client en retard' },
-    none: 'Aucun formulaire. Commencez par « Nouveau formulaire ».', noneFiltered: 'Aucun formulaire ne correspond aux filtres.', noAccess: "Vous ne pouvez pas encore remplir de formulaires dans cette société. Demandez un rôle à l'administrateur.",
+    none: 'Aucun formulaire. Commencez par « Nouveau formulaire ».', noneSelf: 'Aucune demande pour l’instant. Commencez par « {b} ».', noneFiltered: 'Aucun formulaire ne correspond aux filtres.', noAccess: "Vous ne pouvez pas encore remplir de formulaires dans cette société. Demandez un rôle à l'administrateur.",
     saveDraft: 'Enregistrer le brouillon', send: 'Envoyer pour approbation', record: 'Enregistrer', saved: 'Brouillon enregistré', sentOk: 'Envoyé : {n}', recorded: 'Enregistré : {n}', edit: 'Modifier', print: 'Imprimer', open: 'Ouvrir',
     withdraw: 'Retirer', withdrawConfirm: "Retirer ce formulaire de l'approbation ? Il redevient un brouillon et garde son numéro.",
     void: 'Annuler', voidTitle: 'Annuler ce formulaire', voidHint: 'Le formulaire garde son numéro et reste dans le registre, marqué annulé.', voidReason: 'Motif', voidedOk: 'Formulaire annulé',

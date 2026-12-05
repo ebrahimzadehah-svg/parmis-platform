@@ -12,6 +12,7 @@ import { useT } from '@/lib/i18n';
 import { useProjects } from '@/lib/project';
 import { useUnits } from '@/lib/context';
 import { navigate } from '@/lib/router';
+import { RowLink } from '@/lib/row-link';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { loc, numberOf, useFormCatalogue, type CatalogueForm, type SubmissionSummary } from './model';
@@ -113,7 +114,7 @@ export function CorrespondencePage() {
                       return (
                         <tr key={e.key} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/forms/${e.form.id}`)}>
                           <td className="num whitespace-nowrap text-xs">{fmt.date(e.date)}</td>
-                          <td className="whitespace-nowrap text-xs"><span className="inline-flex items-center gap-1.5"><Icon className={cn('size-3.5', e.dir === 'out' ? 'text-accent-text' : e.dir === 'in' ? 'text-success' : 'text-fg-2')} /><span dir="ltr" className="num">{e.ref ?? '—'}</span></span></td>
+                          <td className="whitespace-nowrap text-xs"><span className="inline-flex items-center gap-1.5"><Icon className={cn('size-3.5', e.dir === 'out' ? 'text-accent-text' : e.dir === 'in' ? 'text-success' : 'text-fg-2')} /><RowLink to={`/forms/${e.form.id}`} className="num"><span dir="ltr">{e.ref ?? '—'}</span></RowLink></span></td>
                           <td className="text-xs">{what(e)}{e.signed && <FileSignature className="ms-1 inline size-3 text-success" aria-label={t.files.signedBadge} />}</td>
                           <td className="max-w-[340px]"><span className="block truncate"><bdi>{e.form.title}</bdi></span><span className="block truncate text-2xs text-fg-2"><span dir="ltr">{numberOf(e.form)}</span> · {loc(e.c?.name, lang)}</span></td>
                           <td className="text-xs" dir="ltr">{where(e.form)}</td>

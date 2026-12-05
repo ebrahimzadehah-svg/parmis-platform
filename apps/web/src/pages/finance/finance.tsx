@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { href, navigate, useRoute } from '@/lib/router';
+import { RowLink } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Decimal } from '@pax/domain';
 import { Shell, type ModuleNav } from '@/shell/shell';
@@ -289,18 +290,25 @@ function Vouchers({ e, book }: { e: Entity; book: Book }) {
   const { t, fmt } = useT();
   const f = t.finance;
   const route = useRoute();
-  const [state, setState] = useState(route.query.get('state') ?? '');
-  const qs = new URLSearchParams(state ? { state } : {}).toString();
+  /* the filters live in the address (AUD-002): Back from a voucher, a reload or a shared link keep them */
+  const get = (k: string) => route.query.get(k) ?? '';
+  const state = get('state'), from = get('from'), to = get('to'), q = get('q');
+  const set = (k: string, v: string) => { const next = Object.fromEntries(route.query.entries()); if (v) next[k] = v; else delete next[k]; navigate(route.path, next, { replace: true }); };
+  const [text, setText] = useState(q);
+  useEffect(() => { const h = setTimeout(() => { if (text.trim() !== q) set('q', text.trim()); }, 300); return () => clearTimeout(h); }, [text]);
+  const qs = new URLSearchParams(Object.entries({ state, from, to, q }).filter(([, v]) => v)).toString();
   const r = useResource((signal) => api<{ items: { id: string; number: number | null; draftNo: number; date: string; description: string | null; reference: string | null; state: State; kind: string; total: string; author: string; reversed: boolean }[]; can: { write: boolean }; names: Record<string, string | null> }>('GET', `/finance/entities/${e.id}/vouchers?${qs}`, { signal }), [e.id, qs], ['finance']);
   return (
-    <Panel flush title={f.views.vouchers} actions={<div className="flex gap-2">
-      <select aria-label={f.state} value={state} onChange={(x) => setState(x.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs"><option value="">{f.all}</option>{(['note', 'draft', 'checked', 'posted', 'void'] as const).map((s) => <option key={s} value={s}>{f.states[s]}</option>)}</select>
+    <Panel flush title={f.views.vouchers} actions={<div className="flex flex-wrap items-end gap-2">
+      <TextField label={f.search} value={text} onChange={setText} />
+      <Range from={from} to={to} setFrom={(v) => set('from', v)} setTo={(v) => set('to', v)} />
+      <select aria-label={f.state} value={state} onChange={(x) => set('state', x.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs"><option value="">{f.all}</option>{(['note', 'draft', 'checked', 'posted', 'void'] as const).map((s) => <option key={s} value={s}>{f.states[s]}</option>)}</select>
       {e.can.write && <Button size="sm" onClick={() => navigate('/finance/voucher/new', { le: e.id })}><Plus className="size-3.5" />{f.newVoucher}</Button>}</div>}>
       <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={f.noVouchers} /> : (
         <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.number}</th><th>{f.date}</th><th>{f.description}</th><th>{f.amount}</th><th>{f.author}</th><th>{f.state}</th></tr></thead>
           <tbody className="divide-y divide-line">{d.items.map((v) => (
             <tr key={v.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/finance/voucher/${v.id}`)}>
-              <td className="num">{v.number ?? <span className="text-fg-3">({fmt.num(v.draftNo)})</span>}</td><td className="num">{fmt.date(v.date)}</td>
+              <td className="num"><RowLink to={`/finance/voucher/${v.id}`}>{v.number ?? <span className="text-fg-3">({fmt.num(v.draftNo)})</span>}</RowLink></td><td className="num">{fmt.date(v.date)}</td>
               <td>{v.description ?? '—'}{v.kind === 'reversal' && <Badge tone="neutral" className="ms-1">{f.reversal}</Badge>}{v.reversed && <Badge tone="warning" className="ms-1">{f.reversed}</Badge>}</td>
               <td className="num">{money(v.total, book.decimals, fmt.num)}</td><td className="text-xs text-fg-2">{d.names[v.author] ?? ''}</td><td><Badge tone={STATE_TONE[v.state]}>{f.states[v.state]}</Badge></td>
             </tr>))}</tbody></table>
@@ -613,7 +621,7 @@ function Ledger({ e, book }: { e: Entity; book: Book }) {
       {!ok ? <EmptyState title={f.pickAccount} /> : <Loaded r={r}>{(d) => d && (
         <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{f.date}</th><th>{f.number}</th><th>{f.description}</th><th>{f.debit}</th><th>{f.credit}</th><th>{f.balance}</th></tr></thead>
           <tbody className="divide-y divide-line"><tr className="bg-surface-2/40 [&>td]:px-3 [&>td]:py-1"><td colSpan={5}>{f.opening}</td><td className="num">{fmt.num(Number(d.opening))}</td></tr>
-            {d.rows.map((x, i) => <tr key={i} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}><td className="num">{fmt.date(x.date)}</td><td className="num">{x.number}</td><td>{x.description ?? '—'}<span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.account}{x.details.filter(Boolean).length > 0 && ` · ${x.details.filter(Boolean).join(' / ')}`}</span></td><td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{fmt.num(Number(x.balance))}</td></tr>)}
+            {d.rows.map((x, i) => <tr key={i} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}><td className="num">{fmt.date(x.date)}</td><td className="num"><RowLink to={`/finance/voucher/${x.voucherId}`}>{x.number}</RowLink></td><td>{x.description ?? '—'}<span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.account}{x.details.filter(Boolean).length > 0 && ` · ${x.details.filter(Boolean).join(' / ')}`}</span></td><td className="num">{m(x.debit)}</td><td className="num">{m(x.credit)}</td><td className="num">{fmt.num(Number(x.balance))}</td></tr>)}
             <tr className="bg-surface-2 font-medium [&>td]:px-3 [&>td]:py-1.5"><td colSpan={5}>{f.closing}</td><td className="num">{fmt.num(Number(d.closing))}</td></tr></tbody></table>
       )}</Loaded>}
     </Panel>

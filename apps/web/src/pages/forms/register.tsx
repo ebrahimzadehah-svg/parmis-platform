@@ -94,7 +94,7 @@ export function FormsRegister({ projectId, unitId = null }: { projectId: string 
               <Segmented ariaLabel={t.forms.onlyMine} value={mine} onChange={setMine} options={[{ value: 'all', label: t.forms.all }, { value: 'mine', label: t.forms.onlyMine }]} />
             </div>
             {!d.canCreate && !d.selfService && items.length === 0 ? <div className="p-4"><Alert tone="info">{t.forms.noAccess}</Alert></div>
-              : list.length === 0 ? <p className="p-4 text-sm text-fg-2">{items.length ? t.forms.noneFiltered : t.forms.none}</p> : (
+              : list.length === 0 ? <p className="p-4 text-sm text-fg-2">{items.length ? t.forms.noneFiltered : d.canCreate ? t.forms.none : fill(t.forms.noneSelf, { b: t.forms.myRequest })}</p> : (
               <div className="overflow-x-auto scroll-thin">
                 <table className="w-full min-w-[920px] text-sm">
                   <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
