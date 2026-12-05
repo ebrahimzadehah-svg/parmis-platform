@@ -13,6 +13,8 @@ export default defineConfig({
   }],
   base: './',
   resolve: { alias: { '@': decodeURIComponent(new URL('./src', import.meta.url).pathname) } },
-  build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 1200 },
+  /* pdf.js's worker is a .mjs file (ADR-089 E-2c): published as .js so that any web server sends it as JavaScript */
+  build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 1200,
+    rollupOptions: { output: { assetFileNames: (a) => (a.names?.[0] ?? a.name ?? '').endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]' } } },
   server: { proxy: { '/api': { target: process.env.PAX_API_DEV ?? 'http://127.0.0.1:3000', changeOrigin: false, rewrite: (p) => p.replace(/^\/api/, '') } } },
 });
