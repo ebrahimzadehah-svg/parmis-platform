@@ -221,7 +221,9 @@ integration. On activation:
 
 1. **Contracts before procurement** (P1 before P2). Recommended: this is where daily reports, project controls and
    finance meet, and it is the largest legacy gap (`INTEGRATION_MATRIX` I-13…I-18).
-2. **Payroll scope (H-4)**: calculation inside PAX or export to a payroll provider. Pending since ADR-070.
+2. ~~**Payroll scope (H-4)**~~ **Decided by the owner on 2026-12-05:** payroll is calculated inside PAX for Iran and
+   France. It reads people's positions from the shared effective-dated assignment model (ADR-087, J-0) and posts its
+   accruals through the posting contract of §5.2.
 3. A database-level immutability guard, if it requires a hosting change (new cost). Not needed before Production.
 
 Everything else in this document is a routine technical decision inside the approved architecture (owner's autonomy
