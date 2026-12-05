@@ -69,3 +69,4 @@ export * from './voucher-template';
 export * from './engineering-query';
 export * from './opening-balances';
 export * from './drawing-compare';
+export * from './engineering-handover';
