@@ -52,6 +52,7 @@ import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@
 import { EngineeringPage } from './pages/engineering/engineering';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
+import { IncomingPage, PackagePage } from './pages/engineering/vendor';
 import { EngReviewListPage, EngReviewPage } from './pages/engineering/review';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
@@ -158,6 +159,9 @@ function Router() {
             if (!second) return <EngineeringPage />;
             if (second === 'doc' && eid) return <EngDocumentPage key={eid} id={eid} />;
             if (second === 'tr' && eid) return <EngTransmittalPage key={eid} id={eid} />;
+            /* E-2a: a vendor package, an incoming transmittal */
+            if (second === 'pkg' && eid) return <PackagePage key={eid} id={eid} />;
+            if (second === 'in' && eid) return <IncomingPage key={eid} id={eid} />;
             if (second === 'review') return eid ? <EngReviewPage key={eid} id={eid} /> : <EngReviewListPage />;
             return <NotFound />;
           }

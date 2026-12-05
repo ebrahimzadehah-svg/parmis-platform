@@ -31,11 +31,11 @@ export function EngTransmittalPage({ id }: { id: string }) {
         const x = d.transmittal;
         return (
           <div className="grid gap-4" data-eng-transmittal={x.number ?? 'draft'}>
-            <CaseHero reference={<bdi dir="ltr">{x.number ?? E.draftTr}</bdi>} kicker={`${(E.purposes as Record<string, string>)[x.purpose]} · ${(E.vias as Record<string, string>)[x.via]}`} title={x.recipient}
+            <CaseHero reference={<bdi dir="ltr">{x.number ?? E.draftTr}</bdi>} kicker={`${x.kind === 'return' ? E.v.returnKind : (E.purposes as Record<string, string>)[x.purpose]} · ${(E.vias as Record<string, string>)[x.via]}`} title={x.recipient}
               chips={x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <span data-tr-state={x.state}><Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge></span>}
               actions={<div className="flex gap-2 print:hidden">
                 {x.state === 'draft' && d.can.send && <><Button size="sm" onClick={() => setSending(true)} data-send><Send className="size-3.5" />{E.send}</Button><Button size="sm" variant="ghost" onClick={() => setCancelling(true)}><X className="size-3.5" />{E.cancelTr}</Button></>}
-                {(x.state === 'sent' || x.state === 'answered') && d.can.send && <Button size="sm" onClick={() => setAnswering(true)} data-record-answer>{E.recordAnswer}</Button>}
+                {(x.state === 'sent' || x.state === 'answered') && x.kind !== 'return' && d.can.send && <Button size="sm" onClick={() => setAnswering(true)} data-record-answer>{E.recordAnswer}</Button>}
                 <Button size="sm" variant="ghost" onClick={() => window.print()}><Printer className="size-3.5" />{E.print}</Button>
               </div>}
               facts={<dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
@@ -44,6 +44,7 @@ export function EngTransmittalPage({ id }: { id: string }) {
                 <div><dt className="text-fg-3">{E.dueOn2}</dt><dd className={cn('num', x.overdue && 'text-danger')}>{x.dueOn ? fmt.date(x.dueOn) : '—'}</dd></div>
                 <div><dt className="text-fg-3">{E.cols.client}</dt><dd className="num">{fill(E.answered, { a: fmt.num(x.answered), n: fmt.num(x.total) })}</dd></div>
               </dl>} />
+            {x.kind === 'return' && <p className="text-sm text-fg-2" data-return-note>{E.v.returnNote}</p>}
             {x.note && <p className="text-sm text-fg-2">{x.note}</p>}
             {err && <Alert>{err}</Alert>}
             <Panel title={E.lines} flush>

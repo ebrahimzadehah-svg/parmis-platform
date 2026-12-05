@@ -18,6 +18,7 @@ import { NowLine } from '@/lib/now';
 import { engViewOf, useEngineeringNav, type EngView } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
+import { IncomingView, PackagesView } from './vendor';
 
 export type ReviewStatus = 'draft' | 'internal-review' | 'ready' | 'with-client' | 'client-overdue' | 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'issued' | 'superseded' | 'cancelled';
 export const STATUS_TONE: Record<ReviewStatus, Tone> = {
@@ -88,6 +89,8 @@ function EngView({ projectId, view }: { projectId: string; view: EngView }) {
     case 'comments': return <CommentsView projectId={projectId} />;
     case 'construction': return <ConstructionView projectId={projectId} />;
     case 'settings': return <SettingsView projectId={projectId} />;
+    case 'packages': return <PackagesView projectId={projectId} />;
+    case 'incoming': return <IncomingView projectId={projectId} />;
     default: return <HomeView projectId={projectId} />;
   }
 }
@@ -219,18 +222,21 @@ function RegisterView({ projectId }: { projectId: string }) {
   );
 }
 
-export function DocumentDialog({ projectId, register, doc, onClose }: { projectId: string; register: { disciplines: string[]; docTypes: string[]; settings: Settings }; doc?: { id: string; number: string; clientNumber?: string | null; activityId?: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; version: number }; onClose: () => void }) {
+export function DocumentDialog({ projectId, register, doc, pkg, onClose }: { projectId: string; register: { disciplines: string[]; docTypes: string[]; settings: Settings }; doc?: { id: string; number: string; clientNumber?: string | null; vendorNumber?: string | null; packageId?: string | null; activityId?: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; version: number };
+  /* E-2a: a line of a vendor package's document list */ pkg?: { id: string; discipline: string }; onClose: () => void }) {
   const { t } = useT();
   const E = t.eng;
   const toast = useToast();
   const [number, setNumber] = useState(doc?.number ?? ''); const [title, setTitle] = useState(doc?.title ?? '');
-  const [discipline, setDiscipline] = useState(doc?.discipline ?? register.disciplines[0] ?? 'GN'); const [docType, setDocType] = useState(doc?.docType ?? 'drawing');
-  const [originator, setOriginator] = useState(doc?.originator ?? 'own'); const [weight, setWeight] = useState(doc?.weight === null || doc?.weight === undefined ? '' : String(doc.weight));
+  const [discipline, setDiscipline] = useState(doc?.discipline ?? pkg?.discipline ?? register.disciplines[0] ?? 'GN'); const [docType, setDocType] = useState(doc?.docType ?? (pkg ? 'vendor-document' : 'drawing'));
+  const [originator, setOriginator] = useState(doc?.originator ?? (pkg ? 'vendor' : 'own'));
+  const inPackage = !!(pkg ?? doc?.packageId); const [vendorNumber, setVendorNumber] = useState(doc?.vendorNumber ?? ''); const [weight, setWeight] = useState(doc?.weight === null || doc?.weight === undefined ? '' : String(doc.weight));
   const [plannedOn, setPlannedOn] = useState(doc?.plannedOn ?? ''); const [clientApproval, setClientApproval] = useState(doc?.clientApproval ?? register.settings.clientApproval);
   const [clientNumber, setClientNumber] = useState(doc?.clientNumber ?? ''); const [activityId, setActivityId] = useState(doc?.activityId ?? '');
   /* ADR-089: the schedule's activities this document may drive */
   const acts = useResource((signal) => api<{ items: { id: string; code: string; name: string }[]; schedule: boolean }>('GET', `/engineering/projects/${projectId}/activities`, { signal, quiet: true }), [projectId], ['engineering']);
-  const body = { number: number.trim(), clientNumber: clientNumber.trim() || null, activityId: activityId || null, title: title.trim(), discipline, docType, originator, weight: weight.trim() ? Number(weight) : null, plannedOn: plannedOn || null, clientApproval };
+  const body = { number: number.trim(), clientNumber: clientNumber.trim() || null, activityId: activityId || null, title: title.trim(), discipline, docType, originator, weight: weight.trim() ? Number(weight) : null, plannedOn: plannedOn || null, clientApproval,
+    ...(inPackage ? { vendorNumber: vendorNumber.trim() || null } : {}), ...(pkg && !doc ? { packageId: pkg.id } : {}) };
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={doc ? E.editDoc : E.newDoc} submitLabel={t.common.save} canSubmit={!!number.trim() && !!title.trim()}
       onSubmit={async () => {
@@ -240,6 +246,7 @@ export function DocumentDialog({ projectId, register, doc, onClose }: { projectI
       }}>
       <TextField label={E.number} hint={E.numberHelp} value={number} onChange={(v) => setNumber(v.toUpperCase())} dir="ltr" maxLength={80} />
       <TextField label={E.clientNumber} hint={E.clientNumberHelp} value={clientNumber} onChange={setClientNumber} dir="ltr" optional maxLength={80} />
+      {inPackage && <TextField label={E.v.vendorNumber} hint={E.v.vendorNumberHelp} value={vendorNumber} onChange={setVendorNumber} dir="ltr" optional maxLength={80} />}
       <TextField label={E.docTitle} value={title} onChange={setTitle} maxLength={300} />
       {/* modules stay independent: only a company that also has project controls links documents to its schedule */}
       {acts.data?.schedule !== false && <>
@@ -250,9 +257,9 @@ export function DocumentDialog({ projectId, register, doc, onClose }: { projectI
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label={E.discipline} value={discipline} onChange={setDiscipline} options={register.disciplines.map((x) => ({ value: x, label: x }))} />
         <SelectField label={E.docType} value={docType} onChange={setDocType} options={register.docTypes.map((x) => ({ value: x, label: (E.types as Record<string, string>)[x] ?? x }))} />
-        <SelectField label={E.originator} value={originator} onChange={setOriginator} options={Object.entries(E.originators).map(([value, label]) => ({ value, label }))} />
+        <SelectField label={E.originator} value={originator} onChange={setOriginator} options={Object.entries(E.originators).filter(([value]) => !inPackage || value === 'vendor' || value === 'subcontractor').map(([value, label]) => ({ value, label }))} />
         <TextField label={E.weight} hint={E.weightHelp} value={weight} onChange={(v) => setWeight(v.replace(/[^\d.]/g, ''))} inputMode="numeric" dir="ltr" optional />
-        <TextField label={E.plannedOn} type="date" value={plannedOn} onChange={setPlannedOn} dir="ltr" optional />
+        <TextField label={inPackage ? E.v.expectedOn : E.plannedOn} type="date" value={plannedOn} onChange={setPlannedOn} dir="ltr" optional />
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clientApproval} onChange={(e) => setClientApproval(e.target.checked)} />{E.clientApproval}</label>
     </FormDialog>
@@ -296,7 +303,7 @@ function ImportDialog({ projectId, onClose }: { projectId: string; onClose: () =
 
 /* ---------------------------------------------------------------- transmittals */
 interface TrLine { id: string; documentId: string; revisionId: string; number: string; title: string; code: string; sheets: number | null; copies: number | null; clientCode: string | null; answeredOn: string | null; answerRef: string | null }
-export interface Transmittal { id: string; number: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; version: number }
+export interface Transmittal { id: string; number: string | null; kind: 'issue' | 'return'; packageId: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; version: number }
 function TransmittalsView({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
   const E = t.eng;
@@ -317,7 +324,7 @@ function TransmittalsView({ projectId }: { projectId: string }) {
               <tbody className="divide-y divide-line">{d.items.map((x) => (
                 <tr key={x.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/eng/tr/${x.id}`)} data-transmittal={x.number ?? 'draft'}>
                   <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/eng/tr/${x.id}`}>{x.number ?? `(${E.draftTr})`}</RowLink></td>
-                  <td>{x.recipient}</td><td className="text-xs">{(E.purposes as Record<string, string>)[x.purpose]}</td>
+                  <td>{x.recipient}</td><td className="text-xs">{x.kind === 'return' ? E.v.returnKind : (E.purposes as Record<string, string>)[x.purpose]}</td>
                   <td className="num text-xs">{x.sentOn ? fmt.date(x.sentOn) : '—'}</td><td className="num text-xs">{x.dueOn ? fmt.date(x.dueOn) : '—'}</td>
                   <td>{x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge>}{x.state !== 'draft' && <span className="ms-2 text-2xs text-fg-2">{fill(E.answered, { a: fmt.num(x.answered), n: fmt.num(x.total) })}</span>}</td>
                 </tr>))}</tbody>

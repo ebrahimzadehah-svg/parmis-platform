@@ -2,7 +2,7 @@
    one next step, the revisions with their files, the comments (the resolution sheet) and the history. The server says
    what each person may do; the page never decides a status. */
 import { useState } from 'react';
-import { Pencil, Plus, Send, X } from 'lucide-react';
+import { Inbox, Pencil, Plus, Send, Undo2, X } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, NextActionCard, Panel, StageRail } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -14,17 +14,19 @@ import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
 import { FileChips, FilesInput } from '../forms/files';
 import { Loaded } from '../common';
+import { VendorReviewPanel } from './vendor';
 import { codeLabel, codeTone, DocumentDialog, engError, STATUS_TONE, type Comment, type Construction, type ReviewStatus, type Settings } from './engineering';
 
 interface Step { at: string; by: string; step: string; note: string | null }
-interface Revision { id: string; code: string; purpose: string | null; state: 'draft' | 'in-review' | 'approved' | 'issued' | 'superseded' | 'cancelled'; status: ReviewStatus; clientCode: string | null; issuedOn: string | null; description: string | null; author: string; requestId: string | null; files: FileMeta[]; history: Step[]; version: number }
+interface Revision { id: string; code: string; purpose: string | null; state: 'draft' | 'in-review' | 'approved' | 'issued' | 'superseded' | 'cancelled'; status: ReviewStatus; clientCode: string | null; issuedOn: string | null; description: string | null; author: string; requestId: string | null; files: FileMeta[]; history: Step[]; version: number;
+  /* E-2a */ vendorCode: string | null; receivedOn: string | null; resubmitDueOn: string | null }
 interface Detail {
   project: { id: string; code: string; name: string };
   settings: Settings;
-  document: { id: string; number: string; clientNumber: string | null; activityId: string | null; activity: { code: string; name: string; progress: number; proposed: number | null } | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled'; cancelReason: string | null; history: Step[]; version: number };
+  document: { id: string; number: string; clientNumber: string | null; vendorNumber: string | null; package: { id: string; number: string; supplier: string } | null; activityId: string | null; activity: { code: string; name: string; progress: number; proposed: number | null } | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled'; cancelReason: string | null; history: Step[]; version: number };
   revisions: Revision[]; current: string | null; construction: Construction; progress: number; nextCode: string;
   comments: Comment[]; transmittals: { id: string; number: string | null; purpose: string; state: string; sentOn: string | null; dueOn: string | null; recipient: string; revisionId: string; clientCode: string | null; answeredOn: string | null }[];
-  review: { requestId: string; participant: boolean } | null; names: Record<string, string | null>;
+  review: { requestId: string; participant: boolean } | null; vendorReview: { revisionId: string; version: number } | null; names: Record<string, string | null>;
   signatures: { revisionId: string; type: string; signer: string; method: string; statement: string; at: string; files: { name: string; sha256: string | null }[] }[]; can: { manage: boolean; approve: boolean; send: boolean };
 }
 
@@ -44,15 +46,25 @@ export function EngDocumentPage({ id }: { id: string }) {
         const doc = d.document;
         const latest = d.revisions.at(-1) ?? null;
         const answered = latest?.clientCode ?? null;
-        const stages = [
+        /* E-2a: a vendor's document goes received → our review → our code → back to the vendor */
+        const vendorDoc = !!doc.package;
+        const stages = vendorDoc ? [
+          { key: 'received', label: E.v.stages.received }, { key: 'review', label: E.v.stages.review }, { key: 'coded', label: E.v.stages.coded }, { key: 'returned', label: E.v.stages.returned },
+        ] : [
           { key: 'draft', label: E.stages.draft }, { key: 'review', label: E.stages.review }, { key: 'approved', label: E.stages.approved },
           { key: 'issued', label: E.stages.issued }, { key: 'answered', label: E.stages.answered },
         ];
-        const at = !latest ? -1 : latest.state === 'draft' ? 0 : latest.state === 'in-review' ? 1 : latest.state === 'approved' ? 2 : latest.state === 'issued' || latest.state === 'superseded' ? (answered ? 4 : 3) : -1;
+        const at = vendorDoc ? (!latest ? -1 : latest.state === 'in-review' ? 1 : latest.state === 'approved' ? 2 : latest.state === 'issued' || latest.state === 'superseded' ? 4 : -1)
+          : !latest ? -1 : latest.state === 'draft' ? 0 : latest.state === 'in-review' ? 1 : latest.state === 'approved' ? 2 : latest.state === 'issued' || latest.state === 'superseded' ? (answered ? 4 : 3) : -1;
         const resubmit = !!latest && !!answered && !!d.settings.codes.find((c) => c.code === answered)?.resubmit;
         const nextKey: keyof typeof E.next = !latest || latest.state === 'cancelled' || latest.state === 'superseded' ? 'none' : resubmit ? 'resubmit' : latest.state === 'draft' ? 'draft' : latest.state === 'in-review' ? (d.review?.participant ? 'reviewYou' : 'review') : latest.state === 'approved' ? 'approved' : answered ? 'answered' : 'issued';
+        /* E-2a: a vendor's document gets its revisions from the vendor, our code, and goes back on its package */
+        const vendorPkg = doc.package;
         const canNewRev = d.can.manage && doc.status === 'active' && (!latest || ['issued', 'superseded', 'cancelled'].includes(latest.state));
+        const vendorTitle = !vendorPkg ? null : !latest ? E.v.next.none : latest.state === 'in-review' ? E.v.next.review : latest.state === 'approved' ? E.v.next.giveBack : resubmit ? E.v.next.resubmit : latest.state === 'issued' ? E.v.next.returned : null;
         const primary = doc.status !== 'active' ? undefined
+          : vendorPkg ? (latest?.state === 'approved' && d.can.send ? <Button onClick={() => navigate(`/eng/pkg/${vendorPkg.id}`)} data-go-package><Undo2 className="size-4" />{E.v.giveBack}</Button>
+            : latest?.state !== 'in-review' && d.can.manage ? <Button variant="secondary" onClick={() => navigate(`/eng/pkg/${vendorPkg.id}`)} data-go-package><Inbox className="size-4" />{E.v.register}</Button> : undefined)
           : canNewRev ? <Button onClick={() => setNewRev(true)} data-new-revision><Plus className="size-4" />{fill(E.newRevision, { c: d.nextCode })}</Button>
           : latest?.state === 'draft' && d.can.manage ? <Button disabled={!latest.files.length} onClick={() => run(() => api('POST', `/engineering/revisions/${latest.id}/submit`, { body: { expectedVersion: latest.version } }))} data-submit><Send className="size-4" />{E.submit}</Button>
           : latest?.state === 'in-review' && d.review?.participant ? <Button onClick={() => navigate(`/requests/${d.review!.requestId}`)}>{E.next.reviewYou}</Button>
@@ -62,7 +74,7 @@ export function EngDocumentPage({ id }: { id: string }) {
           <div className="grid gap-4" data-eng-document={doc.number}>
             <CaseHero reference={<bdi dir="ltr">{doc.number}</bdi>} kicker={`${doc.discipline} · ${(E.types as Record<string, string>)[doc.docType] ?? doc.docType}`} title={doc.title}
               chips={<>
-                {doc.status === 'cancelled' ? <Badge tone="neutral">{E.cancelled}</Badge> : latest && <span data-status={latest.status}><Badge tone={STATUS_TONE[latest.status]}>{E.statuses[latest.status]}</Badge></span>}
+                {doc.status === 'cancelled' ? <Badge tone="neutral">{E.cancelled}</Badge> : latest && <span data-status={latest.status}><Badge tone={STATUS_TONE[latest.status]}>{vendorDoc && latest.status === 'internal-review' ? E.v.inReview : vendorDoc && latest.status === 'ready' ? E.v.toReturn : E.statuses[latest.status]}</Badge></span>}
                 {d.construction.usable ? <span data-usable><Badge tone="success">{fill(E.usable, { c: d.construction.code })}</Badge></span> : <span data-not-usable={d.construction.reason}><Badge tone="neutral">{E.notUsable[d.construction.reason]}</Badge></span>}
               </>}
               actions={d.can.manage && <div className="flex gap-2">
@@ -73,19 +85,22 @@ export function EngDocumentPage({ id }: { id: string }) {
                 <div><dt className="text-fg-3">{E.cols.rev}</dt><dd className="num" dir="ltr">{d.revisions.find((x) => x.id === d.current)?.code ?? '—'}</dd></div>
                 <div><dt className="text-fg-3">{E.cols.progress}</dt><dd className="num">{fmt.pct(d.progress)}</dd></div>
                 <div><dt className="text-fg-3">{E.originator}</dt><dd>{(E.originators as Record<string, string>)[doc.originator]}</dd></div>
-                <div><dt className="text-fg-3">{E.cols.planned}</dt><dd className="num">{doc.plannedOn ? fmt.date(doc.plannedOn) : '—'}</dd></div>
+                <div><dt className="text-fg-3">{vendorDoc ? E.v.expectedOn : E.cols.planned}</dt><dd className="num">{doc.plannedOn ? fmt.date(doc.plannedOn) : '—'}</dd></div>
                 {doc.clientNumber && <div><dt className="text-fg-3">{E.clientNumber}</dt><dd className="num" dir="ltr">{doc.clientNumber}</dd></div>}
+                {vendorPkg && <div data-doc-package><dt className="text-fg-3">{E.v.package}</dt><dd><a className="hover:underline" href={`#/eng/pkg/${vendorPkg.id}`}><bdi className="num" dir="ltr">{vendorPkg.number}</bdi> · {vendorPkg.supplier}</a></dd></div>}
+                {doc.vendorNumber && <div><dt className="text-fg-3">{E.v.vendorNumber}</dt><dd className="num" dir="ltr">{doc.vendorNumber}</dd></div>}
                 <div data-doc-activity><dt className="text-fg-3">{E.activity}</dt><dd>{doc.activity ? <a className="hover:underline" href={`#/p/${d.project.id}?tab=schedule`}><span className="num" dir="ltr">{doc.activity.code}</span> {doc.activity.name} · <span className="num">{fmt.pct(doc.activity.progress / 100)}</span></a> : '—'}{doc.activity?.proposed != null && <span className="ms-2 text-2xs text-warning" data-activity-proposed>{fill(E.proposedWaiting, { p: fmt.pct(doc.activity.proposed / 100) })}</span>}</dd></div>
               </dl>} />
             {doc.status === 'cancelled' && <Alert tone="warning">{E.cancelled}: {doc.cancelReason}</Alert>}
             {latest && <StageRail label={latest ? fill(E.rev, { c: latest.code }) : ''} stages={stages.map((s, i) => ({ key: s.key, label: s.label, state: i < at ? 'done' : i === at ? 'current' : 'todo' }))} />}
             {doc.status === 'active' && (
-              <NextActionCard kicker={E.next.kicker} title={E.next[nextKey]} ready={!!primary || nextKey === 'answered'} tone={nextKey === 'resubmit' ? 'warning' : undefined}
+              <NextActionCard kicker={E.next.kicker} title={vendorTitle ?? E.next[nextKey]} ready={!!primary || nextKey === 'answered'} tone={nextKey === 'resubmit' ? 'warning' : undefined}
                 body={latest?.state === 'draft' ? E.submitHelp : undefined}
                 checks={latest?.state === 'draft' ? [{ key: 'file', label: E.issues['no-file'], done: latest.files.length > 0, blocking: true }] : []}
                 primary={primary}
                 secondary={latest && ['draft', 'in-review', 'approved'].includes(latest.state) && d.can.manage ? <Button size="sm" variant="ghost" onClick={() => setCancelling(latest.id)}>{E.cancelRevision}</Button> : undefined} />
             )}
+            {d.vendorReview && d.can.approve && doc.status === 'active' && <VendorReviewPanel revisionId={d.vendorReview.revisionId} version={d.vendorReview.version} code={latest?.code ?? ''} codes={d.settings.codes} />}
             {err && <Alert>{err}</Alert>}
             <Panel title={E.revisions} flush>
               {d.revisions.length === 0 ? <p className="p-4 text-sm text-fg-2">{E.next.none}</p> : (
@@ -97,7 +112,9 @@ export function EngDocumentPage({ id }: { id: string }) {
                       <Badge tone={STATUS_TONE[v.status]}>{E.statuses[v.status]}</Badge>
                       {v.purpose && <span className="text-xs text-fg-2">{(E.purposes as Record<string, string>)[v.purpose]}</span>}
                       {v.issuedOn && <span className="num text-xs text-fg-3">{fmt.date(v.issuedOn)}</span>}
-                      {v.clientCode && <Badge tone={codeTone(d.settings.codes, v.clientCode)}>{codeLabel(d.settings.codes, v.clientCode, lang)}</Badge>}
+                      {v.clientCode && <span data-rev-code={v.clientCode}><Badge tone={codeTone(d.settings.codes, v.clientCode)}>{v.vendorCode && v.clientCode === v.vendorCode ? fill(E.v.ourCode, { c: codeLabel(d.settings.codes, v.clientCode, lang) }) : codeLabel(d.settings.codes, v.clientCode, lang)}</Badge></span>}
+                      {v.receivedOn && <span className="num text-xs text-fg-3">{fill(E.v.receivedOnX, { d: fmt.date(v.receivedOn) })}</span>}
+                      {v.resubmitDueOn && <span className="num text-xs text-warning" data-resubmit-due>{fill(E.v.resubmitBy, { d: fmt.date(v.resubmitDueOn) })}</span>}
                     </div>
                     {v.description && <p className="text-sm text-fg-2">{v.description}</p>}
                     {v.state === 'draft' && d.can.manage ? <DraftFiles rev={v} onError={setErr} /> : <FileChips ids={v.files.map((f) => f.id)} meta={Object.fromEntries(v.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/engineering/revisions/${v.id}/files/${f}`} />}

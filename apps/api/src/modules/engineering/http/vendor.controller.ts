@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Put, Res } from '@nestjs/common';
 import { z } from 'zod';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
@@ -35,5 +35,14 @@ export class VendorController {
   @Post('projects/:id/incoming') @Authenticated() register(@Ctx() ctx: RequestContext, @Param('id', id) p: string, @Body(new ZodPipe(incoming)) b: z.infer<typeof incoming>) { return this.vendors.registerIncoming(ctx, p, b); }
   @Get('incoming/:id') @Authenticated() incoming(@Ctx() ctx: RequestContext, @Param('id', id) x: string) { return this.vendors.incoming(ctx, x); }
   @Post('incoming/lines/:id/intake') @Authenticated() intake(@Ctx() ctx: RequestContext, @Param('id', id) x: string, @Body(new ZodPipe(intake)) b: z.infer<typeof intake>) { return this.vendors.intake(ctx, x, b); }
+  @Get('incoming/lines/:id/files/:fid') @Authenticated()
+  async file(@Ctx() ctx: RequestContext, @Param('id', id) x: string, @Param('fid', id) fid: string, @Res() reply: { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown }) {
+    const f = await this.vendors.lineFile(ctx, x, fid);
+    reply.header('content-type', f.mime);
+    reply.header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header('cache-control', 'private, max-age=300');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    return reply.send(Buffer.from(f.bytes));
+  }
   @Post('revisions/:id/vendor-review') @Authenticated() async review(@Ctx() ctx: RequestContext, @Param('id', id) x: string, @Body(new ZodPipe(review)) b: z.infer<typeof review>) { await this.vendors.review(ctx, x, b); return { ok: true }; }
 }

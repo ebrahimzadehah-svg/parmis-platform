@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0 };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0 };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -30,27 +30,29 @@ function fresh() {
 }
 fresh();
 
-const facts = (r) => ({ id: r.id, code: r.code, purpose: r.purpose, state: r.state, issuedOn: r.issuedOn, clientCode: r.clientCode });
+/* E-2a: the code that decides is the client's, else ours to the vendor */
+const facts = (r) => ({ id: r.id, code: r.code, purpose: r.purpose, state: r.state, issuedOn: r.issuedOn, clientCode: dom.decisiveCode(r.clientCode ?? null, r.vendorCode ?? null) });
+const needsCode = (d) => !!d.clientApproval || !!d.packageId;
 const revsOf = (docId) => S.revs.filter((r) => r.documentId === docId);
 function awaiting() {
   const m = new Map();
   for (const l of S.lines) { const t = S.trs.find((x) => x.id === l.transmittalId); if (t?.state === 'sent' && !l.clientCode && ['IFR', 'IFA', 'IFC'].includes(t.purpose)) m.set(l.revisionId, t.dueOn); }
   return m;
 }
-const revView = (r, w = awaiting()) => ({ ...facts(r), documentId: r.documentId, description: r.description, author: r.author, requestId: r.requestId, transmittalId: null, clientAnsweredOn: null, history: r.history, version: r.version,
+const revView = (r, w = awaiting()) => ({ ...facts(r), documentId: r.documentId, description: r.description, author: r.author, requestId: r.requestId, transmittalId: null, clientAnsweredOn: null, history: r.history, version: r.version, vendorCode: r.vendorCode ?? null, receivedOn: r.receivedOn ?? null, resubmitDueOn: r.resubmitDueOn ?? null,
   status: dom.reviewStatus({ ...facts(r), awaitingClient: w.has(r.id), dueOn: w.get(r.id) ?? null }, today(), S.settings.codes), files: (S.files[r.id] ?? []) });
 function registerItem(d) {
   const revs = revsOf(d.id); const f = revs.map(facts); const cur = dom.currentRevision(f); const last = revs.at(-1);
   return { ...d, current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null, latest: last ? revView(last) : null,
     progress: d.status === 'cancelled' ? 0 : dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes), late: d.status === 'active' && !!d.plannedOn && d.plannedOn < today() && !f.some((r) => r.state === 'issued' || r.state === 'superseded'),
-    openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length, construction: dom.constructionUse(f, d.clientApproval, S.settings.codes), resubmitDue: null };
+    openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length, construction: dom.constructionUse(f, needsCode(d), S.settings.codes), resubmitDue: null };
 }
 const register = () => ({ project, settings: S.settings, items: S.docs.map(registerItem), disciplines: [...new Set([...dom.DEFAULT_DISCIPLINES, ...S.docs.map((d) => d.discipline)])], docTypes: dom.DOC_TYPES, can: { manage: true, approve: true, send: true } });
 function trView(t) {
   const ls = S.lines.filter((l) => l.transmittalId === t.id).map((l) => { const d = S.docs.find((x) => x.id === l.documentId); const r = S.revs.find((x) => x.id === l.revisionId); return { ...l, number: d.number, title: d.title, code: r.code }; });
-  return { ...t, lines: ls, ...dom.transmittalStatus({ state: t.state, dueOn: t.dueOn, lines: ls }, today()) };
+  return { kind: 'issue', packageId: null, ...t, lines: ls, ...dom.transmittalStatus({ state: t.state, dueOn: t.dueOn, lines: ls }, today()) };
 }
-const ready = () => S.revs.filter((r) => r.state === 'approved').map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code }; });
+const ready = () => S.revs.filter((r) => r.state === 'approved' && !S.docs.find((d) => d.id === r.documentId)?.packageId).map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code }; });
 const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const problem = (status, slug, title, errors) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, ...(errors ? { errors: errors.map((m) => ({ path: 'engineering', message: m })) } : {}) }];
 
@@ -72,7 +74,8 @@ export const engineeringRoutes = [
   ['POST', /^\/engineering\/projects\/[^/]+\/documents$/, (_u, raw) => {
     const b = body(raw);
     if (S.docs.some((d) => d.number === b.number)) return problem(409, 'duplicate-number', 'Another document of the project has this number');
-    const d = { id: nid('d'), number: b.number, clientNumber: b.clientNumber ?? null, activityId: b.activityId ?? null, title: b.title, discipline: b.discipline, docType: b.docType, originator: b.originator, weight: b.weight ?? null, plannedOn: b.plannedOn ?? null, clientApproval: b.clientApproval ?? true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
+    if (b.packageId && !['vendor', 'subcontractor'].includes(b.originator)) return problem(400, 'validation', 'A package document is the vendor\'s', ['originator']);
+    const d = { id: nid('d'), number: b.number, clientNumber: b.clientNumber ?? null, packageId: b.packageId ?? null, vendorNumber: b.vendorNumber ?? null, activityId: b.activityId ?? null, title: b.title, discipline: b.discipline, docType: b.docType, originator: b.originator, weight: b.weight ?? null, plannedOn: b.plannedOn ?? null, clientApproval: b.clientApproval ?? true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
     S.docs.push(d); return [201, { id: d.id }];
   }],
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, () => [200, { items: [{ id: 'act-e1', code: 'E1', name: 'طراحی سازه', plannedStart: '2026-05-01', plannedFinish: '2026-08-30', progress: 40, drivenByDocuments: true, proposed: null }], schedule: true }]],
@@ -106,17 +109,19 @@ export const engineeringRoutes = [
     for (const l of b.lines) { const r = S.revs.find((x) => x.id === l.revisionId); S.lines.push({ id: nid('l'), transmittalId: t.id, documentId: r.documentId, revisionId: r.id, sheets: l.sheets ?? null, copies: null, clientCode: null, answeredOn: null, answerRef: null }); }
     return [201, { id: t.id }];
   }],
-  ['GET', /^\/engineering\/projects\/[^/]+\/construction$/, () => [200, { items: S.docs.filter((d) => d.status === 'active').map((d) => { const v = dom.constructionUse(revsOf(d.id).map(facts), d.clientApproval, S.settings.codes); return { documentId: d.id, number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null }; }) }]],
+  ['GET', /^\/engineering\/projects\/[^/]+\/construction$/, () => [200, { items: S.docs.filter((d) => d.status === 'active').map((d) => { const v = dom.constructionUse(revsOf(d.id).map(facts), needsCode(d), S.settings.codes); return { documentId: d.id, number: d.number, title: d.title, discipline: d.discipline, usable: v.usable, reason: v.usable ? null : v.reason, revisionId: v.usable ? v.revisionId : null, code: v.usable ? v.code : null }; }) }]],
   ['GET', /^\/engineering\/documents\/[^/]+$/, (u) => {
     const d = S.docs.find((x) => x.id === u.split('/').pop()); if (!d) return problem(404, 'not-found', 'Not found');
     const revs = revsOf(d.id); const f = revs.map(facts); const w = awaiting();
-    return [200, { project, settings: S.settings, document: { ...d, clientNumber: d.clientNumber ?? null, activityId: d.activityId ?? null, activity: d.activityId ? { code: 'E1', name: 'طراحی سازه', progress: 40 } : null }, revisions: revs.map((r) => revView(r, w)), current: dom.currentRevision(f)?.id ?? null, construction: dom.constructionUse(f, d.clientApproval, S.settings.codes), progress: dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes),
+    return [200, { project, settings: S.settings, document: { ...d, clientNumber: d.clientNumber ?? null, vendorNumber: d.vendorNumber ?? null, package: d.packageId ? (({ id, number, supplier }) => ({ id, number, supplier }))(S.pkgs.find((p) => p.id === d.packageId)) : null, activityId: d.activityId ?? null, activity: d.activityId ? { code: 'E1', name: 'طراحی سازه', progress: 40 } : null }, revisions: revs.map((r) => revView(r, w)), current: dom.currentRevision(f)?.id ?? null, construction: dom.constructionUse(f, needsCode(d), S.settings.codes), progress: dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes),
       nextCode: dom.nextRevCode(f, S.settings.revFormat), comments: S.comments.filter((c) => c.documentId === d.id),
       transmittals: S.lines.filter((l) => l.documentId === d.id).map((l) => { const t = S.trs.find((x) => x.id === l.transmittalId); return { id: t.id, number: t.number, purpose: t.purpose, state: t.state, sentOn: t.sentOn, dueOn: t.dueOn, recipient: t.recipient, revisionId: l.revisionId, clientCode: l.clientCode, answeredOn: l.answeredOn, answerRef: l.answerRef }; }),
+      vendorReview: (() => { const r = revs.find((x) => x.state === 'in-review' && !x.requestId && d.packageId); return r ? { revisionId: r.id, version: r.version } : null; })(),
       review: null, names: {}, signatures: S.sigs.filter((x) => revs.some((r) => r.id === x.revisionId)), can: { manage: d.status === 'active', approve: true, send: true } }];
   }],
   ['POST', /^\/engineering\/documents\/[^/]+\/revisions$/, (u, raw) => {
     const d = S.docs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const prev = revsOf(d.id);
+    if (d.packageId) return problem(409, 'invalid-state', 'A vendor document\'s revision comes through an incoming transmittal');
     if (prev.some((r) => ['draft', 'in-review', 'approved'].includes(r.state))) return problem(409, 'invalid-state', 'A revision is in progress');
     const code = b.code || dom.nextRevCode(prev.map(facts), S.settings.revFormat);
     const issue = dom.revCodeIssue(code, prev); if (issue) return problem(400, 'validation', 'Bad code', [issue]);
@@ -152,4 +157,100 @@ export const engineeringRoutes = [
     if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
     t.version++; return [204, null];
   }],
+];
+
+/* ---------------------------------------------------------------- E-2a: vendor packages, incoming, our review, the return */
+const pkgView = (p) => ({ id: p.id, number: p.number, supplier: p.supplier, title: p.title, discipline: p.discipline, critical: p.critical, orderedOn: p.orderedOn, resubmitDays: p.resubmitDays, state: p.state, history: [], version: p.version });
+function vdrl(pid) {
+  return S.docs.filter((d) => d.packageId && (!pid || d.packageId === pid)).map((d) => {
+    const rs = revsOf(d.id).filter((r) => r.state !== 'cancelled'); const last = rs.at(-1); const lastRet = [...rs].reverse().find((r) => r.resubmitDueOn);
+    const received = rs.map((r) => r.receivedOn).filter(Boolean).sort();
+    return { packageId: d.packageId, documentId: d.id, number: d.number, vendorNumber: d.vendorNumber ?? null, title: d.title, docType: d.docType, plannedOn: d.plannedOn, firstReceivedOn: received[0] ?? null, cancelled: d.status === 'cancelled',
+      holding: S.inLines.some((l) => l.documentId === d.id && l.intake === 'pending'), inReview: last?.state === 'in-review', awaitingReturn: last?.state === 'approved' && !!last.vendorCode,
+      resubmitDueOn: lastRet?.resubmitDueOn ?? null, resubmitted: !!lastRet && rs.indexOf(lastRet) < rs.length - 1, lastCode: last?.code ?? null, lastState: last?.state ?? null, ourCode: last?.vendorCode ?? null, current: dom.currentRevision(rs.map(facts))?.code ?? null };
+  });
+}
+const holdingLines = () => S.inLines.filter((l) => l.intake === 'pending').map((l) => { const i = S.ins.find((x) => x.id === l.incomingId); const d = l.documentId ? S.docs.find((x) => x.id === l.documentId) : null;
+  return { lineId: l.id, incomingId: i.id, incomingNumber: i.number, sender: i.sender, receivedOn: i.receivedOn, documentId: l.documentId, number: d?.number ?? l.number, title: d?.title ?? l.title, code: l.code, purpose: l.purpose }; });
+export const vendorRoutes = [
+  ['GET', /^\/engineering\/projects\/[^/]+\/packages$/, () => [200, { items: S.pkgs.map((p) => ({ ...pkgView(p), status: dom.packageStatus(vdrl(p.id), today()) })), can: { manage: true, review: true, send: true } }]],
+  ['POST', /^\/engineering\/projects\/[^/]+\/packages$/, (_u, raw) => {
+    const b = body(raw); if (S.pkgs.some((p) => p.number === b.number)) return problem(409, 'duplicate-number', 'This order already has a package');
+    const p = { id: nid('p'), number: b.number, supplier: b.supplier, title: b.title, discipline: b.discipline, critical: !!b.critical, orderedOn: b.orderedOn ?? null, resubmitDays: b.resubmitDays ?? null, state: 'open', version: 1 };
+    S.pkgs.push(p); return [201, { id: p.id }];
+  }],
+  ['GET', /^\/engineering\/packages\/[^/]+$/, (u) => {
+    const p = S.pkgs.find((x) => x.id === u.split('/').pop()); if (!p) return problem(404, 'not-found', 'Not found');
+    const lines = vdrl(p.id); const t = today();
+    return [200, { project, package: pkgView(p), status: dom.packageStatus(lines, t), documents: lines.map((l) => ({ ...l, lateDays: dom.lateDays(l, t), resubmitOverdue: !l.resubmitted && !!l.resubmitDueOn && l.resubmitDueOn < t })),
+      incoming: S.ins.filter((i) => i.packageId === p.id).map((i) => ({ id: i.id, number: i.number, theirNumber: i.theirNumber, receivedOn: i.receivedOn })),
+      returns: S.trs.filter((x) => x.kind === 'return' && x.packageId === p.id).map((x) => ({ id: x.id, number: x.number, sentOn: x.sentOn, dueOn: x.dueOn })), settings: S.settings, can: { manage: true, review: true, send: true } }];
+  }],
+  ['PUT', /^\/engineering\/packages\/[^/]+$/, (u, raw) => { const p = S.pkgs.find((x) => x.id === u.split('/').pop()); const b = body(raw); Object.assign(p, { ...b, state: b.state ?? p.state }); p.version++; return [200, { ok: true }]; }],
+  ['GET', /^\/engineering\/projects\/[^/]+\/incoming$/, () => [200, {
+    items: [...S.ins].reverse().map((i) => { const ls = S.inLines.filter((l) => l.incomingId === i.id); const p = S.pkgs.find((x) => x.id === i.packageId);
+      return { id: i.id, number: i.number, senderKind: i.senderKind, sender: i.sender, theirNumber: i.theirNumber, receivedOn: i.receivedOn, package: p ? { id: p.id, number: p.number } : null, lines: ls.length, pending: ls.filter((l) => l.intake === 'pending').length, refused: ls.filter((l) => l.intake === 'refused').length }; }),
+    holding: holdingLines(), packages: S.pkgs.map((p) => ({ id: p.id, number: p.number, supplier: p.supplier })), can: { manage: true } }]],
+  ['POST', /^\/engineering\/projects\/[^/]+\/incoming$/, (_u, raw) => {
+    const b = body(raw); const byPkg = b.senderKind === 'vendor' || b.senderKind === 'subcontractor';
+    if (byPkg && !b.packageId) return problem(400, 'validation', 'Choose the package', ['package']);
+    const issues = []; const seen = [];
+    b.lines.forEach((l, k) => {
+      const d = l.documentId ? S.docs.find((x) => x.id === l.documentId) : S.docs.find((x) => x.number === l.number);
+      if (d && (byPkg ? d.packageId !== b.packageId : d.originator !== dom.originatorOf(b.senderKind))) issues.push(`${k + 1}:not-theirs`);
+      const key = d ? d.id : `new:${l.number}`;
+      for (const x of dom.intakeIssues({ code: l.code, files: l.fileIds.length, knownDocument: !!d, number: l.number, title: l.title, usedCodes: d ? revsOf(d.id).map((r) => r.code) : [] }, seen, key)) issues.push(`${k + 1}:${x}`);
+      seen.push({ key, code: l.code.toUpperCase() });
+    });
+    if (issues.length) return problem(400, 'validation', 'Some lines cannot be registered', issues);
+    const i = { id: nid('in'), number: `A-IN-${String(++S.inNo).padStart(4, '0')}`, senderKind: b.senderKind, packageId: byPkg ? b.packageId : null, sender: b.sender, theirNumber: b.theirNumber ?? null, receivedOn: b.receivedOn, note: b.note ?? null };
+    S.ins.push(i);
+    b.lines.forEach((l, k) => { const d = l.documentId ? S.docs.find((x) => x.id === l.documentId) : null;
+      S.inLines.push({ id: nid('il'), incomingId: i.id, seq: k + 1, documentId: d?.id ?? null, number: d ? null : l.number, title: d ? null : l.title, code: l.code.toUpperCase(), purpose: l.purpose, files: l.fileIds.map((id) => ({ id, name: `${id}.pdf`, mime: 'application/pdf', kind: 'pdf', size: 1000 })), intake: 'pending', reason: null, revisionId: null }); });
+    return [201, { id: i.id, number: i.number }];
+  }],
+  ['GET', /^\/engineering\/incoming\/[^/]+$/, (u) => {
+    const i = S.ins.find((x) => x.id === u.split('/').pop()); if (!i) return problem(404, 'not-found', 'Not found'); const p = S.pkgs.find((x) => x.id === i.packageId);
+    return [200, { project, incoming: { ...i, package: p ? { id: p.id, number: p.number, supplier: p.supplier } : null, history: [] },
+      lines: S.inLines.filter((l) => l.incomingId === i.id).map((l) => { const d = l.documentId ? S.docs.find((x) => x.id === l.documentId) : null; return { id: l.id, seq: l.seq, documentId: l.documentId, number: d?.number ?? l.number, title: d?.title ?? l.title, code: l.code, purpose: l.purpose, intake: l.intake, reason: l.reason, revisionId: l.revisionId, files: l.files }; }),
+      names: {}, can: { manage: true } }];
+  }],
+  ['POST', /^\/engineering\/incoming\/lines\/[^/]+\/intake$/, (u, raw) => {
+    const l = S.inLines.find((x) => x.id === u.split('/')[4]); const b = body(raw); const i = S.ins.find((x) => x.id === l.incomingId);
+    if (l.intake !== 'pending') return problem(409, 'invalid-state', 'Already decided');
+    if (b.decision === 'refuse') { if (!b.reason?.trim()) return problem(400, 'validation', 'Say why', ['reason']); Object.assign(l, { intake: 'refused', reason: b.reason }); return [200, { revisionId: null, documentId: l.documentId }]; }
+    let d = l.documentId ? S.docs.find((x) => x.id === l.documentId) : S.docs.find((x) => x.number === l.number);
+    if (!d) { d = { id: nid('d'), number: l.number, clientNumber: null, packageId: i.packageId, vendorNumber: null, activityId: null, title: l.title, discipline: S.pkgs.find((p) => p.id === i.packageId)?.discipline ?? 'GN', docType: i.packageId ? 'vendor-document' : 'other', originator: dom.originatorOf(i.senderKind), weight: null, plannedOn: null, clientApproval: false, status: 'active', cancelReason: null, history: [hist('register', i.number)], version: 1 }; S.docs.push(d); }
+    const go = dom.afterIntake(i.senderKind, l.purpose);
+    if (go === 'received') for (const o of revsOf(d.id).filter((x) => x.state === 'issued')) o.state = 'superseded';
+    const r = { id: nid('r'), documentId: d.id, code: l.code, purpose: l.purpose, state: go === 'review' ? 'in-review' : 'issued', issuedOn: go === 'received' ? i.receivedOn : null, receivedOn: i.receivedOn, clientCode: null, vendorCode: null, resubmitDueOn: null, description: null, author: U1, requestId: null, history: [hist('received', i.number)], version: 1 };
+    S.revs.push(r); S.files[r.id] = l.files; Object.assign(l, { intake: 'accepted', documentId: d.id, revisionId: r.id });
+    return [200, { revisionId: r.id, documentId: d.id }];
+  }],
+  ['POST', /^\/engineering\/revisions\/[^/]+\/vendor-review$/, (u, raw) => {
+    const r = S.revs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const def = dom.codeOf(S.settings.codes, b.code);
+    if (r.state !== 'in-review' || r.requestId) return problem(409, 'invalid-state', 'Not waiting for our review');
+    if (!def) return problem(400, 'validation', 'Unknown code', ['code']);
+    const comments = (b.comments ?? []).filter((c) => c.trim());
+    if (def.resubmit && !comments.length) return problem(400, 'validation', 'Comments needed', ['comments']);
+    Object.assign(r, { state: 'approved', vendorCode: b.code }); r.version++; r.history.push(hist('reviewed', b.code));
+    comments.forEach((text, k) => S.comments.push({ id: nid('c'), revisionId: r.id, documentId: r.documentId, seq: k + 1, source: 'internal', text, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }));
+    S.sigs.push({ revisionId: r.id, type: 'vendor-review', signer: U1, method: 'session', statement: `code ${b.code}`, at: new Date().toISOString(), files: [] });
+    return [200, { ok: true }];
+  }],
+  ['POST', /^\/engineering\/packages\/[^/]+\/return$/, (u, raw) => {
+    const p = S.pkgs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+    const revs = b.revisionIds.map((id) => S.revs.find((r) => r.id === id));
+    if (revs.some((r) => !r || r.state !== 'approved' || !r.vendorCode)) return problem(400, 'validation', 'Only reviewed documents', ['not-ready']);
+    const t = { id: nid('t'), number: `A-TR-${String(++S.trNo).padStart(4, '0')}`, kind: 'return', packageId: p.id, recipient: p.supplier, via: b.via, purpose: 'IFI', note: b.note ?? null, state: 'sent', sentOn: b.sentOn, dueOn: null, history: [], version: 1 };
+    const days = p.resubmitDays ?? S.settings.resubmitDays;
+    for (const r of revs) {
+      const due = dom.resubmitDue(r.vendorCode, S.settings.codes, b.sentOn, days, null); if (due && (!t.dueOn || due > t.dueOn)) t.dueOn = due;
+      for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued')) o.state = 'superseded';
+      Object.assign(r, { state: 'issued', issuedOn: b.sentOn, resubmitDueOn: due }); r.version++;
+      S.lines.push({ id: nid('l'), transmittalId: t.id, documentId: r.documentId, revisionId: r.id, sheets: null, copies: null, clientCode: r.vendorCode, answeredOn: b.sentOn, answerRef: null });
+    }
+    S.trs.push(t); return [200, { id: t.id, number: t.number }];
+  }],
+  ['GET', /^\/engineering\/incoming\/lines\/[^/]+\/files\/[^/]+$/, () => [200, { ok: true }]],
 ];

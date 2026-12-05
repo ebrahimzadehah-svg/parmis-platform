@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
 import { ncrRoutes } from './mock-ncr-scenario.mjs';
-import { engineeringRoutes } from './mock-engineering-scenario.mjs';
+import { engineeringRoutes, vendorRoutes } from './mock-engineering-scenario.mjs';
 import { progressRoutes } from './mock-progress-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
@@ -507,7 +507,7 @@ const routes = [
 routes.unshift(
   /* a company without project controls: engineering offers no activity to link (module independence, ADR-089) */
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, (u, raw) => (droppedModules.includes('project-controls') ? [200, { items: [], schedule: false }] : engineeringRoutes.find(([m, re]) => m === 'GET' && re.test(u))[2](u, raw))],
-  ...scenarioRoutes, ...ncrRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn),
+  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn),
   ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }]);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {

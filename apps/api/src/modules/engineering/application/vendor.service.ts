@@ -306,6 +306,15 @@ export class VendorService {
     });
   }
 
+  /* a file of an incoming line, for document control's check (and the record afterwards) */
+  async lineFile(ctx: RequestContext, lineId: string, fileId: string) {
+    const db0 = this.database.tenant(ctx);
+    const l = await db0.selectFrom('eng_incoming_lines as l').innerJoin('eng_incoming as i', 'i.id', 'l.incoming_id').select(['i.project_id']).where('l.id', '=', toBin(lineId)).executeTakeFirst();
+    if (!l) throw notFound();
+    await this.eng.access(ctx, fromBin(l.project_id));
+    return this.documents.read(ctx, fileId, LINE_OWNER(lineId));
+  }
+
   /* ---------------------------------------------------------------- our review of a vendor's document */
   /* A code of the project's set with our comments; signed like an approval; the revision then waits for its return. */
   async review(ctx: RequestContext, revisionId: string, b: { code: ClientCode; comments?: string[]; expectedVersion: number }): Promise<void> {
