@@ -11,7 +11,7 @@ import { fill, useT } from '@/lib/i18n';
 import { href, navigate, useRoute } from '@/lib/router';
 import { RowLink } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
-import { bookConsistent, bookStandardOf, Decimal, persianWords, rialToToman, statutoryApplies, summarizeVoucher } from '@pax/domain';
+import { bookConsistent, bookStandardOf, Decimal, parseOpeningPaste, persianWords, rialToToman, statutoryApplies, summarizeVoucher } from '@pax/domain';
 import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { Shell, type ModuleNav } from '@/shell/shell';
 import { useReady } from '@/lib/session';
@@ -117,11 +117,11 @@ function Setup({ e }: { e: Entity }) {
   );
 }
 
-type View = 'home' | 'vouchers' | 'templates' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
+type View = 'home' | 'vouchers' | 'templates' | 'opening' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
 /* ADR-078: the modules of finance, in the order a finance person works; the statutory module only holds the reports of
    the book's own country (ADR-079: rules follow the country of the legal entity, never the language) */
 const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
-  { key: 'accounting', views: ['vouchers', 'templates', 'chart', 'details', 'periods'] },
+  { key: 'accounting', views: ['vouchers', 'templates', 'chart', 'details', 'periods', 'opening'] },
   { key: 'reports', views: ['trial', 'ledger', 'statements'] },
   { key: 'cash', views: ['treasury', 'cheques', 'reconciliation', 'payments', 'petty'] },
   { key: 'trade', views: ['invoices', 'parties', 'aging'] },
@@ -132,7 +132,7 @@ const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accoun
 ].filter((g) => g.views.length > 0) as never;
 
 /* GL-15 (F-8): the page where each kind of system voucher comes from */
-const SOURCE_VIEW: Record<string, View> = { invoice: 'invoices', 'credit-note': 'invoices', 'petty-claim': 'petty', 'cheque-open': 'cheques', 'cheque-step': 'cheques', depreciation: 'assets', 'asset-disposal': 'assets', amortization: 'amortization', 'fx-revaluation': 'fx', 'project-cost': 'project-costs' };
+const SOURCE_VIEW: Record<string, View> = { 'opening-wizard': 'opening', invoice: 'invoices', 'credit-note': 'invoices', 'petty-claim': 'petty', 'cheque-open': 'cheques', 'cheque-step': 'cheques', depreciation: 'assets', 'asset-disposal': 'assets', amortization: 'amortization', 'fx-revaluation': 'fx', 'project-cost': 'project-costs' };
 export const sourceView = (type: string): View | null => SOURCE_VIEW[type] ?? (type.startsWith('treasury-') ? 'treasury' : null);
 
 /* the name of each view, shared by the side menu and the pages */
@@ -159,6 +159,7 @@ function Books({ e, book }: { e: Entity; book: Book }) {
         {view === 'home' && <FinanceHome e={e} groups={groups} label={label} go={go} />}
         {view === 'vouchers' && <Vouchers e={e} book={book} />}
         {view === 'templates' && <Templates e={e} book={book} />}
+        {view === 'opening' && <Opening e={e} book={book} />}
         {view === 'invoices' && <InvoicesView e={{ id: e.id, book }} />}
         {view === 'parties' && <PartiesView e={{ id: e.id, book }} />}
         {view === 'aging' && <AgingView e={{ id: e.id, book }} />}
@@ -301,6 +302,76 @@ function FinanceHome({ e, groups, label, go }: { e: Entity; groups: ReturnType<t
 }
 
 const money = (v: string | null | undefined, dec: number, fmt: (n: number) => string) => (v === null || v === undefined ? '—' : Number(v) === 0 ? '—' : fmt(Number(D(v).toFixed(dec))));
+
+/* GL-20 (F-8): the opening balances of the first fiscal year, for a company that starts PAX with balances kept elsewhere:
+   typed, or pasted from another program's trial balance (account, details, debit, credit); the rows that cannot be read
+   are named. Saving makes (or replaces, while a draft) the one opening voucher of that year, dated its first day; it is
+   then checked and posted by someone else like any voucher. Opening cheques are entered in Cheques. */
+interface OpeningRow { account: string; details: string; debit: string; credit: string }
+function Opening({ e, book }: { e: Entity; book: Book }) {
+  const { t, fmt } = useT();
+  const f = t.finance;
+  const O = f.openingWiz;
+  const toast = useToast();
+  const r = useResource((signal) => api<{ year: { id: string; year: number; startsOn: string } | null; voucher: { id: string; state: State; lines: Line[] } | null; can: { write: boolean }; blocked: string | null }>('GET', `/finance/entities/${e.id}/opening`, { signal }), [e.id], ['finance']);
+  const chart = useResource((signal) => api<{ items: ChartRow[] }>('GET', `/finance/entities/${e.id}/accounts`, { signal }), [e.id], ['finance']);
+  const names = useMemo(() => new Map((chart.data?.items ?? []).map((a) => [a.code, a.name])), [chart.data]);
+  const [rows, setRows] = useState<OpeningRow[] | null>(null);
+  const [paste, setPaste] = useState('');
+  const [issues, setIssues] = useState<{ row: number; issue: string }[]>([]);
+  const empty = (): OpeningRow => ({ account: '', details: '', debit: '', credit: '' });
+  const shown: OpeningRow[] = rows ?? (r.data?.voucher?.lines.map((l) => ({ account: l.account, details: l.details.filter(Boolean).join('/'), debit: D(l.debit).gt(0) ? l.debit : '', credit: D(l.credit).gt(0) ? l.credit : '' })) ?? [empty(), empty()]);
+  const set = (i: number, p: Partial<OpeningRow>) => setRows(shown.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const dr = shown.reduce((n, x) => n.plus(D(x.debit)), new Decimal(0));
+  const cr = shown.reduce((n, x) => n.plus(D(x.credit)), new Decimal(0));
+  const read = () => { const p = parseOpeningPaste(paste); setIssues(p.issues); if (p.lines.length) setRows(p.lines.map((l) => ({ account: l.account, details: l.details.filter(Boolean).join('/'), debit: D(l.debit).gt(0) ? l.debit : '', credit: D(l.credit).gt(0) ? l.credit : '' }))); };
+  const save = async () => {
+    try {
+      const lines = shown.filter((x) => x.account && (D(x.debit).gt(0) || D(x.credit).gt(0))).map((x) => ({ account: x.account, details: x.details.split('/').map((d) => d.trim() || null).slice(0, 4), debit: D(x.debit).toString(), credit: D(x.credit).toString() }));
+      const v = await api<{ id: string }>('PUT', `/finance/entities/${e.id}/opening`, { body: { lines } });
+      invalidate('finance'); setRows(null); toast(t.common.saved, 'success'); navigate(`/finance/voucher/${v.id}`);
+    } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
+  };
+  const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm disabled:bg-surface-2';
+  return (
+    <Panel title={f.views.opening} icon={<BookOpen className="size-4" />}>
+      <Loaded r={r}>{(d) => !d.year ? <EmptyState title={O.noYear} /> : (
+        <div className="flex flex-col gap-4" data-opening>
+          <p className="text-sm text-fg-2">{fill(O.help, { y: fmt.num(d.year.year), d: fmt.date(d.year.startsOn) })}</p>
+          {d.blocked === 'opening-locked' && <Alert tone="info">{O.locked}</Alert>}
+          {d.blocked === 'year-closed' && <Alert tone="warning">{O.yearClosed}</Alert>}
+          {d.voucher && <a className="text-sm font-semibold text-accent-text hover:underline" href={`#/finance/voucher/${d.voucher.id}`} data-opening-voucher>{fill(O.voucher, { s: f.states[d.voucher.state] })}</a>}
+          {d.can.write && <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium" htmlFor="opening-paste">{O.paste}</label>
+            <textarea id="opening-paste" dir="ltr" rows={4} value={paste} onChange={(x) => setPaste(x.target.value)} placeholder={O.pastePh} className="rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" />
+            <div><Button size="sm" variant="secondary" onClick={read} disabled={!paste.trim()}>{O.read}</Button></div>
+            {issues.length > 0 && <div data-opening-issues><Alert tone="warning">{O.issuesTitle} {issues.map((x) => fill(O.issueRow, { n: fmt.num(x.row), i: (O.issues as Record<string, string>)[x.issue] ?? x.issue })).join('، ')}</Alert></div>}
+          </div>}
+          <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[700px] text-sm">
+            <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th className="w-8">#</th><th className="w-48">{f.account}</th><th>{f.details}</th><th className="w-40">{f.debit}</th><th className="w-40">{f.credit}</th></tr></thead>
+            <tbody className="divide-y divide-line">{shown.map((x, i) => (
+              <tr key={i} className="align-top [&>td]:px-2 [&>td]:py-1">
+                <td className="num pt-2.5 text-xs text-fg-2">{fmt.num(i + 1)}</td>
+                <td><input aria-label={f.account} disabled={!d.can.write} dir="ltr" value={x.account} onChange={(v) => set(i, { account: v.target.value.replace(/\D/g, '') })} className={inp} /><span className="block truncate text-2xs text-fg-2">{names.get(x.account) ?? (x.account ? f.unknownAccount : '')}</span></td>
+                <td><input aria-label={f.details} placeholder="S-001/P-A" disabled={!d.can.write} dir="ltr" value={x.details} onChange={(v) => set(i, { details: v.target.value })} className={inp} /></td>
+                <td><input aria-label={f.debit} disabled={!d.can.write} dir="ltr" inputMode="decimal" value={x.debit} onChange={(v) => set(i, { debit: v.target.value, ...(v.target.value ? { credit: '' } : {}) })} className={cn(inp, 'num')} /></td>
+                <td><input aria-label={f.credit} disabled={!d.can.write} dir="ltr" inputMode="decimal" value={x.credit} onChange={(v) => set(i, { credit: v.target.value, ...(v.target.value ? { debit: '' } : {}) })} className={cn(inp, 'num')} /></td>
+              </tr>))}</tbody>
+            <tfoot className="bg-surface-2 font-medium"><tr className="[&>td]:px-2 [&>td]:py-2">
+              <td colSpan={3}>{d.can.write && <Button size="sm" variant="secondary" onClick={() => setRows([...shown, empty()])}><Plus className="size-3.5" />{f.addLine}</Button>}</td>
+              <td className="num">{money(dr.toFixed(book.decimals), book.decimals, fmt.num)}</td><td className="num">{money(cr.toFixed(book.decimals), book.decimals, fmt.num)}</td>
+            </tr></tfoot>
+          </table></div>
+          <div className="flex flex-wrap items-center gap-2" data-opening-check>
+            {dr.eq(cr) && dr.gt(0) ? <Badge tone="success">{f.balanced}</Badge> : <Badge tone="danger">{fill(f.difference, { n: fmt.num(Number(dr.minus(cr).abs().toFixed(book.decimals))) })}</Badge>}
+            {d.can.write && <Button onClick={save} disabled={!(dr.eq(cr) && dr.gt(0))}>{O.save}</Button>}
+            <span className="text-xs text-fg-2">{O.cheques}</span>
+          </div>
+        </div>
+      )}</Loaded>
+    </Panel>
+  );
+}
 
 /* GL-16 (F-8): voucher templates and recurring vouchers. A template is saved from a voucher; a recurring one is due on a
    day of the book's calendar, every N months. Nothing is made on its own: the due ones are shown here (and on the finance

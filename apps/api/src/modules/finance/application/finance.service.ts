@@ -303,6 +303,59 @@ export class FinanceService {
     return id;
   }
   tenantDb(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
+
+  /* GL-20 (F-8): the opening balances of the first fiscal year of the books, for a company that starts PAX with balances
+     kept elsewhere. One opening voucher per first year, dated its first day; saved again while it is a draft (its lines
+     replaced); once checked or posted it is changed only by reversing it. A later year's opening comes from closing the
+     year before (ADR-071), never from here. */
+  private async firstYear(db: Kysely<any>, le: string) {
+    return db.selectFrom('fin_fiscal_years').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('year').limit(1).executeTakeFirst();
+  }
+  async opening(ctx: RequestContext, le: string) {
+    const r = await this.rights(ctx, le);
+    if (!r.view) throw denied('Reading the books');
+    const book = await this.needBook(r.db, le);
+    const y = await this.firstYear(r.db, le);
+    if (!y) return { book, year: null, voucher: null, can: { write: false }, blocked: 'no-year' as const };
+    const v = await r.db.selectFrom('fin_vouchers').select(['id', 'state', 'version']).where('legal_entity_id', '=', toBin(le)).where('source_module', '=', 'finance').where('source_type', '=', 'opening-wizard').where('source_key', '=', fromBin(y.id)).executeTakeFirst();
+    const lines = v ? await this.storedLines(r.db, fromBin(v.id)) : [];
+    const blocked = y.state !== 'open' ? 'year-closed' : v && v.state !== 'draft' && v.state !== 'note' && v.state !== 'void' ? 'opening-locked' : null;
+    return { book, year: { id: fromBin(y.id), year: Number(y.year), startsOn: day(y.starts_on)! }, voucher: v && v.state !== 'void' ? { id: fromBin(v.id), state: v.state as VoucherState, lines } : null, can: { write: r.write && !blocked }, blocked };
+  }
+  async saveOpening(ctx: RequestContext, le: string, input: LineInput[]): Promise<{ id: string }> {
+    const r = await this.rights(ctx, le);
+    if (!r.write) throw denied('Writing vouchers');
+    const book = await this.needBook(r.db, le);
+    const y = await this.firstYear(r.db, le);
+    if (!y) throw state('The books have no fiscal year');
+    if (y.state !== 'open') throw new ProblemException(409, 'year-closed', 'The first fiscal year is closed');
+    const lines = this.lines(input);
+    const { check } = await this.validate(r.db, le, lines, book, true);
+    const key = fromBin(y.id);
+    return r.db.transaction().execute(async (trx) => {
+      const v = await trx.selectFrom('fin_vouchers').selectAll().where('legal_entity_id', '=', toBin(le)).where('source_module', '=', 'finance').where('source_type', '=', 'opening-wizard').where('source_key', '=', key).forUpdate().executeTakeFirst();
+      const now = instant(new Date());
+      if (v && v.state !== 'draft' && v.state !== 'note' && v.state !== 'void') throw new ProblemException(409, 'opening-locked', 'The opening voucher is checked or posted; reverse it to change it');
+      if (v && v.state !== 'void') {
+        const hist = JSON.stringify([...json<unknown[]>(v.history, []), { at: new Date().toISOString(), by: r.me, step: 'draft', note: 'opening balances replaced' }].slice(-60));
+        await trx.updateTable('fin_vouchers').set((eb) => ({ total: check.debit, history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+        await this.insertLines(trx, fromBin(v.id), le, lines);
+        await this.audit.record(trx, ctx, { action: 'finance.opening.changed', objectModule: 'finance', objectType: 'voucher', objectId: fromBin(v.id), changes: { entity: le, total: check.debit, lines: lines.length } });
+        return { id: fromBin(v.id) };
+      }
+      /* a voided one keeps its key: the new voucher takes the next key of the same year */
+      const sourceKey = v ? `${key}:${Date.now()}` : key;
+      if (v) await trx.updateTable('fin_vouchers').set({ source_key: sourceKey }).where('id', '=', v.id).execute();
+      const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_draft']).where('id', '=', y.id).forUpdate().executeTakeFirst();
+      const draftNo = Number(fy!.last_draft) + 1;
+      await trx.updateTable('fin_fiscal_years').set({ last_draft: draftNo }).where('id', '=', y.id).execute();
+      const id = uuidv7();
+      await trx.insertInto('fin_vouchers').values({ id: toBin(id), legal_entity_id: toBin(le), fiscal_year_id: y.id, draft_no: draftNo, date: day(y.starts_on)!, description: 'Opening balances', reference: null, state: 'draft', kind: 'opening', source_module: 'finance', source_type: 'opening-wizard', source_key: key, author: toBin(r.me), total: check.debit, history: JSON.stringify([{ at: new Date().toISOString(), by: r.me, step: 'draft', note: 'opening balances' }]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.insertLines(trx, id, le, lines);
+      await this.audit.record(trx, ctx, { action: 'finance.opening.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, year: Number(y.year), total: check.debit, lines: lines.length } });
+      return { id };
+    });
+  }
   /* one permission at the legal entity (for the other parts of finance) */
   async can(ctx: RequestContext, le: string, permission: string): Promise<boolean> { return (await this.authz.check(ctx, permission, { projectId: null, legalEntityId: le, orgUnitId: null } as never)).allowed; }
   /* a detail account written in a transaction (created or renamed) */
@@ -351,7 +404,7 @@ export class FinanceService {
     const closingOk = v.kind === 'closing' && (own as { y?: { state: string } }).y?.state === 'open' && step !== 'reverse';
     const open = own.open || todayOpen || closingOk;
     const date = own.open ? day(v.date)! : today;
-    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: fromBin(v.author) === r.me && v.kind !== 'closing' && v.kind !== 'opening', post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' });
+    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: fromBin(v.author) === r.me && !((v.kind === 'closing' || v.kind === 'opening') && v.source_type === 'year-end'), post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' });
     if (issue === 'not-allowed') throw denied(step === 'post' || step === 'reverse' ? 'Posting needs the right to post vouchers' : 'Writing vouchers');
     if (issue === 'self-posting') throw denied('Someone other than its author posts it');
     if (issue === 'period') throw new ProblemException(409, 'period-closed', 'The period of this voucher is closed');
@@ -400,7 +453,7 @@ export class FinanceService {
     const { open } = await this.yearAt(r.db, le, day(v.date)!).catch(() => ({ open: false }));
     const independent = await this.independent(r.db);
     const author = fromBin(v.author) === r.me;
-    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open, valid: true, system: v.kind !== 'manual' }) === null && !(s === 'reverse' && v.reversed_by_id));
+    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open, valid: true, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' }) === null && !(s === 'reverse' && v.reversed_by_id));
     return {
       id, entity: r.entity, book, number: v.number === null ? null : Number(v.number), draftNo: Number(v.draft_no), date: day(v.date)!, description: v.description ?? null, reference: v.reference ?? null, state: v.state as VoucherState, kind: v.kind as string,
       reversesId: v.reverses_id ? fromBin(v.reverses_id) : null, reversedById: v.reversed_by_id ? fromBin(v.reversed_by_id) : null, author: fromBin(v.author), checkedBy: v.checked_by ? fromBin(v.checked_by) : null, postedBy: v.posted_by ? fromBin(v.posted_by) : null, postedAt: iso(v.posted_at),

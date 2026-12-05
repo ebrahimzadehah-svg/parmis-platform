@@ -187,3 +187,25 @@ test('GL-16: a voucher is saved as a recurring template; a due one is made into 
   expect(body.lines[0]).toMatchObject({ account: '511101', debit: '90000000' });
   expect(body.description).toBe('اجاره‌ی ماهانه‌ی دفتر مرکزی');
 });
+
+test('GL-20: opening balances pasted from another program are read, the unreadable rows named, and saved as the opening voucher', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=opening');
+  const box = page.locator('[data-opening]');
+  await expect(box).toContainText('1405');
+  await page.getByLabel('Paste from a spreadsheet or the earlier program\'s trial balance').fill('account\tdetails\tdebit\tcredit\n111001\tB01\t5,000,000\t\n311001\t\t\t5,000,000\nxyz\t\t1\t\n');
+  await page.getByRole('button', { name: 'Read the rows' }).click();
+  await expect(page.locator('[data-opening-issues]')).toContainText('row 4 (account code)');
+  await expect(box.getByRole('textbox', { name: 'Account' })).toHaveCount(2);
+  await expect(box.getByRole('textbox', { name: 'Account' }).first()).toHaveValue('111001');
+  await expect(page.locator('[data-opening-check]')).toContainText('balanced');
+  /* an unbalanced change cannot be saved */
+  await box.getByRole('textbox', { name: 'Credit' }).nth(1).fill('4000000');
+  await expect(page.getByRole('button', { name: 'Save the opening voucher' })).toBeDisabled();
+  await box.getByRole('textbox', { name: 'Credit' }).nth(1).fill('5000000');
+  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/finance/entities/le1/opening'));
+  await page.getByRole('button', { name: 'Save the opening voucher' }).click();
+  expect((await sent).postDataJSON()).toEqual({ lines: [
+    { account: '111001', details: ['B01'], debit: '5000000', credit: '0' },
+    { account: '311001', details: [null], debit: '0', credit: '5000000' }] });
+  await expect(page).toHaveURL(/#\/finance\/voucher\/v2$/);
+});

@@ -67,3 +67,4 @@ export * from './voucher-print';
 export * from './engineering-vendor';
 export * from './voucher-template';
 export * from './engineering-query';
+export * from './opening-balances';

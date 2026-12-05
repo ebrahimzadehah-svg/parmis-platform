@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { parseOpeningPaste } from '../src/opening-balances';
+
+describe('opening balances pasted from a sheet (GL-20)', () => {
+  it('reads tab-separated rows with a header, details and Persian digits', () => {
+    const r = parseOpeningPaste('حساب\tتفصیلی\tبدهکار\tبستانکار\n۱۱۱۰۰۱\tB01\t۵٬۰۰۰٬۰۰۰\t\n211001\tS-001/P-A\t\t1,200,000\n');
+    expect(r.issues).toEqual([]);
+    expect(r.lines).toEqual([
+      { account: '111001', details: ['B01', null, null, null], debit: '5000000', credit: '0' },
+      { account: '211001', details: ['S-001', 'P-A', null, null], debit: '0', credit: '1200000' },
+    ]);
+  });
+  it('reads three columns separated by semicolons; skips empty and zero rows', () => {
+    expect(parseOpeningPaste('311001;0;700\n\n411001;0;0').lines).toEqual([{ account: '311001', details: [null, null, null, null], debit: '0', credit: '700' }]);
+  });
+  it('reports what it cannot read, by row, and keeps the rest', () => {
+    const r = parseOpeningPaste('111001\t10\t5\nabc\t1\t0\n111002\tx\t0\n111003\t1\t2\t3\t4\t5\n111004\t7\t0');
+    expect(r.issues).toEqual([{ row: 1, issue: 'both-sides' }, { row: 2, issue: 'account' }, { row: 3, issue: 'amount' }, { row: 4, issue: 'columns' }]);
+    expect(r.lines.map((l) => l.account)).toEqual(['111004']);
+  });
+});

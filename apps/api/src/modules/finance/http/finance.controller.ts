@@ -2,8 +2,8 @@
    legal entity's rights in the service. */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, postBatchBody, templateBody, templateUpdateBody, voucherStepBody, vouchersQuery,
-  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type PostBatchBody, type TemplateBody, type TemplateUpdateBody, type VoucherStepBody,
+  accountBody, detailBody, financeSetupBody, idParam, ledgerQuery, periodBody, trialQuery, voucherBody, voucherFilesBody, postBatchBody, templateBody, templateUpdateBody, openingBody, voucherStepBody, vouchersQuery,
+  type AccountBody, type DetailBody, type FinanceSetupBody, type RequestContext, type VoucherBody, type VoucherFilesBody, type PostBatchBody, type TemplateBody, type TemplateUpdateBody, type OpeningBody, type VoucherStepBody,
 } from '@pax/shared';
 import { z } from 'zod';
 import { Authenticated } from '../../../kernel/access';
@@ -73,6 +73,12 @@ export class FinanceController {
 
   @Post('entities/:le/vouchers/post-batch') @Authenticated()
   postBatch(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Body(new ZodPipe(postBatchBody)) b: PostBatchBody) { return this.fin.postBatch(ctx, le, b.to); }
+
+  @Get('entities/:le/opening') @Authenticated()
+  opening(@Ctx() ctx: RequestContext, @Param('le', id) le: string) { return this.fin.opening(ctx, le); }
+
+  @Put('entities/:le/opening') @Authenticated()
+  saveOpening(@Ctx() ctx: RequestContext, @Param('le', id) le: string, @Body(new ZodPipe(openingBody)) b: OpeningBody) { return this.fin.saveOpening(ctx, le, b.lines as never); }
 
   @Get('entities/:le/templates') @Authenticated()
   templateList(@Ctx() ctx: RequestContext, @Param('le', id) le: string) { return this.templates.list(ctx, le); }

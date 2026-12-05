@@ -21,6 +21,7 @@ const line = z.strictObject({
   currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(), fxAmount: amount.nullable().optional(), rate: z.string().regex(/^\d{1,14}(\.\d{1,10})?$/).nullable().optional(), description: text(500),
   followNo: text(40), followDate: date.nullable().optional(),
 });
+export const openingBody = z.strictObject({ lines: z.array(line).min(2).max(5000) });
 export const voucherBody = z.strictObject({ date, description: text(1000), reference: text(120), lines: z.array(line).min(1).max(500), state: z.enum(['note', 'draft']).optional(), expectedVersion: z.number().int().optional(), templateId: z.string().uuid().nullable().optional() });
 export const voucherStepBody = z.strictObject({ step: z.enum(['draft', 'check', 'uncheck', 'post', 'reverse', 'void']), note: text(1000), expectedVersion: z.number().int() });
 const recurrence = z.strictObject({ everyMonths: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) }).nullable();
@@ -32,6 +33,7 @@ export const periodBody = z.strictObject({ close: z.boolean(), reason: text(1000
 export const vouchersQuery = z.strictObject({ from: date.optional(), to: date.optional(), state: z.enum(['note', 'draft', 'checked', 'posted', 'void']).optional(), q: z.string().max(100).optional() });
 export const trialQuery = z.strictObject({ from: date, to: date, level: z.coerce.number().int().min(1).max(3).optional(), detail: z.coerce.number().int().min(1).max(4).optional() });
 export const ledgerQuery = z.strictObject({ account: code, from: date, to: date, detail: detailCode.optional(), follow: z.string().trim().min(1).max(40).optional() });
+export type OpeningBody = z.infer<typeof openingBody>;
 export type TemplateBody = z.infer<typeof templateBody>;
 export type TemplateUpdateBody = z.infer<typeof templateUpdateBody>;
 export type PostBatchBody = z.infer<typeof postBatchBody>;

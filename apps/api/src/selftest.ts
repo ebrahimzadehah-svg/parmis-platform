@@ -3147,6 +3147,26 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         JSON.stringify({ dup, fresh: fresh.nextOn, due: dueList.due, after1, after2, e1 }));
       await tps.update(ctxOf(planner), tp.id, { active: false });
     }
+    {
+      /* GL-20 (F-8): the opening balances of the first year: one opening voucher, dated the year's first day, replaced
+         while a draft, locked once checked, posted only by someone else; a draft can be discarded and made again */
+      const O = (account: string, debit: string, credit: string) => ({ account, debit, credit, details: [] });
+      const o1 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '9', '0'), O('311001', '0', '9')]);
+      const o2 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '8', '0'), O('311001', '0', '8')]);
+      const unbalanced = await slug(fin.saveOpening(ctxOf(planner), le, [O('511101', '8', '0'), O('311001', '0', '7')]));
+      const ov = await fin.voucher(ctxOf(pm), o1.id);
+      await fin.step(ctxOf(planner), o1.id, 'check', null, await vv(o1.id));
+      const locked = await slug(fin.saveOpening(ctxOf(planner), le, [O('511101', '1', '0'), O('311001', '0', '1')]));
+      const selfPost = await slug(fin.step(ctxOf(planner), o1.id, 'post', null, await vv(o1.id)));
+      const st = await fin.opening(ctxOf(planner), le);
+      await fin.step(ctxOf(planner), o1.id, 'uncheck', null, await vv(o1.id));
+      await fin.step(ctxOf(planner), o1.id, 'void', null, await vv(o1.id));
+      const o3 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '2', '0'), O('311001', '0', '2')]);
+      await fin.step(ctxOf(planner), o3.id, 'void', null, await vv(o3.id));
+      record('finance: the opening balances of the first year make one opening voucher on its first day, replaced while a draft, locked once checked, never posted by its author; a draft is discarded and made again (GL-20)',
+        o1.id === o2.id && ov.kind === 'opening' && ov.date === '2026-03-21' && ov.lines[0]?.debit === '8' && unbalanced === 'voucher-invalid' && locked === 'opening-locked' && selfPost === 'permission-denied' && st.blocked === 'opening-locked' && o3.id !== o1.id,
+        JSON.stringify({ same: o1.id === o2.id, kind: ov.kind, date: ov.date, unbalanced, locked, selfPost, blocked: st.blocked }));
+    }
     const ffx = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', description: 'EUR deposit', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' }, L('311001', '0', '1300000000')] });
     record('finance: a foreign-currency line without its rate is refused; with the rate of its date it is kept', !!ffx.id
       && (await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-20', lines: [{ account: '111002', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000' }, L('311001', '0', '1300000000')] }))) === 'voucher-invalid');
