@@ -11,7 +11,7 @@ import { fill, useT } from '@/lib/i18n';
 import { href, navigate, useRoute } from '@/lib/router';
 import { RowLink } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
-import { Decimal } from '@pax/domain';
+import { bookConsistent, bookStandardOf, Decimal, statutoryApplies } from '@pax/domain';
 import { Shell, type ModuleNav } from '@/shell/shell';
 import { useReady } from '@/lib/session';
 import { NowLine, ZONE_OF_COUNTRY } from '@/lib/now';
@@ -53,7 +53,7 @@ export function FinancePage() {
   let moduleNav: ModuleNav | undefined;
   let crumbs: { label: string; path?: string }[] = [{ label: f.title }];
   if (ent?.book) {
-    const groups = groupsOf(ent.book.standard);
+    const groups = groupsOf(ent.book.standard, ent.country);
     const view: View = asked && groups.some((g) => g.views.includes(asked)) ? asked : 'home';
     /* the section is the last crumb, so its tab is named after it (ADR-082) */
     if (view !== 'home') crumbs = [{ label: f.title, path: '/finance' }, { label: label(view) }];
@@ -83,18 +83,22 @@ function Setup({ e }: { e: Entity }) {
   const f = t.finance;
   const toast = useToast();
   const ir = e.country === 'IR';
-  const [standard, setStandard] = useState<'ir' | 'fr'>(ir ? 'ir' : e.country === 'FR' ? 'fr' : 'ir');
+  /* FIN-LOC-01: the standard is the one of the entity's country pack, not a choice; no pack = "not yet" */
+  const packStandard = bookStandardOf(e.country);
+  const [standard, setStandard] = useState<'ir' | 'fr'>(packStandard ?? 'ir');
   const [calendar, setCalendar] = useState<'persian' | 'gregorian'>(ir ? 'persian' : 'gregorian');
   const [currency, setCurrency] = useState(e.currency || (ir ? 'IRR' : 'EUR'));
   const [decimals, setDecimals] = useState(currency === 'IRR' ? '0' : '2');
   const [year, setYear] = useState(String(calendar === 'persian' ? 1405 : new Date().getFullYear()));
   const [template, setTemplate] = useState<'standard' | 'empty'>('standard');
   if (!e.can.chart) return <Alert tone="info">{f.askChief}</Alert>;
+  if (!packStandard) return <div data-no-pack><Alert tone="info">{fill(f.noPack, { c: e.country || '—' })}</Alert></div>;
   return (
     <Panel title={f.setupTitle} icon={<BookOpen className="size-4" />}>
       <p className="mb-3 text-sm text-fg-2">{f.setupHelp}</p>
       <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField label={f.standard} value={standard} onChange={(v) => setStandard(v as 'ir' | 'fr')} options={[{ value: 'ir', label: f.standards.ir }, { value: 'fr', label: f.standards.fr }]} />
+        <SelectField label={f.standard} value={standard} onChange={(v) => setStandard(v as 'ir' | 'fr')} options={[{ value: packStandard, label: f.standards[packStandard] }]} />
+        <p className="self-end pb-2 text-2xs text-fg-3 sm:col-span-2">{f.standardByCountry}</p>
         <SelectField label={f.calendar} value={calendar} onChange={(v) => { setCalendar(v as 'persian' | 'gregorian'); setYear(String(v === 'persian' ? 1405 : new Date().getFullYear())); }} options={[{ value: 'persian', label: f.calendars.persian }, { value: 'gregorian', label: f.calendars.gregorian }]} />
         <TextField label={f.currency} value={currency} onChange={(v) => setCurrency(v.toUpperCase())} maxLength={3} dir="ltr" />
         <TextField label={f.decimals} hint={f.decimalsHelp} value={decimals} onChange={setDecimals} inputMode="numeric" dir="ltr" />
@@ -113,14 +117,15 @@ function Setup({ e }: { e: Entity }) {
 type View = 'home' | 'vouchers' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
 /* ADR-078: the modules of finance, in the order a finance person works; the statutory module only holds the reports of
    the book's own country (ADR-079: rules follow the country of the legal entity, never the language) */
-const groupsOf = (standard: 'ir' | 'fr'): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
+const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
   { key: 'accounting', views: ['vouchers', 'chart', 'details', 'periods'] },
   { key: 'reports', views: ['trial', 'ledger', 'statements'] },
   { key: 'cash', views: ['treasury', 'cheques', 'reconciliation', 'payments', 'petty'] },
   { key: 'trade', views: ['invoices', 'parties', 'aging'] },
   { key: 'assets', views: ['assets', 'amortization', 'fx'] },
   { key: 'projects', views: ['project-costs', 'project-pnl', 'budget'] },
-  { key: 'statutory', views: standard === 'ir' ? ['tax-return'] : [] },
+  /* FIN-LOC-01: the statutory reports of the entity's country, and only when its books are that country's */
+  { key: 'statutory', views: statutoryApplies(country, standard, 'ir-tax-return') ? ['tax-return'] : [] },
 ].filter((g) => g.views.length > 0) as never;
 
 /* the name of each view, shared by the side menu and the pages */
@@ -131,8 +136,9 @@ function useViewLabel() {
 }
 
 function Books({ e, book }: { e: Entity; book: Book }) {
+  const { t } = useT();
   const route = useRoute();
-  const groups = groupsOf(book.standard);
+  const groups = groupsOf(book.standard, e.country);
   const known = new Set<View>(['home', ...groups.flatMap((g) => g.views)]);
   const asked = route.query.get('v') as View | null;
   const view: View = asked && known.has(asked) ? asked : 'home';
@@ -140,6 +146,8 @@ function Books({ e, book }: { e: Entity; book: Book }) {
   const label = useViewLabel();
   return (
     <div>
+      {/* FIN-LOC-01: books that do not match their entity's country are shown, not silently stripped of their pack */}
+      {!bookConsistent(e.country, book.standard) && <div className="mb-4" data-book-mismatch><Alert tone="warning">{fill(t.finance.bookMismatch, { c: e.country || '—', s: t.finance.standards[book.standard] })}</Alert></div>}
       <div className="min-w-0" data-finance-view={view}>
         {view === 'home' && <FinanceHome e={e} groups={groups} label={label} go={go} />}
         {view === 'vouchers' && <Vouchers e={e} book={book} />}

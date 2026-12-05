@@ -3008,8 +3008,22 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const { FinanceService } = await import('./modules/finance/application/finance.service');
     const fin = app.get(FinanceService);
     const gle = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'legal-entity', id: le }, reason: 'selftest' }, admin);
-    await gle(planner, 'accountant'); await gle(pm, 'chief-accountant');
     record('finance: someone without a finance role does not see the books', (await slug(fin.chart(ctxOf(outsider), le))) === 'permission-denied');
+    /* FIN-LOC-01 (ADR-079): the books follow the legal entity's country. This sandbox's first entity becomes Iranian
+       for the finance checks (nothing after them reads its country); French and pack-less entities are checked apart. */
+    await sql`UPDATE core_legal_entities SET country = 'IR' WHERE id = ${toBin(le)}`.execute(mig);
+    await gle(planner, 'accountant'); await gle(pm, 'chief-accountant');
+    const leFr = await company.createLegalEntity(ctxOf(admin), { name: 'Selftest French Co', country: 'FR', currency: 'EUR' }, admin);
+    const leDe = await company.createLegalEntity(ctxOf(admin), { name: 'Selftest German Co', country: 'DE', currency: 'EUR' }, admin);
+    for (const x of [leFr, leDe]) await company.assignRole(sys, { membershipId: mid(pm), roleKey: 'chief-accountant', scope: { type: 'legal-entity', id: x }, reason: 'selftest' }, admin);
+    const irOnFr = await slug(fin.setup(ctxOf(pm), leFr, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }));
+    const noPack = await slug(fin.setup(ctxOf(pm), leDe, { standard: 'fr', calendar: 'gregorian', currency: 'EUR', decimals: 2, firstYear: 2026, template: 'empty' }));
+    await fin.setup(ctxOf(pm), leFr, { standard: 'fr', calendar: 'gregorian', currency: 'EUR', decimals: 2, firstYear: 2026, template: 'standard' });
+    const { TaxReturnService: TRS0 } = await import('./modules/finance/application/tax-return.service');
+    const frYear = (await fin.years(ctxOf(pm), leFr)).items[0]!.id;
+    const declFr = await slug(app.get(TRS0).view(ctxOf(pm), leFr, frYear));
+    record('finance: the books follow the legal entity\'s country: Iranian books are refused for a French entity, a country without a pack is "not yet" (never another country\'s), and the Iranian declaration is refused for French books (FIN-LOC-01, ADR-079)',
+      irOnFr === 'standard-country-mismatch' && noPack === 'country-not-supported' && declFr === 'not-applicable', JSON.stringify({ irOnFr, noPack, declFr }));
     record('finance: an accountant does not set up the books', (await slug(fin.setup(ctxOf(planner), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }))) === 'permission-denied');
     await fin.setup(ctxOf(pm), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
     const fchart = await fin.chart(ctxOf(planner), le);

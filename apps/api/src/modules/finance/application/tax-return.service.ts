@@ -10,7 +10,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { IR_RETURN_FORM, IR_RETURN_TABLES, IR_T10_ADVANCES, computeTable, kindOf, natureOf, type AccountBalance } from '@pax/domain';
+import { IR_RETURN_FORM, IR_RETURN_TABLES, IR_T10_ADVANCES, computeTable, kindOf, natureOf, statutoryApplies, type AccountBalance } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -29,6 +29,12 @@ export class TaxReturnService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
+  /* FIN-LOC-01 (ADR-079): the Iranian declaration exists only for an Iranian legal entity with Iranian books; another
+     country's entity, or books that do not match their entity's country, are refused, not shown a notice */
+  private async applicable(r: { db: Kysely<any>; entity: { country: string } }, le: string) {
+    const book = await this.finance.bookOf(r.db, le);
+    if (!statutoryApplies(r.entity.country, book.standard, 'ir-tax-return')) throw new ProblemException(409, 'not-applicable', 'The Iranian declaration applies only to an Iranian legal entity with Iranian books');
+  }
   private async year(db: Kysely<any>, le: string, yearId: string) {
     const y = await db.selectFrom('fin_fiscal_years').selectAll().where('id', '=', toBin(yearId)).where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
     if (!y) throw new ProblemException(404, 'not-found', 'Not found');
@@ -49,6 +55,7 @@ export class TaxReturnService {
   async view(ctx: RequestContext, le: string, yearId: string) {
     const r = await this.finance.rights(ctx, le);
     if (!r.view) throw new ProblemException(403, 'permission-denied', 'Reading the books');
+    await this.applicable(r, le);
     const y = await this.year(r.db, le, yearId);
     const row = await this.draftRow(r.db, le, y);
     if (row?.state === 'final' && row.snapshot) return { ...json<Record<string, unknown>>(row.snapshot, {}), state: 'final', finalizedBy: fromBin(row.finalized_by), finalizedAt: String(row.finalized_at), version: Number(row.version), can: { write: false, finalize: false, reopen: r.post, mapping: false } };
@@ -118,6 +125,7 @@ export class TaxReturnService {
   async adjust(ctx: RequestContext, le: string, yearId: string, b: { table: string; line: string; measure: string; value: string | null; reason: string; expectedVersion: number }): Promise<void> {
     const r = await this.finance.rights(ctx, le);
     if (!r.write) throw new ProblemException(403, 'permission-denied', 'Adjusting the declaration');
+    await this.applicable(r, le);
     const y = await this.year(r.db, le, yearId);
     const t = IR_RETURN_TABLES.find((x) => x.key === b.table);
     const l = t?.lines.find((x) => x.key === b.line);
@@ -143,6 +151,7 @@ export class TaxReturnService {
   async setMapping(ctx: RequestContext, le: string, b: { table: string; line: string; prefixes: string[] | null }): Promise<void> {
     const r = await this.finance.rights(ctx, le);
     if (!r.chart) throw new ProblemException(403, 'permission-denied', 'The chart and its mappings');
+    await this.applicable(r, le);
     const l = IR_RETURN_TABLES.find((x) => x.key === b.table)?.lines.find((x) => x.key === b.line);
     if (!l || l.kind !== 'sum') throw new ProblemException(400, 'validation', 'A line of the form that sums accounts', {}, [{ path: 'line', message: 'unknown' }]);
     const key = `${b.table}.${b.line}`;
@@ -156,6 +165,7 @@ export class TaxReturnService {
   async finalize(ctx: RequestContext, le: string, yearId: string, expectedVersion: number): Promise<void> {
     const r = await this.finance.rights(ctx, le);
     if (!r.post) throw new ProblemException(403, 'permission-denied', 'Making the declaration final');
+    await this.applicable(r, le);
     const y = await this.year(r.db, le, yearId);
     const row = await this.draftRow(r.db, le, y);
     if (row?.state === 'final') throw new ProblemException(409, 'invalid-state', 'The declaration is final already');
@@ -175,6 +185,7 @@ export class TaxReturnService {
   async reopen(ctx: RequestContext, le: string, yearId: string, reason: string, expectedVersion: number): Promise<void> {
     const r = await this.finance.rights(ctx, le);
     if (!r.post) throw new ProblemException(403, 'permission-denied', 'Reopening the declaration');
+    await this.applicable(r, le);
     const y = await this.year(r.db, le, yearId);
     const row = await this.draftRow(r.db, le, y);
     if (row?.state !== 'final') throw new ProblemException(409, 'invalid-state', 'The declaration is not final');

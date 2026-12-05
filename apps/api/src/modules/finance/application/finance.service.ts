@@ -9,8 +9,7 @@ import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   FR_CHART, IR_CHART, checkChart, checkVoucher, checkVoucherStep, dn2iso, fiscalPeriods, j2dn, jMonthLen, kindOf, levelOf, natureOf, postable, reverseLines, statements, trialBalance, voucherTarget,
-  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep,
-} from '@pax/domain';
+  type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep, bookStandardOf } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -88,6 +87,10 @@ export class FinanceService {
     const r = await this.rights(ctx, le);
     if (!r.chart) throw denied('Setting up the books needs the right to manage the chart of accounts');
     if (await this.book(r.db, le)) throw state('The books of this company are already set up');
+    /* FIN-LOC-01 (ADR-079): the books follow the legal entity's country: its pack's standard, or none yet */
+    const expected = bookStandardOf(r.entity.country);
+    if (!expected) throw new ProblemException(409, 'country-not-supported', `PAX has no accounting pack for ${r.entity.country || 'this country'} yet`);
+    if (b.standard !== expected) throw new ProblemException(409, 'standard-country-mismatch', `The books of a legal entity in ${r.entity.country} use the ${expected} standard`);
     const template = b.template === 'empty' ? [] : b.standard === 'ir' ? IR_CHART : FR_CHART;
     const resultAccount = RESULT[b.standard];
     await r.db.transaction().execute(async (trx) => {
