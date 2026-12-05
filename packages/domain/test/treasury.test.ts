@@ -24,12 +24,12 @@ describe('treasury (ADR-064)', () => {
 describe('cheques (ADR-064)', () => {
   const rc: ChequeMove = { direction: 'received', amount: '9000000', party, bank, endorsee: null };
   it('the allowed steps of each state; a final state takes none', () => {
-    expect(chequeSteps('in-hand')).toEqual(['deposit', 'clear', 'return', 'endorse']);
+    expect(chequeSteps('in-hand')).toEqual(['deposit', 'clear', 'return', 'endorse', 'replace']);
     expect(chequeNext('in-collection', 'bounce')).toBe('bounced');
     expect(chequeNext('bounced', 'clear')).toBeNull();
     expect(chequeNext('bounced', 'deposit')).toBe('in-collection');
     expect(chequeNext('issued', 'deposit')).toBeNull();
-    expect(chequeFinal('cleared') && chequeFinal('returned') && chequeFinal('endorsed') && chequeFinal('cancelled')).toBe(true);
+    expect(chequeFinal('cleared') && chequeFinal('returned') && chequeFinal('endorsed') && chequeFinal('cancelled') && chequeFinal('replaced')).toBe(true);
   });
   it('received: in hand, deposited, bounced, deposited again, cleared: each step balanced, receivable back to zero', () => {
     const open = chequeOpenLines(rc, acc, null);

@@ -2,11 +2,11 @@
    and issued cheques through their allowed steps. Every event makes a system voucher (a draft that accounting checks
    and posts); its link opens the voucher. The rules are the server's (@pax/domain treasury.ts). */
 import { Fragment, useState } from 'react';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, Landmark, Plus, Settings2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, BookCopy, Landmark, Plus, Settings2 } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
-import { useT } from '@/lib/i18n';
+import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { FormDialog, SelectField, TextField } from '@/lib/ui';
 import { Loaded } from '../common';
@@ -16,11 +16,11 @@ interface Book { currency: string; decimals: number }
 interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cash' | 'petty'; custodianUserId?: string | null; ceiling?: string | null; ledgerAccount: string; bankName: string | null; accountNo: string | null; iban: string | null; currency: string; active: boolean; balance: string }
 interface Overview { book: Book & { standard: 'ir' | 'fr' }; accounts: TAccount[]; settings: { receivable: string | null; inCollection: string | null; payable: string | null }; can: { write: boolean; manage: boolean } }
 interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; voucher: { id: string; state: string; number: number | null; draftNo: number } }
-type CState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled';
-type CStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel';
-interface Cheque { id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null }[] }
+type CState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled' | 'replaced';
+type CStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace';
+interface Cheque { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null; bookId?: string | null; replacesId?: string | null; replacedById?: string | null; id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null }[] }
 
-const STATE_TONE: Record<CState, Tone> = { 'in-hand': 'info', 'in-collection': 'warning', cleared: 'success', bounced: 'danger', returned: 'neutral', endorsed: 'neutral', issued: 'info', cancelled: 'neutral' };
+const STATE_TONE: Record<CState, Tone> = { 'in-hand': 'info', 'in-collection': 'warning', cleared: 'success', bounced: 'danger', returned: 'neutral', endorsed: 'neutral', issued: 'info', cancelled: 'neutral', replaced: 'neutral' };
 const today = () => new Date().toISOString().slice(0, 10);
 const amountRe = /^\d{1,20}(\.\d{1,4})?$/;
 const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
@@ -178,7 +178,10 @@ export function ChequesView({ e }: { e: Entity }) {
           <tbody className="divide-y divide-line">{d.items.map((c) => (
             <Fragment key={c.id}>
               <tr className="[&>td]:px-3 [&>td]:py-1.5" data-cheque-row={c.number}>
-                <td className="font-mono text-xs"><button type="button" className="hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>{c.number}</button></td>
+                <td className="font-mono text-xs"><button type="button" className="hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>{c.series ? `${c.series}/` : ''}{c.number}</button>
+                  {c.sayadId && <span className="block font-sans text-2xs text-fg-2" data-sayad>{T.sayad}: <span dir="ltr">{c.sayadId}</span></span>}
+                  {c.replacedById && <span className="block font-sans text-2xs text-fg-2" data-replaced-by>{T.replacedBy}: <span dir="ltr">{d.items.find((x) => x.id === c.replacedById)?.number ?? '…'}</span></span>}
+                  {c.replacesId && <span className="block font-sans text-2xs text-fg-2" data-replaces>{T.replaces}: <span dir="ltr">{d.items.find((x) => x.id === c.replacesId)?.number ?? '…'}</span></span>}</td>
                 <td className="text-xs">{c.bankName ?? '—'}</td>
                 <td className={cn('num', c.steps.length > 0 && c.dueDate <= soon && 'font-semibold text-warning')}>{fmt.date(c.dueDate)}</td>
                 <td className="num text-xs" dir="ltr">{c.partyAccount} {c.partyDetails.filter(Boolean).join(" · ")}</td>
@@ -193,8 +196,89 @@ export function ChequesView({ e }: { e: Entity }) {
         </table>
       )}</Loaded>
       {adding && <ChequeDialog le={e.id} dir={dir} banks={banks} decimals={ov.data?.book.decimals ?? 0} onClose={() => setAdding(false)} />}
-      {stepOf && <StepDialog c={stepOf.c} step={stepOf.step} banks={banks} onClose={() => setStepOf(null)} />}
+      {stepOf && (stepOf.step === 'replace' ? <ReplaceDialog c={stepOf.c} onClose={() => setStepOf(null)} /> : <StepDialog c={stepOf.c} step={stepOf.step} banks={banks} onClose={() => setStepOf(null)} />)}
+      {dir === 'issued' && <ChequeBooks e={e} banks={banks} />}
     </Panel>
+  );
+}
+
+/* F-9a TR-02: the cheque books of each bank account, their leaves used, spoiled and free; a spoiled leaf is recorded */
+interface CBook { id: string; treasuryId: string; bank: string; series: string | null; firstNo: string; leaves: number; sayad: boolean; receivedOn: string | null; state: 'active' | 'closed'; used: number; spoiled: number; free: number; nextFree: string | null }
+function ChequeBooks({ e, banks }: { e: Entity; banks: TAccount[] }) {
+  const { t, fmt } = useT();
+  const T = t.treasury;
+  const r = useResource((signal) => api<{ items: CBook[]; can: { manage: boolean; write: boolean } }>('GET', `/finance/entities/${e.id}/cheque-books`, { signal }), [e.id], ['finance']);
+  const [adding, setAdding] = useState(false);
+  const [spoiling, setSpoiling] = useState<CBook | null>(null);
+  const setState = async (b: CBook) => { await api('POST', `/finance/cheque-books/${b.id}/state`, { body: { state: b.state === 'active' ? 'closed' : 'active' } }); invalidate('finance'); };
+  return (
+    <div className="border-t border-line" data-cheque-books>
+      <div className="flex items-center justify-between gap-2 px-3 py-2"><h3 className="flex items-center gap-2 text-sm font-semibold"><BookCopy className="size-4" />{T.books.title}</h3>
+        {r.data?.can.manage && <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><Plus className="size-3.5" />{T.books.add}</Button>}</div>
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="px-3 pb-3 text-xs text-fg-2">{T.books.none}</p> : (
+        <table className="w-full text-sm"><thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{T.bank}</th><th>{T.books.range}</th><th>{T.books.used}</th><th>{T.books.spoiled}</th><th>{T.books.free}</th><th>{T.books.next}</th><th /></tr></thead>
+          <tbody className="divide-y divide-line">{d.items.map((b) => (
+            <tr key={b.id} data-book={b.firstNo} className={cn('[&>td]:px-3 [&>td]:py-1.5', b.state === 'closed' && 'text-fg-3')}>
+              <td className="text-xs">{b.bank}{b.sayad && <Badge tone="info" className="ms-1">{T.sayad}</Badge>}{b.state === 'closed' && <Badge tone="neutral" className="ms-1">{T.books.closed}</Badge>}</td>
+              <td className="num text-xs" dir="ltr">{b.series ? `${b.series}/` : ''}{b.firstNo} – {String(Number(b.firstNo) + b.leaves - 1)}</td>
+              <td className="num">{fmt.num(b.used)}</td><td className="num">{fmt.num(b.spoiled)}</td><td className="num" data-free>{fmt.num(b.free)}</td><td className="num text-xs" dir="ltr">{b.nextFree ?? '—'}</td>
+              <td className="whitespace-nowrap text-end">{d.can.write && b.state === 'active' && b.free > 0 && <Button size="sm" variant="ghost" onClick={() => setSpoiling(b)}>{T.books.spoil}</Button>}
+                {d.can.manage && <Button size="sm" variant="ghost" onClick={() => setState(b)}>{b.state === 'active' ? T.books.close : T.books.reopen}</Button>}</td>
+            </tr>))}</tbody></table>
+      )}</Loaded>
+      {adding && <BookDialog le={e.id} banks={banks} onClose={() => setAdding(false)} />}
+      {spoiling && <SpoilDialog b={spoiling} onClose={() => setSpoiling(null)} />}
+    </div>
+  );
+}
+
+function BookDialog({ le, banks, onClose }: { le: string; banks: TAccount[]; onClose: () => void }) {
+  const { t } = useT();
+  const T = t.treasury;
+  const [bank, setBank] = useState(banks[0]?.id ?? ''); const [series, setSeries] = useState(''); const [first, setFirst] = useState(''); const [leaves, setLeaves] = useState('25'); const [sayad, setSayad] = useState(true);
+  const ok = !!bank && /^\d{1,15}$/.test(clean(first)) && Number(leaves) >= 1 && Number(leaves) <= 500;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={T.books.add} description={T.books.help} submitLabel={T.record} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/cheque-books`, { body: { treasuryId: bank, series: series.trim() || null, firstNo: clean(first), leaves: Number(leaves), sayad, receivedOn: today() } }); invalidate('finance'); }}>
+      <SelectField label={T.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />
+      <div className="grid gap-3 sm:grid-cols-3"><TextField label={T.series} value={series} onChange={setSeries} dir="ltr" /><TextField label={T.books.first} value={first} onChange={setFirst} dir="ltr" inputMode="numeric" /><TextField label={T.books.leaves} value={leaves} onChange={(v) => setLeaves(clean(v))} dir="ltr" inputMode="numeric" /></div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sayad} onChange={(x) => setSayad(x.target.checked)} />{T.books.sayadBook}</label>
+    </FormDialog>
+  );
+}
+
+function SpoilDialog({ b, onClose }: { b: CBook; onClose: () => void }) {
+  const { t } = useT();
+  const T = t.treasury;
+  const [number, setNumber] = useState(b.nextFree ?? ''); const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={T.books.spoil} description={T.books.spoilHelp} submitLabel={T.books.spoil} canSubmit={/^\d{1,15}$/.test(clean(number)) && reason.trim().length >= 2}
+      onSubmit={async () => { await api('POST', `/finance/cheque-books/${b.id}/spoil`, { body: { number: clean(number), reason: reason.trim(), date: today() } }); invalidate('finance'); }}>
+      <TextField label={T.number} value={number} onChange={setNumber} dir="ltr" inputMode="numeric" />
+      <TextField label={T.books.reason} value={reason} onChange={setReason} />
+    </FormDialog>
+  );
+}
+
+/* F-9a TR-12: a new cheque in place of this one (another date, number or amount); the old one stays, linked to it */
+function ReplaceDialog({ c, onClose }: { c: Cheque; onClose: () => void }) {
+  const { t } = useT();
+  const T = t.treasury;
+  const [number, setNumber] = useState(''); const [sayadId, setSayad] = useState(''); const [due, setDue] = useState(c.dueDate); const [date, setDate] = useState(today()); const [amount, setAmount] = useState(c.amount); const [note, setNote] = useState('');
+  const a = clean(amount); const s = clean(sayadId).replace(/[\s-]/g, '');
+  const ok = !!number.trim() && amountRe.test(a) && Number(a) > 0 && (!s || /^\d{16}$/.test(s));
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(T.replaceTitle, { n: c.number })} description={T.stepHelp.replace} submitLabel={T.steps.replace} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/finance/cheques/${c.id}/replace`, { body: { number: number.trim(), sayadId: s || null, dueDate: due, date, amount: a, note: note.trim() || null, expectedVersion: c.version } }); invalidate('finance'); }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={T.newNumber} value={number} onChange={setNumber} dir="ltr" />
+        <TextField label={T.sayad} value={sayadId} onChange={setSayad} dir="ltr" inputMode="numeric" />
+        <label className="grid gap-1 text-sm">{T.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={T.date} dir="ltr" /></label>
+        <label className="grid gap-1 text-sm">{T.due}<input type="date" className={field} value={due} onChange={(x) => setDue(x.target.value)} aria-label={T.due} dir="ltr" /></label>
+        <TextField label={T.amount} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" />
+        <TextField label={T.note} value={note} onChange={setNote} />
+      </div>
+    </FormDialog>
   );
 }
 
@@ -204,11 +288,14 @@ function ChequeDialog({ le, dir, banks, decimals, onClose }: { le: string; dir: 
   const [number, setNumber] = useState(''); const [bankName, setBankName] = useState(''); const [bank, setBank] = useState(banks[0]?.id ?? '');
   const [due, setDue] = useState(today()); const [date, setDate] = useState(today());
   const [amount, setAmount] = useState(''); const [party, setParty] = useState(dir === 'received' ? '111201' : '211001'); const [detail, setDetail] = useState('');
+  /* F-9a: the Sayad identifier and the other fields of the cheque */
+  const [sayadId, setSayad] = useState(''); const [series, setSeries] = useState(''); const [branch, setBranch] = useState(''); const [accountNo, setAccountNo] = useState(''); const [drawer, setDrawer] = useState('');
+  const s = clean(sayadId).replace(/[\s-]/g, '');
   const a = clean(amount);
-  const ok = !!number.trim() && amountRe.test(a) && Number(a) > 0 && (a.split('.')[1]?.length ?? 0) <= decimals && /^\d{2,20}$/.test(party) && (dir === 'received' || !!bank);
+  const ok = (!s || /^\d{16}$/.test(s)) && !!number.trim() && amountRe.test(a) && Number(a) > 0 && (a.split('.')[1]?.length ?? 0) <= decimals && /^\d{2,20}$/.test(party) && (dir === 'received' || !!bank);
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={dir === 'received' ? T.receiveCheque : T.issueCheque} description={dir === 'received' ? T.receivedHelp : T.issuedHelp} submitLabel={T.record} canSubmit={ok}
-      onSubmit={async () => { await api('POST', `/finance/entities/${le}/cheques`, { body: { direction: dir, number: number.trim(), bankName: dir === 'received' ? bankName.trim() || null : null, dueDate: due, date, amount: a, partyAccount: party, partyDetails: [detail.trim() || null], treasuryId: dir === 'issued' ? bank : null } }); invalidate('finance'); onClose(); }}>
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/cheques`, { body: { direction: dir, number: number.trim(), bankName: dir === 'received' ? bankName.trim() || null : null, dueDate: due, date, amount: a, partyAccount: party, partyDetails: [detail.trim() || null], treasuryId: dir === 'issued' ? bank : null, sayadId: s || null, series: series.trim() || null, branch: branch.trim() || null, accountNo: accountNo.trim() || null, drawer: dir === 'received' ? drawer.trim() || null : null } }); invalidate('finance'); onClose(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={T.number} value={number} onChange={setNumber} dir="ltr" />
         {dir === 'received' ? <TextField label={T.bankName} value={bankName} onChange={setBankName} /> : <SelectField label={T.drawnOn} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}
@@ -217,6 +304,9 @@ function ChequeDialog({ le, dir, banks, decimals, onClose }: { le: string; dir: 
         <TextField label={T.amount} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" />
         <TextField label={T.partyAccount} value={party} onChange={setParty} inputMode="numeric" dir="ltr" />
         <TextField label={T.detail} value={detail} onChange={setDetail} dir="ltr" />
+        <TextField label={T.sayad} value={sayadId} onChange={setSayad} dir="ltr" inputMode="numeric" error={s && !/^\d{16}$/.test(s) ? T.sayadHelp : undefined} />
+        <TextField label={T.series} value={series} onChange={setSeries} dir="ltr" />
+        {dir === 'received' && <><TextField label={T.branch} value={branch} onChange={setBranch} /><TextField label={T.accountNo} value={accountNo} onChange={setAccountNo} dir="ltr" /><TextField label={T.drawer} value={drawer} onChange={setDrawer} /></>}
       </div>
     </FormDialog>
   );

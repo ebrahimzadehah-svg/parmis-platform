@@ -15,7 +15,12 @@ const dets = z.array(z.string().trim().max(20).nullable()).max(4).optional();
 const accountBody = z.strictObject({ code: z.string().trim().min(1).max(20), name: z.string().trim().min(1).max(200), kind: z.enum(['bank', 'cash', 'petty']), custodianUserId: uuid.nullable().optional(), ceiling: z.string().regex(/^\d{1,20}(\.\d{1,4})?$/).nullable().optional(), ledgerAccount: code, bankName: z.string().trim().max(120).nullable().optional(), accountNo: z.string().trim().max(60).nullable().optional(), iban: z.string().trim().max(40).nullable().optional(), active: z.boolean().optional() });
 const settingsBody = z.strictObject({ receivable: code, inCollection: code, payable: code });
 const txnBody = z.strictObject({ kind: z.enum(['receipt', 'payment', 'transfer']), date, treasuryId: uuid, toTreasuryId: uuid.nullable().optional(), counterAccount: code.nullable().optional(), counterDetails: dets, amount, method: z.enum(['cash', 'transfer', 'card', 'other']), reference: z.string().trim().max(120).nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
-const chequeBody = z.strictObject({ direction: z.enum(['received', 'issued']), number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable(), dueDate: date, date, amount, partyAccount: code, partyDetails: dets, treasuryId: uuid.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
+/* F-9a: the Sayad identifier and the other fields printed on a cheque */
+const chequeFields = { sayadId: z.string().trim().max(40).nullable().optional(), series: z.string().trim().max(20).nullable().optional(), branch: z.string().trim().max(120).nullable().optional(), accountNo: z.string().trim().max(60).nullable().optional(), drawer: z.string().trim().max(200).nullable().optional() };
+const chequeBody = z.strictObject({ ...chequeFields, direction: z.enum(['received', 'issued']), number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable(), dueDate: date, date, amount, partyAccount: code, partyDetails: dets, treasuryId: uuid.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
+const replaceBody = z.strictObject({ ...chequeFields, number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable().optional(), dueDate: date, date, amount, note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
+const bookBody = z.strictObject({ treasuryId: uuid, series: z.string().trim().max(20).nullable().optional(), firstNo: z.string().regex(/^\d{1,15}$/), leaves: z.number().int().min(1).max(500), sayad: z.boolean(), receivedOn: date.nullable().optional(), note: z.string().trim().max(300).nullable().optional() });
+const spoilBody = z.strictObject({ number: z.string().regex(/^\d{1,15}$/), reason: z.string().trim().min(2).max(300), date });
 const stepBody = z.strictObject({ step: z.enum(['deposit', 'clear', 'bounce', 'return', 'endorse', 'cancel']), date, treasuryId: uuid.nullable().optional(), endorseeAccount: code.nullable().optional(), endorseeDetails: dets, note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
 
 const col = z.number().int().min(1).max(50);
@@ -49,6 +54,21 @@ export class TreasuryController {
 
   @Post('entities/:le/cheques') @Authenticated()
   addCheque(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(chequeBody)) b: z.infer<typeof chequeBody>) { return this.treasury.addCheque(ctx, le, b); }
+
+  @Post('cheques/:id/replace') @Authenticated() @HttpCode(200)
+  replace(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(replaceBody)) b: z.infer<typeof replaceBody>) { return this.treasury.replaceCheque(ctx, id, b); }
+
+  @Get('entities/:le/cheque-books') @Authenticated()
+  books(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.treasury.books(ctx, le); }
+
+  @Post('entities/:le/cheque-books') @Authenticated()
+  addBook(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(bookBody)) b: z.infer<typeof bookBody>) { return this.treasury.addBook(ctx, le, b); }
+
+  @Post('cheque-books/:id/state') @Authenticated() @HttpCode(204)
+  async bookState(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ state: z.enum(['active', 'closed']) }))) b: { state: 'active' | 'closed' }) { await this.treasury.setBook(ctx, id, b.state); }
+
+  @Post('cheque-books/:id/spoil') @Authenticated() @HttpCode(204)
+  async spoil(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(spoilBody)) b: z.infer<typeof spoilBody>) { await this.treasury.spoilLeaf(ctx, id, b); }
 
   @Post('cheques/:id/step') @Authenticated() @HttpCode(200)
   step(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(stepBody)) b: z.infer<typeof stepBody>) { return this.treasury.chequeStep(ctx, id, b); }

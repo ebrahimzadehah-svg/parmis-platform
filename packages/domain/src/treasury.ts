@@ -18,17 +18,17 @@ export function treasuryLines(kind: TreasuryKind, amount: string, treasury: Post
 
 /* ---------------------------------------------------------------- cheques */
 export type ChequeDirection = 'received' | 'issued';
-export type ChequeState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled';
-export type ChequeStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel';
+export type ChequeState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled' | 'replaced';
+export type ChequeStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace';
 
 /* the allowed steps of each state (received: in hand → in collection → cleared | bounced → back in hand…; issued:
    issued → cleared | cancelled). A final state takes no step. */
 const FLOW: Record<ChequeState, Partial<Record<ChequeStep, ChequeState>>> = {
-  'in-hand': { deposit: 'in-collection', clear: 'cleared', return: 'returned', endorse: 'endorsed' },
+  'in-hand': { deposit: 'in-collection', clear: 'cleared', return: 'returned', endorse: 'endorsed', replace: 'replaced' },
   'in-collection': { clear: 'cleared', bounce: 'bounced' },
-  bounced: { deposit: 'in-collection', return: 'returned', endorse: 'endorsed' },
-  issued: { clear: 'cleared', cancel: 'cancelled' },
-  cleared: {}, returned: {}, endorsed: {}, cancelled: {},
+  bounced: { deposit: 'in-collection', return: 'returned', endorse: 'endorsed', replace: 'replaced' },
+  issued: { clear: 'cleared', cancel: 'cancelled', replace: 'replaced' },
+  cleared: {}, returned: {}, endorsed: {}, cancelled: {}, replaced: {},
 };
 export function chequeNext(state: ChequeState, step: ChequeStep): ChequeState | null { return FLOW[state][step] ?? null; }
 export function chequeSteps(state: ChequeState): ChequeStep[] { return Object.keys(FLOW[state]) as ChequeStep[]; }
@@ -72,6 +72,17 @@ export function chequeStepLines(state: ChequeState, step: ChequeStep, c: ChequeM
     case 'endorse': return c.endorsee ? { to, lines: [line(c.endorsee, a, '0', description), line(acc.receivable, '0', a, description)] } : { issue: 'endorsee' };
     default: return { issue: 'step' };
   }
+}
+
+/* F-9a TR-12: a cheque replaced by another (a new date or amount agreed with the party): the old one leaves as if
+   returned (received) or cancelled (issued), and the new one enters, in one voucher; a different amount stays on the
+   party's account. Only from a state that still holds the cheque (in hand, bounced; issued). */
+export function chequeReplaceLines(state: ChequeState, old: ChequeMove, next: ChequeMove, acc: ChequeAccounts, description: string | null): TreasuryLine[] | null {
+  if (chequeNext(state, 'replace') !== 'replaced' || old.direction !== next.direction) return null;
+  const out = old.direction === 'received'
+    ? [line(old.party, old.amount, '0', description), line(acc.receivable, '0', old.amount, description)]
+    : [line(acc.payable, old.amount, '0', description), line(old.party, '0', old.amount, description)];
+  return [...out, ...chequeOpenLines(next, acc, description)];
 }
 
 /* the usual cheque accounts of the Iranian standard chart (the company may change them); France: set by the company */

@@ -3235,6 +3235,38 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('treasury: posted, the bank holds the receipt and the cheque less the transfer and the issued cheque; the cash box the transfer less the payment; the cheque accounts are back to zero (ADR-064)',
         ov.accounts.find((a) => a.code === 'B01')?.balance === '11100000' && ov.accounts.find((a) => a.code === 'C01')?.balance === '300000' && close('111202') === 0 && close('111204') === 0 && close('211002') === 0,
         JSON.stringify({ b: ov.accounts.map((a) => [a.code, a.balance]), r: close('111202'), c: close('111204'), p: close('211002') }));
+      {
+        /* ---------- F-9a: cheque books, Sayad identifier, replacement (TR-02, TR-05, TR-12) ---------- */
+        const bk = { treasuryId: b01.id, firstNo: '5001', leaves: 10, sayad: true };
+        const bookDenied = await slug(tr.addBook(ctxOf(rep2), le, bk));
+        const book = await tr.addBook(ctxOf(pm), le, bk);
+        const overlap = await slug(tr.addBook(ctxOf(pm), le, { ...bk, firstNo: '5008' }));
+        const IC = (number: string) => ({ direction: 'issued' as const, number, bankName: null, dueDate: '2026-05-28', date: '2026-05-20', amount: '700000', partyAccount: '211001', partyDetails: ['S-001'], treasuryId: b01.id });
+        const notALeaf = await slug(tr.addCheque(ctxOf(rep2), le, IC('4000')));
+        const i1 = await tr.addCheque(ctxOf(rep2), le, IC('5001'));
+        await tr.spoilLeaf(ctxOf(rep2), book.id, { number: '5002', reason: 'Torn', date: '2026-05-20' });
+        const spoiledUse = await slug(tr.addCheque(ctxOf(rep2), le, IC('5002')));
+        const iv = async (id: string, dir: 'issued' | 'received') => (await tr.cheques(ctxOf(rep2), le, { direction: dir })).items.find((x) => x.id === id)!;
+        const i2 = await tr.replaceCheque(ctxOf(rep2), i1.id, { number: '5003', dueDate: '2026-06-28', date: '2026-05-21', amount: '700000', expectedVersion: (await iv(i1.id, 'issued')).version });
+        const cancel2 = await tr.chequeStep(ctxOf(rep2), i2.id, { step: 'cancel', date: '2026-05-22', expectedVersion: (await iv(i2.id, 'issued')).version });
+        const bl = (await tr.books(ctxOf(rep2), le)).items.find((x) => x.id === book.id)!;
+        const RC = (number: string, sayadId: string | null) => ({ direction: 'received' as const, number, bankName: 'Melli', dueDate: '2026-05-30', date: '2026-05-20', amount: '600000', partyAccount: '111201', partyDetails: ['C-010'], sayadId });
+        const badSayad = await slug(tr.addCheque(ctxOf(rep2), le, RC('CH-300', '123')));
+        const r1 = await tr.addCheque(ctxOf(rep2), le, RC('CH-200', '۱۱۱۱ ۲۲۲۲ ۳۳۳۳ ۴۴۴۴'));
+        const dupSayad = await slug(tr.addCheque(ctxOf(rep2), le, RC('CH-201', '1111222233334444')));
+        const r2 = await tr.replaceCheque(ctxOf(rep2), r1.id, { number: 'CH-202', sayadId: '1111222233335555', dueDate: '2026-06-30', date: '2026-05-21', amount: '600000', expectedVersion: (await iv(r1.id, 'received')).version });
+        const ret = await tr.chequeStep(ctxOf(rep2), r2.id, { step: 'return', date: '2026-05-22', expectedVersion: (await iv(r2.id, 'received')).version });
+        const old = await iv(r1.id, 'received'); const nw = await iv(r2.id, 'received');
+        const again = await slug(tr.replaceCheque(ctxOf(rep2), r1.id, { number: 'CH-203', dueDate: '2026-06-30', date: '2026-05-21', amount: '600000', expectedVersion: old.version }));
+        for (const vId of [i1.voucherId, i2.voucherId, cancel2.voucherId, r1.voucherId, r2.voucherId, ret.voucherId]) { await fin.step(ctxOf(planner), vId, 'check', null, await vv(vId)); await fin.step(ctxOf(pm), vId, 'post', null, await vv(vId)); }
+        const t9 = await fin.trial(ctxOf(pm), le, { from: '2026-05-01', to: '2026-06-30' });
+        const c9 = (code: string) => { const x = t9.rows.find((r) => r.code === code); return x ? Number(x.closingDebit) - Number(x.closingCredit) : 0; };
+        record('treasury: cheque books control the leaves of a bank (a number outside every book, a spoiled leaf and an overlapping book are refused; used, spoiled and free are counted); the Sayad identifier has sixteen digits and is used once; a cheque is replaced by a new one linked to it, once, and the notes accounts net to zero (F-9a TR-02, TR-05, TR-12)',
+          bookDenied === 'permission-denied' && overlap === 'book-overlap' && notALeaf === 'cheque-leaf' && spoiledUse === 'cheque-leaf' && bl.used === 2 && bl.spoiled === 1 && bl.free === 7 && bl.nextFree === '5004'
+            && badSayad === 'validation' && dupSayad === 'duplicate-sayad' && old.state === 'replaced' && old.replacedById === r2.id && nw.replacesId === r1.id && nw.sayadId === '1111222233335555' && (await iv(r1.id, 'received')).sayadId === '1111222233334444'
+            && again === 'invalid-state' && nw.state === 'returned' && c9('111202') === 0 && c9('211002') === 0,
+          JSON.stringify({ bookDenied, overlap, notALeaf, spoiledUse, leaves: [bl.used, bl.spoiled, bl.free, bl.nextFree], badSayad, dupSayad, old: old.state, again, r: c9('111202'), p: c9('211002') }));
+      }
       /* ---------- F-2b: bank reconciliation (ADR-065) ---------- */
       const { BankReconciliationService } = await import('./modules/finance/application/bank-reconciliation.service');
       const br = app.get(BankReconciliationService);
