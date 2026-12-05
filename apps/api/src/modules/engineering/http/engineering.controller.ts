@@ -18,6 +18,7 @@ const docBody = {
   plannedOn: date.nullable().optional(), clientApproval: z.boolean().nullable().optional(),
 };
 const createDoc = z.strictObject(docBody);
+const importBody = z.strictObject({ dryRun: z.boolean(), docs: z.array(z.strictObject({ ...docBody, row: z.number().int().min(2).max(100000), activityCode: z.string().trim().max(40).nullable().optional() })).max(5000) });
 const updateDoc = z.strictObject({ ...docBody, ...version });
 const reason = z.strictObject({ reason: z.string().trim().min(3).max(500) });
 const l3 = z.strictObject({ fa: z.string().trim().max(80), en: z.string().trim().max(80), fr: z.string().trim().max(80) });
@@ -49,6 +50,9 @@ export class EngineeringController {
   register(@Ctx() ctx: RequestContext, @Param('id', id) p: string) { return this.eng.register(ctx, p); }
   @Post('projects/:id/documents') @Authenticated() @HttpCode(201)
   createDocument(@Ctx() ctx: RequestContext, @Param('id', id) p: string, @Body(new ZodPipe(createDoc)) b: z.infer<typeof createDoc>) { return this.eng.createDocument(ctx, p, b); }
+  /* the register from an Excel sheet: a preview (dryRun), then the import */
+  @Post('projects/:id/documents/import') @Authenticated() @HttpCode(200)
+  importDocuments(@Ctx() ctx: RequestContext, @Param('id', id) p: string, @Body(new ZodPipe(importBody)) b: z.infer<typeof importBody>) { return this.eng.importDocuments(ctx, p, b); }
   @Get('projects/:id/settings') @Authenticated()
   getSettings(@Ctx() ctx: RequestContext, @Param('id', id) p: string) { return this.eng.getSettings(ctx, p); }
   @Put('projects/:id/settings') @Authenticated() @HttpCode(204)

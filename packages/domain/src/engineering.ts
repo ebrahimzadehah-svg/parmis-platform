@@ -299,3 +299,82 @@ export function dueDate(from: string, days: number, cal: import('./calendar').Wo
   for (let guard = 0; left > 0 && guard < 3660; guard++) { d = iso(t(d) + 86_400_000); if (isWorkday(d, cal)) left--; }
   return d;
 }
+
+/* ---------------------------------------------------------------- the register in Excel (research: Iran keeps its MDR in Excel) */
+/* The columns of a register sheet, recognised by their header in Persian, English or French (any case, any spacing); a
+   sheet written by PAX reads back as it was. */
+export type MdrField = 'number' | 'clientNumber' | 'title' | 'discipline' | 'docType' | 'originator' | 'weight' | 'plannedOn' | 'activity';
+const MDR_HEADERS: Record<MdrField, string[]> = {
+  number: ['number', 'document number', 'doc no', 'doc. no.', 'شماره', 'شماره مدرک', 'شماره‌ی مدرک', 'numéro', 'numéro du document', 'n° document'],
+  clientNumber: ['client number', "client's number", 'client no', 'شماره کارفرما', 'شماره‌ی کارفرما', 'numéro du client', 'n° client'],
+  title: ['title', 'document title', 'عنوان', 'عنوان مدرک', 'titre'],
+  discipline: ['discipline', 'disc', 'رشته', 'discipline'],
+  docType: ['type', 'document type', 'doc type', 'نوع', 'نوع مدرک', 'type de document'],
+  originator: ['prepared by', 'originator', 'تهیه‌کننده', 'تهیه کننده', 'établi par', 'emetteur', 'émetteur'],
+  weight: ['weight', 'وزن', 'poids'],
+  plannedOn: ['planned issue', 'planned first issue', 'planned date', 'تاریخ برنامه‌ای', 'صدور برنامه‌ای', 'تاریخ برنامه‌ای صدور اول', 'émission prévue', 'première émission prévue'],
+  activity: ['activity', 'schedule activity', 'activity code', 'فعالیت', 'فعالیت برنامه', 'کد فعالیت', 'tâche', 'tâche du planning', 'activité'],
+};
+const norm = (s: string) => s.trim().toLowerCase().replace(/[‌\s._-]+/g, ' ').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').trim();
+export function mdrMapping(headers: readonly string[]): (MdrField | null)[] {
+  const seen = new Set<MdrField>();
+  return headers.map((h) => {
+    const n = norm(h);
+    const f = (Object.keys(MDR_HEADERS) as MdrField[]).find((k) => !seen.has(k) && MDR_HEADERS[k].some((x) => norm(x) === n)) ?? null;
+    if (f) seen.add(f);
+    return f;
+  });
+}
+/* the document types and originators also read in the three languages */
+const TYPE_WORDS: Record<string, string[]> = {
+  drawing: ['drawing', 'dwg', 'نقشه', 'plan'], specification: ['specification', 'spec', 'مشخصات فنی', 'spécification'], calculation: ['calculation', 'calc', 'دفترچه محاسبات', 'محاسبات', 'note de calcul'],
+  datasheet: ['datasheet', 'data sheet', 'دیتاشیت', 'fiche technique'], report: ['report', 'گزارش', 'rapport'], 'vendor-document': ['vendor document', 'vendor', 'مدرک فروشنده', 'document fournisseur'],
+  'method-statement': ['method statement', 'روش اجرا', 'mode opératoire'], procedure: ['procedure', 'دستورالعمل', 'procédure'], list: ['list', 'فهرست', 'liste'], model: ['model', 'مدل', 'maquette'], other: ['other', 'سایر', 'autre'],
+};
+const ORIG_WORDS: Record<string, string[]> = { own: ['own', 'our team', 'تیم خودمان', 'خودمان', 'notre équipe'], client: ['client', 'کارفرما'], vendor: ['vendor', 'فروشنده', 'fournisseur'], subcontractor: ['subcontractor', 'پیمانکار جزء', 'sous traitant', 'sous-traitant'] };
+const wordOf = (table: Record<string, string[]>, v: string) => { const n = norm(v); return (Object.keys(table).find((k) => k === n || table[k]!.some((w) => norm(w) === n)) ?? null); };
+export interface MdrRow { row: number; number: string; clientNumber: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight: number | null; plannedOn: string | null; activityCode: string | null }
+export type MdrIssue = { row: number; field: MdrField | 'sheet'; code: 'no-number-column' | 'no-title-column' | 'required' | 'number' | 'discipline' | 'type' | 'originator' | 'weight' | 'date' | 'duplicate' };
+/* Reads a sheet: the first row is the header; empty rows are skipped; digits may be Persian; dates are YYYY-MM-DD. Each
+   problem names its row (as Excel numbers it) and field; a row with a problem is not imported. */
+export function mdrFromRows(rows: readonly (readonly string[])[]): { docs: MdrRow[]; issues: MdrIssue[] } {
+  const issues: MdrIssue[] = [];
+  const header = rows[0] ?? [];
+  const map = mdrMapping(header);
+  if (!map.includes('number')) issues.push({ row: 1, field: 'sheet', code: 'no-number-column' });
+  if (!map.includes('title')) issues.push({ row: 1, field: 'sheet', code: 'no-title-column' });
+  if (issues.length) return { docs: [], issues };
+  const latin = (s: string) => s.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+  const docs: MdrRow[] = []; const numbers = new Set<string>();
+  rows.slice(1).forEach((cells, k) => {
+    const row = k + 2;
+    const get = (f: MdrField) => { const i = map.indexOf(f); return i < 0 ? '' : latin(String(cells[i] ?? '')).trim(); };
+    if (!cells.some((c) => String(c ?? '').trim())) return;
+    const bad = (field: MdrField, code: MdrIssue['code']) => { issues.push({ row, field, code }); return true; };
+    const number = get('number').toUpperCase(); const title = get('title');
+    let fail = false;
+    if (!number) fail = bad('number', 'required') || fail;
+    else if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(number)) fail = bad('number', 'number') || fail;
+    else if (numbers.has(number)) fail = bad('number', 'duplicate') || fail;
+    if (!title) fail = bad('title', 'required') || fail;
+    const discipline = (get('discipline') || 'GN').toUpperCase();
+    if (!/^[A-Z]{2,10}$/.test(discipline)) fail = bad('discipline', 'discipline') || fail;
+    const docType = get('docType') ? wordOf(TYPE_WORDS, get('docType')) : 'drawing';
+    if (!docType) fail = bad('docType', 'type') || fail;
+    const originator = get('originator') ? wordOf(ORIG_WORDS, get('originator')) : 'own';
+    if (!originator) fail = bad('originator', 'originator') || fail;
+    const w = get('weight'); const weight = w ? Number(w.replace(',', '.')) : null;
+    if (w && !(weight! > 0 && weight! <= 100000)) fail = bad('weight', 'weight') || fail;
+    const plannedOn = get('plannedOn') || null;
+    if (plannedOn && !/^\d{4}-\d{2}-\d{2}$/.test(plannedOn)) fail = bad('plannedOn', 'date') || fail;
+    if (number) numbers.add(number);
+    if (!fail) docs.push({ row, number, clientNumber: get('clientNumber') || null, title, discipline, docType: docType!, originator: originator as MdrRow['originator'], weight, plannedOn, activityCode: get('activity') || null });
+  });
+  return { docs, issues };
+}
+/* writes the register: the same columns, so the sheet can be edited and read back */
+export function mdrToRows(docs: readonly { number: string; clientNumber: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; activityCode: string | null; rev: string | null; status: string; progress: number }[],
+  labels: Record<MdrField | 'rev' | 'status' | 'progress', string>): (string | number | null)[][] {
+  const cols: (MdrField | 'rev' | 'status' | 'progress')[] = ['number', 'clientNumber', 'title', 'discipline', 'docType', 'originator', 'weight', 'plannedOn', 'activity', 'rev', 'status', 'progress'];
+  return [cols.map((c) => labels[c]), ...docs.map((d) => [d.number, d.clientNumber, d.title, d.discipline, d.docType, d.originator, d.weight, d.plannedOn, d.activityCode, d.rev, d.status, Math.round(d.progress * 100)])];
+}

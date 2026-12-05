@@ -225,6 +225,36 @@ export class EngineeringService {
     });
     return { id };
   }
+  /* The register from an Excel sheet (read in the browser by the domain's mdrFromRows): a preview first, then the same
+     rows created in one transaction. A number already in the project is reported and left as it is (an import never
+     overwrites a document), so importing the same sheet twice creates nothing the second time. */
+  async importDocuments(ctx: RequestContext, projectId: string, b: { docs: (DocumentInput & { row: number; activityCode?: string | null })[]; dryRun: boolean }) {
+    const a = await this.access(ctx, projectId);
+    if (!a.manage) throw denied('Registering documents');
+    const settings = await this.settings(a.db, projectId);
+    const existing = new Set((await a.db.selectFrom('eng_documents').select('number').where('project_id', '=', toBin(projectId)).execute()).map((d) => String(d.number).toUpperCase()));
+    const acts = await this.schedule.linkableActivities(a.db, projectId);
+    const issues: { row: number; field: string; code: string }[] = []; const exists: string[] = []; const ready: (DocumentInput & { row: number })[] = [];
+    for (const d of b.docs) {
+      if (existing.has(d.number.trim().toUpperCase())) { exists.push(d.number); continue; }
+      try { this.checkDoc(d); } catch { issues.push({ row: d.row, field: 'document', code: 'invalid' }); continue; }
+      let activityId: string | null = null;
+      if (d.activityCode) { const x = acts.find((y) => y.code.toLowerCase() === d.activityCode!.toLowerCase()); if (!x) { issues.push({ row: d.row, field: 'activity', code: 'unknown-activity' }); continue; } activityId = x.id; }
+      ready.push({ ...d, activityId });
+    }
+    if (b.dryRun || !ready.length) return { created: [] as string[], willCreate: ready.map((d) => d.number), exists, issues };
+    await a.db.transaction().execute(async (trx) => {
+      for (const d of ready) {
+        const id = uuidv7();
+        await trx.insertInto('eng_documents').values({ id: toBin(id), project_id: toBin(projectId), number: d.number.trim(), client_number: d.clientNumber?.trim() || null, activity_id: d.activityId ? toBin(d.activityId) : null, title: d.title.trim(), discipline: d.discipline, doc_type: d.docType, originator: d.originator,
+          weight: d.weight ?? null, planned_on: d.plannedOn || null, client_approval: settings.clientApproval, status: 'active', history: this.hist(null, a.me, 'import', `row ${d.row}`), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'engineering.documents.imported', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { created: ready.length, exists: exists.length } });
+      await this.progress(trx, ctx, projectId, ready.map((d) => d.activityId ?? null), a.me);
+    });
+    return { created: ready.map((d) => d.number), willCreate: [] as string[], exists, issues };
+  }
+
   /* the number is fixed from the first issue: what was sent under it stays traceable */
   async updateDocument(ctx: RequestContext, id: string, b: DocumentInput & { expectedVersion: number }): Promise<void> {
     const db0 = this.database.tenant(ctx);

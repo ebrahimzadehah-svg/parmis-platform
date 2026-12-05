@@ -3,7 +3,8 @@
    usable for construction and the project's settings. The rules are the server's (@pax/domain engineering.ts): the page
    shows the review status and the construction verdict the server derives, never its own. */
 import { useEffect, useState } from 'react';
-import { BadgeCheck, CheckCircle2, FileText, FolderKanban, HardHat, Plus, Send } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, Download, FileText, FolderKanban, HardHat, Plus, Send, Upload } from 'lucide-react';
+import { mdrFromRows, mdrToRows, readXlsx, writeXlsx, type MdrIssue, type MdrRow } from '@pax/domain';
 import { Badge, BarChart, Button, cn, EmptyState, FlowDiagram, KpiTile, Panel, RingGauge, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -169,6 +170,17 @@ function RegisterView({ projectId }: { projectId: string }) {
   const [text, setText] = useState(q);
   useEffect(() => { const h = setTimeout(() => { if (text.trim() !== q) set('q', text.trim()); }, 250); return () => clearTimeout(h); }, [text]);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const acts = useResource((signal) => api<{ items: { id: string; code: string }[] }>('GET', `/engineering/projects/${projectId}/activities`, { signal, quiet: true }), [projectId], ['engineering']);
+  /* the register as an Excel sheet with the same columns the import reads back */
+  const exportMdr = (d: Register) => {
+    const code = (id: string | null) => (id ? acts.data?.items.find((a) => a.id === id)?.code ?? null : null);
+    const rows = mdrToRows(d.items.map((i) => ({ number: i.number, clientNumber: i.clientNumber, title: i.title, discipline: i.discipline, docType: i.docType, originator: i.originator, weight: i.weight, plannedOn: i.plannedOn, activityCode: code(i.activityId), rev: i.current?.code ?? i.latest?.code ?? null, status: i.latest ? E.statuses[i.latest.status] : '', progress: i.progress })),
+      { number: E.cols.number, clientNumber: E.clientNumber, title: E.cols.title, discipline: E.cols.discipline, docType: E.cols.type, originator: E.originator, weight: E.weight, plannedOn: E.cols.planned, activity: E.activity, rev: E.cols.rev, status: E.cols.status, progress: E.cols.progress });
+    const data = writeXlsx([{ name: 'MDR', rows, rtl: document.dir === 'rtl', widths: [22, 18, 40, 10, 14, 14, 8, 12, 12, 6, 18, 10] }]);
+    const url = URL.createObjectURL(new Blob([data as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = document.createElement('a'); a.href = url; a.download = `MDR-${d.project.code}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
   return (
     <Loaded r={r}>{(d) => {
       const needle = q.toLowerCase();
@@ -177,6 +189,8 @@ function RegisterView({ projectId }: { projectId: string }) {
         <Panel flush title={E.nav.register} actions={<div className="flex flex-wrap items-end gap-2">
           <TextField label={E.search} value={text} onChange={setText} />
           <select aria-label={E.discipline} value={disc} onChange={(e) => set('disc', e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs"><option value="">{E.allDisciplines}</option>{d.disciplines.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+          <Button size="sm" variant="ghost" onClick={() => exportMdr(d)} data-export-mdr><Download className="size-3.5" />{E.excel}</Button>
+          {d.can.manage && <Button size="sm" variant="ghost" onClick={() => setImporting(true)} data-import-mdr><Upload className="size-3.5" />{E.importExcel}</Button>}
           {d.can.manage && <Button size="sm" onClick={() => setAdding(true)} data-new-doc><Plus className="size-3.5" />{E.newDoc}</Button>}
         </div>}>
           {d.items.length === 0 ? <EmptyState title={E.none} /> : items.length === 0 ? <p className="p-4 text-sm text-fg-2">{E.noneFiltered}</p> : (
@@ -198,6 +212,7 @@ function RegisterView({ projectId }: { projectId: string }) {
             </table></div>
           )}
           {adding && <DocumentDialog projectId={projectId} register={d} onClose={() => setAdding(false)} />}
+          {importing && <ImportDialog projectId={projectId} onClose={() => setImporting(false)} />}
         </Panel>
       );
     }}</Loaded>
@@ -237,6 +252,41 @@ export function DocumentDialog({ projectId, register, doc, onClose }: { projectI
         <TextField label={E.plannedOn} type="date" value={plannedOn} onChange={setPlannedOn} dir="ltr" optional />
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clientApproval} onChange={(e) => setClientApproval(e.target.checked)} />{E.clientApproval}</label>
+    </FormDialog>
+  );
+}
+
+/* the register from an Excel sheet: read here, previewed by the server (nothing written), then imported */
+function ImportDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eng;
+  const [docs, setDocs] = useState<MdrRow[] | null>(null);
+  const [issues, setIssues] = useState<{ row: number; field: string; code: string }[]>([]);
+  const [preview, setPreview] = useState<{ willCreate: string[]; exists: string[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const body = (dryRun: boolean) => ({ dryRun, docs: (docs ?? []).map((d) => ({ row: d.row, number: d.number, clientNumber: d.clientNumber, title: d.title, discipline: d.discipline, docType: d.docType, originator: d.originator, weight: d.weight, plannedOn: d.plannedOn, activityCode: d.activityCode })) });
+  const read = async (f: File) => {
+    setErr(null); setPreview(null);
+    try {
+      const r = await readXlsx(await f.arrayBuffer());
+      const x = mdrFromRows(r.rows);
+      setDocs(x.docs);
+      const p = x.docs.length ? await api<{ willCreate: string[]; exists: string[]; issues: { row: number; field: string; code: string }[] }>('POST', `/engineering/projects/${projectId}/documents/import`, { body: { dryRun: true, docs: x.docs.map((d) => ({ row: d.row, number: d.number, clientNumber: d.clientNumber, title: d.title, discipline: d.discipline, docType: d.docType, originator: d.originator, weight: d.weight, plannedOn: d.plannedOn, activityCode: d.activityCode })) } }) : { willCreate: [], exists: [], issues: [] };
+      setIssues([...x.issues.map((i: MdrIssue) => ({ row: i.row, field: i.field, code: i.code })), ...p.issues]);
+      setPreview({ willCreate: p.willCreate, exists: p.exists });
+    } catch (e) { setErr(engError(t, e)); }
+  };
+  return (
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.importExcel} description={E.importHelp} submitLabel={preview ? fill(E.importGo, { n: fmt.num(preview.willCreate.length) }) : E.importExcel} canSubmit={!!preview?.willCreate.length} wide
+      onSubmit={async () => { await api('POST', `/engineering/projects/${projectId}/documents/import`, { body: body(false) }); invalidate('engineering'); onClose(); }}>
+      <input type="file" accept=".xlsx,.xlsm" aria-label={E.importFile} onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); }} data-import-file />
+      {err && <Alert>{err}</Alert>}
+      {preview && (
+        <div className="grid gap-2 text-sm" data-import-preview>
+          <p><span className="num font-semibold" data-will-create>{fmt.num(preview.willCreate.length)}</span> {E.importNew} · <span className="num" data-exists>{fmt.num(preview.exists.length)}</span> {E.importExists} · <span className={cn('num', issues.length && 'text-danger')} data-issues>{fmt.num(issues.length)}</span> {E.importIssues}</p>
+          {issues.length > 0 && <ul className="max-h-48 overflow-auto rounded-lg border border-line text-xs" data-issue-list>{issues.map((i, k) => <li key={k} className="border-b border-line px-2 py-1 last:border-0">{fill(E.importRow, { n: fmt.num(i.row) })}: {(E.importCodes as Record<string, string>)[i.code] ?? i.code}</li>)}</ul>}
+        </div>
+      )}
     </FormDialog>
   );
 }

@@ -76,6 +76,13 @@ export const engineeringRoutes = [
     S.docs.push(d); return [201, { id: d.id }];
   }],
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, () => [200, { items: [{ id: 'act-e1', code: 'E1', name: 'طراحی سازه', plannedStart: '2026-05-01', plannedFinish: '2026-08-30', progress: 40, drivenByDocuments: true }] }]],
+  ['POST', /^\/engineering\/projects\/[^/]+\/documents\/import$/, (_u, raw) => {
+    const b = body(raw); const have = new Set(S.docs.map((d) => d.number.toUpperCase()));
+    const exists = []; const ready = []; const issues = [];
+    for (const d of b.docs) { if (have.has(d.number.toUpperCase())) exists.push(d.number); else if (d.activityCode && d.activityCode !== 'E1') issues.push({ row: d.row, field: 'activity', code: 'unknown-activity' }); else ready.push(d); }
+    if (!b.dryRun) for (const d of ready) S.docs.push({ id: nid('d'), number: d.number, clientNumber: d.clientNumber ?? null, activityId: d.activityCode ? 'act-e1' : null, title: d.title, discipline: d.discipline, docType: d.docType, originator: d.originator, weight: d.weight ?? null, plannedOn: d.plannedOn ?? null, clientApproval: true, status: 'active', cancelReason: null, history: [hist('import')], version: 1 });
+    return [200, { created: b.dryRun ? [] : ready.map((d) => d.number), willCreate: b.dryRun ? ready.map((d) => d.number) : [], exists, issues }];
+  }],
   ['GET', /^\/engineering\/projects\/[^/]+\/settings$/, () => [200, { settings: S.settings, can: { manage: true } }]],
   ['PUT', /^\/engineering\/projects\/[^/]+\/settings$/, (_u, raw) => { const b = body(raw); const issues = dom.codeSetIssues(b.codes ?? []); if (issues.length) return problem(400, 'validation', 'The code set is not sound', issues.map((x) => `codes:${x}`)); S.settings = b; return [204, null]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/comments$/, () => [200, { items: S.comments.map((c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); return { ...c, documentNumber: d.number, documentTitle: d.title, revisionCode: r.code }; }), names: {}, can: { manage: true, close: true } }]],

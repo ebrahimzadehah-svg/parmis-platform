@@ -167,3 +167,25 @@ test('a code set that stops the work while counting as approval is refused with 
   await page.locator('[data-save-settings]').click();
   await expect(page.locator('[data-eng-settings] [role="alert"]')).toBeVisible();
 });
+
+test('the register to Excel and back: download, then import with a preview that names each problem row', async ({ page }) => {
+  await page.goto('/?lang=en#/eng?view=register');
+  const dl = page.waitForEvent('download');
+  await page.locator('[data-export-mdr]').click();
+  expect((await dl).suggestedFilename()).toBe('MDR-A.xlsx');
+  /* a sheet as a document controller keeps it: Persian headers, one new drawing, one already in the project, one bad row */
+  const { writeXlsx } = await import('../../packages/domain/src/io/xlsx');
+  const xlsx = writeXlsx([{ name: 'MDR', rows: [
+    ['شماره مدرک', 'عنوان', 'رشته', 'نوع', 'کد فعالیت'],
+    ['A-CV-DWG-020', 'نقشه‌ی محوطه', 'CV', 'نقشه', 'E1'],
+    ['A-ST-DWG-001', 'Already there', 'ST', 'drawing', ''],
+    ['A-CV-DWG-021', 'Bad type', 'CV', 'poster', ''],
+  ] }]);
+  await page.locator('[data-import-mdr]').click();
+  await page.locator('[data-import-file]').setInputFiles({ name: 'mdr.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(xlsx) });
+  await expect(page.locator('[data-will-create]')).toHaveText('1');
+  await expect(page.locator('[data-exists]')).toHaveText('1');
+  await expect(page.locator('[data-issue-list]')).toContainText('Row 4');
+  await page.getByRole('dialog').getByRole('button', { name: 'Import 1 documents' }).click();
+  await expect(page.locator('[data-doc="A-CV-DWG-020"]')).toBeVisible();
+});

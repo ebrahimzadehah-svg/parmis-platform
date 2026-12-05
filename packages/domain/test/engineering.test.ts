@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activityFromDocuments, dueDate, CODE_PRESETS, codeSetIssues, CREDIT_PRESETS, creditIssues, creditsFor, clientCodeEffect, commentTarget, completedOn, constructionUse, currentRevision, documentProgress, finalApproval, nextRevCode, referenceStale,
+  activityFromDocuments, dueDate, mdrFromRows, mdrToRows, CODE_PRESETS, codeSetIssues, CREDIT_PRESETS, creditIssues, creditsFor, clientCodeEffect, commentTarget, completedOn, constructionUse, currentRevision, documentProgress, finalApproval, nextRevCode, referenceStale,
   registerProgress, revCodeIssue, reviewStatus, revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type RevFacts,
 } from '../src/engineering';
 
@@ -208,5 +208,34 @@ describe('due dates in calendar or working days', () => {
     expect(dueDate('2026-03-02', 10, fr)).toBe('2026-03-16');
     /* Thursday 19 March 2026 + 3 Iranian working days: Saturday 21 is a holiday, Friday off → 22, 23, 24 */
     expect(dueDate('2026-03-19', 3, ir)).toBe('2026-03-24');
+  });
+});
+
+describe('the register in Excel', () => {
+  it('reads Persian headers and Persian digits, maps types and originators in any language, reports each bad row', () => {
+    const { docs, issues } = mdrFromRows([
+      ['شماره مدرک', 'عنوان', 'رشته', 'نوع', 'وزن', 'تاریخ برنامه‌ای', 'کد فعالیت', 'شماره کارفرما'],
+      ['a-st-dwg-001', 'نقشه‌ی فونداسیون', 'st', 'نقشه', '۳', '2026-06-01', 'E1', 'CL-001'],
+      ['A-ST-CAL-002', 'محاسبات', 'ST', 'note de calcul', '', '', '', ''],
+      ['', '', '', '', '', '', '', ''],
+      ['A-ST-DWG-001', 'Duplicate', 'ST', 'drawing', '', '', '', ''],
+      ['A-X-3', 'Bad type', 'ST', 'poster', 'x', '01/06/2026', '', ''],
+    ]);
+    expect(docs.map((d) => [d.row, d.number, d.docType, d.weight, d.activityCode])).toEqual([[2, 'A-ST-DWG-001', 'drawing', 3, 'E1'], [3, 'A-ST-CAL-002', 'calculation', null, null]]);
+    expect(docs[0]).toMatchObject({ discipline: 'ST', clientNumber: 'CL-001', plannedOn: '2026-06-01', originator: 'own' });
+    expect(issues).toEqual([
+      { row: 5, field: 'number', code: 'duplicate' },
+      { row: 6, field: 'docType', code: 'type' }, { row: 6, field: 'weight', code: 'weight' }, { row: 6, field: 'plannedOn', code: 'date' },
+    ]);
+  });
+  it('a sheet without a number or a title column is refused as a whole', () => {
+    expect(mdrFromRows([['Name', 'Foo'], ['x', 'y']]).issues.map((i) => i.code)).toEqual(['no-number-column', 'no-title-column']);
+  });
+  it('what PAX writes reads back the same', () => {
+    const labels = { number: 'Number', clientNumber: "Client's number", title: 'Title', discipline: 'Discipline', docType: 'Type', originator: 'Prepared by', weight: 'Weight', plannedOn: 'Planned issue', activity: 'Activity', rev: 'Rev', status: 'Status', progress: 'Progress' };
+    const rows = mdrToRows([{ number: 'A-1', clientNumber: null, title: 'T', discipline: 'CV', docType: 'report', originator: 'vendor', weight: 2, plannedOn: '2026-01-01', activityCode: 'E1', rev: 'B', status: 'issued', progress: 0.6 }], labels);
+    const back = mdrFromRows(rows.map((r) => r.map((c) => (c === null ? '' : String(c)))));
+    expect(back.issues).toEqual([]);
+    expect(back.docs[0]).toMatchObject({ number: 'A-1', docType: 'report', originator: 'vendor', weight: 2, activityCode: 'E1' });
   });
 });
