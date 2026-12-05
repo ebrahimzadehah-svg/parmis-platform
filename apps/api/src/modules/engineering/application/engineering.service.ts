@@ -172,7 +172,8 @@ export class EngineeringService {
   /* The owner's option (1405/09/15): a project may let the client's or consultant's people answer in PAX. They hold only
      engineering.external.review on the project and see only the transmittals sent to them in PAX, the revisions on them
      with their files and the client's own comments: never the register, drafts, internal comments or other projects. */
-  private async reviewProjects(ctx: RequestContext): Promise<string[]> {
+  /* shared with the query service (E-2b) */
+  async reviewProjects(ctx: RequestContext): Promise<string[]> {
     const f = await this.authz.scopeFilter(ctx, 'engineering.external.review');
     return f.none ? [] : f.projectIds;
   }
@@ -231,7 +232,7 @@ export class EngineeringService {
   }
   /* The activities these documents drive get their progress again from all their documents, in the same transaction
      (the outbox delivers it to project controls once committed); an activity left with no document is given back. */
-  private async withSchedule(ctx: RequestContext): Promise<boolean> {
+  async withSchedule(ctx: RequestContext): Promise<boolean> {
     const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
     return !!snap && hasEntitlement(snap, 'project-controls');
   }

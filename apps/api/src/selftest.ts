@@ -3950,6 +3950,61 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     record('engineering E-2a: the client\'s document received for information enters the register as the client\'s, current at once, with nothing to review (ADR-089)',
       clv.document.originator === 'client' && clv.revisions[0]?.state === 'issued' && clv.current === cl.revisionId && !clv.vendorReview, JSON.stringify({ o: clv.document.originator, st: clv.revisions[0]?.state }));
 
+    /* ---------- E-2b: technical queries (RFI / TQ): internal from site, outgoing to the client, a change proposed to project controls (ADR-089) ---------- */
+    const { QueryService } = await import('./modules/engineering/public-api');
+    const { ChangeService } = await import('./modules/project-controls/application/change.service');
+    const qs = app.get(QueryService);
+    const supOut = await slug(qs.create(ctxOf(sup), pA, { direction: 'outgoing', party: 'Client', subject: 'x', question: 'y', discipline: 'ST' }));
+    const iq = await qs.create(ctxOf(sup), pA, { direction: 'internal', subject: 'Anchor bolts clash with rebar', question: 'At axis C4 the anchor bolts clash with the top rebar; may the bolts move 50 mm?', proposal: 'Move the bolts 50 mm east', discipline: 'ST', refs: [{ documentId: doc.id }] });
+    const iqv = await qs.get(ctxOf(sup), iq.id);
+    const curDoc = (await eng.document(ctxOf(dcc), doc.id)).current;
+    const supAnswers = await slug(qs.step(ctxOf(sup), iq.id, { step: 'answer', answer: 'ok', expectedVersion: iqv.query.version }));
+    await qs.step(ctxOf(lead), iq.id, { step: 'answer', answer: 'Yes, move them 50 mm east; the plate is revised in the next revision.', revisionNeeded: true, expectedVersion: iqv.query.version });
+    const iqv2 = await qs.get(ctxOf(sup), iq.id);
+    await qs.step(ctxOf(sup), iq.id, { step: 'close', expectedVersion: iqv2.query.version });
+    const iqv3 = await qs.get(ctxOf(sup), iq.id);
+    const onDoc = await qs.forDocument(ctxOf(dcc), doc.id);
+    record('engineering E-2b: site raises an internal query against a drawing at its current revision, numbered and open at once with its due date; only an engineer answers it, and site closes it (ADR-089)',
+      supOut === 'permission-denied' && iq.number === 'EP-RFI-0001' && iqv.query.state === 'open' && iqv.query.ball === 'us' && !!iqv.query.dueOn && iqv.query.dueOn > iqv.query.raisedOn!
+      && iqv.query.refs[0]?.revisionId === curDoc && supAnswers === 'permission-denied' && iqv2.query.state === 'answered' && iqv2.query.ball === 'them' && iqv2.query.revisionNeeded
+      && iqv3.query.state === 'closed' && iqv3.query.closedBy === sup && onDoc.items.some((x) => x.id === iq.id),
+      JSON.stringify({ supOut, n: iq.number, st: iqv.query.state, ball: iqv.query.ball, ref: iqv.query.refs[0], cur: curDoc, supAnswers, st3: iqv3.query.state }));
+
+    const needBy = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const oq = await qs.create(ctxOf(dcc), pA, { direction: 'outgoing', party: 'Client engineering', via: 'email', subject: 'Pipe rack height at road crossing', question: 'The road crossing needs 6.5 m clearance; the rack drawing shows 6.0 m. Raise the rack?', discipline: 'ST', priority: 'urgent', requiredBy: needBy, refs: [{ documentId: doc.id }] });
+    const oqv = await qs.get(ctxOf(dcc), oq.id);
+    const reopenNoNote = await slug(qs.step(ctxOf(dcc), oq.id, { step: 'void', expectedVersion: oqv.query.version }));
+    const sent = await qs.step(ctxOf(dcc), oq.id, { step: 'send', expectedVersion: oqv.query.version });
+    const oqv2 = await qs.get(ctxOf(dcc), oq.id);
+    await qs.step(ctxOf(dcc), oq.id, { step: 'answer', answer: 'Raise the rack to 6.5 m.', answerRef: 'CL-LTR-0418', costImpact: 'yes', scheduleImpact: 'yes', scheduleDays: 5, expectedVersion: oqv2.query.version });
+    const oqv3 = await qs.get(ctxOf(dcc), oq.id);
+    await qs.step(ctxOf(dcc), oq.id, { step: 'close', proposeChange: true, expectedVersion: oqv3.query.version });
+    const oqv4 = await qs.get(ctxOf(dcc), oq.id);
+    const twice = await slug(qs.proposeChange(ctxOf(dcc), oq.id));
+    const evq = await tdbE.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'engineering.query.change-proposed').orderBy('occurred_at', 'desc').executeTakeFirst();
+    const pq = evq ? (typeof evq.payload === 'string' ? JSON.parse(evq.payload) : evq.payload) : null;
+    const chg = app.get(ChangeService);
+    const first = pq ? await chg.proposeTrend(sys, pA, pq, dcc) : 'none';
+    const second = pq ? await chg.proposeTrend(sys, pA, pq, dcc) : 'none';
+    const trend = await tdbE.selectFrom('pc_changes').select(['number', 'status', 'source', 'est_days', 'title']).where('project_id', '=', toBin(pA)).where('source_ref', '=', `RFI:${sent.number}`).executeTakeFirst();
+    record('engineering E-2b: an outgoing query is a draft until sent (then numbered and due when asked); the client\'s answer with a cost and 5-day schedule impact, closed, proposes one trend to project controls (ADR-089)',
+      oq.number === null && reopenNoNote === 'validation' && sent.number === 'EP-RFI-0002' && oqv2.query.dueOn === needBy && oqv2.query.ball === 'them'
+      && oqv4.query.state === 'closed' && !!oqv4.query.changeProposedOn && twice === 'invalid-state' && first === 'created' && second === 'exists'
+      && trend?.status === 'trend' && trend.source === 'employer' && Number(trend.est_days) === 5 && String(trend.title).startsWith('EP-RFI-0002'),
+      JSON.stringify({ n: sent.number, due: oqv2.query.dueOn, st: oqv4.query.state, twice, first, second, trend }));
+
+    /* the client's reviewer answers in PAX; nothing else of the register is theirs */
+    const pq2 = await qs.create(ctxOf(dcc), pA, { direction: 'outgoing', party: 'Client engineering', via: 'pax', subject: 'Paint colour of the rack', question: 'RAL 7035 or 7038?', discipline: 'ST' });
+    await qs.step(ctxOf(dcc), pq2.id, { step: 'send', expectedVersion: (await qs.get(ctxOf(dcc), pq2.id)).query.version });
+    const revList = await qs.forReviewer(ctxOf(reviewer));
+    const mineQ = revList.items.find((x) => x.id === pq2.id);
+    await qs.reviewerAnswer(ctxOf(reviewer), pq2.id, { answer: 'RAL 7035', expectedVersion: mineQ!.version });
+    const pqv = await qs.get(ctxOf(dcc), pq2.id);
+    const blindQ = await slug(qs.get(ctxOf(reviewer), iq.id));
+    record('engineering E-2b: a query sent in PAX reaches the client\'s reviewer, who answers it there; the reviewer sees no other query (ADR-089)',
+      !!mineQ && !revList.items.some((x) => x.id === iq.id || x.id === oq.id) && pqv.query.state === 'answered' && pqv.query.answeredBy === reviewer && blindQ === 'permission-denied',
+      JSON.stringify({ seen: revList.items.map((x) => x.number), st: pqv.query.state, blindQ }));
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });

@@ -23,5 +23,5 @@ export const manifest = defineManifest({
     /* the client's or consultant's reviewer: sees only the transmittals sent to them in PAX and answers them (1405/09/15) */
     'engineering.external.review',
   ],
-  events: { emits: ['engineering.revision.issued', 'engineering.progress.reported'], consumes: ['workflow.request.decided', 'workflow.request.returned', 'workflow.request.withdrawn', 'workflow.request.cancelled'] },
+  events: { emits: ['engineering.revision.issued', 'engineering.progress.reported', 'engineering.query.change-proposed'], consumes: ['workflow.request.decided', 'workflow.request.returned', 'workflow.request.withdrawn', 'workflow.request.cancelled'] },
 });

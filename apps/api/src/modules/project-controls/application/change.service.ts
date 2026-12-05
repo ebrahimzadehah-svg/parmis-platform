@@ -99,6 +99,24 @@ export class ChangeService {
     };
   }
 
+  /* ADR-089 E-2b: a change another module proposes (an engineering technical query whose answer has a cost or schedule
+     impact) arrives as a trend: a potential change project controls weighs, submits or drops like any other. Once per
+     source reference; its currency is the project's base currency. No permission of this module is asked: the
+     proposing module checked its own. */
+  async proposeTrend(ctx: RequestContext, projectId: string, p: { ref: string; title: string; source: 'employer' | 'design' | 'site' | 'regulatory' | 'contractor'; identifiedOn: string; description: string | null; estDays: number }, actorUserId: string): Promise<'created' | 'exists'> {
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const had = await trx.selectFrom('pc_changes').select('id').where('project_id', '=', toBin(projectId)).where('source_ref', '=', p.ref).executeTakeFirst();
+      if (had) return 'exists';
+      const cs = await trx.selectFrom('pc_cost_settings').select('base_currency').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+      const number = await this.nextNumber(trx, projectId, 'TR');
+      const id = uuidv7();
+      await trx.insertInto('pc_changes').values({ id: toBin(id), project_id: toBin(projectId), number, status: 'trend', title: p.title.slice(0, 300), source: p.source, identified_on: p.identifiedOn, description: p.description?.slice(0, 4000) ?? null,
+        probability: null, currency: cs?.base_currency ?? 'IRR', est_days: p.estDays, activities: '[]', cost_split: '[]', source_ref: p.ref.slice(0, 80), created_by: toBin(actorUserId) }).execute();
+      await this.audit.record(trx, ctx, { action: 'project-controls.change.created', objectModule: 'project-controls', objectType: 'change', objectId: id, projectId, changes: { number, kind: 'trend', title: p.title, ref: p.ref } });
+      return 'created';
+    });
+  }
+
   async create(ctx: RequestContext, projectId: string, b: CreateChangeBody, actorUserId: string): Promise<{ id: string; number: string }> {
     const rec = await this.record(ctx, projectId);
     await this.authz.assert(ctx, 'project-controls.change.manage', rec);

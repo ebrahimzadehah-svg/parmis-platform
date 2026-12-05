@@ -12,6 +12,8 @@ import { CostController } from './http/cost.controller';
 import { ResourceController } from './http/resource.controller';
 import { ScheduleController } from './http/schedule.controller';
 import { manifest } from './manifest';
+import { hasEntitlement } from '@pax/shared';
+import { PlatformService } from '../platform/public-api';
 import { projectControlsSchedule } from './migrations/0018_project-controls_schedule';
 import { projectControlsProgress } from './migrations/0019_project-controls_progress';
 import { projectControlsBaselines } from './migrations/0020_project-controls_baselines';
@@ -24,6 +26,7 @@ import { projectControlsCalendarsWeights } from './migrations/0027_project-contr
 import { projectControlsWeeklyPlans } from './migrations/0028_project-controls_weekly_plans';
 import { projectControlsProgressSources } from './migrations/0102_project-controls_progress_sources';
 import { projectControlsProgressProposals } from './migrations/0103_project-controls_progress_proposals';
+import { projectControlsChangeSourceRef } from './migrations/0114_project-controls_change_source_ref';
 
 /* ADR-089: the documents linked to an engineering activity propose its progress; one source per activity. Project
    controls approves the proposal before the schedule changes (the owner, 1405/09/15). */
@@ -42,10 +45,20 @@ const siteProgress: EventHandler = async (e, c) => {
   await c.get<ScheduleService>(ScheduleService).proposeProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'site', p.ref ?? null);
 };
 
+/* ADR-089 E-2b: an engineering technical query whose answer has a cost or schedule impact proposes a trend (only for a
+   company that also has project controls: modules stay independent) */
+const queryChange: EventHandler = async (e, c) => {
+  const p = e.payload as { projectId: string; ref: string; title: string; source: 'employer' | 'design' | 'site' | 'regulatory' | 'contractor'; identifiedOn: string; description: string | null; estDays: number; actorId: string };
+  if (!p?.projectId || !p.ref) return;
+  const snap = c.ctx.tenantId ? await c.get<PlatformService>(PlatformService).snapshot(c.ctx.tenantId) : null;
+  if (!snap || !hasEntitlement(snap, 'project-controls')) return;
+  await c.get<ChangeService>(ChangeService).proposeTrend(c.ctx, p.projectId, p, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000');
+};
+
 export const projectControlsModule: PaxModule = {
   manifest,
-  eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress } },
+  eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress }, 'engineering.query.change-proposed': { 'engineering-query-change': queryChange } },
   controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController],
   providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService],
-  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources, '0103_project-controls_progress_proposals': projectControlsProgressProposals },
+  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources, '0103_project-controls_progress_proposals': projectControlsProgressProposals, '0114_project-controls_change_source_ref': projectControlsChangeSourceRef },
 };

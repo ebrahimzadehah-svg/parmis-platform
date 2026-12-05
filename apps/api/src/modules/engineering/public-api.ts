@@ -2,3 +2,4 @@
    current revision as a reference; they keep no copy. */
 export { EngineeringService } from './application/engineering.service';
 export { VendorService } from './application/vendor.service';
+export { QueryService } from './application/query.service';
