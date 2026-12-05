@@ -23,6 +23,8 @@ export const engineeringCore: Migration = {
       .addColumn('credits', 'json')
       .addColumn('resubmit_days', 'integer')
       .addColumn('working_days', 'boolean', (c) => c.notNull().defaultTo(false))
+      /* the owner's option (1405/09/15): the client's or consultant's reviewers answer in PAX itself */
+      .addColumn('external_review', 'boolean', (c) => c.notNull().defaultTo(false))
       .addUniqueConstraint('uq_eng_settings_project', ['tenant_id', 'project_id'])).execute();
     await withStd(createTenantTable(db, 'eng_documents')
       .addColumn('project_id', UUID, (c) => c.notNull())
@@ -61,7 +63,7 @@ export const engineeringCore: Migration = {
       .addColumn('project_id', UUID, (c) => c.notNull())
       .addColumn('number', 'varchar(60)')
       .addColumn('recipient', 'varchar(200)', (c) => c.notNull())
-      .addColumn('via', sql`enum('letter','email','client-system','hand')`, (c) => c.notNull())
+      .addColumn('via', sql`enum('letter','email','client-system','hand','pax')`, (c) => c.notNull())
       .addColumn('purpose', PURPOSE, (c) => c.notNull())
       .addColumn('note', 'varchar(1000)')
       .addColumn('state', sql`enum('draft','sent','answered','cancelled')`, (c) => c.notNull())
@@ -78,6 +80,8 @@ export const engineeringCore: Migration = {
       .addColumn('client_code', CODE)
       .addColumn('answered_on', 'date')
       .addColumn('answer_ref', 'varchar(120)')
+      /* who gave the answer: the client's reviewer in PAX, or the document controller who recorded it */
+      .addColumn('answered_by', UUID)
       .addUniqueConstraint('uq_eng_transmittal_line', ['tenant_id', 'transmittal_id', 'document_id'])), 'transmittal_id', 'eng_transmittals'), 'revision_id', 'eng_revisions').execute();
     await tenantForeignKey(withStd(createTenantTable(db, 'eng_comments')
       .addColumn('revision_id', UUID, (c) => c.notNull())
@@ -92,9 +96,25 @@ export const engineeringCore: Migration = {
       .addColumn('response_kind', sql`enum('accepted','not-accepted')`)
       .addColumn('history', 'json', (c) => c.notNull())
       .addUniqueConstraint('uq_eng_comment_seq', ['tenant_id', 'revision_id', 'seq'])), 'revision_id', 'eng_revisions').execute();
+    /* The record of each approval (the owner, 1405/09/15: the infrastructure of electronic signature, no paid service yet).
+       Who decided, when, how (in their own session, recorded for them by someone else, or later with a certificate of a
+       licensed authority), what they decided, and the exact files (SHA-256) they decided on: any later change of a file
+       is detectable. Never changed nor deleted. */
+    await withStd(createTenantTable(db, 'eng_signatures')
+      .addColumn('project_id', UUID, (c) => c.notNull())
+      .addColumn('object_type', sql`enum('revision-approval','client-answer')`, (c) => c.notNull())
+      .addColumn('object_id', UUID, (c) => c.notNull())
+      .addColumn('revision_id', UUID, (c) => c.notNull())
+      .addColumn('signer_user_id', UUID, (c) => c.notNull())
+      .addColumn('method', sql`enum('session','recorded','certificate')`, (c) => c.notNull())
+      .addColumn('statement', 'varchar(200)', (c) => c.notNull())
+      .addColumn('files', 'json', (c) => c.notNull())
+      .addColumn('certificate', 'json')
+      .addColumn('signed_at', sql`datetime(3)`, (c) => c.notNull())).execute();
+    await db.schema.createIndex('ix_eng_signatures_revision').on('eng_signatures').columns(['tenant_id', 'revision_id']).execute();
     await db.schema.createIndex('ix_eng_comments_document').on('eng_comments').columns(['tenant_id', 'document_id', 'state']).execute();
   },
   async down(db) {
-    for (const t of ['eng_comments', 'eng_transmittal_lines', 'eng_transmittals', 'eng_revisions', 'eng_documents', 'eng_project_settings']) await db.schema.dropTable(t).execute();
+    for (const t of ['eng_signatures', 'eng_comments', 'eng_transmittal_lines', 'eng_transmittals', 'eng_revisions', 'eng_documents', 'eng_project_settings']) await db.schema.dropTable(t).execute();
   },
 };

@@ -25,18 +25,19 @@ const l3 = z.strictObject({ fa: z.string().trim().max(80), en: z.string().trim()
 const codeDef = z.strictObject({ code: z.string().regex(/^[A-Z0-9]{1,4}$/), label: l3, kind: z.enum(['approved', 'approved-with-comments', 'revise-resubmit', 'rejected', 'noted', 'not-required']), proceed: z.boolean(), resubmit: z.boolean(), approval: z.boolean() });
 const credit = z.strictObject({ STARTED: z.number(), IDC: z.number(), IFR: z.number(), IFA: z.number(), APPROVED: z.number(), IFC: z.number(), ABD: z.number() });
 const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), codes: z.array(codeDef).min(1).max(12), credits: z.strictObject({ default: credit, byType: z.record(z.string().max(30), credit).optional() }),
-  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean() });
+  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean(), externalReview: z.boolean() });
 const createRev = z.strictObject({ code: z.string().trim().max(3).nullable().optional(), description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30).optional() });
 const updateRev = z.strictObject({ description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30), ...version });
 const versionBody = z.strictObject(version);
 const comment = z.strictObject({ source: z.enum(['client', 'consultant', 'internal']), text: z.string().trim().min(1).max(2000), responsibleUserId: uuid.nullable().optional(), dueOn: date.nullable().optional() });
 const commentStep = z.strictObject({ step: z.enum(['answer', 'close', 'reopen']), response: z.string().trim().max(2000).nullable().optional(), responseKind: z.enum(['accepted', 'not-accepted']).nullable().optional(), note: z.string().trim().max(500).nullable().optional(), ...version });
 const line = z.strictObject({ revisionId: uuid, sheets: z.number().int().min(1).max(10000).nullable().optional(), copies: z.number().int().min(1).max(1000).nullable().optional() });
-const trBody = { recipient: z.string().trim().min(1).max(200), via: z.enum(['letter', 'email', 'client-system', 'hand']), purpose, note: z.string().trim().max(1000).nullable().optional(), lines: z.array(line).max(200) };
+const trBody = { recipient: z.string().trim().min(1).max(200), via: z.enum(['letter', 'email', 'client-system', 'hand', 'pax']), purpose, note: z.string().trim().max(1000).nullable().optional(), lines: z.array(line).max(200) };
 const createTr = z.strictObject(trBody);
 const updateTr = z.strictObject({ ...trBody, ...version });
 const send = z.strictObject({ sentOn: date, dueOn: date.nullable().optional(), ...version });
 const answer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, answeredOn: date, ref: z.string().trim().max(120).nullable().optional() })).min(1).max(200), comments: z.array(z.strictObject({ lineId: uuid, text: z.string().trim().max(2000) })).max(500).optional(), ...version });
+const reviewAnswer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, comment: z.string().trim().max(2000).nullable().optional() })).min(1).max(200), ...version });
 const id = new ZodPipe(uuid);
 type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown };
 
@@ -109,4 +110,21 @@ export class EngineeringController {
   async answer(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(answer)) b: z.infer<typeof answer>) { await this.eng.answer(ctx, t, b); }
   @Post('transmittals/:id/cancel') @Authenticated() @HttpCode(204)
   async cancelTransmittal(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(reason)) b: z.infer<typeof reason>) { await this.eng.cancelTransmittal(ctx, t, b.reason); }
+
+  /* ---------- the client's or consultant's reviewer in PAX (the owner's option, 1405/09/15) ---------- */
+  @Get('review') @Authenticated()
+  myReviews(@Ctx() ctx: RequestContext) { return this.eng.myReviews(ctx); }
+  @Get('review/transmittals/:id') @Authenticated()
+  reviewTransmittal(@Ctx() ctx: RequestContext, @Param('id', id) t: string) { return this.eng.reviewTransmittal(ctx, t); }
+  @Post('review/transmittals/:id/answer') @Authenticated() @HttpCode(204)
+  async reviewAnswer(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(reviewAnswer)) b: z.infer<typeof reviewAnswer>) { await this.eng.reviewAnswer(ctx, t, b); }
+  @Get('review/transmittals/:id/revisions/:rid/files/:fid') @Authenticated()
+  async reviewFile(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Param('rid', id) r: string, @Param('fid', id) fid: string, @Res() reply: Reply) {
+    const f = await this.eng.reviewFile(ctx, t, r, fid);
+    reply.header('content-type', f.mime);
+    reply.header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header('cache-control', 'private, max-age=300');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    return reply.send(Buffer.from(f.bytes));
+  }
 }

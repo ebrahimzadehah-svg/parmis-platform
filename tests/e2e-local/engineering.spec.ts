@@ -199,3 +199,40 @@ test('the transmittal prints on A4 with its lines and the receipt boxes', async 
   await expect(page.locator('[data-print-lines]')).toContainText('A-ME-SPC-002');
   await expect(page.getByText('Received by (name, date, signature)')).toBeVisible();
 });
+
+test('the client\'s reviewer in PAX: the project\'s option, a transmittal sent in PAX, answered by the reviewer, signed', async ({ page, baseURL }) => {
+  /* without the option, "in PAX" is not offered */
+  await page.goto('/?lang=en#/eng?view=settings');
+  await page.locator('[data-external-review]').check();
+  await page.locator('[data-save-settings]').click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  /* an approved revision sent in PAX */
+  await page.goto('/?lang=en#/eng?view=register');
+  await page.locator('[data-doc="A-ME-SPC-002"] [data-row-link]').click();
+  await page.locator('[data-new-revision]').click();
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'B.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Save the revision' }).click();
+  await page.locator('[data-submit]').click();
+  const docId = page.url().split('/').pop()!;
+  const det = await (await page.request.get(`${baseURL}/api/v1/engineering/documents/${docId}`)).json();
+  await page.request.post(`${baseURL}/api/v1/__e2e/eng/approve/${det.revisions.at(-1).id}`);
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await page.locator('[data-new-transmittal]').click();
+  await page.getByRole('dialog').getByLabel('To').fill('Client review team');
+  await expect(page.getByRole('dialog').getByLabel('Sent by')).toHaveValue('pax');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.locator('[data-send]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('[data-tr-state="sent"]')).toBeVisible();
+  /* the reviewer's page: the transmittal, its file, the answer with a comment */
+  await page.goto('/?lang=en#/eng/review');
+  await page.locator('[data-review-item="A-TR-0002"] [data-row-link]').click();
+  await expect(page.locator('[data-review-line="A-ME-SPC-002"]')).toBeVisible();
+  await page.getByLabel('Code A-ME-SPC-002').selectOption('2');
+  await page.getByLabel('Comment (optional) A-ME-SPC-002').fill('Duct sizes to be confirmed');
+  await page.locator('[data-review-submit]').click();
+  await expect(page.locator('[data-review-line="A-ME-SPC-002"]')).toContainText('Approved with comments');
+  /* back in the document: the answer is signed in the reviewer's own session */
+  await page.goto(`/?lang=en#/eng/doc/${docId}`);
+  await expect(page.locator('[data-signature="client-answer"]')).toContainText('in their own session');
+});

@@ -15,7 +15,7 @@ const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
 const perms = ['hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view',
-  'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send'];
+  'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send', 'engineering.external.review'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
 const Lz = (fa, en, fr) => ({ fa, en, fr });

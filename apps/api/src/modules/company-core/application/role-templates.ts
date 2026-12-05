@@ -47,6 +47,13 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all, sensitive) => views(all).filter((p) => !sensitive.has(p) && !p.startsWith('ai.') && p !== 'project-controls.cost.view' && !p.startsWith('forms.') && !p.startsWith('hse-quality.') && !p.startsWith('company-core.member.') && !p.startsWith('company-core.role.') && !p.startsWith('company-core.security-policy.')),
   },
   {
+    /* ADR-089 (the owner, 1405/09/15): the client's or consultant's reviewer of engineering documents. Only what is sent to
+       them in PAX, nothing else of the project: given to outsiders, at a project */
+    key: 'external-reviewer', version: 1, maxScope: 'project', locked: false, assignableToExternal: true,
+    name: { fa: 'بررسی‌کننده‌ی بیرونی (مشاور یا کارفرما)', en: 'External reviewer (client or consultant)', fr: 'Relecteur externe (client ou maître d’œuvre)' },
+    permissions: (all) => ['engineering.external.review'].filter((p) => all.includes(p)),
+  },
+  {
     key: 'project-member', version: 8, maxScope: 'project', locked: false, assignableToExternal: true,
     name: { fa: 'عضو پروژه', en: 'Project member', fr: 'Membre du projet' },
     /* v2: may submit a general approval request about a project in scope; v3: sees the project schedule; v4: fills in forms (6.2); v5: the forms permission renamed; v6: writes daily reports for the units he reports for (6.3); v7: reports incidents and safety observations (6.3a); v8: the reporting permission renamed so that it never implies seeing every record */

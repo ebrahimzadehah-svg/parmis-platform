@@ -7,7 +7,7 @@ import { dom } from './mock-incident-scenario.mjs';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1';
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف' };
-const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false });
+const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false });
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 let seq = 0; const nid = (p) => `${p}${++seq}`;
@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0 };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0 };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -83,6 +83,19 @@ export const engineeringRoutes = [
     if (!b.dryRun) for (const d of ready) S.docs.push({ id: nid('d'), number: d.number, clientNumber: d.clientNumber ?? null, activityId: d.activityCode ? 'act-e1' : null, title: d.title, discipline: d.discipline, docType: d.docType, originator: d.originator, weight: d.weight ?? null, plannedOn: d.plannedOn ?? null, clientApproval: true, status: 'active', cancelReason: null, history: [hist('import')], version: 1 });
     return [200, { created: b.dryRun ? [] : ready.map((d) => d.number), willCreate: b.dryRun ? ready.map((d) => d.number) : [], exists, issues }];
   }],
+  /* the client's reviewer in PAX (the mock's user plays them) */
+  ['GET', /^\/engineering\/review$/, () => [200, { items: S.settings.externalReview ? S.trs.filter((t) => t.via === 'pax' && t.state !== 'draft').map(trView) : [] }]],
+  ['GET', /^\/engineering\/review\/transmittals\/[^/]+$/, (u) => { const t = S.trs.find((x) => x.id === u.split('/').pop() && x.via === 'pax'); if (!t || !S.settings.externalReview) return problem(404, 'not-found', 'Not found');
+    const tv = trView(t); return [200, { project, codes: S.settings.codes, transmittal: tv, files: Object.fromEntries(tv.lines.map((l) => [l.revisionId, S.files[l.revisionId] ?? []])), comments: S.comments.filter((c) => tv.lines.some((l) => l.revisionId === c.revisionId) && c.source !== 'internal') }]; }],
+  ['POST', /^\/engineering\/review\/transmittals\/[^/]+\/answer$/, (u, raw) => {
+    const t = S.trs.find((x) => x.id === u.split('/')[4]); const b = body(raw);
+    for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); if (!S.settings.codes.some((c) => c.code === x.code)) return problem(400, 'validation', 'Unknown code', ['code']);
+      Object.assign(l, { clientCode: x.code, answeredOn: today() }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code });
+      S.sigs.push({ revisionId: l.revisionId, type: 'client-answer', signer: U1, method: 'session', statement: `${t.number} code ${x.code}`, at: new Date().toISOString(), files: [] });
+      if (x.comment) S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: 1, source: 'client', text: x.comment, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }); }
+    if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
+    t.version++; return [204, null];
+  }],
   ['GET', /^\/engineering\/projects\/[^/]+\/settings$/, () => [200, { settings: S.settings, can: { manage: true } }]],
   ['PUT', /^\/engineering\/projects\/[^/]+\/settings$/, (_u, raw) => { const b = body(raw); const issues = dom.codeSetIssues(b.codes ?? []); if (issues.length) return problem(400, 'validation', 'The code set is not sound', issues.map((x) => `codes:${x}`)); S.settings = b; return [204, null]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/comments$/, () => [200, { items: S.comments.map((c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); return { ...c, documentNumber: d.number, documentTitle: d.title, revisionCode: r.code }; }), names: {}, can: { manage: true, close: true } }]],
@@ -100,7 +113,7 @@ export const engineeringRoutes = [
     return [200, { project, settings: S.settings, document: { ...d, clientNumber: d.clientNumber ?? null, activityId: d.activityId ?? null, activity: d.activityId ? { code: 'E1', name: 'طراحی سازه', progress: 40 } : null }, revisions: revs.map((r) => revView(r, w)), current: dom.currentRevision(f)?.id ?? null, construction: dom.constructionUse(f, d.clientApproval, S.settings.codes), progress: dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes),
       nextCode: dom.nextRevCode(f, S.settings.revFormat), comments: S.comments.filter((c) => c.documentId === d.id),
       transmittals: S.lines.filter((l) => l.documentId === d.id).map((l) => { const t = S.trs.find((x) => x.id === l.transmittalId); return { id: t.id, number: t.number, purpose: t.purpose, state: t.state, sentOn: t.sentOn, dueOn: t.dueOn, recipient: t.recipient, revisionId: l.revisionId, clientCode: l.clientCode, answeredOn: l.answeredOn, answerRef: l.answerRef }; }),
-      review: null, names: {}, can: { manage: d.status === 'active', approve: true, send: true } }];
+      review: null, names: {}, signatures: S.sigs.filter((x) => revs.some((r) => r.id === x.revisionId)), can: { manage: d.status === 'active', approve: true, send: true } }];
   }],
   ['POST', /^\/engineering\/documents\/[^/]+\/revisions$/, (u, raw) => {
     const d = S.docs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const prev = revsOf(d.id);

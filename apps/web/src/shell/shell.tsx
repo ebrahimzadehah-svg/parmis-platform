@@ -4,7 +4,7 @@
    with the permission or the entitlement, counters are live (CountsProvider), projects are the ones the API returns. */
 import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
-import {
+import { FileCheck2,
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
   GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, Library, Wallet } from 'lucide-react';
 import {
@@ -71,6 +71,8 @@ function useNav() {
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
     /* ADR-057: employee records (HR) */
     ...(can('staff.employee.view') && !ready.access.modules.includes('hr') ? [{ key: 'employees', label: t.employees.title, icon: Users, path: '/employees', active: first === 'employees' }] : []),
+    /* ADR-089: the client's or consultant's reviewer: the documents sent to them in PAX */
+    ...(can('engineering.external.review') ? [{ key: 'eng-review', label: t.eng.review.title, icon: FileCheck2, path: '/eng/review', active: first === 'eng' && route.segments[1] === 'review' }] : []),
     /* ADR-054: the library, a shared service of the platform */
     ...(can('library.template.view') ? [{ key: 'library', label: t.library.nav, icon: Library, path: '/library', active: first === 'library' }] : []),
     ...(modules.length ? [{ key: 'all', label: t.nav.modules, icon: LayoutGrid, path: '/m', active: first === 'm' && !route.segments[1] }] : []),

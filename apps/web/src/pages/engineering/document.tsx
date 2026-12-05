@@ -24,7 +24,8 @@ interface Detail {
   document: { id: string; number: string; clientNumber: string | null; activityId: string | null; activity: { code: string; name: string; progress: number } | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled'; cancelReason: string | null; history: Step[]; version: number };
   revisions: Revision[]; current: string | null; construction: Construction; progress: number; nextCode: string;
   comments: Comment[]; transmittals: { id: string; number: string | null; purpose: string; state: string; sentOn: string | null; dueOn: string | null; recipient: string; revisionId: string; clientCode: string | null; answeredOn: string | null }[];
-  review: { requestId: string; participant: boolean } | null; names: Record<string, string | null>; can: { manage: boolean; approve: boolean; send: boolean };
+  review: { requestId: string; participant: boolean } | null; names: Record<string, string | null>;
+  signatures: { revisionId: string; type: string; signer: string; method: string; statement: string; at: string; files: { name: string; sha256: string | null }[] }[]; can: { manage: boolean; approve: boolean; send: boolean };
 }
 
 export function EngDocumentPage({ id }: { id: string }) {
@@ -112,6 +113,16 @@ export function EngDocumentPage({ id }: { id: string }) {
                     <span className="text-xs text-fg-2">{(E.purposes as Record<string, string>)[x.purpose]} · {x.recipient}</span>
                     <span className="num text-xs text-fg-3">{x.sentOn ? fmt.date(x.sentOn) : ''}</span>
                     {x.clientCode && <Badge tone={codeTone(d.settings.codes, x.clientCode)}>{codeLabel(d.settings.codes, x.clientCode, lang)}</Badge>}
+                  </li>))}</ul>
+              </Panel>
+            )}
+            {d.signatures.length > 0 && (
+              <Panel title={E.signatures} flush>
+                <ul className="divide-y divide-line text-xs" data-signatures>{d.signatures.map((x, i) => (
+                  <li key={i} className="grid gap-0.5 px-4 py-2" data-signature={x.type}>
+                    <span><span className="font-medium">{(E.signatureTypes as Record<string, string>)[x.type]}</span> · {d.names[x.signer] ?? ''} · <span className="num">{fmt.dateTime(x.at)}</span> · {(E.signatureMethods as Record<string, string>)[x.method]}</span>
+                    <span className="text-fg-3">{x.statement}</span>
+                    {x.files.map((f) => <span key={f.name} className="num truncate text-2xs text-fg-3" dir="ltr" title={f.sha256 ?? ''}>{f.name} · SHA-256 {f.sha256 ? `${f.sha256.slice(0, 16)}…` : '—'}</span>)}
                   </li>))}</ul>
               </Panel>
             )}

@@ -3607,12 +3607,14 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     tenants.push(tid);
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
     const user = async (label: string) => { const email = `selftest+eng${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `ENG ${label}`, `${randomToken(18)} long enough`); };
-    const [admin, dcc, lead, pm, sup, outsider, planner] = [await user('admin'), await user('dcc'), await user('lead'), await user('pm'), await user('sup'), await user('out'), await user('plan')];
+    const [admin, dcc, lead, pm, sup, outsider, planner, reviewer] = [await user('admin'), await user('dcc'), await user('lead'), await user('pm'), await user('sup'), await user('out'), await user('plan'), await user('rev')];
     await company.setupCompany(tid, { name: 'Selftest ENG', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
     for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest engineering' });
     await app.get(RoleTemplateService).sync(tid);
     const sys = { ...anonymousContext('selftest-eng'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
-    for (const u of [dcc, lead, pm, sup, outsider, planner]) await company.activate(tid, u, []);
+    for (const u of [dcc, lead, pm, sup, outsider, planner, reviewer]) await company.activate(tid, u, []);
+    /* the client's reviewer is an external member of the company (the owner's option, 1405/09/15) */
+    await app.get(Database).tenant(sys).updateTable('core_memberships').set({ member_type: 'external' }).where('user_id', '=', toBin(reviewer)).execute();
     const members = await company.listMembers(sys);
     const mid = (u: string) => members.find((m) => m.userId === u)!.id;
     const ctxOf = (u: string) => ({ ...anonymousContext('selftest-eng'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
@@ -3621,7 +3623,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const pB = await company.createProject(ctxOf(admin), { code: 'EQ', name: 'Other', legalEntityId: le }, admin);
     const grant = (u: string, role: string, project: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'project', id: project }, reason: 'selftest' }, admin);
     await grant(dcc, 'document-controller', pA); await grant(lead, 'engineering-lead', pA); await grant(pm, 'project-manager', pA); await grant(sup, 'site-supervisor', pA); await grant(outsider, 'project-member', pB);
-    await grant(planner, 'project-controller', pA);
+    await grant(planner, 'project-controller', pA); await grant(reviewer, 'external-reviewer', pA);
     /* ADR-089: the project's schedule has an engineering activity the documents drive */
     const { ScheduleService } = await import('./modules/project-controls/public-api');
     const schedule = app.get(ScheduleService);
@@ -3739,6 +3741,38 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const extended = await slug(eng.saveSettings(ctxOf(dcc), pA, { ...st0, codes: [...st0.codes, { code: 'H', label: { fa: 'نگه‌داشته', en: 'On hold', fr: 'En attente' }, kind: 'noted', proceed: false, resubmit: true, approval: false }], resubmitDays: 10, workingDays: true }));
     record('engineering: a code the client already gave cannot change its meaning; adding a code and working-day delays is accepted (ADR-089)',
       redefine.includes('codes:used:3') && extended === 'ok' && (await eng.getSettings(ctxOf(dcc), pA)).settings.codes.some((c) => c.code === 'H'), `${redefine} ${extended}`);
+    /* the record of each approval: the internal approval of A by the project manager, on the exact file */
+    const sigs = (await eng.document(ctxOf(dcc), doc.id)).signatures;
+    const sigA = sigs.filter((x) => x.revisionId === rA.id);
+    record('engineering: each approval is recorded with who, how and the SHA-256 of the files decided on (signature infrastructure, ADR-089)',
+      sigA.some((x) => x.type === 'revision-approval' && x.signer === pm && x.method === 'session' && x.files.length === 1 && /^[0-9a-f]{64}$/.test(String(x.files[0]!.sha256)))
+      && sigA.some((x) => x.type === 'client-answer' && x.signer === dcc && x.method === 'recorded'), JSON.stringify(sigA.map((x) => [x.type, x.method, x.signer === pm, x.files.length])));
+
+    /* the client's reviewer in PAX: only with the project's option, only what is sent to them */
+    const d4 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-AR-DWG-004', title: 'Facade', discipline: 'AR', docType: 'drawing', originator: 'own' });
+    const r4 = await eng.createRevision(ctxOf(dcc), d4.id, {});
+    const up4 = await files.upload(ctxOf(dcc), 'EP-AR-DWG-004-A.pdf', pdf);
+    const v4 = async () => (await eng.document(ctxOf(dcc), d4.id)).revisions[0]!.version;
+    await eng.updateRevision(ctxOf(dcc), r4.id, { fileIds: [up4.id], expectedVersion: await v4() });
+    await eng.submit(ctxOf(dcc), r4.id, await v4());
+    await approveAll((await eng.document(ctxOf(dcc), d4.id)).revisions[0]!.requestId!);
+    await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: r4.id });
+    const t4 = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client review team', via: 'pax', purpose: 'IFA', lines: [{ revisionId: r4.id }] });
+    const noOption = await slug(eng.send(ctxOf(dcc), t4.id, { sentOn: '2026-04-01', expectedVersion: (await tv(t4.id)).version }));
+    const stx = (await eng.getSettings(ctxOf(dcc), pA)).settings;
+    await eng.saveSettings(ctxOf(dcc), pA, { ...stx, externalReview: true });
+    await eng.send(ctxOf(dcc), t4.id, { sentOn: '2026-04-01', expectedVersion: (await tv(t4.id)).version });
+    const mine = await eng.myReviews(ctxOf(reviewer));
+    const seen = await eng.reviewTransmittal(ctxOf(reviewer), t4.id);
+    const blind = { register: await slug(eng.register(ctxOf(reviewer), pA)), other: await slug(eng.reviewTransmittal(ctxOf(reviewer), t1.id)), doc: await slug(eng.document(ctxOf(reviewer), doc.id)) };
+    await eng.reviewAnswer(ctxOf(reviewer), t4.id, { lines: [{ lineId: seen.transmittal.lines[0]!.id, code: '2', comment: 'Window schedule to be added' }], expectedVersion: seen.transmittal.version });
+    const after = await eng.document(ctxOf(dcc), d4.id);
+    record('engineering: the client\'s reviewer is offered only what is sent to them in PAX, never the register or another transmittal (ADR-089)',
+      noOption === 'invalid-state' && mine.items.length === 1 && mine.items[0]!.id === t4.id && seen.transmittal.lines.length === 1 && Object.values(seen.files).flat().length === 1
+      && blind.register === 'permission-denied' && blind.other === 'not-found' && blind.doc === 'permission-denied', JSON.stringify({ noOption, mine: mine.items.length, blind }));
+    record('engineering: the reviewer\'s answer in PAX sets the code, opens the comment and is signed in their own session (ADR-089)',
+      after.revisions[0]!.clientCode === '2' && after.comments.some((c) => c.source === 'client' && c.text.startsWith('Window'))
+      && after.signatures.some((x) => x.type === 'client-answer' && x.signer === reviewer && x.method === 'session'), JSON.stringify({ code: after.revisions[0]!.clientCode, sig: after.signatures.map((x) => [x.type, x.method]) }));
     record('engineering: an issued revision is never cancelled and a sent transmittal stays on record (ADR-089)',
       (await slug(eng.cancelRevision(ctxOf(dcc), rB.id, 'try to cancel'))) === 'invalid-state' && (await slug(eng.cancelTransmittal(ctxOf(dcc), t2.id, 'try to cancel'))) === 'invalid-state');
   } finally {

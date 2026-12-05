@@ -52,6 +52,7 @@ import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@
 import { EngineeringPage } from './pages/engineering/engineering';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
+import { EngReviewListPage, EngReviewPage } from './pages/engineering/review';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
@@ -157,6 +158,7 @@ function Router() {
             if (!second) return <EngineeringPage />;
             if (second === 'doc' && eid) return <EngDocumentPage key={eid} id={eid} />;
             if (second === 'tr' && eid) return <EngTransmittalPage key={eid} id={eid} />;
+            if (second === 'review') return eid ? <EngReviewPage key={eid} id={eid} /> : <EngReviewListPage />;
             return <NotFound />;
           }
           case 'library': return <LibraryPage />;

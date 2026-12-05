@@ -41,8 +41,8 @@ export interface Access { db: Kysely<any>; me: string; view: boolean; manage: bo
 /* The project's choices (research 1405/09/15): its revision format, its client code set (each code with its meaning),
    its progress credits by document type, whether new documents need the client's approval, the client's answer delay
    and the contractor's resubmission delay, in calendar or working days. */
-export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean }
-const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false };
+export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean }
+const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false };
 export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null }
 
 @Injectable()
@@ -85,7 +85,7 @@ export class EngineeringService {
   async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
     const r = await db.selectFrom('eng_project_settings').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
     return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? { default: CREDIT_PRESETS.pax },
-      clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days) } : DEFAULT_SETTINGS;
+      clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days), externalReview: Boolean(r.external_review) } : DEFAULT_SETTINGS;
   }
   async getSettings(ctx: RequestContext, projectId: string) { const a = await this.access(ctx, projectId); return { settings: await this.settings(a.db, projectId), can: { manage: a.manage } }; }
   async saveSettings(ctx: RequestContext, projectId: string, b: Settings): Promise<void> {
@@ -108,7 +108,7 @@ export class EngineeringService {
       if (any) throw state('The revision format is fixed once the project has revisions');
     }
     await a.db.transaction().execute(async (trx) => {
-      const cols = { rev_format: b.revFormat, code_set: JSON.stringify(b.codes), credits: JSON.stringify(b.credits), client_approval: b.clientApproval, answer_days: b.answerDays, resubmit_days: b.resubmitDays, working_days: b.workingDays };
+      const cols = { rev_format: b.revFormat, code_set: JSON.stringify(b.codes), credits: JSON.stringify(b.credits), client_approval: b.clientApproval, answer_days: b.answerDays, resubmit_days: b.resubmitDays, working_days: b.workingDays, external_review: b.externalReview };
       await trx.insertInto('eng_project_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), ...cols, created_by: toBin(a.me), updated_by: toBin(a.me) })
         .onDuplicateKeyUpdate({ ...cols, updated_by: toBin(a.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'engineering.settings.saved', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { ...b } });
@@ -133,6 +133,74 @@ export class EngineeringService {
     return { ...f, documentId: fromBin(r.document_id), description: r.description ?? null, author: fromBin(r.author_user_id), requestId: r.request_id ? fromBin(r.request_id) : null,
       transmittalId: r.transmittal_id ? fromBin(r.transmittal_id) : null, clientAnsweredOn: day(r.client_answered_on), history: json<Step[]>(r.history, []), version: Number(r.version),
       status: reviewStatus({ ...f, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t, codes) };
+  }
+
+  /* ---------------------------------------------------------------- the record of each approval (signature infrastructure) */
+  /* Who decided what, when, how, and on exactly which files (their SHA-256 from the documents service). 'session': the
+     person in their own PAX session; 'recorded': someone recorded it for them (an answer received by letter); a later
+     'certificate' method adds a licensed authority's certificate without changing this record. */
+  private async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
+    const files = await this.documents.list(db, REV_OWNER(x.revisionId), 'attachment');
+    const digests = files.length ? await this.documents.integrityOf(db, files.map((f) => f.id)) : {};
+    await db.insertInto('eng_signatures').values({ id: toBin(uuidv7()), project_id: toBin(x.projectId), object_type: x.type, object_id: toBin(x.objectId), revision_id: toBin(x.revisionId), signer_user_id: toBin(x.signer), method: x.method,
+      statement: x.statement.slice(0, 200), files: JSON.stringify(files.map((f) => ({ id: f.id, name: f.name, sha256: digests[f.id]?.sha256 ?? null }))), certificate: null, signed_at: new Date().toISOString().slice(0, 23).replace('T', ' '), created_by: toBin(x.signer), updated_by: toBin(x.signer) }).execute();
+  }
+  private async signaturesOf(db: Kysely<any>, revisionIds: Buffer[]) {
+    if (!revisionIds.length) return [] as { revisionId: string; type: string; signer: string; method: string; statement: string; at: string; files: { name: string; sha256: string | null }[] }[];
+    const rows = await db.selectFrom('eng_signatures').selectAll().where('revision_id', 'in', revisionIds).orderBy('signed_at').execute();
+    return rows.map((s) => ({ revisionId: fromBin(s.revision_id), type: s.object_type as string, signer: fromBin(s.signer_user_id), method: s.method as string, statement: s.statement as string, at: `${String(s.signed_at instanceof Date ? s.signed_at.toISOString() : s.signed_at).replace(' ', 'T').slice(0, 23)}Z`, files: json<{ name: string; sha256: string | null }[]>(s.files, []) }));
+  }
+
+  /* ---------------------------------------------------------------- the client's or consultant's reviewer in PAX */
+  /* The owner's option (1405/09/15): a project may let the client's or consultant's people answer in PAX. They hold only
+     engineering.external.review on the project and see only the transmittals sent to them in PAX, the revisions on them
+     with their files and the client's own comments: never the register, drafts, internal comments or other projects. */
+  private async reviewProjects(ctx: RequestContext): Promise<string[]> {
+    const f = await this.authz.scopeFilter(ctx, 'engineering.external.review');
+    return f.none ? [] : f.projectIds;
+  }
+  private async reviewTransmittalRow(ctx: RequestContext, id: string): Promise<{ db: Kysely<any>; me: string; t: Row }> {
+    const me = this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const t = await db.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t || t.via !== 'pax' || t.state === 'draft' || t.state === 'cancelled' || !(await this.reviewProjects(ctx)).includes(fromBin(t.project_id))) throw notFound();
+    if (!(await this.settings(db, fromBin(t.project_id))).externalReview) throw notFound();
+    return { db, me, t };
+  }
+  async myReviews(ctx: RequestContext) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const projects = await this.reviewProjects(ctx);
+    if (!projects.length) return { items: [] };
+    const rows = await db.selectFrom('eng_transmittals').selectAll().where('via', '=', 'pax').where('state', 'in', ['sent', 'answered']).where('project_id', 'in', projects.map(toBin)).orderBy('sent_on', 'desc').limit(500).execute();
+    const open: Row[] = [];
+    for (const r of rows) if ((await this.settings(db, fromBin(r.project_id))).externalReview) open.push(r);
+    const ls = await this.lines(db, open.map((r) => r.id));
+    const t = today();
+    return { items: open.map((r) => this.transmittalView(r, ls, t)) };
+  }
+  async reviewTransmittal(ctx: RequestContext, id: string) {
+    const { db, t } = await this.reviewTransmittalRow(ctx, id);
+    const ls = await this.lines(db, [t.id]);
+    const files: Record<string, unknown[]> = {};
+    for (const l of ls) files[fromBin(l.revision_id)] = await this.documents.list(db, REV_OWNER(fromBin(l.revision_id)), 'attachment');
+    const comments = ls.length ? await db.selectFrom('eng_comments').selectAll().where('revision_id', 'in', ls.map((l) => l.revision_id)).where('source', '!=', 'internal').orderBy('created_at').execute() : [];
+    const p = await db.selectFrom('core_projects').select(['code', 'name']).where('id', '=', t.project_id).executeTakeFirst();
+    return { project: { id: fromBin(t.project_id), code: p?.code ?? '', name: p?.name ?? '' }, codes: (await this.settings(db, fromBin(t.project_id))).codes, transmittal: this.transmittalView(t, ls, today()), files, comments: comments.map((c) => this.commentView(c)) };
+  }
+  async reviewFile(ctx: RequestContext, transmittalId: string, revisionId: string, fileId: string) {
+    const { db, t } = await this.reviewTransmittalRow(ctx, transmittalId);
+    const on = await db.selectFrom('eng_transmittal_lines').select('id').where('transmittal_id', '=', t.id).where('revision_id', '=', toBin(revisionId)).executeTakeFirst();
+    if (!on) throw notFound();
+    return this.documents.read(ctx, fileId, REV_OWNER(revisionId));
+  }
+  /* the reviewer answers in their own session: the same rules as a recorded answer, signed 'session' */
+  async reviewAnswer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; comment?: string | null }[]; expectedVersion: number }): Promise<void> {
+    const { db, me, t } = await this.reviewTransmittalRow(ctx, id);
+    const projectId = fromBin(t.project_id);
+    await db.transaction().execute(async (trx) => {
+      await this.applyAnswer(trx, ctx, t, projectId, b.lines.map((l) => ({ lineId: l.lineId, code: l.code, answeredOn: today(), ref: null })), b.lines.filter((l) => l.comment?.trim()).map((l) => ({ lineId: l.lineId, text: l.comment!.trim() })), me, 'session', b.expectedVersion);
+    });
   }
 
   /* ---------------------------------------------------------------- the schedule (ADR-089) */
@@ -308,7 +376,7 @@ export class EngineeringService {
     for (const r of revs) files.set(fromBin(r.id), await this.documents.list(a.db, REV_OWNER(fromBin(r.id)), 'attachment'));
     const facts = revs.map((r) => this.facts(r));
     const settings = await this.settings(a.db, a.project.id);
-    const people = [...revs.map((r) => fromBin(r.author_user_id)), ...comments.flatMap((c) => [c.responsible_user_id ? fromBin(c.responsible_user_id) : '']), ...revs.flatMap((r) => json<Step[]>(r.history, []).map((h) => h.by)), ...json<Step[]>(d.history, []).map((h) => h.by)];
+    const people = [...(await this.signaturesOf(a.db, revs.map((r) => r.id))).map((x) => x.signer), ...revs.map((r) => fromBin(r.author_user_id)), ...comments.flatMap((c) => [c.responsible_user_id ? fromBin(c.responsible_user_id) : '']), ...revs.flatMap((r) => json<Step[]>(r.history, []).map((h) => h.by)), ...json<Step[]>(d.history, []).map((h) => h.by)];
     const inReview = revs.find((r) => r.state === 'in-review' && r.request_id);
     return {
       project: a.project, settings,
@@ -321,6 +389,7 @@ export class EngineeringService {
       nextCode: nextRevCode(facts, settings.revFormat),
       comments: comments.map((c) => this.commentView(c)),
       transmittals: lines.map((l) => ({ id: fromBin(l.id), number: l.number ?? null, purpose: l.purpose, state: l.state, sentOn: day(l.sent_on), dueOn: day(l.due_on), recipient: l.recipient, revisionId: fromBin(l.revision_id), clientCode: l.client_code ?? null, answeredOn: day(l.answered_on), answerRef: l.answer_ref ?? null })),
+      signatures: await this.signaturesOf(a.db, revs.map((r) => r.id)),
       review: inReview ? { requestId: fromBin(inReview.request_id), participant: await this.workflow.isParticipant(a.db, [fromBin(inReview.request_id)], a.me) } : null,
       names: await this.names(people),
       can: { manage: a.manage && d.status === 'active', approve: a.approve, send: a.send },
@@ -407,11 +476,14 @@ export class EngineeringService {
     const step = st.status === 'approved' ? 'approve' : 'return';
     const next = revisionTarget(step, 'in-review')!;
     const ret = step === 'return' ? await this.workflow.lastReturn(db, fromBin(r.request_id)) : null;
+    const trail = step === 'approve' ? await this.workflow.trail(db, fromBin(r.request_id)) : null;
+    const approver = (trail as { history?: { action: string; actor: string }[] } | null)?.history?.filter((h) => h.action === 'approve').at(-1)?.actor ?? null;
     const by = ret?.actor ?? 'system';
     const u = await db.updateTable('eng_revisions').set((eb) => ({ state: next, history: this.hist(r, by, step === 'approve' ? 'approved' : st.status === 'withdrawn' ? 'withdrawn' : 'returned', ret?.reason ?? null), version: eb('version', '+', 1) }))
       .where('id', '=', r.id).where('state', '=', 'in-review').executeTakeFirst();
     if (Number(u.numUpdatedRows) !== 1) return;
     const d = await db.selectFrom('eng_documents').select(['number', 'project_id', 'activity_id']).where('id', '=', r.document_id).executeTakeFirstOrThrow();
+    if (step === 'approve' && approver) await this.sign(db, { projectId: fromBin(d.project_id), type: 'revision-approval', objectId: fromBin(r.id), revisionId: fromBin(r.id), signer: approver, method: 'session', statement: `${d.number} rev ${r.code} approved` });
     await this.progress(db, ctx, fromBin(d.project_id), [d.activity_id ? fromBin(d.activity_id) : null], by === 'system' ? fromBin(r.author_user_id) : by);
     await this.notifications.notify(db, { recipientUserId: fromBin(r.author_user_id), kind: step === 'approve' ? 'engineering.revision.approved' : 'engineering.revision.returned', title: `${d.number} rev ${r.code}`,
       body: step === 'approve' ? 'Approved inside the company; ready for a transmittal' : ret?.reason ?? 'Returned', link: `/eng/doc/${fromBin(r.document_id)}` });
@@ -522,7 +594,7 @@ export class EngineeringService {
     const a = await this.access(ctx, fromBin(t.project_id));
     return { project: a.project, codes: (await this.settings(a.db, a.project.id)).codes, transmittal: this.transmittalView(t, await this.lines(a.db, [t.id]), today()), names: await this.names(json<Step[]>(t.history, []).map((h) => h.by)), can: { send: a.send } };
   }
-  async createTransmittal(ctx: RequestContext, projectId: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[] }): Promise<{ id: string }> {
+  async createTransmittal(ctx: RequestContext, projectId: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand' | 'pax'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[] }): Promise<{ id: string }> {
     const a = await this.access(ctx, projectId);
     if (!a.send) throw denied('Preparing transmittals');
     if (!b.recipient.trim()) throw invalid('Name the recipient');
@@ -544,7 +616,7 @@ export class EngineeringService {
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw invalid('A document appears twice on the transmittal', ['duplicate-document']); throw e; }
     }
   }
-  async updateTransmittal(ctx: RequestContext, id: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[]; expectedVersion: number }): Promise<void> {
+  async updateTransmittal(ctx: RequestContext, id: string, b: { recipient: string; via: 'letter' | 'email' | 'client-system' | 'hand' | 'pax'; purpose: IssuePurpose; note?: string | null; lines: { revisionId: string; sheets?: number | null; copies?: number | null }[]; expectedVersion: number }): Promise<void> {
     const db0 = this.database.tenant(ctx);
     const t = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!t) throw notFound();
@@ -578,6 +650,7 @@ export class EngineeringService {
       const revs = ls.length ? await trx.selectFrom('eng_revisions').selectAll().where('id', 'in', ls.map((l) => l.revision_id)).forUpdate().execute() : [];
       const docs = ls.length ? await trx.selectFrom('eng_documents').select(['id', 'status']).where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
       if (docs.some((d) => d.status !== 'active')) throw state('A cancelled document is on the transmittal');
+      if (t.via === 'pax' && !settings.externalReview) throw state('Sending in PAX needs the project\'s external review option');
       const issues = transmittalIssues({ lines: ls.map((l) => ({ documentId: fromBin(l.document_id), revisionState: revs.find((r) => Buffer.compare(r.id, l.revision_id) === 0)?.state ?? 'draft' })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
       if (issues.length) throw invalid('The transmittal cannot be sent', issues);
       const number = await this.numbering.next(trx, {
@@ -593,6 +666,10 @@ export class EngineeringService {
       await this.audit.record(trx, ctx, { action: 'engineering.transmittal.sent', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { number, purpose: t.purpose, lines: ls.length, dueOn } });
       const acts = ls.length ? await trx.selectFrom('eng_documents').select('activity_id').where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
       await this.progress(trx, ctx, a.project.id, acts.map((x) => (x.activity_id ? fromBin(x.activity_id) : null)), a.me);
+      if (t.via === 'pax') {
+        const reviewers = await this.company.holdersOf(trx, 'external-reviewer', { projectId: a.project.id, legalEntityId: a.project.legalEntityId, orgUnitId: a.project.orgUnitId, operationalUnitId: null } as never);
+        for (const u of reviewers) await this.notifications.notify(trx, { recipientUserId: u, kind: 'engineering.review.asked', title: number, body: `${a.project.code} — ${t.recipient}`, link: `/eng/review/${id}` });
+      }
       await this.outbox.publish(trx, ctx, { type: 'engineering.revision.issued', aggregateType: 'transmittal', aggregateId: id, payload: { projectId: a.project.id, number, purpose: t.purpose, revisions: revs.map((r) => fromBin(r.id)) } });
       return { number };
     });
@@ -605,35 +682,39 @@ export class EngineeringService {
     if (!t0) throw notFound();
     const a = await this.access(ctx, fromBin(t0.project_id));
     if (!a.send) throw denied('Recording the client\'s answer');
+    await a.db.transaction().execute(async (trx) => { await this.applyAnswer(trx, ctx, t0, a.project.id, b.lines, b.comments ?? [], a.me, 'recorded', b.expectedVersion); });
+  }
+  /* the client's answer, document by document, in the project's code set; the transmittal is answered when every line is;
+     each answer is recorded with its signature (who, how, on which files) */
+  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[], comments: { lineId: string; text: string }[], actor: string, method: 'session' | 'recorded', expectedVersion: number): Promise<void> {
     if (t0.state !== 'sent' && t0.state !== 'answered') throw state('Only a sent transmittal is answered');
-    await a.db.transaction().execute(async (trx) => {
-      const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
-      if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
-      const ls = await trx.selectFrom('eng_transmittal_lines').selectAll().where('transmittal_id', '=', t.id).execute();
-      const { codes } = await this.settings(trx, a.project.id);
-      for (const x of b.lines) {
-        const l = ls.find((y) => fromBin(y.id) === x.lineId);
-        if (!l) throw invalid('A line of another transmittal');
-        if (!codeOf(codes, x.code)) throw invalid('This code is not one of the project\'s codes', ['code']);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(x.answeredOn) || (t.sent_on && x.answeredOn < day(t.sent_on)!)) throw invalid('The answer comes on or after the day it was sent');
-        await trx.updateTable('eng_transmittal_lines').set({ client_code: x.code, answered_on: x.answeredOn, answer_ref: x.ref?.trim() || null, updated_by: toBin(a.me) }).where('id', '=', l.id).execute();
-        const r = await trx.selectFrom('eng_revisions').selectAll().where('id', '=', l.revision_id).executeTakeFirstOrThrow();
-        await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, a.me, `client:${x.code}`, x.ref?.trim() || null), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-        l.client_code = x.code;
-      }
-      /* the client's comments go to the comment resolution sheet of the revision */
-      for (const c of b.comments ?? []) {
-        const l = ls.find((y) => fromBin(y.id) === c.lineId);
-        if (!l || !c.text.trim()) continue;
-        const last = await trx.selectFrom('eng_comments').select((eb) => eb.fn.max('seq').as('n')).where('revision_id', '=', l.revision_id).executeTakeFirst();
-        await trx.insertInto('eng_comments').values({ id: toBin(uuidv7()), revision_id: l.revision_id, document_id: l.document_id, seq: Number(last?.n ?? 0) + 1, source: 'client', text: c.text.trim().slice(0, 2000), state: 'open', history: this.hist(null, a.me, 'raise', t.number ?? null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
-      }
-      const all = ls.every((l) => l.client_code !== null && l.client_code !== undefined);
-      await trx.updateTable('eng_transmittals').set((eb) => ({ state: all ? 'answered' : 'sent', history: this.hist(t, a.me, 'answer', `${b.lines.length}`), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
-      const acts = ls.length ? await trx.selectFrom('eng_documents').select('activity_id').where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
-      await this.progress(trx, ctx, a.project.id, acts.map((x) => (x.activity_id ? fromBin(x.activity_id) : null)), a.me);
-      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.answered', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { lines: b.lines.map((l) => ({ line: l.lineId, code: l.code })) } });
-    });
+    const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
+    if (Number(t.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
+    const ls = await trx.selectFrom('eng_transmittal_lines').selectAll().where('transmittal_id', '=', t.id).execute();
+    const { codes } = await this.settings(trx, projectId);
+    for (const x of lines) {
+      const l = ls.find((y) => fromBin(y.id) === x.lineId);
+      if (!l) throw invalid('A line of another transmittal');
+      if (!codeOf(codes, x.code)) throw invalid('This code is not one of the project\'s codes', ['code']);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(x.answeredOn) || (t.sent_on && x.answeredOn < day(t.sent_on)!)) throw invalid('The answer comes on or after the day it was sent');
+      await trx.updateTable('eng_transmittal_lines').set({ client_code: x.code, answered_on: x.answeredOn, answer_ref: x.ref?.trim() || null, answered_by: toBin(actor), updated_by: toBin(actor) }).where('id', '=', l.id).execute();
+      const r = await trx.selectFrom('eng_revisions').selectAll().where('id', '=', l.revision_id).executeTakeFirstOrThrow();
+      await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, actor, `client:${x.code}`, x.ref?.trim() || null), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.sign(trx, { projectId, type: 'client-answer', objectId: fromBin(l.id), revisionId: fromBin(l.revision_id), signer: actor, method, statement: `${t.number ?? ''} code ${x.code}` });
+      l.client_code = x.code;
+    }
+    /* the client's comments go to the comment resolution sheet of the revision */
+    for (const c of comments) {
+      const l = ls.find((y) => fromBin(y.id) === c.lineId);
+      if (!l || !c.text.trim()) continue;
+      const last = await trx.selectFrom('eng_comments').select((eb) => eb.fn.max('seq').as('n')).where('revision_id', '=', l.revision_id).executeTakeFirst();
+      await trx.insertInto('eng_comments').values({ id: toBin(uuidv7()), revision_id: l.revision_id, document_id: l.document_id, seq: Number(last?.n ?? 0) + 1, source: 'client', text: c.text.trim().slice(0, 2000), state: 'open', history: this.hist(null, actor, 'raise', t.number ?? null), created_by: toBin(actor), updated_by: toBin(actor) }).execute();
+    }
+    const all = ls.every((l) => l.client_code !== null && l.client_code !== undefined);
+    await trx.updateTable('eng_transmittals').set((eb) => ({ state: all ? 'answered' : 'sent', history: this.hist(t, actor, 'answer', `${lines.length}`), updated_by: toBin(actor), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+    const acts = ls.length ? await trx.selectFrom('eng_documents').select('activity_id').where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
+    await this.progress(trx, ctx, projectId, acts.map((x) => (x.activity_id ? fromBin(x.activity_id) : null)), actor);
+    await this.audit.record(trx, ctx, { action: 'engineering.transmittal.answered', objectModule: 'engineering', objectType: 'transmittal', objectId: fromBin(t.id), projectId, changes: { method, lines: lines.map((l) => ({ line: l.lineId, code: l.code })) } });
   }
   async cancelTransmittal(ctx: RequestContext, id: string, reason: string): Promise<void> {
     const db0 = this.database.tenant(ctx);

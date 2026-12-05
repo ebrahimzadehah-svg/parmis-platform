@@ -33,7 +33,7 @@ interface RegisterItem {
 interface Register { project: { id: string; code: string; name: string }; settings: Settings; items: RegisterItem[]; disciplines: string[]; docTypes: string[]; can: { manage: boolean; approve: boolean; send: boolean } }
 export interface CodeDef { code: string; label: { fa: string; en: string; fr: string }; kind: 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required'; proceed: boolean; resubmit: boolean; approval: boolean }
 type Credits = Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD', number>;
-export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean }
+export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean }
 /* the client's code as the project's set names it (research 1405/09/15: each project has its own set) */
 export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 'en' | 'fr'): string {
   const c = codes.find((x) => x.code === code);
@@ -321,23 +321,23 @@ function TransmittalsView({ projectId }: { projectId: string }) {
             </table></div>
           )}
         </Panel>
-        {creating && <NewTransmittalDialog projectId={projectId} ready={d.ready} onClose={() => setCreating(false)} />}
+        {creating && <NewTransmittalDialog projectId={projectId} ready={d.ready} inPax={d.settings.externalReview} onClose={() => setCreating(false)} />}
       </div>
     )}</Loaded>
   );
 }
 
-function NewTransmittalDialog({ projectId, ready, onClose }: { projectId: string; ready: { revisionId: string; number: string; title: string; code: string }[]; onClose: () => void }) {
+function NewTransmittalDialog({ projectId, ready, inPax, onClose }: { projectId: string; ready: { revisionId: string; number: string; title: string; code: string }[]; inPax: boolean; onClose: () => void }) {
   const { t } = useT();
   const E = t.eng;
-  const [recipient, setRecipient] = useState(''); const [via, setVia] = useState('email'); const [purpose, setPurpose] = useState('IFA'); const [note, setNote] = useState('');
+  const [recipient, setRecipient] = useState(''); const [via, setVia] = useState(inPax ? 'pax' : 'email'); const [purpose, setPurpose] = useState('IFA'); const [note, setNote] = useState('');
   const [picked, setPicked] = useState<string[]>(ready.map((r) => r.revisionId));
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.newTransmittal} submitLabel={t.common.save} canSubmit={!!recipient.trim() && picked.length > 0} wide
       onSubmit={async () => { const x = await api<{ id: string }>('POST', `/engineering/projects/${projectId}/transmittals`, { body: { recipient: recipient.trim(), via, purpose, note: note.trim() || null, lines: picked.map((revisionId) => ({ revisionId })) } }); invalidate('engineering'); onClose(); navigate(`/eng/tr/${x.id}`); }}>
       <TextField label={E.recipient} value={recipient} onChange={setRecipient} maxLength={200} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <SelectField label={E.via} value={via} onChange={setVia} options={Object.entries(E.vias).map(([value, label]) => ({ value, label }))} />
+        <SelectField label={E.via} value={via} onChange={setVia} options={Object.entries(E.vias).filter(([value]) => value !== 'pax' || inPax).map(([value, label]) => ({ value, label }))} />
         <SelectField label={E.purpose} value={purpose} onChange={setPurpose} options={Object.entries(E.purposes).map(([value, label]) => ({ value, label }))} />
       </div>
       <TextField label={E.note} value={note} onChange={setNote} optional maxLength={1000} />
@@ -430,6 +430,7 @@ function SettingsView({ projectId }: { projectId: string }) {
               <TextField label={E.resubmitDays} value={s.resubmitDays === null ? '' : String(s.resubmitDays)} onChange={(v) => setS({ ...s, resubmitDays: v.replace(/\D/g, '') ? Number(v.replace(/\D/g, '')) : null })} inputMode="numeric" dir="ltr" optional />
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.workingDays} onChange={(e) => setS({ ...s, workingDays: e.target.checked })} />{E.workingDays}</label>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.externalReview} onChange={(e) => setS({ ...s, externalReview: e.target.checked })} data-external-review /><span>{E.externalReview}<span className="block text-2xs text-fg-3">{E.externalReviewHelp}</span></span></label>
           </div>
         </Panel>
         {/* the client's code set: each code says what it means (research 1405/09/15) */}
