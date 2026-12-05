@@ -337,7 +337,7 @@ function Opening({ e, book }: { e: Entity; book: Book }) {
     <Panel title={f.views.opening} icon={<BookOpen className="size-4" />}>
       <Loaded r={r}>{(d) => !d.year ? <EmptyState title={O.noYear} /> : (
         <div className="flex flex-col gap-4" data-opening>
-          <p className="text-sm text-fg-2">{fill(O.help, { y: fmt.num(d.year.year), d: fmt.date(d.year.startsOn) })}</p>
+          <p className="text-sm text-fg-2">{fill(O.help, { y: String(d.year.year), d: fmt.date(d.year.startsOn) })}</p>
           {d.blocked === 'opening-locked' && <Alert tone="info">{O.locked}</Alert>}
           {d.blocked === 'year-closed' && <Alert tone="warning">{O.yearClosed}</Alert>}
           {d.voucher && <a className="text-sm font-semibold text-accent-text hover:underline" href={`#/finance/voucher/${d.voucher.id}`} data-opening-voucher>{fill(O.voucher, { s: f.states[d.voucher.state] })}</a>}
