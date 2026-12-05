@@ -4,6 +4,10 @@
 import http from 'node:http';
 import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
 import { ncrRoutes } from './mock-ncr-scenario.mjs';
+const RECALLS = [
+  { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
+  { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
+];
 
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
@@ -448,7 +452,11 @@ const routes = [
   ['GET', /^\/library\/items\/[^/]+$/, () => [200, { item: { key: 'checklist.concrete-pour-readiness', title: { en: 'Concrete pour readiness', fr: 'Autorisation de bétonnage', fa: 'آمادگی بتن‌ریزی' }, summary: null, category: 'checklist' }, version: { versionNo: 1, changeNote: null, payload: { sections: [{ title: 'Formwork', items: [{ id: 'a', text: 'Formwork clean', type: 'pass-fail' }] }] } }, reviews: [], validity: 'draft' }]],
   ['GET', /^\/library\/mine$/, () => [200, { items: [{ key: 'checklist.weld-visual-inspection', category: 'checklist', module: 'quality', title: { en: 'Visual inspection of welds', fr: 'Contrôle visuel des soudures', fa: 'بازرسی چشمی جوش' }, origin: 'pax', originVersionNo: 1, versionNo: 1, customized: true, engineKey: 't1', update: { state: 'update-available-customized', latest: 2 } },
     { key: 'procedure.hse-quality.incident.essentials', category: 'procedure', module: 'workflow', title: { en: 'Incident management (essentials)', fr: 'Gestion des incidents (essentiel)', fa: 'مدیریت حادثه (پایه)' }, origin: 'pax', originVersionNo: 1, versionNo: 1, customized: false, engineKey: 'hse-quality.incident.essentials', update: { state: 'update-available', latest: 2 } },
-    { key: 'checklist.scaffold-inspection', category: 'checklist', module: 'quality', title: { en: 'Scaffold inspection before use', fr: 'Inspection d’échafaudage', fa: 'بازرسی داربست' }, origin: 'pax', originVersionNo: 1, versionNo: 1, customized: false, engineKey: 't2', update: { state: 'current', latest: null }, recall: { reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00' }, inFlight: { total: 23, items: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) } }] }]],
+    { key: 'checklist.scaffold-inspection', category: 'checklist', module: 'quality', title: { en: 'Scaffold inspection before use', fr: 'Inspection d’échafaudage', fa: 'بازرسی داربست' }, origin: 'pax', originVersionNo: 2, versionNo: 2, customized: false, engineKey: 't2', update: { state: 'current', latest: null }, recall: { reason: 'Toe-board check missing', at: '2026-12-04 04:00:00' },
+      /* AUD-001 acceptance: 25 records across two recalled versions, grouped, each with its reason, a short preview */
+      recalls: RECALLS.map((g) => ({ ...g, total: g.all.length, items: g.all.slice(0, 5), offset: 0, all: undefined })) }] }]],
+  ['GET', /^\/library\/mine\/checklist\.scaffold-inspection\/recalls/, (u) => { const q = new URL(u, 'http://x').searchParams; const off = Number(q.get('offset') ?? 0); const lim = Number(q.get('limit') ?? 50);
+    return [200, { key: 'checklist.scaffold-inspection', groups: RECALLS.filter((g) => !q.get('version') || g.versionNo === Number(q.get('version'))).map((g) => ({ ...g, total: g.all.length, items: g.all.slice(off, off + lim), offset: off, all: undefined })) }]; }],
   ['POST', /^\/library\/items\/[^/]+\/adopt$/, () => [201, { key: 'checklist.concrete-pour-readiness', engineKey: 't1', created: true }]],
   ['GET', /^\/library\/mine\/procedure\.[^/]+\/preview/, () => [200, { key: 'procedure.hse-quality.incident.essentials', from: 1, to: 2, customized: false, diff: { added: [{ id: 'legal', label: { en: 'Legal review', fr: 'Revue juridique', fa: 'بازبینی حقوقی' } }], removed: [], changed: [] }, missingRoles: ['legal-counsel'], can: { take: false } }]],
   ['GET', /^\/library\/mine\/[^/]+\/preview/, () => [200, { key: 'checklist.weld-visual-inspection', from: 1, to: 2, customized: false, diff: { added: [{ id: 'wd-porosity', label: 'Surface porosity within the acceptance level' }], removed: [], changed: [{ id: 'wd-undercut', label: 'Undercut within the acceptance level' }] }, missingRoles: [], can: { take: true } }]],

@@ -15,13 +15,16 @@ import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { GlobalLibraryService, type RecallNotice } from '../../platform/public-api';
 import { QueueService } from '../../jobs/public-api';
 import { NotificationService } from '../../notification/public-api';
-import { LibraryTargets } from './targets';
+import { LibraryTargets, type InFlightPage } from './targets';
 
 type Row = Record<string, any>;
 const COMPANY = { projectId: null, legalEntityId: null, orgUnitId: null };
 const now = () => new Date().toISOString().slice(0, 23).replace('T', ' ');
 const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : (typeof v === 'string' ? JSON.parse(v) : v) as T);
 const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+/* AUD-001: a recalled PAX version a template's revision came from, and the records still in progress on it */
+export interface RecallGroup { versionNo: number; reason: string | null; at: string | null; current: boolean; total: number; items: { label: string; link: string | null }[]; offset: number }
+const RECALL_PREVIEW = 5;
 
 @Injectable()
 export class LibraryService {
@@ -232,28 +235,13 @@ export class LibraryService {
   async mine(ctx: RequestContext) {
     const db = this.database.tenant(ctx);
     const [rows, items, recalled] = await Promise.all([db.selectFrom('lib_items').selectAll().orderBy('category').orderBy('item_key').execute(), this.global.publishedItems(), this.global.recalledVersions()]);
-    /* AUD-LIB-004: for each template with a revision taken from a recalled PAX version, the engine's records still in
-       progress on that revision, for a person to review (a run keeps its version, so a later update does not end them) */
-    const inFlight = new Map<string, { total: number; items: { label: string; link: string | null }[] }>();
-    const hit = rows.filter((r: Row) => r.origin === 'pax' && recalled.some((x) => x.key === r.origin_key));
-    if (hit.length) {
-      const revs = await db.selectFrom('lib_versions').select(['item_id', 'version_no', 'origin_version_no', 'engine_ref']).where('item_id', 'in', hit.map((r: Row) => r.id)).orderBy('version_no').execute();
-      for (const r of hit) {
-        const target = this.targets.get(r.category as string);
-        if (!target?.inFlight) continue;
-        const acc = { total: 0, items: [] as { label: string; link: string | null }[] };
-        /* a revision taken from a recalled version, and the company's own engine versions built on it until the next
-           revision taken from PAX */
-        const own = revs.filter((x: Row) => Buffer.compare(x.item_id, r.id) === 0);
-        for (const [k, v] of own.entries()) {
-          if (!recalled.some((y) => y.key === r.origin_key && y.versionNo === Number(v.origin_version_no))) continue;
-          const next = own[k + 1];
-          const nextRef = next ? json<Record<string, unknown>>(next.engine_ref, {}) : null;
-          const f = await target.inFlight(db, json<Record<string, unknown>>(v.engine_ref, {}), nextRef && typeof nextRef.version === 'number' ? nextRef.version : null);
-          acc.total += f.total; acc.items.push(...f.items);
-        }
-        if (acc.total) inFlight.set(r.item_key as string, { total: acc.total, items: acc.items.slice(0, 20) });
-      }
+    /* AUD-LIB-004, AUD-001: for each template, every recalled PAX version the company took a revision from, with its
+       reason and the engine's records still in progress on it (a run keeps its version, so a later update does not end
+       them), counted and named by the engine's own read policy; the first few here, all of them through recallReview() */
+    const reviews = new Map<string, RecallGroup[]>();
+    for (const r of rows.filter((x: Row) => x.origin === 'pax' && recalled.some((y) => y.key === x.origin_key))) {
+      const groups = await this.recallGroups(db, ctx, r, recalled, { offset: 0, limit: RECALL_PREVIEW });
+      if (groups.length) reviews.set(r.item_key as string, groups);
     }
     return {
       items: rows.map((r: Row) => {
@@ -265,10 +253,44 @@ export class LibraryService {
           update: r.origin === 'pax' ? { state: updateState(seen, g?.currentVersionNo ?? null, Boolean(r.customized), g?.status === 'retired'), latest: g?.currentVersionNo ?? null } : null,
           /* AUD-LIB-004: the PAX version this template came from was recalled: review what was made with it */
           recall: r.origin === 'pax' ? (recalled.find((x) => x.key === r.origin_key && x.versionNo === Number(r.origin_version_no)) ?? null) : null,
-          inFlight: inFlight.get(r.item_key as string) ?? null,
+          recalls: reviews.get(r.item_key as string) ?? [],
         };
       }),
     };
+  }
+
+  /* AUD-001: one template's review after recalls, grouped by recalled PAX version; for a version, one page of its
+     records in progress (all of them, page by page) */
+  async recallReview(ctx: RequestContext, key: string, q: { version?: number; offset?: number; limit?: number }) {
+    const db = this.database.tenant(ctx);
+    const r = await db.selectFrom('lib_items').selectAll().where('item_key', '=', key).executeTakeFirst();
+    if (!r) throw notFound();
+    const recalled = (await this.global.recalledVersions()).filter((x) => q.version === undefined || x.versionNo === q.version);
+    return { key, groups: await this.recallGroups(db, ctx, r, recalled, { offset: Math.max(0, q.offset ?? 0), limit: Math.min(100, Math.max(1, q.limit ?? 50)) }) };
+  }
+
+  private async recallGroups(db: Kysely<any>, ctx: RequestContext, r: Row, recalled: { key: string; versionNo: number; reason: string | null; at: string | null }[], page: InFlightPage): Promise<RecallGroup[]> {
+    if (r.origin !== 'pax') return [];
+    const target = this.targets.get(r.category as string);
+    const own = await db.selectFrom('lib_versions').select(['version_no', 'origin_version_no', 'engine_ref']).where('item_id', '=', r.id).orderBy('version_no').execute();
+    const groups: RecallGroup[] = [];
+    for (const rc of recalled.filter((x) => x.key === r.origin_key).sort((a, b) => a.versionNo - b.versionNo)) {
+      /* the company's revisions taken from this recalled version, each with its engine versions up to the next revision
+         taken from PAX; their records are listed one range after the other, and a page may span ranges */
+      const ranges = own.flatMap((v, k) => Number(v.origin_version_no) !== rc.versionNo ? [] : [{ ref: json<Record<string, unknown>>(v.engine_ref, {}), before: ((n) => (n && typeof n.version === 'number' ? n.version : null))(own[k + 1] ? json<Record<string, unknown>>(own[k + 1]!.engine_ref, {}) : null) }]);
+      if (!ranges.length) continue;
+      let total = 0; const items: { label: string; link: string | null }[] = [];
+      let skip = page.offset;
+      for (const g of ranges) {
+        if (!target?.inFlight) break;
+        const want = page.limit - items.length;
+        const f = await target.inFlight(db, ctx, g.ref, g.before, { offset: skip, limit: Math.max(0, want) });
+        total += f.total; items.push(...f.items);
+        skip = Math.max(0, skip - f.total);
+      }
+      groups.push({ versionNo: rc.versionNo, reason: rc.reason, at: rc.at, current: Number(r.origin_version_no) === rc.versionNo, total, items, offset: page.offset });
+    }
+    return groups;
   }
 
   /* AUD-LIB-004: after PAX recalls a version, a company that adopted it gets a queued notice job (retried if it fails;

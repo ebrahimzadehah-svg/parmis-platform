@@ -17,7 +17,7 @@ import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { REGISTRY, type RegistryRef } from '../../../kernel/tokens';
 import { AuditService } from '../../audit/public-api';
-import { CalendarService, CompanyService } from '../../company-core/public-api';
+import { AuthzService, CalendarService, CompanyService } from '../../company-core/public-api';
 import { OutboxService, QueueService } from '../../jobs/public-api';
 import { IdentityService } from '../../identity/public-api';
 import { NotificationService } from '../../notification/public-api';
@@ -64,6 +64,7 @@ export class ProcedureService implements OnModuleInit {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(QueueService) private readonly queue: QueueService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(LibraryTargets) private readonly libraryTargets: LibraryTargets,
     @Inject(LibraryService) private readonly library: LibraryService,
@@ -74,14 +75,25 @@ export class ProcedureService implements OnModuleInit {
   onModuleInit(): void {
     this.libraryTargets.register({ category: 'procedure', module: 'workflow', payloadType: 'procedure@1', materialize: (trx, _ctx, actor, input) => this.materializeProcedure(trx, actor, input),
       /* runs still active on that version: each keeps the version it started with until it ends */
-      inFlight: async (db, ref, before) => {
+      inFlight: async (db, ctx, ref, before, page) => {
         let vq = db.selectFrom('wf_procedure_versions as v').innerJoin('wf_procedures as p', 'p.id', 'v.procedure_id').select('v.id').where('p.proc_key', '=', String(ref.procedure)).where('v.version_no', '>=', Number(ref.version));
         if (before !== null) vq = vq.where('v.version_no', '<', before);
         const vs = await vq.execute();
         if (!vs.length) return { total: 0, items: [] };
-        const q = db.selectFrom('wf_procedure_runs').where('version_id', 'in', vs.map((v) => v.id)).where('status', '=', 'active');
-        const [n, rows] = await Promise.all([q.select((eb) => eb.fn.countAll().as('n')).executeTakeFirst(), q.select(['subject_title', 'subject_link']).orderBy('created_at').limit(20).execute()]);
-        return { total: Number(n?.n ?? 0), items: rows.map((r) => ({ label: String(r.subject_title), link: (r.subject_link as string | null) ?? null })) };
+        /* AUD-001: a run is counted and named only for a reader who may see its subject (the procedure's view
+           permission on the run's scope); asked once per scope */
+        const perm = this.registry.procedures.get(String(ref.procedure))?.viewPermission;
+        if (!perm) return { total: 0, items: [] };
+        const rows = await db.selectFrom('wf_procedure_runs').select(['subject_title', 'subject_link', 'legal_entity_id', 'operational_unit_id', 'project_id']).where('version_id', 'in', vs.map((v) => v.id)).where('status', '=', 'active').orderBy('created_at').limit(5000).execute();
+        const byScope = new Map<string, boolean>();
+        const seen: typeof rows = [];
+        for (const r of rows) {
+          const scope = { legalEntityId: r.legal_entity_id ? fromBin(r.legal_entity_id) : null, operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null };
+          const k = JSON.stringify(scope);
+          if (!byScope.has(k)) byScope.set(k, (await this.authz.check(ctx, perm, scope as never)).allowed);
+          if (byScope.get(k)) seen.push(r);
+        }
+        return { total: seen.length, items: seen.slice(page.offset, page.offset + page.limit).map((r) => ({ label: String(r.subject_title), link: (r.subject_link as string | null) ?? null })) };
       } });
   }
 

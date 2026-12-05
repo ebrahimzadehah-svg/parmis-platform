@@ -2828,6 +2828,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
               (await slug(G.recall(LKEY, rv, sB, 'operator', 'Selftest reason long enough'))) === 'permission-denied' && (await slug(G.recall(LKEY, rv, sC, 'owner', '  '))) === 'validation');
             /* a checklist still in draft on the adopted revision: after the recall it is listed for review */
             const draft = await q2.saveChecklist(ctxOf(sup), W, null, { workLabel: 'Recall check', templateId: String(adopted.engine_key), answers: {}, submit: false });
+            /* AUD-001: more drafts than the preview shows, so the review must page instead of cutting the list */
+            for (let k = 0; k < 6; k++) await q2.saveChecklist(ctxOf(sup), W, null, { workLabel: `Recall check ${k + 2}`, templateId: String(adopted.engine_key), answers: {}, submit: false });
             const rec = await G.recall(LKEY, rv, sC, 'owner', 'Selftest: an acceptance value was found unsafe');
             const notice = { key: LKEY, versionNo: rv, reason: 'Selftest: an acceptance value was found unsafe' };
             const ann = await G.announceRecall(notice);
@@ -2841,8 +2843,19 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             record('library: a recalled version is never served again; the companies that adopted it are told, see the reason, and the work still in progress on it is listed for review (AUD-LIB-004)',
               rec.state === 'recalled' && (await slug(G.readForCompanies(LKEY, rv))) === 'not-found' && told.companies >= 1 && told.failed === 0 && told.queued === 1 && told.queuedAgain === 1 && notesAfter === notesBefore + 1
               && mineRec?.recall?.reason === 'Selftest: an acceptance value was found unsafe' && templateStill
-              && (mineRec?.inFlight?.total ?? 0) >= 1 && !!mineRec?.inFlight?.items.some((x) => x.link === `/quality/checklist/${draft.id}`),
-              JSON.stringify({ told, notes: [notesBefore, notesAfter], recall: mineRec?.recall ?? null, templateStill, inFlight: mineRec?.inFlight?.total ?? null }));
+              && (mineRec?.recalls[0]?.total ?? 0) >= 1 && !!mineRec?.recalls[0]?.items.some((x) => x.link === `/quality/checklist/${draft.id}`),
+              JSON.stringify({ told, notes: [notesBefore, notesAfter], recall: mineRec?.recall ?? null, templateStill, inFlight: mineRec?.recalls[0]?.total ?? null }));
+            /* AUD-001: grouped by recalled version with its reason; the preview is short, the review pages through all of
+               them without loss or repetition; a reader outside the place is told nothing (no count, no name) */
+            const g = mineRec?.recalls.find((x) => x.versionNo === rv);
+            const all: string[] = [];
+            for (let off = 0; off < 100; off += 3) { const pg = (await L.recallReview(ctxOf(sup), LKEY, { version: rv, offset: off, limit: 3 })).groups[0]; if (!pg?.items.length) break; all.push(...pg.items.map((x) => String(x.link))); }
+            const blind = (await L.recallReview(ctxOf(outsider), LKEY, { version: rv })).groups[0];
+            record('library: the recall review is grouped by recalled version with its reason, pages through every record in progress, and counts only what the reader may open (AUD-001)',
+              !!g && g.reason === 'Selftest: an acceptance value was found unsafe' && g.total >= 7 && g.items.length === 5
+              && all.length === g.total && new Set(all).size === all.length && all.includes(`/quality/checklist/${draft.id}`)
+              && !!blind && blind.total === 0 && blind.items.length === 0,
+              JSON.stringify({ total: g?.total, preview: g?.items.length, paged: all.length, unique: new Set(all).size, blind: blind ? { t: blind.total, n: blind.items.length } : null }));
           } else record('library: a company adopted the selftest checklist so its recall can be shown (AUD-LIB-004)', false, 'not adopted');
         }
 

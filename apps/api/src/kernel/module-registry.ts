@@ -135,6 +135,7 @@ export function buildRegistry(input: readonly PaxModule[]): Registry {
   for (const m of parsed) for (const pr of m.procedures ?? []) {
     if (!pr.key.startsWith(`${m.manifest.id}.`)) issues.push(`${m.manifest.id}: procedure ${pr.key} must start with ${m.manifest.id}.`);
     if (procedures.has(pr.key)) issues.push(`${m.manifest.id}: procedure ${pr.key} declared twice`);
+    if (!allPermissions.has(pr.viewPermission)) issues.push(`${m.manifest.id}: procedure ${pr.key} uses undeclared permission ${pr.viewPermission}`);
     const graphIssues = checkProcedure(pr.graph, pr.mandatoryControls ?? []);
     if (graphIssues.length) issues.push(`${m.manifest.id}: procedure ${pr.key} is not valid: ${graphIssues.map((g) => `${g.path} ${g.code}`).join(', ')}`);
     procedures.set(pr.key, pr);

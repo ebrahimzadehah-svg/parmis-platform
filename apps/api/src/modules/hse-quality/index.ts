@@ -22,7 +22,7 @@ export const hseQualityModule: PaxModule = {
   controllers: [HseController],
   /* ADR-047: the starter incident procedures, one per management profile (PAX templates a company may change) */
   procedures: (['essentials', 'professional', 'enterprise'] as const).map((p) => ({
-    key: `hse-quality.incident.${p}`, subject: { module: 'hse-quality', type: 'incident' },
+    key: `hse-quality.incident.${p}`, subject: { module: 'hse-quality', type: 'incident' }, viewPermission: 'hse-quality.record.view',
     name: { en: `Incident management (${p})`, fr: `Gestion des incidents (${p})`, fa: `مدیریت حادثه (${p === 'essentials' ? 'پایه' : p === 'professional' ? 'حرفه‌ای' : 'سازمانی'})` },
     graph: hseIncidentProcedure(p), mandatoryControls: HSE_PROCEDURE_CONTROLS,
   })),

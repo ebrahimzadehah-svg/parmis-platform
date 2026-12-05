@@ -44,11 +44,20 @@ export class QualityRecordsService implements OnModuleInit {
   onModuleInit(): void {
     this.libraryTargets.register({ category: 'checklist', module: 'quality', payloadType: 'checklist@1', materialize: (trx, ctx, actor, input) => this.materializeTemplate(trx, ctx, actor, input),
       /* checklists still in draft on that template version */
-      inFlight: async (db, ref, before) => {
-        let q = db.selectFrom('qc_checklists').where('template_id', '=', toBin(String(ref.templateId))).where('template_version', '>=', Number(ref.version)).where('state', '=', 'draft');
+      inFlight: async (db, ctx, ref, before, page) => {
+        let q = db.selectFrom('qc_checklists').selectAll().where('template_id', '=', toBin(String(ref.templateId))).where('template_version', '>=', Number(ref.version)).where('state', '=', 'draft');
         if (before !== null) q = q.where('template_version', '<', before);
-        const [n, rows] = await Promise.all([q.select((eb) => eb.fn.countAll().as('n')).executeTakeFirst(), q.select(['id', 'number', 'title']).orderBy('created_at').limit(20).execute()]);
-        return { total: Number(n?.n ?? 0), items: rows.map((r) => ({ label: String(r.number ?? r.title), link: `/quality/checklist/${fromBin(r.id)}` })) };
+        /* AUD-001: counted and named only where the reader may open them (the checklist page's own rule: access to its
+           place); access is asked once per place */
+        const rows = await q.orderBy('created_at').limit(5000).execute();
+        const byPlace = new Map<string, boolean>();
+        const seen: typeof rows = [];
+        for (const r of rows) {
+          const w = this.q.whereOf(r); const k = JSON.stringify(w);
+          if (!byPlace.has(k)) byPlace.set(k, await this.q.access(ctx, w).then(() => true, () => false));
+          if (byPlace.get(k)) seen.push(r);
+        }
+        return { total: seen.length, items: seen.slice(page.offset, page.offset + page.limit).map((r) => ({ label: String(r.number ?? r.title), link: `/quality/checklist/${fromBin(r.id)}` })) };
       } });
   }
   private async materializeTemplate(trx: Kysely<any>, ctx: RequestContext, actor: string, input: MaterializeInput): Promise<{ engineKey: string; ref: Record<string, unknown> }> {

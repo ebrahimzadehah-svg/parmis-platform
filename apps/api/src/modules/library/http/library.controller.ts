@@ -32,6 +32,10 @@ export class LibraryController {
   @Get('mine/:key/preview') @RequirePermission('library.template.view')
   updatePreview(@Ctx() ctx: RequestContext, @Param('key', key) k: string, @Query(new ZodPipe(z.strictObject({ version: z.coerce.number().int().min(1) }))) q: { version: number }) { return this.library.updatePreview(ctx, k, q.version); }
 
+  /* AUD-001: the recall review of one template, grouped by recalled PAX version, page by page */
+  @Get('mine/:key/recalls') @RequirePermission('library.template.view')
+  recalls(@Ctx() ctx: RequestContext, @Param('key', key) k: string, @Query(new ZodPipe(z.strictObject({ version: z.coerce.number().int().min(1).optional(), offset: z.coerce.number().int().min(0).max(100000).optional(), limit: z.coerce.number().int().min(1).max(100).optional() }))) q: { version?: number; offset?: number; limit?: number }) { return this.library.recallReview(ctx, k, q); }
+
   @Post('mine/:key/update') @RequirePermission('library.template.manage') @HttpCode(200)
   decide(@Ctx() ctx: RequestContext, @Param('key', key) k: string, @Body(new ZodPipe(libraryUpdateBody)) b: LibraryUpdateBody) { return this.library.decide(ctx, k, b); }
 }

@@ -32,6 +32,9 @@ export interface RequestTypeSpec {
 export interface ProcedureSpec {
   key: string;
   subject: { module: string; type: string };
+  /* the permission that lets a person see the subject, on the run's scope: what the procedure lists about its runs
+     (the library's recall review, AUD-001) shows only runs the reader may see */
+  viewPermission: string;
   name: import('@pax/domain').Text;
   graph: import('@pax/domain').ProcedureGraph;
   /* profile controls the procedure must keep */
