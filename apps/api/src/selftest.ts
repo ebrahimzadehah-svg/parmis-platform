@@ -3600,7 +3600,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
    blocked until the comment is answered, an issue for construction superseding the earlier revision, the client's
    code 1, and what site and quality may then build from. */
 async function engineeringSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['engineering'];
+  const keys = ['engineering', 'project-controls', 'quality', 'site'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
