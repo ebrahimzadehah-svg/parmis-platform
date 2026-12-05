@@ -1001,7 +1001,7 @@ export const fr: Dict = {
     tab: 'Ingénierie et documents', title: 'Ingénierie et documents', homeSub: 'Les documents et plans du projet, leur revue, les transmissions au client et ce que le chantier peut exécuter.',
     sections: 'Rubriques de l’ingénierie', project: 'Projet', pickProject: 'Choisissez un projet', noProject: 'Aucun projet où vous pouvez voir les documents d’ingénierie.',
     cmp: {
-      open: 'Comparer les indices', title: 'Comparer', heading: 'Comparer les indices de {n}', earlier: 'Indice précédent', later: 'Indice suivant',
+      side: 'Côte à côte', page: 'Page', pageOf: '{p} sur {n}', prevPage: 'Page précédente', nextPage: 'Page suivante', open: 'Comparer les indices', title: 'Comparer', heading: 'Comparer les indices de {n}', earlier: 'Indice précédent', later: 'Indice suivant',
       sameFiles: 'Les fichiers de ces deux indices sont identiques (même SHA-256) : le plan n’a pas changé.', sheets: 'Les feuilles', fileOf: 'Fichier de l’indice {c}', noFiles: 'Un des indices n’a pas de fichier.',
       overlay: 'Superposition', only: 'Indice {c} seul', onlyIn: 'seulement dans l’indice {c}', both: 'dans les deux', regions: '{n} zones modifiées', noChange: 'Aucun changement trouvé', align: 'Aligner la feuille suivante :', left: 'Gauche', right: 'Droite', up: 'Haut', down: 'Bas',
       loadError: 'Les fichiers n’ont pas pu être lus.', pdfNote: 'Feuilles PDF côte à côte. La superposition fonctionne sur les feuilles image (PNG, JPG).', notComparable: 'Ces fichiers ne s’affichent pas côte à côte ; ouvrez-les :',

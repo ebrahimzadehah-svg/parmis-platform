@@ -520,7 +520,7 @@ http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {
     const path = req.url.replace(/^\/v1/, '');
     const fm = req.method === 'GET' && path.match(/^\/engineering\/revisions\/[^/]+\/files\/([^/?]+)/);
-    if (fm && blobOf(fm[1])) { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end(blobOf(fm[1])); return; }
+    if (fm && blobOf(fm[1])) { const b = blobOf(fm[1]); res.writeHead(200, { 'content-type': b.startsWith('%PDF') ? 'application/pdf' : 'image/svg+xml' }); res.end(b); return; }
     const r = routes.find(([m, re]) => m === req.method && re.test(path));
     const [status, body] = r ? r[2](path, raw) : [204, null];
     res.writeHead(status, { 'content-type': 'application/json' });

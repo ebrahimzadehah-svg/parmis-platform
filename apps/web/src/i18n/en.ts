@@ -999,7 +999,7 @@ export const en = {
     tab: 'Engineering and documents', title: 'Engineering and documents', homeSub: 'The project\'s documents and drawings, their review, the transmittals to the client and what site may build from.',
     sections: 'Engineering sections', project: 'Project', pickProject: 'Choose a project', noProject: 'No project where you may see engineering documents.',
     cmp: {
-      open: 'Compare revisions', title: 'Compare', heading: 'Compare revisions of {n}', earlier: 'Earlier revision', later: 'Later revision',
+      side: 'Side by side', page: 'Page', pageOf: '{p} of {n}', prevPage: 'Previous page', nextPage: 'Next page', open: 'Compare revisions', title: 'Compare', heading: 'Compare revisions of {n}', earlier: 'Earlier revision', later: 'Later revision',
       sameFiles: 'The files of these two revisions are identical (same SHA-256): the drawing did not change.', sheets: 'The sheets', fileOf: 'File of rev. {c}', noFiles: 'One of the revisions has no file.',
       overlay: 'Overlay', only: 'Rev. {c} only', onlyIn: 'only in rev. {c}', both: 'in both', regions: '{n} changed areas', noChange: 'No change found', align: 'Align the later sheet:', left: 'Left', right: 'Right', up: 'Up', down: 'Down',
       loadError: 'The files could not be read.', pdfNote: 'PDF sheets side by side. The overlay works on image sheets (PNG, JPG).', notComparable: 'These files cannot be shown side by side; open them:',

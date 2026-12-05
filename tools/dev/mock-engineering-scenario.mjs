@@ -303,11 +303,23 @@ export const queryRoutes = [
 /* ---------------------------------------------------------------- E-2c: two revisions compared */
 /* two sheets drawn as SVG: the later moves a wall and adds a door (two changed areas) */
 const SHEET = (extra) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect width="600" height="400" fill="#fff"/><rect x="40" y="40" width="520" height="320" fill="none" stroke="#000" stroke-width="4"/>${extra}</svg>`;
+/* a one-page PDF of lines (x1 y1 x2 y2, points on an A4 landscape page), its cross-reference table counted */
+function pdfOf(lines) {
+  const content = `2 w\n${lines.map(([x1, y1, x2, y2]) => `${x1} ${y1} m ${x2} ${y2} l S`).join('\n')}\n`;
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 4 0 R >>', `<< /Length ${content.length} >>\nstream\n${content}endstream`];
+  let out = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return out;
+}
 export const compareRoutes = [
   ['POST', /^\/__e2e\/eng\/sheets\/[^/]+$/, (u, raw) => {
     const d = S.docs.find((x) => x.id === u.split('/').pop()); const b = body(raw);
     for (const o of revsOf(d.id).filter((x) => x.state === 'issued')) o.state = 'superseded';
-    const mk = (code, svg, state, desc) => { const r = { id: nid('r'), documentId: d.id, code, purpose: 'IFC', state, issuedOn: '2026-11-01', clientCode: null, description: desc, author: U1, requestId: null, history: [], version: 1 }; const fid = `${r.id}-f`; S.revs.push(r); S.files[r.id] = [{ id: fid, name: `${d.number}-${code}.svg`, mime: 'image/svg+xml', kind: 'image', size: svg.length, sha256: b.same ? 'same' : `sha-${code}` }]; S.blobs[fid] = svg; return r; };
+    const mk = (code, svg, state, desc) => { const r = { id: nid('r'), documentId: d.id, code, purpose: 'IFC', state, issuedOn: '2026-11-01', clientCode: null, description: desc, author: U1, requestId: null, history: [], version: 1 }; const fid = `${r.id}-f`; S.revs.push(r);
+      const pdf = b.pdf ? pdfOf(code === '1' ? [[60, 60, 780, 60], [60, 535, 780, 535], [420, 60, 420, 535]] : [[60, 60, 780, 60], [60, 535, 780, 535], [460, 60, 460, 535], [640, 100, 700, 100]]) : null;
+      S.files[r.id] = [{ id: fid, name: `${d.number}-${code}.${pdf ? 'pdf' : 'svg'}`, mime: pdf ? 'application/pdf' : 'image/svg+xml', kind: pdf ? 'pdf' : 'image', size: (pdf ?? svg).length, sha256: b.same ? 'same' : `sha-${code}` }]; S.blobs[fid] = pdf ?? svg; return r; };
     const base = '<line x1="300" y1="40" x2="300" y2="360" stroke="#000" stroke-width="4"/>';
     const a = mk('1', SHEET(base), 'superseded', null);
     const later = b.same ? SHEET(base) : SHEET('<line x1="340" y1="40" x2="340" y2="360" stroke="#000" stroke-width="4"/><rect x="460" y="300" width="60" height="50" fill="none" stroke="#000" stroke-width="4"/>');
