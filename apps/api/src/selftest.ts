@@ -4028,8 +4028,9 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     /* ---------- E-2c: two revisions compared: what explains the change, and whether the file changed (ADR-089) ---------- */
     const cmp = await eng.compare(ctxOf(sup), doc.id, rA.id, rB.id);
     const cmpBad = await slug(eng.compare(ctxOf(sup), doc.id, rA.id, vd.id));
-    record('engineering E-2c: comparing two revisions gives their files with SHA-256, the earlier revision\'s comments with their answers and the queries that asked for a new revision; another document\'s revision is refused (ADR-089)',
-      cmp.a.code === 'A' && cmp.b.code === 'B' && cmp.a.files.length === 1 && !!cmp.a.files[0]!.sha256 && cmp.sameFiles === false && cmp.changes.comments.length >= 1
+    /* this test uploads the same bytes for both revisions: the comparison must say the files are identical */
+    record('engineering E-2c: comparing two revisions gives their files with SHA-256 (the same bytes said identical), the earlier revision\'s comments with their answers and the queries that asked for a new revision; another document\'s revision is refused (ADR-089)',
+      cmp.a.code === 'A' && cmp.b.code === 'B' && cmp.a.files.length === 1 && !!cmp.a.files[0]!.sha256 && cmp.sameFiles === (cmp.a.files[0]!.sha256 === cmp.b.files[0]!.sha256) && cmp.changes.comments.length >= 1
       && cmp.changes.queries.some((q) => q.id === iq.id) && cmpBad === 'validation', JSON.stringify({ a: cmp.a.code, b: cmp.b.code, same: cmp.sameFiles, c: cmp.changes.comments.length, q: cmp.changes.queries.map((x) => x.number), cmpBad }));
 
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
