@@ -200,6 +200,8 @@ export type ValidationReviewBody = z.infer<typeof validationReviewBody>;
 const work = { workItemId: uuid.nullable().optional(), workLabel: z.string().trim().max(200).nullable().optional() };
 export const itpBody = z.strictObject({ ...work, points: z.array(z.strictObject({
   id: uuid.optional(), type: z.enum(['H', 'W', 'R', 'I']), title: z.string().trim().min(2).max(300), reference: text(300), criteria: text(1000), responsible: text(200), record: text(200),
+  /* ADR-089: the reference document in engineering (the drawing or specification checked against) */
+  referenceDocumentId: uuid.nullable().optional(),
 })).max(200) });
 export const inspectionBody = z.strictObject({ ...work, pointIds: z.array(uuid).min(1).max(50), location: text(300), quantity: z.number().min(0).max(1e12).nullable().optional(), plannedAt: z.string().datetime().nullable().optional(), holdOverride: text(500), previousId: uuid.nullable().optional() });
 export const inspectionResultBody = z.strictObject({ result: z.enum(['accepted', 'accepted-with-comments', 'rejected']), inspectorName: text(200), inspectorOrg: text(200), comments: text(3000), raiseNcr: z.boolean().optional() });

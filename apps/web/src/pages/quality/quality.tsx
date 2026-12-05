@@ -9,6 +9,7 @@ import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
+import { useReady } from '@/lib/session';
 import { RowButton } from '@/lib/row-link';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
@@ -22,13 +23,16 @@ type PointType = 'H' | 'W' | 'R' | 'I';
 type Result = 'accepted' | 'accepted-with-comments' | 'rejected';
 type NcrState = 'open' | 'proposed' | 'approved' | 'implemented' | 'verified' | 'closed' | 'void';
 type PunchState = 'open' | 'ready' | 'closed' | 'void';
-interface Point { id: string; seq: number; type: PointType; title: string; active: boolean; reference: string | null; criteria: string | null; responsible: string | null; record: string | null; workKey: string; status?: 'pending' | 'requested' | 'passed' | 'failed' }
+/* ADR-089: a reference document in engineering, as it is now */
+interface RefDoc { number: string; title: string; currentRevisionId: string | null; currentCode: string | null; usable: boolean }
+interface Point { id: string; seq: number; type: PointType; title: string; active: boolean; reference: string | null; referenceDocumentId?: string | null; criteria: string | null; responsible: string | null; record: string | null; workKey: string; status?: 'pending' | 'requested' | 'passed' | 'failed' }
 interface Inspection { id: string; number: string | null; workKey: string; workItemId: string | null; workLabel: string | null; pointIds: string[]; location: string | null; plannedAt: string | null; state: 'requested' | 'inspected' | 'cancelled'; result: Result | null; round: number; previousId: string | null; holdOverride: string | null; requestedBy: string; requestedAt: string; inspectorName: string | null; inspectorOrg: string | null; inspectedAt: string | null; comments: string | null }
 interface Ncr { id: string; number: string | null; workKey: string; title: string; severity: 'minor' | 'major' | 'critical'; source: string; state: NcrState; raisedBy: string; raisedAt: string; disposition: string | null }
 interface Punch { id: string; number: string | null; workKey: string; area: string | null; category: 'A' | 'B' | 'C'; description: string; owner: string | null; ownerName: string | null; dueOn: string | null; state: PunchState; overdue: boolean }
 interface Work { key: string; workItemId: string | null; label: string; number: string | null; unassigned?: boolean; dossier: { points: number; passed: number; failed: number; requested: number; holdsOpen: number; ncrOpen: number; punchOpen: Record<'A' | 'B' | 'C', number>; ready: boolean; missing: string[] } }
 interface Register {
   works: Work[]; points: Point[]; inspections: Inspection[]; ncrs: Ncr[]; punch: Punch[]; me: string; names: Record<string, string | null>;
+  references?: Record<string, RefDoc>; staleInspections?: string[];
   indicators: { firstTimePass: number | null; inspections: number; awaiting: number; ncrOpen: number; ncrBySeverity: Record<string, number>; ncrMedianDaysOpen: number | null; ncrMedianDaysToClose: number | null; punchOpen: Record<'A' | 'B' | 'C', number>; punchOldestDays: number | null };
   can: { view: boolean; request: boolean; manage: boolean; independent: boolean };
 }
@@ -123,6 +127,7 @@ function InspectionRow({ base, x, d, workName }: { base: string; x: Inspection; 
   return (
     <li className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
       <span className="num text-xs text-fg-2" dir="ltr">{x.number}</span>
+      {d.staleInspections?.includes(x.id) && <span data-stale-reference><Badge tone="warning">{q.staleReference}</Badge></span>}
       <span className="flex-1">{workName} · {pts.map((p) => `${p.type} ${p.title}`).join('، ')}{x.round > 1 && <Badge tone="neutral" className="ms-1">{fill(q.round, { n: fmt.num(x.round) })}</Badge>}</span>
       {x.holdOverride && <Badge tone="warning" icon={<Lock className="size-3" />}>{q.override}</Badge>}
       <span className="text-2xs text-fg-2">{d.names[x.requestedBy] ?? ''} · {fmt.dateTime(x.requestedAt)}</span>
@@ -174,7 +179,7 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
   const { t } = useT();
   const q = t.quality;
   const toast = useToast();
-  const r = useResource((signal) => api<{ points: Point[]; inspections: Inspection[] }>('GET', `${base}/plan?work=${encodeURIComponent(work.key)}`, { signal }), [base, work.key], ['quality']);
+  const r = useResource((signal) => api<{ points: Point[]; inspections: Inspection[]; references?: Record<string, RefDoc> }>('GET', `${base}/plan?work=${encodeURIComponent(work.key)}`, { signal }), [base, work.key], ['quality']);
   const [edit, setEdit] = useState(false);
   const [pick, setPick] = useState<string[]>([]);
   const [override, setOverride] = useState('');
@@ -198,7 +203,12 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
                     {can.request && (p.status === 'pending' || p.status === 'failed') ? <Checkbox checked={pick.includes(p.id)} onCheckedChange={(v) => setPick((x) => (v === true ? [...x, p.id] : x.filter((y) => y !== p.id)))} className="mt-0.5" aria-label={p.title} /> : <span className="w-4" />}
                     <Badge tone={p.type === 'H' ? 'danger' : p.type === 'W' ? 'warning' : 'neutral'}>{p.type}</Badge>
                     <div className="flex-1"><p className="font-medium">{p.seq}. {p.title}</p>
-                      <p className="text-2xs text-fg-2">{[p.criteria, p.reference, p.responsible].filter(Boolean).join(' · ')}</p></div>
+                      <p className="text-2xs text-fg-2">{[p.criteria, p.reference, p.responsible].filter(Boolean).join(' · ')}</p>
+                      {p.referenceDocumentId && d.references?.[p.referenceDocumentId] && ((ref) => (
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-2xs" data-ref-doc={ref.number}>
+                          <span className="num" dir="ltr">{ref.number}{ref.currentCode && ` · ${ref.currentCode}`}</span><span className="text-fg-2">{ref.title}</span>
+                          <Badge tone={ref.usable ? 'success' : 'warning'}>{ref.usable ? q.refUsable : q.refNotUsable}</Badge>
+                        </p>))(d.references[p.referenceDocumentId]!)}</div>
                     <Badge tone={POINT_TONE[p.status!]}>{q.pointStates[p.status!]}</Badge>
                   </li>))}</ol>
               )}
@@ -224,7 +234,12 @@ function PlanEditor({ base, body, points, onDone }: { base: string; body: { work
   const { t } = useT();
   const q = t.quality;
   const toast = useToast();
-  const [rows, setRows] = useState(points.map((p) => ({ id: p.id as string | undefined, type: p.type, title: p.title, criteria: p.criteria ?? '', reference: p.reference ?? '', responsible: p.responsible ?? '' })));
+  const { ready, can } = useReady();
+  /* ADR-089: at a project with engineering, a point may name its reference document from the register */
+  const projectId = base.startsWith('/quality/projects/') ? base.split('/')[3]! : null;
+  const docsOn = !!projectId && ready.access.modules.includes('engineering') && can('engineering.document.view');
+  const docs = useResource((signal) => (docsOn ? api<{ items: { documentId: string; number: string; title: string }[] }>('GET', `/engineering/projects/${projectId}/construction`, { signal, quiet: true }) : Promise.resolve({ items: [] })), [projectId, docsOn], ['engineering']);
+  const [rows, setRows] = useState(points.map((p) => ({ id: p.id as string | undefined, type: p.type, title: p.title, criteria: p.criteria ?? '', reference: p.reference ?? '', referenceDocumentId: p.referenceDocumentId ?? '', responsible: p.responsible ?? '' })));
   const set = (i: number, k: string, v: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const inp = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm';
   return (
@@ -237,13 +252,15 @@ function PlanEditor({ base, body, points, onDone }: { base: string; body: { work
           <input aria-label={q.criteria} placeholder={q.criteria} value={r.criteria} onChange={(e) => set(i, 'criteria', e.target.value)} className={cn(inp, 'col-span-3')} />
           <input aria-label={q.reference} placeholder={q.reference} value={r.reference} onChange={(e) => set(i, 'reference', e.target.value)} className={cn(inp, 'col-span-2')} />
           <input aria-label={q.responsible} placeholder={q.responsible} value={r.responsible} onChange={(e) => set(i, 'responsible', e.target.value)} className={inp} />
+          {docsOn && <select aria-label={q.referenceDocument} value={r.referenceDocumentId} onChange={(e) => set(i, 'referenceDocumentId', e.target.value)} className={cn(inp, 'col-span-3')} data-ref-select>
+            <option value="">{q.noReferenceDocument}</option>{(docs.data?.items ?? []).map((x) => <option key={x.documentId} value={x.documentId}>{x.number} — {x.title}</option>)}</select>}
         </div>))}
       <p className="text-2xs text-fg-2">{q.typesHelp}</p>
       <div className="flex gap-2">
-        <Button size="sm" variant="secondary" onClick={() => setRows((r) => [...r, { id: undefined, type: 'I', title: '', criteria: '', reference: '', responsible: '' }])}><Plus className="size-3.5" />{q.addPoint}</Button>
+        <Button size="sm" variant="secondary" onClick={() => setRows((r) => [...r, { id: undefined, type: 'I', title: '', criteria: '', reference: '', referenceDocumentId: '', responsible: '' }])}><Plus className="size-3.5" />{q.addPoint}</Button>
         <Button size="sm" className="ms-auto" variant="ghost" onClick={onDone}>{t.common.cancel}</Button>
         <Button size="sm" disabled={rows.some((r) => r.title.trim().length < 2)} onClick={async () => {
-          try { await api('PUT', `${base}/plan`, { body: { ...body, points: rows.map((r) => ({ ...(r.id ? { id: r.id } : {}), type: r.type, title: r.title.trim(), criteria: r.criteria.trim() || null, reference: r.reference.trim() || null, responsible: r.responsible.trim() || null })) } }); invalidate('quality'); onDone(); }
+          try { await api('PUT', `${base}/plan`, { body: { ...body, points: rows.map((r) => ({ ...(r.id ? { id: r.id } : {}), type: r.type, title: r.title.trim(), criteria: r.criteria.trim() || null, reference: r.reference.trim() || null, ...(docsOn ? { referenceDocumentId: r.referenceDocumentId || null } : {}), responsible: r.responsible.trim() || null })) } }); invalidate('quality'); onDone(); }
           catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
         }}>{t.common.save}</Button>
       </div>

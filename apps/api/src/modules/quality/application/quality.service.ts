@@ -21,6 +21,7 @@ import { NotificationService } from '../../notification/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { SiteService } from '../../site/public-api';
 import { CapaService } from '../../workflow/public-api';
+import { EngineeringService } from '../../engineering/public-api';
 
 type Row = Record<string, any>;
 export type Where = { projectId?: string | null; unitId?: string | null };
@@ -54,7 +55,14 @@ export class QualityService {
     @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SiteService) private readonly site: SiteService,
+    @Inject(EngineeringService) private readonly engineering: EngineeringService,
   ) {}
+  /* ADR-089: the reference documents named by points, as engineering knows them now (current revision, usable) */
+  private async references(db: Kysely<any>, ids: string[]) {
+    const out: Record<string, { number: string; title: string; currentRevisionId: string | null; currentCode: string | null; usable: boolean }> = {};
+    for (const id of [...new Set(ids)]) { const r = await this.engineering.reference(db, id).catch(() => null); if (r) out[id] = { number: r.number, title: r.title, currentRevisionId: r.currentRevisionId, currentCode: r.currentCode, usable: r.usable }; }
+    return out;
+  }
 
   /* ---------------------------------------------------------------- access */
   dbOf(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -106,14 +114,15 @@ export class QualityService {
   hist(r: Row, by: string, step: string, note: string | null): string { return JSON.stringify([...json<Step[]>(r.history, []), { at: new Date().toISOString(), by, step, note }].slice(-80)); }
 
   /* ---------------------------------------------------------------- views */
-  private pointView(r: Row): ItpPoint & { reference: string | null; criteria: string | null; responsible: string | null; record: string | null; workKey: string } {
-    return { id: fromBin(r.id), seq: Number(r.seq), type: r.type, title: r.title, active: Boolean(r.active), reference: r.reference ?? null, criteria: r.criteria ?? null, responsible: r.responsible ?? null, record: r.record ?? null, workKey: this.workKey(r) };
+  private pointView(r: Row): ItpPoint & { reference: string | null; referenceDocumentId: string | null; criteria: string | null; responsible: string | null; record: string | null; workKey: string } {
+    return { id: fromBin(r.id), seq: Number(r.seq), type: r.type, title: r.title, active: Boolean(r.active), reference: r.reference ?? null, referenceDocumentId: r.reference_document_id ? fromBin(r.reference_document_id) : null, criteria: r.criteria ?? null, responsible: r.responsible ?? null, record: r.record ?? null, workKey: this.workKey(r) };
   }
   private inspectionView(r: Row) {
     return {
       id: fromBin(r.id), number: r.number ?? null, workKey: this.workKey(r), workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label ?? null, pointIds: json<string[]>(r.point_ids, []),
       location: r.location ?? null, quantity: r.quantity === null ? null : Number(r.quantity), plannedAt: iso(r.planned_at), state: r.state as InspectionFacts['state'], result: (r.result ?? null) as InspectionResult | null,
       round: Number(r.round), previousId: r.previous_id ? fromBin(r.previous_id) : null, holdOverride: r.hold_override ?? null, requestedBy: fromBin(r.requested_by), requestedAt: iso(r.requested_at)!,
+      referenceRevisionId: r.reference_revision_id ? fromBin(r.reference_revision_id) : null,
       inspectedBy: r.inspected_by ? fromBin(r.inspected_by) : null, inspectorName: r.inspector_name ?? null, inspectorOrg: r.inspector_org ?? null, inspectedAt: iso(r.inspected_at), comments: r.comments ?? null, version: Number(r.version),
     };
   }
@@ -158,7 +167,11 @@ export class QualityService {
       return { ...k, unassigned: k.key === 'l:', dossier: d };
     }).sort((x, y) => Number(x.unassigned) - Number(y.unassigned)).filter((x) => x.dossier.points > 0 || inspections.some((i) => i.workKey === x.key) || ncrList.some((n) => n.workKey === x.key) || punchList.some((p) => p.workKey === x.key) || x.workItemId);
     const indicators = qualityIndicators({ inspections, ncrs: ncrList.map((n) => ({ state: n.state, severity: n.severity, raisedAt: n.raisedAt, closedAt: n.closedAt })), punch: punchList, now: new Date().toISOString() });
+    /* ADR-089: each inspection done against a revision that a later one has replaced since says so */
+    const refs = await this.references(a.db, points.map((p) => p.referenceDocumentId).filter((x): x is string => !!x));
+    const stale = (i: { pointIds: string[]; referenceRevisionId: string | null }) => { const d = points.find((p) => i.pointIds.includes(p.id) && p.referenceDocumentId)?.referenceDocumentId; const cur = d ? refs[d]?.currentRevisionId : null; return !!(i.referenceRevisionId && cur && cur !== i.referenceRevisionId); };
     return {
+      references: refs, staleInspections: inspections.filter(stale).map((i) => i.id),
       place: a.place, works, points, inspections, ncrs: ncrList.map(({ history, ...n }) => { void history; return n; }), punch: punchList.map(({ history, ...p }) => { void history; return p; }), indicators,
       can: { view: a.view, request: a.request, manage: a.manage, independent: await this.independent(a) }, me: a.me,
       names: await this.names([...inspections.flatMap((i) => [i.requestedBy, i.inspectedBy ?? '']), ...ncrList.map((n) => n.raisedBy), ...punchList.flatMap((p) => [p.owner ?? '', p.closedBy ?? ''])]),
@@ -173,10 +186,14 @@ export class QualityService {
     if (!work) throw invalid('Name the work', 'workItemId');
     const cur = await this.at(a)(a.db.selectFrom('qc_itp_points').selectAll()).where((eb: any) => (work.work_item_id ? eb('work_item_id', '=', work.work_item_id) : eb('work_label', '=', work.work_label))).execute() as Row[];
     const now = instant(new Date());
+    for (const p of b.points) if (p.referenceDocumentId) {
+      const ref = await this.engineering.reference(a.db, p.referenceDocumentId).catch(() => null);
+      if (!ref || ref.projectId !== a.place.projectId) throw invalid('The reference document is not one of this project\'s documents', 'referenceDocumentId');
+    }
     await a.db.transaction().execute(async (trx) => {
       const kept = new Set<string>();
       for (const [i, p] of b.points.entries()) {
-        const values = { seq: i + 1, type: p.type, title: p.title, reference: p.reference ?? null, criteria: p.criteria ?? null, responsible: p.responsible ?? null, record: p.record ?? null, active: true, updated_by: toBin(a.me), updated_at: now };
+        const values = { seq: i + 1, type: p.type, title: p.title, reference: p.reference ?? null, reference_document_id: p.referenceDocumentId ? toBin(p.referenceDocumentId) : null, criteria: p.criteria ?? null, responsible: p.responsible ?? null, record: p.record ?? null, active: true, updated_by: toBin(a.me), updated_at: now };
         const old = p.id ? cur.find((r) => fromBin(r.id) === p.id) : undefined;
         if (old) { kept.add(p.id!); await trx.updateTable('qc_itp_points').set((eb) => ({ ...values, version: eb('version', '+', 1) })).where('id', '=', old.id).execute(); }
         else await trx.insertInto('qc_itp_points').values({ id: toBin(uuidv7()), ...this.placeCols(a), ...work, ...values, created_by: toBin(a.me) }).execute();
@@ -212,11 +229,14 @@ export class QualityService {
     if (holds.length) {
       if (!a.manage || !b.holdOverride?.trim()) throw new ProblemException(409, 'hold-point', `Hold point not released: ${holds.map((h) => h.title).join(", ")}`, {}, holds.map((h) => ({ path: `holds.${h.id}`, message: h.title })));
     }
+    /* ADR-089: the revision of the reference document current when the inspection is asked: a later revision is flagged */
+    const refDoc = points.find((p) => b.pointIds.includes(p.id) && p.referenceDocumentId)?.referenceDocumentId ?? null;
+    const refRev = refDoc ? (await this.engineering.reference(a.db, refDoc).catch(() => null))?.currentRevisionId ?? null : null;
     const id = uuidv7();
     return a.db.transaction().execute(async (trx) => {
       const number = await this.number(trx, a, 'inspection', id);
       await trx.insertInto('qc_inspections').values({
-        id: toBin(id), ...this.placeCols(a), ...work, number, point_ids: JSON.stringify(b.pointIds), location: b.location ?? null, quantity: b.quantity ?? null, planned_at: b.plannedAt ? instant(new Date(b.plannedAt)) : null,
+        id: toBin(id), ...this.placeCols(a), ...work, number, point_ids: JSON.stringify(b.pointIds), reference_revision_id: refRev ? toBin(refRev) : null, location: b.location ?? null, quantity: b.quantity ?? null, planned_at: b.plannedAt ? instant(new Date(b.plannedAt)) : null,
         state: 'requested', round, previous_id: b.previousId ? toBin(b.previousId) : null, hold_override: holds.length ? b.holdOverride!.trim() : null,
         requested_by: toBin(a.me), requested_at: instant(new Date()), history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: 'request', note: holds.length ? b.holdOverride : null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
       }).execute();
@@ -439,6 +459,6 @@ export class QualityService {
     const a = await this.access(ctx, w);
     const work = workKey.startsWith('i:') ? { work_item_id: toBin(workKey.slice(2)), work_label: null } : { work_item_id: null, work_label: workKey.slice(2) };
     const { points, inspections } = await this.facts(a, work as never);
-    return { points: points.filter((p) => p.active).sort((x, y) => x.seq - y.seq).map((p) => ({ ...p, status: pointStatus(p, inspections) })), inspections, can: { request: a.request, manage: a.manage } };
+    return { points: points.filter((p) => p.active).sort((x, y) => x.seq - y.seq).map((p) => ({ ...p, status: pointStatus(p, inspections) })), inspections, references: await this.references(a.db, points.map((p) => p.referenceDocumentId).filter((x): x is string => !!x)), can: { request: a.request, manage: a.manage } };
   }
 }

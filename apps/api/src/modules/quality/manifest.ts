@@ -9,7 +9,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'qc_',
   entitlement: 'quality',
-  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform', 'workflow', 'library'], optional: ['site'] },
+  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform', 'workflow', 'library'], optional: ['site', 'engineering'] },
   permissions: [
     /* see the plans, inspections, nonconformities and punch items of a place */
     'quality.record.view',

@@ -777,12 +777,12 @@ export class EngineeringService {
     });
   }
   /* one document as a reference: its current revision and whether a given revision is still current */
-  async reference(db: Kysely<any>, documentId: string): Promise<{ documentId: string; number: string; title: string; currentRevisionId: string | null; currentCode: string | null; usable: boolean } | null> {
+  async reference(db: Kysely<any>, documentId: string): Promise<{ documentId: string; projectId: string; number: string; title: string; currentRevisionId: string | null; currentCode: string | null; usable: boolean } | null> {
     const d = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(documentId)).executeTakeFirst();
     if (!d) return null;
     const facts = (await this.revisionsOf(db, [d.id])).map((r) => this.facts(r));
     const cur = currentRevision(facts);
-    return { documentId, number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, Boolean(d.client_approval), (await this.settings(db, fromBin(d.project_id))).codes).usable };
+    return { documentId, projectId: fromBin(d.project_id), number: d.number, title: d.title, currentRevisionId: cur?.id ?? null, currentCode: cur?.code ?? null, usable: constructionUse(facts, Boolean(d.client_approval), (await this.settings(db, fromBin(d.project_id))).codes).usable };
   }
   async constructionFor(ctx: RequestContext, projectId: string) {
     await this.access(ctx, projectId);

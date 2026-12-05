@@ -3607,12 +3607,12 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     tenants.push(tid);
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
     const user = async (label: string) => { const email = `selftest+eng${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `ENG ${label}`, `${randomToken(18)} long enough`); };
-    const [admin, dcc, lead, pm, sup, outsider, planner, reviewer] = [await user('admin'), await user('dcc'), await user('lead'), await user('pm'), await user('sup'), await user('out'), await user('plan'), await user('rev')];
+    const [admin, dcc, lead, pm, sup, outsider, planner, reviewer, qc] = [await user('admin'), await user('dcc'), await user('lead'), await user('pm'), await user('sup'), await user('out'), await user('plan'), await user('rev'), await user('qc')];
     await company.setupCompany(tid, { name: 'Selftest ENG', country: 'FR', currency: 'EUR', locale: 'en', timezone: 'Europe/Paris' }, admin);
     for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest engineering' });
     await app.get(RoleTemplateService).sync(tid);
     const sys = { ...anonymousContext('selftest-eng'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
-    for (const u of [dcc, lead, pm, sup, outsider, planner, reviewer]) await company.activate(tid, u, []);
+    for (const u of [dcc, lead, pm, sup, outsider, planner, reviewer, qc]) await company.activate(tid, u, []);
     /* the client's reviewer is an external member of the company (the owner's option, 1405/09/15) */
     await app.get(Database).tenant(sys).updateTable('core_memberships').set({ member_type: 'external' }).where('user_id', '=', toBin(reviewer)).execute();
     const members = await company.listMembers(sys);
@@ -3623,7 +3623,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const pB = await company.createProject(ctxOf(admin), { code: 'EQ', name: 'Other', legalEntityId: le }, admin);
     const grant = (u: string, role: string, project: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'project', id: project }, reason: 'selftest' }, admin);
     await grant(dcc, 'document-controller', pA); await grant(lead, 'engineering-lead', pA); await grant(pm, 'project-manager', pA); await grant(sup, 'site-supervisor', pA); await grant(outsider, 'project-member', pB);
-    await grant(planner, 'project-controller', pA); await grant(reviewer, 'external-reviewer', pA);
+    await grant(planner, 'project-controller', pA); await grant(reviewer, 'external-reviewer', pA); await grant(qc, 'qc-engineer', pA);
     /* ADR-089: the project's schedule has an engineering activity the documents drive */
     const { ScheduleService } = await import('./modules/project-controls/public-api');
     const schedule = app.get(ScheduleService);
@@ -3773,6 +3773,29 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     record('engineering: the reviewer\'s answer in PAX sets the code, opens the comment and is signed in their own session (ADR-089)',
       after.revisions[0]!.clientCode === '2' && after.comments.some((c) => c.source === 'client' && c.text.startsWith('Window'))
       && after.signatures.some((x) => x.type === 'client-answer' && x.signer === reviewer && x.method === 'session'), JSON.stringify({ code: after.revisions[0]!.clientCode, sig: after.signatures.map((x) => [x.type, x.method]) }));
+    /* quality's reference drawing: a point names the drawing; its inspection records revision B; once C is issued, the
+       inspection says its reference was replaced */
+    const { QualityService } = await import('./modules/quality/application/quality.service');
+    const quality = app.get(QualityService);
+    const W = { projectId: pA };
+    record('quality: a point may name only a document of its own project as its reference (ADR-089)',
+      (await slug(quality.savePlan(ctxOf(qc), W, { workLabel: 'Foundations', points: [{ type: 'H', title: 'Rebar before pour', referenceDocumentId: uuidv7() }] } as never))) === 'validation');
+    await quality.savePlan(ctxOf(qc), W, { workLabel: 'Foundations', points: [{ type: 'H', title: 'Rebar before pour', referenceDocumentId: doc.id }] } as never);
+    const planQ = await quality.plan(ctxOf(qc), W, 'l:Foundations');
+    const ir = await quality.request(ctxOf(qc), W, { workLabel: 'Foundations', pointIds: [planQ.points[0]!.id] } as never);
+    const rC = await eng.createRevision(ctxOf(dcc), doc.id, {});
+    const upC = await files.upload(ctxOf(dcc), 'EP-ST-DWG-001-C.pdf', pdf);
+    await eng.updateRevision(ctxOf(dcc), rC.id, { fileIds: [upC.id], expectedVersion: await vOf(rC.id) });
+    await eng.submit(ctxOf(dcc), rC.id, await vOf(rC.id));
+    await approveAll((await eng.document(ctxOf(dcc), doc.id)).revisions.find((r) => r.id === rC.id)!.requestId!);
+    await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: rC.id });
+    const tC = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client', via: 'email', purpose: 'IFC', lines: [{ revisionId: rC.id }] });
+    const regBefore = await quality.register(ctxOf(qc), W);
+    await eng.send(ctxOf(dcc), tC.id, { sentOn: '2026-05-01', expectedVersion: (await tv(tC.id)).version });
+    const regAfter = await quality.register(ctxOf(qc), W);
+    record('quality: an inspection keeps the revision it was asked against and says so once a later revision is issued (ADR-089)',
+      planQ.references?.[doc.id]?.currentRevisionId === rB.id && !regBefore.staleInspections.includes(ir.id) && regAfter.staleInspections.includes(ir.id) && regAfter.references[doc.id]?.currentRevisionId === rC.id,
+      JSON.stringify({ before: regBefore.staleInspections, after: regAfter.staleInspections }));
     record('engineering: an issued revision is never cancelled and a sent transmittal stays on record (ADR-089)',
       (await slug(eng.cancelRevision(ctxOf(dcc), rB.id, 'try to cancel'))) === 'invalid-state' && (await slug(eng.cancelTransmittal(ctxOf(dcc), t2.id, 'try to cancel'))) === 'invalid-state');
   } finally {
