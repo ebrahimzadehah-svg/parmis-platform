@@ -3,8 +3,8 @@
    site has no man-hours), how the incident procedures were kept, reporting and closing times, and the register that
    says how each indicator is defined. A low number of incidents is not shown as good news on its own. */
 import { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
-import { Badge, KpiTile, Panel, Segmented, cn } from '@pax/ui';
+import { BadgeCheck, HardHat, Lightbulb, ShieldCheck, Users } from 'lucide-react';
+import { Badge, FlowDiagram, KpiTile, Panel, RingGauge, Segmented, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -13,7 +13,9 @@ import { Alert } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
 import { todayIso } from './hse';
-import { HseTabs } from './lessons';
+import { useHseNav } from '@/lib/hse-nav';
+import { NowLine } from '@/lib/now';
+import { useReady } from '@/lib/session';
 
 type Text = { fa: string; en: string; fr: string };
 interface Place { kind: 'project' | 'unit'; id: string; code: string; name: string; hours: number | null; counts: { recordable: number; lti: number; hipo: number }; incidents: number; highPotential: number; rates: { trir: number | null; ltifr: number | null; dart: number | null }; openActions: number; overdueActions: number }
@@ -35,12 +37,14 @@ export function SafetyOverviewPage() {
   const r = useResource((signal) => api<Overview>('GET', `/hse/overview?from=${from}&to=${to}`, { signal }), [from, to], ['hse']);
   const rate = (v: number | null) => (v === null ? '—' : fmt.qty(v));
   const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : null);
+  /* ADR-085: one menu (the safety menu takes over the side menu), the line of the moment above the title */
+  const moduleNav = useHseNav();
+  const { ready } = useReady();
   return (
-    <Shell crumbs={[{ label: o.title }]}>
-      <PageHeader title={o.title} sub={o.sub}>
+    <Shell crumbs={[{ label: o.title }]} moduleNav={moduleNav}>
+      <PageHeader kicker={<NowLine name={ready.user.displayName} />} title={o.title} sub={o.sub}>
         <Segmented ariaLabel={t.hse.period} value={period} onChange={(v) => setPeriod(v as typeof period)} options={(['month', '3m', 'year'] as const).map((k) => ({ value: k, label: t.hse.periods[k] }))} />
       </PageHeader>
-      <HseTabs active="overview" />
       <Loaded r={r}>{(d) => {
         const c = d.consolidated;
         const on = pct(d.compliance.onTime, d.compliance.total);
@@ -72,10 +76,13 @@ export function SafetyOverviewPage() {
 
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title={o.procedure}>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <KpiTile label={o.onTime} value={on === null ? '—' : `${fmt.num(on)}%`} sub={fill(o.ofDeadlines, { n: fmt.num(d.compliance.total) })} tone={on !== null && on < 80 ? 'warning' : undefined} />
-                  <KpiTile label={o.late} value={fmt.num(d.compliance.late)} />
-                  <KpiTile label={o.overdueNow} value={fmt.num(d.compliance.overdue)} tone={d.compliance.overdue ? 'danger' : undefined} />
+                {/* the one ratio of the procedure as a ring, its figures beside it (ADR-085, module-home template) */}
+                <div className="flex flex-wrap items-center justify-between gap-4" data-procedure-ring>
+                  <RingGauge value={on === null ? null : on / 100} ariaValue={on === null ? '—' : `${fmt.num(on)}%`} label={o.onTime} note={fill(o.ofDeadlines, { n: fmt.num(d.compliance.total) })} />
+                  <dl className="min-w-40 divide-y divide-line text-[13px]">
+                    <div className="flex items-center justify-between gap-6 py-2"><dt className="text-fg-2">{o.late}</dt><dd className="num font-[510] text-fg">{fmt.num(d.compliance.late)}</dd></div>
+                    <div className="flex items-center justify-between gap-6 py-2"><dt className="text-fg-2">{o.overdueNow}</dt><dd className={cn('num font-[510]', d.compliance.overdue ? 'text-danger' : 'text-fg')}>{fmt.num(d.compliance.overdue)}</dd></div>
+                  </dl>
                 </div>
                 {d.compliance.byStage.length > 0 && <table className="mt-3 w-full text-xs"><thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:text-start"><th>{o.stage}</th><th>{o.onTime}</th><th>{o.late}</th><th>{o.overdueNow}</th></tr></thead>
                   <tbody>{d.compliance.byStage.map((s, i) => <tr key={i} className="[&>td]:py-1"><td>{s.node ? (o.stages as Record<string, string>)[s.node] ?? s.node : (t.proc.kinds as Record<string, string>)[s.kind]}</td><td className="num">{fmt.num(s.onTime)} / {fmt.num(s.total)}</td><td className="num">{fmt.num(s.late)}</td><td className={cn('num', s.overdue > 0 && 'text-danger')}>{fmt.num(s.overdue)}</td></tr>)}</tbody></table>}
@@ -92,6 +99,19 @@ export function SafetyOverviewPage() {
                 </dl>
               </Panel>
             </div>
+
+            <section className="min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4" data-links>
+              <h2 className="mb-1 text-[13px] font-[510] text-fg">{t.hseNav.connections}</h2>
+              <p className="mb-3 text-xs text-fg-3">{t.hseNav.connectionsSub}</p>
+              <FlowDiagram dir={lang === 'fa' ? 'rtl' : 'ltr'} ariaLabel={t.hseNav.connections} className="mx-auto max-w-[480px]"
+                root={{ key: 'hse', label: t.hseNav.title, icon: <ShieldCheck />, tone: 'neutral' }}
+                nodes={[
+                  { key: 'site', label: t.hseNav.links.site, sub: t.hseNav.links.siteSub, tone: 'yellow' as const, icon: <HardHat />, onSelect: () => navigate('/projects') },
+                  { key: 'quality', label: t.hseNav.links.quality, sub: t.hseNav.links.qualitySub, tone: 'teal' as const, icon: <BadgeCheck />, onSelect: () => navigate('/quality') },
+                  { key: 'hr', label: t.hseNav.links.hr, sub: t.hseNav.links.hrSub, tone: 'indigo' as const, icon: <Users />, onSelect: () => navigate('/hr') },
+                  { key: 'lessons', label: t.hseNav.links.lessons, sub: t.hseNav.links.lessonsSub, tone: 'green' as const, icon: <Lightbulb />, onSelect: () => navigate('/hse/lessons') },
+                ]} />
+            </section>
 
             <Panel title={o.definitions} icon={<ShieldCheck className="size-4" />}>
               <ul className="flex flex-col gap-2 text-xs">{d.kpis.map((k) => (

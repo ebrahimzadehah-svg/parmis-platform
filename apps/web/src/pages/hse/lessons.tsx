@@ -5,7 +5,7 @@
    never edited. */
 import { useMemo, useState, type ReactNode } from 'react';
 import { BellRing, BookOpenCheck, CheckCircle2, Lightbulb, Megaphone, Pencil, Plus, Send, Undo2, XCircle } from 'lucide-react';
-import { Badge, Button, CaseHero, Checkbox, Input, KpiTile, Panel, Segmented, StageRail, cn, type Tone } from '@pax/ui';
+import { Badge, Button, CaseHero, Checkbox, Input, KpiTile, Panel, Segmented, StageRail, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useUnits } from '@/lib/context';
 import { invalidate, useResource } from '@/lib/data';
@@ -14,6 +14,7 @@ import { useProjects } from '@/lib/project';
 import { navigate } from '@/lib/router';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { useHseNav } from '@/lib/hse-nav';
 import { Loaded, PageHeader } from '../common';
 
 type Kind = 'lesson' | 'alert';
@@ -37,18 +38,6 @@ interface Detail extends Lesson {
 const STATE_TONE: Record<State, Tone> = { draft: 'neutral', review: 'warning', published: 'success', withdrawn: 'neutral' };
 const URGENCY_TONE: Record<Urgency, Tone> = { routine: 'neutral', important: 'warning', critical: 'danger' };
 
-/* the three company-wide safety pages share one bar */
-export function HseTabs({ active }: { active: 'overview' | 'lessons' | 'validation' }) {
-  const { t } = useT();
-  const items = [{ k: 'overview', path: '/hse', label: t.hse.overview.title }, { k: 'lessons', path: '/hse/lessons', label: t.hse.lessons.title }, { k: 'validation', path: '/hse/validation', label: t.hse.validation.title }] as const;
-  return (
-    <nav className="-mt-2 mb-4 flex gap-1 border-b border-line text-sm" aria-label={t.hse.lessons.nav}>
-      {items.map((i) => <a key={i.k} href={`#${i.path}`} aria-current={active === i.k ? 'page' : undefined}
-        className={cn('-mb-px border-b-2 px-3 py-2', active === i.k ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-2 hover:text-fg')}>{i.label}</a>)}
-    </nav>
-  );
-}
-
 function KindBadge({ kind, urgency }: { kind: Kind; urgency: Urgency }) {
   const { t } = useT();
   const l = t.hse.lessons;
@@ -62,14 +51,14 @@ export function LessonsPage({ incidentId }: { incidentId?: string }) {
   const [state, setState] = useState<'published' | 'all' | 'draft' | 'review' | 'withdrawn'>('published');
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
+  const moduleNav = useHseNav();
   const qs = new URLSearchParams({ state, ...(kind !== 'all' ? { kind } : {}), ...(q.trim() ? { q: q.trim() } : {}) }).toString();
   const r = useResource((signal) => api<{ items: ListItem[]; can: { create: boolean }; names: Record<string, string | null> }>('GET', `/hse/lessons?${qs}`, { signal }), [qs], ['hse']);
   return (
-    <Shell crumbs={[{ label: t.hse.overview.title, path: '/hse' }, { label: l.title }]}>
+    <Shell crumbs={[{ label: t.hse.overview.title, path: '/hse' }, { label: l.title }]} moduleNav={moduleNav}>
       <PageHeader title={l.title} sub={l.sub}>
         {r.data?.can.create && <Button onClick={() => setCreating(true)}><Plus className="size-4" />{l.new}</Button>}
       </PageHeader>
-      <HseTabs active="lessons" />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented ariaLabel={l.kind} value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: l.all }, { value: 'alert', label: l.kinds.alert }, { value: 'lesson', label: l.kinds.lesson }]} />
         <select aria-label={l.state} value={state} onChange={(e) => setState(e.target.value as typeof state)} className="h-ctl rounded-lg border border-line-input bg-surface px-2 text-sm">

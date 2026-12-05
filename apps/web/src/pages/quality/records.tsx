@@ -3,14 +3,19 @@
    and its own audits. The rules are the server's (@pax/domain quality-audit.ts); the checklist screen shows the same
    conditional items and result as it will compute. */
 import { useMemo, useState } from 'react';
-import { Archive, ClipboardList, FileSearch, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, CaseHero, Checkbox, cn, EmptyState, HeroFact, KpiTile, Panel, Segmented, StageRail, type Tone } from '@pax/ui';
+import { Archive, BadgeCheck, ClipboardList, FileSearch, FileText, FolderKanban, PackageCheck, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Badge, Button, CaseHero, Checkbox, cn, EmptyState, FlowDiagram, HeroFact, KpiTile, Panel, RingGauge, StageRail, type Tone } from '@pax/ui';
 import { evaluateChecklist, itemFailed, visibleItems, type Answers, type ChecklistItem, type ChecklistTemplate, type FindingGrade } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
-import { navigate } from '@/lib/router';
+import { navigate, useRoute } from '@/lib/router';
+import { useQualityNav, qualityViewOf } from '@/lib/quality-nav';
+import { NowLine } from '@/lib/now';
+import { useReady } from '@/lib/session';
+import { useProjects } from '@/lib/project';
+import { useUnits } from '@/lib/context';
 import { Alert, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
@@ -398,18 +403,112 @@ export function CopqTile({ base }: { base: string }) {
   return <KpiTile label={t.quality.copq} value={entries.length ? entries.map(([c, v]) => `${fmt.num(v)} ${c}`).join(' · ') : '—'} sub={t.quality.copqSub} />;
 }
 
-/* ---------------------------------------------------------------- the company: template library and its own audits */
+/* ---------------------------------------------------------------- the company: overview, template library, its audits */
+/* ADR-085: one menu (the quality menu takes over the side menu, its switch between templates and audits is gone); the
+   overview gathers the indicators of every project and site the reader may see, read through each place's own rights */
 export function QualityHomePage() {
   const { t } = useT();
   const q = t.quality;
-  const [view, setView] = useState<'templates' | 'audits'>('templates');
+  const route = useRoute();
+  const view = qualityViewOf(route.query.get('view'));
+  const moduleNav = useQualityNav();
+  const { ready } = useReady();
+  const title = view === 'templates' ? q.templates : view === 'audits' ? q.companyAudits : t.moduleNames.quality;
   return (
-    <Shell crumbs={[{ label: q.title }]}>
-      <PageHeader title={t.moduleNames.quality} sub={q.homeSub}>
-        <Segmented ariaLabel={q.title} value={view} onChange={(v) => setView(v as typeof view)} options={[{ value: 'templates', label: q.templates }, { value: 'audits', label: q.companyAudits }]} />
-      </PageHeader>
-      {view === 'templates' ? <TemplateLibrary /> : <AuditsView base="/quality" company />}
+    <Shell crumbs={view === 'home' ? [{ label: q.title }] : [{ label: q.title, path: '/quality' }, { label: title }]} moduleNav={moduleNav}>
+      <PageHeader kicker={view === 'home' ? <NowLine name={ready.user.displayName} /> : undefined} title={title} sub={view === 'home' ? q.homeSub : undefined} />
+      {view === 'templates' ? <TemplateLibrary /> : view === 'audits' ? <AuditsView base="/quality" company /> : <QualityOverview />}
     </Shell>
+  );
+}
+
+interface PlaceQuality { kind: 'projects' | 'units'; id: string; code: string; name: string; ind: { firstTimePass: number | null; inspections: number; awaiting: number; ncrOpen: number; ncrBySeverity: Record<string, number>; ncrMedianDaysOpen: number | null; punchOpen: Record<'A' | 'B' | 'C', number> } }
+
+function QualityOverview() {
+  const { t, fmt, lang } = useT();
+  const Q = t.qualityNav;
+  const projects = useProjects(); const units = useUnits();
+  const places = [...(projects.data?.items ?? []).map((p) => ({ kind: 'projects' as const, id: p.id, code: p.code, name: p.name })), ...(units.data?.items ?? []).map((u) => ({ kind: 'units' as const, id: u.id, code: u.code, name: u.name }))].slice(0, 16);
+  const key = places.map((p) => p.id).join(',');
+  const r = useResource(async (signal) => {
+    const got = await Promise.all(places.map((p) => api<{ indicators: PlaceQuality['ind'] }>('GET', `/quality/${p.kind}/${p.id}`, { signal, quiet: true }).then((x) => ({ ...p, ind: x.indicators }), () => null)));
+    return got.filter((x): x is PlaceQuality => !!x);
+  }, [key], ['quality']);
+  const card = 'min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4';
+  const open = (p: PlaceQuality) => navigate(p.kind === 'projects' ? `/p/${p.id}` : `/u/${p.id}`, { tab: 'quality' });
+  return (
+    <Loaded r={r}>{(list) => {
+      const inspections = list.reduce((a, p) => a + p.ind.inspections, 0);
+      /* first-time pass of the company: each place weighted by its inspections, never an average of rates */
+      const passed = list.reduce((a, p) => a + (p.ind.firstTimePass ?? 0) * p.ind.inspections, 0);
+      /* the server gives each place's first-time pass as a percentage (0 to 100) */
+      const ftp = inspections ? passed / inspections / 100 : null;
+      const awaiting = list.reduce((a, p) => a + p.ind.awaiting, 0);
+      const ncrOpen = list.reduce((a, p) => a + p.ind.ncrOpen, 0);
+      const critical = list.reduce((a, p) => a + (p.ind.ncrBySeverity.critical ?? 0), 0);
+      const punch = (['A', 'B', 'C'] as const).map((c) => list.reduce((a, p) => a + (p.ind.punchOpen[c] ?? 0), 0));
+      const work = list.flatMap((p) => [
+        ...(p.ind.awaiting ? [{ key: `a:${p.id}`, text: fill(Q.items.awaiting, { p: p.name }), n: p.ind.awaiting, go: () => open(p) }] : []),
+        ...(p.ind.ncrOpen ? [{ key: `n:${p.id}`, text: fill(Q.items.ncr, { p: p.name }), n: p.ind.ncrOpen, go: () => open(p) }] : []),
+        ...(p.ind.punchOpen.A ? [{ key: `p:${p.id}`, text: fill(Q.items.punchA, { p: p.name }), n: p.ind.punchOpen.A, go: () => open(p) }] : []),
+      ]);
+      return (
+        <div className="grid gap-4" data-quality-home>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiTile label={Q.ftp} value={<span data-figure="ftp">{ftp === null ? '—' : fmt.pct(ftp)}</span>} sub={fill(Q.ftpNote, { n: fmt.num(inspections) })} />
+            <KpiTile label={Q.awaiting} value={<span data-figure="awaiting">{fmt.num(awaiting)}</span>} />
+            <KpiTile label={Q.ncrOpen} value={<span data-figure="ncr">{fmt.num(ncrOpen)}</span>} sub={critical ? `${fmt.num(critical)} · ${Q.critical}` : undefined} tone={critical ? 'danger' : undefined} />
+            <KpiTile label={Q.punchOpen} value={<span data-figure="punch">{punch.map((x) => fmt.num(x)).join(' / ')}</span>} />
+          </div>
+          {list.length === 0 ? <Panel><p className="text-sm text-fg-2" data-quality-empty>{Q.none}</p></Panel> : (
+            <div className="grid gap-4 lg:grid-cols-3">
+              <Panel title={Q.places} icon={<ClipboardList className="size-4" />} flush className="lg:col-span-2">
+                <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[560px] text-sm">
+                  <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{Q.place}</th><th>{Q.ftp}</th><th>{Q.inspections}</th><th>{Q.awaiting}</th><th>{Q.ncrOpen}</th><th>{Q.punchOpen}</th></tr></thead>
+                  <tbody className="divide-y divide-line">{list.map((p) => (
+                    <tr key={p.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5 [&>td]:text-xs" onClick={() => open(p)} data-quality-place={p.code}>
+                      <td><span className="num me-1 text-fg-2" dir="ltr">{p.code}</span>{p.name}</td>
+                      <td className="num">{p.ind.firstTimePass === null ? '—' : fmt.pct(p.ind.firstTimePass / 100)}</td><td className="num">{fmt.num(p.ind.inspections)}</td>
+                      <td className="num">{fmt.num(p.ind.awaiting)}</td><td className={cn('num', p.ind.ncrOpen > 0 && 'font-medium text-danger')}>{fmt.num(p.ind.ncrOpen)}</td>
+                      <td className="num">{(['A', 'B', 'C'] as const).map((c) => fmt.num(p.ind.punchOpen[c] ?? 0)).join(' / ')}</td>
+                    </tr>))}</tbody>
+                </table></div>
+              </Panel>
+              <section className={cn(card, 'flex flex-col gap-5 p-5')}>
+                <RingGauge value={ftp} ariaValue={ftp === null ? '—' : fmt.pct(ftp)} label={Q.ftp} note={fill(Q.ftpNote, { n: fmt.num(inspections) })} />
+                <dl className="mt-auto divide-y divide-line border-t border-line text-[13px]">
+                  <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{Q.awaiting}</dt><dd className="num font-[510] text-fg">{fmt.num(awaiting)}</dd></div>
+                  <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{Q.critical}</dt><dd className={cn('num font-[510]', critical ? 'text-danger' : 'text-fg')}>{fmt.num(critical)}</dd></div>
+                </dl>
+              </section>
+            </div>
+          )}
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            <section className={card}>
+              <h2 className="mb-2 text-[13px] font-[510] text-fg">{Q.work}</h2>
+              {work.length === 0 ? <p className="text-sm text-fg-2" data-work-empty>{Q.nothingWaiting}</p> : (
+                <ul className="flex flex-col gap-0.5" data-work>{work.slice(0, 8).map((w) => (
+                  <li key={w.key}><button type="button" onClick={w.go} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start text-sm hover:bg-surface-2" data-work-item={w.key}>
+                    <span className="num grid h-6 min-w-6 place-items-center rounded-full bg-warning-soft px-1.5 text-xs font-semibold text-warning">{fmt.num(w.n)}</span><span className="flex-1">{w.text}</span>
+                  </button></li>))}</ul>
+              )}
+            </section>
+            <section className={card} data-links>
+              <h2 className="mb-1 text-[13px] font-[510] text-fg">{Q.connections}</h2>
+              <p className="mb-3 text-xs text-fg-3">{Q.connectionsSub}</p>
+              <FlowDiagram dir={lang === 'fa' ? 'rtl' : 'ltr'} ariaLabel={Q.connections} className="mx-auto max-w-[440px]"
+                root={{ key: 'quality', label: Q.title, icon: <BadgeCheck />, tone: 'neutral' }}
+                nodes={[
+                  { key: 'docs', label: Q.links.docs, sub: Q.links.docsSub, tone: 'indigo' as const, icon: <FileText />, onSelect: () => navigate('/m/documents') },
+                  { key: 'procurement', label: Q.links.procurement, sub: Q.links.procurementSub, tone: 'yellow' as const, icon: <PackageCheck />, onSelect: () => navigate('/m/procurement') },
+                  { key: 'projects', label: Q.links.projects, sub: Q.links.projectsSub, tone: 'teal' as const, icon: <FolderKanban />, onSelect: () => navigate('/projects') },
+                  { key: 'hse', label: Q.links.hse, sub: Q.links.hseSub, tone: 'green' as const, icon: <ShieldCheck />, onSelect: () => navigate('/hse') },
+                ]} />
+            </section>
+          </div>
+        </div>
+      );
+    }}</Loaded>
   );
 }
 

@@ -12,9 +12,9 @@ import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { Alert, FormDialog, SelectField, TextField } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { useHseNav } from '@/lib/hse-nav';
 import { Loaded, PageHeader } from '../common';
 import { FileChips, FilesInput } from '../forms/files';
-import { HseTabs } from './lessons';
 import { todayIso } from './hse';
 
 type Text = { fa: string; en: string; fr: string };
@@ -31,10 +31,10 @@ export function ValidationPage() {
   const v = t.hse.validation;
   const r = useResource((signal) => api<{ items: Item[]; summary: Record<Group, { total: number; validated: number; remarks: number; rejected: number; outOfDate: number }>; specialists: Record<Group, Text>; can: { record: boolean } }>('GET', '/hse/validation', { signal }), [], ['hse']);
   const [open, setOpen] = useState<Item | null>(null);
+  const moduleNav = useHseNav();
   return (
-    <Shell crumbs={[{ label: t.hse.overview.title, path: '/hse' }, { label: v.title }]}>
+    <Shell crumbs={[{ label: t.hse.overview.title, path: '/hse' }, { label: v.title }]} moduleNav={moduleNav}>
       <PageHeader title={v.title} sub={v.sub} />
-      <HseTabs active="validation" />
       <Loaded r={r}>{(d) => {
         const all = d.items.length;
         const done = d.items.filter((i) => i.status === 'validated' || i.status === 'validated-with-remarks').length;
