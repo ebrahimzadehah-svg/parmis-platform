@@ -54,7 +54,11 @@ test('monthly time: the line manager approves a month in the page; the lock wait
   await row.locator('[data-withdraw]').click();
   const dlg = mgr.getByRole('dialog');
   await dlg.getByLabel('Reason').fill('E2E: approval withdrawn at the end of the run');
+  /* DEF-076: wait for the withdrawal's own answer before polling the month */
+  const withdrawn = mgr.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/hr/months/withdraw'), { timeout: 60_000 });
   await dlg.getByRole('button', { name: 'Withdraw approval' }).click();
+  expect((await withdrawn).ok()).toBe(true);
+  await expect(dlg).toBeHidden();
   await expect.poll(async () => ((await api.get(`/hr/months?month=${month}&view=team`)) as Months).items.find((x) => x.ref === line!.ref)?.approved ?? null, { timeout: 30_000 }).toBeNull();
 
   await mgr.context().close(); await hr.context().close();
