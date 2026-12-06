@@ -300,6 +300,35 @@ export function dueDate(from: string, days: number, cal: import('./calendar').Wo
   return d;
 }
 
+/* ---------------------------------------------------------------- approval deemed when the client's delay passes (owner, 1405/09/16) */
+/* Some contracts say a document the client has not answered within the review delay is deemed approved; many say it is
+   not. It has contractual weight, so the owner decided: off by default, and a project whose contract says so switches it
+   on with the code the contract deems given and the clause that says it. It is never automatic: document control records
+   it for the lines whose delay has passed, and each such answer keeps the clause and who recorded it. */
+export interface DeemedRule { code: ClientCode; clause: string }
+export function deemedRuleIssues(rule: DeemedRule | null, codes: readonly CodeDef[]): ('code' | 'clause')[] {
+  if (!rule) return [];
+  const out: ('code' | 'clause')[] = [];
+  if (!codeOf(codes, rule.code)?.approval) out.push('code');
+  if (rule.clause.trim().length < 2) out.push('clause');
+  return out;
+}
+/* why a line of a transmittal may not be deemed answered today (empty: it may) */
+export type DeemedIssue = 'off' | 'kind' | 'purpose' | 'state' | 'answered' | 'not-due';
+export function deemedIssues(x: { rule: DeemedRule | null; kind: 'issue' | 'return'; state: TransmittalState; purpose: IssuePurpose; dueOn: string | null; clientCode: ClientCode | null }, today: string): DeemedIssue[] {
+  if (!x.rule) return ['off'];
+  const out: DeemedIssue[] = [];
+  if (x.kind !== 'issue') out.push('kind');
+  if (x.purpose !== 'IFR' && x.purpose !== 'IFA') out.push('purpose');
+  if (x.state !== 'sent' && x.state !== 'answered') out.push('state');
+  if (x.clientCode) out.push('answered');
+  /* the delay has passed: the due day itself still belongs to the client */
+  if (!x.dueOn || !(x.dueOn < today)) out.push('not-due');
+  return out;
+}
+/* the day the approval is deemed given: the day after the last day of the delay */
+export const deemedOn = (dueOn: string) => new Date(Date.parse(`${dueOn}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
 /* ---------------------------------------------------------------- the register in Excel (research: Iran keeps its MDR in Excel) */
 /* The columns of a register sheet, recognised by their header in Persian, English or French (any case, any spacing); a
    sheet written by PAX reads back as it was. */

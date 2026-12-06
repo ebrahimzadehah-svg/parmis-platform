@@ -36,7 +36,7 @@ interface RegisterItem {
 interface Register { project: { id: string; code: string; name: string }; settings: Settings; items: RegisterItem[]; disciplines: string[]; docTypes: string[]; can: { manage: boolean; approve: boolean; send: boolean } }
 export interface CodeDef { code: string; label: { fa: string; en: string; fr: string }; kind: 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required'; proceed: boolean; resubmit: boolean; approval: boolean }
 type Credits = Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD', number>;
-export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean }
+export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean; deemed?: { code: string; clause: string } | null }
 /* the client's code as the project's set names it (research 1405/09/15: each project has its own set) */
 export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 'en' | 'fr'): string {
   const c = codes.find((x) => x.code === code);
@@ -312,7 +312,7 @@ function ImportDialog({ projectId, onClose }: { projectId: string; onClose: () =
 }
 
 /* ---------------------------------------------------------------- transmittals */
-interface TrLine { id: string; documentId: string; revisionId: string; number: string; title: string; code: string; sheets: number | null; copies: number | null; clientCode: string | null; answeredOn: string | null; answerRef: string | null }
+interface TrLine { id: string; documentId: string; revisionId: string; number: string; title: string; code: string; sheets: number | null; copies: number | null; clientCode: string | null; answeredOn: string | null; answerRef: string | null; deemed?: boolean; deemable?: boolean }
 export interface Transmittal { id: string; number: string | null; kind: 'issue' | 'return'; packageId: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; version: number }
 function TransmittalsView({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
@@ -336,7 +336,7 @@ function TransmittalsView({ projectId }: { projectId: string }) {
                   <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/eng/tr/${x.id}`}>{x.number ?? `(${E.draftTr})`}</RowLink></td>
                   <td>{x.recipient}</td><td className="text-xs">{x.kind === 'return' ? E.v.returnKind : (E.purposes as Record<string, string>)[x.purpose]}</td>
                   <td className="num text-xs">{x.sentOn ? fmt.date(x.sentOn) : '—'}</td><td className="num text-xs">{x.dueOn ? fmt.date(x.dueOn) : '—'}</td>
-                  <td>{x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge>}{x.state !== 'draft' && <span className="ms-2 text-2xs text-fg-2">{fill(E.answered, { a: fmt.num(x.answered), n: fmt.num(x.total) })}</span>}</td>
+                  <td>{x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge>}{x.state !== 'draft' && <span className="ms-2 text-2xs text-fg-2">{fill(E.answered, { a: fmt.num(x.answered), n: fmt.num(x.total) })}</span>}{x.lines.some((l) => l.deemable) && <span className="ms-2" data-deemable><Badge tone="warning">{E.dm.available}</Badge></span>}</td>
                 </tr>))}</tbody>
             </table></div>
           )}
@@ -453,6 +453,15 @@ function SettingsView({ projectId }: { projectId: string }) {
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.externalReview} onChange={(e) => setS({ ...s, externalReview: e.target.checked })} data-external-review /><span>{E.externalReview}<span className="block text-2xs text-fg-3">{E.externalReviewHelp}</span></span></label>
             {/* E-2d */}
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.asBuiltRequired ?? true} onChange={(e) => setS({ ...s, asBuiltRequired: e.target.checked })} data-as-built-required /><span>{E.ho.asBuiltRequired}<span className="block text-2xs text-fg-3">{E.ho.asBuiltRequiredHelp}</span></span></label>
+            {/* E-2e (owner, 1405/09/16): off by default; on only where the contract says so, with its code and clause */}
+            <fieldset className="grid gap-2 rounded-lg border border-line p-3" data-deemed-settings>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!!s.deemed} data-deemed-on
+                onChange={(e) => setS({ ...s, deemed: e.target.checked ? { code: s.codes.find((c) => c.approval)?.code ?? '', clause: '' } : null })} /><span>{E.dm.on}<span className="block text-2xs text-fg-3">{E.dm.help}</span></span></label>
+              {s.deemed && <div className="grid gap-3 sm:grid-cols-2">
+                <SelectField label={E.dm.code} value={s.deemed.code} onChange={(v) => setS({ ...s, deemed: { ...s.deemed!, code: v } })} options={s.codes.filter((c) => c.approval).map((c) => ({ value: c.code, label: codeLabel(s.codes, c.code, lang) }))} />
+                <TextField label={E.dm.clause} hint={E.dm.clauseHint} value={s.deemed.clause} onChange={(v) => setS({ ...s, deemed: { ...s.deemed!, clause: v } })} maxLength={200} />
+              </div>}
+            </fieldset>
           </div>
         </Panel>
         {/* the client's code set: each code says what it means (research 1405/09/15) */}

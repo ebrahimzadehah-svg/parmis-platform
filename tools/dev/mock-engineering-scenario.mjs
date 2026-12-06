@@ -7,7 +7,7 @@ import { dom } from './mock-incident-scenario.mjs';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1';
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف' };
-const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false });
+const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, deemed: null });
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 let seq = 0; const nid = (p) => `${p}${++seq}`;
@@ -49,7 +49,8 @@ function registerItem(d) {
 }
 const register = () => ({ project, settings: S.settings, items: S.docs.map(registerItem), disciplines: [...new Set([...dom.DEFAULT_DISCIPLINES, ...S.docs.map((d) => d.discipline)])], docTypes: dom.DOC_TYPES, can: { manage: true, approve: true, send: true } });
 function trView(t) {
-  const ls = S.lines.filter((l) => l.transmittalId === t.id).map((l) => { const d = S.docs.find((x) => x.id === l.documentId); const r = S.revs.find((x) => x.id === l.revisionId); return { ...l, number: d.number, title: d.title, code: r.code }; });
+  const ls = S.lines.filter((l) => l.transmittalId === t.id).map((l) => { const d = S.docs.find((x) => x.id === l.documentId); const r = S.revs.find((x) => x.id === l.revisionId); return { deemed: false, ...l, number: d.number, title: d.title, code: r.code,
+    deemable: dom.deemedIssues({ rule: S.settings.deemed ?? null, kind: t.kind ?? 'issue', state: t.state, purpose: t.purpose, dueOn: t.dueOn, clientCode: l.clientCode }, today()).length === 0 }; });
   return { kind: 'issue', packageId: null, ...t, lines: ls, ...dom.transmittalStatus({ state: t.state, dueOn: t.dueOn, lines: ls }, today()) };
 }
 const ready = () => S.revs.filter((r) => r.state === 'approved' && !S.docs.find((d) => d.id === r.documentId)?.packageId).map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code }; });
@@ -100,7 +101,8 @@ export const engineeringRoutes = [
     t.version++; return [204, null];
   }],
   ['GET', /^\/engineering\/projects\/[^/]+\/settings$/, () => [200, { settings: S.settings, can: { manage: true } }]],
-  ['PUT', /^\/engineering\/projects\/[^/]+\/settings$/, (_u, raw) => { const b = body(raw); const issues = dom.codeSetIssues(b.codes ?? []); if (issues.length) return problem(400, 'validation', 'The code set is not sound', issues.map((x) => `codes:${x}`)); S.settings = b; return [204, null]; }],
+  ['PUT', /^\/engineering\/projects\/[^/]+\/settings$/, (_u, raw) => { const b = body(raw); const issues = dom.codeSetIssues(b.codes ?? []); if (issues.length) return problem(400, 'validation', 'The code set is not sound', issues.map((x) => `codes:${x}`));
+    const di = dom.deemedRuleIssues(b.deemed ? { code: b.deemed.code, clause: b.deemed.clause.trim() } : null, b.codes); if (di.length) return problem(400, 'validation', 'Deemed approval', di.map((x) => `deemed:${x}`)); S.settings = b; return [204, null]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/comments$/, () => [200, { items: S.comments.map((c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); return { ...c, documentNumber: d.number, documentTitle: d.title, revisionCode: r.code }; }), names: {}, can: { manage: true, close: true } }]],
   ['GET', /^\/engineering\/projects\/[^/]+\/transmittals$/, () => [200, { items: [...S.trs].reverse().map(trView), ready: ready(), settings: S.settings, can: { send: true } }]],
   ['POST', /^\/engineering\/projects\/[^/]+\/transmittals$/, (_u, raw) => {
@@ -139,7 +141,7 @@ export const engineeringRoutes = [
   ['POST', /^\/engineering\/revisions\/[^/]+\/cancel$/, (u) => { const r = S.revs.find((x) => x.id === u.split('/')[3]); if (!dom.revisionTarget('cancel', r.state)) return problem(409, 'invalid-state', 'Not cancellable'); r.state = 'cancelled'; r.version++; return [204, null]; }],
   ['POST', /^\/engineering\/revisions\/[^/]+\/comments$/, (u, raw) => { const r = S.revs.find((x) => x.id === u.split('/')[3]); const b = body(raw); S.comments.push({ id: nid('c'), revisionId: r.id, documentId: r.documentId, seq: S.comments.filter((c) => c.revisionId === r.id).length + 1, source: b.source, text: b.text, responsible: null, dueOn: b.dueOn ?? null, state: 'open', response: null, responseKind: null, overdue: false, history: [hist('raise')], version: 1 }); return [201, { id: 'c' }]; }],
   ['POST', /^\/engineering\/comments\/[^/]+\/step$/, (u, raw) => { const c = S.comments.find((x) => x.id === u.split('/')[3]); const b = body(raw); const next = dom.commentTarget(b.step, c.state); if (!next) return problem(409, 'invalid-state', 'Not possible'); c.state = next; if (b.step === 'answer') { c.response = b.response; c.responseKind = b.responseKind; } c.version++; return [204, null]; }],
-  ['GET', /^\/engineering\/transmittals\/[^/]+$/, (u) => { const t = S.trs.find((x) => x.id === u.split('/').pop()); return t ? [200, { project, codes: S.settings.codes, transmittal: trView(t), names: {}, can: { send: true } }] : problem(404, 'not-found', 'Not found'); }],
+  ['GET', /^\/engineering\/transmittals\/[^/]+$/, (u) => { const t = S.trs.find((x) => x.id === u.split('/').pop()); return t ? [200, { project, codes: S.settings.codes, deemed: S.settings.deemed ?? null, transmittal: trView(t), names: {}, can: { send: true } }] : problem(404, 'not-found', 'Not found'); }],
   ['POST', /^\/engineering\/transmittals\/[^/]+\/send$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const ls = S.lines.filter((l) => l.transmittalId === t.id);
     const dueOn = b.dueOn ?? (['IFR', 'IFA'].includes(t.purpose) ? addDays(b.sentOn, S.settings.answerDays) : null);
@@ -152,11 +154,27 @@ export const engineeringRoutes = [
   }],
   ['POST', /^\/engineering\/transmittals\/[^/]+\/answer$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+    if (b.lines.some((x) => S.lines.find((y) => y.id === x.lineId)?.deemed)) return problem(409, 'invalid-state', 'Deemed approved', ['deemed:answered']);
     for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); Object.assign(l, { clientCode: x.code, answeredOn: x.answeredOn, answerRef: x.ref ?? null }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code }); }
     for (const c of b.comments ?? []) { const l = S.lines.find((y) => y.id === c.lineId); S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: S.comments.filter((x) => x.revisionId === l.revisionId).length + 1, source: 'client', text: c.text, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }); }
     if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
     t.version++; return [204, null];
   }],
+  /* E-2e: approval deemed under the project's contract (the domain's rule decides, as the server) */
+  ['POST', /^\/engineering\/transmittals\/[^/]+\/deemed$/, (u, raw) => {
+    const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const rule = S.settings.deemed ?? null;
+    if (b.expectedVersion !== t.version) return problem(409, 'version-conflict', 'Changed meanwhile');
+    for (const id of b.lineIds) { const l = S.lines.find((y) => y.id === id && y.transmittalId === t.id); if (!l) return problem(400, 'validation', 'Another transmittal');
+      const issues = dom.deemedIssues({ rule, kind: t.kind ?? 'issue', state: t.state, purpose: t.purpose, dueOn: t.dueOn, clientCode: l.clientCode }, today());
+      if (issues.length) return problem(409, 'invalid-state', 'Not deemed', issues.map((x) => `deemed:${x}`)); }
+    const on = dom.deemedOn(t.dueOn);
+    for (const id of b.lineIds) { const l = S.lines.find((y) => y.id === id); Object.assign(l, { clientCode: rule.code, answeredOn: on, answerRef: rule.clause.slice(0, 120), deemed: true }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: rule.code });
+      S.sigs.push({ revisionId: l.revisionId, type: 'client-answer', signer: U1, method: 'recorded', statement: `${t.number} code ${rule.code} deemed (${rule.clause})`, at: new Date().toISOString(), files: [] }); }
+    if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
+    t.version++; return [204, null];
+  }],
+  /* the client's delay of a transmittal ran out: its dates move back by n days (browser tests only) */
+  ['POST', /^\/__e2e\/eng\/age\/[^/]+$/, (u, raw) => { const t = S.trs.find((x) => x.id === u.split('/').pop()); const n = body(raw).days ?? 15; if (!t) return problem(404, 'not-found', 'Not found'); t.sentOn = addDays(t.sentOn, -n); t.dueOn = addDays(t.dueOn, -n); return [204, null]; }],
 ];
 
 /* ---------------------------------------------------------------- E-2a: vendor packages, incoming, our review, the return */

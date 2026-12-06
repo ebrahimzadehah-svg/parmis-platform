@@ -29,7 +29,8 @@ const l3 = z.strictObject({ fa: z.string().trim().max(80), en: z.string().trim()
 const codeDef = z.strictObject({ code: z.string().regex(/^[A-Z0-9]{1,4}$/), label: l3, kind: z.enum(['approved', 'approved-with-comments', 'revise-resubmit', 'rejected', 'noted', 'not-required']), proceed: z.boolean(), resubmit: z.boolean(), approval: z.boolean() });
 const credit = z.strictObject({ STARTED: z.number(), IDC: z.number(), IFR: z.number(), IFA: z.number(), APPROVED: z.number(), IFC: z.number(), ABD: z.number() });
 const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), codes: z.array(codeDef).min(1).max(12), credits: z.strictObject({ default: credit, byType: z.record(z.string().max(30), credit).optional() }),
-  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean(), externalReview: z.boolean(), asBuiltRequired: z.boolean().optional() });
+  clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean(), externalReview: z.boolean(), asBuiltRequired: z.boolean().optional(),
+  deemed: z.strictObject({ code: z.string().trim().min(1).max(4), clause: z.string().trim().max(200) }).nullable().optional() });
 const createRev = z.strictObject({ code: z.string().trim().max(3).nullable().optional(), description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30).optional() });
 const updateRev = z.strictObject({ description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30), ...version });
 const versionBody = z.strictObject(version);
@@ -40,6 +41,7 @@ const trBody = { recipient: z.string().trim().min(1).max(200), via: z.enum(['let
 const createTr = z.strictObject(trBody);
 const updateTr = z.strictObject({ ...trBody, ...version });
 const send = z.strictObject({ sentOn: date, dueOn: date.nullable().optional(), ...version });
+const deemedAnswer = z.strictObject({ lineIds: z.array(uuid).min(1).max(200), ...version });
 const answer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, answeredOn: date, ref: z.string().trim().max(120).nullable().optional() })).min(1).max(200), comments: z.array(z.strictObject({ lineId: uuid, text: z.string().trim().max(2000) })).max(500).optional(), ...version });
 const reviewAnswer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, comment: z.string().trim().max(2000).nullable().optional() })).min(1).max(200), ...version });
 const id = new ZodPipe(uuid);
@@ -115,6 +117,9 @@ export class EngineeringController {
   send(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(send)) b: z.infer<typeof send>) { return this.eng.send(ctx, t, b); }
   @Post('transmittals/:id/answer') @Authenticated() @HttpCode(204)
   async answer(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(answer)) b: z.infer<typeof answer>) { await this.eng.answer(ctx, t, b); }
+  /* E-2e: approval deemed under the project's contract once the client's delay passed */
+  @Post('transmittals/:id/deemed') @Authenticated() @HttpCode(204)
+  async deemed(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(deemedAnswer)) b: z.infer<typeof deemedAnswer>) { await this.eng.deemedAnswer(ctx, t, b); }
   @Post('transmittals/:id/cancel') @Authenticated() @HttpCode(204)
   async cancelTransmittal(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(reason)) b: z.infer<typeof reason>) { await this.eng.cancelTransmittal(ctx, t, b.reason); }
 

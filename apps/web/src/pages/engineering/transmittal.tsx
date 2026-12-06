@@ -6,7 +6,7 @@ import { Badge, Button, CaseHero, cn, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
-import { Alert, FormDialog, TextField } from '@/lib/ui';
+import { Alert, FormDialog, shownError, TextField } from '@/lib/ui';
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { Shell } from '@/shell/shell';
@@ -19,10 +19,11 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 export function EngTransmittalPage({ id }: { id: string }) {
   const { t, fmt, lang } = useT();
   const E = t.eng;
-  const r = useResource((signal) => api<{ project: { id: string; code: string; name: string; legalEntityId: string }; codes: CodeDef[]; transmittal: Transmittal; names: Record<string, string | null>; can: { send: boolean } }>('GET', `/engineering/transmittals/${id}`, { signal }), [id], ['engineering']);
+  const r = useResource((signal) => api<{ project: { id: string; code: string; name: string; legalEntityId: string }; codes: CodeDef[]; deemed?: { code: string; clause: string } | null; transmittal: Transmittal; names: Record<string, string | null>; can: { send: boolean } }>('GET', `/engineering/transmittals/${id}`, { signal }), [id], ['engineering']);
   const moduleNav = useEngineeringNav(r.data?.project.id ?? null, 'transmittals');
   const [sending, setSending] = useState(false);
   const [answering, setAnswering] = useState(false);
+  const [deeming, setDeeming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [err] = useState<string | null>(null);
   return (
@@ -36,6 +37,7 @@ export function EngTransmittalPage({ id }: { id: string }) {
               actions={<div className="flex gap-2 print:hidden">
                 {x.state === 'draft' && d.can.send && <><Button size="sm" onClick={() => setSending(true)} data-send><Send className="size-3.5" />{E.send}</Button><Button size="sm" variant="ghost" onClick={() => setCancelling(true)}><X className="size-3.5" />{E.cancelTr}</Button></>}
                 {(x.state === 'sent' || x.state === 'answered') && x.kind !== 'return' && d.can.send && <Button size="sm" onClick={() => setAnswering(true)} data-record-answer>{E.recordAnswer}</Button>}
+                {d.can.send && d.deemed && x.lines.some((l) => l.deemable) && <Button size="sm" variant="secondary" onClick={() => setDeeming(true)} data-record-deemed>{E.dm.record}</Button>}
                 <Button size="sm" variant="ghost" onClick={() => window.print()}><Printer className="size-3.5" />{E.print}</Button>
               </div>}
               facts={<dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
@@ -48,16 +50,17 @@ export function EngTransmittalPage({ id }: { id: string }) {
             {x.note && <p className="text-sm text-fg-2">{x.note}</p>}
             {err && <Alert>{err}</Alert>}
             <Panel title={E.lines} flush>
-              <table className="w-full text-sm" data-tr-lines>
-                <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.cols.number}</th><th>{E.cols.title}</th><th>{E.cols.rev}</th><th>{E.sheets}</th><th>{E.code}</th><th>{E.answeredOn}</th></tr></thead>
+              {/* DEF-072: on a phone the sheets and the answer date give way, so the client's code stays in sight */}
+              <div className="overflow-x-auto scroll-thin"><table className="w-full text-sm" data-tr-lines>
+                <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.cols.number}</th><th className="hidden sm:table-cell">{E.cols.title}</th><th>{E.cols.rev}</th><th className="hidden sm:table-cell">{E.sheets}</th><th>{E.code}</th><th className="hidden sm:table-cell">{E.answeredOn}</th></tr></thead>
                 <tbody className="divide-y divide-line">{x.lines.map((l) => (
                   <tr key={l.id} className="[&>td]:px-3 [&>td]:py-1.5" data-tr-line={l.number}>
-                    <td className="num whitespace-nowrap text-xs" dir="ltr"><a className="hover:underline" href={`#/eng/doc/${l.documentId}`}>{l.number}</a></td>
-                    <td>{l.title}</td><td className="num text-xs" dir="ltr">{l.code}</td><td className="num text-xs">{l.sheets ?? '—'}</td>
-                    <td>{l.clientCode ? <span data-code={l.clientCode}><Badge tone={codeTone(d.codes, l.clientCode)}>{codeLabel(d.codes, l.clientCode, lang)}</Badge></span> : '—'}</td>
-                    <td className="num text-xs">{l.answeredOn ? fmt.date(l.answeredOn) : '—'}{l.answerRef && <span className="ms-1 text-fg-3" dir="ltr">{l.answerRef}</span>}</td>
+                    <td className="num whitespace-nowrap text-xs" dir="ltr"><a className="hover:underline" href={`#/eng/doc/${l.documentId}`}>{l.number}</a><span className="block whitespace-normal text-2xs text-fg-2 sm:hidden" dir="auto">{l.title}</span></td>
+                    <td className="hidden sm:table-cell">{l.title}</td><td className="num text-xs" dir="ltr">{l.code}</td><td className="num hidden text-xs sm:table-cell">{l.sheets ?? '—'}</td>
+                    <td>{l.clientCode ? <span className="inline-flex flex-wrap items-center gap-1" data-code={l.clientCode}><Badge tone={codeTone(d.codes, l.clientCode)}>{codeLabel(d.codes, l.clientCode, lang)}</Badge>{l.deemed && <span data-deemed-line><Badge tone="neutral">{E.dm.badge}</Badge></span>}</span> : '—'}</td>
+                    <td className="num hidden text-xs sm:table-cell">{l.answeredOn ? fmt.date(l.answeredOn) : '—'}{l.answerRef && <span className="ms-1 text-fg-3" dir="auto">{l.answerRef}</span>}</td>
                   </tr>))}</tbody>
-              </table>
+              </table></div>
             </Panel>
             {/* ADR-089: the cover of the transmittal on A4 (the shared print layout): what is sent, why, and the receipt */}
             <PrintDocument title={E.transmittal} subtitle={`${d.project.code} — ${d.project.name}`} entityId={d.project.legalEntityId} reference={x.number}
@@ -67,7 +70,7 @@ export function EngTransmittalPage({ id }: { id: string }) {
                 <table className="w-full border-collapse text-[11px]" data-print-lines>
                   <thead><tr className="[&>th]:border [&>th]:border-black/40 [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{E.cols.number}</th><th>{E.cols.title}</th><th>{E.cols.rev}</th><th>{E.sheets}</th><th>{E.copies}</th><th>{E.code}</th></tr></thead>
                   <tbody>{x.lines.map((l, i) => (
-                    <tr key={l.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{l.number}</td><td>{l.title}</td><td dir="ltr">{l.code}</td><td>{l.sheets ?? ''}</td><td>{l.copies ?? ''}</td><td>{l.clientCode ? codeLabel(d.codes, l.clientCode, lang) : ''}</td></tr>))}</tbody>
+                    <tr key={l.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{l.number}</td><td>{l.title}</td><td dir="ltr">{l.code}</td><td>{l.sheets ?? ''}</td><td>{l.copies ?? ''}</td><td>{l.clientCode ? `${codeLabel(d.codes, l.clientCode, lang)}${l.deemed ? ` (${E.dm.badge})` : ''}` : ''}</td></tr>))}</tbody>
                 </table>
               </PrintSection>
               {x.note && <PrintSection title={E.note}><p className="text-[12px]">{x.note}</p></PrintSection>}
@@ -75,6 +78,7 @@ export function EngTransmittalPage({ id }: { id: string }) {
             </PrintDocument>
             {sending && <SendDialog x={x} onClose={() => setSending(false)} />}
             {answering && <AnswerDialog x={x} codes={d.codes} onClose={() => setAnswering(false)} />}
+            {deeming && d.deemed && <DeemedDialog x={x} rule={d.deemed} codes={d.codes} onClose={() => setDeeming(false)} />}
             {cancelling && <ReasonDialog title={E.cancelTr} onClose={() => setCancelling(false)} onSubmit={async (reason) => { await api('POST', `/engineering/transmittals/${x.id}/cancel`, { body: { reason } }); invalidate('engineering'); }} />}
           </div>
         );
@@ -105,7 +109,7 @@ function SendDialog({ x, onClose }: { x: Transmittal; onClose: () => void }) {
 function AnswerDialog({ x, codes, onClose }: { x: Transmittal; codes: CodeDef[]; onClose: () => void }) {
   const { t, lang } = useT();
   const E = t.eng;
-  const [rows, setRows] = useState(x.lines.map((l) => ({ lineId: l.id, number: l.number, code: l.clientCode ?? '', answeredOn: l.answeredOn ?? todayIso(), ref: l.answerRef ?? '', comment: '' })));
+  const [rows, setRows] = useState(x.lines.filter((l) => !l.deemed).map((l) => ({ lineId: l.id, number: l.number, code: l.clientCode ?? '', answeredOn: l.answeredOn ?? todayIso(), ref: l.answerRef ?? '', comment: '' })));
   const upd = (i: number, k: 'code' | 'answeredOn' | 'ref' | 'comment', v: string) => setRows((r) => r.map((y, j) => (j === i ? { ...y, [k]: v } : y)));
   const chosen = rows.filter((r) => r.code);
   return (
@@ -125,6 +129,36 @@ function AnswerDialog({ x, codes, onClose }: { x: Transmittal; codes: CodeDef[];
           </div>
           <TextField label={E.clientComment} value={r.comment} onChange={(v) => upd(i, 'comment', v)} optional maxLength={2000} />
         </fieldset>))}</div>
+    </FormDialog>
+  );
+}
+
+/* E-2e (owner, 1405/09/16): the approval the contract deems given once the client's delay has passed, recorded by
+   document control for the lines it chooses; the rule, the clause and the date are shown before it is recorded */
+function DeemedDialog({ x, rule, codes, onClose }: { x: Transmittal; rule: { code: string; clause: string }; codes: CodeDef[]; onClose: () => void }) {
+  const { t, fmt, lang } = useT();
+  const E = t.eng;
+  const lines = x.lines.filter((l) => l.deemable);
+  const [picked, setPicked] = useState<string[]>(lines.map((l) => l.id));
+  const [err, setErr] = useState<string | null>(null);
+  const on = x.dueOn ? new Date(Date.parse(`${x.dueOn}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : null;
+  return (
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.dm.record} submitLabel={E.dm.record} canSubmit={picked.length > 0}
+      onSubmit={async () => {
+        setErr(null);
+        try { await api('POST', `/engineering/transmittals/${x.id}/deemed`, { body: { lineIds: picked, expectedVersion: x.version } }); invalidate('engineering'); onClose(); }
+        catch (e) { setErr(engError(t, e)); throw shownError(e); }
+      }}>
+      <p className="text-sm" data-deemed-intro>{fill(E.dm.intro, { d: x.dueOn ? fmt.date(x.dueOn) : '—', c: rule.clause, k: codeLabel(codes, rule.code, lang), o: on ? fmt.date(on) : '—' })}</p>
+      <fieldset className="grid gap-1"><legend className="mb-1 text-xs text-fg-2">{E.dm.pick}</legend>
+        {lines.map((l) => (
+          <label key={l.id} className="flex items-center gap-2 text-sm" data-deemed-pick={l.number}>
+            <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, l.id] : p.filter((y) => y !== l.id)))} />
+            <bdi dir="ltr" className="num text-xs">{l.number}</bdi><span className="text-fg-2">{l.title}</span>
+          </label>))}
+      </fieldset>
+      <Alert tone="warning">{E.dm.confirm}</Alert>
+      {err && <Alert>{err}</Alert>}
     </FormDialog>
   );
 }

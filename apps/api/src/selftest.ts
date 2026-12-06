@@ -4163,6 +4163,36 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && /^EP-HOB-\d{3}$/.test(hb.number) && hbv.book.lines.some((l) => l.documentId === vd.id && l.rev === 'B' && l.files.length === 1 && !!l.files[0]!.sha256)
       && zz.bytes.subarray(0, 2).toString() === 'PK' && zz.name === `${hb.number}.zip` && noRecipient === 'validation' && hbv2.book.state === 'issued' && hbv2.book.recipient === 'Client operations' && voidIssued === 'invalid-state',
       JSON.stringify({ gap: drawingGap?.gaps, counted: rd.all.counted, supCompile, noneReady, n: hb.number, lines: hbv.book.lines.map((l) => [l.number, l.rev, l.files.length]), zip: zz.bytes.length, noRecipient, st: hbv2.book.state, voidIssued }));
+    /* ---------- E-2e: approval deemed when the client's delay passes (owner, 1405/09/16): off by default, never automatic ---------- */
+    const d5 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-CV-SPC-005', title: 'Earthworks specification', discipline: 'CV', docType: 'specification', originator: 'own' });
+    const r5 = await eng.createRevision(ctxOf(dcc), d5.id, {});
+    const up5 = await files.upload(ctxOf(dcc), 'EP-CV-SPC-005-A.pdf', pdf);
+    const v5 = async () => (await eng.document(ctxOf(dcc), d5.id)).revisions[0]!.version;
+    await eng.updateRevision(ctxOf(dcc), r5.id, { fileIds: [up5.id], expectedVersion: await v5() });
+    await eng.submit(ctxOf(dcc), r5.id, await v5());
+    await approveAll((await eng.document(ctxOf(dcc), d5.id)).revisions[0]!.requestId!);
+    await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: r5.id });
+    const t5 = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client engineering department', via: 'email', purpose: 'IFA', lines: [{ revisionId: r5.id }] });
+    await eng.send(ctxOf(dcc), t5.id, { sentOn: '2026-04-10', dueOn: '2026-04-24', expectedVersion: (await tv(t5.id)).version });
+    const t5v = await tv(t5.id);
+    const dmOff = await slug(eng.deemedAnswer(ctxOf(dcc), t5.id, { lineIds: [t5v.lines[0]!.id], expectedVersion: t5v.version }));
+    const st5 = (await eng.getSettings(ctxOf(dcc), pA)).settings;
+    const dmNoted = await slug(eng.saveSettings(ctxOf(dcc), pA, { ...st5, deemed: { code: 'I', clause: 'GC 5.3' } }));
+    const dmNoClause = await slug(eng.saveSettings(ctxOf(dcc), pA, { ...st5, deemed: { code: '2', clause: ' ' } }));
+    await eng.saveSettings(ctxOf(dcc), pA, { ...st5, deemed: { code: '2', clause: 'GC 5.3' } });
+    const t5o = await eng.transmittal(ctxOf(dcc), t5.id);
+    const dmSup = await slug(eng.deemedAnswer(ctxOf(sup), t5.id, { lineIds: [t5v.lines[0]!.id], expectedVersion: t5v.version }));
+    await eng.deemedAnswer(ctxOf(dcc), t5.id, { lineIds: [t5v.lines[0]!.id], expectedVersion: t5v.version });
+    const t5a = await tv(t5.id);
+    const d5v = await eng.document(ctxOf(dcc), d5.id);
+    const dmLate = await slug(eng.answer(ctxOf(dcc), t5.id, { lines: [{ lineId: t5a.lines[0]!.id, code: '4', answeredOn: '2026-05-02' }], expectedVersion: t5a.version }));
+    const dmTwice = await slug(eng.deemedAnswer(ctxOf(dcc), t5.id, { lineIds: [t5a.lines[0]!.id], expectedVersion: t5a.version }));
+    const l5 = t5a.lines[0]!;
+    record('engineering E-2e: deemed approval is off by default; on only with a code that counts as approval and the contract clause; recorded only by who sends transmittals, once the delay passed, with the deemed code dated the day after, the clause, a signature saying so; the line is marked and a later answer does not replace it (owner, 1405/09/16)',
+      dmOff === 'invalid-state' && dmNoted === 'validation' && dmNoClause === 'validation' && t5o.deemed?.code === '2' && t5o.transmittal.lines[0]!.deemable === true && dmSup === 'permission-denied'
+      && l5.clientCode === '2' && l5.deemed === true && l5.answeredOn === '2026-04-25' && l5.answerRef === 'GC 5.3' && t5a.state === 'answered' && d5v.revisions[0]!.clientCode === '2'
+      && d5v.signatures.some((x) => x.type === 'client-answer' && x.signer === dcc && x.method === 'recorded' && x.statement.includes('deemed (GC 5.3)')) && dmLate === 'invalid-state' && dmTwice === 'invalid-state',
+      JSON.stringify({ dmOff, dmNoted, dmNoClause, rule: t5o.deemed, deemable: t5o.transmittal.lines[0]?.deemable, dmSup, line: l5, st: t5a.state, sig: d5v.signatures.map((x) => [x.type, x.method, x.statement]), dmLate, dmTwice }));
 
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */

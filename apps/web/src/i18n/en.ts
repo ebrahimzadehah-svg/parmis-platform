@@ -1124,7 +1124,15 @@ export const en = {
     answered: '{a} of {n} answered', overdueTr: 'Overdue', recordAnswer: 'Record the client\'s answer', code: 'Code', answeredOn: 'Answered on', answerRef: 'Their reference', clientComment: 'Client\'s comment (goes to the comment sheet)', cancelTr: 'Cancel the draft', print: 'Print',
     construction: 'Drawings for construction', constructionSub: 'Only the current revision issued for construction (and approved by the client where needed). Anything else is shown with its reason.', noConstruction: 'No document in this project yet.',
     settings: 'Project settings', revFormat: 'Revision format', formats: { 'alpha-then-numeric': 'A, B, C… then 0, 1, 2… from construction', n: '0, 1, 2…', n2: '00, 01, 02…', a: 'A, B, C…' }, formatFixed: 'Fixed once the project has revisions.', awcFinal: 'Code 2 counts as final approval', clientDefault: 'New documents need the client\'s approval', answerDays: 'Days for the client\'s answer',
-    issues: { 'nothing-ready': 'No document of this scope is ready for handover yet.', scope: 'Nothing of the register is in this scope.',  'no-file': 'Attach the file first.', 'open-comments': 'Answer every comment of the previous revision first.', empty: 'Add at least one document.', 'duplicate-document': 'A document appears twice.', 'not-approved': 'Only revisions approved inside the company are sent.', 'due-date': 'Give a due date on or after the day it is sent.' },
+    dm: {
+      title: 'Approval deemed when the delay passes', on: 'A document the client has not answered by the end of the delay counts as approved',
+      help: 'Switch it on only if this project’s contract says so. It is never automatic: document control records it for each document once the delay has passed.',
+      code: 'The code deemed given', clause: 'Contract clause', clauseHint: 'e.g. “General conditions, clause 5.3”',
+      record: 'Record deemed approval', intro: 'The client’s delay ({d}) has passed: under “{c}” these documents are deemed approved with code “{k}”. Date of approval: {o}.',
+      confirm: 'This has contractual effect: a late answer from the client does not replace it afterwards; their later remarks go to the comment sheet.',
+      pick: 'Documents to record', badge: 'deemed', available: 'Deemed approval possible',
+    },
+    issues: { 'nothing-ready': 'No document of this scope is ready for handover yet.', scope: 'Nothing of the register is in this scope.',  'no-file': 'Attach the file first.', 'open-comments': 'Answer every comment of the previous revision first.', empty: 'Add at least one document.', 'duplicate-document': 'A document appears twice.', 'not-approved': 'Only revisions approved inside the company are sent.', 'due-date': 'Give a due date on or after the day it is sent.', 'deemed:code': 'The deemed code must be one that counts as approval.', 'deemed:clause': 'Give the contract clause that provides for it.', 'deemed:off': 'Deemed approval is not switched on for this project.', 'deemed:not-due': 'The client’s delay has not passed yet.', 'deemed:answered': 'This document has its answer; a deemed approval does not replace it, nor the reverse.', 'deemed:purpose': 'Only an issue for review or approval has an answer delay.', 'deemed:kind': 'A return to a vendor is not answered.', 'deemed:state': 'Only a sent transmittal is answered.' },
   },
 };
 

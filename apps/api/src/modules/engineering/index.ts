@@ -12,6 +12,7 @@ import { engineeringCore } from './migrations/0100_engineering_core';
 import { engineeringVendor } from './migrations/0111_engineering_vendor';
 import { engineeringQueries } from './migrations/0113_engineering_queries';
 import { engineeringHandover } from './migrations/0118_engineering_handover';
+import { engineeringDeemed } from './migrations/0121_engineering_deemed';
 
 /* a revision follows its internal review */
 const follow: EventHandler = async (e, c) => {
@@ -24,7 +25,7 @@ export const engineeringModule: PaxModule = {
   manifest,
   controllers: [EngineeringController, VendorController, QueryController, HandoverController],
   providers: [EngineeringService, VendorService, QueryService, HandoverService],
-  migrations: { '0100_engineering_core': engineeringCore, '0111_engineering_vendor': engineeringVendor, '0113_engineering_queries': engineeringQueries, '0118_engineering_handover': engineeringHandover },
+  migrations: { '0100_engineering_core': engineeringCore, '0111_engineering_vendor': engineeringVendor, '0113_engineering_queries': engineeringQueries, '0118_engineering_handover': engineeringHandover, '0121_engineering_deemed': engineeringDeemed },
   /* the internal review: the discipline lead, then the project manager (the company may change the route) */
   requestTypes: [{
     key: REVIEW_REQUEST, money: false, approvePermission: 'engineering.document.approve',

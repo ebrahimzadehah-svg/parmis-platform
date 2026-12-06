@@ -145,7 +145,9 @@ describe('an engineering activity takes its progress from its documents (ADR-089
   });
   it('a document is complete on its issue for construction or the client\'s final approval, whichever came first', () => {
     expect(completedOn([{ ...R('a', 'A', 'IFA', 'superseded', '2026-02-01', '1'), clientAnsweredOn: '2026-02-10' }, R('b', '0', 'IFC', 'issued', '2026-03-01')])).toBe('2026-02-10');
-    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], false)).toBeNull();
+    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], CREDIT_PRESETS.pax, CODE_PRESETS['expro-internal'])).toBeNull();
+    /* the same answer is final where code 2 counts as approval (DEF-071: the line above passed false as the credits) */
+    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], CREDIT_PRESETS.pax, CODE_PRESETS.pax)).toBe('2026-02-10');
     expect(completedOn([R('a', 'A', 'IFR', 'issued', '2026-02-01')])).toBeNull();
   });
 });
