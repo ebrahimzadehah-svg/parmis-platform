@@ -34,7 +34,9 @@ const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 
 const createRev = z.strictObject({ code: z.string().trim().max(3).nullable().optional(), description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30).optional() });
 const updateRev = z.strictObject({ description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30), ...version });
 const versionBody = z.strictObject(version);
-const comment = z.strictObject({ source: z.enum(['client', 'consultant', 'internal']), text: z.string().trim().min(1).max(2000), responsibleUserId: uuid.nullable().optional(), dueOn: date.nullable().optional() });
+/* E-2i: the comment's place on the sheet (checked against the revision's files by the domain's markIssues) */
+const mark = z.strictObject({ fileId: uuid, page: z.number().int().min(1).max(9999), x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1) });
+const comment = z.strictObject({ source: z.enum(['client', 'consultant', 'internal']), text: z.string().trim().min(1).max(2000), responsibleUserId: uuid.nullable().optional(), dueOn: date.nullable().optional(), mark: mark.nullable().optional() });
 const commentStep = z.strictObject({ step: z.enum(['answer', 'close', 'reopen']), response: z.string().trim().max(2000).nullable().optional(), responseKind: z.enum(['accepted', 'not-accepted']).nullable().optional(), note: z.string().trim().max(500).nullable().optional(), ...version });
 const line = z.strictObject({ revisionId: uuid, sheets: z.number().int().min(1).max(10000).nullable().optional(), copies: z.number().int().min(1).max(1000).nullable().optional() });
 const trBody = { recipient: z.string().trim().min(1).max(200), via: z.enum(['letter', 'email', 'client-system', 'hand', 'pax']), purpose, note: z.string().trim().max(1000).nullable().optional(), lines: z.array(line).max(200) };

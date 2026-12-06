@@ -378,7 +378,8 @@ function NewTransmittalDialog({ projectId, ready, inPax, onClose }: { projectId:
 }
 
 /* ---------------------------------------------------------------- the comment sheet of the project */
-export interface Comment { id: string; revisionId: string; documentId: string; seq: number; source: 'client' | 'consultant' | 'internal'; text: string; responsible: string | null; dueOn: string | null; state: 'open' | 'answered' | 'closed'; response: string | null; responseKind: string | null; overdue: boolean; version: number }
+export interface Comment { id: string; revisionId: string; documentId: string; seq: number; source: 'client' | 'consultant' | 'internal'; text: string; responsible: string | null; dueOn: string | null; state: 'open' | 'answered' | 'closed'; response: string | null; responseKind: string | null; overdue: boolean; version: number;
+  /* E-2i: its place on the sheet */ mark?: import('@pax/domain').Mark | null }
 function CommentsView({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
   const E = t.eng;

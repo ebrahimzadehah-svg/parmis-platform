@@ -4353,6 +4353,22 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && chOutsider === 'not-found' && chUnknown === 'not-found',
       JSON.stringify({ old: chOld.verdict, cur: chOld.current?.code, now: chNew.verdict, chOutsider, chUnknown }));
 
+    /* ---------- E-2i: markup on the sheet (ADR-089) ---------- */
+    const d6now = await eng.document(ctxOf(dcc), d6.id);
+    const mf7 = (d6now.revisions.find((x) => x.id === i7.r.id)!.files[0] as { id: string }).id; const mf6 = (d6now.revisions.find((x) => x.id === i6.r.id)!.files[0] as { id: string }).id;
+    const mk = { fileId: mf7, page: 3, x: 0.25, y: 0.4, w: 0.2, h: 0.1 };
+    const placed = await eng.addComment(ctxOf(dcc), i7.r.id, { source: 'internal', text: 'Dimension the opening', mark: mk });
+    const plain = await eng.addComment(ctxOf(dcc), i7.r.id, { source: 'internal', text: 'General note' });
+    const offSheet = await slug(eng.addComment(ctxOf(dcc), i7.r.id, { source: 'internal', text: 'x', mark: { ...mk, x: 0.9 } }));
+    const otherRev = await slug(eng.addComment(ctxOf(dcc), i7.r.id, { source: 'internal', text: 'x', mark: { ...mk, fileId: mf6 } }));
+    const markOutsider = await slug(eng.addComment(ctxOf(outsider), i7.r.id, { source: 'internal', text: 'x', mark: mk }));
+    const mAfter = (await eng.document(ctxOf(dcc), d6.id)).comments;
+    const cPlaced = mAfter.find((c) => c.id === placed.id); const cPlain = mAfter.find((c) => c.id === plain.id);
+    record('engineering E-2i: a comment keeps its box on the revision\'s own sheet (file, page, place); one without a box has none; a box off the sheet or on another revision\'s file is refused; someone outside the project cannot mark (ADR-089)',
+      JSON.stringify(cPlaced?.mark) === JSON.stringify(mk) && cPlain?.mark === null && offSheet === 'validation' && otherRev === 'validation' && ['not-found', 'permission-denied'].includes(markOutsider)
+      && mAfter.filter((c) => c.revisionId === i7.r.id && c.text === 'x').length === 0,
+      JSON.stringify({ mark: cPlaced?.mark, plain: cPlain?.mark, offSheet, otherRev, markOutsider }));
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });

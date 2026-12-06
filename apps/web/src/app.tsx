@@ -59,6 +59,7 @@ import { HandoverBookPage } from './pages/engineering/handover';
 import { EngReviewListPage, EngReviewPage } from './pages/engineering/review';
 import { MyCopiesPage } from './pages/engineering/distribution';
 import { CheckPage } from './pages/engineering/check';
+import { MarkupPage } from './pages/engineering/markup';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
@@ -177,6 +178,7 @@ function Router() {
             if (second === 'copies') return <MyCopiesPage />;
             /* E-2h: what a drawing's QR code opens */
             if (second === 'check' && eid) return <CheckPage key={eid} id={eid} />;
+            if (second === 'sheet' && eid) return <MarkupPage key={eid} documentId={eid} />;
             if (second === 'review') return eid ? <EngReviewPage key={eid} id={eid} /> : <EngReviewListPage />;
             return <NotFound />;
           }

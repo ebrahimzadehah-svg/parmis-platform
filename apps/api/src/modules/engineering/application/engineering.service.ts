@@ -8,6 +8,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
   clientCodeEffect, copyState, decisiveCode, forwardIssues, revisionCheck, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
+  markIssues, type Mark,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -600,9 +601,9 @@ export class EngineeringService {
   /* ---------------------------------------------------------------- comments (comment resolution sheet) */
   private commentView(c: Row) {
     return { id: fromBin(c.id), revisionId: fromBin(c.revision_id), documentId: fromBin(c.document_id), seq: Number(c.seq), source: c.source, text: c.text, responsible: c.responsible_user_id ? fromBin(c.responsible_user_id) : null,
-      dueOn: day(c.due_on), state: c.state, response: c.response ?? null, responseKind: c.response_kind ?? null, overdue: c.state === 'open' && !!c.due_on && day(c.due_on)! < today(), history: json<Step[]>(c.history, []), version: Number(c.version) };
+      dueOn: day(c.due_on), state: c.state, response: c.response ?? null, responseKind: c.response_kind ?? null, overdue: c.state === 'open' && !!c.due_on && day(c.due_on)! < today(), history: json<Step[]>(c.history, []), mark: json<Mark | null>(c.mark, null), version: Number(c.version) };
   }
-  async addComment(ctx: RequestContext, revisionId: string, b: { source: 'client' | 'consultant' | 'internal'; text: string; responsibleUserId?: string | null; dueOn?: string | null }): Promise<{ id: string }> {
+  async addComment(ctx: RequestContext, revisionId: string, b: { source: 'client' | 'consultant' | 'internal'; text: string; responsibleUserId?: string | null; dueOn?: string | null; mark?: Mark | null }): Promise<{ id: string }> {
     const db0 = this.database.tenant(ctx);
     const r = await this.revRow(db0, revisionId);
     const d = await this.docRow(db0, fromBin(r.document_id));
@@ -610,13 +611,19 @@ export class EngineeringService {
     if (!(a.manage || a.approve || a.send)) throw denied('Writing comments');
     if (r.state === 'cancelled' || r.state === 'draft') throw state('Comments are written on a revision under review or issued');
     if (!b.text.trim()) throw invalid('Write the comment');
+    /* E-2i: a box drawn on one of this revision's own drawings */
+    if (b.mark) {
+      const files = await this.documents.list(db0, REV_OWNER(revisionId), 'attachment');
+      const issues = markIssues(b.mark, files.map((f) => ({ id: f.id, name: f.name, mime: f.mime })));
+      if (issues.length) throw invalid('The place on the sheet is not right', issues.map((x) => `mark:${x}`));
+    }
     const id = uuidv7();
     await a.db.transaction().execute(async (trx) => {
       await trx.selectFrom('eng_revisions').select('id').where('id', '=', r.id).forUpdate().executeTakeFirst();
       const last = await trx.selectFrom('eng_comments').select((eb) => eb.fn.max('seq').as('n')).where('revision_id', '=', r.id).executeTakeFirst();
       await trx.insertInto('eng_comments').values({ id: toBin(id), revision_id: r.id, document_id: r.document_id, seq: Number(last?.n ?? 0) + 1, source: b.source, text: b.text.trim(), responsible_user_id: b.responsibleUserId ? toBin(b.responsibleUserId) : null,
-        due_on: b.dueOn || null, state: 'open', history: this.hist(null, a.me, 'raise', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
-      await this.audit.record(trx, ctx, { action: 'engineering.comment.raised', objectModule: 'engineering', objectType: 'comment', objectId: id, projectId: a.project.id, changes: { document: d.number, rev: r.code, source: b.source } });
+        due_on: b.dueOn || null, mark: b.mark ? JSON.stringify(b.mark) : null, state: 'open', history: this.hist(null, a.me, 'raise', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.comment.raised', objectModule: 'engineering', objectType: 'comment', objectId: id, projectId: a.project.id, changes: { document: d.number, rev: r.code, source: b.source, ...(b.mark ? { page: b.mark.page } : {}) } });
       if (b.responsibleUserId && b.responsibleUserId !== a.me) await this.notifications.notify(trx, { recipientUserId: b.responsibleUserId, kind: 'engineering.comment.assigned', title: `${d.number} rev ${r.code}`, body: b.text.trim().slice(0, 200), link: `/eng/doc/${fromBin(d.id)}` });
     });
     return { id };

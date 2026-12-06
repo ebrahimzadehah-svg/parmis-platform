@@ -2,14 +2,16 @@
    one next step, the revisions with their files, the comments (the resolution sheet) and the history. The server says
    what each person may do; the page never decides a status. */
 import { useState } from 'react';
-import { GitCompare, Inbox, Pencil, Plus, Send, Undo2, X } from 'lucide-react';
+import { GitCompare, Inbox, PenLine, Pencil, Plus, Send, Undo2, X } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, NextActionCard, Panel, StageRail } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
-import { Alert, errorText, FormDialog, SelectField, TextField } from '@/lib/ui';
+import { Alert, errorText, FormDialog, SelectField, TextField, shownError } from '@/lib/ui';
+import { drawableMime, type Mark } from '@pax/domain';
+
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
 import { DocumentCopies, type Copy } from './distribution';
@@ -129,7 +131,7 @@ export function EngDocumentPage({ id }: { id: string }) {
                     </div>
                     {v.description && <p className="text-sm text-fg-2">{v.description}</p>}
                     {v.state === 'draft' && d.can.manage ? <DraftFiles rev={v} onError={setErr} /> : <FileChips ids={v.files.map((f) => f.id)} meta={Object.fromEntries(v.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/engineering/revisions/${v.id}/files/${f}`} />}
-                    <RevisionComments rev={v} comments={d.comments.filter((c) => c.revisionId === v.id)} names={d.names} can={d.can} onError={setErr} />
+                    <RevisionComments docId={doc.id} rev={v} comments={d.comments.filter((c) => c.revisionId === v.id)} names={d.names} can={d.can} onError={setErr} />
                   </li>))}</ul>
               )}
             </Panel>
@@ -197,7 +199,7 @@ function NewRevisionDialog({ documentId, suggested, onClose }: { documentId: str
   );
 }
 
-function RevisionComments({ rev, comments, names, can, onError }: { rev: Revision; comments: Comment[]; names: Record<string, string | null>; can: { manage: boolean; approve: boolean; send: boolean }; onError: (m: string | null) => void }) {
+function RevisionComments({ docId, rev, comments, names, can, onError }: { docId: string; rev: Revision; comments: Comment[]; names: Record<string, string | null>; can: { manage: boolean; approve: boolean; send: boolean }; onError: (m: string | null) => void }) {
   const { t, fmt } = useT();
   const E = t.eng;
   const [adding, setAdding] = useState(false);
@@ -208,12 +210,16 @@ function RevisionComments({ rev, comments, names, can, onError }: { rev: Revisio
   return (
     <div className="rounded-lg border border-line" data-comments={rev.code}>
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5"><span className="text-xs font-medium text-fg-2">{E.comments} ({fmt.num(comments.length)})</span>
-        {canAdd && <Button size="sm" variant="ghost" onClick={() => setAdding(true)} data-add-comment><Plus className="size-3.5" />{E.addComment}</Button>}</div>
+        <span className="flex gap-1">
+          {rev.files.some((f) => drawableMime(f.mime)) && (comments.some((c) => c.mark) || canAdd) && <Button size="sm" variant="ghost" onClick={() => navigate(`/eng/sheet/${docId}`, { rev: rev.id })} data-open-sheet><PenLine className="size-3.5" />{E.mk.open}</Button>}
+          {canAdd && <Button size="sm" variant="ghost" onClick={() => setAdding(true)} data-add-comment><Plus className="size-3.5" />{E.addComment}</Button>}
+        </span></div>
       {comments.length > 0 && <ul className="divide-y divide-line">{comments.map((c) => (
         <li key={c.id} className="grid gap-1 px-3 py-2 text-sm" data-comment={c.seq} data-comment-state={c.state}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="num text-xs text-fg-3">#{fmt.num(c.seq)}</span><Badge tone="neutral">{E.sources[c.source]}</Badge>
             <Badge tone={c.state === 'open' ? (c.overdue ? 'danger' : 'warning') : c.state === 'answered' ? 'info' : 'success'}>{E.commentStates[c.state]}</Badge>
+            {c.mark && <button type="button" className="text-xs text-accent underline-offset-2 hover:underline" onClick={() => navigate(`/eng/sheet/${docId}`, { rev: rev.id, file: c.mark!.fileId, page: String(c.mark!.page) })} data-comment-mark><PenLine className="inline size-3" /> {E.mk.placed}</button>}
             {c.responsible && <span className="text-xs text-fg-2">{names[c.responsible] ?? ''}</span>}{c.dueOn && <span className={cn('num text-xs', c.overdue ? 'text-danger' : 'text-fg-3')}>{fmt.date(c.dueOn)}</span>}
           </div>
           <p>{c.text}</p>
@@ -229,13 +235,20 @@ function RevisionComments({ rev, comments, names, can, onError }: { rev: Revisio
   );
 }
 
-function AddCommentDialog({ revisionId, onClose }: { revisionId: string; onClose: () => void }) {
+export function AddCommentDialog({ revisionId, onClose, mark, title }: { revisionId: string; onClose: () => void; mark?: Mark; title?: string }) {
   const { t } = useT();
   const E = t.eng;
   const [source, setSource] = useState('internal'); const [text, setText] = useState(''); const [dueOn, setDueOn] = useState('');
+  const [err, setErr] = useState<string | null>(null);
   return (
-    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.addComment} submitLabel={t.common.save} canSubmit={!!text.trim()}
-      onSubmit={async () => { await api('POST', `/engineering/revisions/${revisionId}/comments`, { body: { source, text: text.trim(), dueOn: dueOn || null } }); invalidate('engineering'); onClose(); }}>
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={title ?? E.addComment} submitLabel={t.common.save} canSubmit={!!text.trim()}
+      onSubmit={async () => {
+        setErr(null);
+        try { await api('POST', `/engineering/revisions/${revisionId}/comments`, { body: { source, text: text.trim(), dueOn: dueOn || null, ...(mark ? { mark } : {}) } }); }
+        catch (e) { setErr(engError(t, e)); throw shownError(e); }
+        invalidate('engineering'); onClose();
+      }}>
+      {err && <Alert tone="danger">{err}</Alert>}
       <SelectField label={E.source} value={source} onChange={setSource} options={Object.entries(E.sources).map(([value, label]) => ({ value, label }))} />
       <TextField label={E.text} value={text} onChange={setText} maxLength={2000} />
       <TextField label={E.dueOn} type="date" value={dueOn} onChange={setDueOn} dir="ltr" optional />
@@ -243,7 +256,7 @@ function AddCommentDialog({ revisionId, onClose }: { revisionId: string; onClose
   );
 }
 
-function AnswerCommentDialog({ c, onClose }: { c: Comment; onClose: () => void }) {
+export function AnswerCommentDialog({ c, onClose }: { c: Comment; onClose: () => void }) {
   const { t } = useT();
   const E = t.eng;
   const [response, setResponse] = useState(c.response ?? ''); const [kind, setKind] = useState<'accepted' | 'not-accepted'>((c.responseKind as 'accepted' | 'not-accepted' | null) ?? 'accepted');
