@@ -3751,6 +3751,36 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         accMap === 'permission-denied' && tv(d1, 't14', 'marketing', 'movement') === '2500000' && tv(d1, 't14', 'wages', 'movement') === '0' && tv(d2, 't14', 'after-tax', 'movement') === '1125000' && formulaAdj === 'validation'
           && accFinal === 'permission-denied' && d3.state === 'final' && tv(d3, 't14', 'after-tax', 'movement') === '1125000' && lateAdj === 'invalid-state' && d4.state === 'draft',
         JSON.stringify({ accMap, marketing: tv(d1, 't14', 'marketing', 'movement'), afterTax: tv(d2, 't14', 'after-tax', 'movement'), formulaAdj, accFinal, s3: d3.state, lateAdj, s4: d4.state }));
+      {
+        /* ---------- F-10a: asset classes and tags, an opening asset, land, moves, the paste import (FA-02, FA-03, FA-05, FA-10), year 1406 ---------- */
+        const VEH = { code: 'VEH', name: 'Vehicles', assetAccount: '121005', accumulatedAccount: '121104', expenseAccount: '611304', depreciable: true, method: 'straight' as const, lifeMonths: 72, rate: null, tagPrefix: 'VEH' };
+        const badPrefix = await slug(fas.saveClass(ctxOf(planner), leY, null, { ...VEH, tagPrefix: 'V-' }));
+        const veh = await fas.saveClass(ctxOf(planner), leY, null, VEH);
+        await fas.saveClass(ctxOf(planner), leY, null, { code: 'LAND', name: 'Land', assetAccount: '121001', accumulatedAccount: null, expenseAccount: null, depreciable: false, method: null, lifeMonths: null, rate: null, tagPrefix: 'LD' });
+        const truck = { code: 'V-ST', name: 'Selftest dump truck', category: null, classId: veh.id, assetAccount: '121005', accumulatedAccount: '121104', expenseAccount: '611304', details: [] as (string | null)[], cost: '720000', residual: '0', method: 'straight' as const, lifeMonths: 72, rate: null, inService: '2025-03-21', startRule: 'same' as const,
+          openingAccumulated: '120000', openingMonths: 12, depreciateFrom: '2027-09-23', custodian: 'Sara K.', location: 'Site 4' };
+        const overOpening = await slug(fas.create(ctxOf(planner), leY, { ...truck, code: 'V-BAD', openingAccumulated: '720001' }));
+        const t1 = await fas.create(ctxOf(planner), leY, truck);
+        const land = await fas.create(ctxOf(planner), leY, { code: 'L-ST', name: 'Selftest yard', category: null, depreciable: false, assetAccount: '121001', accumulatedAccount: '', expenseAccount: '', details: [], cost: '5000000', residual: '0', method: 'straight', lifeMonths: null, rate: null, inService: '2020-01-01', startRule: 'same' });
+        const av = async (code: string) => (await fas.list(ctxOf(pm), leY)).items.find((x) => x.code === code)!;
+        const t1a = await av('V-ST');
+        await fas.move(ctxOf(planner), t1.id, { date: '2027-09-25', custodian: 'Reza A.', details: ['PRJ-A'], note: 'handed over', expectedVersion: t1a.version });
+        const sameMove = await slug(fas.move(ctxOf(planner), t1.id, { date: '2027-09-26', custodian: 'Reza A.', expectedVersion: (await av('V-ST')).version }));
+        const unknownCls = await slug(fas.importOpening(ctxOf(planner), leY, { depreciateFrom: '2027-09-23', rows: [{ code: 'X-IMP', name: 'Press', cls: 'MAC', cost: '100', accumulated: '0', monthsUsed: 0, inService: '2025-01-10', custodian: null, location: null }] }));
+        const halfBad = await slug(fas.importOpening(ctxOf(planner), leY, { depreciateFrom: '2027-09-23', rows: [{ code: 'V-IMP2', name: 'Tipper two', cls: 'VEH', cost: '1000', accumulated: '0', monthsUsed: 0, inService: '2025-01-10', custodian: null, location: null }, { code: 'V-IMP3', name: 'Tipper three', cls: 'VEH', cost: '1000', accumulated: '2000', monthsUsed: 0, inService: '2025-01-10', custodian: null, location: null }] }));
+        const imp = await fas.importOpening(ctxOf(planner), leY, { depreciateFrom: '2027-09-23', rows: [{ code: 'V-IMP', name: 'Tipper', cls: 'VEH', cost: '7200', accumulated: '1000', monthsUsed: 10, inService: '2025-01-10', custodian: 'Reza A.', location: 'Site 4' }, { code: 'L-IMP', name: 'Plot', cls: 'LAND', cost: '3000', accumulated: '0', monthsUsed: 0, inService: '2019-05-01', custodian: null, location: null }] });
+        const depF = await fas.bookThrough(ctxOf(planner), leY, '2027-10-22');
+        const all = (await fas.list(ctxOf(pm), leY)).items;
+        const t1b = all.find((x) => x.code === 'V-ST')!; const lb = all.find((x) => x.code === 'L-ST')!; const vi = all.find((x) => x.code === 'V-IMP')!; const li = all.find((x) => x.code === 'L-IMP')!;
+        const tv = t1b.lines[0] ? await fin.voucher(ctxOf(pm), t1b.lines[0].voucherId) : null;
+        const tLine = tv?.lines.find((l) => l.account === '611304' && l.description?.startsWith('V-ST'));
+        record('fixed assets: a class gives the tag (VEH-0001…) and refuses a prefix with a dash; an opening truck (720,000 over 72 months, 12 used, 120,000 before PAX) books 10,000 a month from its first period in PAX, to the cost centre it was moved to; land is never depreciated; a move that changes nothing is refused; the paste import refuses an unknown class and makes all its rows or none (F-10a FA-02, FA-03, FA-05, FA-10)',
+          badPrefix === 'validation' && overOpening === 'validation' && t1.tag === 'VEH-0001' && land.tag === null && sameMove === 'validation' && unknownCls === 'validation' && halfBad === 'validation' && !all.some((x) => x.code === 'V-IMP2') && imp.created === 2
+            && vi.tag === 'VEH-0002' && li.tag === 'LD-0001' && li.depreciable === false && vi.openingMonths === 10 && vi.custodian === 'Reza A.'
+            && t1b.lines.length === 1 && t1b.lines[0]!.amount === '10000' && t1b.accumulated === '130000' && t1b.bookValue === '590000' && t1b.custodian === 'Reza A.' && t1b.moves.length === 1 && t1b.moves[0]!.fromCustodian === 'Sara K.'
+            && tLine?.debit === '10000' && tLine?.details[0] === 'PRJ-A' && lb.lines.length === 0 && lb.accumulated === '0' && vi.lines[0]?.amount === '100' && depF.vouchers >= 1,
+          JSON.stringify({ badPrefix, overOpening, tags: [t1.tag, land.tag, vi.tag, li.tag], sameMove, unknownCls, halfBad, imp, depF, t1: [t1b.lines.map((l) => l.amount), t1b.accumulated, t1b.bookValue, t1b.custodian], tLine: tLine ? [tLine.debit, tLine.details[0]] : null, land: lb.lines.length, vi: vi.lines.map((l) => l.amount) }));
+      }
       /* ---------- the home of finance (ADR-078), on the main company ---------- */
       const { FinanceOverviewService } = await import('./modules/finance/application/overview.service');
       const fov = app.get(FinanceOverviewService);

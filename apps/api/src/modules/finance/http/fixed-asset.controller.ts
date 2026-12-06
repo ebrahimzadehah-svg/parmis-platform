@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
@@ -12,10 +12,17 @@ const acct = z.string().trim().regex(/^\d{2,20}$/);
 const money = z.string().regex(/^\d{1,20}(\.\d{1,4})?$/);
 const asset = z.strictObject({
   code: z.string().trim().min(1).max(40), name: z.string().trim().min(2).max(200), category: z.string().trim().max(100).nullable(),
-  assetAccount: acct, accumulatedAccount: acct, expenseAccount: acct, details: z.array(z.string().trim().max(20).nullable()).max(4),
+  assetAccount: acct, accumulatedAccount: acct.or(z.literal('')), expenseAccount: acct.or(z.literal('')), details: z.array(z.string().trim().max(20).nullable()).max(4),
   cost: money, residual: money, method: z.enum(['straight', 'declining']), lifeMonths: z.number().int().min(1).max(1200).nullable(), rate: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/).nullable(),
   inService: date, startRule: z.enum(['same', 'next']),
+  /* F-10a */
+  classId: uuid.nullable().optional(), tag: z.string().trim().max(40).nullable().optional(), depreciable: z.boolean().optional(), openingAccumulated: money.nullable().optional(), openingMonths: z.number().int().min(0).max(1200).nullable().optional(), depreciateFrom: date.nullable().optional(),
+  custodian: z.string().trim().max(200).nullable().optional(), location: z.string().trim().max(200).nullable().optional(),
 });
+const assetClass = z.strictObject({ code: z.string().trim().min(1).max(20), name: z.string().trim().min(2).max(200), assetAccount: acct, accumulatedAccount: acct.nullable(), expenseAccount: acct.nullable(), depreciable: z.boolean(), method: z.enum(['straight', 'declining']).nullable(), lifeMonths: z.number().int().min(1).max(1200).nullable(), rate: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/).nullable(), tagPrefix: z.string().trim().min(1).max(12), active: z.boolean().optional(), expectedVersion: z.number().int().optional() });
+const move = z.strictObject({ date, custodian: z.string().trim().max(200).nullable().optional(), location: z.string().trim().max(200).nullable().optional(), details: z.array(z.string().trim().max(20).nullable()).max(4).nullable().optional(), note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
+const pasted = z.strictObject({ code: z.string().trim().min(1).max(40), name: z.string().trim().min(2).max(200), cls: z.string().trim().min(1).max(20), cost: money, accumulated: money, monthsUsed: z.number().int().min(0).max(1200), inService: date, custodian: z.string().trim().max(200).nullable(), location: z.string().trim().max(200).nullable() });
+const opening = z.strictObject({ rows: z.array(pasted).min(1).max(500), depreciateFrom: date });
 const disposal = z.strictObject({ date, proceeds: money, proceedsAccount: acct.nullable(), gainAccount: acct, lossAccount: acct, expectedVersion: z.number().int() });
 
 /* Fixed assets and depreciation (ADR-073) */
@@ -29,6 +36,14 @@ export class FixedAssetController {
   create(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(asset)) b: z.infer<typeof asset>) { return this.assets.create(ctx, le, b); }
   @Post('entities/:le/assets/depreciate') @Authenticated() @HttpCode(200)
   depreciate(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(z.strictObject({ through: date }))) b: { through: string }) { return this.assets.bookThrough(ctx, le, b.through); }
+  @Post('entities/:le/asset-classes') @Authenticated()
+  classAdd(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(assetClass)) b: z.infer<typeof assetClass>) { return this.assets.saveClass(ctx, le, null, b); }
+  @Put('entities/:le/asset-classes/:id') @Authenticated()
+  classSet(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(assetClass)) b: z.infer<typeof assetClass>) { return this.assets.saveClass(ctx, le, id, b); }
+  @Post('entities/:le/assets/import') @Authenticated()
+  importOpening(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(opening)) b: z.infer<typeof opening>) { return this.assets.importOpening(ctx, le, b); }
+  @Post('assets/:id/move') @Authenticated() @HttpCode(200)
+  move(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(move)) b: z.infer<typeof move>) { return this.assets.move(ctx, id, b); }
   @Post('assets/:id/dispose') @Authenticated() @HttpCode(200)
   dispose(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(disposal)) b: z.infer<typeof disposal>) { return this.assets.dispose(ctx, id, b); }
 }

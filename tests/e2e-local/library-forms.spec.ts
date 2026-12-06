@@ -571,9 +571,9 @@ test('fixed assets: register, new asset, depreciation, disposal with its result'
   await page.route('**/v1/finance/entities/le1/assets', async (r) => { if (r.request().method() === 'POST') { created = r.request().postDataJSON(); await r.fulfill({ status: 201, contentType: 'application/json', body: '{"id":"x"}' }); } else await r.fallback(); });
   await page.locator('[data-new-asset]').click();
   const dlg = page.getByRole('dialog');
-  await dlg.getByLabel('Code').fill('C-02');
-  await dlg.getByLabel('Name').fill('Crane');
-  await dlg.getByLabel('Cost').fill('۶۰۰٬۰۰۰');
+  await dlg.getByLabel('Code', { exact: true }).fill('C-02');
+  await dlg.getByLabel('Name', { exact: true }).fill('Crane');
+  await dlg.getByLabel('Cost', { exact: true }).fill('۶۰۰٬۰۰۰');
   await dlg.getByLabel('Life (months)').fill('24');
   await dlg.getByLabel('In service on').fill('2027-05-02');
   await expect(dlg.locator('[data-first-depreciation]')).toHaveText('First period: 25,000.');
