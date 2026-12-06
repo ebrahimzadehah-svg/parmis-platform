@@ -53,7 +53,13 @@ function trView(t) {
     deemable: dom.deemedIssues({ rule: S.settings.deemed ?? null, kind: t.kind ?? 'issue', state: t.state, purpose: t.purpose, dueOn: t.dueOn, clientCode: l.clientCode }, today()).length === 0 }; });
   return { kind: 'issue', packageId: null, ...t, lines: ls, ...dom.transmittalStatus({ state: t.state, dueOn: t.dueOn, lines: ls }, today()) };
 }
-const ready = () => S.revs.filter((r) => r.state === 'approved' && !S.docs.find((d) => d.id === r.documentId)?.packageId).map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code }; });
+/* E-2g: a revision already on a transmittal to the client (not cancelled), other than one */
+const forwarded = (rid, except = null) => S.lines.some((l) => l.revisionId === rid && l.transmittalId !== except && ((t) => t && (t.kind ?? 'issue') === 'issue' && t.state !== 'cancelled')(S.trs.find((x) => x.id === l.transmittalId)));
+const forwardable = (r, except = null) => { const d = S.docs.find((x) => x.id === r.documentId); return !!d?.packageId && d.status === 'active' && !dom.forwardIssues({ vendor: true, clientReview: !!d.clientApproval, state: r.state, ourCode: r.vendorCode ?? null, forwarded: forwarded(r.id, except) }, S.settings.codes).length; };
+const ready = () => [
+  ...S.revs.filter((r) => r.state === 'approved' && !S.docs.find((d) => d.id === r.documentId)?.packageId).map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code, vendor: null }; }),
+  ...S.revs.filter((r) => forwardable(r)).map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code, vendor: { package: S.pkgs.find((p) => p.id === d.packageId)?.number ?? '', code: r.vendorCode } }; }),
+];
 /* E-2f: a controlled copy as the server shows it */
 const copyView = (c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); const t = S.trs.find((x) => x.id === c.transmittalId);
   return { ...c, number: d?.number ?? '', title: d?.title ?? '', rev: r?.code ?? '', purpose: r?.purpose ?? null, transmittal: t?.number ?? null, supersededByRev: S.revs.find((x) => x.id === c.supersededBy)?.code ?? null, state: dom.copyState(c) }; };
@@ -109,7 +115,10 @@ export const engineeringRoutes = [
   ['GET', /^\/engineering\/projects\/[^/]+\/comments$/, () => [200, { items: S.comments.map((c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); return { ...c, documentNumber: d.number, documentTitle: d.title, revisionCode: r.code }; }), names: {}, can: { manage: true, close: true } }]],
   ['GET', /^\/engineering\/projects\/[^/]+\/transmittals$/, () => [200, { items: [...S.trs].reverse().map(trView), ready: ready(), settings: S.settings, can: { send: true } }]],
   ['POST', /^\/engineering\/projects\/[^/]+\/transmittals$/, (_u, raw) => {
-    const b = body(raw); const t = { id: nid('t'), number: null, recipient: b.recipient, via: b.via, purpose: b.purpose, note: b.note ?? null, state: 'draft', sentOn: null, dueOn: null, history: [hist('prepare')], version: 1 };
+    const b = body(raw);
+    for (const l of b.lines) { const r = S.revs.find((x) => x.id === l.revisionId); const d = S.docs.find((x) => x.id === r?.documentId);
+      if (d?.packageId) { const issues = dom.forwardIssues({ vendor: true, clientReview: !!d.clientApproval, state: r.state, ourCode: r.vendorCode ?? null, forwarded: forwarded(r.id) }, S.settings.codes); if (issues.length) return problem(400, 'validation', 'Not forwardable', issues.map((x) => `forward:${x}`)); } }
+    const t = { id: nid('t'), number: null, recipient: b.recipient, via: b.via, purpose: b.purpose, note: b.note ?? null, state: 'draft', sentOn: null, dueOn: null, history: [hist('prepare')], version: 1 };
     S.trs.push(t);
     for (const l of b.lines) { const r = S.revs.find((x) => x.id === l.revisionId); S.lines.push({ id: nid('l'), transmittalId: t.id, documentId: r.documentId, revisionId: r.id, sheets: l.sheets ?? null, copies: null, clientCode: null, answeredOn: null, answerRef: null }); }
     return [201, { id: t.id }];
@@ -148,10 +157,11 @@ export const engineeringRoutes = [
   ['POST', /^\/engineering\/transmittals\/[^/]+\/send$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const ls = S.lines.filter((l) => l.transmittalId === t.id);
     const dueOn = b.dueOn ?? (['IFR', 'IFA'].includes(t.purpose) ? addDays(b.sentOn, S.settings.answerDays) : null);
-    const issues = dom.transmittalIssues({ lines: ls.map((l) => ({ documentId: l.documentId, revisionState: S.revs.find((r) => r.id === l.revisionId).state })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
+    const ok = new Set(ls.map((l) => S.revs.find((r) => r.id === l.revisionId)).filter((r) => forwardable(r, t.id)).map((r) => r.id));
+    const issues = dom.transmittalIssues({ lines: ls.map((l) => ({ documentId: l.documentId, revisionState: ok.has(l.revisionId) ? 'approved' : S.revs.find((r) => r.id === l.revisionId).state })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
     if (issues.length) return problem(400, 'validation', 'Cannot send', issues);
     t.number = `A-TR-${String(++S.trNo).padStart(4, '0')}`;
-    for (const l of ls) { const r = S.revs.find((x) => x.id === l.revisionId); for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued')) o.state = 'superseded'; Object.assign(r, { state: 'issued', purpose: t.purpose, issuedOn: b.sentOn }); r.version++; }
+    for (const l of ls) { const r = S.revs.find((x) => x.id === l.revisionId); for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued' && x.id !== r.id)) o.state = 'superseded'; Object.assign(r, { state: 'issued', purpose: t.purpose, issuedOn: r.issuedOn ?? b.sentOn }); r.version++; }
     Object.assign(t, { state: 'sent', sentOn: b.sentOn, dueOn }); t.version++;
     /* E-2f: the domain's matrix, as the server's distributeIssued */
     if ((t.kind ?? 'issue') === 'issue') for (const l of ls) {
@@ -192,8 +202,12 @@ function vdrl(pid) {
   return S.docs.filter((d) => d.packageId && (!pid || d.packageId === pid)).map((d) => {
     const rs = revsOf(d.id).filter((r) => r.state !== 'cancelled'); const last = rs.at(-1); const lastRet = [...rs].reverse().find((r) => r.resubmitDueOn);
     const received = rs.map((r) => r.receivedOn).filter(Boolean).sort();
+    const what = (r) => dom.toReturn({ state: r.state, ourCode: r.vendorCode ?? null, clientCode: r.clientCode ?? null, returnedOn: r.returnedOn ?? null, clientPassedOn: r.clientPassedOn ?? null });
+    const back = [...rs].reverse().find((r) => what(r));
     return { packageId: d.packageId, documentId: d.id, number: d.number, vendorNumber: d.vendorNumber ?? null, title: d.title, docType: d.docType, plannedOn: d.plannedOn, firstReceivedOn: received[0] ?? null, cancelled: d.status === 'cancelled',
-      holding: S.inLines.some((l) => l.documentId === d.id && l.intake === 'pending'), inReview: last?.state === 'in-review', awaitingReturn: last?.state === 'approved' && !!last.vendorCode,
+      holding: S.inLines.some((l) => l.documentId === d.id && l.intake === 'pending'), inReview: last?.state === 'in-review', awaitingReturn: !!back,
+      toReturn: back ? { revisionId: back.id, rev: back.code, what: what(back), code: dom.decisiveCode(back.clientCode ?? null, back.vendorCode) } : null,
+      withClient: !!last && forwarded(last.id) && !last.clientCode, clientCode: last?.clientCode ?? null,
       resubmitDueOn: lastRet?.resubmitDueOn ?? null, resubmitted: !!lastRet && rs.indexOf(lastRet) < rs.length - 1, lastCode: last?.code ?? null, lastState: last?.state ?? null, ourCode: last?.vendorCode ?? null, current: dom.currentRevision(rs.map(facts))?.code ?? null };
   });
 }
@@ -211,7 +225,7 @@ export const vendorRoutes = [
     const lines = vdrl(p.id); const t = today();
     return [200, { project, package: pkgView(p), status: dom.packageStatus(lines, t), documents: lines.map((l) => ({ ...l, lateDays: dom.lateDays(l, t), resubmitOverdue: !l.resubmitted && !!l.resubmitDueOn && l.resubmitDueOn < t })),
       incoming: S.ins.filter((i) => i.packageId === p.id).map((i) => ({ id: i.id, number: i.number, theirNumber: i.theirNumber, receivedOn: i.receivedOn })),
-      returns: S.trs.filter((x) => x.kind === 'return' && x.packageId === p.id).map((x) => ({ id: x.id, number: x.number, sentOn: x.sentOn, dueOn: x.dueOn })), settings: S.settings, can: { manage: true, review: true, send: true } }];
+      returns: S.trs.filter((x) => x.kind === 'return' && x.packageId === p.id).reverse().map((x) => ({ id: x.id, number: x.number, sentOn: x.sentOn, dueOn: x.dueOn })), settings: S.settings, can: { manage: true, review: true, send: true } }];
   }],
   ['PUT', /^\/engineering\/packages\/[^/]+$/, (u, raw) => { const p = S.pkgs.find((x) => x.id === u.split('/').pop()); const b = body(raw); Object.assign(p, { ...b, state: b.state ?? p.state }); p.version++; return [200, { ok: true }]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/incoming$/, () => [200, {
@@ -268,18 +282,29 @@ export const vendorRoutes = [
   ['POST', /^\/engineering\/packages\/[^/]+\/return$/, (u, raw) => {
     const p = S.pkgs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
     const revs = b.revisionIds.map((id) => S.revs.find((r) => r.id === id));
-    if (revs.some((r) => !r || r.state !== 'approved' || !r.vendorCode)) return problem(400, 'validation', 'Only reviewed documents', ['not-ready']);
+    const what = (r) => dom.toReturn({ state: r.state, ourCode: r.vendorCode ?? null, clientCode: r.clientCode ?? null, returnedOn: r.returnedOn ?? null, clientPassedOn: r.clientPassedOn ?? null });
+    if (revs.some((r) => !r || !what(r))) return problem(400, 'validation', 'Only reviewed documents', ['not-ready']);
     const t = { id: nid('t'), number: `A-TR-${String(++S.trNo).padStart(4, '0')}`, kind: 'return', packageId: p.id, recipient: p.supplier, via: b.via, purpose: 'IFI', note: b.note ?? null, state: 'sent', sentOn: b.sentOn, dueOn: null, history: [], version: 1 };
     const days = p.resubmitDays ?? S.settings.resubmitDays;
     for (const r of revs) {
-      const due = dom.resubmitDue(r.vendorCode, S.settings.codes, b.sentOn, days, null); if (due && (!t.dueOn || due > t.dueOn)) t.dueOn = due;
-      for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued')) o.state = 'superseded';
-      Object.assign(r, { state: 'issued', issuedOn: b.sentOn, resubmitDueOn: due }); r.version++;
-      S.lines.push({ id: nid('l'), transmittalId: t.id, documentId: r.documentId, revisionId: r.id, sheets: null, copies: null, clientCode: r.vendorCode, answeredOn: b.sentOn, answerRef: null });
+      const code = dom.decisiveCode(r.clientCode ?? null, r.vendorCode); const first = what(r) === 'ours';
+      const due = dom.resubmitDue(code, S.settings.codes, b.sentOn, days, null); if (due && (!t.dueOn || due > t.dueOn)) t.dueOn = due;
+      for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued' && x.id !== r.id)) o.state = 'superseded';
+      Object.assign(r, { state: 'issued', issuedOn: r.issuedOn ?? b.sentOn, resubmitDueOn: due, ...(first ? { returnedOn: b.sentOn } : {}), ...(r.clientCode ? { clientPassedOn: b.sentOn } : {}) }); r.version++;
+      S.lines.push({ id: nid('l'), transmittalId: t.id, documentId: r.documentId, revisionId: r.id, sheets: null, copies: null, clientCode: code, answeredOn: b.sentOn, answerRef: null });
     }
     S.trs.push(t); return [200, { id: t.id, number: t.number }];
   }],
   ['GET', /^\/engineering\/incoming\/lines\/[^/]+\/files\/[^/]+$/, () => [200, { ok: true }]],
+  /* E-2g: a pump package with its datasheet received and reviewed with our code (browser tests only) */
+  ['POST', /^\/__e2e\/eng\/vendor-reviewed$/, (_u, raw) => {
+    const b = body(raw);
+    const p = { id: 'pk9', number: 'PO-4410', supplier: 'Pump vendor', title: 'Pumps', discipline: 'ME', critical: false, orderedOn: '2026-10-01', resubmitDays: 7, state: 'open', version: 1 };
+    const d = { id: 'dv9', number: 'A-ME-DAT-090', clientNumber: null, packageId: p.id, vendorNumber: 'PV-77-DS', activityId: null, title: 'برگه‌ی مشخصات پمپ', discipline: 'ME', docType: 'datasheet', originator: 'vendor', weight: null, plannedOn: null, clientApproval: b.clientReview ?? true, status: 'active', cancelReason: null, history: [], version: 1 };
+    const r = { id: 'rv9', documentId: d.id, code: '001', purpose: 'IFA', state: 'approved', issuedOn: null, clientCode: null, vendorCode: b.code ?? '2', receivedOn: '2026-11-20', description: null, author: U1, requestId: null, history: [], version: 2 };
+    S.pkgs.push(p); S.docs.push(d); S.revs.push(r); S.files[r.id] = [{ id: 'f-pump', name: 'f-pump.pdf', mime: 'application/pdf', kind: 'pdf', size: 1000 }];
+    return [204, null];
+  }],
 ];
 
 /* ---------------------------------------------------------------- E-2b: technical queries (RFI / TQ) */

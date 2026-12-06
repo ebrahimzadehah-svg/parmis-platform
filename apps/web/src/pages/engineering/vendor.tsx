@@ -24,7 +24,7 @@ interface PackageStatus { required: number; received: number; missingLate: numbe
 interface Pkg { id: string; number: string; supplier: string; title: string; discipline: string; critical: boolean; orderedOn: string | null; resubmitDays: number | null; state: 'open' | 'closed'; version: number }
 interface VdrlDoc {
   documentId: string; number: string; vendorNumber: string | null; title: string; docType: string; plannedOn: string | null; firstReceivedOn: string | null; cancelled: boolean;
-  holding: boolean; inReview: boolean; awaitingReturn: boolean; resubmitDueOn: string | null; resubmitted: boolean; lastCode: string | null; lastState: string | null; ourCode: string | null; current: string | null; lateDays: number; resubmitOverdue: boolean;
+  holding: boolean; inReview: boolean; awaitingReturn: boolean; toReturn: { revisionId: string; rev: string; what: 'ours' | 'client'; code: string } | null; withClient: boolean; clientCode: string | null; resubmitDueOn: string | null; resubmitted: boolean; lastCode: string | null; lastState: string | null; ourCode: string | null; current: string | null; lateDays: number; resubmitOverdue: boolean;
 }
 interface HoldLine { lineId: string; incomingId: string; incomingNumber: string; sender: string; receivedOn: string; documentId: string | null; number: string; title: string; code: string; purpose: Purpose }
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -158,8 +158,10 @@ export function PackagePage({ id }: { id: string }) {
                       <td>{x.title}</td>
                       <td className="num text-xs">{x.plannedOn ? fmt.date(x.plannedOn) : '—'}</td>
                       <td className="num text-xs">{x.firstReceivedOn ? fmt.date(x.firstReceivedOn) : <span className="text-fg-3">{V.missing}</span>}{x.lateDays > 0 && <span className="ms-1" data-late={x.lateDays}><Badge tone={x.firstReceivedOn ? 'warning' : 'danger'}>{fill(V.lateDays, { n: fmt.num(x.lateDays) })}</Badge></span>}</td>
-                      <td className="text-xs">{x.lastCode ? <><bdi className="num" dir="ltr">{x.lastCode}</bdi> · {x.holding ? V.intake.pending : x.inReview ? V.inReview : x.awaitingReturn ? V.toReturn : x.lastState === 'issued' ? V.returnedState : (E.states as Record<string, string>)[x.lastState ?? ''] ?? x.lastState}</> : x.holding ? V.intake.pending : '—'}</td>
-                      <td>{x.ourCode ? <span data-our-code={x.ourCode}><Badge tone={codeTone(d.settings.codes, x.ourCode)}>{codeLabel(d.settings.codes, x.ourCode, lang)}</Badge></span> : '—'}</td>
+                      <td className="text-xs">{x.lastCode ? <><bdi className="num" dir="ltr">{x.lastCode}</bdi> · {x.holding ? V.intake.pending : x.inReview ? V.inReview : x.toReturn?.what === 'client' ? <span data-client-back>{V.clientBack} · {V.toReturn}</span> : x.awaitingReturn ? V.toReturn : x.withClient ? <span data-with-client>{V.withClient}</span> : x.lastState === 'issued' ? V.returnedState : (E.states as Record<string, string>)[x.lastState ?? ''] ?? x.lastState}</> : x.holding ? V.intake.pending : '—'}</td>
+                      <td>{x.ourCode ? <span data-our-code={x.ourCode}><Badge tone={codeTone(d.settings.codes, x.ourCode)}>{codeLabel(d.settings.codes, x.ourCode, lang)}</Badge></span> : '—'}
+                        {/* E-2g: the client's code, which decides */}
+                        {x.clientCode && <span className="mt-1 flex items-center gap-1 text-2xs text-fg-2" data-client-code={x.clientCode}>{E.cols.client}: <Badge tone={codeTone(d.settings.codes, x.clientCode)}>{codeLabel(d.settings.codes, x.clientCode, lang)}</Badge></span>}</td>
                       <td className={cn('num text-xs', x.resubmitOverdue && 'font-medium text-warning')}>{x.resubmitDueOn && !x.resubmitted ? <>{fmt.date(x.resubmitDueOn)}{x.resubmitOverdue && <span className="ms-1" data-resubmit-overdue><Badge tone="warning">{V.overdue}</Badge></span>}</> : '—'}</td>
                     </tr>))}</tbody>
                 </table></div>
@@ -189,12 +191,12 @@ function ReturnDialog({ pkg, ready, codes, onClose }: { pkg: Pkg; ready: VdrlDoc
   const E = t.eng; const V = E.v;
   const toast = useToast();
   const issueText = useIssueText();
-  const revs = useResource((signal) => Promise.all(ready.map((x) => api<{ revisions: { id: string; code: string; state: string; vendorCode: string | null }[] }>('GET', `/engineering/documents/${x.documentId}`, { signal }).then((r) => ({ doc: x, rev: r.revisions.find((v) => v.state === 'approved' && v.vendorCode) ?? null })))), [ready.map((x) => x.documentId).join()], ['engineering']);
   const [picked, setPicked] = useState<string[] | null>(null);
   const [sentOn, setSentOn] = useState(todayIso()); const [via, setVia] = useState('email'); const [note, setNote] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const rows = (revs.data ?? []).filter((x) => x.rev);
-  const chosen = picked ?? rows.map((x) => x.rev!.id);
+  /* E-2g: what goes back now: our code, or the client's answer (the deciding code) */
+  const rows = ready.filter((x) => x.toReturn).map((x) => ({ doc: x, rev: x.toReturn! }));
+  const chosen = picked ?? rows.map((x) => x.rev.revisionId);
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={V.giveBack} description={fill(V.giveBackHelp, { s: pkg.supplier })} submitLabel={V.send} canSubmit={chosen.length > 0} wide
       onSubmit={async () => {
@@ -204,8 +206,8 @@ function ReturnDialog({ pkg, ready, codes, onClose }: { pkg: Pkg; ready: VdrlDoc
       {err && <Alert>{err}</Alert>}
       <fieldset className="grid gap-1" data-return-lines><legend className="mb-1 text-xs font-medium text-fg-2">{E.lines}</legend>
         {rows.map(({ doc, rev }) => (
-          <label key={rev!.id} className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={chosen.includes(rev!.id)} onChange={(e) => setPicked(e.target.checked ? [...chosen, rev!.id] : chosen.filter((y) => y !== rev!.id))} />
-            <bdi className="num" dir="ltr">{doc.number}</bdi> · {fill(E.rev, { c: rev!.code })} <Badge tone={codeTone(codes, rev!.vendorCode!)}>{codeLabel(codes, rev!.vendorCode!, lang)}</Badge></label>))}
+          <label key={rev.revisionId} className="flex flex-wrap items-center gap-2 text-sm" data-return-line={doc.number}><input type="checkbox" checked={chosen.includes(rev.revisionId)} onChange={(e) => setPicked(e.target.checked ? [...chosen, rev.revisionId] : chosen.filter((y) => y !== rev.revisionId))} />
+            <bdi className="num" dir="ltr">{doc.number}</bdi> · {fill(E.rev, { c: rev.rev })} <Badge tone={codeTone(codes, rev.code)}>{codeLabel(codes, rev.code, lang)}</Badge>{rev.what === 'client' && <span className="text-2xs text-fg-2" data-client-answer>{V.clientBack}</span>}</label>))}
       </fieldset>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={E.sentOn} type="date" value={sentOn} onChange={setSentOn} dir="ltr" />

@@ -3,7 +3,7 @@
    vendor document, the vendor's resubmission due date and the lateness of a package. Practice benchmarked in
    docs/modules/engineering-research (InEight vendor data: holding area before the register, return with a code and a
    resubmission due date; EXPRO: vendor revisions as the vendor gives them, critical documents). */
-import { codeOf, dueDate, type ClientCode, type CodeDef, type IssuePurpose } from './engineering';
+import { codeOf, dueDate, type ClientCode, type CodeDef, type IssuePurpose, type RevisionState } from './engineering';
 import type { WorkCalendar } from './calendar';
 
 /* who sent an incoming transmittal; a consultant acts for the client */
@@ -47,6 +47,31 @@ export const decisiveCode = (clientCode: ClientCode | null, ourCode: ClientCode 
 export function resubmitDue(code: ClientCode, codes: readonly CodeDef[], returnedOn: string, days: number | null, cal: WorkCalendar | null): string | null {
   if (!codeOf(codes, code)?.resubmit || days === null || days <= 0) return null;
   return dueDate(returnedOn, days, cal);
+}
+
+/* ---------------------------------------------------------------- the chain to the client and back, E-2g */
+/* A vendor's document the client also reviews goes on to the client once our code lets the work go ahead (the VDRL's
+   "client review"); the client's code then decides it (decisiveCode), and the client's answer goes back to the vendor.
+   EPC practice (owner manuals such as EXPRO's; InEight vendor data): the contractor reviews first, forwards what it
+   accepts, and returns the client's comments to the vendor with its own. */
+export type ForwardIssue = 'not-vendor' | 'no-client-review' | 'not-reviewed' | 'not-proceed' | 'superseded' | 'forwarded';
+export function forwardIssues(x: { vendor: boolean; clientReview: boolean; state: RevisionState; ourCode: ClientCode | null; forwarded: boolean }, codes: readonly CodeDef[]): ForwardIssue[] {
+  if (!x.vendor) return ['not-vendor'];
+  const out: ForwardIssue[] = [];
+  if (!x.clientReview) out.push('no-client-review');
+  if (x.state === 'superseded' || x.state === 'cancelled') out.push('superseded');
+  else if (!x.ourCode || (x.state !== 'approved' && x.state !== 'issued')) out.push('not-reviewed');
+  else if (!codeOf(codes, x.ourCode)?.proceed) out.push('not-proceed');
+  if (x.forwarded) out.push('forwarded');
+  return out;
+}
+/* What may go back to the vendor: our code, once; then the client's answer, once it has come. A superseded revision
+   goes back no more (the vendor already sent the next one). The code that goes back is the one that decides. */
+export type ReturnWhat = 'ours' | 'client';
+export function toReturn(x: { state: RevisionState; ourCode: ClientCode | null; clientCode: ClientCode | null; returnedOn: string | null; clientPassedOn: string | null }): ReturnWhat | null {
+  if (x.state === 'superseded' || x.state === 'cancelled' || !x.ourCode) return null;
+  if (!x.returnedOn) return x.state === 'approved' || x.state === 'issued' ? 'ours' : null;
+  return x.clientCode && !x.clientPassedOn ? 'client' : null;
 }
 
 /* ---------------------------------------------------------------- lateness of a package */

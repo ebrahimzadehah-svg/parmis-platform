@@ -319,14 +319,14 @@ export interface Transmittal { id: string; number: string | null; kind: 'issue' 
 function TransmittalsView({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
   const E = t.eng;
-  const r = useResource((signal) => api<{ items: Transmittal[]; ready: { revisionId: string; documentId: string; number: string; title: string; code: string }[]; settings: Settings; can: { send: boolean } }>('GET', `/engineering/projects/${projectId}/transmittals`, { signal }), [projectId], ['engineering']);
+  const r = useResource((signal) => api<{ items: Transmittal[]; ready: ReadyRev[]; settings: Settings; can: { send: boolean } }>('GET', `/engineering/projects/${projectId}/transmittals`, { signal }), [projectId], ['engineering']);
   const [creating, setCreating] = useState(false);
   return (
     <Loaded r={r}>{(d) => (
       <div className="grid gap-4">
         <Panel title={E.readyToSend} icon={<Send className="size-4" />} actions={d.can.send && d.ready.length > 0 ? <Button size="sm" onClick={() => setCreating(true)} data-new-transmittal><Plus className="size-3.5" />{E.newTransmittal}</Button> : undefined}>
           {d.ready.length === 0 ? <p className="text-sm text-fg-2" data-no-ready>{E.noReady}</p> : (
-            <ul className="flex flex-col gap-1 text-sm" data-ready>{d.ready.map((x) => <li key={x.revisionId}><RowLink to={`/eng/doc/${x.documentId}`} className="num" ><bdi dir="ltr">{x.number}</bdi></RowLink> · {fill(E.rev, { c: x.code })} · <span className="text-fg-2">{x.title}</span></li>)}</ul>
+            <ul className="flex flex-col gap-1 text-sm" data-ready>{d.ready.map((x) => <li key={x.revisionId}><RowLink to={`/eng/doc/${x.documentId}`} className="num" ><bdi dir="ltr">{x.number}</bdi></RowLink> · {fill(E.rev, { c: x.code })} · <span className="text-fg-2">{x.title}</span>{x.vendor && <VendorTag v={x.vendor} />}</li>)}</ul>
           )}
         </Panel>
         <Panel flush title={E.transmittals}>
@@ -349,7 +349,13 @@ function TransmittalsView({ projectId }: { projectId: string }) {
   );
 }
 
-function NewTransmittalDialog({ projectId, ready, inPax, onClose }: { projectId: string; ready: { revisionId: string; number: string; title: string; code: string }[]; inPax: boolean; onClose: () => void }) {
+/* E-2g: a vendor document going on to the client, with its package and our code */
+type ReadyRev = { revisionId: string; documentId: string; number: string; title: string; code: string; vendor: { package: string; code: string } | null };
+function VendorTag({ v }: { v: { package: string; code: string } }) {
+  const { t } = useT();
+  return <span className="ms-2 inline-flex" data-vendor-tag={v.package}><Badge tone="neutral">{fill(t.eng.v.vendorTag, { p: v.package, c: v.code })}</Badge></span>;
+}
+function NewTransmittalDialog({ projectId, ready, inPax, onClose }: { projectId: string; ready: ReadyRev[]; inPax: boolean; onClose: () => void }) {
   const { t } = useT();
   const E = t.eng;
   const [recipient, setRecipient] = useState(''); const [via, setVia] = useState(inPax ? 'pax' : 'email'); const [purpose, setPurpose] = useState('IFA'); const [note, setNote] = useState('');
@@ -364,7 +370,8 @@ function NewTransmittalDialog({ projectId, ready, inPax, onClose }: { projectId:
       </div>
       <TextField label={E.note} value={note} onChange={setNote} optional maxLength={1000} />
       <fieldset className="grid gap-1" data-pick-lines><legend className="mb-1 text-xs font-medium text-fg-2">{E.lines}</legend>
-        {ready.map((r) => <label key={r.revisionId} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={picked.includes(r.revisionId)} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, r.revisionId] : x.filter((y) => y !== r.revisionId)))} /><bdi className="num" dir="ltr">{r.number}</bdi> · {fill(E.rev, { c: r.code })} · <span className="text-fg-2">{r.title}</span></label>)}
+        {ready.map((r) => <label key={r.revisionId} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={picked.includes(r.revisionId)} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, r.revisionId] : x.filter((y) => y !== r.revisionId)))} /><bdi className="num" dir="ltr">{r.number}</bdi> · {fill(E.rev, { c: r.code })} · <span className="text-fg-2">{r.title}</span>{r.vendor && <VendorTag v={r.vendor} />}</label>)}
+        {ready.some((r) => r.vendor) && <p className="text-2xs text-fg-3" data-forward-help>{E.v.forwardHelp}</p>}
       </fieldset>
     </FormDialog>
   );

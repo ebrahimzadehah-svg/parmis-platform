@@ -7,7 +7,7 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
-  clientCodeEffect, copyState, decisiveCode, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
+  clientCodeEffect, copyState, decisiveCode, forwardIssues, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -156,7 +156,9 @@ export class EngineeringService {
     return { ...f, documentId: fromBin(r.document_id), description: r.description ?? null, author: fromBin(r.author_user_id), requestId: r.request_id ? fromBin(r.request_id) : null,
       transmittalId: r.transmittal_id ? fromBin(r.transmittal_id) : null, clientAnsweredOn: day(r.client_answered_on),
       vendorCode: (r.vendor_code ?? null) as ClientCode | null, reviewedOn: day(r.reviewed_on), receivedOn: day(r.received_on), resubmitDueOn: day(r.resubmit_due_on), history: json<Step[]>(r.history, []), version: Number(r.version),
-      status: reviewStatus({ ...f, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t, codes) };
+      clientOwnCode: (r.client_code ?? null) as ClientCode | null, returnedOn: day(r.returned_on), clientPassedOn: day(r.client_passed_on),
+      /* E-2g: a vendor's revision with the client shows the client's side, not our code */
+      status: reviewStatus({ ...f, clientCode: waiting.has(f.id) && !r.client_code ? null : f.clientCode, awaitingClient: waiting.has(f.id), dueOn: waiting.get(f.id) ?? null }, t, codes) };
   }
 
   /* ---------------------------------------------------------------- the record of each approval (signature infrastructure) */
@@ -669,7 +671,14 @@ export class EngineeringService {
       .where('d.project_id', '=', toBin(projectId)).where('d.status', '=', 'active').where('d.package_id', 'is', null).where('r.state', '=', 'approved').orderBy('d.number').execute();
     const t = today();
     const settings = await this.settings(a.db, projectId);
-    return { items: rows.map((r) => this.transmittalView(r, ls, t, settings.deemed ?? null)), ready: ready.map((r) => ({ revisionId: fromBin(r.id), documentId: fromBin(r.doc_id), number: r.number as string, title: r.title as string, code: r.code as string })),
+    /* E-2g: vendor documents we let proceed, which the client also reviews, not yet sent on */
+    const vendorRevs = await a.db.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').innerJoin('eng_packages as p', 'p.id', 'd.package_id')
+      .select(['r.id', 'r.code', 'r.state', 'r.vendor_code', 'd.id as doc_id', 'd.number', 'd.title', 'd.client_approval', 'p.number as pkg']).where('d.project_id', '=', toBin(projectId)).where('d.status', '=', 'active')
+      .where('r.vendor_code', 'is not', null).where('r.state', 'in', ['approved', 'issued']).orderBy('d.number').execute();
+    const vendorReady = [];
+    for (const r of vendorRevs) if (!forwardIssues({ vendor: true, clientReview: Boolean(r.client_approval), state: r.state, ourCode: r.vendor_code, forwarded: await this.forwarded(a.db, r.id, null) }, settings.codes).length)
+      vendorReady.push({ revisionId: fromBin(r.id), documentId: fromBin(r.doc_id), number: r.number as string, title: r.title as string, code: r.code as string, vendor: { package: r.pkg as string, code: r.vendor_code as string } });
+    return { items: rows.map((r) => this.transmittalView(r, ls, t, settings.deemed ?? null)), ready: [...ready.map((r) => ({ revisionId: fromBin(r.id), documentId: fromBin(r.doc_id), number: r.number as string, title: r.title as string, code: r.code as string, vendor: null })), ...vendorReady],
       settings, can: { send: a.send } };
   }
   async transmittal(ctx: RequestContext, id: string) {
@@ -692,13 +701,23 @@ export class EngineeringService {
     });
     return { id };
   }
+  /* E-2g: a revision already on a transmittal to the client (not cancelled), other than this one */
+  private async forwarded(db: Kysely<any>, revisionId: Buffer, except: string | null): Promise<boolean> {
+    let q = db.selectFrom('eng_transmittal_lines as l').innerJoin('eng_transmittals as t', 't.id', 'l.transmittal_id').select('l.id').where('l.revision_id', '=', revisionId).where('t.kind', '=', 'issue').where('t.state', '!=', 'cancelled');
+    if (except) q = q.where('t.id', '!=', toBin(except));
+    return !!(await q.executeTakeFirst());
+  }
   private async putLines(trx: Kysely<any>, a: Access, id: string, lines: { revisionId: string; sheets?: number | null; copies?: number | null }[]): Promise<void> {
     await trx.deleteFrom('eng_transmittal_lines').where('transmittal_id', '=', toBin(id)).execute();
     for (const l of lines) {
-      const r = await trx.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.document_id', 'd.project_id', 'd.package_id']).where('r.id', '=', toBin(l.revisionId)).executeTakeFirst();
+      const r = await trx.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').select(['r.id', 'r.document_id', 'r.state', 'r.vendor_code', 'd.project_id', 'd.package_id', 'd.client_approval']).where('r.id', '=', toBin(l.revisionId)).executeTakeFirst();
       if (!r || fromBin(r.project_id) !== a.project.id) throw invalid('A revision of another project');
-      /* a vendor's document goes back to its vendor on a return transmittal (E-2a) */
-      if (r.package_id) throw invalid('A vendor document goes back on its package\'s return transmittal', ['vendor-document']);
+      /* E-2g: a vendor's document goes on to the client once our code lets the work proceed (its answer to the vendor
+         goes on the package's return transmittal, E-2a) */
+      if (r.package_id) {
+        const issues = forwardIssues({ vendor: true, clientReview: Boolean(r.client_approval), state: r.state, ourCode: r.vendor_code ?? null, forwarded: await this.forwarded(trx, r.id, id) }, (await this.settings(trx, a.project.id)).codes);
+        if (issues.length) throw invalid('A vendor document goes on to the client once our code lets the work proceed', issues.map((x) => `forward:${x}`));
+      }
       try {
         await trx.insertInto('eng_transmittal_lines').values({ id: toBin(uuidv7()), transmittal_id: toBin(id), document_id: r.document_id, revision_id: r.id, sheets: l.sheets ?? null, copies: l.copies ?? null, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw invalid('A document appears twice on the transmittal', ['duplicate-document']); throw e; }
@@ -736,19 +755,23 @@ export class EngineeringService {
       if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
       const ls = await trx.selectFrom('eng_transmittal_lines').selectAll().where('transmittal_id', '=', t.id).execute();
       const revs = ls.length ? await trx.selectFrom('eng_revisions').selectAll().where('id', 'in', ls.map((l) => l.revision_id)).forUpdate().execute() : [];
-      const docs = ls.length ? await trx.selectFrom('eng_documents').select(['id', 'status']).where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
+      const docs = ls.length ? await trx.selectFrom('eng_documents').select(['id', 'status', 'package_id', 'client_approval']).where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
       if (docs.some((d) => d.status !== 'active')) throw state('A cancelled document is on the transmittal');
+      /* E-2g: a vendor's revision goes on as it stands once our code lets the work proceed (approved, or already returned) */
+      const vendorOk = new Set<string>();
+      for (const r of revs) { const d = docs.find((x) => Buffer.compare(x.id, r.document_id) === 0); if (d?.package_id && !forwardIssues({ vendor: true, clientReview: Boolean(d.client_approval), state: r.state, ourCode: r.vendor_code ?? null, forwarded: await this.forwarded(trx, r.id, id) }, settings.codes).length) vendorOk.add(fromBin(r.id)); }
       if (t.via === 'pax' && !settings.externalReview) throw state('Sending in PAX needs the project\'s external review option');
-      const issues = transmittalIssues({ lines: ls.map((l) => ({ documentId: fromBin(l.document_id), revisionState: revs.find((r) => Buffer.compare(r.id, l.revision_id) === 0)?.state ?? 'draft' })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
+      const issues = transmittalIssues({ lines: ls.map((l) => ({ documentId: fromBin(l.document_id), revisionState: vendorOk.has(fromBin(l.revision_id)) ? 'approved' : revs.find((r) => Buffer.compare(r.id, l.revision_id) === 0)?.state ?? 'draft' })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
       if (issues.length) throw invalid('The transmittal cannot be sent', issues);
       const number = await this.numbering.next(trx, {
         documentType: 'eng.transmittal', scope: { projectId: a.project.id, operationalUnitId: null, legalEntityId: a.project.legalEntityId, orgUnitId: a.project.orgUnitId }, date: b.sentOn, vars: { PRJ: a.project.code }, owner: { module: 'engineering', type: 'transmittal', id },
         fallback: { scope: { type: 'project', id: a.project.id }, pattern: '{PRJ}-TR-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' },
       });
       for (const r of revs) {
-        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').execute();
+        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').where('id', '!=', r.id).execute();
         for (const o of older) await trx.updateTable('eng_revisions').set((eb) => ({ state: 'superseded', history: this.hist(o, a.me, 'superseded', `${number} rev ${r.code}`), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
-        await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', purpose: t.purpose, issued_on: b.sentOn, transmittal_id: t.id, history: this.hist(r, a.me, 'issue', number), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+        /* a vendor's revision already returned to its vendor keeps the day it was first issued (E-2g) */
+        await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', purpose: t.purpose, issued_on: r.issued_on ?? b.sentOn, transmittal_id: t.id, history: this.hist(r, a.me, vendorOk.has(fromBin(r.id)) ? 'forward' : 'issue', number), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       }
       await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
       /* E-2f: the controlled copies the project's distribution matrix asks for, and the earlier ones superseded */

@@ -4095,8 +4095,8 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const vdv2 = await eng.document(ctxOf(dcc), vd.id);
     const rVa3 = vdv2.revisions.find((r) => r.code === 'A')!;
     const pk2 = (await ven.package(ctxOf(dcc), pkg.id)).status;
-    record('engineering E-2a: only an engineering approver gives our code, and a code asking for a new revision needs its comment; signed; it goes back on the package\'s return transmittal (never to the client), issued with the vendor\'s resubmission due 7 days later (ADR-089)',
-      supReview === 'permission-denied' && noComment === 'validation' && rVa2.state === 'approved' && rVa2.vendorCode === '3' && onClientTr.includes('vendor-document')
+    record('engineering E-2a: only an engineering approver gives our code, and a code asking for a new revision needs its comment; signed; it goes back on the package\'s return transmittal (not on to the client while our code stops the work, E-2g), issued with the vendor\'s resubmission due 7 days later (ADR-089)',
+      supReview === 'permission-denied' && noComment === 'validation' && rVa2.state === 'approved' && rVa2.vendorCode === '3' && onClientTr.includes('forward:not-proceed')
       && /^EP-TR-\d{4}$/.test(ret1.number) && rVa3.state === 'issued' && rVa3.resubmitDueOn === '2026-03-17' && vdv2.signatures.some((s) => s.type === 'vendor-review' && s.signer === lead && s.files.length === 1)
       && vdv2.comments.some((c) => c.text.includes('Nozzle')) && pk2.resubmitOverdue === 1 && vdv2.construction.usable === false,
       JSON.stringify({ supReview, noComment, st: rVa2.state, onClientTr, n: ret1.number, due: rVa3.resubmitDueOn, pk2 }));
@@ -4242,6 +4242,32 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && l5.clientCode === '2' && l5.deemed === true && l5.answeredOn === '2026-04-25' && l5.answerRef === 'GC 5.3' && t5a.state === 'answered' && d5v.revisions[0]!.clientCode === '2'
       && d5v.signatures.some((x) => x.type === 'client-answer' && x.signer === dcc && x.method === 'recorded' && x.statement.includes('deemed (GC 5.3)')) && dmLate === 'invalid-state' && dmTwice === 'invalid-state',
       JSON.stringify({ dmOff, dmNoted, dmNoClause, rule: t5o.deemed, deemable: t5o.transmittal.lines[0]?.deemable, dmSup, line: l5, st: t5a.state, sig: d5v.signatures.map((x) => [x.type, x.method, x.statement]), dmLate, dmTwice }));
+    /* ---------- E-2g: a vendor document on to the client, and the client's answer back to the vendor (ADR-089) ---------- */
+    const pkg7 = await ven.createPackage(ctxOf(dcc), pA, { number: 'PO-700', supplier: 'Valve Co', title: 'Control valves', discipline: 'IC', resubmitDays: 7 });
+    const vd7 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-IC-VD-007', title: 'Valve datasheet', discipline: 'IC', docType: 'vendor-document', originator: 'vendor', packageId: pkg7.id, clientApproval: true });
+    const f7 = await files.upload(ctxOf(dcc), 'VC-DS-007-001.pdf', pdf);
+    const in7 = await ven.registerIncoming(ctxOf(dcc), pA, { senderKind: 'vendor', packageId: pkg7.id, sender: 'Valve Co', receivedOn: '2026-06-01', lines: [{ documentId: vd7.id, code: '001', purpose: 'IFA', fileIds: [f7.id] }] });
+    await ven.intake(ctxOf(dcc), (await ven.incoming(ctxOf(dcc), in7.id)).lines[0]!.id, { decision: 'accept' });
+    const r7 = (await eng.document(ctxOf(dcc), vd7.id)).revisions[0]!;
+    await ven.review(ctxOf(lead), r7.id, { code: '2', comments: ['Add the valve tag numbers'], expectedVersion: r7.version });
+    const ret7 = await ven.returnToVendor(ctxOf(dcc), pkg7.id, { revisionIds: [r7.id], sentOn: '2026-06-03', via: 'email' });
+    const ready7 = (await eng.transmittals(ctxOf(dcc), pA)).ready.find((x) => x.revisionId === r7.id);
+    const t7 = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client engineering', via: 'email', purpose: 'IFA', lines: [{ revisionId: r7.id }] });
+    const twice7 = await issuesOf(eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client', via: 'email', purpose: 'IFA', lines: [{ revisionId: r7.id }] }));
+    await eng.send(ctxOf(dcc), t7.id, { sentOn: '2026-06-04', expectedVersion: (await tv(t7.id)).version });
+    const withClient7 = (await ven.package(ctxOf(dcc), pkg7.id)).documents.find((x) => x.documentId === vd7.id)!;
+    const t7v = await tv(t7.id);
+    await eng.answer(ctxOf(dcc), t7.id, { lines: [{ lineId: t7v.lines[0]!.id, code: '3', answeredOn: '2026-06-15', ref: 'CL-LTR-0700' }], expectedVersion: t7v.version });
+    const back7 = (await ven.package(ctxOf(dcc), pkg7.id)).documents.find((x) => x.documentId === vd7.id)!;
+    const ret7b = await ven.returnToVendor(ctxOf(dcc), pkg7.id, { revisionIds: [r7.id], sentOn: '2026-06-16', via: 'email' });
+    const retLine7 = (await tv(ret7b.id)).lines[0]!;
+    const r7b = (await eng.document(ctxOf(dcc), vd7.id)).revisions[0]!;
+    const third7 = await issuesOf(ven.returnToVendor(ctxOf(dcc), pkg7.id, { revisionIds: [r7.id], sentOn: '2026-06-17', via: 'email' }));
+    record('engineering E-2g: a vendor document our code lets proceed, which the client reviews, goes on to the client once (after its return to the vendor, keeping its first issue day); the client\'s code then decides it and goes back to the vendor with a new resubmission date; nothing goes back a third time (ADR-089)',
+      !!ret7.number && !!ready7?.vendor && ready7.vendor.code === '2' && twice7.includes('forward:forwarded') && withClient7.withClient && withClient7.toReturn === null
+      && back7.toReturn?.what === 'client' && back7.toReturn.code === '3' && retLine7.clientCode === '3' && r7b.resubmitDueOn === '2026-06-23' && r7b.issuedOn === '2026-06-03' && r7b.clientCode === '3' && r7b.clientPassedOn === '2026-06-16' && r7b.returnedOn === '2026-06-03'
+      && third7.includes('not-ready'),
+      JSON.stringify({ ret: ret7.number, ready: ready7?.vendor, twice7, withClient: withClient7.withClient, back: back7.toReturn, line: retLine7.clientCode, due: r7b.resubmitDueOn, issued: r7b.issuedOn, cc: r7b.clientCode, passed: r7b.clientPassedOn, third7 }));
     /* ---------- E-2f: the distribution matrix, controlled copies, receipts, and copies superseded by the next revision (ADR-089) ---------- */
     const { DistributionService } = await import('./modules/engineering/public-api');
     const dist = app.get(DistributionService);

@@ -8,7 +8,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  afterIntake, codeOf, currentRevision, DOC_TYPES, intakeIssues, lateDays, originatorOf, packageStatus, resubmitDue,
+  afterIntake, codeOf, currentRevision, decisiveCode, DOC_TYPES, toReturn, intakeIssues, lateDays, originatorOf, packageStatus, resubmitDue,
   type ClientCode, type IssuePurpose, type SenderKind,
 } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
@@ -83,16 +83,24 @@ export class VendorService {
     const docs = await q.orderBy('number').execute();
     const revs = await this.eng.revisionsOf(db, docs.map((d) => d.id));
     const holding = docs.length ? await db.selectFrom('eng_incoming_lines').select(['document_id']).where('document_id', 'in', docs.map((d) => d.id)).where('intake', '=', 'pending').execute() : [];
+    /* E-2g: the revisions on a transmittal to the client (not cancelled) */
+    const forwarded = revs.length ? await db.selectFrom('eng_transmittal_lines as l').innerJoin('eng_transmittals as t', 't.id', 'l.transmittal_id').select(['l.revision_id', 't.state'])
+      .where('l.revision_id', 'in', revs.map((r) => r.id)).where('t.kind', '=', 'issue').where('t.state', '!=', 'cancelled').execute() : [];
     return docs.map((d) => {
       const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0 && r.state !== 'cancelled');
       const received = rs.map((r) => day(r.received_on)).filter((x): x is string => !!x).sort();
       const last = rs.at(-1);
       const lastReturned = [...rs].reverse().find((r) => r.resubmit_due_on);
+      const what = (r: Row) => toReturn({ state: r.state, ourCode: r.vendor_code ?? null, clientCode: r.client_code ?? null, returnedOn: day(r.returned_on), clientPassedOn: day(r.client_passed_on) });
+      const back = [...rs].reverse().find((r) => what(r));
       return {
         packageId: fromBin(d.package_id), documentId: fromBin(d.id), number: d.number as string, vendorNumber: (d.vendor_number ?? null) as string | null, title: d.title as string, docType: d.doc_type as string,
         plannedOn: day(d.planned_on), firstReceivedOn: received[0] ?? null, cancelled: d.status === 'cancelled',
         holding: holding.some((h) => h.document_id && Buffer.compare(h.document_id, d.id) === 0),
-        inReview: !!last && last.state === 'in-review', awaitingReturn: !!last && last.state === 'approved' && !!last.vendor_code,
+        inReview: !!last && last.state === 'in-review', awaitingReturn: !!back,
+        /* E-2g: what goes back now (our code, or the client's answer), and the client's side of the last revision */
+        toReturn: back ? { revisionId: fromBin(back.id), rev: back.code as string, what: what(back)!, code: decisiveCode(back.client_code ?? null, back.vendor_code) as ClientCode } : null,
+        withClient: !!last && forwarded.some((f) => Buffer.compare(f.revision_id, last.id) === 0) && !last.client_code, clientCode: (last?.client_code ?? null) as ClientCode | null,
         resubmitDueOn: lastReturned ? day(lastReturned.resubmit_due_on) : null,
         /* resubmitted: a revision received after the one returned with a due date */
         resubmitted: !!lastReturned && rs.some((r) => String(r.created_at) > String(lastReturned.created_at)),
@@ -364,7 +372,9 @@ export class VendorService {
       const revs = await trx.selectFrom('eng_revisions as r').innerJoin('eng_documents as d', 'd.id', 'r.document_id').selectAll('r').select(['d.package_id', 'd.number as doc_number', 'd.activity_id', 'd.status as doc_status'])
         .where('r.id', 'in', b.revisionIds.map(toBin)).forUpdate().execute();
       if (revs.length !== b.revisionIds.length) throw notFound();
-      const bad = revs.filter((r) => !r.package_id || Buffer.compare(r.package_id, p.id) !== 0 || r.state !== 'approved' || !r.vendor_code || r.doc_status !== 'active');
+      /* E-2g: our code once, then the client's answer once it came (the deciding code goes back) */
+      const what = new Map(revs.map((r) => [fromBin(r.id), toReturn({ state: r.state, ourCode: r.vendor_code ?? null, clientCode: r.client_code ?? null, returnedOn: day(r.returned_on), clientPassedOn: day(r.client_passed_on) })]));
+      const bad = revs.filter((r) => !r.package_id || Buffer.compare(r.package_id, p.id) !== 0 || !what.get(fromBin(r.id)) || r.doc_status !== 'active');
       if (bad.length) throw invalid('Only reviewed documents of this package go back', bad.map((r) => `not-ready:${r.doc_number}`));
       if (new Set(revs.map((r) => fromBin(r.document_id))).size !== revs.length) throw invalid('A document appears twice', ['duplicate-document']);
       const number = await this.numbering.next(trx, {
@@ -373,16 +383,22 @@ export class VendorService {
       });
       let latest: string | null = null;
       for (const r of revs) {
-        const due = resubmitDue(r.vendor_code, settings.codes, b.sentOn, days, cal);
+        const code = decisiveCode(r.client_code ?? null, r.vendor_code);
+        const due = resubmitDue(code!, settings.codes, b.sentOn, days, cal);
         if (due && (!latest || due > latest)) latest = due;
-        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').execute();
+        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').where('id', '!=', r.id).execute();
         for (const o of older) await trx.updateTable('eng_revisions').set((eb) => ({ state: 'superseded', history: this.eng.hist(o, a.me, 'superseded', `${number} rev ${r.code}`), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
-        await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', issued_on: b.sentOn, transmittal_id: toBin(id), resubmit_due_on: due, history: this.eng.hist(r, a.me, 'returned', `${number} code ${r.vendor_code}`), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+        const first = what.get(fromBin(r.id)) === 'ours';
+        /* issued once: a revision already issued to the client keeps its day and its transmittal */
+        await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', issued_on: r.issued_on ?? b.sentOn, transmittal_id: r.transmittal_id ?? toBin(id), resubmit_due_on: due,
+          ...(first ? { returned_on: b.sentOn } : {}), ...(r.client_code ? { client_passed_on: b.sentOn } : {}),
+          history: this.eng.hist(r, a.me, first ? 'returned' : 'client-answer-returned', `${number} code ${code}`), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+        r.answer_code = code;
       }
       await trx.insertInto('eng_transmittals').values({ id: toBin(id), project_id: p.project_id, number, kind: 'return', package_id: p.id, recipient: p.supplier, via: b.via, purpose: 'IFI', note: b.note?.trim() || null, state: 'sent', sent_on: b.sentOn, due_on: latest,
         history: this.eng.hist(null, a.me, 'send', 'return'), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       for (const r of revs) {
-        await trx.insertInto('eng_transmittal_lines').values({ id: toBin(uuidv7()), transmittal_id: toBin(id), document_id: r.document_id, revision_id: r.id, sheets: null, copies: null, client_code: r.vendor_code, answered_on: b.sentOn, answer_ref: null, answered_by: toBin(a.me), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+        await trx.insertInto('eng_transmittal_lines').values({ id: toBin(uuidv7()), transmittal_id: toBin(id), document_id: r.document_id, revision_id: r.id, sheets: null, copies: null, client_code: r.answer_code, answered_on: b.sentOn, answer_ref: null, answered_by: toBin(a.me), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       }
       await this.audit.record(trx, ctx, { action: 'engineering.vendor.returned', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { number, package: p.number, lines: revs.length, resubmitBy: latest } });
       await this.eng.progress(trx, ctx, a.project.id, revs.map((r) => (r.activity_id ? fromBin(r.activity_id) : null)), a.me);
