@@ -4,3 +4,4 @@ export { EngineeringService } from './application/engineering.service';
 export { VendorService } from './application/vendor.service';
 export { QueryService } from './application/query.service';
 export { HandoverService } from './application/handover.service';
+export { DistributionService } from './application/distribution.service';

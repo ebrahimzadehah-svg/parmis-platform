@@ -70,6 +70,7 @@ export * from './engineering-query';
 export * from './opening-balances';
 export * from './drawing-compare';
 export * from './engineering-handover';
+export * from './engineering-distribution';
 export * from './cheque-book';
 export * from './guarantees';
 export * from './pos';

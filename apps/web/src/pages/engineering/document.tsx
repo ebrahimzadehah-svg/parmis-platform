@@ -12,6 +12,7 @@ import { navigate } from '@/lib/router';
 import { Alert, errorText, FormDialog, SelectField, TextField } from '@/lib/ui';
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
+import { DocumentCopies, type Copy } from './distribution';
 import { FileChips, FilesInput } from '../forms/files';
 import { Loaded } from '../common';
 import { VendorReviewPanel } from './vendor';
@@ -28,6 +29,7 @@ interface Detail {
   revisions: Revision[]; current: string | null; construction: Construction; progress: number; nextCode: string;
   comments: Comment[]; transmittals: { id: string; number: string | null; purpose: string; state: string; sentOn: string | null; dueOn: string | null; recipient: string; revisionId: string; clientCode: string | null; answeredOn: string | null }[];
   review: { requestId: string; participant: boolean } | null; vendorReview: { revisionId: string; version: number } | null; names: Record<string, string | null>;
+  copies?: Copy[];
   signatures: { revisionId: string; type: string; signer: string; method: string; statement: string; at: string; files: { name: string; sha256: string | null }[] }[]; can: { manage: boolean; approve: boolean; send: boolean };
 }
 
@@ -139,6 +141,8 @@ export function EngDocumentPage({ id }: { id: string }) {
                   </li>))}</ul>
               </Panel>
             )}
+            {/* E-2f: who holds which revision */}
+            <DocumentCopies copies={d.copies ?? []} revs={d.revisions.map((x) => ({ id: x.id, code: x.code }))} names={d.names} />
             {d.signatures.length > 0 && (
               <Panel title={E.signatures} flush>
                 <ul className="divide-y divide-line text-xs" data-signatures>{d.signatures.map((x, i) => (

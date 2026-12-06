@@ -21,6 +21,7 @@ import { Loaded, PageHeader } from '../common';
 import { IncomingView, PackagesView } from './vendor';
 import { QueriesView } from './queries';
 import { HandoverView } from './handover';
+import { DistributionView } from './distribution';
 
 export type ReviewStatus = 'draft' | 'internal-review' | 'ready' | 'with-client' | 'client-overdue' | 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'issued' | 'superseded' | 'cancelled';
 export const STATUS_TONE: Record<ReviewStatus, Tone> = {
@@ -47,7 +48,7 @@ interface Overview {
   project: { id: string; code: string; name: string };
   indicators: { documents: number; progress: number | null; inReview: number; ready: number; withClient: number; overdueAnswers: number; late: number; openComments: number; overdueComments: number; forConstruction: number };
   byDiscipline: { discipline: string; documents: number; progress: number }[];
-  work: { kind: 'review' | 'transmit' | 'chase' | 'comments'; id: string; label: string; sub: string }[];
+  work: { kind: 'copy' | 'review' | 'transmit' | 'chase' | 'comments'; id: string; label: string; sub: string }[];
   can: { manage: boolean; approve: boolean; send: boolean };
 }
 
@@ -95,6 +96,7 @@ function EngView({ projectId, view }: { projectId: string; view: EngView }) {
     case 'incoming': return <IncomingView projectId={projectId} />;
     case 'queries': return <QueriesView projectId={projectId} />;
     case 'handover': return <HandoverView projectId={projectId} />;
+    case 'distribution': return <DistributionPane projectId={projectId} />;
     default: return <HomeView projectId={projectId} />;
   }
 }
@@ -140,7 +142,7 @@ function HomeView({ projectId }: { projectId: string }) {
               {d.work.length === 0 ? <p className="text-sm text-fg-2" data-work-empty>{E.nothingWaiting}</p> : (
                 <ul className="flex flex-col gap-0.5" data-work>{d.work.slice(0, 10).map((w) => (
                   <li key={`${w.kind}:${w.id}:${w.label}`}><button type="button" data-work-item={w.kind}
-                    onClick={() => (w.kind === 'chase' ? navigate(`/eng/tr/${w.id}`) : w.kind === 'comments' ? go('comments') : w.kind === 'transmit' ? go('transmittals') : navigate(`/eng/doc/${w.id}`))}
+                    onClick={() => (w.kind === 'copy' ? navigate('/eng/copies') : w.kind === 'chase' ? navigate(`/eng/tr/${w.id}`) : w.kind === 'comments' ? go('comments') : w.kind === 'transmit' ? go('transmittals') : navigate(`/eng/doc/${w.id}`))}
                     className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start text-sm hover:bg-surface-2">
                     <Badge tone={w.kind === 'chase' ? 'danger' : w.kind === 'review' ? 'info' : 'warning'}>{w.kind === 'comments' ? fill(E.workKinds.comments, { n: w.label }) : E.workKinds[w.kind]}</Badge>
                     {w.kind !== 'comments' && <span className="flex-1"><bdi className="num" dir="ltr">{w.label}</bdi> <span className="text-fg-2">{w.sub}</span></span>}
@@ -524,3 +526,9 @@ const CREDIT_PRESETS_WEB: Record<string, Credits> = {
   pax: { STARTED: 0.1, IDC: 0.3, IFR: 0.6, IFA: 0.8, APPROVED: 1, IFC: 1, ABD: 1 },
   'expro-drawing': { STARTED: 0.05, IDC: 0.05, IFR: 0.2, IFA: 0.3, APPROVED: 0.6, IFC: 0.8, ABD: 1 },
 };
+
+/* E-2f: the matrix with the register's disciplines and types */
+function DistributionPane({ projectId }: { projectId: string }) {
+  const r = useResource((signal) => api<Register>('GET', `/engineering/projects/${projectId}/documents`, { signal }), [projectId], ['engineering']);
+  return <Loaded r={r}>{(d) => <DistributionView projectId={projectId} disciplines={d.disciplines} docTypes={d.docTypes} />}</Loaded>;
+}

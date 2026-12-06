@@ -7,12 +7,15 @@ import { QueryService } from './application/query.service';
 import { QueryController } from './http/query.controller';
 import { HandoverService } from './application/handover.service';
 import { HandoverController } from './http/handover.controller';
+import { DistributionService } from './application/distribution.service';
+import { DistributionController } from './http/distribution.controller';
 import { manifest } from './manifest';
 import { engineeringCore } from './migrations/0100_engineering_core';
 import { engineeringVendor } from './migrations/0111_engineering_vendor';
 import { engineeringQueries } from './migrations/0113_engineering_queries';
 import { engineeringHandover } from './migrations/0118_engineering_handover';
 import { engineeringDeemed } from './migrations/0121_engineering_deemed';
+import { engineeringDistribution } from './migrations/0123_engineering_distribution';
 
 /* a revision follows its internal review */
 const follow: EventHandler = async (e, c) => {
@@ -23,9 +26,9 @@ const follow: EventHandler = async (e, c) => {
 /* Engineering and document control (ADR-089) */
 export const engineeringModule: PaxModule = {
   manifest,
-  controllers: [EngineeringController, VendorController, QueryController, HandoverController],
-  providers: [EngineeringService, VendorService, QueryService, HandoverService],
-  migrations: { '0100_engineering_core': engineeringCore, '0111_engineering_vendor': engineeringVendor, '0113_engineering_queries': engineeringQueries, '0118_engineering_handover': engineeringHandover, '0121_engineering_deemed': engineeringDeemed },
+  controllers: [EngineeringController, VendorController, QueryController, HandoverController, DistributionController],
+  providers: [EngineeringService, VendorService, QueryService, HandoverService, DistributionService],
+  migrations: { '0100_engineering_core': engineeringCore, '0111_engineering_vendor': engineeringVendor, '0113_engineering_queries': engineeringQueries, '0118_engineering_handover': engineeringHandover, '0121_engineering_deemed': engineeringDeemed, '0123_engineering_distribution': engineeringDistribution },
   /* the internal review: the discipline lead, then the project manager (the company may change the route) */
   requestTypes: [{
     key: REVIEW_REQUEST, money: false, approvePermission: 'engineering.document.approve',

@@ -13,6 +13,7 @@ import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { codeLabel, codeTone, engError, type CodeDef, type Transmittal } from './engineering';
 import { ReasonDialog } from './document';
+import { TransmittalCopies } from './distribution';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -62,6 +63,8 @@ export function EngTransmittalPage({ id }: { id: string }) {
                   </tr>))}</tbody>
               </table></div>
             </Panel>
+            {/* E-2f: the controlled copies this transmittal made, with each receipt */}
+            {x.state !== 'draft' && x.kind !== 'return' && <TransmittalCopies transmittalId={x.id} />}
             {/* ADR-089: the cover of the transmittal on A4 (the shared print layout): what is sent, why, and the receipt */}
             <PrintDocument title={E.transmittal} subtitle={`${d.project.code} — ${d.project.name}`} entityId={d.project.legalEntityId} reference={x.number}
               meta={[{ label: E.cols.number, value: x.number ?? E.draftTr, ltr: true }, { label: E.recipient, value: x.recipient }, { label: E.via, value: (E.vias as Record<string, string>)[x.via] },

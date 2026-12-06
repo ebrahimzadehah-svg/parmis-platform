@@ -5,7 +5,7 @@
 import { dom } from './mock-incident-scenario.mjs';
 
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
-const U1 = '0193aaaa-0000-7000-8000-0000000000a1';
+const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف' };
 const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, deemed: null });
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0 };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0, rules: [], copies: [] };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -54,6 +54,9 @@ function trView(t) {
   return { kind: 'issue', packageId: null, ...t, lines: ls, ...dom.transmittalStatus({ state: t.state, dueOn: t.dueOn, lines: ls }, today()) };
 }
 const ready = () => S.revs.filter((r) => r.state === 'approved' && !S.docs.find((d) => d.id === r.documentId)?.packageId).map((r) => { const d = S.docs.find((x) => x.id === r.documentId); return { revisionId: r.id, documentId: d.id, number: d.number, title: d.title, code: r.code }; });
+/* E-2f: a controlled copy as the server shows it */
+const copyView = (c) => { const d = S.docs.find((x) => x.id === c.documentId); const r = S.revs.find((x) => x.id === c.revisionId); const t = S.trs.find((x) => x.id === c.transmittalId);
+  return { ...c, number: d?.number ?? '', title: d?.title ?? '', rev: r?.code ?? '', purpose: r?.purpose ?? null, transmittal: t?.number ?? null, supersededByRev: S.revs.find((x) => x.id === c.supersededBy)?.code ?? null, state: dom.copyState(c) }; };
 const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const problem = (status, slug, title, errors) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, ...(errors ? { errors: errors.map((m) => ({ path: 'engineering', message: m })) } : {}) }];
 
@@ -68,7 +71,7 @@ export const engineeringRoutes = [
       withClient: live.filter((i) => ['with-client', 'client-overdue'].includes(i.latest?.status)).length, overdueAnswers: trs.filter((x) => x.overdue).length, late: live.filter((i) => i.late).length,
       openComments: S.comments.filter((c) => c.state === 'open').length, overdueComments: 0, forConstruction: live.filter((i) => i.construction.usable).length },
     byDiscipline: discs.map((k) => { const xs = live.filter((i) => i.discipline === k); return { discipline: k, documents: xs.length, progress: dom.registerProgress(xs.map((i) => ({ weight: i.weight, progress: i.progress }))) ?? 0 }; }),
-    work: [...ready().map((r) => ({ kind: 'transmit', id: r.documentId, label: `${r.number} rev ${r.code}`, sub: r.title })), ...trs.filter((x) => x.overdue).map((x) => ({ kind: 'chase', id: x.id, label: x.number, sub: x.recipient }))],
+    work: [...S.copies.filter((c) => c.userId === U1 && !c.ackOn && !c.supersededOn).map((c) => { const v = copyView(c); return { kind: 'copy', id: c.id, label: `${v.number} rev ${v.rev}`, sub: v.title }; }), ...ready().map((r) => ({ kind: 'transmit', id: r.documentId, label: `${r.number} rev ${r.code}`, sub: r.title })), ...trs.filter((x) => x.overdue).map((x) => ({ kind: 'chase', id: x.id, label: x.number, sub: x.recipient }))],
     can: { manage: true, approve: true, send: true } }];
   }],
   ['GET', /^\/engineering\/projects\/[^/]+\/documents$/, () => [200, register()]],
@@ -119,7 +122,7 @@ export const engineeringRoutes = [
       nextCode: dom.nextRevCode(f, S.settings.revFormat), comments: S.comments.filter((c) => c.documentId === d.id),
       transmittals: S.lines.filter((l) => l.documentId === d.id).map((l) => { const t = S.trs.find((x) => x.id === l.transmittalId); return { id: t.id, number: t.number, purpose: t.purpose, state: t.state, sentOn: t.sentOn, dueOn: t.dueOn, recipient: t.recipient, revisionId: l.revisionId, clientCode: l.clientCode, answeredOn: l.answeredOn, answerRef: l.answerRef }; }),
       vendorReview: (() => { const r = revs.find((x) => x.state === 'in-review' && !x.requestId && d.packageId); return r ? { revisionId: r.id, version: r.version } : null; })(),
-      review: null, names: {}, signatures: S.sigs.filter((x) => revs.some((r) => r.id === x.revisionId)), can: { manage: d.status === 'active', approve: true, send: true } }];
+      review: null, names: { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' }, copies: S.copies.filter((c) => c.documentId === d.id).reverse().map(copyView), signatures: S.sigs.filter((x) => revs.some((r) => r.id === x.revisionId)), can: { manage: d.status === 'active', approve: true, send: true } }];
   }],
   ['POST', /^\/engineering\/documents\/[^/]+\/revisions$/, (u, raw) => {
     const d = S.docs.find((x) => x.id === u.split('/')[3]); const b = body(raw); const prev = revsOf(d.id);
@@ -150,6 +153,12 @@ export const engineeringRoutes = [
     t.number = `A-TR-${String(++S.trNo).padStart(4, '0')}`;
     for (const l of ls) { const r = S.revs.find((x) => x.id === l.revisionId); for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued')) o.state = 'superseded'; Object.assign(r, { state: 'issued', purpose: t.purpose, issuedOn: b.sentOn }); r.version++; }
     Object.assign(t, { state: 'sent', sentOn: b.sentOn, dueOn }); t.version++;
+    /* E-2f: the domain's matrix, as the server's distributeIssued */
+    if ((t.kind ?? 'issue') === 'issue') for (const l of ls) {
+      const r = S.revs.find((x) => x.id === l.revisionId); const d = S.docs.find((x) => x.id === r.documentId);
+      for (const c of S.copies.filter((c) => c.documentId === d.id && c.revisionId !== r.id && !c.supersededOn)) Object.assign(c, { supersededOn: b.sentOn, supersededBy: r.id, version: c.version + 1 });
+      for (const c of dom.recipientsFor({ discipline: d.discipline, docType: d.docType }, t.purpose, S.rules)) S.copies.push({ id: nid('cp'), documentId: d.id, revisionId: r.id, transmittalId: t.id, ...c, sentOn: b.sentOn, ackOn: null, ackBy: null, ackRef: null, supersededOn: null, supersededBy: null, version: 1 });
+    }
     return [200, { number: t.number }];
   }],
   ['POST', /^\/engineering\/transmittals\/[^/]+\/answer$/, (u, raw) => {
@@ -412,5 +421,31 @@ export const handoverRoutes = [
     const r = { id: nid('r'), documentId: d.id, code: '1', purpose: 'ABD', state: 'issued', issuedOn: today(), clientCode: '1', description: 'As built', author: U1, requestId: null, history: [], version: 1 };
     S.revs.push(r); S.files[r.id] = [{ id: `${r.id}-f`, name: `${d.number}-1.pdf`, mime: 'application/pdf', kind: 'pdf', size: 2048 }];
     return [200, { id: r.id }];
+  }],
+];
+
+/* E-2f: the distribution matrix and the controlled copies (the domain's rules, as the server) */
+function saveRule(u, raw) {
+  const b = body(raw); const id = u.split('/')[5] ?? null;
+  const r = { discipline: b.discipline || null, docType: b.docType || null, purposes: b.purposes ?? [], userId: b.recipientUserId || null, name: b.recipientName?.trim() || null, role: b.role, medium: b.medium, copies: b.copies ?? null };
+  const issues = dom.distRuleIssues(r); if (issues.length) return problem(400, 'validation', 'The rule is not complete', issues.map((x) => `dist:${x}`));
+  if (r.userId && ![U1, U2].includes(r.userId)) return problem(400, 'validation', 'Not a colleague', ['dist:recipient']);
+  if (id) Object.assign(S.rules.find((x) => x.id === id), r); else S.rules.push({ id: nid('rule'), ...r });
+  return [200, { id: id ?? S.rules.at(-1).id }];
+}
+export const distributionRoutes = [
+  ['GET', /^\/engineering\/projects\/[^/]+\/distribution$/, () => [200, { items: S.rules, names: { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' }, can: { manage: true } }]],
+  ['POST', /^\/engineering\/projects\/[^/]+\/distribution$/, (u, raw) => saveRule(u, raw)],
+  ['PUT', /^\/engineering\/projects\/[^/]+\/distribution\/[^/]+$/, (u, raw) => saveRule(u, raw)],
+  ['DELETE', /^\/engineering\/distribution\/[^/]+$/, (u) => { S.rules = S.rules.filter((x) => x.id !== u.split('/').pop()); return [204, null]; }],
+  ['GET', /^\/engineering\/transmittals\/[^/]+\/copies$/, (u) => [200, { items: S.copies.filter((c) => c.transmittalId === u.split('/')[3]).map(copyView), names: { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' }, can: { record: true } }]],
+  ['GET', /^\/engineering\/copies\/mine$/, () => [200, { items: S.copies.filter((c) => c.userId === U1).reverse().map((c) => ({ ...copyView(c), project: { code: project.code, name: project.name }, files: dom.copyState(c) === 'superseded' ? [] : (S.files[c.revisionId] ?? []) })) }]],
+  ['POST', /^\/engineering\/copies\/[^/]+\/ack$/, (u, raw) => {
+    const c = S.copies.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (!c) return problem(404, 'not-found', 'Not found');
+    if (c.userId && c.userId !== U1) return problem(403, 'permission-denied', 'A colleague acknowledges their own copy');
+    const on = c.userId ? today() : (b.ackOn ?? ''); const issues = dom.ackIssues(c, on, today());
+    if (issues.length) return issues.length === 1 && issues[0] === 'date' ? problem(400, 'validation', 'Date', ['copy:date']) : problem(409, 'invalid-state', 'Not possible', issues.map((x) => `copy:${x}`));
+    if (b.expectedVersion !== c.version) return problem(409, 'version-conflict', 'Changed');
+    Object.assign(c, { ackOn: on, ackBy: U1, ackRef: c.userId ? null : (b.ref ?? null), version: c.version + 1 }); return [204, null];
   }],
 ];

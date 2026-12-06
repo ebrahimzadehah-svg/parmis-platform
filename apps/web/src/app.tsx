@@ -57,6 +57,7 @@ import { QueryPage } from './pages/engineering/queries';
 import { ComparePage } from './pages/engineering/compare';
 import { HandoverBookPage } from './pages/engineering/handover';
 import { EngReviewListPage, EngReviewPage } from './pages/engineering/review';
+import { MyCopiesPage } from './pages/engineering/distribution';
 import { LibraryPage } from '@/pages/library/library';
 import { RoutesPage } from '@/pages/workflow/routes';
 import { DayPrintPage, ReportPage as DailyReportPage } from '@/pages/site/report';
@@ -171,6 +172,8 @@ function Router() {
             if (second === 'cmp' && eid) return <ComparePage key={eid} documentId={eid} />;
             /* E-2d: a handover book */
             if (second === 'ho' && eid) return <HandoverBookPage key={eid} id={eid} />;
+            /* E-2f: my controlled copies */
+            if (second === 'copies') return <MyCopiesPage />;
             if (second === 'review') return eid ? <EngReviewPage key={eid} id={eid} /> : <EngReviewListPage />;
             return <NotFound />;
           }

@@ -4225,6 +4225,51 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && l5.clientCode === '2' && l5.deemed === true && l5.answeredOn === '2026-04-25' && l5.answerRef === 'GC 5.3' && t5a.state === 'answered' && d5v.revisions[0]!.clientCode === '2'
       && d5v.signatures.some((x) => x.type === 'client-answer' && x.signer === dcc && x.method === 'recorded' && x.statement.includes('deemed (GC 5.3)')) && dmLate === 'invalid-state' && dmTwice === 'invalid-state',
       JSON.stringify({ dmOff, dmNoted, dmNoClause, rule: t5o.deemed, deemable: t5o.transmittal.lines[0]?.deemable, dmSup, line: l5, st: t5a.state, sig: d5v.signatures.map((x) => [x.type, x.method, x.statement]), dmLate, dmTwice }));
+    /* ---------- E-2f: the distribution matrix, controlled copies, receipts, and copies superseded by the next revision (ADR-089) ---------- */
+    const { DistributionService } = await import('./modules/engineering/public-api');
+    const dist = app.get(DistributionService);
+    const dsSup = await slug(dist.saveRule(ctxOf(sup), pA, { purposes: ['IFC'], recipientUserId: lead, role: 'action', medium: 'electronic' }));
+    const dsNoCopies = await slug(dist.saveRule(ctxOf(dcc), pA, { purposes: ['IFC'], recipientUserId: lead, role: 'action', medium: 'paper' }));
+    const dsStranger = await slug(dist.saveRule(ctxOf(dcc), pA, { purposes: ['IFC'], recipientUserId: uuidv7(), role: 'action', medium: 'electronic' }));
+    await dist.saveRule(ctxOf(dcc), pA, { discipline: 'ST', purposes: ['IFC'], recipientUserId: lead, role: 'action', medium: 'paper', copies: 2 });
+    await dist.saveRule(ctxOf(dcc), pA, { purposes: [], recipientName: 'Client site office', role: 'information', medium: 'electronic' });
+    await dist.saveRule(ctxOf(dcc), pA, { discipline: 'EL', purposes: ['IFC'], recipientUserId: sup, role: 'information', medium: 'electronic' });
+    const d6 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-DWG-006', title: 'Column layout', discipline: 'ST', docType: 'drawing', originator: 'own' });
+    const issue6 = async (sentOn: string) => {
+      const r = await eng.createRevision(ctxOf(dcc), d6.id, {});
+      const up = await files.upload(ctxOf(dcc), `EP-ST-DWG-006-${sentOn}.pdf`, pdf);
+      const v = async () => (await eng.document(ctxOf(dcc), d6.id)).revisions.find((x) => x.id === r.id)!.version;
+      await eng.updateRevision(ctxOf(dcc), r.id, { fileIds: [up.id], expectedVersion: await v() });
+      await eng.submit(ctxOf(dcc), r.id, await v());
+      await approveAll((await eng.document(ctxOf(dcc), d6.id)).revisions.find((x) => x.id === r.id)!.requestId!);
+      await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: r.id });
+      const t = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client', via: 'email', purpose: 'IFC', lines: [{ revisionId: r.id }] });
+      await eng.send(ctxOf(dcc), t.id, { sentOn, expectedVersion: (await tv(t.id)).version });
+      return { r, t };
+    };
+    const i6 = await issue6('2026-05-10');
+    const c6 = await dist.ofTransmittal(ctxOf(dcc), i6.t.id);
+    const leadCopy = c6.items.find((c) => c.userId === lead)!;
+    const outCopy = c6.items.find((c) => c.name === 'Client site office')!;
+    const mineLead = await dist.mine(ctxOf(lead));
+    const mine6 = mineLead.items.find((c) => c.id === leadCopy.id);
+    const dcAcksLead = await slug(dist.ack(ctxOf(dcc), leadCopy.id, { expectedVersion: leadCopy.version }));
+    await dist.ack(ctxOf(lead), leadCopy.id, { expectedVersion: leadCopy.version });
+    const ackTwice = await slug(dist.ack(ctxOf(lead), leadCopy.id, { expectedVersion: leadCopy.version + 1 }));
+    const outEarly = await slug(dist.ack(ctxOf(dcc), outCopy.id, { ackOn: '2026-05-09', expectedVersion: outCopy.version }));
+    const supRecords = await slug(dist.ack(ctxOf(sup), outCopy.id, { ackOn: '2026-05-12', expectedVersion: outCopy.version }));
+    await dist.ack(ctxOf(dcc), outCopy.id, { ackOn: '2026-05-12', ref: 'CSO-118', expectedVersion: outCopy.version });
+    const fileBefore = await slug(dist.myFile(ctxOf(lead), leadCopy.id, (mine6?.files[0] as { id: string } | undefined)?.id ?? uuidv7()));
+    const i7 = await issue6('2026-05-20');
+    const after6 = await dist.ofTransmittal(ctxOf(dcc), i6.t.id);
+    const mineAfter = await dist.mine(ctxOf(lead));
+    const fileAfter = await slug(dist.myFile(ctxOf(lead), leadCopy.id, (mine6?.files[0] as { id: string } | undefined)?.id ?? uuidv7()));
+    const ackOld = await slug(dist.ack(ctxOf(dcc), outCopy.id, { ackOn: '2026-05-12', expectedVersion: 9 }));
+    record('engineering E-2f: only who keeps the register keeps the matrix; paper needs copies and a recipient is a colleague; an issue for construction gives a copy to each matching recipient (not the electrical one); a colleague acknowledges only their own copy, once; an outside receipt is recorded by document control, dated from the sending; the next revision supersedes every earlier copy, which then no longer opens (ADR-089)',
+      dsSup === 'permission-denied' && dsNoCopies === 'validation' && dsStranger === 'validation' && c6.items.length === 2 && leadCopy.copies === 2 && leadCopy.role === 'action' && !c6.items.some((c) => c.userId === sup)
+      && mine6?.state === 'awaiting' && mine6.files.length === 1 && dcAcksLead === 'permission-denied' && ackTwice === 'invalid-state' && outEarly === 'validation' && supRecords === 'permission-denied' && fileBefore === 'ok'
+      && after6.items.every((c) => c.state === 'superseded') && after6.items.find((c) => c.name)?.ackRef === 'CSO-118' && mineAfter.items.some((c) => c.revisionId === i7.r.id && c.state === 'awaiting') && fileAfter === 'invalid-state' && ackOld === 'invalid-state',
+      JSON.stringify({ dsSup, dsNoCopies, dsStranger, copies: c6.items.map((c) => [c.userId === lead ? 'lead' : c.name, c.role, c.copies]), mine: mine6 && [mine6.state, mine6.files.length], dcAcksLead, ackTwice, outEarly, supRecords, fileBefore, after: after6.items.map((c) => [c.state, c.ackRef]), next: mineAfter.items.map((c) => c.state), fileAfter, ackOld }));
 
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */

@@ -7,13 +7,14 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
-  clientCodeEffect, decisiveCode, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
+  clientCodeEffect, copyState, decisiveCode, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
+import { distributeIssued } from './distribute';
 import { AuthzService, CalendarService, CompanyService } from '../../company-core/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { IdentityService } from '../../identity/public-api';
@@ -420,8 +421,13 @@ export class EngineeringService {
     const settings = await this.settings(a.db, a.project.id);
     const people = [...(await this.signaturesOf(a.db, revs.map((r) => r.id))).map((x) => x.signer), ...revs.map((r) => fromBin(r.author_user_id)), ...comments.flatMap((c) => [c.responsible_user_id ? fromBin(c.responsible_user_id) : '']), ...revs.flatMap((r) => json<Step[]>(r.history, []).map((h) => h.by)), ...json<Step[]>(d.history, []).map((h) => h.by)];
     const inReview = revs.find((r) => r.state === 'in-review' && r.request_id);
+    /* E-2f: who holds which revision (controlled copies) */
+    const copies = (await a.db.selectFrom('eng_copies').selectAll().where('document_id', '=', d.id).orderBy('created_at', 'desc').limit(200).execute()).map((c) => ({
+      id: fromBin(c.id), revisionId: fromBin(c.revision_id), userId: c.recipient_user_id ? fromBin(c.recipient_user_id) : null, name: c.recipient_name ?? null, role: c.role as string, medium: c.medium as string, copies: c.copies === null ? null : Number(c.copies),
+      sentOn: day(c.sent_on), ackOn: day(c.ack_on), supersededOn: day(c.superseded_on), state: copyState({ ackOn: day(c.ack_on), supersededOn: day(c.superseded_on) }) }));
+    people.push(...copies.map((c) => c.userId ?? ''));
     return {
-      project: a.project, settings,
+      project: a.project, settings, copies,
       document: { id, number: d.number, clientNumber: d.client_number ?? null, vendorNumber: d.vendor_number ?? null, handoverSection: d.handover_section ?? null, handoverRequired: d.handover_required === undefined ? true : Boolean(d.handover_required),
         package: d.package_id ? await a.db.selectFrom('eng_packages').select(['number', 'supplier']).where('id', '=', d.package_id).executeTakeFirst().then((x) => (x ? { id: fromBin(d.package_id), number: x.number as string, supplier: x.supplier as string } : null)) : null,
         activityId: d.activity_id ? fromBin(d.activity_id) : null,
@@ -745,7 +751,10 @@ export class EngineeringService {
         await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', purpose: t.purpose, issued_on: b.sentOn, transmittal_id: t.id, history: this.hist(r, a.me, 'issue', number), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       }
       await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
-      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.sent', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { number, purpose: t.purpose, lines: ls.length, dueOn } });
+      /* E-2f: the controlled copies the project's distribution matrix asks for, and the earlier ones superseded */
+      const dist = (t.kind ?? 'issue') === 'issue' ? await distributeIssued(trx, this.notifications, { projectId: a.project.id, projectCode: a.project.code, transmittalId: id, number, purpose: t.purpose, sentOn: b.sentOn, actor: a.me,
+        revisions: revs.map((r) => ({ id: r.id, documentId: r.document_id, code: r.code })) }) : { copies: 0, superseded: 0 };
+      await this.audit.record(trx, ctx, { action: 'engineering.transmittal.sent', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { number, purpose: t.purpose, lines: ls.length, dueOn, ...dist } });
       const acts = ls.length ? await trx.selectFrom('eng_documents').select('activity_id').where('id', 'in', ls.map((l) => l.document_id)).execute() : [];
       await this.progress(trx, ctx, a.project.id, acts.map((x) => (x.activity_id ? fromBin(x.activity_id) : null)), a.me);
       if (t.via === 'pax') {
@@ -866,6 +875,10 @@ export class EngineeringService {
       },
       byDiscipline,
       work: [
+        /* E-2f: my copies of this project waiting for my receipt */
+        ...(await a.db.selectFrom('eng_copies as c').innerJoin('eng_documents as d', 'd.id', 'c.document_id').innerJoin('eng_revisions as r', 'r.id', 'c.revision_id').select(['c.id', 'd.number', 'd.title', 'r.code'])
+          .where('c.project_id', '=', toBin(projectId)).where('c.recipient_user_id', '=', toBin(a.me)).where('c.ack_on', 'is', null).where('c.superseded_on', 'is', null).limit(20).execute())
+          .map((c) => ({ kind: 'copy' as const, id: fromBin(c.id), label: `${c.number} rev ${c.code}`, sub: c.title as string })),
         ...mine.filter(Boolean).map((i) => ({ kind: 'review' as const, id: i!.id, label: `${i!.number} rev ${i!.latest!.code}`, sub: i!.title })),
         ...(a.send ? tr.ready.map((r) => ({ kind: 'transmit' as const, id: r.documentId, label: `${r.number} rev ${r.code}`, sub: r.title })) : []),
         ...tr.items.filter((x) => x.overdue).map((x) => ({ kind: 'chase' as const, id: x.id, label: x.number ?? '', sub: x.recipient })),
