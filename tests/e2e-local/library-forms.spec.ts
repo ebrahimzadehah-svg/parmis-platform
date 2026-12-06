@@ -564,7 +564,8 @@ test('fx revaluation: preview, missing rate, run, rate entry', async ({ page }) 
 test('fixed assets: register, new asset, depreciation, disposal with its result', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
   await financeView(page, 'Assets and accruals', 'Fixed assets');
-  await expect(page.locator('[data-asset-row="M-01"] [data-book-value]')).toHaveText('900,000');
+  /* F-10b: the book value counts the 300,000 improvement (1,500,000 − 300,000) */
+  await expect(page.locator('[data-asset-row="M-01"] [data-book-value]')).toHaveText('1,200,000');
   await expect(page.locator('[data-asset-row="V-07"]')).toContainText('Disposed');
   await expect(page.locator('[data-asset-row="V-07"] [data-dispose]')).toHaveCount(0);
   let created: Record<string, unknown> | null = null;
@@ -590,12 +591,12 @@ test('fixed assets: register, new asset, depreciation, disposal with its result'
   const d2 = page.getByRole('dialog');
   await d2.getByLabel('Date').fill('2027-08-10');
   await d2.getByLabel('Proceeds (0 to scrap)').fill('1000000');
-  await expect(d2.locator('[data-disposal-result]')).toHaveText('Book value 900,000: gain 100,000');
+  await expect(d2.locator('[data-disposal-result]')).toHaveText('Book value 1,200,000: loss 200,000');
   await d2.getByLabel('Proceeds (0 to scrap)').fill('0');
-  await expect(d2.locator('[data-disposal-result]')).toHaveText('Book value 900,000: loss 900,000');
+  await expect(d2.locator('[data-disposal-result]')).toHaveText('Book value 1,200,000: loss 1,200,000');
   await d2.getByLabel('Proceeds (0 to scrap)').fill('1000000');
   await d2.getByRole('button', { name: 'Dispose' }).click();
-  await expect.poll(() => disposed).toEqual({ date: '2027-08-10', proceeds: '1000000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: 3 });
+  await expect.poll(() => disposed).toEqual({ date: '2027-08-10', reason: 'sale', proceeds: '1000000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', note: null, expectedVersion: 3 });
 });
 
 /* ADR-074: an approval made by mistake is withdrawn with its reason (only on an approved month not yet certified) */

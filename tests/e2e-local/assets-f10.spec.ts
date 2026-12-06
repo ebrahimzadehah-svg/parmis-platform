@@ -60,7 +60,7 @@ test('FA-05: an asset moves to another custodian, place or cost centre; what eac
   expect((await moved).postDataJSON()).toMatchObject({ custodian: 'Mina T.', location: 'Head office', details: ['CC-SITE4'], expectedVersion: 2 });
   await page.getByRole('radio', { name: 'Held by people' }).click();
   const reza = page.locator('[data-held-by="Reza A."]');
-  await expect(reza.locator('[data-held-sum]')).toHaveText('2 asset(s) · book value 1,300,000');
+  await expect(reza.locator('[data-held-sum]')).toHaveText('2 asset(s) · book value 1,600,000');
   await expect(reza).toContainText('IT-0009');
   await expect(page.locator('[data-held-by="none"]')).toContainText('Site plot');
   await expect(page.locator('[data-held]')).not.toContainText('Pickup truck');

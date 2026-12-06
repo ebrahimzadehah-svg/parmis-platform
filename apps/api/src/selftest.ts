@@ -3781,6 +3781,70 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && tLine?.debit === '10000' && tLine?.details[0] === 'PRJ-A' && lb.lines.length === 0 && lb.accumulated === '0' && vi.lines[0]?.amount === '100' && depF.vouchers >= 1,
           JSON.stringify({ badPrefix, overOpening, tags: [t1.tag, land.tag, vi.tag, li.tag], sameMove, unknownCls, halfBad, imp, depF, t1: [t1b.lines.map((l) => l.amount), t1b.accumulated, t1b.bookValue, t1b.custodian], tLine: tLine ? [tLine.debit, tLine.details[0]] : null, land: lb.lines.length, vi: vi.lines.map((l) => l.amount) }));
       }
+      {
+        /* ---------- F-10b: improvement, units of production, idle, change at the start of a year, theft and exchange, card and roll-forward (FA-06/07/08/09/11/12), year 1406 ---------- */
+        const ys = (await fin.years(ctxOf(pm), leY)).items;
+        const P = ys.find((x) => x.year === 1406)!.periods;
+        const vehC = (await fas.list(ctxOf(pm), leY)).classes.find((c) => c.code === 'VEH')!;
+        const base = { category: null, classId: vehC.id, assetAccount: '121005', accumulatedAccount: '121104', expenseAccount: '611304', details: [] as (string | null)[], residual: '0', rate: null, startRule: 'same' as const, inService: P[0]!.from };
+        const mk = (code: string, x: Partial<Parameters<typeof fas.create>[2]>) => fas.create(ctxOf(planner), leY, { ...base, code, name: `Selftest ${code}`, cost: '1200000', method: 'straight', lifeMonths: 12, ...x } as Parameters<typeof fas.create>[2]);
+        const imp = await mk('IMP-ST', {});
+        const unt = await mk('UNT-ST', { cost: '500000', method: 'units', lifeMonths: null, unitsTotal: '1000' });
+        const noUnits = await slug(mk('UNT-BAD', { method: 'units', lifeMonths: null, unitsTotal: null }));
+        const idl = await mk('IDL-ST', { inService: '2026-01-01', openingAccumulated: '0', openingMonths: 0, depreciateFrom: P[0]!.from });
+        const thf = await mk('THF-ST', { cost: '1000000', lifeMonths: 10 });
+        const exc = await mk('EXC-ST', { cost: '1000000', lifeMonths: 10 });
+        const chg = await mk('CHG-ST', { cost: '2400000', lifeMonths: 24 });
+        const ver = async (id: string) => (await fas.list(ctxOf(pm), leY)).items.find((x) => x.id === id)!;
+        await fas.setUnits(ctxOf(planner), unt.id, { periodEnd: P[0]!.to, units: '100' });
+        /* idle since 1405/02 (more than six months before today), with the expert's finding; one starting in 2099 is too short */
+        const idleSoon = await slug(fas.idle(ctxOf(planner), idl.id, { from: '2099-01-01', note: 'expert report 12', expectedVersion: (await ver(idl.id)).version }));
+        await fas.idle(ctxOf(planner), idl.id, { from: '2026-05-01', note: 'expert report 12', expectedVersion: (await ver(idl.id)).version });
+        const dep1 = await fas.bookThrough(ctxOf(planner), leY, P[1]!.to);
+        const unitsBooked = await slug(fas.setUnits(ctxOf(planner), unt.id, { periodEnd: P[0]!.to, units: '5' }));
+        /* an improvement in the second period (booked already): from the third, 1,600,000 left over 16 months */
+        const im = await fas.improve(ctxOf(planner), imp.id, { date: P[1]!.from, amount: '600000', voucher: true, creditAccount: '111001', lifeAdd: 6, note: 'new engine', expectedVersion: (await ver(imp.id)).version });
+        const imV = await fin.voucher(ctxOf(pm), im.voucherId!);
+        await fas.reuse(ctxOf(planner), idl.id, { date: P[1]!.to, expectedVersion: (await ver(idl.id)).version });
+        await fas.setUnits(ctxOf(planner), unt.id, { periodEnd: P[1]!.to, units: '0' });
+        await fas.setUnits(ctxOf(planner), unt.id, { periodEnd: P[2]!.to, units: '300' });
+        const dep2 = await fas.bookThrough(ctxOf(planner), leY, P[2]!.to);
+        const [ci, cu, cd] = [await fas.card(ctxOf(pm), imp.id), await fas.card(ctxOf(pm), unt.id), await fas.card(ctxOf(pm), idl.id)];
+        const amt = (c: typeof ci, i: number) => c.periods[i]?.amount;
+        const li = await ver(imp.id);
+        record('fixed assets: an improvement of 600,000 adding 6 months, made in a booked period, acts from the next one (1,600,000 left over 16 months: 100,000) with its voucher on the asset account; units of production book 100 of 1,000 units (50,000), wait for the missing units, book nothing for 0 and 300 of the 900 left (150,000), and refuse units on a booked period; an asset idle more than six months (on an expert\'s finding) books 30% (30,000) twice, then, used again, 100,000 (1,200,000 over 12 months; the 1.4 months not used are depreciated at the end) (F-10b FA-06, FA-07, FA-09)',
+          noUnits === 'validation' && idleSoon === 'validation' && unitsBooked === 'validation' && dep1.unitsMissing >= 1
+            && im.effectiveFrom === P[2]!.from && imV.lines.find((l) => l.account === '121005')?.debit === '600000' && imV.lines.find((l) => l.account === '111001')?.credit === '600000'
+            && amt(ci, 0) === '100000' && amt(ci, 1) === '100000' && amt(ci, 2) === '100000' && ci.periods[2]!.booked && ci.now.cost === '1800000' && li.costNow === '1800000' && li.bookValue === '1500000'
+            && amt(cu, 0) === '50000' && cu.periods[1]!.amount === '0' && !cu.periods[1]!.booked && amt(cu, 2) === '150000' && cu.periods[2]!.booked && cu.now.unitsLeft === '600'
+            && amt(cd, 0) === '30000' && cd.periods[0]!.factor === '0.3' && amt(cd, 1) === '30000' && amt(cd, 2) === '100000' && cd.periods[2]!.factor === '1' && !cd.now.idle && dep2.vouchers >= 1,
+          JSON.stringify({ noUnits, idleSoon, unitsBooked, dep1, im: [im.effectiveFrom, P[2]!.from], imp: ci.periods.slice(0, 4).map((x) => [x.amount, x.booked]), unt: cu.periods.slice(0, 4).map((x) => [x.amount, x.booked, x.units]), idl: cd.periods.slice(0, 3).map((x) => [x.amount, x.factor]), li: [li.costNow, li.bookValue] }));
+
+        /* a change from the first day of 1407 (declining 12%): not on another day; theft with an insurance claim, an exchange with cash paid, a donation that brings money in, an exit before the depreciation is booked */
+        const notYearStart = await slug(fas.change(ctxOf(planner), chg.id, { date: P[3]!.from, method: 'declining', lifeMonths: null, rate: '12', units: null, expectedVersion: (await ver(chg.id)).version }));
+        await fin.addYear(ctxOf(pm), leY);
+        const y1407 = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1407)!;
+        await fas.change(ctxOf(planner), chg.id, { date: y1407.startsOn, method: 'declining', lifeMonths: null, rate: '12', units: null, note: 'yearly review', expectedVersion: (await ver(chg.id)).version });
+        const cc = await fas.card(ctxOf(pm), chg.id);
+        const r1407 = cc.periods.find((x) => x.start === y1407.startsOn);
+        const exV = (await ver(exc.id)).version;
+        const tooEarly = await slug(fas.dispose(ctxOf(planner), chg.id, { date: P[5]!.from, reason: 'sale', proceeds: '1', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: (await ver(chg.id)).version }));
+        const giftMoney = await slug(fas.dispose(ctxOf(planner), thf.id, { date: P[3]!.from, reason: 'donation', proceeds: '10', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', expectedVersion: (await ver(thf.id)).version }));
+        const theft = await fas.dispose(ctxOf(planner), thf.id, { date: P[3]!.from, reason: 'theft', proceeds: '450000', proceedsAccount: '111001', gainAccount: '621102', lossAccount: '621102', note: 'police report 4410', expectedVersion: (await ver(thf.id)).version });
+        const ex = await fas.dispose(ctxOf(planner), exc.id, { date: P[3]!.from, reason: 'exchange', proceeds: '0', proceedsAccount: null, gainAccount: '621102', lossAccount: '621102', expectedVersion: exV,
+          received: { code: 'EXC-NEW', name: 'Selftest new loader', classId: vehC.id, value: '800000' }, cash: { amount: '200000', direction: 'out', account: '111001' } });
+        const exVch = await fin.voucher(ctxOf(pm), ex.voucherId);
+        const after = (await fas.list(ctxOf(pm), leY)).items;
+        const nw = after.find((x) => x.code === 'EXC-NEW'); const old = after.find((x) => x.code === 'EXC-ST')!;
+        const rf = await fas.rollForward(ctxOf(pm), leY, P[0]!.from, P[3]!.to);
+        const t = rf.total; const n = (v: string) => Number(v);
+        record('fixed assets: a change of method is refused except from the first day of a year, and from 1407 the asset goes declining at 12% ((2,400,000 − 1,200,000) × 1% = 12,000); theft (300,000 depreciated) with a 450,000 insurance claim loses 250,000; an exchange for a loader worth 800,000 with 200,000 paid loses 100,000 and makes the loader at 800,000; a donation brings nothing in; an exit waits for the depreciation due; the roll-forward closes as it opens plus additions less exits (F-10b FA-08, FA-11, FA-12)',
+          notYearStart === 'validation' && r1407?.method === 'declining' && r1407?.amount === '12000' && !r1407?.booked && tooEarly === 'depreciation-due' && giftMoney === 'validation'
+            && theft.result === '-250000' && ex.result === '-100000' && !!nw && nw.cost === '800000' && nw.id === ex.receivedId && old.exitReason === 'exchange' && old.state === 'disposed'
+            && exVch.lines.find((l) => l.account === '121005' && l.debit === '800000') !== undefined && exVch.lines.find((l) => l.account === '111001')?.credit === '200000'
+            && n(t.costClose) === n(t.costOpen) + n(t.additions) - n(t.costOut) && n(t.accClose) === n(t.accOpen) + n(t.charge) - n(t.accOut) && n(t.costOut) === 2000000 && n(t.additions) >= 600000,
+          JSON.stringify({ notYearStart, r1407, tooEarly, giftMoney, theft, ex: [ex.result, nw?.cost, old.exitReason], rf: t }));
+      }
       /* ---------- the home of finance (ADR-078), on the main company ---------- */
       const { FinanceOverviewService } = await import('./modules/finance/application/overview.service');
       const fov = app.get(FinanceOverviewService);

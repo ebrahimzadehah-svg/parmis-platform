@@ -54,6 +54,7 @@ export * from './year-end';
 export * from './fx-revaluation';
 export * from './fixed-assets';
 export * from './asset-register';
+export * from './asset-life';
 export * from './project-pnl';
 export * from './budget';
 export * from './statutory';
