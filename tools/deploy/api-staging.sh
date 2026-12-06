@@ -228,6 +228,11 @@ cmd_release() {
   # DEF-074: CI's first gate is the typecheck (vitest does not check types); a commit that fails it is not deployed
   local tc; if ! tc="$(npm run typecheck 2>&1)"; then grep -E 'error TS' <<<"$tc" | head -20 >&2; echo "release: typecheck failed; nothing deployed" >&2; exit 1; fi
   echo "release: typecheck passes"
+  # DEF-079: the typecheck does not cover tests/; a browser-test file that does not load would only show at the end, as "no tests found"
+  local c pl; for c in e2e e2e-local e2e-console; do
+    if ! pl="$(npx playwright test --list -c "tests/$c/playwright.config.ts" 2>&1)"; then grep -E 'Error' <<<"$pl" | head -5 >&2; echo "release: tests/$c does not load; nothing deployed" >&2; exit 1; fi
+  done
+  echo "release: browser test files load"
   cmd_deploy
   cmd_web
   node tools/qa/readiness.mjs --selftest

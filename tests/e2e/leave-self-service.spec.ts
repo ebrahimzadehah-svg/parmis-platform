@@ -63,8 +63,8 @@ test('an employee files their own leave; their line manager, not a role holder, 
 
   /* the employee sees the manager's approval; the request goes on to HR */
   /* DEF-079: the approval is read again until it shows (once right after the click, staging may not have recorded it yet) */
-  type Sub = { data: { p: string }; request: { currentStage: string | null; route: { key: string }[] } | null };
-  await expect.poll(async () => ((await api.get(`/forms/submissions/${ours!.id}`)) as Sub).request?.currentStage ?? null, { timeout: 30_000 }).not.toBe('supervisor');
+  type Detail = { data: { p: string }; request: { currentStage: string | null; route: { key: string }[] } | null };
+  await expect.poll(async () => ((await api.get(`/forms/submissions/${ours!.id}`)) as Detail).request?.currentStage ?? null, { timeout: 30_000 }).not.toBe('supervisor');
 
   await emp.context().close(); await mgr.context().close();
 });
