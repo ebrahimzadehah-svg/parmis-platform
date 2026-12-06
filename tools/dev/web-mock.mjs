@@ -389,6 +389,16 @@ const routes = [
         state: 'active', voucherId: 'v2', description: null, version: 3, left: '845490', next: rows[2], overdue: 1, dueSoon: 1, currentPortion: '845490', instalments: rows },
       { id: '00000000-0000-7000-8000-0000000000l2', direction: 'lent', kind: 'employee', number: 'SL-3', lender: null, partyCode: 'E-104', treasuryId: '00000000-0000-7000-8000-0000000000b1', bank: { code: 'B01', name: 'ملت مرکزی' }, principal: '30000000', ratePct: '0', method: 'equal-principal', count: 10, everyMonths: 1, startOn: '2026-11-01', firstDue: '2026-12-25',
         state: 'active', voucherId: 'v2', description: null, version: 1, left: '30000000', next: { seq: 1, dueOn: '2026-12-25', principal: '3000000', interest: '0', total: '3000000', state: 'open', paidOn: null, paidInterest: null, penalty: null, voucherId: null }, overdue: 0, dueSoon: 0, currentPortion: '30000000', instalments: [] }] }]; }],
+  /* F-9e: cash today and the money still to come in and go out (one cheque past due), a guarantee expiring */
+  ['GET', /^\/finance\/entities\/le1\/cash-forecast/, () => [200, { today: '2026-12-06', to: '2027-01-04', calendar: 'persian', currency: 'IRR', decimals: 0, opening: '2000000',
+    accounts: [{ code: 'B01', name: 'ملت مرکزی', kind: 'bank', currency: 'IRR', balance: '1800000' }, { code: 'C01', name: 'صندوق کارگاه', kind: 'cash', currency: 'IRR', balance: '200000' }],
+    events: [
+      { date: '2026-11-30', kind: 'cheque-in', amount: '500000', ref: 'CH-80', party: 'C-011', bank: null, view: 'cheques', id: 'q2' },
+      { date: '2026-12-07', kind: 'cheque-out', amount: '-3000000', ref: '1003', party: 'S-001', bank: 'B01', view: 'cheques', id: 'q9' },
+      { date: '2026-12-08', kind: 'invoice-in', amount: '1000000', ref: 'S-31', party: 'C-010', bank: null, view: 'invoices', id: 'i1' },
+      { date: '2026-12-15', kind: 'instalment-out', amount: '-400000', ref: 'L-77 #3', party: 'بانک ملت', bank: 'B01', view: 'loans', id: 'li3' },
+      { date: '2026-12-20', kind: 'cheque-in', amount: '2500000', ref: 'CH-95', party: 'C-012', bank: null, view: 'cheques', id: 'q4' }],
+    notes: [{ date: '2026-12-20', kind: 'guarantee', direction: 'given', ref: 'BG-4471', amount: '600000000', view: 'guarantees', id: 'g1' }] }]],
   /* F-9b: guarantees given (a performance bank guarantee about to expire, reduced once) and received */
   ['GET', /^\/finance\/entities\/le1\/guarantees/, (u) => [200, { can: { write: true }, expiring: u.includes('direction=received') ? 0 : 1, items: u.includes('direction=received')
     ? [{ id: '00000000-0000-7000-8000-0000000000g2', direction: 'received', kind: 'cheque', purpose: 'retention', number: 'GC-12', issuer: 'پیمانکار البرز', partyAccount: '211001', partyDetails: ['S-001'], amount: '50000000', current: '50000000', collateral: '0', issuedOn: '2026-05-01', expiresOn: null, state: 'active', expiring: false, expired: false, description: null, version: 1, history: [] }]

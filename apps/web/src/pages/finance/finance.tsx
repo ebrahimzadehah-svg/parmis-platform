@@ -22,6 +22,7 @@ import { Loaded, PageHeader } from '../common';
 import { ChequesView, GuaranteesView, TreasuryView } from './treasury';
 import { NettingView, PosView } from './pos-netting';
 import { LoansView } from './loans';
+import { ForecastView } from './forecast';
 import { ReconciliationView } from './reconciliation';
 import { AgingView, InvoicesView, PartiesView } from './invoices';
 import { PaymentsView } from './payments';
@@ -119,13 +120,13 @@ function Setup({ e }: { e: Entity }) {
   );
 }
 
-type View = 'home' | 'vouchers' | 'templates' | 'opening' | 'guarantees' | 'pos' | 'netting' | 'loans' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
+type View = 'home' | 'vouchers' | 'templates' | 'opening' | 'guarantees' | 'pos' | 'netting' | 'loans' | 'forecast' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
 /* ADR-078: the modules of finance, in the order a finance person works; the statutory module only holds the reports of
    the book's own country (ADR-079: rules follow the country of the legal entity, never the language) */
 const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
   { key: 'accounting', views: ['vouchers', 'templates', 'chart', 'details', 'periods', 'opening'] },
   { key: 'reports', views: ['trial', 'ledger', 'statements'] },
-  { key: 'cash', views: ['treasury', 'cheques', 'pos', 'loans', 'guarantees', 'reconciliation', 'payments', 'petty'] },
+  { key: 'cash', views: ['treasury', 'forecast', 'cheques', 'pos', 'loans', 'guarantees', 'reconciliation', 'payments', 'petty'] },
   { key: 'trade', views: ['invoices', 'parties', 'aging', 'netting'] },
   { key: 'assets', views: ['assets', 'amortization', 'fx'] },
   { key: 'projects', views: ['project-costs', 'project-pnl', 'budget'] },
@@ -141,7 +142,7 @@ export const sourceView = (type: string): View | null => SOURCE_VIEW[type] ?? (t
 function useViewLabel() {
   const { t } = useT();
   const f = t.finance;
-  return (k: View) => (k === 'home' ? f.home.title : k === 'guarantees' ? t.guarantees.tab : k === 'pos' ? t.pos.tab : k === 'loans' ? t.loans.tab : k === 'netting' ? t.netting.tab : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
+  return (k: View) => (k === 'home' ? f.home.title : k === 'guarantees' ? t.guarantees.tab : k === 'pos' ? t.pos.tab : k === 'loans' ? t.loans.tab : k === 'forecast' ? t.forecast.tab : k === 'netting' ? t.netting.tab : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
 }
 
 function Books({ e, book }: { e: Entity; book: Book }) {
@@ -178,6 +179,7 @@ function Books({ e, book }: { e: Entity; book: Book }) {
         {view === 'guarantees' && <GuaranteesView e={e} />}
         {view === 'pos' && <PosView e={e} />}
         {view === 'loans' && <LoansView e={e} />}
+        {view === 'forecast' && <ForecastView e={e} />}
         {view === 'netting' && <NettingView e={e} />}
         {view === 'reconciliation' && <ReconciliationView e={e} />}
         {view === 'chart' && <Chart e={e} />}

@@ -10,6 +10,7 @@ import { GuaranteeService } from '../application/guarantee.service';
 import { PosService } from '../application/pos.service';
 import { NettingService } from '../application/netting.service';
 import { LoanService } from '../application/loan.service';
+import { ForecastService } from '../application/forecast.service';
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -49,7 +50,7 @@ const signed = z.string().regex(/^-?\d{1,20}(\.\d{1,4})?$/);
 /* Treasury, step F-2a (ADR-064): the service checks the rights at the legal entity */
 @Controller('v1/finance')
 export class TreasuryController {
-  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService, @Inject(GuaranteeService) private readonly guarantees: GuaranteeService, @Inject(PosService) private readonly pos: PosService, @Inject(NettingService) private readonly netting: NettingService, @Inject(LoanService) private readonly loans: LoanService) {}
+  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService, @Inject(GuaranteeService) private readonly guarantees: GuaranteeService, @Inject(PosService) private readonly pos: PosService, @Inject(NettingService) private readonly netting: NettingService, @Inject(LoanService) private readonly loans: LoanService, @Inject(ForecastService) private readonly forecast: ForecastService) {}
 
   @Get('entities/:le/treasury') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.treasury.overview(ctx, le); }
@@ -110,6 +111,9 @@ export class TreasuryController {
 
   @Post('loans/:id/settle') @Authenticated() @HttpCode(200)
   loanSettle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(loanPayBody)) b: z.infer<typeof loanPayBody>) { return this.loans.pay(ctx, id, b, true); }
+
+  @Get('entities/:le/cash-forecast') @Authenticated()
+  cashForecast(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Query(new ZodPipe(z.strictObject({ to: date.optional() }))) q: { to?: string }) { return this.forecast.events(ctx, le, q); }
 
   @Post('guarantees/:id/step') @Authenticated() @HttpCode(200)
   guaranteeStep(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(guaranteeStepBody)) b: z.infer<typeof guaranteeStepBody>) { return this.guarantees.step(ctx, id, b); }

@@ -76,3 +76,4 @@ export * from './guarantees';
 export * from './pos';
 export * from './netting';
 export * from './instalments';
+export * from './cash-forecast';

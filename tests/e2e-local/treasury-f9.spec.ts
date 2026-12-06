@@ -186,3 +186,32 @@ test('TR-22 and TR-25: a loan with its schedule; the add dialog previews the ban
   await dialog.getByRole('textbox', { name: 'Detail (person or party)' }).fill('E-104');
   await expect(dialog.getByRole('button', { name: 'Record' })).toBeEnabled();
 });
+
+test('TR-21 and TR-19: the cash forecast carries today\'s cash through the weeks; a kind switched off can show a shortage; the calendar lists past-due items apart and opens each one', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=forecast');
+  await expect(page.locator('[data-opening]')).toHaveText('2,000,000');
+  await expect(page.locator('[data-overdue-net]')).toHaveText('500,000');
+  /* week 1: 2,000,000 + 500,000 (past due) − 3,000,000 + 1,000,000 = 500,000; week 2: − 400,000; week 3: + 2,500,000 */
+  const rows = page.locator('[data-forecast] [data-row]');
+  await expect(rows.nth(0).locator('[data-balance]')).toHaveText('500,000');
+  await expect(rows.nth(1).locator('[data-balance]')).toHaveText('100,000');
+  await expect(rows.nth(2).locator('[data-balance]')).toHaveText('2,600,000');
+  await expect(page.locator('[data-lowest]')).toHaveText('100,000');
+  await expect(page.locator('[data-short]')).toHaveCount(0);
+  /* without the sales invoice, the first week goes short */
+  await page.locator('[data-kind="invoice-in"]').uncheck();
+  await expect(rows.nth(0).locator('[data-balance]')).toHaveText('-500,000');
+  await expect(page.locator('[data-short]')).toBeVisible();
+  /* months of the Persian calendar: Azar ends on 21 December */
+  await page.getByRole('radio', { name: 'Monthly' }).click();
+  await expect(rows).toHaveCount(2);
+  /* the calendar */
+  await page.getByRole('radio', { name: 'Due calendar' }).click();
+  await expect(page.locator('[data-cal-late]')).toContainText('1 past due');
+  await expect(page.locator('[data-cal-late] [data-cal-item="CH-80"]')).toBeVisible();
+  const day20 = page.locator('[data-cal-day="2026-12-20"]');
+  await expect(day20.locator('[data-cal-item]')).toHaveCount(2);
+  await expect(day20).toContainText('Guarantee given expires');
+  await page.locator('[data-cal-day="2026-12-15"]').getByRole('button', { name: 'L-77 #3' }).click();
+  await expect(page).toHaveURL(/v=loans/);
+});

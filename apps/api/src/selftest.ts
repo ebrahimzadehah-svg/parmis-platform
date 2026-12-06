@@ -3503,6 +3503,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && noParty === 'validation' && l2.voucherId === null && b2.instalments.map((x) => x.principal).join() === '600000,600000',
           JSON.stringify({ lDenied, lBadDue, lDup, open: vl(ov1), sched: a1.instalments.map((x) => x.total), pay: vl(pv), stale, settle: vl(sv), state: a3.state, after, noParty, l2: l2.voucherId }));
       }
+      {
+        /* ---------- F-9e: cash forecast and due calendar (TR-21, TR-19) ---------- */
+        const { ForecastService } = await import('./modules/finance/application/forecast.service');
+        const { cashForecast } = await import('@pax/domain');
+        const fs = app.get(ForecastService);
+        const fc = await fs.events(ctxOf(planner), le, {});
+        const sl = fc.events.find((x) => x.ref === 'SL-ST-1 #1');
+        const nInv = fc.events.filter((x) => x.kind === 'invoice-in' && x.party === 'N-001');
+        const sumAcc = fc.accounts.reduce((a, x) => a + Number(x.balance), 0);
+        const all = cashForecast(fc.opening, fc.events, fc.today, fc.to, 'month', fc.calendar);
+        const total = fc.events.reduce((a, x) => a + Number(x.amount), 0);
+        const outsiderDenied = await slug(fs.events(ctxOf(outsider), le, {}));
+        record('cash forecast: today\'s cash is the sum of the banks and boxes; the staff loan\'s first instalment comes in and the sales invoice left open after the netting is counted for its open amount; the forecast\'s closing balance is today\'s cash plus every dated in and out; a stranger to the books reads nothing (F-9e TR-21, TR-19)',
+          Number(fc.opening) === sumAcc && sl?.kind === 'instalment-in' && sl.amount === '600000' && nInv.length === 1 && nInv[0]!.amount === '300000'
+            && Number(all.closing) === Number(fc.opening) + total && fc.events.every((x, i, a) => i === 0 || a[i - 1]!.date <= x.date) && outsiderDenied === 'permission-denied',
+          JSON.stringify({ opening: fc.opening, sumAcc, events: fc.events.length, sl: sl?.amount, nInv: nInv.map((x) => x.amount), closing: all.closing, total, outsiderDenied }));
+      }
       /* ---------- F-4c: amortization (ADR-069) ---------- */
       const { AmortizationService } = await import('./modules/finance/application/amortization.service');
       const am = app.get(AmortizationService);
