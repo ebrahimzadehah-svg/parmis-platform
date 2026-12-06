@@ -225,6 +225,9 @@ CONSOLE_PUB="sites/admin-staging/public"
 cmd_release() {
   cd "$ROOT"
   [[ -z "$(git status --porcelain)" ]] || { echo "release: commit first (the evidence names a commit)" >&2; exit 1; }
+  # DEF-074: CI's first gate is the typecheck (vitest does not check types); a commit that fails it is not deployed
+  local tc; if ! tc="$(npm run typecheck 2>&1)"; then grep -E 'error TS' <<<"$tc" | head -20 >&2; echo "release: typecheck failed; nothing deployed" >&2; exit 1; fi
+  echo "release: typecheck passes"
   cmd_deploy
   cmd_web
   node tools/qa/readiness.mjs --selftest

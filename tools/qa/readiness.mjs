@@ -57,6 +57,14 @@ function unit() {
   return out;
 }
 
+/* ---------- typecheck, CI's first gate (DEF-074: vitest runs without checking types) ---------- */
+function typecheck() {
+  log('typecheck');
+  const r = sh('npm', ['run', 'typecheck']);
+  const errors = `${r.stdout}${r.stderr}`.split('\n').filter((l) => /error TS\d+/.test(l));
+  return { ok: r.status === 0, errors: errors.length, first: errors.slice(0, 10).map((l) => l.trim().slice(0, 300)) };
+}
+
 /* ---------- browser tests (Playwright, local synthetic environment) ---------- */
 function browser(config, label, environment = 'local synthetic (real web app and real domain rules, faked storage)') {
   const file = join(tmpdir(), `pax-pw-${label}-${process.pid}.json`);
@@ -127,6 +135,7 @@ async function validation() {
 const started = Date.now();
 const evidence = {
   generatedAt: new Date().toISOString(), commit: git('rev-parse', '--short', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), dirty: git('status', '--porcelain') !== '',
+  typecheck: typecheck(),
   unit: unit(),
   browser: args.has('--no-browser') ? [] : [browser('tests/e2e-local', 'web'), browser('tests/e2e-console', 'console'),
     ...(args.has('--selftest') ? [browser('tests/e2e', 'staging', 'staging (real server and database, synthetic demo accounts)')] : [])],
@@ -136,4 +145,4 @@ const evidence = {
 evidence.durationS = Math.round((Date.now() - started) / 1000);
 for (const p of ['apps/console/public/qa/readiness.json', 'test-results/readiness.json']) { mkdirSync(join(ROOT, p, '..'), { recursive: true }); writeFileSync(join(ROOT, p), JSON.stringify(evidence, null, 2)); }
 const b = evidence.browser.map((x) => `${x.label} ${x.passed}/${x.total}`).join(', ');
-log(`done in ${evidence.durationS}s — unit ${evidence.unit.passed}/${evidence.unit.total}; browser ${b || 'not run'}; selftest ${evidence.selftest ? `${evidence.selftest.passed}/${evidence.selftest.total}` : 'not run'}; defects open ${evidence.defects.open}; dependencies ${evidence.dependencies.verdict}`);
+log(`done in ${evidence.durationS}s — typecheck ${evidence.typecheck.ok ? 'passes' : `FAILS (${evidence.typecheck.errors})`}; unit ${evidence.unit.passed}/${evidence.unit.total}; browser ${b || 'not run'}; selftest ${evidence.selftest ? `${evidence.selftest.passed}/${evidence.selftest.total}` : 'not run'}; defects open ${evidence.defects.open}; dependencies ${evidence.dependencies.verdict}`);
