@@ -74,3 +74,4 @@ export * from './cheque-book';
 export * from './guarantees';
 export * from './pos';
 export * from './netting';
+export * from './instalments';

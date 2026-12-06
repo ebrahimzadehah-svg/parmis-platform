@@ -3471,6 +3471,38 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && ntv.lines.map((l) => `${l.account}:${l.details?.[0]}:${l.debit}:${l.credit}`).join() === '211001:N-001:700000:0,111201:N-001:0:700000',
           JSON.stringify({ pos0: [pos0.receivableOpen, pos0.payableOpen, pos0.nettable], nDenied, overPay, overInv, pos1: [pos1.receivableOpen, pos1.payableOpen, pos1.sales.map((x) => x.open)], lines: ntv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
       }
+      {
+        /* ---------- F-9d: loans and instalments (TR-22, TR-25) ---------- */
+        const { LoanService } = await import('./modules/finance/application/loan.service');
+        const ls = app.get(LoanService);
+        const LN = { direction: 'borrowed' as const, kind: 'bank' as const, number: 'L-ST-1', lender: 'Mellat', treasuryId: b01.id, principal: '1200000', ratePct: '12', method: 'annuity' as const, count: 3, everyMonths: 1, startOn: '2026-06-01', firstDue: '2026-07-01', disbursed: true };
+        const lDenied = await slug(ls.create(ctxOf(planner), le, LN));
+        const lBadDue = await slug(ls.create(ctxOf(rep2), le, { ...LN, firstDue: '2026-06-01' }));
+        const l1 = await ls.create(ctxOf(rep2), le, LN);
+        const lDup = await slug(ls.create(ctxOf(rep2), le, LN));
+        const ov1 = await fin.voucher(ctxOf(pm), l1.voucherId!);
+        const lv = async (id: string) => (await ls.list(ctxOf(rep2), le, {})).items.find((x) => x.id === id)!;
+        const a1 = await lv(l1.id);
+        const p1 = await ls.pay(ctxOf(rep2), l1.id, { date: '2026-07-05', penalty: '500', expectedVersion: a1.version });
+        const pv = await fin.voucher(ctxOf(pm), p1.voucherId);
+        const stale = await slug(ls.pay(ctxOf(rep2), l1.id, { date: '2026-08-01', expectedVersion: a1.version }));
+        const a2 = await lv(l1.id);
+        const s1 = await ls.pay(ctxOf(rep2), l1.id, { date: '2026-08-10', expectedVersion: a2.version }, true);
+        const sv = await fin.voucher(ctxOf(pm), s1.voucherId);
+        const a3 = await lv(l1.id);
+        const after = await slug(ls.pay(ctxOf(rep2), l1.id, { date: '2026-08-11', expectedVersion: a3.version }));
+        const noParty = await slug(ls.create(ctxOf(rep2), le, { ...LN, direction: 'lent', kind: 'employee', number: 'SL-ST-1', ratePct: '0', count: 2, disbursed: false }));
+        const l2 = await ls.create(ctxOf(rep2), le, { ...LN, direction: 'lent', kind: 'employee', number: 'SL-ST-1', partyCode: 'C-010', ratePct: '0', count: 2, disbursed: false });
+        const b2 = await lv(l2.id);
+        const vl = (v: { lines: { account: string; debit: string; credit: string }[] }) => v.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`).join();
+        record('loans: a bank loan of 1,200,000 at 12% in three monthly instalments follows the bank formula; its money comes into the bank; the first instalment pays principal, interest and a late penalty out of the bank; an early settlement pays all the principal left and settles the loan; a stale or settled loan takes nothing; a staff loan names whom it is lent to; the treasury right records (F-9d TR-22, TR-25)',
+          lDenied === 'permission-denied' && lBadDue === 'validation' && lDup === 'duplicate' && vl(ov1) === '111001:1200000:0,221101:0:1200000' && ov1.lines[1]?.details?.[0] === 'B01'
+            && a1.instalments.map((x) => x.total).join() === '408027,408027,408026' && a1.instalments.reduce((s, x) => s + Number(x.principal), 0) === 1200000
+            && p1.total === '408527' && vl(pv) === '221101:396027:0,621001:12000:0,621003:500:0,111001:0:408527' && stale === 'version-conflict'
+            && s1.state === 'settled' && vl(sv) === '221101:803973:0,111001:0:803973' && a3.state === 'settled' && a3.left === '0' && after === 'invalid-state'
+            && noParty === 'validation' && l2.voucherId === null && b2.instalments.map((x) => x.principal).join() === '600000,600000',
+          JSON.stringify({ lDenied, lBadDue, lDup, open: vl(ov1), sched: a1.instalments.map((x) => x.total), pay: vl(pv), stale, settle: vl(sv), state: a3.state, after, noParty, l2: l2.voucherId }));
+      }
       /* ---------- F-4c: amortization (ADR-069) ---------- */
       const { AmortizationService } = await import('./modules/finance/application/amortization.service');
       const am = app.get(AmortizationService);

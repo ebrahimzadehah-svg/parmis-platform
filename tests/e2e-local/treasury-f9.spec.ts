@@ -133,3 +133,56 @@ test('TR-17: a party that both buys and sells is netted; many sales invoices aga
     purchases: [{ invoiceId: '00000000-0000-7000-8000-0000000000u1', amount: '5000000' }] });
   await expect(n.locator('[data-netting-history]')).toContainText('2 invoices');
 });
+
+test('TR-22 and TR-25: a loan with its schedule; the add dialog previews the bank formula; an instalment is paid with a late penalty; an early settlement pays the principal left', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=loans');
+  const loan = page.locator('[data-loan="L-77"]');
+  await expect(loan.locator('[data-left]')).toHaveText('845,490');
+  await expect(loan.locator('[data-overdue="1"]')).toContainText('1 overdue');
+  await expect(loan.locator('[data-next-total]')).toHaveText('91,680');
+  await loan.getByRole('button', { name: 'L-77' }).click();
+  await expect(page.locator('[data-schedule] [data-inst="2"]')).toContainText('+2,000');
+  await expect(page.locator('[data-schedule] [data-inst]')).toHaveCount(5);
+  /* pay the third instalment: the schedule's interest, plus a late penalty */
+  await loan.locator('[data-loan-pay]').click();
+  let dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox', { name: 'Interest' })).toHaveValue('12683');
+  await dialog.getByRole('textbox', { name: 'Late penalty' }).fill('1500');
+  await expect(dialog.locator('[data-pay-total]')).toHaveText('93,180');
+  const paid = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/loans/00000000-0000-7000-8000-0000000000l1/pay'));
+  await dialog.getByRole('button', { name: 'Pay instalment' }).click();
+  expect((await paid).postDataJSON()).toMatchObject({ interest: '12683', penalty: '1500', treasuryId: null, expectedVersion: 3 });
+  /* settle early: all the principal left, no future interest */
+  await loan.locator('[data-loan-settle]').click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-pay-principal]')).toHaveText('845,490');
+  await expect(dialog.locator('[data-pay-total]')).toHaveText('845,490');
+  const st = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/loans/00000000-0000-7000-8000-0000000000l1/settle'));
+  await dialog.getByRole('button', { name: 'Settle early' }).click();
+  expect((await st).postDataJSON()).toMatchObject({ interest: '0', penalty: null });
+  /* a new loan: the preview follows the bank formula (18% a year, 12 months: 91,680 a month) */
+  await page.locator('[data-new-loan]').click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Contract number' }).fill('L-90');
+  await dialog.getByRole('textbox', { name: 'Principal' }).fill('1,000,000');
+  await dialog.getByLabel('Date the loan is paid out').fill('2026-12-01');
+  await dialog.getByLabel('First instalment due').fill('2026-12-01');
+  await expect(dialog.getByRole('button', { name: 'Record' })).toBeDisabled();
+  await dialog.getByLabel('First instalment due').fill('2027-01-01');
+  await expect(dialog.locator('[data-preview-first]')).toHaveText('91,680');
+  await expect(dialog.locator('[data-loan-preview] [data-inst]')).toHaveCount(12);
+  const add = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/loans'));
+  await dialog.getByRole('button', { name: 'Record' }).click();
+  expect((await add).postDataJSON()).toMatchObject({ direction: 'borrowed', kind: 'bank', number: 'L-90', principal: '1000000', ratePct: '18', method: 'annuity', count: 12, everyMonths: 1, startOn: '2026-12-01', firstDue: '2027-01-01', disbursed: true });
+  /* a staff loan needs whom it is lent to */
+  await page.getByRole('radio', { name: 'Lent (owed to us)' }).click();
+  await expect(page.locator('[data-loan="SL-3"]')).toBeVisible();
+  await page.locator('[data-new-loan]').click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Contract number' }).fill('SL-4');
+  await dialog.getByRole('textbox', { name: 'Principal' }).fill('5000000');
+  await dialog.getByLabel('First instalment due').fill('2027-02-01');
+  await expect(dialog.getByRole('button', { name: 'Record' })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Detail (person or party)' }).fill('E-104');
+  await expect(dialog.getByRole('button', { name: 'Record' })).toBeEnabled();
+});

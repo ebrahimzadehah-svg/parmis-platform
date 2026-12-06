@@ -57,6 +57,8 @@ export class FinanceOverviewService {
     /* F-9b: guarantees given or received that expire within thirty days (to extend, release or call in time) */
     if (r.treasury) work.push({ key: 'guarantees-expiring', view: 'guarantees', count: await count(db.selectFrom('fin_guarantees').where('legal_entity_id', '=', L).where('state', '=', 'active').where('expires_on', 'is not', null).where('expires_on', '<=', new Date(Date.parse(`${at}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10))) });
     /* GL-16: recurring vouchers whose day has come; a person makes them */
+    /* F-9d (TR-19): instalments due within 7 days or overdue */
+    if (r.treasury) work.push({ key: 'instalments-due', view: 'loans', count: await count(db.selectFrom('fin_loan_instalments').where('legal_entity_id', '=', L).where('state', '=', 'open').where('due_on', '<=', new Date(Date.parse(`${at}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10))) });
     if (r.write) work.push({ key: 'templates-due', view: 'templates', count: await count(db.selectFrom('fin_voucher_templates').where('legal_entity_id', '=', L).where('active', '=', true).where('next_on', '<=', at)) });
     if (r.write) work.push({ key: 'vouchers-to-check', view: 'vouchers', query: { state: 'draft' }, count: await count(db.selectFrom('fin_vouchers').where('legal_entity_id', '=', L).where('state', '=', 'draft')) });
     if (r.post) work.push({ key: 'vouchers-to-post', view: 'vouchers', query: { state: 'checked' }, count: await count(db.selectFrom('fin_vouchers').where('legal_entity_id', '=', L).where('state', '=', 'checked')) });
