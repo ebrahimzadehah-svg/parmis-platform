@@ -18,10 +18,13 @@ test.setTimeout(120_000);
 
 const accessFile = join(homedir(), '.pax', 'qa-auditor-access');
 const auditorAccess = existsSync(accessFile) ? { username: 'qa-auditor', password: readFileSync(accessFile, 'utf8').match(/^password: (.+)$/m)?.[1] ?? '' } : null;
+/* DEF-078: the config sends the release's own staging header with every request; the auditor's context sends the
+   auditor's instead, up front, never the release's */
+const auditorHeader = auditorAccess ? { Authorization: `Basic ${Buffer.from(`${auditorAccess.username}:${auditorAccess.password}`).toString('base64')}` } : {};
 const email = (k: string) => `qa.${k}@example.invalid`;
 
 async function as(browser: Browser, k: string): Promise<Page> {
-  const page = await (await browser.newContext(auditorAccess ? { httpCredentials: auditorAccess } : {})).newPage();
+  const page = await (await browser.newContext(auditorAccess ? { httpCredentials: auditorAccess, extraHTTPHeaders: auditorHeader } : { extraHTTPHeaders: {} })).newPage();
   await page.goto('/app/?lang=en');
   await page.getByLabel('E-mail').fill(email(k));
   await page.getByLabel('Password', { exact: true }).fill(demoPassword(email(k)));
@@ -195,6 +198,6 @@ test('My day at 390 px shows the whole greeting and name, in English and Persian
 });
 
 test('the auditor\'s staging password does not open the owner console', async ({ playwright }) => {
-  const r = await (await playwright.request.newContext({ httpCredentials: auditorAccess! })).get('https://admin.staging.pax-parmis.fr/');
+  const r = await (await playwright.request.newContext({ httpCredentials: { ...auditorAccess!, send: 'always' }, extraHTTPHeaders: auditorHeader })).get('https://admin.staging.pax-parmis.fr/');
   expect(r.status()).toBe(401);
 });
