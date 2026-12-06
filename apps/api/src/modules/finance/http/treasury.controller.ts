@@ -6,6 +6,7 @@ import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { TreasuryService } from '../application/treasury.service';
 import { BankReconciliationService } from '../application/bank-reconciliation.service';
+import { GuaranteeService } from '../application/guarantee.service';
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -21,6 +22,10 @@ const chequeBody = z.strictObject({ ...chequeFields, direction: z.enum(['receive
 const replaceBody = z.strictObject({ ...chequeFields, number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable().optional(), dueDate: date, date, amount, note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
 const bookBody = z.strictObject({ treasuryId: uuid, series: z.string().trim().max(20).nullable().optional(), firstNo: z.string().regex(/^\d{1,15}$/), leaves: z.number().int().min(1).max(500), sayad: z.boolean(), receivedOn: date.nullable().optional(), note: z.string().trim().max(300).nullable().optional() });
 const spoilBody = z.strictObject({ number: z.string().regex(/^\d{1,15}$/), reason: z.string().trim().min(2).max(300), date });
+/* F-9b: guarantees given and received */
+const gPurpose = z.enum(['bid', 'performance', 'advance', 'retention', 'orders', 'customs', 'facility', 'employee', 'other']);
+const guaranteeBody = z.strictObject({ direction: z.enum(['given', 'received']), kind: z.enum(['bank-guarantee', 'cheque', 'promissory-note']), purpose: gPurpose, number: z.string().trim().min(1).max(60), issuer: z.string().trim().max(200).nullable().optional(), treasuryId: uuid.nullable().optional(), partyAccount: code, partyDetails: dets, projectId: uuid.nullable().optional(), amount, issuedOn: date, expiresOn: date.nullable().optional(), collateral: amount.nullable().optional(), fee: amount.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
+const guaranteeStepBody = z.strictObject({ step: z.enum(['extend', 'reduce', 'release', 'forfeit']), date, amount: amount.nullable().optional(), expiresOn: date.nullable().optional(), resultAccount: code.nullable().optional(), resultDetails: dets, treasuryId: uuid.nullable().optional(), note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
 const stepBody = z.strictObject({ step: z.enum(['deposit', 'clear', 'bounce', 'return', 'endorse', 'cancel']), date, treasuryId: uuid.nullable().optional(), endorseeAccount: code.nullable().optional(), endorseeDetails: dets, note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
 
 const col = z.number().int().min(1).max(50);
@@ -32,7 +37,7 @@ const signed = z.string().regex(/^-?\d{1,20}(\.\d{1,4})?$/);
 /* Treasury, step F-2a (ADR-064): the service checks the rights at the legal entity */
 @Controller('v1/finance')
 export class TreasuryController {
-  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService) {}
+  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService, @Inject(GuaranteeService) private readonly guarantees: GuaranteeService) {}
 
   @Get('entities/:le/treasury') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.treasury.overview(ctx, le); }
@@ -57,6 +62,15 @@ export class TreasuryController {
 
   @Post('cheques/:id/replace') @Authenticated() @HttpCode(200)
   replace(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(replaceBody)) b: z.infer<typeof replaceBody>) { return this.treasury.replaceCheque(ctx, id, b); }
+
+  @Get('entities/:le/guarantees') @Authenticated()
+  guaranteeList(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Query(new ZodPipe(z.strictObject({ direction: z.enum(['given', 'received']).optional(), state: z.string().max(20).optional() }))) q: { direction?: 'given' | 'received'; state?: string }) { return this.guarantees.list(ctx, le, q); }
+
+  @Post('entities/:le/guarantees') @Authenticated()
+  guaranteeAdd(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(guaranteeBody)) b: z.infer<typeof guaranteeBody>) { return this.guarantees.create(ctx, le, b); }
+
+  @Post('guarantees/:id/step') @Authenticated() @HttpCode(200)
+  guaranteeStep(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(guaranteeStepBody)) b: z.infer<typeof guaranteeStepBody>) { return this.guarantees.step(ctx, id, b); }
 
   @Get('entities/:le/cheque-books') @Authenticated()
   books(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.treasury.books(ctx, le); }

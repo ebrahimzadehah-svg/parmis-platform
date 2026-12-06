@@ -2,7 +2,7 @@
    and issued cheques through their allowed steps. Every event makes a system voucher (a draft that accounting checks
    and posts); its link opens the voucher. The rules are the server's (@pax/domain treasury.ts). */
 import { Fragment, useState } from 'react';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, BookCopy, Landmark, Plus, Settings2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, BookCopy, Landmark, Plus, Settings2, ShieldCheck } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -326,6 +326,117 @@ function StepDialog({ c, step, banks, onClose }: { c: Cheque; step: CStep; banks
       {needBank && <SelectField label={T.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}
       {step === 'endorse' && <><TextField label={T.endorsee} value={endorsee} onChange={setEndorsee} dir="ltr" /><TextField label={T.detail} value={detail} onChange={setDetail} dir="ltr" /></>}
       <TextField label={T.note} value={note} onChange={setNote} />
+    </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- F-9b: guarantees given and received (TR-23, TR-24) */
+type GKind = 'bank-guarantee' | 'cheque' | 'promissory-note';
+type GPurpose = 'bid' | 'performance' | 'advance' | 'retention' | 'orders' | 'customs' | 'facility' | 'employee' | 'other';
+type GState = 'active' | 'released' | 'forfeited';
+type GStep = 'extend' | 'reduce' | 'release' | 'forfeit';
+interface Guarantee { id: string; direction: 'given' | 'received'; kind: GKind; purpose: GPurpose; number: string; issuer: string | null; partyAccount: string; partyDetails: (string | null)[]; amount: string; current: string; collateral: string; issuedOn: string; expiresOn: string | null; state: GState; expiring: boolean; expired: boolean; description: string | null; version: number; history: { step: string; date: string; amount: string | null; expiresOn: string | null; voucherId: string | null; note: string | null }[] }
+const G_TONE: Record<GState, Tone> = { active: 'info', released: 'neutral', forfeited: 'danger' };
+
+export function GuaranteesView({ e }: { e: Entity }) {
+  const { t, fmt } = useT();
+  const G = t.guarantees;
+  const [dir, setDir] = useState<'given' | 'received'>('given');
+  const [state, setState] = useState('active');
+  const qs = new URLSearchParams({ direction: dir, ...(state ? { state } : {}) }).toString();
+  const r = useResource((signal) => api<{ items: Guarantee[]; expiring: number; can: { write: boolean } }>('GET', `/finance/entities/${e.id}/guarantees?${qs}`, { signal }), [e.id, qs], ['finance']);
+  const ov = useResource((signal) => api<Overview>('GET', `/finance/entities/${e.id}/treasury`, { signal }), [e.id], ['finance']);
+  const banks = (ov.data?.accounts ?? []).filter((a) => a.active && a.kind === 'bank');
+  const [adding, setAdding] = useState(false);
+  const [stepOf, setStepOf] = useState<{ g: Guarantee; step: GStep } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <Panel flush title={G.title} icon={<ShieldCheck className="size-4" />} actions={<div className="flex flex-wrap items-center gap-2">
+      <Segmented ariaLabel={G.title} value={dir} onChange={(v) => setDir(v as typeof dir)} options={[{ value: 'given', label: G.directions.given }, { value: 'received', label: G.directions.received }]} />
+      <select aria-label={G.state} value={state} onChange={(x) => setState(x.target.value)} className={field}><option value="active">{G.states.active}</option><option value="">{t.treasury.allStates}</option></select>
+      {r.data?.can.write && <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><Plus className="size-3.5" />{dir === 'given' ? G.addGiven : G.addReceived}</Button>}
+    </div>}>
+      <Loaded r={r}>{(d) => (
+        <div>
+          {d.expiring > 0 && <div className="border-b border-line p-3" data-guarantees-expiring><Badge tone="warning">{fill(G.expiringN, { n: fmt.num(d.expiring) })}</Badge></div>}
+          {d.items.length === 0 ? <EmptyState title={G.none} /> : (
+            <table className="w-full text-sm" data-guarantees>
+              <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{G.number}</th><th>{G.purpose}</th><th>{G.party}</th><th>{G.amount}</th><th>{G.expiresOn}</th><th>{G.state}</th><th /></tr></thead>
+              <tbody className="divide-y divide-line">{d.items.map((g) => (
+                <Fragment key={g.id}>
+                  <tr className="[&>td]:px-3 [&>td]:py-1.5" data-guarantee={g.number}>
+                    <td><button type="button" className="font-mono text-xs hover:underline" onClick={() => setOpen(open === g.id ? null : g.id)}>{g.number}</button><span className="block text-2xs text-fg-2">{G.kinds[g.kind]}{g.issuer ? ` · ${g.issuer}` : ''}</span></td>
+                    <td className="text-xs">{G.purposes[g.purpose]}</td>
+                    <td className="num text-xs" dir="ltr">{g.partyAccount} {g.partyDetails.filter(Boolean).join(' · ')}</td>
+                    <td className="num">{fmt.num(Number(g.current))}{g.current !== g.amount && <span className="block text-2xs text-fg-2">{fill(G.ofAmount, { a: fmt.num(Number(g.amount)) })}</span>}{Number(g.collateral) > 0 && <span className="block text-2xs text-fg-2">{fill(G.collateralOf, { a: fmt.num(Number(g.collateral)) })}</span>}</td>
+                    <td className={cn('num', g.expired ? 'font-semibold text-danger' : g.expiring && 'font-semibold text-warning')} data-expiry>{g.expiresOn ? fmt.date(g.expiresOn) : '—'}{g.expired && <span className="block text-2xs">{G.expired}</span>}</td>
+                    <td><Badge tone={G_TONE[g.state]}>{G.states[g.state]}</Badge></td>
+                    <td className="whitespace-nowrap text-end">{d.can.write && g.state === 'active' && (['extend', 'reduce', 'release', 'forfeit'] as GStep[]).map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ g, step: s })} data-gstep={s}>{G.steps[s]}</Button>)}</td>
+                  </tr>
+                  {open === g.id && <tr><td colSpan={7} className="bg-surface-2 px-3 py-2">
+                    <ol className="space-y-0.5 text-xs" data-guarantee-history>{g.history.map((h, i) => <li key={i}><b>{(G.events as Record<string, string>)[h.step] ?? h.step}</b> · {fmt.date(h.date)}{h.amount ? ` · ${fmt.num(Number(h.amount))}` : ''}{h.expiresOn ? ` · ${fmt.date(h.expiresOn)}` : ''}{h.note ? ` — ${h.note}` : ''}{h.voucherId && <> · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{t.treasury.voucher}</button></>}</li>)}</ol>
+                  </td></tr>}
+                </Fragment>))}</tbody>
+            </table>)}
+        </div>
+      )}</Loaded>
+      {adding && <GuaranteeDialog le={e.id} dir={dir} banks={banks} onClose={() => setAdding(false)} />}
+      {stepOf && <GuaranteeStepDialog g={stepOf.g} step={stepOf.step} banks={banks} onClose={() => setStepOf(null)} />}
+    </Panel>
+  );
+}
+
+function GuaranteeDialog({ le, dir, banks, onClose }: { le: string; dir: 'given' | 'received'; banks: TAccount[]; onClose: () => void }) {
+  const { t } = useT();
+  const G = t.guarantees;
+  const [kind, setKind] = useState<GKind>(dir === 'given' ? 'bank-guarantee' : 'cheque');
+  const [purpose, setPurpose] = useState<GPurpose>('performance');
+  const [number, setNumber] = useState(''); const [issuer, setIssuer] = useState(''); const [bank, setBank] = useState(banks[0]?.id ?? '');
+  const [party, setParty] = useState(dir === 'given' ? '111201' : '211001'); const [detail, setDetail] = useState('');
+  const [amount, setAmount] = useState(''); const [issuedOn, setIssued] = useState(today()); const [expiresOn, setExpires] = useState('');
+  const [collateral, setCollateral] = useState(''); const [fee, setFee] = useState('');
+  const bg = dir === 'given' && kind === 'bank-guarantee';
+  const a = clean(amount);
+  const ok = !!number.trim() && amountRe.test(a) && Number(a) > 0 && /^\d{2,20}$/.test(party) && (!bg || !!bank) && (!expiresOn || expiresOn >= issuedOn);
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={dir === 'given' ? G.addGiven : G.addReceived} description={dir === 'given' ? G.givenHelp : G.receivedHelp} submitLabel={t.treasury.record} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/guarantees`, { body: { direction: dir, kind, purpose, number: number.trim(), issuer: issuer.trim() || null, treasuryId: bg ? bank : null, partyAccount: party, partyDetails: [detail.trim() || null], amount: a, issuedOn, expiresOn: expiresOn || null, collateral: bg && clean(collateral) ? clean(collateral) : null, fee: bg && clean(fee) ? clean(fee) : null } }); invalidate('finance'); }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label={G.kind} value={kind} onChange={(v) => setKind(v as GKind)} options={(['bank-guarantee', 'cheque', 'promissory-note'] as GKind[]).map((k) => ({ value: k, label: G.kinds[k] }))} />
+        <SelectField label={G.purpose} value={purpose} onChange={(v) => setPurpose(v as GPurpose)} options={(['bid', 'performance', 'advance', 'retention', 'orders', 'customs', 'facility', 'employee', 'other'] as GPurpose[]).map((k) => ({ value: k, label: G.purposes[k] }))} />
+        <TextField label={G.number} value={number} onChange={setNumber} dir="ltr" />
+        {bg ? <SelectField label={G.issuingBank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} /> : <TextField label={G.issuer} value={issuer} onChange={setIssuer} />}
+        <TextField label={dir === 'given' ? G.beneficiary : G.giver} value={party} onChange={setParty} dir="ltr" inputMode="numeric" />
+        <TextField label={t.treasury.detail} value={detail} onChange={setDetail} dir="ltr" />
+        <TextField label={G.amount} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />
+        <div className="grid grid-cols-2 gap-2">
+          <label className="grid gap-1 text-sm">{G.issuedOn}<input type="date" className={field} value={issuedOn} onChange={(x) => setIssued(x.target.value)} aria-label={G.issuedOn} dir="ltr" /></label>
+          <label className="grid gap-1 text-sm">{G.expiresOn}<input type="date" className={field} value={expiresOn} onChange={(x) => setExpires(x.target.value)} aria-label={G.expiresOn} dir="ltr" /></label>
+        </div>
+        {bg && <><TextField label={G.collateral} value={collateral} onChange={setCollateral} dir="ltr" inputMode="numeric" optional /><TextField label={G.fee} value={fee} onChange={setFee} dir="ltr" inputMode="numeric" optional /></>}
+      </div>
+    </FormDialog>
+  );
+}
+
+function GuaranteeStepDialog({ g, step, banks, onClose }: { g: Guarantee; step: GStep; banks: TAccount[]; onClose: () => void }) {
+  const { t } = useT();
+  const G = t.guarantees;
+  const [date, setDate] = useState(today()); const [amount, setAmount] = useState(step === 'forfeit' ? g.current : ''); const [expiresOn, setExpires] = useState('');
+  const [result, setResult] = useState(g.direction === 'given' ? '511110' : '621109'); const [bank, setBank] = useState(banks[0]?.id ?? ''); const [note, setNote] = useState('');
+  const a = clean(amount);
+  const ok = step === 'extend' ? !!expiresOn && (!g.expiresOn || expiresOn > g.expiresOn)
+    : step === 'reduce' ? amountRe.test(a) && Number(a) > 0 && Number(a) < Number(g.current)
+    : step === 'forfeit' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' || !!bank) : true;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${G.steps[step]} · ${g.number}`} description={G.stepHelp[step]} submitLabel={G.steps[step]} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/finance/guarantees/${g.id}/step`, { body: { step, date, amount: step === 'reduce' || step === 'forfeit' ? a : null, expiresOn: step === 'extend' ? expiresOn : null, resultAccount: step === 'forfeit' ? result : null, treasuryId: step === 'forfeit' ? bank || null : null, note: note.trim() || null, expectedVersion: g.version } }); invalidate('finance'); }}>
+      <label className="grid gap-1 text-sm">{t.treasury.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={t.treasury.date} dir="ltr" /></label>
+      {step === 'extend' && <label className="grid gap-1 text-sm">{G.newExpiry}<input type="date" className={field} value={expiresOn} onChange={(x) => setExpires(x.target.value)} aria-label={G.newExpiry} dir="ltr" /></label>}
+      {(step === 'reduce' || step === 'forfeit') && <TextField label={step === 'reduce' ? G.reduceBy : G.forfeitAmount} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />}
+      {step === 'forfeit' && <><TextField label={g.direction === 'given' ? G.lossAccount : G.incomeAccount} value={result} onChange={setResult} dir="ltr" inputMode="numeric" />
+        <SelectField label={g.direction === 'given' ? G.paidFrom : G.collectedTo} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} /></>}
+      <TextField label={t.treasury.note} value={note} onChange={setNote} />
     </FormDialog>
   );
 }

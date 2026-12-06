@@ -3267,6 +3267,36 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && again === 'invalid-state' && nw.state === 'returned' && c9('111202') === 0 && c9('211002') === 0,
           JSON.stringify({ bookDenied, overlap, notALeaf, spoiledUse, leaves: [bl.used, bl.spoiled, bl.free, bl.nextFree], badSayad, dupSayad, old: old.state, again, r: c9('111202'), p: c9('211002') }));
       }
+      {
+        /* ---------- F-9b: guarantees given and received (TR-23, TR-24) ---------- */
+        const { GuaranteeService } = await import('./modules/finance/application/guarantee.service');
+        const gs = app.get(GuaranteeService);
+        const bal = async () => { const tb = await fin.trial(ctxOf(pm), le, { from: '2026-03-21', to: '2027-03-20' }); const v = (c: string) => { const x = tb.rows.find((r) => r.code === c); return x ? Number(x.closingDebit) - Number(x.closingCredit) : 0; }; return { m102: v('911102'), m005: v('911005'), c201: v('911201'), coll: v('111303'), loss: v('511110'), fee: v('621006') }; };
+        const before = await bal();
+        const BG = { direction: 'given' as const, kind: 'bank-guarantee' as const, purpose: 'performance' as const, number: 'BG-ST-1', treasuryId: b01.id, partyAccount: '111201', partyDetails: ['C-010'], amount: '1000000', issuedOn: '2026-06-01', expiresOn: '2026-06-30', collateral: '100000', fee: '5000' };
+        const gDenied = await slug(gs.create(ctxOf(planner), le, BG));
+        const g1 = await gs.create(ctxOf(rep2), le, BG);
+        const gDup = await slug(gs.create(ctxOf(rep2), le, BG));
+        const gv = async (id: string) => (await gs.list(ctxOf(rep2), le, {})).items.find((x) => x.id === id)!;
+        const openV = await fin.voucher(ctxOf(pm), g1.voucherId);
+        await gs.step(ctxOf(rep2), g1.id, { step: 'reduce', date: '2026-06-10', amount: '300000', expectedVersion: (await gv(g1.id)).version });
+        const earlier = await slug(gs.step(ctxOf(rep2), g1.id, { step: 'extend', date: '2026-06-20', expiresOn: '2026-06-15', expectedVersion: (await gv(g1.id)).version }));
+        const ext = await gs.step(ctxOf(rep2), g1.id, { step: 'extend', date: '2026-06-20', expiresOn: '2026-12-31', expectedVersion: (await gv(g1.id)).version });
+        const tooMuch = await slug(gs.step(ctxOf(rep2), g1.id, { step: 'forfeit', date: '2026-06-25', amount: '800000', resultAccount: '511110', expectedVersion: (await gv(g1.id)).version }));
+        const ff = await gs.step(ctxOf(rep2), g1.id, { step: 'forfeit', date: '2026-06-25', amount: '250000', resultAccount: '511110', expectedVersion: (await gv(g1.id)).version });
+        const after1 = await gv(g1.id);
+        const closed = await slug(gs.step(ctxOf(rep2), g1.id, { step: 'release', date: '2026-06-26', expectedVersion: after1.version }));
+        const g2 = await gs.create(ctxOf(rep2), le, { direction: 'received', kind: 'cheque', purpose: 'retention', number: 'GC-ST-1', partyAccount: '211001', partyDetails: ['S-001'], amount: '500000', issuedOn: '2026-06-02' });
+        const rel = await gs.step(ctxOf(rep2), g2.id, { step: 'release', date: '2026-06-28', expectedVersion: (await gv(g2.id)).version });
+        const vs = [g1.voucherId, ...after1.history.map((h) => h.voucherId).filter((x): x is string => !!x && x !== g1.voucherId), g2.voucherId, rel.voucherId!];
+        for (const vId of [...new Set(vs)]) { await fin.step(ctxOf(planner), vId, 'check', null, await vv(vId)); await fin.step(ctxOf(pm), vId, 'post', null, await vv(vId)); }
+        const aft = await bal();
+        record('treasury: guarantees given and received are kept in the memo accounts apart from cash cheques; a bank guarantee blocks its collateral and pays its fee; reduced, extended only later, forfeited at most its amount (the loss paid from the collateral first), released; the memo and collateral accounts come back to zero (F-9b TR-23, TR-24)',
+          gDenied === 'permission-denied' && gDup === 'duplicate' && openV.lines.length === 6 && openV.lines[1]?.account === '911102' && earlier === 'validation' && ext.voucherId === null && tooMuch === 'validation'
+            && ff.state === 'forfeited' && closed === 'invalid-state' && after1.history.map((h) => h.step).join() === 'issue,reduce,extend,forfeit'
+            && aft.m102 === before.m102 && aft.m005 === before.m005 && aft.c201 === before.c201 && aft.coll === before.coll && aft.loss - before.loss === 250000 && aft.fee - before.fee === 5000,
+          JSON.stringify({ gDenied, gDup, lines: openV.lines.length, earlier, tooMuch, closed, steps: after1.history.map((h) => h.step), d: Object.fromEntries(Object.keys(aft).map((k) => [k, aft[k as keyof typeof aft] - before[k as keyof typeof before]])) }));
+      }
       /* ---------- F-2b: bank reconciliation (ADR-065) ---------- */
       const { BankReconciliationService } = await import('./modules/finance/application/bank-reconciliation.service');
       const br = app.get(BankReconciliationService);

@@ -71,3 +71,4 @@ export * from './opening-balances';
 export * from './drawing-compare';
 export * from './engineering-handover';
 export * from './cheque-book';
+export * from './guarantees';
