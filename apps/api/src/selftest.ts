@@ -3429,6 +3429,48 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR820540102680020817909002', paymentDays: 30 });
       const pendingBatch = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [prB.id] }));
       record('payments: a payee whose bank change waits for approval is not put in a batch (D-80, ADR-068)', pendingBatch === 'batch-refused', pendingBatch);
+      {
+        /* ---------- F-9c: card terminals (TR-03) and party netting (TR-17) ---------- */
+        const { PosService } = await import('./modules/finance/application/pos.service');
+        const { NettingService } = await import('./modules/finance/application/netting.service');
+        const ps = app.get(PosService); const ns = app.get(NettingService);
+        const TERM = { code: 'POS-ST', name: 'Site shop', terminalNo: '7100', treasuryId: b01.id, feeRate: '0.5', feeCap: '3000' };
+        const posDenied = await slug(ps.save(ctxOf(rep2), le, null, TERM));
+        const term = await ps.save(ctxOf(pm), le, null, TERM);
+        const k1 = await tr.record(ctxOf(rep2), le, { kind: 'receipt', date: '2026-06-03', treasuryId: b01.id, posTerminalId: term.id, counterAccount: '111201', counterDetails: ['C-010'], amount: '400000', method: 'card', reference: 'TR-1' });
+        const k2 = await tr.record(ctxOf(rep2), le, { kind: 'receipt', date: '2026-06-04', treasuryId: b01.id, posTerminalId: term.id, counterAccount: '111201', counterDetails: ['C-010'], amount: '600000', method: 'card', reference: 'TR-2' });
+        const posPay = await slug(tr.record(ctxOf(rep2), le, { kind: 'payment', date: '2026-06-04', treasuryId: b01.id, posTerminalId: term.id, counterAccount: '211001', counterDetails: ['S-001'], amount: '1', method: 'card' }));
+        const k1v = await fin.voucher(ctxOf(pm), k1.voucherId);
+        const tl = async () => (await ps.list(ctxOf(rep2), le)).items.find((x) => x.id === term.id)!;
+        const open1 = await tl();
+        const early = await slug(ps.settle(ctxOf(rep2), term.id, { date: '2026-06-03', receiptIds: [k1.id, k2.id] }));
+        const st = await ps.settle(ctxOf(rep2), term.id, { date: '2026-06-05', receiptIds: [k1.id, k2.id], reference: 'SH-1' });
+        const twice = await slug(ps.settle(ctxOf(rep2), term.id, { date: '2026-06-05', receiptIds: [k2.id] }));
+        const stv = await fin.voucher(ctxOf(pm), st.voucherId);
+        const open2 = await tl();
+        record('treasury: a card receipt waits on its terminal\'s clearing account; the settlement of the picked receipts books the net to the bank and the fee (the rate, within its cap) to expense, and empties the clearing account; never settled twice; setting a terminal up needs its right (F-9c TR-03)',
+          posDenied === 'permission-denied' && posPay === 'validation' && k1v.lines[0]?.account === '111006' && k1v.lines[0]?.details?.[0] === 'POS-ST' && open1.open.length === 2 && open1.openTotal === '1000000' && early === 'validation'
+            && st.gross === '1000000' && st.fee === '3000' && st.net === '997000' && twice === 'pos-settled' && open2.open.length === 0 && open2.settlements.length === 1
+            && stv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`).join() === '111001:997000:0,621002:3000:0,111006:0:1000000',
+          JSON.stringify({ posDenied, posPay, k1: k1v.lines[0]?.account, open: open1.open.length, early, st, twice, lines: stv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
+        await iv.saveParty(ctxOf(planner), le, { code: 'N-001', name: 'Both Ways Co', role: 'both', paymentDays: 30 });
+        const mk = async (kind: 'sales' | 'purchase', amount: string, ref: string) => { const x = await iv.create(ctxOf(planner), le, { kind, partyCode: 'N-001', partyAccount: kind === 'sales' ? '111201' : '211001', date: '2026-06-06', reference: ref, deductions: [], lines: [{ description: ref, quantity: '1', unitPrice: amount, account: kind === 'sales' ? '411003' : '511101', taxes: [] }] }); await iv.issue(ctxOf(pm), x.id, (await iv.get(ctxOf(pm), x.id)).version); return x.id; };
+        const s1 = await mk('sales', '600000', 'NS-1'); const s2 = await mk('sales', '400000', 'NS-2'); const p1 = await mk('purchase', '700000', 'NP-1');
+        const pos0 = await ns.position(ctxOf(rep2), le, { party: 'N-001' });
+        const NB = { partyCode: 'N-001', date: '2026-06-07', receivableAccount: '111201', payableAccount: '211001' };
+        const nDenied = await slug(ns.create(ctxOf(planner), le, { ...NB, amount: '700000', sales: [], purchases: [] }));
+        const overPay = await slug(ns.create(ctxOf(rep2), le, { ...NB, amount: '700001', sales: [], purchases: [] }));
+        const overInv = await slug(ns.create(ctxOf(rep2), le, { ...NB, amount: '700000', sales: [{ invoiceId: s2, amount: '500000' }], purchases: [] }));
+        const nt = await ns.create(ctxOf(rep2), le, { ...NB, amount: '700000', sales: [{ invoiceId: s1, amount: '600000' }, { invoiceId: s2, amount: '100000' }], purchases: [{ invoiceId: p1, amount: '700000' }] });
+        const pos1 = await ns.position(ctxOf(rep2), le, { party: 'N-001' });
+        const ntv = await fin.voucher(ctxOf(pm), nt.voucherId);
+        record('netting: a party that both buys and sells is netted, never more than we owe it nor an invoice more than it owes; two sales invoices against one purchase invoice are settled; the treasury right nets (F-9c TR-17)',
+          pos0.receivableOpen === '1000000' && pos0.payableOpen === '700000' && pos0.nettable === '700000' && pos0.sales.length === 2 && pos0.purchases.length === 1
+            && nDenied === 'permission-denied' && overPay === 'netting-over-payable' && overInv === 'netting-over-invoice'
+            && pos1.receivableOpen === '300000' && pos1.payableOpen === '0' && pos1.nettable === '0' && pos1.sales.length === 1 && pos1.sales[0]?.open === '300000' && pos1.purchases.length === 0 && pos1.history.length === 1
+            && ntv.lines.map((l) => `${l.account}:${l.details?.[0]}:${l.debit}:${l.credit}`).join() === '211001:N-001:700000:0,111201:N-001:0:700000',
+          JSON.stringify({ pos0: [pos0.receivableOpen, pos0.payableOpen, pos0.nettable], nDenied, overPay, overInv, pos1: [pos1.receivableOpen, pos1.payableOpen, pos1.sales.map((x) => x.open)], lines: ntv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
+      }
       /* ---------- F-4c: amortization (ADR-069) ---------- */
       const { AmortizationService } = await import('./modules/finance/application/amortization.service');
       const am = app.get(AmortizationService);

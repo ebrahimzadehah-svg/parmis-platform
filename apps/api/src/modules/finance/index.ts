@@ -46,6 +46,9 @@ import { financeLineTracking } from './migrations/0110_finance_line_tracking';
 import { financeVoucherTemplates } from './migrations/0112_finance_voucher_templates';
 import { financeChequeBooks } from './migrations/0117_finance_cheque_books';
 import { financeGuarantees } from './migrations/0119_finance_guarantees';
+import { financePosNetting } from './migrations/0120_finance_pos_netting';
+import { PosService } from './application/pos.service';
+import { NettingService } from './application/netting.service';
 import { GuaranteeService } from './application/guarantee.service';
 import { VoucherTemplateService } from './application/template.service';
 
@@ -53,6 +56,6 @@ import { VoucherTemplateService } from './application/template.service';
 export const financeModule: PaxModule = {
   manifest,
   controllers: [FinanceController, TreasuryController, InvoiceController, PettyCashController, PaymentController, AmortizationController, ProjectCostController, YearEndController, FxRevaluationController, FixedAssetController, ProjectPnlController, BudgetController, TaxReturnController, FinanceOverviewController],
-  providers: [FinanceService, VoucherTemplateService, GuaranteeService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService, BudgetService, TaxReturnService, FinanceOverviewService],
-  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets, '0089_finance_tax_returns': financeTaxReturns, '0110_finance_line_tracking': financeLineTracking, '0112_finance_voucher_templates': financeVoucherTemplates, '0117_finance_cheque_books': financeChequeBooks, '0119_finance_guarantees': financeGuarantees },
+  providers: [FinanceService, VoucherTemplateService, GuaranteeService, PosService, NettingService, TreasuryService, BankReconciliationService, InvoiceService, PettyCashService, PaymentService, AmortizationService, ProjectCostService, YearEndService, FxRevaluationService, FixedAssetService, ProjectPnlService, BudgetService, TaxReturnService, FinanceOverviewService],
+  migrations: { '0058_finance_ledger': financeLedger, '0064_finance_line_integrity': financeLineIntegrity, '0079_finance_treasury': financeTreasury, '0080_finance_bank_reconciliation': financeBankReconciliation, '0081_finance_invoicing': financeInvoicing, '0082_finance_petty_cash': financePettyCash, '0083_finance_payments': financePayments, '0084_finance_amortization': financeAmortization, '0085_finance_project_costs': financeProjectCosts, '0086_finance_fx_revaluation': financeFxRevaluation, '0087_finance_fixed_assets': financeFixedAssets, '0088_finance_budgets': financeBudgets, '0089_finance_tax_returns': financeTaxReturns, '0110_finance_line_tracking': financeLineTracking, '0112_finance_voucher_templates': financeVoucherTemplates, '0117_finance_cheque_books': financeChequeBooks, '0119_finance_guarantees': financeGuarantees, '0120_finance_pos_netting': financePosNetting },
 };

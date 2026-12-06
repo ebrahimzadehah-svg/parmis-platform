@@ -22,7 +22,7 @@ const amountOk = (a: string, decimals: number) => { try { const d = new Decimal(
 const details = (d: (string | null)[] | undefined | null) => [0, 1, 2, 3].map((i) => d?.[i]?.trim() || null);
 
 export interface TreasuryAccountInput { code: string; name: string; kind: 'bank' | 'cash' | 'petty'; ledgerAccount: string; bankName?: string | null; accountNo?: string | null; iban?: string | null; active?: boolean; custodianUserId?: string | null; ceiling?: string | null }
-export interface TxnInput { kind: TreasuryKind; date: string; treasuryId: string; toTreasuryId?: string | null; counterAccount?: string | null; counterDetails?: (string | null)[]; amount: string; method: 'cash' | 'transfer' | 'card' | 'other'; reference?: string | null; description?: string | null }
+export interface TxnInput { kind: TreasuryKind; date: string; treasuryId: string; toTreasuryId?: string | null; counterAccount?: string | null; counterDetails?: (string | null)[]; amount: string; method: 'cash' | 'transfer' | 'card' | 'other'; reference?: string | null; description?: string | null; posTerminalId?: string | null }
 export interface ChequeInput extends ChequeFields { direction: ChequeDirection; number: string; bankName: string | null; dueDate: string; date: string; amount: string; partyAccount: string; partyDetails?: (string | null)[]; treasuryId?: string | null; description?: string | null }
 export interface ChequeFields { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null }
 export interface ChequeReplaceInput extends ChequeFields { number: string; bankName?: string | null; dueDate: string; date: string; amount: string; note?: string | null; expectedVersion: number }
@@ -114,7 +114,11 @@ export class TreasuryService {
   /* a receipt, payment or transfer inside a transaction (the payment batches of ADR-068 record several at once) */
   async recordIn(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, decimals: number, b: TxnInput): Promise<{ id: string; voucherId: string }> {
     if (!amountOk(b.amount, decimals)) throw new ProblemException(400, 'validation', 'A positive amount in the book currency', {}, [{ path: 'amount', message: 'amount' }]);
-    const t = await this.treasury(trx, le, b.treasuryId);
+    /* F-9c (TR-03): a card receipt on a terminal waits on the terminal's clearing account until it is settled into the bank */
+    const pos = b.posTerminalId ? await trx.selectFrom('fin_pos_terminals').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(b.posTerminalId)).executeTakeFirst() : null;
+    if (b.posTerminalId && (!pos || !pos.active)) throw new ProblemException(400, 'validation', 'An active card terminal of this company', {}, [{ path: 'posTerminalId', message: 'unknown' }]);
+    if (pos && b.kind !== 'receipt') throw new ProblemException(400, 'validation', 'A card terminal takes receipts only', {}, [{ path: 'posTerminalId', message: 'kind' }]);
+    const t = pos ? await this.treasury(trx, le, fromBin(pos.treasury_id)) : await this.treasury(trx, le, b.treasuryId);
     let counter: PostTo;
     if (b.kind === 'transfer') {
       if (!b.toTreasuryId || b.toTreasuryId === b.treasuryId) throw new ProblemException(400, 'validation', 'Another bank or cash box', {}, [{ path: 'toTreasuryId', message: 'required' }]);
@@ -125,22 +129,22 @@ export class TreasuryService {
     }
     const id = uuidv7();
     const description = b.description?.trim() || null;
-    const lines = treasuryLines(b.kind, new Decimal(b.amount).toFixed(decimals), this.postTo(t), counter, description);
+    const lines = treasuryLines(b.kind, new Decimal(b.amount).toFixed(decimals), pos ? { account: pos.clearing_account, details: [pos.code] } : this.postTo(t), counter, description);
     const vid = await this.finance.systemVoucher(trx, ctx, le, me, { date: b.date, description: description ?? b.kind, reference: b.reference ?? null, lines, sourceType: `treasury-${b.kind}`, sourceKey: id });
-    await trx.insertInto('fin_treasury_txns').values({ id: toBin(id), legal_entity_id: toBin(le), kind: b.kind, date: b.date, treasury_id: t.id, to_treasury_id: b.kind === 'transfer' ? toBin(b.toTreasuryId!) : null, counter_account: b.kind === 'transfer' ? null : counter.account, counter_details: b.kind === 'transfer' ? null : JSON.stringify(counter.details), amount: lines[0]!.debit, method: b.method, reference: b.reference ?? null, description, voucher_id: toBin(vid), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await trx.insertInto('fin_treasury_txns').values({ id: toBin(id), legal_entity_id: toBin(le), kind: b.kind, date: b.date, treasury_id: t.id, to_treasury_id: b.kind === 'transfer' ? toBin(b.toTreasuryId!) : null, counter_account: b.kind === 'transfer' ? null : counter.account, counter_details: b.kind === 'transfer' ? null : JSON.stringify(counter.details), amount: lines[0]!.debit, method: pos ? 'card' : b.method, pos_terminal_id: pos ? pos.id : null, reference: b.reference ?? null, description, voucher_id: toBin(vid), created_by: toBin(me), updated_by: toBin(me) }).execute();
     await this.audit.record(trx, ctx, { action: `finance.treasury.${b.kind}`, objectModule: 'finance', objectType: 'treasury-txn', objectId: id, changes: { entity: le, date: b.date, amount: lines[0]!.debit, treasury: t.code, voucher: vid } });
     return { id, voucherId: vid };
   }
 
   async txns(ctx: RequestContext, le: string, q: { from?: string; to?: string }) {
     const r = await this.may(ctx, le, 'read');
-    let s = r.db.selectFrom('fin_treasury_txns as x').innerJoin('fin_treasury_accounts as t', 't.id', 'x.treasury_id').leftJoin('fin_treasury_accounts as u', 'u.id', 'x.to_treasury_id').leftJoin('fin_vouchers as v', 'v.id', 'x.voucher_id')
-      .select(['x.id', 'x.kind', 'x.date', 'x.amount', 'x.method', 'x.reference', 'x.description', 'x.counter_account', 'x.counter_details', 'x.voucher_id', 't.code as tcode', 't.name as tname', 'u.code as ucode', 'v.state as vstate', 'v.number as vnumber', 'v.draft_no as vdraft'])
+    let s = r.db.selectFrom('fin_treasury_txns as x').innerJoin('fin_treasury_accounts as t', 't.id', 'x.treasury_id').leftJoin('fin_treasury_accounts as u', 'u.id', 'x.to_treasury_id').leftJoin('fin_vouchers as v', 'v.id', 'x.voucher_id').leftJoin('fin_pos_terminals as p', 'p.id', 'x.pos_terminal_id')
+      .select(['p.code as pcode', 'x.pos_settlement_id', 'x.id', 'x.kind', 'x.date', 'x.amount', 'x.method', 'x.reference', 'x.description', 'x.counter_account', 'x.counter_details', 'x.voucher_id', 't.code as tcode', 't.name as tname', 'u.code as ucode', 'v.state as vstate', 'v.number as vnumber', 'v.draft_no as vdraft'])
       .where('x.legal_entity_id', '=', toBin(le));
     if (q.from) s = s.where('x.date', '>=', q.from);
     if (q.to) s = s.where('x.date', '<=', q.to);
     const rows = await s.orderBy('x.date', 'desc').limit(500).execute();
-    return { items: rows.map((x: Row) => ({ id: fromBin(x.id), kind: x.kind, date: day(x.date), amount: String(x.amount), method: x.method, reference: x.reference ?? null, description: x.description ?? null, treasury: { code: x.tcode, name: x.tname }, toTreasury: x.ucode ?? null, counterAccount: x.counter_account ?? null, counterDetails: json<(string | null)[]>(x.counter_details, []), voucher: { id: fromBin(x.voucher_id), state: x.vstate, number: x.vnumber === null ? null : Number(x.vnumber), draftNo: Number(x.vdraft) } })) };
+    return { items: rows.map((x: Row) => ({ id: fromBin(x.id), kind: x.kind, date: day(x.date), amount: String(x.amount), method: x.method, reference: x.reference ?? null, description: x.description ?? null, treasury: { code: x.tcode, name: x.tname }, toTreasury: x.ucode ?? null, counterAccount: x.counter_account ?? null, counterDetails: json<(string | null)[]>(x.counter_details, []), pos: x.pcode ? { code: x.pcode as string, settled: !!x.pos_settlement_id } : null, voucher: { id: fromBin(x.voucher_id), state: x.vstate, number: x.vnumber === null ? null : Number(x.vnumber), draftNo: Number(x.vdraft) } })) };
   }
 
   /* ---------------------------------------------------------------- cheques */

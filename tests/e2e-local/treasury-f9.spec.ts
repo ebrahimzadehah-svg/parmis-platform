@@ -70,3 +70,66 @@ test('TR-23 and TR-24: guarantees given and received apart from cash cheques; on
   await page.getByRole('radio', { name: 'Received' }).click();
   await expect(page.locator('[data-guarantee="GC-12"]')).toContainText('Guarantee cheque');
 });
+
+test('TR-03: a card receipt goes on a terminal; a settlement takes the picked receipts, the fee from the terminal rate (or the bank figure) and the net', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=treasury');
+  await expect(page.locator('[data-pos-txn="POS1"]')).toContainText('Awaiting settlement');
+  /* a card receipt is sent with the terminal and the terminal's bank */
+  await page.locator('[data-new-receipt]').click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Method' }).selectOption('card');
+  await expect(dialog.getByRole('combobox', { name: 'Card terminal' })).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Account credited' }).fill('111201');
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill('750000');
+  const rec = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/treasury/txns'));
+  await dialog.getByRole('button', { name: 'Record' }).click();
+  expect((await rec).postDataJSON()).toMatchObject({ kind: 'receipt', method: 'card', posTerminalId: '00000000-0000-7000-8000-0000000000p1', treasuryId: '00000000-0000-7000-8000-0000000000b1', amount: '750000' });
+
+  await page.goto('/?lang=en#/finance?le=le1&v=pos');
+  const term = page.locator('[data-pos="POS1"]');
+  await expect(term.locator('[data-pos-open="2"]')).toContainText('2 receipts · 3,000,000');
+  await expect(term.locator('[data-pos-settlement]').first().locator('[data-net]')).toHaveText('7,960,000');
+  await term.locator('[data-pos-settle]').click();
+  dialog = page.getByRole('dialog');
+  const totals = dialog.locator('[data-settle-totals]');
+  /* both picked: 0.5% of 3,000,000 = 15,000 */
+  await expect(totals.locator('[data-fee]')).toHaveText('15,000');
+  await expect(totals.locator('[data-net]')).toHaveText('2,985,000');
+  /* only the first: 5,000 fee */
+  await dialog.getByRole('checkbox', { name: 'TR-502' }).uncheck();
+  await expect(totals.locator('[data-gross]')).toHaveText('1,000,000');
+  await expect(totals.locator('[data-net]')).toHaveText('995,000');
+  /* the bank's own fee figure wins */
+  await dialog.getByRole('textbox', { name: 'Fee' }).fill('6000');
+  await expect(totals.locator('[data-net]')).toHaveText('994,000');
+  await dialog.getByRole('textbox', { name: 'Settlement reference' }).fill('SH-91');
+  const st = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/pos-terminals/00000000-0000-7000-8000-0000000000p1/settle'));
+  await dialog.getByRole('button', { name: 'Settle' }).click();
+  expect((await st).postDataJSON()).toMatchObject({ receiptIds: ['00000000-0000-7000-8000-0000000000r1'], fee: '6000', reference: 'SH-91' });
+});
+
+test('TR-17: a party that both buys and sells is netted; many sales invoices against a purchase invoice, never more than either side', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=netting');
+  await page.getByRole('combobox', { name: 'Party' }).selectOption('C-010');
+  const n = page.locator('[data-netting]');
+  await expect(n.locator('[data-receivable-open]')).toHaveText('9,000,000');
+  await expect(n.locator('[data-payable-open]')).toHaveText('5,000,000');
+  await expect(n.locator('[data-nettable]')).toHaveText('5,000,000');
+  await expect(n.getByRole('textbox', { name: 'Amount netted' })).toHaveValue('5000000');
+  /* more than we owe the party cannot be sent */
+  await n.getByRole('textbox', { name: 'Amount netted' }).fill('5000001');
+  await expect(n.locator('[data-netting-submit]')).toBeDisabled();
+  await n.getByRole('textbox', { name: 'Amount netted' }).fill('5000000');
+  /* fill the sales side oldest due first: 4,000,000 then 1,000,000; the purchase side by hand */
+  await n.locator('[data-netting-side="sales"] [data-fill-side]').click();
+  await expect(n.locator('[data-netting-side="sales"] [data-side-sum]')).toHaveText('Total: 5,000,000');
+  await n.getByRole('textbox', { name: 'Settled by this netting 12' }).fill('5000001');
+  await expect(n.locator('[data-netting-submit]')).toBeDisabled();
+  await n.getByRole('textbox', { name: 'Settled by this netting 12' }).fill('5000000');
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/netting'));
+  await n.locator('[data-netting-submit]').click();
+  expect((await sent).postDataJSON()).toMatchObject({ partyCode: 'C-010', amount: '5000000', receivableAccount: '111201', payableAccount: '211001',
+    sales: [{ invoiceId: '00000000-0000-7000-8000-0000000000s1', amount: '4000000' }, { invoiceId: '00000000-0000-7000-8000-0000000000s2', amount: '1000000' }],
+    purchases: [{ invoiceId: '00000000-0000-7000-8000-0000000000u1', amount: '5000000' }] });
+  await expect(n.locator('[data-netting-history]')).toContainText('2 invoices');
+});

@@ -10,12 +10,13 @@ import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { FormDialog, SelectField, TextField } from '@/lib/ui';
 import { Loaded } from '../common';
+import { usePosTerminals, type Terminal } from './pos-netting';
 
 interface Entity { id: string; can: { treasury?: boolean; treasuryManage?: boolean } }
 interface Book { currency: string; decimals: number }
 interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cash' | 'petty'; custodianUserId?: string | null; ceiling?: string | null; ledgerAccount: string; bankName: string | null; accountNo: string | null; iban: string | null; currency: string; active: boolean; balance: string }
 interface Overview { book: Book & { standard: 'ir' | 'fr' }; accounts: TAccount[]; settings: { receivable: string | null; inCollection: string | null; payable: string | null }; can: { write: boolean; manage: boolean } }
-interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; voucher: { id: string; state: string; number: number | null; draftNo: number } }
+interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; pos?: { code: string; settled: boolean } | null; voucher: { id: string; state: string; number: number | null; draftNo: number } }
 type CState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled' | 'replaced';
 type CStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace';
 interface Cheque { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null; bookId?: string | null; replacesId?: string | null; replacedById?: string | null; id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null }[] }
@@ -34,6 +35,8 @@ export function TreasuryView({ e }: { e: Entity }) {
   const [acc, setAcc] = useState<TAccount | 'new' | null>(null);
   const [kind, setKind] = useState<Txn['kind'] | null>(null);
   const [settings, setSettings] = useState(false);
+  const pos = usePosTerminals(e.id);
+  const terminals = (pos.data?.items ?? []).filter((p) => p.active);
   return (
     <Loaded r={r}>{(d) => (
       <div className="flex flex-col gap-4">
@@ -65,7 +68,7 @@ export function TreasuryView({ e }: { e: Entity }) {
               <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{T.date}</th><th>{T.kind}</th><th>{T.from}</th><th>{T.other}</th><th>{T.amount}</th><th>{T.description}</th><th>{T.voucher}</th></tr></thead>
               <tbody className="divide-y divide-line">{x.items.map((v) => (
                 <tr key={v.id} className="[&>td]:px-3 [&>td]:py-1.5" data-txn-row={v.reference ?? v.id}>
-                  <td className="num">{fmt.date(v.date)}</td><td>{T.kindsTxn[v.kind]}</td><td className="font-mono text-xs">{v.treasury.code}</td>
+                  <td className="num">{fmt.date(v.date)}</td><td>{T.kindsTxn[v.kind]}{v.pos && <span className="ms-1" data-pos-txn={v.pos.code}><Badge tone={v.pos.settled ? 'success' : 'warning'}>{v.pos.code} · {v.pos.settled ? t.pos.settled : t.pos.pending}</Badge></span>}</td><td className="font-mono text-xs">{v.treasury.code}</td>
                   <td className="num text-xs">{v.kind === 'transfer' ? <span className="font-mono">{v.toTreasury}</span> : `${v.counterAccount ?? ''} ${v.counterDetails.filter(Boolean).join(' · ')}`}</td>
                   <td className="num">{fmt.num(Number(v.amount))}</td><td className="text-xs">{v.description ?? v.reference ?? '—'}</td>
                   <td><button type="button" className="text-xs text-accent-text underline-offset-2 hover:underline" onClick={() => navigate(`/finance/voucher/${v.voucher.id}`)}>{v.voucher.number ? `#${fmt.num(v.voucher.number)}` : `(${fmt.num(v.voucher.draftNo)})`} · {(t.finance.states as Record<string, string>)[v.voucher.state] ?? v.voucher.state}</button></td>
@@ -74,7 +77,7 @@ export function TreasuryView({ e }: { e: Entity }) {
           )}</Loaded>
         </Panel>
         {acc && <AccountDialog le={e.id} a={acc === 'new' ? null : acc} onClose={() => setAcc(null)} />}
-        {kind && <TxnDialog le={e.id} kind={kind} accounts={d.accounts.filter((a) => a.active)} decimals={d.book.decimals} onClose={() => setKind(null)} />}
+        {kind && <TxnDialog le={e.id} kind={kind} accounts={d.accounts.filter((a) => a.active)} terminals={terminals} decimals={d.book.decimals} onClose={() => setKind(null)} />}
         {settings && <SettingsDialog le={e.id} s={d.settings} onClose={() => setSettings(false)} />}
       </div>
     )}</Loaded>
@@ -122,7 +125,7 @@ function SettingsDialog({ le, s, onClose }: { le: string; s: Overview['settings'
   );
 }
 
-function TxnDialog({ le, kind, accounts, decimals, onClose }: { le: string; kind: Txn['kind']; accounts: TAccount[]; decimals: number; onClose: () => void }) {
+function TxnDialog({ le, kind, accounts, terminals, decimals, onClose }: { le: string; kind: Txn['kind']; accounts: TAccount[]; terminals: Terminal[]; decimals: number; onClose: () => void }) {
   const { t } = useT();
   const T = t.treasury;
   const [date, setDate] = useState(today());
@@ -130,15 +133,19 @@ function TxnDialog({ le, kind, accounts, decimals, onClose }: { le: string; kind
   const [counter, setCounter] = useState(''); const [detail, setDetail] = useState('');
   const [amount, setAmount] = useState(''); const [method, setMethod] = useState('transfer');
   const [reference, setReference] = useState(''); const [description, setDescription] = useState('');
+  /* F-9c: a card receipt on a terminal waits on its clearing account; its bank is the terminal's */
+  const [terminal, setTerminal] = useState(terminals[0]?.id ?? '');
+  const onPos = kind === 'receipt' && method === 'card' && terminals.length > 0 && !!terminal;
   const a = clean(amount);
   const okAmount = amountRe.test(a) && Number(a) > 0 && (a.split('.')[1]?.length ?? 0) <= decimals;
   const ok = okAmount && !!from && (kind === 'transfer' ? !!to && to !== from : /^\d{2,20}$/.test(counter));
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={T.kindsTxn[kind]} description={T.txnHelp} submitLabel={T.record} canSubmit={ok}
-      onSubmit={async () => { await api('POST', `/finance/entities/${le}/treasury/txns`, { body: { kind, date, treasuryId: from, toTreasuryId: kind === 'transfer' ? to : null, counterAccount: kind === 'transfer' ? null : counter, counterDetails: kind === 'transfer' ? [] : [detail.trim() || null], amount: a, method, reference: reference.trim() || null, description: description.trim() || null } }); invalidate('finance'); onClose(); }}>
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/treasury/txns`, { body: { kind, date, treasuryId: onPos ? terminals.find((x) => x.id === terminal)!.treasuryId : from, ...(onPos ? { posTerminalId: terminal } : {}), toTreasuryId: kind === 'transfer' ? to : null, counterAccount: kind === 'transfer' ? null : counter, counterDetails: kind === 'transfer' ? [] : [detail.trim() || null], amount: a, method, reference: reference.trim() || null, description: description.trim() || null } }); invalidate('finance'); onClose(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">{T.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={T.date} dir="ltr" /></label>
-        <SelectField label={kind === 'receipt' ? T.into : T.from} value={from} onChange={setFrom} options={accounts.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />
+        {onPos ? <SelectField label={t.pos.terminal} value={terminal} onChange={setTerminal} options={terminals.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />
+          : <SelectField label={kind === 'receipt' ? T.into : T.from} value={from} onChange={setFrom} options={accounts.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}
         {kind === 'transfer' ? <SelectField label={T.into} value={to} onChange={setTo} options={accounts.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} /> : <>
           <TextField label={kind === 'receipt' ? T.fromAccount : T.toAccount} hint={T.counterHint} value={counter} onChange={setCounter} inputMode="numeric" dir="ltr" />
           <TextField label={T.detail} value={detail} onChange={setDetail} dir="ltr" />

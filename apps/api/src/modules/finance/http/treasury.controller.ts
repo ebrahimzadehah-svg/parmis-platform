@@ -7,6 +7,8 @@ import { ZodPipe } from '../../../kernel/validation';
 import { TreasuryService } from '../application/treasury.service';
 import { BankReconciliationService } from '../application/bank-reconciliation.service';
 import { GuaranteeService } from '../application/guarantee.service';
+import { PosService } from '../application/pos.service';
+import { NettingService } from '../application/netting.service';
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -15,7 +17,7 @@ const amount = z.string().regex(/^\d{1,20}(\.\d{1,4})?$/);
 const dets = z.array(z.string().trim().max(20).nullable()).max(4).optional();
 const accountBody = z.strictObject({ code: z.string().trim().min(1).max(20), name: z.string().trim().min(1).max(200), kind: z.enum(['bank', 'cash', 'petty']), custodianUserId: uuid.nullable().optional(), ceiling: z.string().regex(/^\d{1,20}(\.\d{1,4})?$/).nullable().optional(), ledgerAccount: code, bankName: z.string().trim().max(120).nullable().optional(), accountNo: z.string().trim().max(60).nullable().optional(), iban: z.string().trim().max(40).nullable().optional(), active: z.boolean().optional() });
 const settingsBody = z.strictObject({ receivable: code, inCollection: code, payable: code });
-const txnBody = z.strictObject({ kind: z.enum(['receipt', 'payment', 'transfer']), date, treasuryId: uuid, toTreasuryId: uuid.nullable().optional(), counterAccount: code.nullable().optional(), counterDetails: dets, amount, method: z.enum(['cash', 'transfer', 'card', 'other']), reference: z.string().trim().max(120).nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
+const txnBody = z.strictObject({ kind: z.enum(['receipt', 'payment', 'transfer']), date, treasuryId: uuid, toTreasuryId: uuid.nullable().optional(), counterAccount: code.nullable().optional(), counterDetails: dets, amount, method: z.enum(['cash', 'transfer', 'card', 'other']), reference: z.string().trim().max(120).nullable().optional(), description: z.string().trim().max(500).nullable().optional(), posTerminalId: uuid.nullable().optional() });
 /* F-9a: the Sayad identifier and the other fields printed on a cheque */
 const chequeFields = { sayadId: z.string().trim().max(40).nullable().optional(), series: z.string().trim().max(20).nullable().optional(), branch: z.string().trim().max(120).nullable().optional(), accountNo: z.string().trim().max(60).nullable().optional(), drawer: z.string().trim().max(200).nullable().optional() };
 const chequeBody = z.strictObject({ ...chequeFields, direction: z.enum(['received', 'issued']), number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable(), dueDate: date, date, amount, partyAccount: code, partyDetails: dets, treasuryId: uuid.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
@@ -26,6 +28,12 @@ const spoilBody = z.strictObject({ number: z.string().regex(/^\d{1,15}$/), reaso
 const gPurpose = z.enum(['bid', 'performance', 'advance', 'retention', 'orders', 'customs', 'facility', 'employee', 'other']);
 const guaranteeBody = z.strictObject({ direction: z.enum(['given', 'received']), kind: z.enum(['bank-guarantee', 'cheque', 'promissory-note']), purpose: gPurpose, number: z.string().trim().min(1).max(60), issuer: z.string().trim().max(200).nullable().optional(), treasuryId: uuid.nullable().optional(), partyAccount: code, partyDetails: dets, projectId: uuid.nullable().optional(), amount, issuedOn: date, expiresOn: date.nullable().optional(), collateral: amount.nullable().optional(), fee: amount.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
 const guaranteeStepBody = z.strictObject({ step: z.enum(['extend', 'reduce', 'release', 'forfeit']), date, amount: amount.nullable().optional(), expiresOn: date.nullable().optional(), resultAccount: code.nullable().optional(), resultDetails: dets, treasuryId: uuid.nullable().optional(), note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
+/* F-9c: card terminals and party netting */
+const rate = z.string().regex(/^\d{1,3}(\.\d{1,4})?$/);
+const posBody = z.strictObject({ code: z.string().trim().min(1).max(20), name: z.string().trim().min(1).max(200), terminalNo: z.string().trim().max(40).nullable().optional(), acquirer: z.string().trim().max(120).nullable().optional(), treasuryId: uuid, clearingAccount: code.nullable().optional(), feeAccount: code.nullable().optional(), feeRate: rate.nullable().optional(), feeCap: amount.nullable().optional(), active: z.boolean().optional(), expectedVersion: z.number().int().optional() });
+const posSettleBody = z.strictObject({ date, receiptIds: z.array(uuid).min(1).max(2000), fee: amount.nullable().optional(), reference: z.string().trim().max(60).nullable().optional() });
+const part = z.strictObject({ invoiceId: uuid, amount });
+const nettingBody = z.strictObject({ partyCode: z.string().trim().min(1).max(20), date, amount, receivableAccount: code, payableAccount: code, sales: z.array(part).max(200), purchases: z.array(part).max(200), note: z.string().trim().max(500).nullable().optional() });
 const stepBody = z.strictObject({ step: z.enum(['deposit', 'clear', 'bounce', 'return', 'endorse', 'cancel']), date, treasuryId: uuid.nullable().optional(), endorseeAccount: code.nullable().optional(), endorseeDetails: dets, note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() });
 
 const col = z.number().int().min(1).max(50);
@@ -37,7 +45,7 @@ const signed = z.string().regex(/^-?\d{1,20}(\.\d{1,4})?$/);
 /* Treasury, step F-2a (ADR-064): the service checks the rights at the legal entity */
 @Controller('v1/finance')
 export class TreasuryController {
-  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService, @Inject(GuaranteeService) private readonly guarantees: GuaranteeService) {}
+  constructor(@Inject(TreasuryService) private readonly treasury: TreasuryService, @Inject(BankReconciliationService) private readonly rec: BankReconciliationService, @Inject(GuaranteeService) private readonly guarantees: GuaranteeService, @Inject(PosService) private readonly pos: PosService, @Inject(NettingService) private readonly netting: NettingService) {}
 
   @Get('entities/:le/treasury') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.treasury.overview(ctx, le); }
@@ -68,6 +76,24 @@ export class TreasuryController {
 
   @Post('entities/:le/guarantees') @Authenticated()
   guaranteeAdd(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(guaranteeBody)) b: z.infer<typeof guaranteeBody>) { return this.guarantees.create(ctx, le, b); }
+
+  @Get('entities/:le/pos-terminals') @Authenticated()
+  posList(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.pos.list(ctx, le); }
+
+  @Post('entities/:le/pos-terminals') @Authenticated()
+  posAdd(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(posBody)) b: z.infer<typeof posBody>) { return this.pos.save(ctx, le, null, b); }
+
+  @Put('entities/:le/pos-terminals/:id') @Authenticated()
+  posSet(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(posBody)) b: z.infer<typeof posBody>) { return this.pos.save(ctx, le, id, b); }
+
+  @Post('pos-terminals/:id/settle') @Authenticated() @HttpCode(200)
+  posSettle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(posSettleBody)) b: z.infer<typeof posSettleBody>) { return this.pos.settle(ctx, id, b); }
+
+  @Get('entities/:le/netting') @Authenticated()
+  nettingPosition(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Query(new ZodPipe(z.strictObject({ party: z.string().trim().min(1).max(20), receivable: code.optional(), payable: code.optional() }))) q: { party: string; receivable?: string; payable?: string }) { return this.netting.position(ctx, le, q); }
+
+  @Post('entities/:le/netting') @Authenticated()
+  nettingAdd(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(nettingBody)) b: z.infer<typeof nettingBody>) { return this.netting.create(ctx, le, b); }
 
   @Post('guarantees/:id/step') @Authenticated() @HttpCode(200)
   guaranteeStep(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(guaranteeStepBody)) b: z.infer<typeof guaranteeStepBody>) { return this.guarantees.step(ctx, id, b); }
