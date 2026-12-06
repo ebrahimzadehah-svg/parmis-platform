@@ -61,6 +61,8 @@ export class PosService {
       } else {
         await trx.insertInto('fin_pos_terminals').values({ id: toBin(tid), legal_entity_id: toBin(le), ...values, created_by: toBin(r.me) }).execute();
       }
+      /* the terminal is the detail of its clearing line (DEF-073), as a bank is of its account */
+      await this.fin.ensureDetail(trx, le, r.me, code, values.name);
       await this.audit.record(trx, ctx, { action: id ? 'finance.pos.update' : 'finance.pos.create', objectModule: 'finance', objectType: 'pos-terminal', objectId: tid, changes: { entity: le, code, bank: bank.code, clearing, fee, rate: b.feeRate ?? null, cap: b.feeCap ?? null, active: values.active } });
     });
     return { id: tid };
