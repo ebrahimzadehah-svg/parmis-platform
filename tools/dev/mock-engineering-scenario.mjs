@@ -192,6 +192,16 @@ export const engineeringRoutes = [
     if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
     t.version++; return [204, null];
   }],
+  /* E-2h: the check behind a printed revision's QR code (the domain's verdict, as the server) */
+  ['GET', /^\/engineering\/check\/[^/]+$/, (u) => {
+    const r = S.revs.find((x) => x.id === u.split('/').pop()); if (!r) return problem(404, 'not-found', 'Not found');
+    const d = S.docs.find((x) => x.id === r.documentId); const f = revsOf(d.id).map(facts);
+    const verdict = d.status === 'cancelled' ? { kind: 'cancelled' } : dom.revisionCheck(r.id, f, needsCode(d), S.settings.codes);
+    const cur = verdict.kind === 'superseded' ? S.revs.find((x) => x.id === dom.currentRevision(f)?.id) : null;
+    return [200, { document: { id: d.id, number: d.number, title: d.title, discipline: d.discipline }, project: { code: project.code, name: project.name },
+      revision: { id: r.id, code: r.code, purpose: r.purpose, issuedOn: r.issuedOn, clientCode: dom.decisiveCode(r.clientCode ?? null, r.vendorCode ?? null) }, verdict,
+      current: cur ? { id: cur.id, code: cur.code, issuedOn: cur.issuedOn } : null, codes: S.settings.codes, checkedAt: new Date().toISOString(), canOpen: true }];
+  }],
   /* the client's delay of a transmittal ran out: its dates move back by n days (browser tests only) */
   ['POST', /^\/__e2e\/eng\/age\/[^/]+$/, (u, raw) => { const t = S.trs.find((x) => x.id === u.split('/').pop()); const n = body(raw).days ?? 15; if (!t) return problem(404, 'not-found', 'Not found'); t.sentOn = addDays(t.sentOn, -n); t.dueOn = addDays(t.dueOn, -n); return [204, null]; }],
 ];

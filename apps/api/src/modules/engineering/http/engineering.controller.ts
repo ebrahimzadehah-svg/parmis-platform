@@ -117,6 +117,8 @@ export class EngineeringController {
   send(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(send)) b: z.infer<typeof send>) { return this.eng.send(ctx, t, b); }
   @Post('transmittals/:id/answer') @Authenticated() @HttpCode(204)
   async answer(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(answer)) b: z.infer<typeof answer>) { await this.eng.answer(ctx, t, b); }
+  /* E-2h: the check behind a printed revision's QR code */
+  @Get('check/:id') @Authenticated() check(@Ctx() ctx: RequestContext, @Param('id', id) r: string) { return this.eng.check(ctx, r); }
   /* E-2e: approval deemed under the project's contract once the client's delay passed */
   @Post('transmittals/:id/deemed') @Authenticated() @HttpCode(204)
   async deemed(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(deemedAnswer)) b: z.infer<typeof deemedAnswer>) { await this.eng.deemedAnswer(ctx, t, b); }

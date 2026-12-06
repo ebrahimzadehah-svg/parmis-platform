@@ -14,6 +14,7 @@ import { Loaded } from '../common';
 import { codeLabel, codeTone, engError, type CodeDef, type Transmittal } from './engineering';
 import { ReasonDialog } from './document';
 import { TransmittalCopies } from './distribution';
+import { QrCode, checkUrl } from '@/lib/qr';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -71,9 +72,9 @@ export function EngTransmittalPage({ id }: { id: string }) {
                 { label: E.purpose, value: (E.purposes as Record<string, string>)[x.purpose] }, { label: E.sentOn, value: x.sentOn ? fmt.date(x.sentOn) : null }, { label: E.dueOn2, value: x.dueOn ? fmt.date(x.dueOn) : null }]}>
               <PrintSection title={E.lines}>
                 <table className="w-full border-collapse text-[11px]" data-print-lines>
-                  <thead><tr className="[&>th]:border [&>th]:border-black/40 [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{E.cols.number}</th><th>{E.cols.title}</th><th>{E.cols.rev}</th><th>{E.sheets}</th><th>{E.copies}</th><th>{E.code}</th></tr></thead>
+                  <thead><tr className="[&>th]:border [&>th]:border-black/40 [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{E.cols.number}</th><th>{E.cols.title}</th><th>{E.cols.rev}</th><th>{E.sheets}</th><th>{E.copies}</th><th>{E.code}</th>{x.state !== 'draft' && <th>{E.check.col}</th>}</tr></thead>
                   <tbody>{x.lines.map((l, i) => (
-                    <tr key={l.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{l.number}</td><td>{l.title}</td><td dir="ltr">{l.code}</td><td>{l.sheets ?? ''}</td><td>{l.copies ?? ''}</td><td>{l.clientCode ? `${codeLabel(d.codes, l.clientCode, lang)}${l.deemed ? ` (${E.dm.badge})` : ''}` : ''}</td></tr>))}</tbody>
+                    <tr key={l.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{l.number}</td><td>{l.title}</td><td dir="ltr">{l.code}</td><td>{l.sheets ?? ''}</td><td>{l.copies ?? ''}</td><td>{l.clientCode ? `${codeLabel(d.codes, l.clientCode, lang)}${l.deemed ? ` (${E.dm.badge})` : ''}` : ''}</td>{x.state !== 'draft' && <td className="w-[64px]"><QrCode value={checkUrl(l.revisionId)} size={56} label={E.check.scan} /></td>}</tr>))}</tbody>
                 </table>
               </PrintSection>
               {x.note && <PrintSection title={E.note}><p className="text-[12px]">{x.note}</p></PrintSection>}

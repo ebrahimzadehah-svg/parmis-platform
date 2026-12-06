@@ -7,7 +7,7 @@ import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
-  clientCodeEffect, copyState, decisiveCode, forwardIssues, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
+  clientCodeEffect, copyState, decisiveCode, forwardIssues, revisionCheck, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -908,6 +908,34 @@ export class EngineeringService {
         ...(a.manage ? openComments.filter((c) => c.state === 'open' && c.responsible_user_id && fromBin(c.responsible_user_id) === a.me).length ? [{ kind: 'comments' as const, id: projectId, label: String(openComments.filter((c) => c.state === 'open' && c.responsible_user_id && fromBin(c.responsible_user_id) === a.me).length), sub: '' }] : [] : []),
       ].slice(0, 40),
       can: reg.can,
+    };
+  }
+
+  /* ---------------------------------------------------------------- the check of a printed revision (E-2h) */
+  /* The QR code on a printed revision opens this, signed in: who sees the project's documents, or holds a copy of this
+     document (E-2f), learns whether that revision is still the one to build from. Anyone else gets "not found": the
+     code reveals nothing to a stranger. */
+  async check(ctx: RequestContext, revisionId: string) {
+    const me = this.me(ctx);
+    const db0 = this.database.tenant(ctx);
+    const r = await db0.selectFrom('eng_revisions').selectAll().where('id', '=', toBin(revisionId)).executeTakeFirst();
+    if (!r) throw notFound();
+    const d = await this.docRow(db0, fromBin(r.document_id));
+    let view = false;
+    try { view = (await this.access(ctx, fromBin(d.project_id))).view; } catch { view = false; }
+    if (!view && !(await db0.selectFrom('eng_copies').select('id').where('document_id', '=', d.id).where('recipient_user_id', '=', toBin(me)).executeTakeFirst())) throw notFound();
+    const revs = await this.revisionsOf(db0, [d.id]);
+    const facts = revs.map((x) => this.facts(x));
+    const settings = await this.settings(db0, fromBin(d.project_id));
+    const verdict = d.status === 'cancelled' ? { kind: 'cancelled' as const } : revisionCheck(revisionId, facts, needsCode(d), settings.codes)!;
+    const p = await db0.selectFrom('core_projects').select(['code', 'name']).where('id', '=', d.project_id).executeTakeFirst();
+    /* the revision to build from instead, when this one is superseded */
+    const curId = verdict.kind === 'superseded' ? currentRevision(facts)?.id ?? null : null;
+    const cur = curId ? revs.find((x) => fromBin(x.id) === curId) : undefined;
+    return {
+      document: { id: fromBin(d.id), number: d.number as string, title: d.title as string, discipline: d.discipline as string }, project: p ? { code: p.code as string, name: p.name as string } : null,
+      revision: { id: revisionId, code: r.code as string, purpose: (r.purpose ?? null) as IssuePurpose | null, issuedOn: day(r.issued_on), clientCode: decisiveCode(r.client_code ?? null, r.vendor_code ?? null) },
+      verdict, current: cur ? { id: fromBin(cur.id), code: cur.code as string, issuedOn: day(cur.issued_on) } : null, codes: settings.codes, checkedAt: new Date().toISOString(), canOpen: view,
     };
   }
 

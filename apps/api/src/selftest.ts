@@ -4343,6 +4343,15 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && mine6?.state === 'awaiting' && mine6.files.length === 1 && dcAcksLead === 'permission-denied' && ackTwice === 'invalid-state' && outEarly === 'validation' && supRecords === 'permission-denied' && fileBefore === 'ok'
       && after6.items.every((c) => c.state === 'superseded') && after6.items.find((c) => c.name)?.ackRef === 'CSO-118' && mineAfter.items.some((c) => c.revisionId === i7.r.id && c.state === 'awaiting') && fileAfter === 'invalid-state' && ackOld === 'invalid-state',
       JSON.stringify({ dsSup, dsNoCopies, dsStranger, copies: c6.items.map((c) => [c.userId === lead ? 'lead' : c.name, c.role, c.copies]), mine: mine6 && [mine6.state, mine6.files.length], dcAcksLead, ackTwice, outEarly, supRecords, fileBefore, after: after6.items.map((c) => [c.state, c.ackRef]), next: mineAfter.items.map((c) => c.state), fileAfter, ackOld }));
+    /* ---------- E-2h: the check behind a printed revision's QR code (ADR-089) ---------- */
+    const chOld = await eng.check(ctxOf(dcc), i6.r.id);
+    const chNew = await eng.check(ctxOf(dcc), i7.r.id);
+    const chOutsider = await slug(eng.check(ctxOf(outsider), i7.r.id));
+    const chUnknown = await slug(eng.check(ctxOf(dcc), uuidv7()));
+    record('engineering E-2h: the QR check of an earlier revision says superseded and names the one to use; the current one issued for construction waits for the client; someone who neither sees the documents nor holds a copy learns nothing (ADR-089)',
+      chOld.verdict.kind === 'superseded' && chOld.current?.id === i7.r.id && chNew.verdict.kind === 'current' && !chNew.verdict.usable && chNew.verdict.reason === 'awaiting-client' && chNew.canOpen
+      && chOutsider === 'not-found' && chUnknown === 'not-found',
+      JSON.stringify({ old: chOld.verdict, cur: chOld.current?.code, now: chNew.verdict, chOutsider, chUnknown }));
 
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */

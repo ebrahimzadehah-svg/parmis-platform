@@ -13,6 +13,7 @@ import { Alert, errorText, FormDialog, SelectField, TextField } from '@/lib/ui';
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Shell } from '@/shell/shell';
 import { DocumentCopies, type Copy } from './distribution';
+import { StampButton } from './check';
 import { FileChips, FilesInput } from '../forms/files';
 import { Loaded } from '../common';
 import { VendorReviewPanel } from './vendor';
@@ -123,6 +124,8 @@ export function EngDocumentPage({ id }: { id: string }) {
                       {v.clientCode && <span data-rev-code={v.clientCode}><Badge tone={codeTone(d.settings.codes, v.clientCode)}>{v.vendorCode && v.clientCode === v.vendorCode ? fill(E.v.ourCode, { c: codeLabel(d.settings.codes, v.clientCode, lang) }) : codeLabel(d.settings.codes, v.clientCode, lang)}</Badge></span>}
                       {v.receivedOn && <span className="num text-xs text-fg-3">{fill(E.v.receivedOnX, { d: fmt.date(v.receivedOn) })}</span>}
                       {v.resubmitDueOn && <span className="num text-xs text-warning" data-resubmit-due>{fill(E.v.resubmitBy, { d: fmt.date(v.resubmitDueOn) })}</span>}
+                      {/* E-2h: the QR stamp of the current issued revision, for the printed drawing */}
+                      {v.id === d.current && <span className="ms-auto print:hidden"><StampButton revision={{ id: v.id, code: v.code, purpose: v.purpose, issuedOn: v.issuedOn }} document={{ number: doc.number, title: doc.title }} /></span>}
                     </div>
                     {v.description && <p className="text-sm text-fg-2">{v.description}</p>}
                     {v.state === 'draft' && d.can.manage ? <DraftFiles rev={v} onError={setErr} /> : <FileChips ids={v.files.map((f) => f.id)} meta={Object.fromEntries(v.files.map((f) => [f.id, f]))} href={(f) => `/api/v1/engineering/revisions/${v.id}/files/${f}`} />}

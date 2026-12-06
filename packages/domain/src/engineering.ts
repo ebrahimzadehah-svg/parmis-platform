@@ -300,6 +300,27 @@ export function dueDate(from: string, days: number, cal: import('./calendar').Wo
   return d;
 }
 
+/* ---------------------------------------------------------------- the check of a printed revision (E-2h) */
+/* A printed drawing carries a QR code of its revision. Scanned on site it says, today: current and usable for
+   construction; current but not for construction (and why); superseded by a later revision (which); not issued; or
+   cancelled. Nobody builds from a drawing the register no longer stands behind. */
+export type RevisionCheck =
+  | { kind: 'current'; usable: true }
+  | { kind: 'current'; usable: false; reason: Exclude<UseVerdict, { usable: true }>['reason'] }
+  | { kind: 'superseded'; current: string | null }
+  | { kind: 'not-issued' } | { kind: 'cancelled' };
+export function revisionCheck(revisionId: string, revs: readonly RevFacts[], clientApprovalRequired: boolean, codes: readonly CodeDef[] = DEFAULT_CODES): RevisionCheck | null {
+  const r = revs.find((x) => x.id === revisionId);
+  if (!r) return null;
+  if (r.state === 'cancelled') return { kind: 'cancelled' };
+  if (r.state !== 'issued' && r.state !== 'superseded') return { kind: 'not-issued' };
+  const cur = currentRevision(revs);
+  if (!cur || cur.id !== r.id) return { kind: 'superseded', current: cur?.code ?? null };
+  const u = constructionUse(revs, clientApprovalRequired, codes);
+  /* the construction verdict is the current revision's, which this is */
+  return u.usable ? { kind: 'current', usable: true } : { kind: 'current', usable: false, reason: u.reason };
+}
+
 /* ---------------------------------------------------------------- approval deemed when the client's delay passes (owner, 1405/09/15) */
 /* Some contracts say a document the client has not answered within the review delay is deemed approved; many say it is
    not. It has contractual weight, so the owner decided: off by default, and a project whose contract says so switches it
