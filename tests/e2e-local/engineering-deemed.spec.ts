@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-/* E-2e (ADR-089; owner, 1405/09/16): approval deemed when the client's delay passes, in the browser, against the mock
+/* E-2e (ADR-089; owner, 1405/09/15): approval deemed when the client's delay passes, in the browser, against the mock
    whose rules are the real domain (@pax/domain engineering deemedIssues). The sample transmittal A-TR-0001 asks the
    client to review the specification A-ME-SPC-002, due in a week. Off by default; on only with a code that counts as
    approval and the contract clause; never automatic. */

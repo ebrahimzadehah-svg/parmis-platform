@@ -1,5 +1,5 @@
 /* Engineering E-2e (ADR-089; docs/modules/ENGINEERING_DESIGN.md section 13): approval deemed when the client's review
-   delay passes, the owner's decision of 1405/09/16: off by default; a project whose contract says so names the code the
+   delay passes, the owner's decision of 1405/09/15: off by default; a project whose contract says so names the code the
    contract deems given and the clause. A line answered that way is marked, with the clause, and keeps its signature.
    Additive: nullable columns and one with a default. */
 import { type Migration } from 'kysely';

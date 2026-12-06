@@ -133,7 +133,7 @@ function AnswerDialog({ x, codes, onClose }: { x: Transmittal; codes: CodeDef[];
   );
 }
 
-/* E-2e (owner, 1405/09/16): the approval the contract deems given once the client's delay has passed, recorded by
+/* E-2e (owner, 1405/09/15): the approval the contract deems given once the client's delay has passed, recorded by
    document control for the lines it chooses; the rule, the clause and the date are shown before it is recorded */
 function DeemedDialog({ x, rule, codes, onClose }: { x: Transmittal; rule: { code: string; clause: string }; codes: CodeDef[]; onClose: () => void }) {
   const { t, fmt, lang } = useT();

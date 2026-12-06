@@ -4163,7 +4163,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && /^EP-HOB-\d{3}$/.test(hb.number) && hbv.book.lines.some((l) => l.documentId === vd.id && l.rev === 'B' && l.files.length === 1 && !!l.files[0]!.sha256)
       && zz.bytes.subarray(0, 2).toString() === 'PK' && zz.name === `${hb.number}.zip` && noRecipient === 'validation' && hbv2.book.state === 'issued' && hbv2.book.recipient === 'Client operations' && voidIssued === 'invalid-state',
       JSON.stringify({ gap: drawingGap?.gaps, counted: rd.all.counted, supCompile, noneReady, n: hb.number, lines: hbv.book.lines.map((l) => [l.number, l.rev, l.files.length]), zip: zz.bytes.length, noRecipient, st: hbv2.book.state, voidIssued }));
-    /* ---------- E-2e: approval deemed when the client's delay passes (owner, 1405/09/16): off by default, never automatic ---------- */
+    /* ---------- E-2e: approval deemed when the client's delay passes (owner, 1405/09/15): off by default, never automatic ---------- */
     const d5 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-CV-SPC-005', title: 'Earthworks specification', discipline: 'CV', docType: 'specification', originator: 'own' });
     const r5 = await eng.createRevision(ctxOf(dcc), d5.id, {});
     const up5 = await files.upload(ctxOf(dcc), 'EP-CV-SPC-005-A.pdf', pdf);
@@ -4188,7 +4188,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const dmLate = await slug(eng.answer(ctxOf(dcc), t5.id, { lines: [{ lineId: t5a.lines[0]!.id, code: '4', answeredOn: '2026-05-02' }], expectedVersion: t5a.version }));
     const dmTwice = await slug(eng.deemedAnswer(ctxOf(dcc), t5.id, { lineIds: [t5a.lines[0]!.id], expectedVersion: t5a.version }));
     const l5 = t5a.lines[0]!;
-    record('engineering E-2e: deemed approval is off by default; on only with a code that counts as approval and the contract clause; recorded only by who sends transmittals, once the delay passed, with the deemed code dated the day after, the clause, a signature saying so; the line is marked and a later answer does not replace it (owner, 1405/09/16)',
+    record('engineering E-2e: deemed approval is off by default; on only with a code that counts as approval and the contract clause; recorded only by who sends transmittals, once the delay passed, with the deemed code dated the day after, the clause, a signature saying so; the line is marked and a later answer does not replace it (owner, 1405/09/15)',
       dmOff === 'invalid-state' && dmNoted === 'validation' && dmNoClause === 'validation' && t5o.deemed?.code === '2' && t5o.transmittal.lines[0]!.deemable === true && dmSup === 'permission-denied'
       && l5.clientCode === '2' && l5.deemed === true && l5.answeredOn === '2026-04-25' && l5.answerRef === 'GC 5.3' && t5a.state === 'answered' && d5v.revisions[0]!.clientCode === '2'
       && d5v.signatures.some((x) => x.type === 'client-answer' && x.signer === dcc && x.method === 'recorded' && x.statement.includes('deemed (GC 5.3)')) && dmLate === 'invalid-state' && dmTwice === 'invalid-state',

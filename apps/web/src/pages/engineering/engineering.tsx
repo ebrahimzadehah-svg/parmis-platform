@@ -453,7 +453,7 @@ function SettingsView({ projectId }: { projectId: string }) {
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.externalReview} onChange={(e) => setS({ ...s, externalReview: e.target.checked })} data-external-review /><span>{E.externalReview}<span className="block text-2xs text-fg-3">{E.externalReviewHelp}</span></span></label>
             {/* E-2d */}
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.asBuiltRequired ?? true} onChange={(e) => setS({ ...s, asBuiltRequired: e.target.checked })} data-as-built-required /><span>{E.ho.asBuiltRequired}<span className="block text-2xs text-fg-3">{E.ho.asBuiltRequiredHelp}</span></span></label>
-            {/* E-2e (owner, 1405/09/16): off by default; on only where the contract says so, with its code and clause */}
+            {/* E-2e (owner, 1405/09/15): off by default; on only where the contract says so, with its code and clause */}
             <fieldset className="grid gap-2 rounded-lg border border-line p-3" data-deemed-settings>
               <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!!s.deemed} data-deemed-on
                 onChange={(e) => setS({ ...s, deemed: e.target.checked ? { code: s.codes.find((c) => c.approval)?.code ?? '', clause: '' } : null })} /><span>{E.dm.on}<span className="block text-2xs text-fg-3">{E.dm.help}</span></span></label>

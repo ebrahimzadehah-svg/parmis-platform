@@ -5,7 +5,7 @@ const pax = CODE_PRESETS.pax;
 const rule = { code: '2', clause: 'GC 5.3' };
 const L = (o: Partial<Parameters<typeof deemedIssues>[0]> = {}) => ({ rule, kind: 'issue' as const, state: 'sent' as const, purpose: 'IFA' as const, dueOn: '2026-12-10', clientCode: null, ...o });
 
-describe('approval deemed when the client\'s delay passes (owner, 1405/09/16)', () => {
+describe('approval deemed when the client\'s delay passes (owner, 1405/09/15)', () => {
   it('the rule names a code that counts as approval and the contract clause', () => {
     expect(deemedRuleIssues(null, pax)).toEqual([]);
     expect(deemedRuleIssues(rule, pax)).toEqual([]);

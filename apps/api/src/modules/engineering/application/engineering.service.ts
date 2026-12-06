@@ -46,7 +46,7 @@ export interface Access { db: Kysely<any>; me: string; view: boolean; manage: bo
    and the contractor's resubmission delay, in calendar or working days. */
 export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean;
   /* E-2d: drawings and models are handed over as built (Iran's general conditions art. 22; on by default) */ asBuiltRequired?: boolean;
-  /* E-2e: the approval the contract deems given when the client's delay passes, with its clause (off: null; owner, 1405/09/16) */ deemed?: DeemedRule | null }
+  /* E-2e: the approval the contract deems given when the client's delay passes, with its clause (off: null; owner, 1405/09/15) */ deemed?: DeemedRule | null }
 const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, asBuiltRequired: true, deemed: null };
 export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null;
   /* E-2a: a line of a vendor package's document list, with the vendor's own number */
@@ -768,7 +768,7 @@ export class EngineeringService {
     if (t0.kind === 'return') throw state('A return transmittal is not answered');
     await a.db.transaction().execute(async (trx) => { await this.applyAnswer(trx, ctx, t0, a.project.id, b.lines, b.comments ?? [], a.me, 'recorded', b.expectedVersion); });
   }
-  /* E-2e (owner, 1405/09/16): the approval the project's contract deems given when the client's delay passes. Never
+  /* E-2e (owner, 1405/09/15): the approval the project's contract deems given when the client's delay passes. Never
      automatic: document control records it, line by line, once the last day of the delay is over. The answer carries the
      project's deemed code, dated the day after the delay, the contract clause as its reference, and is signed 'recorded'
      by whoever recorded it; the line stays marked as deemed. */

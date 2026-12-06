@@ -300,7 +300,7 @@ export function dueDate(from: string, days: number, cal: import('./calendar').Wo
   return d;
 }
 
-/* ---------------------------------------------------------------- approval deemed when the client's delay passes (owner, 1405/09/16) */
+/* ---------------------------------------------------------------- approval deemed when the client's delay passes (owner, 1405/09/15) */
 /* Some contracts say a document the client has not answered within the review delay is deemed approved; many say it is
    not. It has contractual weight, so the owner decided: off by default, and a project whose contract says so switches it
    on with the code the contract deems given and the clause that says it. It is never automatic: document control records
