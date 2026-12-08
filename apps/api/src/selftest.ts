@@ -4102,8 +4102,16 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const mine = await eng.myReviews(ctxOf(reviewer));
     const seen = await eng.reviewTransmittal(ctxOf(reviewer), t4.id);
     const blind = { register: await slug(eng.register(ctxOf(reviewer), pA)), other: await slug(eng.reviewTransmittal(ctxOf(reviewer), t1.id)), doc: await slug(eng.document(ctxOf(reviewer), doc.id)) };
-    await eng.reviewAnswer(ctxOf(reviewer), t4.id, { lines: [{ lineId: seen.transmittal.lines[0]!.id, code: '2', comment: 'Window schedule to be added' }], expectedVersion: seen.transmittal.version });
+    /* E-2j: a box on a file that is not on the line is refused and nothing is answered; the boxes go with the answer */
+    const rvMark = { fileId: up4.id, page: 2, x: 0.6, y: 0.1, w: 0.3, h: 0.2 };
+    const rvBad = await slug(eng.reviewAnswer(ctxOf(reviewer), t4.id, { lines: [{ lineId: seen.transmittal.lines[0]!.id, code: '2', marks: [{ text: 'x', mark: { ...rvMark, fileId: uuidv7() } }] }], expectedVersion: seen.transmittal.version }));
+    const rvUnanswered = (await eng.document(ctxOf(dcc), d4.id)).revisions[0]!.clientCode === null;
+    await eng.reviewAnswer(ctxOf(reviewer), t4.id, { lines: [{ lineId: seen.transmittal.lines[0]!.id, code: '2', comment: 'Window schedule to be added', marks: [{ text: 'Mullion spacing to match the elevation', mark: rvMark }] }], expectedVersion: seen.transmittal.version });
     const after = await eng.document(ctxOf(dcc), d4.id);
+    const rvPlaced = after.comments.find((c) => c.text.startsWith('Mullion'));
+    record('engineering E-2j: the client\'s reviewer marks the sheet with the answer: the box enters the comment resolution sheet at its place as a client comment; a box on a file not on the line is refused and nothing is answered (ADR-089)',
+      rvBad === 'validation' && rvUnanswered && rvPlaced?.source === 'client' && JSON.stringify(rvPlaced?.mark) === JSON.stringify(rvMark) && after.comments.find((c) => c.text.startsWith('Window'))?.mark === null,
+      JSON.stringify({ rvBad, rvUnanswered, mark: rvPlaced?.mark, source: rvPlaced?.source }));
     record('engineering: the client\'s reviewer is offered only what is sent to them in PAX, never the register or another transmittal (ADR-089)',
       noOption === 'invalid-state' && mine.items.length === 1 && mine.items[0]!.id === t4.id && seen.transmittal.lines.length === 1 && Object.values(seen.files).flat().length === 1
       && blind.register === 'permission-denied' && blind.other === 'not-found' && blind.doc === 'permission-denied', JSON.stringify({ noOption, mine: mine.items.length, blind }));

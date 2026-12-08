@@ -102,10 +102,13 @@ export const engineeringRoutes = [
     const tv = trView(t); return [200, { project, codes: S.settings.codes, transmittal: tv, files: Object.fromEntries(tv.lines.map((l) => [l.revisionId, S.files[l.revisionId] ?? []])), comments: S.comments.filter((c) => tv.lines.some((l) => l.revisionId === c.revisionId) && c.source !== 'internal') }]; }],
   ['POST', /^\/engineering\/review\/transmittals\/[^/]+\/answer$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[4]); const b = body(raw);
+    for (const x of b.lines) for (const m of x.marks ?? []) { const l = S.lines.find((y) => y.id === x.lineId); const is = dom.markIssues(m.mark, S.files[l.revisionId] ?? []); if (is.length) return problem(400, 'validation', 'The place on the sheet is not right', is.map((i) => `mark:${i}`)); }
     for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); if (!S.settings.codes.some((c) => c.code === x.code)) return problem(400, 'validation', 'Unknown code', ['code']);
       Object.assign(l, { clientCode: x.code, answeredOn: today() }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code });
       S.sigs.push({ revisionId: l.revisionId, type: 'client-answer', signer: U1, method: 'session', statement: `${t.number} code ${x.code}`, at: new Date().toISOString(), files: [] });
-      if (x.comment) S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: 1, source: 'client', text: x.comment, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }); }
+      if (x.comment) S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: 1, source: 'client', text: x.comment, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 });
+      /* E-2j: the reviewer's boxes on the sheet, each a comment at its place */
+      for (const m of x.marks ?? []) S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: S.comments.filter((c) => c.revisionId === l.revisionId).length + 1, source: 'client', text: m.text, mark: m.mark, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }); }
     if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
     t.version++; return [204, null];
   }],
@@ -392,6 +395,9 @@ export const compareRoutes = [
     S.comments.push({ id: nid('c'), revisionId: a.id, documentId: d.id, seq: 1, source: 'client', text: 'Show the door to the plant room', responsible: null, dueOn: null, state: 'closed', response: 'Door D-14 added', responseKind: 'accepted', overdue: false, history: [], version: 1 });
     return [200, { a: a.id, b: bb.id }];
   }],
+  /* E-2j: a revision's file becomes a drawing the page can draw (an image sheet) */
+  ['POST', /^\/__e2e\/eng\/sheet-file\/[^/]+$/, (u) => { const r = S.revs.find((x) => x.id === u.split('/').pop()); const fid = `${r.id}-s`;
+    S.files[r.id] = [{ id: fid, name: 'sheet.svg', mime: 'image/svg+xml', kind: 'image', size: 100 }]; S.blobs[fid] = SHEET('<line x1="300" y1="40" x2="300" y2="360" stroke="#000" stroke-width="4"/>'); return [200, { fileId: fid }]; }],
   ['GET', /^\/engineering\/documents\/[^/]+\/compare/, (u) => {
     const [path, qs] = u.split('?'); const id = path.split('/')[3]; const q = new URLSearchParams(qs ?? '');
     const d = S.docs.find((x) => x.id === id); const revs = revsOf(id);

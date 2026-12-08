@@ -1187,6 +1187,7 @@ export const fr: Dict = {
       scan: 'Scanner pour contrôler', printStamp: 'Imprimer le cachet', controlled: 'Exemplaire contrôlé', col: 'Contrôle',
     },
     mk: {
+      markOn: 'Annoter le plan', marks: '{n} annotations sur le plan', needCode: 'Choisissez un code pour chaque document annoté ; les annotations partent avec sa réponse.', remove: 'Retirer', hide: 'Masquer le plan', sentWith: 'Elles partent avec votre réponse.',
       title: 'Sur le plan', heading: '{n} indice {c} — sur le plan', open: 'Sur le plan', revision: 'Indice', file: 'Planche',
       drawHint: 'Tracez un cadre sur le plan là où porte votre commentaire, puis écrivez-le.', addHere: 'Commentaire à cet endroit',
       page: 'Page {p} sur {n}', prev: 'Page précédente', next: 'Page suivante', atPage: 'page {p}', otherPage: 'en page {p}', otherSheet: 'sur une autre planche', noPlace: 'sans place sur ce plan',

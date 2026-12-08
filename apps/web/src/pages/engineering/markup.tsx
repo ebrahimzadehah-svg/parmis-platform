@@ -139,6 +139,7 @@ function CommentList({ title, help, items, focus, where, onShow, action, data }:
           <li key={x.c.id} className={cn('grid gap-1 rounded-lg border p-2 text-sm', focus === x.c.id ? 'border-accent bg-accent/5' : 'border-line')} data-sheet-comment={x.c.seq} data-comment-state={x.c.state}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="num text-xs text-fg-3">#{fmt.num(x.c.seq)}</span>
+              <Badge tone="neutral">{E.sources[x.c.source]}</Badge>
               <Badge tone={x.c.state === 'open' ? (x.c.overdue ? 'danger' : 'warning') : x.c.state === 'answered' ? 'info' : 'success'}>{E.commentStates[x.c.state]}</Badge>
               <button type="button" className="text-xs text-fg-2 underline-offset-2 hover:underline disabled:no-underline" disabled={!x.m} onClick={() => onShow(x)} data-show-mark>{where(x)}</button>
             </div>
@@ -153,7 +154,7 @@ function CommentList({ title, help, items, focus, where, onShow, action, data }:
 }
 
 /* the sheet drawn at the panel's width, the comments' boxes over it, and the box being dragged */
-function Canvas({ url, pdf, page, onPages, marks, focus, onFocus, onDraw }: {
+export function Canvas({ url, pdf, page, onPages, marks, focus, onFocus, onDraw }: {
   url: string; pdf: boolean; page: number; onPages: (n: number) => void;
   marks: { id: string; seq: number; state: string; carried: boolean; m: Mark; label: string }[];
   focus: string | null; onFocus: (id: string) => void; onDraw: ((b: { x: number; y: number; w: number; h: number }) => void) | null;

@@ -225,11 +225,22 @@ export class EngineeringService {
     return this.documents.read(ctx, fileId, REV_OWNER(revisionId));
   }
   /* the reviewer answers in their own session: the same rules as a recorded answer, signed 'session' */
-  async reviewAnswer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; comment?: string | null }[]; expectedVersion: number }): Promise<void> {
+  async reviewAnswer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; comment?: string | null; marks?: { text: string; mark: Mark }[] }[]; expectedVersion: number }): Promise<void> {
     const { db, me, t } = await this.reviewTransmittalRow(ctx, id);
     const projectId = fromBin(t.project_id);
+    /* E-2j: each box is on a drawing of the revision on that line */
+    const ls = await this.lines(db, [t.id]);
+    for (const l of b.lines) {
+      if (!l.marks?.length) continue;
+      const line = ls.find((x) => fromBin(x.id) === l.lineId);
+      if (!line) throw invalid('A line of another transmittal', ['line']);
+      const files = (await this.documents.list(db, REV_OWNER(fromBin(line.revision_id)), 'attachment')).map((f) => ({ id: f.id, name: f.name, mime: f.mime }));
+      const issues = [...new Set(l.marks.flatMap((m) => markIssues(m.mark, files)))];
+      if (issues.length) throw invalid('The place on the sheet is not right', issues.map((x) => `mark:${x}`));
+    }
+    const comments = b.lines.flatMap((l) => [...(l.comment?.trim() ? [{ lineId: l.lineId, text: l.comment.trim(), mark: null }] : []), ...(l.marks ?? []).map((m) => ({ lineId: l.lineId, text: m.text.trim(), mark: m.mark }))]);
     await db.transaction().execute(async (trx) => {
-      await this.applyAnswer(trx, ctx, t, projectId, b.lines.map((l) => ({ lineId: l.lineId, code: l.code, answeredOn: today(), ref: null })), b.lines.filter((l) => l.comment?.trim()).map((l) => ({ lineId: l.lineId, text: l.comment!.trim() })), me, 'session', b.expectedVersion);
+      await this.applyAnswer(trx, ctx, t, projectId, b.lines.map((l) => ({ lineId: l.lineId, code: l.code, answeredOn: today(), ref: null })), comments, me, 'session', b.expectedVersion);
     });
   }
 
@@ -835,7 +846,7 @@ export class EngineeringService {
   }
   /* the client's answer, document by document, in the project's code set; the transmittal is answered when every line is;
      each answer is recorded with its signature (who, how, on which files) */
-  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[], comments: { lineId: string; text: string }[], actor: string, method: 'session' | 'recorded', expectedVersion: number, deemedClause: string | null = null): Promise<void> {
+  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[], comments: { lineId: string; text: string; mark?: Mark | null }[], actor: string, method: 'session' | 'recorded', expectedVersion: number, deemedClause: string | null = null): Promise<void> {
     if (t0.state !== 'sent' && t0.state !== 'answered') throw state('Only a sent transmittal is answered');
     const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
     if (Number(t.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
@@ -859,7 +870,7 @@ export class EngineeringService {
       const l = ls.find((y) => fromBin(y.id) === c.lineId);
       if (!l || !c.text.trim()) continue;
       const last = await trx.selectFrom('eng_comments').select((eb) => eb.fn.max('seq').as('n')).where('revision_id', '=', l.revision_id).executeTakeFirst();
-      await trx.insertInto('eng_comments').values({ id: toBin(uuidv7()), revision_id: l.revision_id, document_id: l.document_id, seq: Number(last?.n ?? 0) + 1, source: 'client', text: c.text.trim().slice(0, 2000), state: 'open', history: this.hist(null, actor, 'raise', t.number ?? null), created_by: toBin(actor), updated_by: toBin(actor) }).execute();
+      await trx.insertInto('eng_comments').values({ id: toBin(uuidv7()), revision_id: l.revision_id, document_id: l.document_id, seq: Number(last?.n ?? 0) + 1, source: 'client', text: c.text.trim().slice(0, 2000), mark: c.mark ? JSON.stringify(c.mark) : null, state: 'open', history: this.hist(null, actor, 'raise', t.number ?? null), created_by: toBin(actor), updated_by: toBin(actor) }).execute();
     }
     const all = ls.every((l) => l.client_code !== null && l.client_code !== undefined);
     await trx.updateTable('eng_transmittals').set((eb) => ({ state: all ? 'answered' : 'sent', history: this.hist(t, actor, 'answer', `${lines.length}`), updated_by: toBin(actor), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();

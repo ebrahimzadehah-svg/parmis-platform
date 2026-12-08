@@ -1185,6 +1185,7 @@ export const en = {
       scan: 'Scan to check', printStamp: 'Print the stamp', controlled: 'Controlled copy', col: 'Check',
     },
     mk: {
+      markOn: 'Mark on the sheet', marks: '{n} marks on the sheet', needCode: 'Choose a code for every document you marked; the marks go with its answer.', remove: 'Remove', hide: 'Hide the sheet', sentWith: 'They are sent with your answer.',
       title: 'On the sheet', heading: '{n} rev {c} — on the sheet', open: 'On the sheet', revision: 'Revision', file: 'Sheet',
       drawHint: 'Drag a box on the sheet where your comment applies, then write it.', addHere: 'Comment at this place',
       page: 'Page {p} of {n}', prev: 'Previous page', next: 'Next page', atPage: 'page {p}', otherPage: 'on page {p}', otherSheet: 'on another sheet', noPlace: 'no place on this sheet',
