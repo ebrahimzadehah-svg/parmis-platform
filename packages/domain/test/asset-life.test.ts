@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import { addMonthsIso, assetPlan, effectiveFrom, exitLines, idleIssue, isIdle, rollForward, type LifeAsset, type LifeBooked, type LifePeriod } from '../src/asset-life';
 import { nextDepreciation, type AssetTerms } from '../src/fixed-assets';
+import { detailsAt, openingIssue } from '../src/asset-register';
 
 /* twelve months of 2026, then twelve of 2027 */
 const periods: LifePeriod[] = [2026, 2027].flatMap((y) => Array.from({ length: 12 }, (_, m) => {
@@ -14,12 +15,52 @@ const base: LifeAsset = { cost: '1200', residual: '0', method: 'straight', lifeM
 const amounts = (p: ReturnType<typeof assetPlan>) => p.rows.map((r) => r.amount);
 const sum = (xs: string[]) => xs.reduce((t, x) => t.plus(x), new Decimal(0)).toString();
 
+/* n months from January 2026 */
+const months = (n: number): LifePeriod[] => Array.from({ length: n }, (_, k) => {
+  const y = 2026 + Math.floor(k / 12); const m = k % 12;
+  return { start: `${y}-${String(m + 1).padStart(2, '0')}-01`, end: `${y}-${String(m + 1).padStart(2, '0')}-${new Date(Date.UTC(y, m + 1, 0)).getUTCDate()}` };
+});
+
 describe('the life of a fixed asset (F-10b)', () => {
+  it('an opening asset spreads what is left over the life left, never a catch-up in the last period (F-10c, AUD-008 FA-OPEN-03)', () => {
+    const P = months(80);
+    const plan = (x: Partial<LifeAsset>) => assetPlan({ ...base, cost: '12000', lifeMonths: 120, ...x }, P, [], [], none, new Map(), 0);
+    /* 3,000 depreciated in 60 of 120 months: 9,000 left over 60 months, 150 each, carrying amount 0 at the end */
+    const a = plan({ openingAccumulated: '3000', openingMonths: 60 });
+    expect(new Set(amounts(a))).toEqual(new Set(['150'])); expect(a.rows).toHaveLength(60); expect(sum(amounts(a))).toBe('9000'); expect(a.accumulated).toBe('12000');
+    /* residual 2,000, 4,000 depreciated: 6,000 over 60 months, 100 each, carrying amount 2,000 */
+    const b = plan({ residual: '2000', openingAccumulated: '4000', openingMonths: 60 });
+    expect(new Set(amounts(b))).toEqual(new Set(['100'])); expect(b.rows).toHaveLength(60); expect(b.accumulated).toBe('10000');
+    /* a proportional history: the same 100 as before */
+    expect(new Set(amounts(plan({ openingAccumulated: '6000', openingMonths: 60 })))).toEqual(new Set(['100']));
+    /* fully depreciated: nothing */
+    expect(plan({ openingAccumulated: '12000', openingMonths: 120 }).rows).toHaveLength(0);
+    /* rounding only: 1,000 over 3 months */
+    expect(amounts(plan({ cost: '1300', lifeMonths: 4, openingAccumulated: '300', openingMonths: 1 }))).toEqual(['333', '333', '334']);
+  });
+
+  it('the details of a period by the moves\' dates, not the details of today (F-10c, AUD-008 FA-05)', () => {
+    const moves = [{ date: '2026-02-15', fromDetails: ['A'], toDetails: ['B'] }, { date: '2026-04-15', fromDetails: ['B'], toDetails: ['C'] }];
+    expect(detailsAt('2026-01-31', moves, ['C'])).toEqual(['A']);
+    expect(detailsAt('2026-02-28', moves, ['C'])).toEqual(['B']);
+    expect(detailsAt('2026-03-31', moves, ['C'])).toEqual(['B']);
+    expect(detailsAt('2026-04-30', moves, ['C'])).toEqual(['C']);
+    expect(detailsAt('2026-04-15', [...moves].reverse(), ['C'])).toEqual(['C']);
+    expect(detailsAt('2026-01-31', [], ['Z'])).toEqual(['Z']);
+  });
+
+  it('an opening asset whose life is used up with an amount still to depreciate is refused (F-10c)', () => {
+    expect(openingIssue({ cost: '12000', residual: '0', accumulated: '11000', monthsUsed: 120, lifeMonths: 120, depreciable: true })).toBe('exhausted');
+    expect(openingIssue({ cost: '12000', residual: '0', accumulated: '12000', monthsUsed: 120, lifeMonths: 120, depreciable: true })).toBeNull();
+    expect(openingIssue({ cost: '12000', residual: '0', accumulated: '11000', monthsUsed: 119, lifeMonths: 120, depreciable: true })).toBeNull();
+  });
+
   it('nothing happened: the same amounts as the rules of F-6c, straight, declining and opening', () => {
     const cases: [LifeAsset, AssetTerms, number][] = [
       [{ ...base, cost: '1000', residual: '100', lifeMonths: 7 }, { cost: '1000', residual: '100', method: 'straight', lifeMonths: 7, rate: null }, 0],
       [{ ...base, method: 'declining', lifeMonths: null, rate: '25' }, { cost: '1200', residual: '0', method: 'declining', lifeMonths: null, rate: '25' }, 0],
-      [{ ...base, openingAccumulated: '450', openingMonths: 4 }, { cost: '1200', residual: '0', method: 'straight', lifeMonths: 12, rate: null }, 4],
+      /* an opening asset with a proportional history: 400 over 4 of 12 months */
+      [{ ...base, openingAccumulated: '400', openingMonths: 4 }, { cost: '1200', residual: '0', method: 'straight', lifeMonths: 12, rate: null }, 4],
     ];
     for (const [a, t, start] of cases) {
       const old: string[] = []; let done = new Decimal(a.openingAccumulated);

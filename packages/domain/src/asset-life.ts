@@ -45,8 +45,12 @@ export function assetPlan(a: LifeAsset, periods: readonly LifePeriod[], events: 
   let life = a.lifeMonths === null ? null : D(a.lifeMonths);
   let consumed = D(a.openingMonths || 0);
   let unitsTotal = a.unitsTotal === null ? null : D(a.unitsTotal); let unitsUsed = D(0);
-  /* the straight line of the current segment: the amount and the months it spreads over, and the months used of it */
-  let seg = { base: cost.minus(residual), months: life ?? D(0), used: consumed };
+  /* the straight line of the current segment: the amount and the months it spreads over, and the months used of it.
+     An opening asset (F-10c, AUD-008 FA-OPEN-03) spreads what is left after the depreciation before PAX over the life
+     left, so a history that is not proportional is not caught up by the last period; with a proportional history the
+     amounts are the same. */
+  const opening = acc.gt(0) || consumed.gt(0);
+  let seg = opening ? { base: cost.minus(residual).minus(acc), months: life === null ? D(0) : life.minus(consumed), used: D(0) } : { base: cost.minus(residual), months: life ?? D(0), used: D(0) };
   const pending = [...events].sort((x, y) => x.effectiveFrom.localeCompare(y.effectiveFrom));
   const rows: LifeRow[] = [];
   let stop: LifePlan['stop'] = 'end'; let stopAt: string | null = null;

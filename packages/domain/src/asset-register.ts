@@ -12,12 +12,15 @@ import { toEn } from './legacy/dates.js';
 /* the tag of the n-th asset of a class: its prefix and the number on four digits (or more when needed) */
 export const assetTag = (prefix: string, n: number) => `${prefix}-${String(n).padStart(4, '0')}`;
 
-export type AssetOpeningIssue = 'accumulated' | 'months';
-/* an opening asset: what was depreciated cannot exceed what is depreciable, nor the months used exceed the life */
+export type AssetOpeningIssue = 'accumulated' | 'months' | 'exhausted';
+/* an opening asset: what was depreciated cannot exceed what is depreciable, nor the months used exceed the life; and
+   (F-10c, AUD-008 FA-OPEN-03) a life used up with an amount still to depreciate is refused: the accountant corrects the
+   accumulated depreciation or gives the life that is left */
 export function openingIssue(o: { cost: string; residual: string; accumulated: string; monthsUsed: number; lifeMonths: number | null; depreciable: boolean }): AssetOpeningIssue | null {
   const acc = new Decimal(o.accumulated || 0);
   if (acc.lt(0) || (!o.depreciable && acc.gt(0)) || acc.gt(new Decimal(o.cost).minus(o.residual || 0))) return 'accumulated';
   if (!Number.isInteger(o.monthsUsed) || o.monthsUsed < 0 || (o.lifeMonths !== null && o.monthsUsed > o.lifeMonths)) return 'months';
+  if (o.depreciable && o.lifeMonths !== null && o.monthsUsed === o.lifeMonths && acc.lt(new Decimal(o.cost).minus(o.residual || 0))) return 'exhausted';
   return null;
 }
 
@@ -47,4 +50,15 @@ export function parseAssetPaste(text: string): { rows: PastedAsset[]; issues: { 
     rows.push({ code, name, cls, cost: num(cost), accumulated: num(acc) || '0', monthsUsed: Number(m || 0), inService: d, custodian: custodian?.trim() || null, location: location?.trim() || null });
   });
   return { rows, issues };
+}
+
+/* F-10c (AUD-008 FA-05): the cost centre (and other details) a period's depreciation goes to, by the moves' dates: the
+   details after the last move dated on or before the period's last day, else those before the first move. A move dated
+   in a period sends that whole period to the new centre; a move dated later does not touch it. */
+export function detailsAt<T>(periodEnd: string, moves: readonly { date: string; fromDetails: T; toDetails: T }[], current: T): T {
+  if (!moves.length) return current;
+  const sorted = [...moves].sort((x, y) => x.date.localeCompare(y.date));
+  let at: T = sorted[0]!.fromDetails;
+  for (const m of sorted) if (m.date <= periodEnd) at = m.toDetails;
+  return at;
 }

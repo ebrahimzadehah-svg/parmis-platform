@@ -31,6 +31,13 @@ test('FA-02, FA-03, FA-10: a class fills in a new asset and its tag; an opening 
   await dlg.getByRole('textbox', { name: 'Depreciation accumulated before PAX' }).fill('720001');
   await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
   await dlg.getByRole('textbox', { name: 'Depreciation accumulated before PAX' }).fill('120000');
+  /* F-10c: the whole life used with 600,000 still to depreciate cannot be sent; fully depreciated can */
+  await dlg.getByRole('textbox', { name: 'Months already used' }).fill('72');
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dlg.getByRole('textbox', { name: 'Depreciation accumulated before PAX' }).fill('720000');
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await dlg.getByRole('textbox', { name: 'Depreciation accumulated before PAX' }).fill('120000');
+  await dlg.getByRole('textbox', { name: 'Months already used' }).fill('12');
   const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/finance/entities/le1/assets'));
   await dlg.getByRole('button', { name: 'Save' }).click();
   expect((await made).postDataJSON()).toMatchObject({ code: 'V-10', classId: '00000000-0000-7000-8000-0000000000c1', tag: null, depreciable: true, assetAccount: '121005', accumulatedAccount: '121104', expenseAccount: '611304', lifeMonths: 72, cost: '720000', openingAccumulated: '120000', openingMonths: 12, depreciateFrom: '2026-03-21' });

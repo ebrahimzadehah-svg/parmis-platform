@@ -14,7 +14,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { assetPlan, assetTag, depreciationLines, effectiveFrom, exitLines, idleIssue, openingIssue, postable, rollForward, type AssetLine, type DepreciationMethod, type ExitReason, type LifeBooked, type LifeEvent, type LifeIdle, type LifeMethod, type LifePlan, type PastedAsset } from '@pax/domain';
+import { assetPlan, assetTag, detailsAt, depreciationLines, effectiveFrom, exitLines, idleIssue, openingIssue, postable, rollForward, type AssetLine, type DepreciationMethod, type ExitReason, type LifeBooked, type LifeEvent, type LifeIdle, type LifeMethod, type LifePlan, type PastedAsset } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -163,7 +163,7 @@ export class FixedAssetService {
     const isOpening = openAcc.gt(0) || openMonths > 0 || !!b.depreciateFrom;
     if (isOpening) {
       const oi = openingIssue({ cost: cost.toString(), residual: residual.toString(), accumulated: openAcc.toString(), monthsUsed: openMonths, lifeMonths: depreciable && b.method === 'straight' ? b.lifeMonths : null, depreciable });
-      if (oi) throw invalid(at(oi === 'accumulated' ? 'openingAccumulated' : 'openingMonths'), 'range', oi === 'accumulated' ? 'At most the depreciable amount' : 'At most the life');
+      if (oi) throw invalid(at(oi === 'accumulated' ? 'openingAccumulated' : 'openingMonths'), oi === 'exhausted' ? 'exhausted' : 'range', oi === 'accumulated' ? 'At most the depreciable amount' : oi === 'exhausted' ? 'The life is used up but an amount is left to depreciate: correct the accumulated depreciation or give the life that is left' : 'At most the life');
       if (openAcc.decimalPlaces() > book.decimals) throw invalid(at('openingAccumulated'), 'amount', 'An amount in the book currency');
       if (!b.depreciateFrom || b.depreciateFrom < b.inService) throw invalid(at('depreciateFrom'), 'date', 'The first day in PAX, on or after the date in service');
     }
@@ -226,6 +226,12 @@ export class FixedAssetService {
     const from = { custodian: a.custodian ?? null, location: a.location ?? null, details: json<(string | null)[]>(a.details, []) };
     const to = { custodian: b.custodian === undefined ? from.custodian : b.custodian?.trim() || null, location: b.location === undefined ? from.location : b.location?.trim() || null, details: b.details ? [0, 1, 2, 3].map((i) => b.details?.[i]?.trim() || null) : from.details };
     if (to.custodian === from.custodian && to.location === from.location && JSON.stringify(to.details.slice(0, 4)) === JSON.stringify([0, 1, 2, 3].map((i) => from.details[i] ?? null))) throw invalid('custodian', 'same', 'Nothing changes');
+    /* F-10c (AUD-008 FA-05): a new cost centre acts from the period of its date; a period already booked keeps its voucher,
+       so a change dated in it is refused (custody and place alone may be dated anytime) */
+    if (JSON.stringify(to.details.slice(0, 4)) !== JSON.stringify([0, 1, 2, 3].map((i) => from.details[i] ?? null))) {
+      const last = await r.db.selectFrom('fin_asset_depreciation').select('period_end').where('asset_id', '=', a.id).orderBy('period_end', 'desc').executeTakeFirst() as Row | undefined;
+      if (last && b.date <= day(last.period_end)) throw invalid('date', 'booked', `Depreciation is booked through ${day(last.period_end)}: date the new cost centre after it, or correct the booked periods with a voucher`);
+    }
     await r.db.transaction().execute(async (trx) => {
       const u = await trx.updateTable('fin_assets').set((eb) => ({ custodian: to.custodian, location: to.location, details: JSON.stringify(to.details), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', a.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
@@ -263,6 +269,9 @@ export class FixedAssetService {
     const byPeriod = new Map<string, { asset: Row; idx: number; amount: string; factor: string; units: string | null }[]>();
     let closed = 0; let waiting = 0; let unitsMissing = 0;
     const open = new Map(periods.map((p) => [p.end, p.open]));
+    /* F-10c: each period's depreciation goes to the details of its date */
+    const moves = assets.length ? await r.db.selectFrom('fin_asset_moves').select(['asset_id', 'date', 'from_details', 'to_details', 'created_at']).where('asset_id', 'in', (assets as Row[]).map((a) => a.id)).orderBy('date').orderBy('created_at').execute() as Row[] : [];
+    const movesOf = (a: Row) => moves.filter((m) => fromBin(m.asset_id) === fromBin(a.id)).map((m) => ({ date: day(m.date), fromDetails: json<(string | null)[]>(m.from_details, []), toDetails: json<(string | null)[]>(m.to_details, []) }));
     for (const a of assets as Row[]) {
       const { plan, first } = await this.plan(r.db, periods, a, book.decimals);
       if (first < 0 || first >= periods.length) { waiting++; continue; }
@@ -281,7 +290,7 @@ export class FixedAssetService {
     let vouchers = 0; let lines = 0;
     for (const [end, items] of [...byPeriod.entries()].sort(([x], [y]) => x.localeCompare(y))) {
       const text = book.standard === 'ir' ? `استهلاک دارایی‌های ثابت تا ${end}` : `Dotations aux amortissements au ${end}`;
-      const all: AssetLine[] = items.flatMap((x) => depreciationLines(x.amount, { account: x.asset.expense_account, details: json<(string | null)[]>(x.asset.details, []) }, x.asset.accumulated_account, `${x.asset.code} · ${x.asset.name}`.slice(0, 500)));
+      const all: AssetLine[] = items.flatMap((x) => depreciationLines(x.amount, { account: x.asset.expense_account, details: detailsAt(end, movesOf(x.asset), json<(string | null)[]>(x.asset.details, [])) }, x.asset.accumulated_account, `${x.asset.code} · ${x.asset.name}`.slice(0, 500)));
       const n = Number(((await r.db.selectFrom('fin_vouchers').select((eb: any) => eb.fn.countAll().as('n')).where('legal_entity_id', '=', toBin(le)).where('source_type', '=', 'depreciation').where('source_key', 'like', `${end}:%`).executeTakeFirst()) as { n: number }).n);
       await r.db.transaction().execute(async (trx) => {
         const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: end, description: text, reference: null, lines: all, sourceType: 'depreciation', sourceKey: `${end}:${n}` });

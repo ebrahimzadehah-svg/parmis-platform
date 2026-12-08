@@ -123,7 +123,7 @@ function NewAsset({ le, std, decimals, classes, onClose }: { le: string; std: 'i
   const c = clean(cost); const res = clean(residual) || '0'; const oa = clean(openAcc) || '0'; const om = Number(clean(openMonths) || 0);
   const terms = { cost: c || '0', residual: res, lifeMonths: method === 'straight' ? Number(life) : null, rate: method === 'declining' ? clean(rate) : null };
   const first = depreciable && Number(c) > 0 && method !== 'units' ? nextDepreciation({ ...terms, method }, opening ? om : 0, opening ? oa : '0', decimals) : '0';
-  const openingOk = !opening || (Number(oa) <= Number(c) - Number(res) && (!depreciable ? Number(oa) === 0 : true) && Number.isInteger(om) && om >= 0 && (method !== 'straight' || !depreciable || om <= Number(life)) && from >= inService);
+  const openingOk = !opening || (Number(oa) <= Number(c) - Number(res) && (!depreciable ? Number(oa) === 0 : true) && Number.isInteger(om) && om >= 0 && (method !== 'straight' || !depreciable || om < Number(life) || Number(oa) >= Number(c) - Number(res)) && (method !== 'straight' || !depreciable || om <= Number(life)) && from >= inService);
   const ok = code.trim().length > 0 && name.trim().length >= 2 && Number(c) > 0 && Number(res) < Number(c) && acct(assetAcc) && openingOk
     && (!depreciable || (acct(accAcc) && acct(expAcc) && (method === 'straight' ? Number(life) >= 1 && Number(life) <= 1200 : method === 'units' ? Number(clean(units)) > 0 : Number(clean(rate)) > 0 && Number(clean(rate)) <= 100)));
   return (

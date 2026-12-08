@@ -3844,6 +3844,20 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && exVch.lines.find((l) => l.account === '121005' && l.debit === '800000') !== undefined && exVch.lines.find((l) => l.account === '111001')?.credit === '200000'
             && n(t.costClose) === n(t.costOpen) + n(t.additions) - n(t.costOut) && n(t.accClose) === n(t.accOpen) + n(t.charge) - n(t.accOut) && n(t.costOut) === 2000000 && n(t.additions) >= 600000,
           JSON.stringify({ notYearStart, r1407, tooEarly, giftMoney, theft, ex: [ex.result, nw?.cost, old.exitReason], rf: t }));
+        /* ---------- F-10c (AUD-008 FA-OPEN-03, FA-05): an opening asset with a history that is not proportional; a cost centre by the date of its move ---------- */
+        const exhausted = await slug(mk('OPN-BAD', { cost: '2400000', lifeMonths: 24, inService: '2025-01-01', openingAccumulated: '2000000', openingMonths: 24, depreciateFrom: P[4]!.from }));
+        const opn = await mk('OPN-ST', { cost: '2400000', lifeMonths: 24, inService: '2025-01-01', openingAccumulated: '300000', openingMonths: 12, depreciateFrom: P[4]!.from });
+        const mov = await mk('MOV-ST', { inService: P[4]!.from, details: ['PRJ-A'] });
+        await fas.move(ctxOf(planner), mov.id, { date: P[5]!.from, details: [null], note: 'back to head office', expectedVersion: (await ver(mov.id)).version });
+        const dep3 = await fas.bookThrough(ctxOf(planner), leY, P[5]!.to);
+        const late = await slug(fas.move(ctxOf(planner), mov.id, { date: P[4]!.to, details: ['PRJ-A'], expectedVersion: (await ver(mov.id)).version }));
+        const custodyLate = await slug(fas.move(ctxOf(planner), mov.id, { date: P[4]!.to, custodian: 'Night guard', expectedVersion: (await ver(mov.id)).version }));
+        const [lo, lm] = [await ver(opn.id), await ver(mov.id)];
+        const lineOf = async (vid: string) => (await fin.voucher(ctxOf(pm), vid)).lines.find((l) => l.account === '611304' && l.description?.startsWith('MOV-ST'));
+        const [m4, m5] = [await lineOf(lm.lines[0]!.voucherId), await lineOf(lm.lines[1]!.voucherId)];
+        record('fixed assets: an opening asset with 300,000 depreciated in 12 of 24 months spreads the 2,100,000 left over the 12 months left (175,000), never a catch-up at the end; a used-up life with an amount left is refused; a period is charged to the cost centre of its date (the month before the move to its project, the month of the move to none); a cost-centre change dated in a booked period is refused, a custody change is not (F-10c, AUD-008 FA-OPEN-03, FA-05)',
+          exhausted === 'validation' && lo.lines.map((l) => l.amount).join() === '175000,175000' && lm.lines.length === 2 && m4?.details[0] === 'PRJ-A' && m5?.details[0] === null && late === 'validation' && custodyLate === 'ok' && dep3.vouchers >= 1,
+          JSON.stringify({ exhausted, opn: lo.lines.map((l) => l.amount), mov: [m4?.details[0], m5?.details[0]], late, custodyLate, dep3 }));
       }
       /* ---------- the home of finance (ADR-078), on the main company ---------- */
       const { FinanceOverviewService } = await import('./modules/finance/application/overview.service');
