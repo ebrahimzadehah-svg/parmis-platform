@@ -3325,8 +3325,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const sig = (v: typeof eV, flip: boolean) => v.lines.map((l) => `${l.account}:${l.details[0] ?? ''}:${flip ? l.credit : l.debit}:${flip ? l.debit : l.credit}`).sort().join();
         const back = await tr.chequeStep(ctxOf(rep2), ce.id, { step: 'return', date: '2026-07-04', expectedVersion: (await cv()).version });
         const ch9 = await cv();
-        record('treasury: a cheque endorsed to a supplier and given back is in hand again by the exact inverse of its endorsement (the same supplier and detail, owed again; the customer untouched); a Sayad cheque says whether Sayad confirms the transfer back; once only; then returned to its drawer (F-9g, AUD-008 TR-11)',
-          noOwner === 'validation' && un.state === 'in-hand' && unTwice === 'invalid-state' && sig(uV, false) === sig(eV, true) && !uV.lines.some((l) => l.details[0] === 'C-010')
+        record('treasury: a cheque endorsed to a supplier and given back is in hand again by the exact inverse of its endorsement (the same supplier and detail, owed again; the customer\'s account untouched); a Sayad cheque says whether Sayad confirms the transfer back; once only; then returned to its drawer (F-9g, AUD-008 TR-11)',
+          noOwner === 'validation' && un.state === 'in-hand' && unTwice === 'invalid-state' && sig(uV, false) === sig(eV, true) && !uV.lines.some((l) => l.account === '111201')
             && back.state === 'returned' && ch9.history.find((h) => h.step === 'unendorse')?.ownership === 'pending',
           JSON.stringify({ noOwner, un: un.state, unTwice, e: sig(eV, true), u: sig(uV, false), back: back.state, own: ch9.history.find((h) => h.step === 'unendorse')?.ownership }));
       }
