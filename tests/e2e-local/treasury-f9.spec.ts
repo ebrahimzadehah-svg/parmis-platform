@@ -87,7 +87,9 @@ test('TR-03: a card receipt goes on a terminal; a settlement takes the picked re
 
   await page.goto('/?lang=en#/finance?le=le1&v=pos');
   const term = page.locator('[data-pos="POS1"]');
-  await expect(term.locator('[data-pos-open="2"]')).toContainText('2 receipts · 3,000,000');
+  /* F-9f: the count and total come from the server (three open, two listed) */
+  await expect(term.locator('[data-pos-open="3"]')).toContainText('3 receipts · 3,500,000');
+  await expect(term.locator('[data-pos-showing]')).toHaveText('showing 2 of 3 open receipts');
   await expect(term.locator('[data-pos-settlement]').first().locator('[data-net]')).toHaveText('7,960,000');
   await term.locator('[data-pos-settle]').click();
   dialog = page.getByRole('dialog');

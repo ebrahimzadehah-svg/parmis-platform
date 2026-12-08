@@ -19,6 +19,7 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   const n0 = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 });
   const p0 = new Intl.NumberFormat(loc, { style: 'percent', maximumFractionDigits: 0 });
   const n2 = new Intl.NumberFormat(loc, { maximumFractionDigits: 2 });
+  const decs = new Map<number, Intl.NumberFormat>();
   const nc = new Intl.NumberFormat(loc, { notation: 'compact', maximumFractionDigits: 1 });
   /* months of the reader's calendar (Persian months in Persian): a sortable key and a label */
   const mKey = new Intl.DateTimeFormat(lang === 'fa' ? 'en-u-ca-persian' : 'en', { year: 'numeric', month: 'numeric', timeZone: 'UTC' });
@@ -35,6 +36,9 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   return {
     lang,
     num: (v: number) => n0.format(v),
+    /* an exact decimal string (an amount from the server or the domain rules), grouped in the reader's digits with its own
+       decimals, never through a floating-point number (F-9f, AUD-008 POS-04) */
+    dec: (v: string) => { const k = (v.split('.')[1] ?? '').length; let f = decs.get(k); if (!f) { f = new Intl.NumberFormat(loc, { minimumFractionDigits: k, maximumFractionDigits: k }); decs.set(k, f); } return f.format(v as unknown as number); },
     /* quantities and prices: up to two decimals */
     qty: (v: number) => n2.format(v),
     /* an amount in a currency (ISO code after the number; no symbol guessing) */

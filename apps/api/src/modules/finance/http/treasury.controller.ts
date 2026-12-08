@@ -33,7 +33,8 @@ const guaranteeStepBody = z.strictObject({ step: z.enum(['extend', 'reduce', 're
 /* F-9c: card terminals and party netting */
 const rate = z.string().regex(/^\d{1,3}(\.\d{1,4})?$/);
 const posBody = z.strictObject({ code: z.string().trim().min(1).max(20), name: z.string().trim().min(1).max(200), terminalNo: z.string().trim().max(40).nullable().optional(), acquirer: z.string().trim().max(120).nullable().optional(), treasuryId: uuid, clearingAccount: code.nullable().optional(), feeAccount: code.nullable().optional(), feeRate: rate.nullable().optional(), feeCap: amount.nullable().optional(), active: z.boolean().optional(), expectedVersion: z.number().int().optional() });
-const posSettleBody = z.strictObject({ date, receiptIds: z.array(uuid).min(1).max(2000), fee: amount.nullable().optional(), reference: z.string().trim().max(60).nullable().optional() });
+const posSettleBody = z.strictObject({ date, receiptIds: z.array(uuid).min(1).max(2000), fee: amount.nullable().optional(), reference: z.string().trim().max(60).nullable().optional(), cutoff: date.nullable().optional() });
+const posReverseBody = z.strictObject({ date, reason: z.string().trim().min(3).max(500) });
 const part = z.strictObject({ invoiceId: uuid, amount });
 const nettingBody = z.strictObject({ partyCode: z.string().trim().min(1).max(20), date, amount, receivableAccount: code, payableAccount: code, sales: z.array(part).max(200), purchases: z.array(part).max(200), note: z.string().trim().max(500).nullable().optional() });
 /* F-9d: loans and instalments */
@@ -93,6 +94,11 @@ export class TreasuryController {
 
   @Post('pos-terminals/:id/settle') @Authenticated() @HttpCode(200)
   posSettle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(posSettleBody)) b: z.infer<typeof posSettleBody>) { return this.pos.settle(ctx, id, b); }
+  /* F-9f */
+  @Get('pos-terminals/:id/settlements') @Authenticated()
+  posSettlements(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(50) }))) q: { offset: number; limit: number }) { return this.pos.settlements(ctx, id, q.offset, q.limit); }
+  @Post('pos-settlements/:id/reverse') @Authenticated() @HttpCode(200)
+  posReverse(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(posReverseBody)) b: z.infer<typeof posReverseBody>) { return this.pos.reverse(ctx, id, b); }
 
   @Get('entities/:le/netting') @Authenticated()
   nettingPosition(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Query(new ZodPipe(z.strictObject({ party: z.string().trim().min(1).max(20), receivable: code.optional(), payable: code.optional() }))) q: { party: string; receivable?: string; payable?: string }) { return this.netting.position(ctx, le, q); }

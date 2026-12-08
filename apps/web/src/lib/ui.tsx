@@ -47,16 +47,16 @@ const LARGE_INPUT = 'h-11 w-full rounded-lg border border-line-input bg-surface 
 
 /* Text field. `large`: the 44-px fields of the sign-in screens. A password field can show its text (eye button); the
    value never leaves the field, the button only switches the input type. */
-export function TextField({ label, value, onChange, type = 'text', autoComplete, hint, error, optional, required, inputMode, dir, autoFocus, maxLength, placeholder, large, labelEnd, list }: {
+export function TextField({ label, value, onChange, type = 'text', autoComplete, hint, error, optional, required, inputMode, dir, autoFocus, maxLength, placeholder, large, labelEnd, list, disabled }: {
   label: string; value: string; onChange: (v: string) => void; type?: string; autoComplete?: string; hint?: ReactNode; error?: string; optional?: boolean; required?: boolean;
-  inputMode?: 'numeric' | 'email' | 'text'; dir?: 'ltr' | 'rtl' | 'auto'; autoFocus?: boolean; maxLength?: number; placeholder?: string; large?: boolean; labelEnd?: ReactNode; list?: string;
+  inputMode?: 'numeric' | 'email' | 'text'; dir?: 'ltr' | 'rtl' | 'auto'; autoFocus?: boolean; maxLength?: number; placeholder?: string; large?: boolean; labelEnd?: ReactNode; list?: string; disabled?: boolean;
 }) {
   const { t } = useT();
   const [shown, setShown] = useState(false);
   const password = type === 'password';
   const common = {
     value, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value), type: password && shown ? 'text' : type, autoComplete, required, inputMode,
-    dir, autoFocus, maxLength, placeholder, list, 'aria-invalid': error ? true : undefined,
+    dir, autoFocus, maxLength, placeholder, list, disabled, 'aria-invalid': error ? true : undefined,
   } as const;
   return (
     <Field label={label} hint={hint} error={error} optional={optional} labelEnd={labelEnd}>

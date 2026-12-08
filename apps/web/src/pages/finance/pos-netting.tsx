@@ -1,11 +1,14 @@
 /* F-9c (TR-03, TR-17): card terminals with their unsettled card receipts and settlements (gross, fee, net), and the
    netting of a party's receivable against its payable, many sales invoices against many purchase invoices. Every
    settlement or netting makes a system voucher (a draft accounting checks and posts). The rules are the server's
-   (@pax/domain pos.ts, netting.ts); the dialogs show the same fee and totals before recording. */
+   (@pax/domain pos.ts, netting.ts); the dialogs show the same fee and totals before recording.
+   F-9f (AUD-008 TR-03): the settlement dialog picks receipts by a cutoff day and sums them in exact decimals (posTotals);
+   a settlement is reversed with a reason; the whole history of settlements is listed on demand; the open count and
+   total come from the server. */
 import { useEffect, useState } from 'react';
 import { ArrowLeftRight, CreditCard, Plus } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, cn } from '@pax/ui';
-import { posFee } from '@pax/domain';
+import { dayBefore, posPick, posTotals } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -18,8 +21,9 @@ interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cas
 interface Receipt { id: string; date: string; amount: string; reference: string | null; party: string | null; description: string | null }
 export interface Terminal {
   id: string; code: string; name: string; terminalNo: string | null; acquirer: string | null; treasuryId: string; bank: { code: string; name: string }; clearingAccount: string; feeAccount: string; feeRate: string | null; feeCap: string | null; active: boolean; version: number;
-  open: Receipt[]; openTotal: string; settlements: { id: string; date: string; receipts: number; gross: string; fee: string; net: string; reference: string | null; voucher: { id: string; state: string | null } }[];
+  open: Receipt[]; openTotal: string; openCount: number; settlementCount: number; settlements: Settlement[];
 }
+interface Settlement { id: string; date: string; receipts: number; gross: string; fee: string; net: string; reference: string | null; voucher: { id: string; state: string | null }; state: 'active' | 'reversed'; cutoff: string | null; reversedOn: string | null; reason: string | null; reversal: { id: string; state: string | null } | null }
 export interface PosList { items: Terminal[]; can: { write: boolean; manage: boolean }; defaults: { clearing: string | null; fee: string } }
 const today = () => new Date().toISOString().slice(0, 10);
 const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
@@ -35,6 +39,8 @@ export function PosView({ e }: { e: Entity }) {
   const banks = (ov.data?.accounts ?? []).filter((a) => a.active && a.kind === 'bank');
   const [edit, setEdit] = useState<Terminal | 'new' | null>(null);
   const [settle, setSettle] = useState<Terminal | null>(null);
+  const [reversing, setReversing] = useState<Settlement | null>(null);
+  const [all, setAll] = useState<string | null>(null);
   return (
     <Loaded r={r}>{(d) => (
       <Panel flush title={P.title} icon={<CreditCard className="size-4" />} actions={d.can.manage && banks.length > 0 ? <Button size="sm" variant="secondary" onClick={() => setEdit('new')} data-new-pos><Plus className="size-3.5" />{P.add}</Button> : undefined}>
@@ -54,20 +60,24 @@ export function PosView({ e }: { e: Entity }) {
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-fg-2">{P.open}:</span>
-                {p.open.length ? <span data-pos-open={p.open.length}><Badge tone="warning">{fill(P.openN, { n: fmt.num(p.open.length), a: fmt.num(Number(p.openTotal)) })}</Badge></span> : <span className="text-fg-3">{P.noOpen}</span>}
+                {p.openCount ? <span data-pos-open={p.openCount}><Badge tone="warning">{fill(P.openN, { n: fmt.num(p.openCount), a: fmt.num(Number(p.openTotal)) })}</Badge></span> : <span className="text-fg-3">{P.noOpen}</span>}
+                {p.openCount > p.open.length && <span className="text-2xs text-fg-3" data-pos-showing>{fill(P.showingN, { s: fmt.num(p.open.length), n: fmt.num(p.openCount) })}</span>}
               </div>
               {p.settlements.length > 0 && <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[30rem] text-xs" data-pos-settlements>
                 <thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:pe-3 [&>th]:text-start [&>th]:font-medium"><th>{P.date}</th><th>{P.receipts}</th><th>{P.gross}</th><th>{P.fee}</th><th>{P.net}</th><th>{P.reference}</th><th /></tr></thead>
-                <tbody className="divide-y divide-line">{p.settlements.slice(0, 5).map((s) => (
-                  <tr key={s.id} className="[&>td]:py-1 [&>td]:pe-3" data-pos-settlement>
+                <tbody className="divide-y divide-line">{(all === p.id ? null : p.settlements.slice(0, 5)) === null ? <AllSettlements p={p} write={d.can.write} onReverse={setReversing} /> : p.settlements.slice(0, 5).map((s) => (
+                  <tr key={s.id} className={cn('[&>td]:py-1 [&>td]:pe-3', s.state === 'reversed' && 'text-fg-3 [&>td.num]:line-through')} data-pos-settlement={s.state}>
                     <td className="num">{fmt.date(s.date)}</td><td className="num">{fmt.num(s.receipts)}</td><td className="num">{fmt.num(Number(s.gross))}</td><td className="num" data-fee>{fmt.num(Number(s.fee))}</td><td className="num font-semibold" data-net>{fmt.num(Number(s.net))}</td><td className="font-mono text-2xs">{s.reference ?? '—'}</td>
-                    <td><button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${s.voucher.id}`)}>{t.treasury.voucher}</button></td>
+                    <td><SettlementActions s={s} write={d.can.write} onReverse={setReversing} /></td>
                   </tr>))}</tbody>
-              </table></div>}
+              </table>
+                {p.settlementCount > 5 && <button type="button" className="mt-1 text-xs text-accent-text hover:underline" onClick={() => setAll(all === p.id ? null : p.id)} data-pos-history>{all === p.id ? P.less : fill(P.history, { n: fmt.num(p.settlementCount) })}</button>}
+              </div>}
             </li>))}</ul>
         )}
         {edit && <TerminalDialog le={e.id} p={edit === 'new' ? null : edit} banks={banks} defaults={d.defaults} onClose={() => setEdit(null)} />}
         {settle && <SettleDialog p={settle} decimals={e.book?.decimals ?? 0} onClose={() => setSettle(null)} />}
+        {reversing && <ReverseDialog s={reversing} onClose={() => setReversing(null)} />}
       </Panel>
     )}</Loaded>
   );
@@ -88,17 +98,18 @@ function TerminalDialog({ le, p, banks, defaults, onClose }: { le: string; p: Te
       onSubmit={async () => { const body = { code: code.trim(), name: name.trim(), terminalNo: terminalNo.trim() || null, acquirer: acquirer.trim() || null, treasuryId: bank, clearingAccount: clearing, feeAccount: feeAcc, feeRate: r || null, feeCap: c || null, active, ...(p ? { expectedVersion: p.version } : {}) };
         await api(p ? 'PUT' : 'POST', p ? `/finance/entities/${le}/pos-terminals/${p.id}` : `/finance/entities/${le}/pos-terminals`, { body }); invalidate('finance'); }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextField label={P.code} value={code} onChange={setCode} dir="ltr" />
+        <TextField label={P.code} value={code} onChange={setCode} dir="ltr" disabled={!!p && p.openCount > 0} />
         <TextField label={P.name} value={name} onChange={setName} />
         <TextField label={P.terminalNo} value={terminalNo} onChange={setNo} dir="ltr" optional />
         <TextField label={P.acquirer} value={acquirer} onChange={setAcq} optional />
         <SelectField label={P.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />
-        <TextField label={P.clearing} value={clearing} onChange={setClearing} dir="ltr" inputMode="numeric" />
+        <TextField label={P.clearing} value={clearing} onChange={setClearing} dir="ltr" inputMode="numeric" disabled={!!p && p.openCount > 0} />
         <TextField label={P.feeAccount} value={feeAcc} onChange={setFeeAcc} dir="ltr" inputMode="numeric" />
         <TextField label={P.feeRate} value={rate} onChange={setRate} dir="ltr" inputMode="numeric" optional />
         <TextField label={P.feeCap} value={cap} onChange={setCap} dir="ltr" inputMode="numeric" optional />
         {p && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={active} onChange={(x) => setActive(x.target.checked)} />{P.active}</label>}
       </div>
+      {p && p.openCount > 0 && <p className="text-xs text-fg-2" data-code-locked>{P.codeLocked}</p>}
     </FormDialog>
   );
 }
@@ -106,37 +117,86 @@ function TerminalDialog({ le, p, banks, defaults, onClose }: { le: string; p: Te
 function SettleDialog({ p, decimals, onClose }: { p: Terminal; decimals: number; onClose: () => void }) {
   const { t, fmt } = useT();
   const P = t.pos;
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(p.open.map((x) => x.id)));
   const [date, setDate] = useState(today()); const [reference, setRef] = useState('');
-  const gross = add(p.open.filter((x) => picked.has(x.id)).map((x) => x.amount));
-  const auto = gross > 0 ? posFee(gross.toFixed(decimals), p.feeRate, p.feeCap, decimals) : '0';
+  const [cutoff, setCutoffRaw] = useState(dayBefore(today()));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(posPick(p.open, dayBefore(today())).map((x) => x.id)));
+  const setCutoff = (c: string) => { setCutoffRaw(c); setPicked(new Set(posPick(p.open, c).map((x) => x.id))); };
+  const pickedRows = p.open.filter((x) => picked.has(x.id));
   const [fee, setFee] = useState<string | null>(null);
-  const f = fee === null ? auto : clean(fee);
-  const net = gross - (Number(f) || 0);
-  const ok = picked.size > 0 && amountRe.test(f || '0') && Number(f) < gross && p.open.filter((x) => picked.has(x.id)).every((x) => x.date <= date);
+  const auto = posTotals(pickedRows.map((x) => x.amount), null, p.feeRate, p.feeCap, decimals);
+  const tot = posTotals(pickedRows.map((x) => x.amount), fee === null ? null : clean(fee) || '0', p.feeRate, p.feeCap, decimals);
+  const ok = picked.size > 0 && (fee === null || amountRe.test(clean(fee))) && tot.issue === null && cutoff <= date && pickedRows.every((x) => x.date <= cutoff);
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(P.settleTitle, { c: `${p.code} · ${p.name}` })} description={P.settleHelp} submitLabel={P.settle} canSubmit={ok}
-      onSubmit={async () => { await api('POST', `/finance/pos-terminals/${p.id}/settle`, { body: { date, receiptIds: [...picked], fee: fee === null ? null : f, reference: reference.trim() || null } }); invalidate('finance'); }}>
+      onSubmit={async () => { await api('POST', `/finance/pos-terminals/${p.id}/settle`, { body: { date, cutoff, receiptIds: [...picked], fee: fee === null ? null : tot.fee, reference: reference.trim() || null } }); invalidate('finance'); }}>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="grid gap-1 text-sm">{P.date}<input type="date" className={field} value={date} onChange={(x) => { if (!x.target.value) return; setDate(x.target.value); setCutoff(dayBefore(x.target.value)); }} aria-label={P.date} dir="ltr" /></label>
+        <label className="grid gap-1 text-sm">{P.cutoff}<input type="date" className={field} value={cutoff} onChange={(x) => x.target.value && setCutoff(x.target.value)} aria-label={P.cutoff} dir="ltr" /></label>
+        <p className="text-2xs text-fg-2 sm:self-end">{P.cutoffHelp}</p>
+      </div>
       <table className="w-full text-sm" data-settle-receipts>
         <thead className="text-2xs text-fg-2"><tr className="[&>th]:py-1 [&>th]:pe-2 [&>th]:text-start [&>th]:font-medium">
           <th><input type="checkbox" aria-label={P.all} checked={picked.size === p.open.length} onChange={(x) => setPicked(new Set(x.target.checked ? p.open.map((r) => r.id) : []))} /></th><th>{P.date}</th><th>{P.party}</th><th>{t.treasury.reference}</th><th className="text-end">{P.gross}</th></tr></thead>
         <tbody className="divide-y divide-line">{p.open.map((x) => (
           <tr key={x.id} className="[&>td]:py-1 [&>td]:pe-2" data-settle-row={x.reference ?? x.id}>
-            <td><input type="checkbox" aria-label={x.reference ?? x.id} checked={picked.has(x.id)} onChange={() => toggle(x.id)} /></td>
+            <td><input type="checkbox" aria-label={x.reference ?? x.id} checked={picked.has(x.id)} onChange={() => toggle(x.id)} disabled={x.date > cutoff} /></td>
             <td className="num">{fmt.date(x.date)}</td><td className="font-mono text-xs">{x.party ?? '—'}</td><td className="text-xs">{x.reference ?? x.description ?? '—'}</td><td className="num text-end">{fmt.num(Number(x.amount))}</td>
           </tr>))}</tbody>
       </table>
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="grid gap-1 text-sm">{P.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={P.date} dir="ltr" /></label>
-        <TextField label={P.fee} value={fee ?? auto} onChange={setFee} dir="ltr" inputMode="numeric" />
+        <TextField label={P.fee} value={fee ?? auto.fee} onChange={setFee} dir="ltr" inputMode="numeric" />
         <TextField label={P.reference} value={reference} onChange={setRef} dir="ltr" optional />
       </div>
       <dl className="grid grid-cols-3 gap-2 rounded-lg bg-surface-2 p-3 text-sm" data-settle-totals>
-        <div><dt className="text-2xs text-fg-2">{P.gross}</dt><dd className="num" data-gross>{fmt.num(gross)}</dd></div>
-        <div><dt className="text-2xs text-fg-2">{P.fee}</dt><dd className="num" data-fee>{fmt.num(Number(f) || 0)}</dd></div>
-        <div><dt className="text-2xs text-fg-2">{P.net}</dt><dd className={cn('num font-semibold', net <= 0 && 'text-danger')} data-net>{fmt.num(net)}</dd></div>
+        <div><dt className="text-2xs text-fg-2">{P.gross}</dt><dd className="num" data-gross>{fmt.dec(tot.gross)}</dd></div>
+        <div><dt className="text-2xs text-fg-2">{P.fee}</dt><dd className="num" data-fee>{fmt.dec(tot.fee)}</dd></div>
+        <div><dt className="text-2xs text-fg-2">{P.net}</dt><dd className={cn('num font-semibold', tot.issue && 'text-danger')} data-net>{fmt.dec(tot.net)}</dd></div>
       </dl>
+    </FormDialog>
+  );
+}
+
+function SettlementActions({ s, write, onReverse }: { s: Settlement; write: boolean; onReverse: (s: Settlement) => void }) {
+  const { t, fmt } = useT();
+  const P = t.pos;
+  return (
+    <span className="flex flex-wrap items-center gap-2 no-underline">
+      <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${s.voucher.id}`)}>{t.treasury.voucher}</button>
+      {s.state === 'reversed' ? <span className="text-2xs" data-reversed>{fill(P.reversedOn, { d: fmt.date(s.reversedOn!) })}{s.reversal && <> · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${s.reversal!.id}`)}>{P.reversal}</button></>}</span>
+        : write && <button type="button" className="text-danger hover:underline" onClick={() => onReverse(s)} data-pos-reverse>{P.reverse}</button>}
+    </span>
+  );
+}
+
+/* POS-07: every settlement of a terminal, loaded page by page */
+function AllSettlements({ p, write, onReverse }: { p: Terminal; write: boolean; onReverse: (s: Settlement) => void }) {
+  const { fmt } = useT();
+  const [pages, setPages] = useState(1);
+  const r = useResource((signal) => api<{ total: number; items: Settlement[] }>('GET', `/finance/pos-terminals/${p.id}/settlements?offset=0&limit=${pages * 50}`, { signal }), [p.id, pages], ['finance']);
+  const items = r.data?.items ?? p.settlements;
+  return (<>
+    {items.map((s) => (
+      <tr key={s.id} className={cn('[&>td]:py-1 [&>td]:pe-3', s.state === 'reversed' && 'text-fg-3 [&>td.num]:line-through')} data-pos-settlement={s.state}>
+        <td className="num">{fmt.date(s.date)}</td><td className="num">{fmt.num(s.receipts)}</td><td className="num">{fmt.dec(s.gross)}</td><td className="num" data-fee>{fmt.dec(s.fee)}</td><td className="num font-semibold" data-net>{fmt.dec(s.net)}</td><td className="text-xs">{s.reference ?? '—'}</td>
+        <td><SettlementActions s={s} write={write} onReverse={onReverse} /></td>
+      </tr>))}
+    {r.data && r.data.total > items.length && <tr><td colSpan={7}><button type="button" className="text-xs text-accent-text hover:underline" onClick={() => setPages(pages + 1)} data-pos-more>+50</button></td></tr>}
+  </>);
+}
+
+function ReverseDialog({ s, onClose }: { s: Settlement; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const P = t.pos;
+  const [date, setDate] = useState(today() < s.date ? s.date : today()); const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(P.reverseTitle, { d: fmt.date(s.date) })} description={P.reverseHelp} submitLabel={P.reverse} canSubmit={reason.trim().length >= 3 && date >= s.date}
+      onSubmit={async () => { await api('POST', `/finance/pos-settlements/${s.id}/reverse`, { body: { date, reason: reason.trim() } }); invalidate('finance'); onClose(); }}>
+      <dl className="grid grid-cols-3 gap-2 rounded-lg bg-surface-2 p-3 text-sm"><div><dt className="text-2xs text-fg-2">{P.gross}</dt><dd className="num">{fmt.dec(s.gross)}</dd></div><div><dt className="text-2xs text-fg-2">{P.fee}</dt><dd className="num">{fmt.dec(s.fee)}</dd></div><div><dt className="text-2xs text-fg-2">{P.net}</dt><dd className="num">{fmt.dec(s.net)}</dd></div></dl>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">{P.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={P.date} dir="ltr" /></label>
+        <TextField label={P.reason} value={reason} onChange={setReason} />
+      </div>
     </FormDialog>
   );
 }

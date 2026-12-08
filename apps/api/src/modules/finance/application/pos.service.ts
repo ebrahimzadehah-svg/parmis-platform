@@ -2,11 +2,15 @@
    (in transit) and a fee account and rate. A card receipt on it (a treasury receipt, TreasuryService.recordIn) debits
    the clearing account under the terminal; the settlement of a batch of open card receipts moves their gross into the
    bank less the acquirer's fee, in one system voucher (rules: @pax/domain pos.ts). Rights at the legal entity: the
-   treasury-manage right sets terminals up, the treasury right settles; reading needs any finance right. */
+   treasury-manage right sets terminals up, the treasury right settles; reading needs any finance right.
+   F-9f (AUD-008 POS-03…08): a cutoff day picks the receipts; a settlement is reversed by a compensating voucher (never a
+   delete), its receipts open again, and not while its bank line is reconciled; a terminal's code (the detail of its open
+   receipts) and clearing account stay while receipts are open; totals are summed by the database, not over a capped
+   list, and the whole history of settlements can be read page by page. */
 import { Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { POS_DEFAULTS, posFee, posSettlementLines, postable } from '@pax/domain';
+import { POS_DEFAULTS, posFee, posSettlementLines, postable, reversalLines } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -17,7 +21,7 @@ const day = (v: unknown) => String(v).slice(0, 10);
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
 
 export interface PosTerminalInput { code: string; name: string; terminalNo?: string | null; acquirer?: string | null; treasuryId: string; clearingAccount?: string | null; feeAccount?: string | null; feeRate?: string | null; feeCap?: string | null; active?: boolean }
-export interface PosSettleInput { date: string; receiptIds: string[]; fee?: string | null; reference?: string | null }
+export interface PosSettleInput { date: string; receiptIds: string[]; fee?: string | null; reference?: string | null; cutoff?: string | null }
 
 @Injectable()
 export class PosService {
@@ -52,10 +56,10 @@ export class PosService {
     const tid = id ?? uuidv7();
     await r.db.transaction().execute(async (trx) => {
       if (id) {
-        const cur = await trx.selectFrom('fin_pos_terminals').select(['version', 'clearing_account']).where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(id)).executeTakeFirst();
+        const cur = await trx.selectFrom('fin_pos_terminals').select(['version', 'clearing_account', 'code']).where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(id)).forUpdate().executeTakeFirst();
         if (!cur) throw new ProblemException(404, 'not-found', 'Not found');
-        /* the clearing account holds open receipts: it stays while any wait */
-        if (cur.clearing_account !== clearing && (await trx.selectFrom('fin_treasury_txns').select('id').where('pos_terminal_id', '=', toBin(id)).where('pos_settlement_id', 'is', null).executeTakeFirst())) throw new ProblemException(409, 'pos-open-receipts', 'Settle the open receipts before changing the clearing account');
+        /* the clearing account and the code (the detail the open receipts were debited under, POS-08) stay while any wait */
+        if ((cur.clearing_account !== clearing || cur.code !== code) && (await trx.selectFrom('fin_treasury_txns').select('id').where('pos_terminal_id', '=', toBin(id)).where('pos_settlement_id', 'is', null).executeTakeFirst())) throw new ProblemException(409, 'pos-open-receipts', 'Settle the open receipts before changing the clearing account or the code');
         const u = await trx.updateTable('fin_pos_terminals').set((eb) => ({ ...values, version: eb('version', '+', 1) })).where('id', '=', toBin(id)).where('version', '=', b.expectedVersion ?? -1).executeTakeFirst();
         if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       } else {
@@ -73,9 +77,15 @@ export class PosService {
     const r = await this.may(ctx, le, 'read');
     const dec = r.book.decimals;
     const terms = await r.db.selectFrom('fin_pos_terminals as p').innerJoin('fin_treasury_accounts as t', 't.id', 'p.treasury_id').select(['p.id', 'p.code', 'p.name', 'p.terminal_no', 'p.acquirer', 'p.treasury_id', 'p.clearing_account', 'p.fee_account', 'p.fee_rate', 'p.fee_cap', 'p.active', 'p.version', 't.code as bcode', 't.name as bname']).where('p.legal_entity_id', '=', toBin(le)).orderBy('p.code').execute();
-    const open = await r.db.selectFrom('fin_treasury_txns').select(['id', 'pos_terminal_id', 'date', 'amount', 'reference', 'counter_details', 'description']).where('legal_entity_id', '=', toBin(le)).where('pos_terminal_id', 'is not', null).where('pos_settlement_id', 'is', null).orderBy('date').limit(2000).execute();
-    const sets = await r.db.selectFrom('fin_pos_settlements as s').leftJoin('fin_vouchers as v', 'v.id', 's.voucher_id').select(['s.id', 's.terminal_id', 's.date', 's.receipts', 's.gross', 's.fee', 's.net', 's.reference', 's.voucher_id', 'v.state as vstate']).where('s.legal_entity_id', '=', toBin(le)).orderBy('s.date', 'desc').limit(200).execute();
+    /* POS-07: the open count and total by the database; each terminal's open receipts up to OPEN_ROWS, its last settlements */
+    const totals = await r.db.selectFrom('fin_treasury_txns').select((eb: any) => ['pos_terminal_id', eb.fn.countAll().as('n'), eb.fn.sum('amount').as('total')]).where('legal_entity_id', '=', toBin(le)).where('pos_terminal_id', 'is not', null).where('pos_settlement_id', 'is', null).groupBy('pos_terminal_id').execute() as Row[];
+    const open: Row[] = [];
+    for (const p of terms as Row[]) open.push(...await r.db.selectFrom('fin_treasury_txns').select(['id', 'pos_terminal_id', 'date', 'amount', 'reference', 'counter_details', 'description']).where('pos_terminal_id', '=', p.id).where('pos_settlement_id', 'is', null).orderBy('date').orderBy('id').limit(PosService.OPEN_ROWS).execute());
+    const setCounts = await r.db.selectFrom('fin_pos_settlements').select((eb: any) => ['terminal_id', eb.fn.countAll().as('n')]).where('legal_entity_id', '=', toBin(le)).groupBy('terminal_id').execute() as Row[];
+    const sets: Row[] = [];
+    for (const p of terms as Row[]) sets.push(...await this.settlementRows(r.db, p.id, 0, 5));
     const f = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(dec);
+    const tot = (p: Row) => totals.find((x) => fromBin(x.pos_terminal_id) === fromBin(p.id));
     return {
       can: { write: r.treasury, manage: r.treasuryManage },
       defaults: POS_DEFAULTS[r.book.standard],
@@ -84,10 +94,33 @@ export class PosService {
         return { id: fromBin(p.id), code: p.code as string, name: p.name as string, terminalNo: p.terminal_no ?? null, acquirer: p.acquirer ?? null, treasuryId: fromBin(p.treasury_id), bank: { code: p.bcode as string, name: p.bname as string },
           clearingAccount: p.clearing_account as string, feeAccount: p.fee_account as string, feeRate: p.fee_rate === null ? null : new Decimal(p.fee_rate).toString(), feeCap: p.fee_cap === null ? null : f(p.fee_cap), active: !!p.active, version: Number(p.version),
           open: mine.map((x: Row) => ({ id: fromBin(x.id), date: day(x.date), amount: f(x.amount), reference: x.reference ?? null, party: json<(string | null)[]>(x.counter_details, [])[0] ?? null, description: x.description ?? null })),
-          openTotal: mine.reduce((a: Decimal, x: Row) => a.plus(String(x.amount)), new Decimal(0)).toFixed(dec),
-          settlements: sets.filter((s: Row) => fromBin(s.terminal_id) === fromBin(p.id)).map((s: Row) => ({ id: fromBin(s.id), date: day(s.date), receipts: Number(s.receipts), gross: f(s.gross), fee: f(s.fee), net: f(s.net), reference: s.reference ?? null, voucher: { id: fromBin(s.voucher_id), state: s.vstate ?? null } })) };
+          openTotal: f(tot(p)?.total ?? 0), openCount: Number(tot(p)?.n ?? 0),
+          settlementCount: Number(setCounts.find((x) => fromBin(x.terminal_id) === fromBin(p.id))?.n ?? 0),
+          settlements: sets.filter((s: Row) => fromBin(s.terminal_id) === fromBin(p.id)).map((s) => this.settlementOut(s, dec)) };
       }),
     };
+  }
+
+  static readonly OPEN_ROWS = 1000;
+  private settlementRows(db: any, terminal: unknown, offset: number, limit: number): Promise<Row[]> {
+    return db.selectFrom('fin_pos_settlements as s').leftJoin('fin_vouchers as v', 'v.id', 's.voucher_id').leftJoin('fin_vouchers as rv', 'rv.id', 's.reversal_voucher_id')
+      .select(['s.id', 's.terminal_id', 's.date', 's.receipts', 's.gross', 's.fee', 's.net', 's.reference', 's.voucher_id', 's.state', 's.cutoff', 's.reversed_on', 's.reverse_reason', 's.reversal_voucher_id', 'v.state as vstate', 'rv.state as rvstate'])
+      .where('s.terminal_id', '=', terminal).orderBy('s.date', 'desc').orderBy('s.id', 'desc').offset(offset).limit(limit).execute();
+  }
+  private settlementOut(s: Row, dec: number) {
+    const f = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(dec);
+    return { id: fromBin(s.id), date: day(s.date), receipts: Number(s.receipts), gross: f(s.gross), fee: f(s.fee), net: f(s.net), reference: s.reference ?? null, voucher: { id: fromBin(s.voucher_id), state: s.vstate ?? null },
+      state: (s.state ?? 'active') as 'active' | 'reversed', cutoff: s.cutoff ? day(s.cutoff) : null, reversedOn: s.reversed_on ? day(s.reversed_on) : null, reason: s.reverse_reason ?? null,
+      reversal: s.reversal_voucher_id ? { id: fromBin(s.reversal_voucher_id), state: s.rvstate ?? null } : null };
+  }
+
+  /* POS-07: every settlement of a terminal, newest first, page by page */
+  async settlements(ctx: RequestContext, id: string, offset: number, limit: number) {
+    const p = await this.fin.tenantDb(ctx).selectFrom('fin_pos_terminals').select(['id', 'legal_entity_id']).where('id', '=', toBin(id)).executeTakeFirst();
+    if (!p) throw new ProblemException(404, 'not-found', 'Not found');
+    const r = await this.may(ctx, fromBin(p.legal_entity_id), 'read');
+    const total = Number(((await r.db.selectFrom('fin_pos_settlements').select((eb: any) => eb.fn.countAll().as('n')).where('terminal_id', '=', p.id).executeTakeFirst()) as { n: number }).n);
+    return { total, offset, items: (await this.settlementRows(r.db, p.id, offset, limit)).map((s) => this.settlementOut(s, r.book.decimals)) };
   }
 
   /* settle open card receipts of a terminal: one voucher, bank the net, fee the expense, clearing the gross */
@@ -106,6 +139,8 @@ export class PosService {
       const rows = await trx.selectFrom('fin_treasury_txns').select(['id', 'amount', 'date', 'pos_settlement_id']).where('pos_terminal_id', '=', p.id).where('id', 'in', ids.map(toBin)).forUpdate().execute();
       if (rows.length !== ids.length || rows.some((x: Row) => x.pos_settlement_id)) throw new ProblemException(409, 'pos-settled', 'A receipt is not an open card receipt of this terminal');
       if (rows.some((x: Row) => day(x.date) > b.date)) throw new ProblemException(400, 'validation', 'The settlement is on or after its receipts', {}, [{ path: 'date', message: 'date' }]);
+      /* POS-03: the cutoff picks the receipts; it is not after the settlement, and no picked receipt is after it */
+      if (b.cutoff && (b.cutoff > b.date || rows.some((x: Row) => day(x.date) > b.cutoff!))) throw new ProblemException(400, 'validation', 'The receipts are on or before the cutoff, the cutoff on or before the settlement', {}, [{ path: 'cutoff', message: 'date' }]);
       const gross = rows.reduce((a: Decimal, x: Row) => a.plus(String(x.amount)), new Decimal(0)).toFixed(dec);
       const fee = b.fee !== null && b.fee !== undefined && b.fee !== '' ? new Decimal(b.fee).toFixed(dec) : posFee(gross, p.fee_rate === null ? null : String(p.fee_rate), p.fee_cap === null ? null : String(p.fee_cap), dec);
       const d = `${p.code} · ${rows.length}`;
@@ -113,10 +148,39 @@ export class PosService {
       if ('issue' in res) throw new ProblemException(400, 'validation', res.issue === 'fee' ? 'A fee below the gross' : 'A positive gross', {}, [{ path: 'fee', message: res.issue }]);
       const net = new Decimal(res.net).toFixed(dec);
       const vid = await this.fin.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: d, reference: b.reference?.trim() || null, lines: res.lines, sourceType: 'pos-settlement', sourceKey: sid });
-      await trx.insertInto('fin_pos_settlements').values({ id: toBin(sid), legal_entity_id: toBin(le), terminal_id: p.id, date: b.date, receipts: rows.length, gross, fee, net, reference: b.reference?.trim() || null, voucher_id: toBin(vid), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('fin_pos_settlements').values({ id: toBin(sid), legal_entity_id: toBin(le), terminal_id: p.id, date: b.date, receipts: rows.length, gross, fee, net, reference: b.reference?.trim() || null, cutoff: b.cutoff || null, voucher_id: toBin(vid), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await trx.updateTable('fin_treasury_txns').set({ pos_settlement_id: toBin(sid), updated_by: toBin(r.me) }).where('id', 'in', rows.map((x: Row) => x.id)).execute();
       await this.audit.record(trx, ctx, { action: 'finance.pos.settle', objectModule: 'finance', objectType: 'pos-terminal', objectId: id, changes: { settlement: sid, receipts: rows.length, gross, fee, net, voucher: vid } });
       return { id: sid, voucherId: vid, gross, fee, net };
+    });
+  }
+
+  /* POS-06: reverse a settlement: a voucher with its lines swapped (or none when its voucher was voided), its receipts
+     open again, once; refused while a line of its voucher is matched to a bank statement */
+  async reverse(ctx: RequestContext, settlementId: string, b: { date: string; reason: string }): Promise<{ voucherId: string | null; receipts: number }> {
+    const head = await this.fin.tenantDb(ctx).selectFrom('fin_pos_settlements').select(['id', 'legal_entity_id']).where('id', '=', toBin(settlementId)).executeTakeFirst();
+    if (!head) throw new ProblemException(404, 'not-found', 'Not found');
+    const le = fromBin(head.legal_entity_id);
+    const r = await this.may(ctx, le, 'write');
+    if (!b.reason?.trim()) throw new ProblemException(400, 'validation', 'The reason', {}, [{ path: 'reason', message: 'required' }]);
+    return r.db.transaction().execute(async (trx) => {
+      const st = await trx.selectFrom('fin_pos_settlements').selectAll().where('id', '=', head.id).forUpdate().executeTakeFirst() as Row;
+      if ((st.state ?? 'active') !== 'active') throw new ProblemException(409, 'pos-reversed', 'This settlement is reversed already');
+      if (b.date < day(st.date)) throw new ProblemException(400, 'validation', 'On or after the settlement', {}, [{ path: 'date', message: 'date' }]);
+      const v = await trx.selectFrom('fin_vouchers').select(['id', 'state']).where('id', '=', st.voucher_id).executeTakeFirst() as Row | undefined;
+      const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', st.voucher_id).orderBy('seq').execute() as Row[];
+      if (lines.length && await trx.selectFrom('fin_bank_matches').select('id').where('voucher_line_id', 'in', lines.map((l) => l.id)).executeTakeFirst()) throw new ProblemException(409, 'pos-reconciled', 'The bank line of this settlement is reconciled: undo the match first');
+      let vid: string | null = null;
+      if (v && v.state !== 'void') {
+        const term = await trx.selectFrom('fin_pos_terminals').select('code').where('id', '=', st.terminal_id).executeTakeFirst() as Row;
+        const text = `${term.code} · ${b.reason.trim()}`.slice(0, 500);
+        vid = await this.fin.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: text, reference: st.reference ?? null, sourceType: 'pos-settlement-reversal', sourceKey: fromBin(st.id),
+          lines: reversalLines(lines.map((l) => ({ account: l.account as string, details: [l.d1 ?? null, l.d2 ?? null, l.d3 ?? null, l.d4 ?? null], debit: new Decimal(String(l.debit)).toString(), credit: new Decimal(String(l.credit)).toString(), description: text }))) });
+      }
+      const n = await trx.updateTable('fin_treasury_txns').set({ pos_settlement_id: null, updated_by: toBin(r.me) }).where('pos_settlement_id', '=', st.id).executeTakeFirst();
+      await trx.updateTable('fin_pos_settlements').set({ state: 'reversed', reversed_on: b.date, reverse_reason: b.reason.trim().slice(0, 500), reversal_voucher_id: vid ? toBin(vid) : null, updated_by: toBin(r.me) }).where('id', '=', st.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.pos.reverse', objectModule: 'finance', objectType: 'pos-terminal', objectId: fromBin(st.terminal_id), changes: { settlement: settlementId, date: b.date, reason: b.reason.trim(), voucher: vid, receipts: Number(n.numUpdatedRows) } });
+      return { voucherId: vid, receipts: Number(n.numUpdatedRows) };
     });
   }
 }

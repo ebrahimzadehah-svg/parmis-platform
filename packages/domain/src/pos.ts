@@ -32,3 +32,25 @@ export function posSettlementLines(s: PosSettlement, d: string | null): { lines:
   lines.push(ln(s.clearing, '0', gross.toString(), d));
   return { lines, net };
 }
+
+/* ---------------------------------------------------------------- F-9f (AUD-008 POS-03, POS-04, POS-06) */
+/* the totals of a settlement as the dialog shows them, in exact decimals (never floating point): the gross of the picked
+   receipts, the fee (given, or by the terminal's rate and cap), the net; or why it cannot be sent */
+export function posTotals(amounts: readonly string[], fee: string | null, ratePct: string | null, cap: string | null, decimals: number): { gross: string; fee: string; net: string; issue: 'amount' | 'fee' | null } {
+  const gross = amounts.reduce((a, x) => a.plus(x || 0), new Decimal(0));
+  const f = fee !== null && fee !== '' ? new Decimal(fee) : new Decimal(posFee(gross.toFixed(decimals), ratePct, cap, decimals));
+  const issue = gross.lte(0) ? 'amount' : f.lt(0) || f.gte(gross) || f.decimalPlaces() > decimals ? 'fee' : null;
+  return { gross: gross.toFixed(decimals), fee: f.toFixed(decimals), net: gross.minus(f).toFixed(decimals), issue };
+}
+
+/* the receipts a cutoff day picks: those dated on or before it (by default the day before the settlement) */
+export const posPick = <T extends { date: string }>(receipts: readonly T[], cutoff: string): T[] => receipts.filter((r) => r.date <= cutoff);
+export function dayBefore(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+/* the reversal of a settlement: every line of its voucher with debit and credit swapped (the same accounts and details) */
+export function reversalLines<L extends { debit: string; credit: string }>(lines: readonly L[]): L[] {
+  return lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit }));
+}

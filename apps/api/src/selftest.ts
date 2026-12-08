@@ -3453,6 +3453,26 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && st.gross === '1000000' && st.fee === '3000' && st.net === '997000' && twice === 'pos-settled' && open2.open.length === 0 && open2.settlements.length === 1
             && stv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`).join() === '111001:997000:0,621002:3000:0,111006:0:1000000',
           JSON.stringify({ posDenied, posPay, k1: k1v.lines[0]?.account, open: open1.open.length, early, st, twice, lines: stv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
+        /* F-9f (AUD-008 TR-03): the code stays while receipts are open; a cutoff; two settlements of the same receipts at once;
+           a reversal by a voucher with the lines swapped, its receipts open again, never twice */
+        const rec = (date: string, amount: string, ref: string) => tr.record(ctxOf(rep2), le, { kind: 'receipt', date, treasuryId: b01.id, posTerminalId: term.id, counterAccount: '111201', counterDetails: ['C-010'], amount, method: 'card', reference: ref });
+        const [k3, k4, k5] = [await rec('2026-06-10', '300000', 'TR-3'), await rec('2026-06-11', '200000', 'TR-4'), await rec('2026-06-12', '100000', 'TR-5')];
+        const codeLocked = await slug(ps.save(ctxOf(pm), le, term.id, { ...TERM, code: 'POS-ST2', expectedVersion: (await tl()).version }));
+        const pastCutoff = await slug(ps.settle(ctxOf(rep2), term.id, { date: '2026-06-12', cutoff: '2026-06-11', receiptIds: [k4.id, k5.id] }));
+        const race = await Promise.all([0, 1].map(() => ps.settle(ctxOf(rep2), term.id, { date: '2026-06-12', cutoff: '2026-06-11', receiptIds: [k3.id, k4.id], reference: 'SH-2' }).then((x) => x, (e) => (e as { slug?: string }).slug ?? String(e))));
+        const won = race.find((x) => typeof x !== 'string') as Awaited<ReturnType<typeof ps.settle>> | undefined;
+        const lost = race.find((x) => typeof x === 'string');
+        const opened = await tl();
+        const rv = await ps.reverse(ctxOf(rep2), won!.id, { date: '2026-06-13', reason: 'the bank settled it twice' });
+        const rvTwice = await slug(ps.reverse(ctxOf(rep2), won!.id, { date: '2026-06-13', reason: 'again' }));
+        const rvv = await fin.voucher(ctxOf(pm), rv.voucherId!);
+        const after = await tl();
+        const hist = await ps.settlements(ctxOf(rep2), term.id, 0, 50);
+        record('treasury: a terminal\'s code cannot change while receipts are open on it; a cutoff refuses a later receipt; two settlements of the same receipts at once make one; a settlement is reversed by a voucher with its lines swapped (bank 497,500 and fee 2,500 back to clearing 500,000) and its two receipts are open again, once only; totals by the server; every settlement listed (F-9f, AUD-008 TR-03)',
+          codeLocked === 'pos-open-receipts' && pastCutoff === 'validation' && !!won && lost === 'pos-settled' && opened.openCount === 1 && opened.openTotal === '100000'
+            && rv.receipts === 2 && rvTwice === 'pos-reversed' && rvv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`).join() === '111001:0:497500,621002:0:2500,111006:500000:0'
+            && after.openCount === 3 && after.openTotal === '600000' && hist.total === 2 && hist.items[0]?.state === 'reversed' && hist.items[0]?.reversal?.id === rv.voucherId && hist.items[0]?.cutoff === '2026-06-11',
+          JSON.stringify({ codeLocked, pastCutoff, race: race.map((x) => typeof x === 'string' ? x : x.gross), opened: [opened.openCount, opened.openTotal], rv, rvTwice, lines: rvv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`), after: [after.openCount, after.openTotal], hist: hist.items.map((h) => [h.state, h.cutoff]) }));
         await iv.saveParty(ctxOf(planner), le, { code: 'N-001', name: 'Both Ways Co', role: 'both', paymentDays: 30 });
         const mk = async (kind: 'sales' | 'purchase', amount: string, ref: string) => { const x = await iv.create(ctxOf(planner), le, { kind, partyCode: 'N-001', partyAccount: kind === 'sales' ? '111201' : '211001', date: '2026-06-06', reference: ref, deductions: [], lines: [{ description: ref, quantity: '1', unitPrice: amount, account: kind === 'sales' ? '411003' : '511101', taxes: [] }] }); await iv.issue(ctxOf(pm), x.id, (await iv.get(ctxOf(pm), x.id)).version); return x.id; };
         const s1 = await mk('sales', '600000', 'NS-1'); const s2 = await mk('sales', '400000', 'NS-2'); const p1 = await mk('purchase', '700000', 'NP-1');

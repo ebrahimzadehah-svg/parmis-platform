@@ -238,6 +238,9 @@ const CARDS = {
     events: [], units: [{ periodEnd: '2027-04-20', units: '600' }, { periodEnd: '2027-05-21', units: '400' }], unbookedPeriods: ['2027-05-21', '2027-06-21', '2027-07-22'],
     periods: [P('2027-04-20', '120000', true, { method: 'units', units: '600', accumulated: '120000' }), P('2027-05-21', '80000', false, { method: 'units', units: '400', accumulated: '200000' })] },
 };
+/* F-9f: seven settlements of POS1, the newest first; the third was reversed */
+const POS_SETS = Array.from({ length: 7 }, (_, i) => ({ id: `ps${i + 1}`, date: `2026-11-${String(20 - i).padStart(2, '0')}`, receipts: 4, gross: '8000000', fee: '40000', net: '7960000', reference: `SH-${88 - i}`, voucher: { id: 'v2', state: 'draft' },
+  state: i === 2 ? 'reversed' : 'active', cutoff: null, reversedOn: i === 2 ? '2026-11-25' : null, reason: i === 2 ? 'double settled' : null, reversal: i === 2 ? { id: 'v2', state: 'draft' } : null }));
 const routes = [
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
@@ -392,8 +395,12 @@ const routes = [
     { id: '00000000-0000-7000-8000-0000000000q4', direction: 'received', number: 'CH-95', bankName: 'ملت', dueDate: '2026-07-10', amount: '4200000', partyAccount: '111201', partyDetails: ['C-012'], state: 'in-hand', steps: ['deposit', 'clear', 'return', 'endorse', 'replace'], description: null, version: 1, history: [], replacesId: '00000000-0000-7000-8000-0000000000q3' }] }]],
   /* F-9c: one card terminal with two unsettled card receipts and one earlier settlement; netting of a party that both buys and sells */
   ['GET', /^\/finance\/entities\/le1\/pos-terminals$/, () => [200, { can: { write: true, manage: true }, defaults: { clearing: '111006', fee: '621002' }, items: [{ id: '00000000-0000-7000-8000-0000000000p1', code: 'POS1', name: 'فروشگاه مرکزی', terminalNo: '71002345', acquirer: 'به‌پرداخت', treasuryId: '00000000-0000-7000-8000-0000000000b1', bank: { code: 'B01', name: 'ملت مرکزی' }, clearingAccount: '111006', feeAccount: '621002', feeRate: '0.5', feeCap: '200000', active: true, version: 1,
-    open: [{ id: '00000000-0000-7000-8000-0000000000r1', date: '2026-11-30', amount: '1000000', reference: 'TR-501', party: 'C-010', description: null }, { id: '00000000-0000-7000-8000-0000000000r2', date: '2026-12-01', amount: '2000000', reference: 'TR-502', party: null, description: null }], openTotal: '3000000',
-    settlements: [{ id: 'ps1', date: '2026-11-20', receipts: 4, gross: '8000000', fee: '40000', net: '7960000', reference: 'SH-88', voucher: { id: 'v2', state: 'draft' } }] }] }]],
+    open: [{ id: '00000000-0000-7000-8000-0000000000r1', date: '2026-11-30', amount: '1000000', reference: 'TR-501', party: 'C-010', description: null }, { id: '00000000-0000-7000-8000-0000000000r2', date: '2026-12-01', amount: '2000000', reference: 'TR-502', party: null, description: null }], openTotal: '3500000', openCount: 3, settlementCount: 7,
+    settlements: POS_SETS.slice(0, 5) },
+    /* F-9f: amounts beyond floating point, summed exactly */
+    { id: '00000000-0000-7000-8000-0000000000p2', code: 'POS2', name: 'Big ticket', terminalNo: null, acquirer: null, treasuryId: '00000000-0000-7000-8000-0000000000b1', bank: { code: 'B01', name: 'ملت مرکزی' }, clearingAccount: '111006', feeAccount: '621002', feeRate: null, feeCap: null, active: true, version: 1,
+      open: [{ id: '00000000-0000-7000-8000-0000000000r8', date: '2026-11-30', amount: '9007199254740993', reference: 'BIG-1', party: null, description: null }, { id: '00000000-0000-7000-8000-0000000000r9', date: '2026-11-30', amount: '2', reference: 'BIG-2', party: null, description: null }], openTotal: '9007199254740995', openCount: 2, settlementCount: 0, settlements: [] }] }]],
+  ['GET', /^\/finance\/pos-terminals\/[^/]+\/settlements/, () => [200, { total: 7, offset: 0, items: POS_SETS }]],
   ['GET', /^\/finance\/entities\/le1\/netting\?party=C-010/, () => [200, { party: { code: 'C-010', name: 'Client Co' }, receivable: '111201', payable: '211001', receivableOpen: '9000000', payableOpen: '5000000', nettable: '5000000',
     sales: [{ id: '00000000-0000-7000-8000-0000000000s1', number: 31, date: '2026-09-01', dueDate: '2026-10-01', payable: '6000000', open: '4000000' }, { id: '00000000-0000-7000-8000-0000000000s2', number: 35, date: '2026-10-01', dueDate: '2026-11-01', payable: '5000000', open: '5000000' }],
     purchases: [{ id: '00000000-0000-7000-8000-0000000000u1', number: 12, date: '2026-10-10', dueDate: '2026-11-10', payable: '5000000', open: '5000000' }],
