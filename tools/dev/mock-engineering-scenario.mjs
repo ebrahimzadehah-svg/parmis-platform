@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0, rules: [], copies: [], tags: [], docTags: [], classes: {} };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0, rules: [], copies: [], tags: [], docTags: [], classes: {}, refOn: true };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -498,17 +498,53 @@ export const distributionRoutes = [
 const tagView = (t) => ({ ...t, documents: S.docTags.filter((l) => l.tagId === t.id && S.docs.find((d) => d.id === l.documentId)?.status !== 'cancelled').length });
 const hFacts = () => {
   const hDocs = S.docs.map((d) => ({ number: d.number, title: d.title, docType: d.docType, discipline: d.discipline, originator: d.originator ?? 'own', clientNumber: d.clientNumber ?? null, cancelled: d.status === 'cancelled' }));
-  const hTags = S.tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tagClass, discipline: t.discipline, void: t.state === 'void' }));
+  const hTags = S.tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tagClass, classCode: t.classCode ?? null, discipline: t.discipline, void: t.state === 'void' }));
   const hLinks = S.docTags.map((l) => ({ document: S.docs.find((d) => d.id === l.documentId)?.number, tag: S.tags.find((t) => t.id === l.tagId)?.number })).filter((l) => l.document && l.tag);
   const hRevs = S.revs.filter((r) => r.state === 'issued' || r.state === 'superseded').map((r) => ({ document: S.docs.find((d) => d.id === r.documentId).number, code: r.code, state: r.state, purpose: r.purpose ?? null, issuedOn: r.issuedOn ?? null, clientCode: r.clientCode ?? null, files: (S.files[r.id] ?? []).map((f) => ({ name: f.name, sha256: f.sha256 ?? null })) }));
   return { hDocs, hTags, hLinks, hRevs };
 };
+/* E-2l: a made-up reference library in the shape of the real one (no publisher's data in PAX's code or tests) */
+const REF = {
+  'tag-class': [
+    { code: 'RC-301', short: null, name: 'centrifugal pump', parent: 'pump', data: { 'tag class definition': 'A made-up test class: a pump that moves liquid by a rotating impeller.' } },
+    { code: 'RC-302', short: null, name: 'pressure transmitter', parent: 'transmitter', data: { 'tag class definition': 'A made-up test class: an instrument sending a pressure signal.' } },
+    { code: 'RC-303', short: null, name: 'positive displacement pump', parent: 'pump', data: {} },
+  ],
+  'document-type': [
+    { code: 'RD-1', short: 'DS1', name: 'data sheet', parent: null, data: { 'document type description': 'Made-up: the design data of an item.' } },
+    { code: 'RD-2', short: 'GA1', name: 'general arrangement drawing', parent: null, data: {} },
+    { code: 'RD-3', short: 'OM1', name: 'operating manual', parent: null, data: {} },
+  ],
+  'tag-class-property': [
+    { code: 'RC-301|RP-1', parent: 'RC-301', name: 'rated flow', data: { 'property CFIHOS unique code': 'RP-1', 'SI unit of measure name': 'cubic metre per hour' } },
+    { code: 'RC-301|RP-2', parent: 'RC-301', name: 'design pressure', data: { 'property CFIHOS unique code': 'RP-2', 'SI unit of measure name': 'bar' } },
+  ],
+  'class-document': [
+    { code: 'RQ-1', parent: 'RC-301', name: 'data sheet', data: { 'document type CFIHOS unique code': 'RD-1' } },
+    { code: 'RQ-2', parent: 'RC-301', name: 'general arrangement drawing', data: { 'document type CFIHOS unique code': 'RD-2' } },
+    { code: 'RQ-3', parent: 'RC-301', name: 'operating manual', data: { 'document type CFIHOS unique code': 'RD-3' } },
+  ],
+};
+const refClass = (code) => REF['tag-class'].find((x) => x.code === code);
 export const tagRoutes = [
+  ['POST', /^\/__e2e\/eng\/reference-off$/, () => { S.refOn = false; return [204, null]; }],
+  ['GET', /^\/engineering\/projects\/[^/]+\/reference$/, () => [200, { available: S.refOn, key: 'ref.cfihos-rdl', versionNo: S.refOn ? 1 : null, edition: S.refOn ? 'test' : null, publisher: S.refOn ? 'Synthetic' : null }]],
+  ['GET', /^\/engineering\/projects\/[^/]+\/reference\/(tag-class|document-type)/, (u) => { const [path, qs] = u.split('?'); const tbl = path.split('/').pop(); const q = new URLSearchParams(qs ?? '').get('q') ?? '';
+    return [200, { items: S.refOn ? dom.refSearch(REF[tbl], q, 30).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: x.parent, definition: x.data['tag class definition'] ?? x.data['document type description'] ?? null })) : [] }]; }],
+  ['GET', /^\/engineering\/tags\/[^/]+\/class$/, (u) => { const t = S.tags.find((x) => x.id === u.split('/')[3]); const c = t?.classCode ? refClass(t.classCode) : null;
+    if (!c) return [200, { class: null, properties: [], documents: [] }];
+    const mapped = S.docTags.filter((l) => l.tagId === t.id).map((l) => S.docs.find((d) => d.id === l.documentId)).filter((d) => d && d.status !== 'cancelled').map((d) => ({ number: d.number, code: (S.classes[d.docType] ?? '').trim().toLowerCase() })).filter((d) => d.code);
+    return [200, { class: { code: c.code, name: c.name, parent: c.parent, definition: c.data['tag class definition'] ?? null },
+      properties: REF['tag-class-property'].filter((p) => p.parent === c.code).map((p) => ({ code: p.data['property CFIHOS unique code'], name: p.name, unit: p.data['SI unit of measure name'] ?? null })),
+      documents: REF['class-document'].filter((r) => r.parent === c.code).map((r) => { const code = r.data['document type CFIHOS unique code']; const ty = REF['document-type'].find((x) => x.code === code); const keys = [code, ty?.short ?? ''].filter(Boolean).map((k) => k.toLowerCase());
+        return { code, name: r.name, short: ty?.short ?? null, by: mapped.filter((m) => keys.includes(m.code)).map((m) => m.number) }; }) }]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/tags$/, () => [200, { items: [...S.tags].sort((a, b) => (a.number < b.number ? -1 : 1)).map(tagView), can: { manage: true } }]],
-  ['POST', /^\/engineering\/projects\/[^/]+\/tags$/, (_u, raw) => { const b = body(raw); const t = { number: dom.normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+  ['POST', /^\/engineering\/projects\/[^/]+\/tags$/, (_u, raw) => { const b = body(raw); const cls = b.classCode ? refClass(b.classCode) : null; if (b.classCode && !cls) return problem(400, 'validation', 'Class', ['tag:class-code']);
+    const t = { number: dom.normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || cls?.name || null, classCode: cls?.code ?? null, discipline: b.discipline?.trim() || null };
     const is = dom.tagIssues(t, S.tags.map((x) => x.number)); if (is.length) return problem(400, 'validation', 'The tag is not right', is.map((x) => `tag:${x}`));
     const id = nid('tag'); S.tags.push({ id, ...t, state: 'active', voidReason: null, version: 1 }); return [201, { id }]; }],
-  ['PUT', /^\/engineering\/tags\/[^/]+$/, (u, raw) => { const was = S.tags.find((x) => x.id === u.split('/').pop()); const b = body(raw); const t = { number: dom.normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+  ['PUT', /^\/engineering\/tags\/[^/]+$/, (u, raw) => { const was = S.tags.find((x) => x.id === u.split('/').pop()); const b = body(raw); const cls = b.classCode ? refClass(b.classCode) : null; if (b.classCode && !cls) return problem(400, 'validation', 'Class', ['tag:class-code']);
+    const t = { number: dom.normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || cls?.name || null, classCode: cls?.code ?? null, discipline: b.discipline?.trim() || null };
     const is = dom.tagIssues(t, S.tags.filter((x) => x.id !== was.id).map((x) => x.number)); if (t.number !== was.number && S.docTags.some((l) => l.tagId === was.id)) is.push('renumber');
     if (is.length) return problem(400, 'validation', 'The tag is not right', is.map((x) => `tag:${x}`)); Object.assign(was, t); was.version++; return [204, null]; }],
   ['POST', /^\/engineering\/tags\/[^/]+\/void$/, (u, raw) => { const t = S.tags.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (!b.reason?.trim()) return problem(400, 'validation', 'Why', ['tag:reason']); Object.assign(t, { state: 'void', voidReason: b.reason.trim() }); t.version++; return [204, null]; }],

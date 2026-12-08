@@ -11,7 +11,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { canonicalJson, checkLibraryStep, LIBRARY_CONTENT_CHECKS, libraryTarget, type GovernanceState, type LibraryStep, type SpecialistReview, type StaffRank, type Validity } from '@pax/domain';
+import { canonicalJson, checkLibraryStep, decodeCsv, LIBRARY_CONTENT_CHECKS, libraryTarget, readCsv, refRows, refSearch, type RefRow, type RefTableSpec, type GovernanceState, type LibraryStep, type SpecialistReview, type StaffRank, type Validity } from '@pax/domain';
 import { LIBRARY_PAYLOAD_MAX_BYTES, LIBRARY_PAYLOADS, libraryCategory, libraryMeta, type LibraryDraftBody, type LibraryGlobalItemBody, type LibraryMeta, type LibrarySpecialistReviewBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { sha256 } from '../../../kernel/crypto';
@@ -93,6 +93,8 @@ export class GlobalLibraryService {
     if (i.status !== 'active') throw conflict('invalid-state', 'This item is retired');
     const cat = libraryCategory(i.category)!;
     if (!cat.payload) throw conflict('category-planned', 'This category is planned: its content cannot be written yet');
+    /* E-2l: a reference dataset comes from its publisher's file through the import, never written by hand */
+    if (i.category === 'reference-data') throw conflict('imported-only', 'Reference data is imported from its publisher\'s file');
     const meta = libraryMeta.parse(b.meta);
     const { payload, issues } = this.checkContent(i.category, cat.payload, b.payload);
     /* a draft may be incomplete, but never of another shape: the contract is checked again on submit and publish */
@@ -238,6 +240,87 @@ export class GlobalLibraryService {
       created.push(s.key);
     }
     return { created, kept };
+  }
+
+  /* ---------------------------------------------------------------- reference data (E-2l) */
+  /* A publisher's dataset as a new published version of its library item, labelled "system-import" like the first
+     content: the manifest says where it came from (the file's SHA-256), who allowed PAX to offer it, and each table's
+     rows and fingerprint; the rows are kept with the version and never changed. The version before is superseded. The
+     same file imported again creates nothing. */
+  async importRefData(x: { key: string; title: { fa: string; en: string; fr: string }; summary: { fa: string; en: string; fr: string } | null; tags: string[]; industries: string[]; countries: string[];
+    dataset: string; edition: string; publisher: string; sourceUrl: string; sourceFile: string; bytes: Buffer; permission: string; specs: readonly RefTableSpec[]; files: { name: string; bytes: Buffer }[]; meta: LibraryMeta }): Promise<{ versionNo: number; created: boolean; tables: { key: string; rows: number; skipped: number; duplicates: number }[] }> {
+    const sourceSha256 = sha256(x.bytes).toString('hex');
+    const item = await this.db.selectFrom('plat_lib_items').selectAll().where('item_key', '=', x.key).executeTakeFirst();
+    if (item && item.category !== 'reference-data') throw new Error(`${x.key} is not reference data`);
+    if (item?.current_version_no) {
+      const cur = await this.db.selectFrom('plat_lib_versions').select(['payload']).where('item_id', '=', item.id).where('version_no', '=', item.current_version_no).executeTakeFirst();
+      if (json<{ sourceSha256?: string }>(cur?.payload, {}).sourceSha256 === sourceSha256) return { versionNo: Number(item.current_version_no), created: false, tables: [] };
+    }
+    /* every table the specs name is in the file, once, with all its columns */
+    const tables: { key: string; rows: RefRow[]; skipped: number; duplicates: number; sha: string }[] = [];
+    for (const sp of x.specs) {
+      const f = x.files.filter((e) => sp.file.test(e.name.split('/').pop()!));
+      if (f.length !== 1) throw new Error(`refdata: ${sp.key}: ${f.length} files match`);
+      const r = refRows(sp, readCsv(decodeCsv(f[0]!.bytes)));
+      if (r.missing.length) throw new Error(`refdata: ${sp.key}: columns missing: ${r.missing.join(', ')}`);
+      tables.push({ key: sp.key, rows: r.rows, skipped: r.skipped, duplicates: r.duplicates, sha: sha256(canonicalJson(r.rows)).toString('hex') });
+    }
+    const payload = { dataset: x.dataset, edition: x.edition, publisher: x.publisher, sourceUrl: x.sourceUrl, sourceFile: x.sourceFile, sourceSha256, permission: x.permission, tables: tables.map((t) => ({ key: t.key, rows: t.rows.length, sha256: t.sha })) };
+    const { issues } = this.checkContent('reference-data', 'refdata@1', payload);
+    if (issues.length) throw new Error(`refdata: ${JSON.stringify(issues)}`);
+    const meta = libraryMeta.parse(x.meta);
+    const t = now();
+    const versionNo = await this.db.transaction().execute(async (trx) => {
+      let itemId = item?.id as Buffer | undefined;
+      if (!itemId) {
+        itemId = toBin(uuidv7());
+        await trx.insertInto('plat_lib_items').values({ id: itemId, item_key: x.key, category: 'reference-data', target_module: libraryCategory('reference-data')!.module, title: JSON.stringify(x.title), summary: x.summary ? JSON.stringify(x.summary) : null,
+          tags: JSON.stringify(x.tags), industries: JSON.stringify(x.industries), countries: JSON.stringify(x.countries), status: 'active', current_version_no: null, created_by: null, created_at: t, updated_at: t }).execute();
+      }
+      const last = await trx.selectFrom('plat_lib_versions').select((eb) => eb.fn.max('version_no').as('n')).where('item_id', '=', itemId).executeTakeFirst();
+      const no = Number(last?.n ?? 0) + 1;
+      const vid = toBin(uuidv7());
+      await trx.insertInto('plat_lib_versions').values({ id: vid, item_id: itemId, version_no: no, change_kind: 'major', change_note: JSON.stringify({ fa: `${x.dataset} ${x.edition}`, en: `${x.dataset} ${x.edition}`, fr: `${x.dataset} ${x.edition}` }), payload_type: 'refdata@1', payload: JSON.stringify(payload), payload_hash: this.hashOf(payload),
+        meta: JSON.stringify(meta), validity: 'source-read', state: 'published', author_id: null, author_label: 'system-import', published_at: t, created_at: t, updated_at: t }).execute();
+      for (const tb of tables) for (let k = 0; k < tb.rows.length; k += 500) {
+        await trx.insertInto('plat_ref_rows').values(tb.rows.slice(k, k + 500).map((r) => ({ id: toBin(uuidv7()), version_id: vid, tbl: tb.key, code: r.code, short: r.short, name: r.name, parent: r.parent, data: JSON.stringify(r.data) }))).execute();
+      }
+      await trx.updateTable('plat_lib_versions').set({ state: 'superseded', updated_at: t }).where('item_id', '=', itemId).where('version_no', '<', no).where('state', '=', 'published').execute();
+      await trx.updateTable('plat_lib_items').set({ current_version_no: no, updated_at: t }).where('id', '=', itemId).execute();
+      return no;
+    });
+    return { versionNo, created: true, tables: tables.map((tb) => ({ key: tb.key, rows: tb.rows.length, skipped: tb.skipped, duplicates: tb.duplicates })) };
+  }
+  /* the current published version of a reference dataset (its manifest), or null when there is none */
+  private async refVersion(key: string): Promise<{ id: Buffer; versionNo: number; payload: Record<string, unknown> } | null> {
+    const r = await this.db.selectFrom('plat_lib_items as i').innerJoin('plat_lib_versions as v', (j) => j.onRef('v.item_id', '=', 'i.id').onRef('v.version_no', '=', 'i.current_version_no'))
+      .select(['v.id', 'v.version_no', 'v.payload', 'v.payload_hash']).where('i.item_key', '=', key).where('i.category', '=', 'reference-data').where('i.status', '=', 'active').where('v.state', '=', 'published').executeTakeFirst();
+    if (!r) return null;
+    const payload = json<Record<string, unknown>>(r.payload, {});
+    if (this.hashOf(payload) !== r.payload_hash) throw new ProblemException(500, 'integrity', 'Library content failed its integrity check');
+    return { id: r.id as Buffer, versionNo: Number(r.version_no), payload };
+  }
+  private refView = (r: Row) => ({ code: r.code as string, short: (r.short ?? null) as string | null, name: r.name as string, parent: (r.parent ?? null) as string | null, data: json<Record<string, string>>(r.data, {}) });
+  async refInfo(key: string) { const v = await this.refVersion(key); return v ? { key, versionNo: v.versionNo, manifest: v.payload } : null; }
+  /* a table searched: every word of the query in the name (or a code), the best first */
+  async refFind(key: string, tbl: string, q: string, limit = 30) {
+    const v = await this.refVersion(key);
+    if (!v) return null;
+    const words = q.trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    let qb = this.db.selectFrom('plat_ref_rows').selectAll().where('version_id', '=', v.id).where('tbl', '=', tbl);
+    for (const w of words) { const like = `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`; qb = qb.where((eb) => eb.or([eb('name', 'like', like), eb('code', 'like', like), eb('short', 'like', like)])); }
+    const rows = (await qb.limit(500).execute()).map(this.refView);
+    return { versionNo: v.versionNo, items: refSearch(rows, q, Math.min(Math.max(limit, 1), 100)) };
+  }
+  /* rows of a table by code, or under a parent */
+  async refGet(key: string, tbl: string, by: { codes?: string[]; parent?: string }) {
+    const v = await this.refVersion(key);
+    if (!v) return null;
+    let qb = this.db.selectFrom('plat_ref_rows').selectAll().where('version_id', '=', v.id).where('tbl', '=', tbl);
+    if (by.codes) { if (!by.codes.length) return { versionNo: v.versionNo, items: [] }; qb = qb.where('code', 'in', by.codes.slice(0, 500)); }
+    else if (by.parent !== undefined) qb = qb.where('parent', '=', by.parent);
+    else return { versionNo: v.versionNo, items: [] };
+    return { versionNo: v.versionNo, items: (await qb.orderBy('name').limit(1000).execute()).map(this.refView) };
   }
 
   /* ---------------------------------------------------------------- what companies read (published only) */

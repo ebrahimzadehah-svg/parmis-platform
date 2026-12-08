@@ -22,6 +22,9 @@ export const LIBRARY_CATEGORIES = [
   { key: 'calculation-model', module: 'library', payload: null, status: 'planned' },
   { key: 'knowledge', module: 'library', payload: null, status: 'planned' },
   { key: 'solution-pack', module: 'library', payload: null, status: 'planned' },
+  /* E-2l: a published reference dataset (e.g. the CFIHOS reference data library) that modules read directly: nothing is
+     adopted or copied into a company; its rows are kept with the version (plat_ref_rows) */
+  { key: 'reference-data', module: 'engineering', payload: 'refdata@1', status: 'available' },
 ] as const satisfies readonly LibraryCategoryDef[];
 export type LibraryCategory = (typeof LIBRARY_CATEGORIES)[number]['key'];
 export const LIBRARY_CATEGORY_KEYS = LIBRARY_CATEGORIES.map((c) => c.key) as unknown as readonly [LibraryCategory, ...LibraryCategory[]];
@@ -48,6 +51,18 @@ export const LIBRARY_PAYLOADS = {
   'procedure@1': z.strictObject({
     procKey: z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+){2}$/).max(80),
     graph: z.strictObject({ nodes: z.array(z.record(z.string(), z.unknown())).min(2).max(80), edges: z.array(z.record(z.string(), z.unknown())).min(1).max(200) }),
+  }),
+  /* E-2l: the manifest of a reference dataset; its rows are imported with the version from the publisher's own file */
+  'refdata@1': z.strictObject({
+    dataset: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/),
+    edition: z.string().trim().min(1).max(40),
+    publisher: z.string().trim().min(2).max(200),
+    sourceUrl: z.string().url().max(300),
+    sourceFile: z.string().trim().max(200),
+    sourceSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    /* who allowed PAX to offer it, as recorded by PAX staff */
+    permission: z.string().trim().min(2).max(500),
+    tables: z.array(z.strictObject({ key: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/), rows: z.number().int().min(0), sha256: z.string().regex(/^[0-9a-f]{64}$/) })).min(1).max(40),
   }),
 } as const;
 export type LibraryPayloadType = keyof typeof LIBRARY_PAYLOADS;

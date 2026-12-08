@@ -150,3 +150,67 @@ test('in Persian on a phone: the tag register reads right to left and its table 
     expect(b.x + b.width).toBeLessThanOrEqual(390);
   }
 });
+
+/* E-2l: the class from the reference library of the PAX library (the mock's reference library is made up, in the shape
+   of the CFIHOS one: no publisher's data is in PAX's code or tests) */
+test('a tag\'s class from the reference library: searched, chosen, its required documents covered by the documents mapped to them', async ({ page, request, baseURL }) => {
+  await page.goto(`/?lang=en#/eng?project=${P}&view=tags`);
+  await page.locator('[data-tag-add]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Tag number').fill('P-101A');
+  await dlg.getByLabel('Description').fill('Feed pump A');
+  /* one letter does not search; two words find the class */
+  const picker = dlg.locator('[data-ref-picker="tag-class"] input');
+  await picker.fill('p');
+  await expect(dlg.locator('[data-ref-hits]')).toHaveCount(0);
+  await picker.fill('pump centrifugal');
+  await expect(dlg.locator('[data-ref-hit]')).toHaveCount(1);
+  await dlg.locator('[data-ref-hit="RC-301"]').click();
+  await expect(dlg.locator('[data-class-chosen="RC-301"]')).toContainText('centrifugal pump');
+  /* chosen from the library, the class is not typed by hand */
+  await expect(dlg.getByLabel('Class (the client’s)')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg).toHaveCount(0);
+  const row = page.locator('[data-tag="P-101A"]');
+  await expect(row.locator('[data-tag-class="RC-301"]')).toHaveText('centrifugal pump');
+  /* the data sheet describes it, and its type is mapped to the class's data sheet type by short code */
+  const id = (await (await request.get(api(baseURL, `/engineering/projects/${P}/tags`))).json()).items[0].id;
+  await request.put(api(baseURL, '/engineering/documents/d1/tags'), { data: { tagIds: [id] } });
+  await request.put(api(baseURL, `/engineering/projects/${P}/handover-data/classes`), { data: { classes: { drawing: 'GA1' } } });
+  await page.reload();
+  await row.locator('[data-tag-class]').click();
+  const cd = page.locator('[data-class-dialog]');
+  await expect(cd).toContainText('A made-up test class');
+  await expect(cd.locator('[data-class-props] li')).toHaveCount(2);
+  await expect(cd.locator('[data-class-doc="RD-2"]')).toHaveAttribute('data-covered', 'yes');
+  await expect(cd.locator('[data-class-doc="RD-2"]')).toContainText('A-ST-DWG-001');
+  await expect(cd.locator('[data-class-doc="RD-1"]')).toHaveAttribute('data-covered', 'no');
+  await expect(cd.locator('[data-class-docs]')).toContainText('(1/3)');
+  await page.keyboard.press('Escape');
+  /* the handover data carries the class code */
+  const tables = await (await request.get(api(baseURL, '/__e2e/eng/handover-tables'))).json() as { name: string; header: string[]; rows: (string | null)[][] }[];
+  const tags = tables.find((t) => t.name === 'tags.csv')!;
+  expect(tags.rows[0]![tags.header.indexOf('tag_class_code')]).toBe('RC-301');
+  /* a code that is not in the library is refused */
+  const bad = await request.post(api(baseURL, `/engineering/projects/${P}/tags`), { data: { number: 'X-9', description: 'x', classCode: 'NOPE' } });
+  expect(JSON.stringify(await bad.json())).toContain('tag:class-code');
+});
+
+test('the client\'s document classes chosen from the reference library; without it, the class is typed by hand', async ({ page, request, baseURL }) => {
+  await page.goto(`/?lang=en#/eng?project=${P}&view=handover`);
+  await page.locator('[data-map-classes]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.locator('[data-find-doctype="drawing"]').click();
+  await dlg.locator('[data-ref-picker="document-type"] input').fill('general arrangement');
+  await dlg.locator('[data-ref-hit="RD-2"]').click();
+  await expect(dlg.getByLabel('Drawing')).toHaveValue('RD-2');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg).toHaveCount(0);
+  expect((await (await request.get(api(baseURL, `/engineering/projects/${P}/handover-data`))).json()).classes.drawing).toBe('RD-2');
+  /* a company without the reference library types the class */
+  await request.post(api(baseURL, '/__e2e/eng/reference-off'));
+  await page.goto(`/?lang=en#/eng?project=${P}&view=tags`);
+  await page.locator('[data-tag-add]').click();
+  await expect(page.getByRole('dialog').locator('[data-class-pick]')).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByLabel('Class (the client’s)')).toBeVisible();
+});

@@ -83,6 +83,34 @@ const PEOPLE = [
       console.log(`library: created ${r.created.length} (${r.created.join(', ') || '—'}), kept ${r.kept.length}`);
       return;
     }
+    if (cmd === 'refdata-import') {
+      /* E-2l: a publisher's reference dataset (refdata-sets.ts) from its own file, uploaded beside the app by
+         tools/deploy/api-staging.sh refdata; a new published library version, or nothing when the file is the same */
+      const { GlobalLibraryService } = await import('./modules/platform/public-api');
+      const { REF_DATA_SETS } = await import('./refdata-sets');
+      const { unzip } = await import('./modules/platform/application/unzip');
+      const { readFileSync } = await import('node:fs');
+      const set = REF_DATA_SETS.find((x) => x.key === process.argv[3]);
+      const file = process.argv[4] ?? '';
+      if (!set || !file) { console.error(`usage: demo.js refdata-import ${REF_DATA_SETS.map((x) => x.key).join('|')} FILE`); process.exitCode = 2; return; }
+      const bytes = readFileSync(file);
+      const r = await new GlobalLibraryService(database).importRefData({ ...set, bytes, files: unzip(bytes) });
+      console.log(`refdata ${set.key}: version ${r.versionNo}${r.created ? '' : ' (the same file: nothing imported)'}`);
+      for (const t of r.tables) console.log(`  ${t.key}: ${t.rows} rows${t.skipped ? `, ${t.skipped} without code or name` : ''}${t.duplicates ? `, ${t.duplicates} duplicates` : ''}`);
+      return;
+    }
+    if (cmd === 'refdata-find') {
+      /* E-2l, read only: the best matches of a search in one table of a published reference dataset */
+      const { GlobalLibraryService } = await import('./modules/platform/public-api');
+      const [key, tbl, ...q] = process.argv.slice(3);
+      const g = new GlobalLibraryService(database);
+      const info = await g.refInfo(key ?? '');
+      if (!info) { console.log(`refdata ${key}: no published version`); return; }
+      const r = await g.refFind(key!, tbl ?? '', q.join(' '), 10);
+      console.log(`refdata ${key} v${info.versionNo} (${String(info.manifest.edition)}), ${tbl} "${q.join(' ')}":`);
+      for (const x of r?.items ?? []) console.log(`  ${x.code}  ${x.name}${x.short ? `  [${x.short}]` : ''}`);
+      return;
+    }
     if (cmd === 'e2e-library-reset') {
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
       try { await resetE2eLibraryCompany(app, database, mig, appEnv.AUDIT_DB_NAME, E2E_CREDENTIALS); } finally { await app.close(); }

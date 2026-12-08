@@ -12,6 +12,7 @@ import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { DocumentsService } from '../../documents/public-api';
+import { LibraryService } from '../../library/public-api';
 import { EngineeringService } from './engineering.service';
 import { zipStored } from './zip';
 
@@ -24,9 +25,11 @@ const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 
 const conflict = () => new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
 const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
 
-export interface TagInput { number: string; description: string; tagClass?: string | null; discipline?: string | null }
+export interface TagInput { number: string; description: string; tagClass?: string | null; discipline?: string | null; /* E-2l */ classCode?: string | null }
+/* E-2l: the reference dataset of the PAX library that tags and document classes are taken from */
+export const REF_KEY = 'ref.cfihos-rdl';
 const tagView = (t: Row, docs: number) => ({ id: fromBin(t.id), number: t.number as string, description: t.description as string, tagClass: t.tag_class ?? null, discipline: t.discipline ?? null,
-  state: t.state as 'active' | 'void', voidReason: t.void_reason ?? null, documents: docs, version: Number(t.version) });
+  classCode: t.class_code ?? null, state: t.state as 'active' | 'void', voidReason: t.void_reason ?? null, documents: docs, version: Number(t.version) });
 
 @Injectable()
 export class TagService {
@@ -35,7 +38,16 @@ export class TagService {
     @Inject(EngineeringService) private readonly eng: EngineeringService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(LibraryService) private readonly library: LibraryService,
   ) {}
+  /* a class code given with a tag is one of the reference dataset's tag classes; its name fills an empty class */
+  private async classOf(ctx: RequestContext, code: string | null | undefined): Promise<{ code: string; name: string } | null> {
+    if (!code) return null;
+    const r = await this.library.refGet(ctx, REF_KEY, 'tag-class', { codes: [code] });
+    const row = r?.items[0];
+    if (!row) throw invalid('Choose a class of the reference library', ['tag:class-code']);
+    return { code: row.code, name: row.name };
+  }
 
   private async tagRow(ctx: RequestContext, id: string) {
     const db = this.database.tenant(ctx);
@@ -60,13 +72,14 @@ export class TagService {
   async create(ctx: RequestContext, projectId: string, b: TagInput): Promise<{ id: string }> {
     const a = await this.eng.access(ctx, projectId);
     if (!a.manage) throw denied('Managing the project\'s tags');
-    const t = { number: normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+    const cls = await this.classOf(ctx, b.classCode);
+    const t = { number: normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || cls?.name || null, discipline: b.discipline?.trim() || null };
     const others = (await a.db.selectFrom('eng_tags').select('number').where('project_id', '=', toBin(projectId)).execute()).map((x) => x.number as string);
     const issues = tagIssues(t, others);
     if (issues.length) throw invalid('The tag is not right', issues.map((x) => `tag:${x}`));
     const id = uuidv7();
     await a.db.transaction().execute(async (trx) => {
-      await trx.insertInto('eng_tags').values({ id: toBin(id), project_id: toBin(projectId), number: t.number, description: t.description, tag_class: t.tagClass, discipline: t.discipline, state: 'active', history: this.eng.hist(null, a.me, 'create', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await trx.insertInto('eng_tags').values({ id: toBin(id), project_id: toBin(projectId), number: t.number, description: t.description, tag_class: t.tagClass, class_code: cls?.code ?? null, discipline: t.discipline, state: 'active', history: this.eng.hist(null, a.me, 'create', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'engineering.tag.created', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId, changes: { number: t.number } });
     });
     return { id };
@@ -76,14 +89,15 @@ export class TagService {
     const { t: was, a } = await this.tagRow(ctx, id);
     if (!a.manage) throw denied('Managing the project\'s tags');
     if (was.state === 'void') throw new ProblemException(409, 'invalid-state', 'A void tag is not changed', {}, [{ path: 'engineering', message: 'tag:void' }]);
-    const t = { number: normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+    const cls = await this.classOf(ctx, b.classCode);
+    const t = { number: normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || cls?.name || null, discipline: b.discipline?.trim() || null };
     const others = (await a.db.selectFrom('eng_tags').select('number').where('project_id', '=', was.project_id).where('id', '!=', was.id).execute()).map((x) => x.number as string);
     const issues: string[] = tagIssues(t, others);
     if (t.number !== was.number && (await a.db.selectFrom('eng_document_tags').select('id').where('tag_id', '=', was.id).executeTakeFirst())) issues.push('renumber');
     if (issues.length) throw invalid('The tag is not right', issues.map((x) => `tag:${x}`));
     if (Number(was.version) !== b.expectedVersion) throw conflict();
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_tags').set((eb) => ({ number: t.number, description: t.description, tag_class: t.tagClass, discipline: t.discipline, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+      await trx.updateTable('eng_tags').set((eb) => ({ number: t.number, description: t.description, tag_class: t.tagClass, class_code: cls?.code ?? null, discipline: t.discipline, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
       await this.audit.record(trx, ctx, { action: 'engineering.tag.changed', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId: a.project.id, changes: { number: t.number } });
     });
   }
@@ -137,7 +151,7 @@ export class TagService {
     const links = await db.selectFrom('eng_document_tags').select(['document_id', 'tag_id']).where('project_id', '=', toBin(projectId)).execute();
     const numOf = new Map(docs.map((d) => [fromBin(d.id), d.number as string])); const tagOf = new Map(tags.map((t) => [fromBin(t.id), t.number as string]));
     const hDocs: HDoc[] = docs.map((d) => ({ number: d.number, title: d.title, docType: d.doc_type, discipline: d.discipline, originator: d.originator, clientNumber: d.client_number ?? null, cancelled: d.status === 'cancelled' }));
-    const hTags: HTag[] = tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tag_class ?? null, discipline: t.discipline ?? null, void: t.state === 'void' }));
+    const hTags: HTag[] = tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tag_class ?? null, classCode: t.class_code ?? null, discipline: t.discipline ?? null, void: t.state === 'void' }));
     const hLinks: HLink[] = links.map((l) => ({ document: numOf.get(fromBin(l.document_id))!, tag: tagOf.get(fromBin(l.tag_id))! })).filter((l) => l.document && l.tag);
     const hRevs: HRev[] = [];
     if (withFiles) {
@@ -180,5 +194,42 @@ export class TagService {
     const bytes = zipStored(tables.map((t) => ({ name: t.name, bytes: enc.encode(csv(t.header, t.rows)) })));
     await this.audit.record(a.db, ctx, { action: 'engineering.handover-data.exported', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { documents: tables[1]!.rows.length, tags: tables[0]!.rows.length } });
     return { name: `${a.project.code}-handover-data.zip`, bytes };
+  }
+
+  /* ---------------------------------------------------------------- the reference library (E-2l) */
+  /* whether the project's company reads a published reference dataset, and which */
+  async reference(ctx: RequestContext, projectId: string) {
+    await this.eng.access(ctx, projectId);
+    const info = await this.library.refInfo(ctx, REF_KEY);
+    return { available: !!info, key: REF_KEY, versionNo: info?.versionNo ?? null, edition: (info?.manifest.edition as string | undefined) ?? null, publisher: (info?.manifest.publisher as string | undefined) ?? null };
+  }
+  async referenceFind(ctx: RequestContext, projectId: string, tbl: 'tag-class' | 'document-type', q: string) {
+    await this.eng.access(ctx, projectId);
+    const r = await this.library.refFind(ctx, REF_KEY, tbl, q, 30);
+    return { items: (r?.items ?? []).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: x.parent, definition: x.data['tag class definition'] ?? x.data['document type description'] ?? null })) };
+  }
+  /* A tag's class in the reference library: its definition, the properties the class carries, and the documents it
+     requires, each said covered when a document describing this tag is of a type the project mapped to it (by code or
+     short code) */
+  async tagClass(ctx: RequestContext, id: string) {
+    const { t, a } = await this.tagRow(ctx, id);
+    if (!t.class_code) return { class: null, properties: [], documents: [] };
+    const cls = (await this.library.refGet(ctx, REF_KEY, 'tag-class', { codes: [t.class_code] }))?.items[0] ?? null;
+    if (!cls) return { class: null, properties: [], documents: [] };
+    const props = (await this.library.refGet(ctx, REF_KEY, 'tag-class-property', { parent: cls.code }))?.items ?? [];
+    const req = (await this.library.refGet(ctx, REF_KEY, 'class-document', { parent: cls.code }))?.items ?? [];
+    const types = (await this.library.refGet(ctx, REF_KEY, 'document-type', { codes: [...new Set(req.map((r) => r.data['document type CFIHOS unique code']).filter((x): x is string => !!x))] }))?.items ?? [];
+    const classes = await this.classes(a.db, fromBin(t.project_id));
+    const docTypes = (await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').select(['d.doc_type', 'd.number']).where('l.tag_id', '=', t.id).where('d.status', '!=', 'cancelled').execute());
+    const mapped = docTypes.map((d) => ({ number: d.number as string, code: (classes[d.doc_type as string] ?? '').trim().toLowerCase() })).filter((d) => d.code);
+    return {
+      class: { code: cls.code, name: cls.name, parent: cls.parent, definition: cls.data['tag class definition'] ?? null },
+      properties: props.map((p) => ({ code: p.data['property CFIHOS unique code'] ?? p.code, name: p.name, unit: p.data['SI unit of measure name'] ?? null })),
+      documents: req.map((r) => {
+        const code = r.data['document type CFIHOS unique code'] ?? ''; const ty = types.find((x) => x.code === code);
+        const keys = [code, ty?.short ?? ''].filter(Boolean).map((k) => k.toLowerCase());
+        return { code, name: r.name, short: ty?.short ?? null, by: mapped.filter((m) => keys.includes(m.code)).map((m) => m.number) };
+      }),
+    };
   }
 }

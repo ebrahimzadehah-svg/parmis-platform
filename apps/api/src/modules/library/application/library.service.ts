@@ -55,6 +55,14 @@ export class LibraryService {
     return { validity: shownValidity(v.validity, v.review?.nextReviewOn ?? meta.reviewDueOn ?? null, meta.validUntil ?? null, this.today()), validityBy: v.by, validityJurisdiction: v.review?.jurisdiction ?? null };
   }
 
+  /* ---------------------------------------------------------------- reference data (E-2l) */
+  /* A published reference dataset, read by the modules of its category for a company that has them: nothing is
+     adopted or copied, and the module checks its own access to the record it serves */
+  private async refAllowed(ctx: RequestContext): Promise<boolean> { return (await this.entitled(ctx)).has(libraryCategory('reference-data')!.module); }
+  async refInfo(ctx: RequestContext, key: string) { return (await this.refAllowed(ctx)) ? this.global.refInfo(key) : null; }
+  async refFind(ctx: RequestContext, key: string, tbl: string, q: string, limit?: number) { return (await this.refAllowed(ctx)) ? this.global.refFind(key, tbl, q, limit) : null; }
+  async refGet(ctx: RequestContext, key: string, tbl: string, by: { codes?: string[]; parent?: string }) { return (await this.refAllowed(ctx)) ? this.global.refGet(key, tbl, by) : null; }
+
   /* ---------------------------------------------------------------- what PAX offers this company */
   async catalog(ctx: RequestContext) {
     const db = this.database.tenant(ctx);

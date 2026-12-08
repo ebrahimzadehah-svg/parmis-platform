@@ -64,12 +64,12 @@ describe('tag register and structured handover (E-2k)', () => {
       docs: [D({ number: 'B-1', docType: 'drawing', clientNumber: 'CL-77', title: 'Plan, level 1' }), D({}), D({ number: 'C-9', cancelled: true })],
       revs: [R({ code: 'A', state: 'superseded', issuedOn: '2026-10-01', clientCode: '2' }), R({ files: [{ name: 'dat.pdf', sha256: 'aa' }, { name: 'dat.xlsx', sha256: 'bb' }] }), R({ code: '1', state: 'draft', issuedOn: null }),
         R({ document: 'B-1', code: 'P1', state: 'issued', files: [] }), R({ document: 'C-9', code: '0' })],
-      tags: [T({ number: 'P-102' }), T({}), T({ number: 'X-1', void: true })],
+      tags: [T({ number: 'P-102', classCode: 'RC-301' }), T({}), T({ number: 'X-1', void: true })],
       links: [{ document: 'A-ME-DAT-001', tag: 'P-102' }, { document: 'A-ME-DAT-001', tag: 'P-101A' }, { document: 'A-ME-DAT-001', tag: 'P-101A' }, { document: 'C-9', tag: 'P-101A' }, { document: 'B-1', tag: 'X-1' }],
       classes: { drawing: 'DWG', datasheet: ' DS ' },
     });
     expect(t.map((x) => x.name)).toEqual(['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv']);
-    expect(t[0]!.rows).toEqual([['EP', 'P-101A', 'Feed pump', 'PUMP-CENTRIFUGAL', 'ME'], ['EP', 'P-102', 'Feed pump', 'PUMP-CENTRIFUGAL', 'ME']]);
+    expect(t[0]!.rows).toEqual([['EP', 'P-101A', 'Feed pump', 'PUMP-CENTRIFUGAL', null, 'ME'], ['EP', 'P-102', 'Feed pump', 'PUMP-CENTRIFUGAL', 'RC-301', 'ME']]);
     expect(t[1]!.rows).toEqual([['EP', 'A-ME-DAT-001', null, 'Pump datasheet', 'DS', 'datasheet', 'ME', 'own'], ['EP', 'B-1', 'CL-77', 'Plan, level 1', 'DWG', 'drawing', 'ME', 'own']]);
     expect(t[2]!.rows).toEqual([
       ['A-ME-DAT-001', 'A', 'superseded', 'IFC', '2026-10-01', '2', 'dat.pdf', 'aa'],

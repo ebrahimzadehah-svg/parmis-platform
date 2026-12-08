@@ -4500,6 +4500,53 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && ['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv'].every((n) => tZip.includes(n)) && tZip.includes('EP-ST-DWG-006,P-101A') && tZip.includes(',DWG,drawing,') && !tZip.includes(',P-102,'),
       JSON.stringify({ tDup, tRenumber, tLinkVoid, tOutsider, tBadClass, gaps: tData.gaps, counts: tData.counts, list: tList.map((x) => [x.number, x.state, x.documents]) }));
 
+    /* ---------- E-2l: reference data in the PAX library (made-up tables, a temporary item removed at the end) ---------- */
+    {
+      const { GlobalLibraryService } = await import('./modules/platform/public-api');
+      const { LibraryService } = await import('./modules/library/public-api');
+      const { unzip } = await import('./modules/platform/application/unzip');
+      const { zipStored } = await import('./modules/engineering/application/zip');
+      const G = app.get(GlobalLibraryService); const L = app.get(LibraryService);
+      const RKEY = `ref.selftest-${Date.now().toString(36)}`;
+      const specs = [
+        { key: 'tag-class', file: /widget class v[\d.]+\.csv$/i, code: 'unique code', name: 'class name', parent: 'parent', data: ['definition'] },
+        { key: 'class-document', file: /widget docs v[\d.]+\.csv$/i, code: ['class code', 'doc code'], parent: 'class code', name: 'doc name', data: [] },
+      ];
+      const enc = new TextEncoder();
+      const zipOf = (extra: string) => zipStored([
+        { name: 'set/widget class v1.csv', bytes: enc.encode(`parent,unique code,class name,definition\r\nmachine,W-1,spinning widget,"Turns, fast"\r\n,W-2,still widget,${extra}\r\n,,,\r\n`) },
+        { name: 'set/widget docs v1.csv', bytes: enc.encode('class code,doc code,doc name\nW-1,D-1,data sheet\nW-1,D-2,manual\n') },
+      ]);
+      const base = { key: RKEY, title: { en: 'Selftest reference', fr: 'Selftest reference', fa: 'Selftest reference' }, summary: null, tags: ['selftest'], industries: [], countries: ['INTL'],
+        dataset: 'selftest-ref', edition: '1', publisher: 'Selftest', sourceUrl: 'https://example.invalid/ref', sourceFile: 'ref.zip', permission: 'Synthetic data for the selftest', specs,
+        meta: { references: [], jurisdictions: ['INTL'], industries: [], languages: ['en' as const], dependencies: { modules: [], items: [] } } };
+      try {
+        const z1 = zipOf('first'); const r1 = await G.importRefData({ ...base, bytes: z1, files: unzip(z1) });
+        const again = await G.importRefData({ ...base, bytes: z1, files: unzip(z1) });
+        const found = await G.refFind(RKEY, 'tag-class', 'widget spin');
+        const docs = await G.refGet(RKEY, 'class-document', { parent: 'W-1' });
+        const z2 = zipOf('second'); const r2 = await G.importRefData({ ...base, bytes: z2, files: unzip(z2) });
+        const vs = await mig.selectFrom('plat_lib_versions as v').innerJoin('plat_lib_items as i', 'i.id', 'v.item_id').select(['v.version_no', 'v.state']).where('i.item_key', '=', RKEY).orderBy('v.version_no').execute();
+        const stillNow = (await G.refGet(RKEY, 'tag-class', { codes: ['W-2'] }))?.items[0]?.data.definition;
+        const handWritten = await slug(G.saveDraft(RKEY, { changeKind: 'minor', changeNote: { en: 'x', fr: 'x', fa: 'x' }, payload: {}, meta: base.meta }, uuidv7()));
+        const company = await L.refFind(ctxOf(dcc), RKEY, 'tag-class', 'still');
+        const tampered = await slug((async () => { await mig.updateTable('plat_lib_versions as v').set({ payload: sql`JSON_SET(payload, '$.edition', 'forged')` }).where('v.version_no', '=', r2.versionNo).where('v.item_id', '=', (await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', RKEY).executeTakeFirstOrThrow()).id).execute(); return G.refFind(RKEY, 'tag-class', 'widget'); })());
+        record('library E-2l: a reference dataset is imported from its publisher\'s file as a published version with its rows (empty lines no rows); the same file again imports nothing; a new file is the next version and the earlier one is superseded; it is never written by hand; a changed manifest is not served; a company of its module reads it (ADR-089, ADR-054)',
+          r1.created && r1.versionNo === 1 && r1.tables.find((t) => t.key === 'tag-class')?.rows === 2 && !again.created && again.versionNo === 1
+          && found?.items.map((x) => x.code).join() === 'W-1' && docs?.items.map((x) => x.code).join() === 'W-1|D-1,W-1|D-2'
+          && r2.versionNo === 2 && vs.map((v) => `${v.version_no}:${v.state}`).join() === '1:superseded,2:published' && stillNow === 'second'
+          && handWritten === 'imported-only' && tampered === 'integrity' && company?.items.map((x) => x.code).join() === 'W-2',
+          JSON.stringify({ r1, again: again.created, found: found?.items.map((x) => x.code), docs: docs?.items.map((x) => x.code), r2: r2.versionNo, vs, stillNow, handWritten, tampered, company: company?.items.map((x) => x.code) }));
+      } finally {
+        const it = await mig.selectFrom('plat_lib_items').select('id').where('item_key', '=', RKEY).executeTakeFirst();
+        if (it) {
+          const vids = (await mig.selectFrom('plat_lib_versions').select('id').where('item_id', '=', it.id).execute()).map((v) => v.id);
+          if (vids.length) await mig.deleteFrom('plat_ref_rows').where('version_id', 'in', vids).execute();
+          await mig.deleteFrom('plat_lib_versions').where('item_id', '=', it.id).execute(); await mig.deleteFrom('plat_lib_items').where('id', '=', it.id).execute();
+        }
+      }
+    }
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { z } from 'zod';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
@@ -9,7 +9,7 @@ import { TagService } from '../application/tag.service';
 /* The tag register and the structured handover, E-2k (ADR-089): the service checks the project's engineering permissions */
 const uuid = z.string().uuid();
 const id = new ZodPipe(uuid);
-const tag = z.strictObject({ number: z.string().max(80), description: z.string().max(300), tagClass: z.string().max(80).nullable().optional(), discipline: z.string().max(10).nullable().optional() });
+const tag = z.strictObject({ number: z.string().max(80), description: z.string().max(300), tagClass: z.string().max(80).nullable().optional(), discipline: z.string().max(10).nullable().optional(), classCode: z.string().max(120).nullable().optional() });
 const version = { expectedVersion: z.number().int().min(1) };
 type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown };
 
@@ -23,6 +23,10 @@ export class TagController {
   @Post('tags/:id/void') @Authenticated() @HttpCode(204) async void(@Ctx() ctx: RequestContext, @Param('id', id) t: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().max(300), ...version }))) b: { reason: string; expectedVersion: number }) { await this.tags.void(ctx, t, b); }
   @Get('documents/:id/tags') @Authenticated() ofDocument(@Ctx() ctx: RequestContext, @Param('id', id) d: string) { return this.tags.ofDocument(ctx, d); }
   @Put('documents/:id/tags') @Authenticated() @HttpCode(204) async setDocumentTags(@Ctx() ctx: RequestContext, @Param('id', id) d: string, @Body(new ZodPipe(z.strictObject({ tagIds: z.array(uuid).max(500) }))) b: { tagIds: string[] }) { await this.tags.setDocumentTags(ctx, d, b.tagIds); }
+  /* E-2l: the reference library of the PAX library (CFIHOS RDL) */
+  @Get('projects/:id/reference') @Authenticated() reference(@Ctx() ctx: RequestContext, @Param('id', id) p: string) { return this.tags.reference(ctx, p); }
+  @Get('projects/:id/reference/:tbl') @Authenticated() referenceFind(@Ctx() ctx: RequestContext, @Param('id', id) p: string, @Param('tbl', new ZodPipe(z.enum(['tag-class', 'document-type']))) tbl: 'tag-class' | 'document-type', @Query('q', new ZodPipe(z.string().max(100).default(''))) q: string) { return this.tags.referenceFind(ctx, p, tbl, q); }
+  @Get('tags/:id/class') @Authenticated() tagClass(@Ctx() ctx: RequestContext, @Param('id', id) t: string) { return this.tags.tagClass(ctx, t); }
   @Get('projects/:id/handover-data') @Authenticated() data(@Ctx() ctx: RequestContext, @Param('id', id) p: string) { return this.tags.data(ctx, p); }
   @Put('projects/:id/handover-data/classes') @Authenticated() @HttpCode(204) async classes(@Ctx() ctx: RequestContext, @Param('id', id) p: string, @Body(new ZodPipe(z.strictObject({ classes: z.record(z.string().max(30), z.string().max(60)) }))) b: { classes: Record<string, string> }) { await this.tags.saveClasses(ctx, p, b.classes); }
   @Get('projects/:id/handover-data/zip') @Authenticated()

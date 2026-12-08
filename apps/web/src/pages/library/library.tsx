@@ -27,7 +27,8 @@ interface Mine { items: { key: string; category: string; module: string; title: 
    reader may open is counted) */
 interface RecallGroup { versionNo: number; reason: string | null; at: string | null; current: boolean; total: number; items: { label: string; link: string | null }[]; offset: number }
 interface FormField { key: string; type: string; label?: Partial<L3>; required?: boolean; columns?: FormField[] }
-interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[]; definition?: { fields: FormField[] }; graph?: { nodes: { id: string; kind: string; name: Partial<L3> }[] } } } }
+interface Preview { item: { key: string; title: L3; summary: L3 | null; category: string }; version: { versionNo: number; changeNote: L3 | null; payload: { sections?: { title: string; items: { id: string; text: string; type: string }[] }[]; definition?: { fields: FormField[] }; graph?: { nodes: { id: string; kind: string; name: Partial<L3> }[] };
+  /* E-2l: a reference dataset's manifest */ edition?: string; publisher?: string; sourceUrl?: string; sourceFile?: string; sourceSha256?: string; permission?: string; tables?: { key: string; rows: number }[] } } }
 
 export const VALIDITY_TONE: Record<ShownValidity, Tone> = { draft: 'warning', 'source-read': 'info', tested: 'info', 'specialist-confirmed': 'success', 'confirmed-with-remarks': 'success', rejected: 'danger', 'review-due': 'warning', expired: 'danger' };
 /* AUD-001: the reason PAX gave, then the records still in progress on that version, all of them on request (page by
@@ -166,6 +167,18 @@ function PreviewDialog({ item, canManage, onClose }: { item: Offered; canManage:
                 {p.version.payload.definition && <FormFields fields={p.version.payload.definition.fields} />}
                 {p.version.payload.graph && <ProcedureStages nodes={p.version.payload.graph.nodes} />}
                 {item.category === 'form' && <p className="text-xs text-fg-2">{L.formFirstUse}</p>}
+                {item.category === 'reference-data' && p.version.payload.tables && (
+                  <div className="grid gap-2 text-sm" data-refdata-manifest>
+                    <p className="text-xs text-fg-2">{L.refUse}</p>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                      <dt className="text-fg-3">{L.refPublisher}</dt><dd dir="ltr">{p.version.payload.publisher} · {p.version.payload.edition}</dd>
+                      <dt className="text-fg-3">{L.refSource}</dt><dd dir="ltr" className="break-all">{p.version.payload.sourceUrl} ({p.version.payload.sourceFile})</dd>
+                      <dt className="text-fg-3">SHA-256</dt><dd dir="ltr" className="num break-all">{p.version.payload.sourceSha256}</dd>
+                      <dt className="text-fg-3">{L.refPermission}</dt><dd dir="ltr">{p.version.payload.permission}</dd>
+                    </dl>
+                    <ul className="grid gap-0.5 text-xs">{p.version.payload.tables.map((tb) => <li key={tb.key} className="flex justify-between gap-2" data-refdata-table={tb.key}><span dir="ltr">{tb.key}</span><span className="num">{tb.rows.toLocaleString()}</span></li>)}</ul>
+                  </div>
+                )}
                 {(p.version.payload.sections ?? []).map((s, si) => (
                   <section key={si} className="rounded-xl border border-line">
                     <h3 className="border-b border-line bg-surface-2 px-3 py-2 text-sm font-semibold">{s.title} <span className="text-2xs font-normal text-fg-2">· {fill(L.items, { n: String(s.items.length) })}</span></h3>
@@ -175,9 +188,10 @@ function PreviewDialog({ item, canManage, onClose }: { item: Offered; canManage:
               </div>
             )}</Loaded>
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {item.category === 'reference-data' ? <Badge tone="info" data-refdata-direct>{L.refDirect}</Badge> : <>
               {!canManage && !item.adopted && <span className="me-auto text-xs text-fg-2">{L.manageOnly}</span>}
               {item.adopted ? <Badge tone={UPDATE_TONE[item.adopted.state]}>{fill(L.adopted, { v: String(item.adopted.versionNo) })}</Badge>
-                : canManage && <Button variant="primary" data-testid="library-adopt" onClick={() => setAdopting(true)}>{L.adopt}</Button>}
+                : canManage && <Button variant="primary" data-testid="library-adopt" onClick={() => setAdopting(true)}>{L.adopt}</Button>}</>}
             </div>
           </div>
         </DialogContent>

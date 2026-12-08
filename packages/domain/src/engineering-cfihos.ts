@@ -34,7 +34,7 @@ export function classMapIssues(m: ClassMap, types: readonly string[]): string[] 
 
 export interface HDoc { number: string; title: string; docType: string; discipline: string; originator: string; clientNumber: string | null; cancelled: boolean }
 export interface HRev { document: string; code: string; state: string; purpose: string | null; issuedOn: string | null; clientCode: string | null; files: readonly { name: string; sha256: string | null }[] }
-export interface HTag extends Tag { void: boolean }
+export interface HTag extends Tag { void: boolean; /* E-2l: the class's code in a reference dataset (e.g. the CFIHOS RDL) */ classCode?: string | null }
 export interface HLink { document: string; tag: string }
 
 /* What stops a clean handover of the data: document types in use with no class of the client's, tags without a class,
@@ -75,8 +75,8 @@ export function handoverTables(x: { project: string; docs: readonly HDoc[]; revs
   const live = new Set(docs.map((d) => d.number)); const liveTags = new Set(tags.map((t) => t.number));
   const ISSUED = ['issued', 'superseded'];
   return [
-    { name: 'tags.csv', header: ['project', 'tag_number', 'tag_description', 'tag_class', 'discipline'],
-      rows: tags.map((t) => [x.project, t.number, t.description, t.tagClass, t.discipline]) },
+    { name: 'tags.csv', header: ['project', 'tag_number', 'tag_description', 'tag_class', 'tag_class_code', 'discipline'],
+      rows: tags.map((t) => [x.project, t.number, t.description, t.tagClass, t.classCode ?? null, t.discipline]) },
     { name: 'documents.csv', header: ['project', 'document_number', 'client_document_number', 'title', 'document_class', 'pax_document_type', 'discipline', 'originator'],
       rows: docs.map((d) => [x.project, d.number, d.clientNumber, d.title, x.classes[d.docType]?.trim() || null, d.docType, d.discipline, d.originator]) },
     { name: 'document-revisions.csv', header: ['document_number', 'revision', 'state', 'purpose', 'issued_on', 'client_code', 'file_name', 'file_sha256'],

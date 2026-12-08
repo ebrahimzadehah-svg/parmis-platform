@@ -2,10 +2,10 @@
    project's tags (equipment, instruments, lines) with how many documents describe each; on a document, the tags it
    describes; on the handover page, the client's document class for each type, what still stops a clean handover of the
    data (@pax/domain dataGaps), and the data itself as four linked CSV tables in one ZIP (CFIHOS-style). */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Database, Download, Pencil, Plus, Tags, X } from 'lucide-react';
 
-import { Badge, Button, EmptyState, KpiTile, Panel, cn } from '@pax/ui';
+import { Badge, Button, Dialog, DialogContent, EmptyState, KpiTile, Panel, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -13,7 +13,7 @@ import { Alert, FormDialog, TextField, shownError } from '@/lib/ui';
 import { Loaded } from '../common';
 import { engError } from './engineering';
 
-interface TagRow { id: string; number: string; description: string; tagClass: string | null; discipline: string | null; state: 'active' | 'void'; voidReason: string | null; documents: number; version: number }
+interface TagRow { id: string; number: string; description: string; tagClass: string | null; classCode?: string | null; discipline: string | null; state: 'active' | 'void'; voidReason: string | null; documents: number; version: number }
 
 /* ---------------------------------------------------------------- the register of tags */
 export function TagsView({ projectId }: { projectId: string }) {
@@ -21,6 +21,7 @@ export function TagsView({ projectId }: { projectId: string }) {
   const G = t.eng.tg;
   const r = useResource((signal) => api<{ items: TagRow[]; can: { manage: boolean } }>('GET', `/engineering/projects/${projectId}/tags`, { signal }), [projectId], ['engineering']);
   const [q, setQ] = useState(''); const [editing, setEditing] = useState<TagRow | 'new' | null>(null); const [voiding, setVoiding] = useState<TagRow | null>(null);
+  const [showing, setShowing] = useState<TagRow | null>(null);
   return (
     <Loaded r={r}>{(d) => {
       const s = q.trim().toLowerCase();
@@ -39,7 +40,9 @@ export function TagsView({ projectId }: { projectId: string }) {
                     <tr key={x.id} className={cn('[&>td]:px-3 [&>td]:py-1.5', x.state === 'void' && 'opacity-60')} data-tag={x.number} data-tag-state={x.state}>
                       <td className="num whitespace-nowrap text-xs font-medium"><bdi dir="ltr">{x.number}</bdi></td>
                       <td className="min-w-[13rem]">{x.description}{x.state === 'void' && <span className="block text-xs text-fg-3">{G.voided}: {x.voidReason}</span>}</td>
-                      <td className="whitespace-nowrap text-xs">{x.tagClass ? <bdi dir="ltr">{x.tagClass}</bdi> : <span className="text-warning">{G.noClass}</span>}</td>
+                      <td className="whitespace-nowrap text-xs">{x.tagClass ? (x.classCode
+                        ? <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => setShowing(x)} data-tag-class={x.classCode}><bdi dir="ltr">{x.tagClass}</bdi></button>
+                        : <bdi dir="ltr">{x.tagClass}</bdi>) : <span className="text-warning">{G.noClass}</span>}</td>
                       <td className="text-xs">{x.discipline ?? '—'}</td>
                       <td className={cn('num text-end text-xs', x.state === 'active' && !x.documents && 'text-warning')}>{fmt.num(x.documents)}</td>
                       <td className="whitespace-nowrap text-end">{d.can.manage && x.state === 'active' && <>
@@ -52,6 +55,7 @@ export function TagsView({ projectId }: { projectId: string }) {
           </Panel>
           {editing && <TagDialog projectId={projectId} tag={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
           {voiding && <VoidDialog tag={voiding} onClose={() => setVoiding(null)} />}
+          {showing && <ClassDialog tag={showing} onClose={() => setShowing(null)} />}
         </div>
       );
     }}</Loaded>
@@ -61,14 +65,16 @@ export function TagsView({ projectId }: { projectId: string }) {
 function TagDialog({ projectId, tag, onClose }: { projectId: string; tag: TagRow | null; onClose: () => void }) {
   const { t } = useT();
   const G = t.eng.tg;
+  const ref = useReference(projectId);
   const [number, setNumber] = useState(tag?.number ?? ''); const [description, setDescription] = useState(tag?.description ?? '');
   const [tagClass, setTagClass] = useState(tag?.tagClass ?? ''); const [discipline, setDiscipline] = useState(tag?.discipline ?? '');
+  const [classCode, setClassCode] = useState<string | null>(tag?.classCode ?? null);
   const [err, setErr] = useState<string | null>(null);
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={tag ? fill(G.editTitle, { n: tag.number }) : G.add} submitLabel={t.common.save} canSubmit={!!number.trim() && !!description.trim()}
       onSubmit={async () => {
         setErr(null);
-        const body = { number: number.trim(), description: description.trim(), tagClass: tagClass.trim() || null, discipline: discipline.trim() || null };
+        const body = { number: number.trim(), description: description.trim(), tagClass: tagClass.trim() || null, discipline: discipline.trim() || null, classCode };
         try { if (tag) await api('PUT', `/engineering/tags/${tag.id}`, { body: { ...body, expectedVersion: tag.version } }); else await api('POST', `/engineering/projects/${projectId}/tags`, { body }); }
         catch (e) { setErr(engError(t, e)); throw shownError(e); }
         invalidate('engineering'); onClose();
@@ -76,9 +82,83 @@ function TagDialog({ projectId, tag, onClose }: { projectId: string; tag: TagRow
       {err && <Alert tone="danger">{err}</Alert>}
       <TextField label={G.number} value={number} onChange={setNumber} maxLength={60} dir="ltr" hint={G.numberHelp} />
       <TextField label={G.description} value={description} onChange={setDescription} maxLength={200} />
-      <TextField label={G.tagClass} value={tagClass} onChange={setTagClass} maxLength={60} dir="ltr" optional hint={G.classHelp} />
+      {/* E-2l: the class from the reference library of the PAX library, when the company has it */}
+      {ref?.available && (
+        <div className="grid gap-1" data-class-pick>
+          <p className="text-xs font-medium text-fg-2">{fill(G.fromRef, { e: ref.edition ?? '' })}</p>
+          {classCode ? (
+            <div className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/5 px-2 py-1.5 text-sm" data-class-chosen={classCode}>
+              <span className="flex-1"><bdi dir="ltr">{tagClass}</bdi> <span className="num text-xs text-fg-3" dir="ltr">{classCode}</span></span>
+              <Button size="sm" variant="ghost" onClick={() => { setClassCode(null); setTagClass(''); }} aria-label={G.clearClass} data-class-clear><X className="size-3.5" /></Button>
+            </div>
+          ) : <RefPicker projectId={projectId} tbl="tag-class" label={G.findClass} onPick={(x) => { setClassCode(x.code); setTagClass(x.name); }} />}
+        </div>
+      )}
+      {!classCode && <TextField label={G.tagClass} value={tagClass} onChange={setTagClass} maxLength={60} dir="ltr" optional hint={G.classHelp} />}
       <TextField label={G.discipline} value={discipline} onChange={setDiscipline} maxLength={10} dir="ltr" optional />
     </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- the reference library (E-2l) */
+interface RefState { available: boolean; key: string; versionNo: number | null; edition: string | null; publisher: string | null }
+export function useReference(projectId: string): RefState | null {
+  const r = useResource((signal) => api<RefState>('GET', `/engineering/projects/${projectId}/reference`, { signal }), [projectId], ['engineering']);
+  return r.data ?? null;
+}
+interface RefHit { code: string; short: string | null; name: string; parent: string | null; definition: string | null }
+/* a search in one table of the reference library: what is typed, after a pause, the best matches to choose from */
+export function RefPicker({ projectId, tbl, label, onPick }: { projectId: string; tbl: 'tag-class' | 'document-type'; label: string; onPick: (x: RefHit) => void }) {
+  const { t } = useT();
+  const G = t.eng.tg;
+  const [q, setQ] = useState(''); const [d, setD] = useState('');
+  useEffect(() => { const h = setTimeout(() => setD(q.trim()), 250); return () => clearTimeout(h); }, [q]);
+  const r = useResource((signal) => (d.length < 2 ? Promise.resolve({ items: [] as RefHit[] }) : api<{ items: RefHit[] }>('GET', `/engineering/projects/${projectId}/reference/${tbl}?q=${encodeURIComponent(d)}`, { signal })), [projectId, tbl, d], ['engineering']);
+  return (
+    <div className="grid gap-1" data-ref-picker={tbl}>
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={label} aria-label={label} dir="ltr" className="h-9 w-full rounded-lg border border-line-input bg-surface px-2 text-sm" />
+      {d.length >= 2 && (
+        <ul className="max-h-56 overflow-auto rounded-lg border border-line" data-ref-hits>
+          {(r.data?.items ?? []).length === 0 ? <li className="px-2 py-1.5 text-xs text-fg-3">{r.loading ? '…' : G.noHit}</li> : r.data!.items.map((x) => (
+            <li key={x.code}><button type="button" className="grid w-full gap-0.5 px-2 py-1.5 text-start hover:bg-surface-2" onClick={() => { onPick(x); setQ(''); }} data-ref-hit={x.code}>
+              <span className="text-sm" dir="ltr">{x.name}{x.short && <span className="num ms-1 text-xs text-fg-3">{x.short}</span>}</span>
+              {x.definition && <span className="line-clamp-2 text-2xs text-fg-2" dir="ltr">{x.definition}</span>}
+            </button></li>))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* a tag's class: its definition, its properties, and the documents it requires with who covers each */
+interface ClassInfo { class: { code: string; name: string; parent: string | null; definition: string | null } | null; properties: { code: string; name: string; unit: string | null }[]; documents: { code: string; name: string; short: string | null; by: string[] }[] }
+function ClassDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const G = t.eng.tg;
+  const r = useResource((signal) => api<ClassInfo>('GET', `/engineering/tags/${tag.id}/class`, { signal }), [tag.id], ['engineering']);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={fill(G.classOf, { n: tag.number })} closeLabel={t.common.close} className="w-[min(680px,calc(100vw-32px))]">
+        <div className="max-h-[70vh] overflow-y-auto p-5 pt-3" data-class-dialog>
+        <Loaded r={r}>{(d) => !d.class ? <p className="text-sm text-fg-3">{G.noRefClass}</p> : (
+          <div className="grid gap-3 text-sm">
+            <div><p className="font-medium" dir="ltr">{d.class.name} <span className="num text-xs text-fg-3">{d.class.code}</span></p>
+              {d.class.parent && <p className="text-xs text-fg-2" dir="ltr">{d.class.parent} › {d.class.name}</p>}
+              {d.class.definition && <p className="mt-1 text-fg-2" dir="ltr">{d.class.definition}</p>}</div>
+            <div data-class-docs><p className="mb-1 text-xs font-medium text-fg-2">{G.requiredDocs} ({fmt.num(d.documents.filter((x) => x.by.length).length)}/{fmt.num(d.documents.length)})</p>
+              {d.documents.length === 0 ? <p className="text-xs text-fg-3">—</p> : <ul className="grid gap-1">{d.documents.map((x) => (
+                <li key={x.code} className="flex flex-wrap items-center gap-2" data-class-doc={x.code} data-covered={x.by.length ? 'yes' : 'no'}>
+                  <Badge tone={x.by.length ? 'success' : 'warning'}>{x.by.length ? G.covered : G.missingDoc}</Badge>
+                  <span dir="ltr">{x.name}</span>{x.by.length > 0 && <span className="num text-xs text-fg-3" dir="ltr">{x.by.join(', ')}</span>}
+                </li>))}</ul>}</div>
+            <div data-class-props><p className="mb-1 text-xs font-medium text-fg-2">{G.properties} ({fmt.num(d.properties.length)})</p>
+              <ul className="flex flex-wrap gap-1">{d.properties.map((p) => <li key={p.code} className="rounded border border-line px-1.5 py-0.5 text-xs" dir="ltr">{p.name}{p.unit && <span className="text-fg-3"> ({p.unit})</span>}</li>)}</ul></div>
+            <p className="text-2xs text-fg-3">{G.refSource}</p>
+          </div>
+        )}</Loaded>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -196,6 +276,7 @@ function ClassesDialog({ projectId, d, onClose }: { projectId: string; d: Data; 
   const G = t.eng.tg;
   const types = [...new Set([...d.types, ...Object.keys(d.classes)])];
   const [m, setM] = useState<Record<string, string>>({ ...d.classes });
+  const ref = useReference(projectId); const [finding, setFinding] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={G.classes} description={G.classesHelp} submitLabel={t.common.save}
@@ -207,7 +288,13 @@ function ClassesDialog({ projectId, d, onClose }: { projectId: string; d: Data; 
       }}>
       {err && <Alert tone="danger">{err}</Alert>}
       {types.length === 0 ? <p className="text-sm text-fg-3">{G.noTypes}</p> : types.map((k) => (
-        <TextField key={k} label={(t.eng.types as Record<string, string>)[k] ?? k} value={m[k] ?? ''} onChange={(v) => setM((x) => ({ ...x, [k]: v }))} maxLength={30} dir="ltr" optional />
+        <div key={k} className="grid gap-1">
+          <TextField label={(t.eng.types as Record<string, string>)[k] ?? k} value={m[k] ?? ''} onChange={(v) => setM((x) => ({ ...x, [k]: v }))} maxLength={30} dir="ltr" optional />
+          {/* E-2l: or chosen from the reference library's document types */}
+          {ref?.available && (finding === k
+            ? <RefPicker projectId={projectId} tbl="document-type" label={G.findDocType} onPick={(x) => { setM((y) => ({ ...y, [k]: x.code })); setFinding(null); }} />
+            : <button type="button" className="justify-self-start text-xs text-accent hover:underline" onClick={() => setFinding(k)} data-find-doctype={k}>{fill(G.findIn, { e: ref.edition ?? '' })}</button>)}
+        </div>
       ))}
     </FormDialog>
   );

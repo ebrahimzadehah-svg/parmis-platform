@@ -22,11 +22,12 @@ import { platformLibraryForms } from './migrations/0065_platform_library_forms';
 import { platformLibraryProcedures } from './migrations/0066_platform_library_procedures';
 import { platformLibraryRecall } from './migrations/0067_platform_library_recall';
 import { platformStaffModule } from './migrations/0070_platform_staff_module';
+import { platformReferenceData } from './migrations/0131_platform_reference_data';
 import { GlobalLibraryService } from './application/library.service';
 
 export const platformModule: PaxModule = {
   manifest,
   controllers: [HealthController],
   providers: [PlatformService, CatalogueService, StaffService, GlobalLibraryService, { provide: ENTITLEMENT_SOURCE, useExisting: PlatformService }],
-  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn, '0017_platform_flexible_catalogue': platformFlexibleCatalogue, '0030_platform_enterprise_catalogue': platformEnterpriseCatalogue, '0035_platform_releases': platformReleases, '0055_platform_quality': platformQuality, '0060_platform_rate_windows': platformRateWindows, '0061_platform_library': platformLibrary, '0063_platform_library_module': platformLibraryModule, '0065_platform_library_forms': platformLibraryForms, '0066_platform_library_procedures': platformLibraryProcedures, '0067_platform_library_recall': platformLibraryRecall, '0070_platform_staff_module': platformStaffModule },
+  migrations: { ...spikeMigrations, '0004_platform_core': platformCore, '0011_platform_risk_module': platformRiskModule, '0014_platform_staff': platformStaff, '0015_platform_provisioning': platformProvisioning, '0016_platform_provisioning_column': platformProvisioningColumn, '0017_platform_flexible_catalogue': platformFlexibleCatalogue, '0030_platform_enterprise_catalogue': platformEnterpriseCatalogue, '0035_platform_releases': platformReleases, '0055_platform_quality': platformQuality, '0060_platform_rate_windows': platformRateWindows, '0061_platform_library': platformLibrary, '0063_platform_library_module': platformLibraryModule, '0065_platform_library_forms': platformLibraryForms, '0066_platform_library_procedures': platformLibraryProcedures, '0067_platform_library_recall': platformLibraryRecall, '0070_platform_staff_module': platformStaffModule, '0131_platform_reference_data': platformReferenceData },
 };

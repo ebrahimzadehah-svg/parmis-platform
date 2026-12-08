@@ -15,6 +15,8 @@
 #                                          api/, .well-known/ and robots.txt stay; owner-IP rule kept)
 #   tools/deploy/api-staging.sh demo owner-roles   safety officer and site manager roles for the owner in the demo company
 #   tools/deploy/api-staging.sh demo release-beta MODULE...   business modules from coming soon to beta (catalogue checks apply)
+#   tools/deploy/api-staging.sh refdata ref.<dataset> FILE   a publisher's reference dataset into the library (E-2l; the file stays out of the repo)
+#   tools/deploy/api-staging.sh refdata-find ref.<dataset> TABLE "WORDS"   read only: the best matches in one table
 #   tools/deploy/api-staging.sh demo staff EMAIL [NAME]   console owner account; a setup link is e-mailed (address must be allowlisted)
 #   tools/deploy/api-staging.sh backup install|key FILE|run|list   nightly encrypted backup (tools/ops/backup; OA-2)
 #   tools/deploy/api-staging.sh design-review   build apps/design-review and publish it at /preview/app-design/ (owner IP only)
@@ -178,6 +180,19 @@ cmd_demo() {
   esac
 }
 
+# E-2l: a publisher's reference dataset (apps/api/src/refdata-sets.ts) into the PAX library, from its own file: copied
+# beside the API (never under the public web folder, never into the repository), imported by the current release as a new
+# published version (the same file again imports nothing), then removed from the host (its SHA-256 stays in the library).
+cmd_refdata() {
+  local key="${1:-}" file="${2:-}"
+  [[ "$key" =~ ^ref\.[a-z0-9-]+$ && -f "$file" ]] || { echo "usage: $0 refdata ref.<dataset> FILE" >&2; exit 2; }
+  local name; name="$(basename "$file")"
+  [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "refdata: the file name has letters, digits, dot, dash and underscore only" >&2; exit 2; }
+  remote "mkdir -p ~/$APP/refdata && chmod 700 ~/$APP/refdata"
+  rsync -a -e "ssh $SSH_OPTS" "$file" "$HOST:$APP/refdata/$name"
+  remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js refdata-import '$key' 'refdata/$name'; s=\$?; rm -f 'refdata/$name'; exit \$s"
+}
+
 WEB="sites/staging/public/app"
 cmd_web() {
   cd "$ROOT"
@@ -321,6 +336,9 @@ case "${1:-}" in
   status) cmd_status ;;
   selftest) cmd_selftest ;;
   demo) cmd_demo "${2:-}" "${3:-}" "${4:-}" ;;
+  refdata) cmd_refdata "${2:-}" "${3:-}" ;;
+  refdata-find) [[ "${2:-}" =~ ^ref\.[a-z0-9-]+$ && "${3:-}" =~ ^[a-z-]+$ && "${4:-}" =~ ^[A-Za-z0-9\ -]+$ ]] || { echo "usage: $0 refdata-find ref.<dataset> TABLE WORDS" >&2; exit 2; }
+    remote "cd ~/$APP && $NODE_BIN dist/demo.js refdata-find '$2' '$3' '$4'" ;;
   console-web) cmd_console_web ;;
   release) cmd_release ;;
   check-main-domain) check_main_domain ;;
@@ -328,5 +346,5 @@ case "${1:-}" in
   design-review) cmd_design_review ;;
   console) cmd_console ;;
   backup) cmd_backup "${2:-}" "${3:-}" ;;
-  *) sed -n '2,23p' "$0"; exit 2 ;;
+  *) sed -n '2,25p' "$0"; exit 2 ;;
 esac
