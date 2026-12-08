@@ -16,7 +16,7 @@ const hist = (step, note = null) => ({ at: new Date().toISOString(), by: U1, ste
 let S;
 function fresh() {
   seq = 100;
-  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0, rules: [], copies: [] };
+  S = { sigs: [], settings: settings0(), docs: [], revs: [], trs: [], lines: [], comments: [], files: {}, trNo: 0, pkgs: [], ins: [], inLines: [], inNo: 0, qs: [], qNo: 0, trends: [], blobs: {}, books: [], hoNo: 0, rules: [], copies: [], tags: [], docTags: [], classes: {} };
   /* one drawing already usable for construction, one specification with the client, so the home is not empty */
   const d1 = { id: 'd1', number: 'A-ST-DWG-001', title: 'نقشه‌ی فونداسیون', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 3, plannedOn: '2026-06-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
   const d2 = { id: 'd2', number: 'A-ME-SPC-002', title: 'مشخصات فنی تهویه', discipline: 'ME', docType: 'specification', originator: 'own', weight: 1, plannedOn: '2026-07-01', clientApproval: true, status: 'active', cancelReason: null, history: [hist('register')], version: 1 };
@@ -492,4 +492,34 @@ export const distributionRoutes = [
     if (b.expectedVersion !== c.version) return problem(409, 'version-conflict', 'Changed');
     Object.assign(c, { ackOn: on, ackBy: U1, ackRef: c.userId ? null : (b.ref ?? null), version: c.version + 1 }); return [204, null];
   }],
+];
+
+/* E-2k: the tag register and the structured handover, by the real domain rules (@pax/domain engineering-cfihos) */
+const tagView = (t) => ({ ...t, documents: S.docTags.filter((l) => l.tagId === t.id && S.docs.find((d) => d.id === l.documentId)?.status !== 'cancelled').length });
+const hFacts = () => {
+  const hDocs = S.docs.map((d) => ({ number: d.number, title: d.title, docType: d.docType, discipline: d.discipline, originator: d.originator ?? 'own', clientNumber: d.clientNumber ?? null, cancelled: d.status === 'cancelled' }));
+  const hTags = S.tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tagClass, discipline: t.discipline, void: t.state === 'void' }));
+  const hLinks = S.docTags.map((l) => ({ document: S.docs.find((d) => d.id === l.documentId)?.number, tag: S.tags.find((t) => t.id === l.tagId)?.number })).filter((l) => l.document && l.tag);
+  const hRevs = S.revs.filter((r) => r.state === 'issued' || r.state === 'superseded').map((r) => ({ document: S.docs.find((d) => d.id === r.documentId).number, code: r.code, state: r.state, purpose: r.purpose ?? null, issuedOn: r.issuedOn ?? null, clientCode: r.clientCode ?? null, files: (S.files[r.id] ?? []).map((f) => ({ name: f.name, sha256: f.sha256 ?? null })) }));
+  return { hDocs, hTags, hLinks, hRevs };
+};
+export const tagRoutes = [
+  ['GET', /^\/engineering\/projects\/[^/]+\/tags$/, () => [200, { items: [...S.tags].sort((a, b) => (a.number < b.number ? -1 : 1)).map(tagView), can: { manage: true } }]],
+  ['POST', /^\/engineering\/projects\/[^/]+\/tags$/, (_u, raw) => { const b = body(raw); const t = { number: dom.normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+    const is = dom.tagIssues(t, S.tags.map((x) => x.number)); if (is.length) return problem(400, 'validation', 'The tag is not right', is.map((x) => `tag:${x}`));
+    const id = nid('tag'); S.tags.push({ id, ...t, state: 'active', voidReason: null, version: 1 }); return [201, { id }]; }],
+  ['PUT', /^\/engineering\/tags\/[^/]+$/, (u, raw) => { const was = S.tags.find((x) => x.id === u.split('/').pop()); const b = body(raw); const t = { number: dom.normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+    const is = dom.tagIssues(t, S.tags.filter((x) => x.id !== was.id).map((x) => x.number)); if (t.number !== was.number && S.docTags.some((l) => l.tagId === was.id)) is.push('renumber');
+    if (is.length) return problem(400, 'validation', 'The tag is not right', is.map((x) => `tag:${x}`)); Object.assign(was, t); was.version++; return [204, null]; }],
+  ['POST', /^\/engineering\/tags\/[^/]+\/void$/, (u, raw) => { const t = S.tags.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (!b.reason?.trim()) return problem(400, 'validation', 'Why', ['tag:reason']); Object.assign(t, { state: 'void', voidReason: b.reason.trim() }); t.version++; return [204, null]; }],
+  ['GET', /^\/engineering\/documents\/[^/]+\/tags$/, (u) => { const id = u.split('/')[3]; return [200, { items: S.docTags.filter((l) => l.documentId === id).map((l) => S.tags.find((t) => t.id === l.tagId)).sort((a, b) => (a.number < b.number ? -1 : 1)).map((t) => ({ ...t, documents: 0 })), can: { manage: true } }]; }],
+  ['PUT', /^\/engineering\/documents\/[^/]+\/tags$/, (u, raw) => { const id = u.split('/')[3]; const b = body(raw);
+    if (b.tagIds.some((x) => S.tags.find((t) => t.id === x)?.state !== 'active')) return problem(400, 'validation', 'Only active tags', ['tag:link']);
+    S.docTags = [...S.docTags.filter((l) => l.documentId !== id), ...[...new Set(b.tagIds)].map((tagId) => ({ documentId: id, tagId }))]; return [204, null]; }],
+  ['GET', /^\/engineering\/projects\/[^/]+\/handover-data$/, () => { const f = hFacts(); const live = f.hDocs.filter((d) => !d.cancelled);
+    return [200, { classes: S.classes, types: [...new Set(live.map((d) => d.docType))].sort(), gaps: dom.dataGaps({ docs: f.hDocs, tags: f.hTags, links: f.hLinks, classes: S.classes }), counts: { documents: live.length, tags: f.hTags.filter((t) => !t.void).length, links: f.hLinks.length }, can: { manage: true } }]; }],
+  ['PUT', /^\/engineering\/projects\/[^/]+\/handover-data\/classes$/, (_u, raw) => { const b = body(raw); const clean = Object.fromEntries(Object.entries(b.classes).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+    const bad = dom.classMapIssues(clean, dom.DOC_TYPES); if (bad.length) return problem(400, 'validation', 'A class code', bad.map((x) => `class:${x}`)); S.classes = clean; return [204, null]; }],
+  /* what the ZIP holds (the mock serves no ZIP): its four tables, as the server builds them */
+  ['GET', /^\/__e2e\/eng\/handover-tables$/, () => { const f = hFacts(); return [200, dom.handoverTables({ project: 'A', docs: f.hDocs, revs: f.hRevs, tags: f.hTags, links: f.hLinks, classes: S.classes })]; }],
 ];

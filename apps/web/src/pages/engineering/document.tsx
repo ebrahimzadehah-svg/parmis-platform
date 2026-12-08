@@ -20,6 +20,7 @@ import { FileChips, FilesInput } from '../forms/files';
 import { Loaded } from '../common';
 import { VendorReviewPanel } from './vendor';
 import { DocumentQueries } from './queries';
+import { DocumentTags } from './tags';
 import { codeLabel, codeTone, DocumentDialog, engError, STATUS_TONE, type Comment, type Construction, type ReviewStatus, type Settings } from './engineering';
 
 interface Step { at: string; by: string; step: string; note: string | null }
@@ -109,6 +110,8 @@ export function EngDocumentPage({ id }: { id: string }) {
             {d.vendorReview && d.can.approve && doc.status === 'active' && <VendorReviewPanel revisionId={d.vendorReview.revisionId} version={d.vendorReview.version} code={latest?.code ?? ''} codes={d.settings.codes} />}
             {err && <Alert>{err}</Alert>}
             <DocumentQueries documentId={doc.id} />
+            {/* E-2k: the tags this document describes */}
+            <DocumentTags documentId={doc.id} projectId={d.project.id} />
             <Panel title={E.revisions} flush actions={(() => {
               /* E-2c: the two latest revisions with files, compared */
               const withFiles = d.revisions.filter((v) => v.files.length && v.state !== 'cancelled');

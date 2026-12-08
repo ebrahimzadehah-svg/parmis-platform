@@ -1,0 +1,184 @@
+/* The tag register and the structured handover, E-2k (ADR-089; docs/modules/ENGINEERING_DESIGN.md section 19; rules in
+   @pax/domain engineering-cfihos). A project's tags (added, changed, made void with a reason, never deleted), which
+   documents describe which tag, the client's document class for each of PAX's document types, what still stops a clean
+   handover of the data, and the data itself as four linked CSV tables in one ZIP. Whoever sees the project's documents
+   sees the tags; whoever manages them changes them. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import { classMapIssues, csv, dataGaps, DOC_TYPES, handoverTables, normTag, tagIssues, type ClassMap, type HDoc, type HLink, type HRev, type HTag } from '@pax/domain';
+import type { RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { DocumentsService } from '../../documents/public-api';
+import { EngineeringService } from './engineering.service';
+import { zipStored } from './zip';
+
+type Row = Record<string, any>;
+const day = (v: unknown) => (v === null || v === undefined ? null : String(v instanceof Date ? v.toISOString() : v).slice(0, 10));
+const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
+const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 'validation', m, {}, issues.map((x) => ({ path: 'engineering', message: x })));
+const conflict = () => new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
+const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
+
+export interface TagInput { number: string; description: string; tagClass?: string | null; discipline?: string | null }
+const tagView = (t: Row, docs: number) => ({ id: fromBin(t.id), number: t.number as string, description: t.description as string, tagClass: t.tag_class ?? null, discipline: t.discipline ?? null,
+  state: t.state as 'active' | 'void', voidReason: t.void_reason ?? null, documents: docs, version: Number(t.version) });
+
+@Injectable()
+export class TagService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(EngineeringService) private readonly eng: EngineeringService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  private async tagRow(ctx: RequestContext, id: string) {
+    const db = this.database.tenant(ctx);
+    const t = await db.selectFrom('eng_tags').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
+    if (!t) throw notFound();
+    return { t, a: await this.eng.access(ctx, fromBin(t.project_id)) };
+  }
+  private async classes(db: Kysely<any>, projectId: string): Promise<ClassMap> {
+    const r = await db.selectFrom('eng_project_settings').select('doc_classes').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    return json<ClassMap>(r?.doc_classes, {});
+  }
+
+  /* ---------------------------------------------------------------- the register */
+  async list(ctx: RequestContext, projectId: string) {
+    const a = await this.eng.access(ctx, projectId);
+    const tags = await a.db.selectFrom('eng_tags').selectAll().where('project_id', '=', toBin(projectId)).orderBy('number').limit(20000).execute();
+    const counts = await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').select(['l.tag_id']).select((eb) => eb.fn.countAll().as('n'))
+      .where('l.project_id', '=', toBin(projectId)).where('d.status', '!=', 'cancelled').groupBy('l.tag_id').execute();
+    const n = new Map(counts.map((c) => [fromBin(c.tag_id), Number(c.n)]));
+    return { items: tags.map((t) => tagView(t, n.get(fromBin(t.id)) ?? 0)), can: { manage: a.manage } };
+  }
+  async create(ctx: RequestContext, projectId: string, b: TagInput): Promise<{ id: string }> {
+    const a = await this.eng.access(ctx, projectId);
+    if (!a.manage) throw denied('Managing the project\'s tags');
+    const t = { number: normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+    const others = (await a.db.selectFrom('eng_tags').select('number').where('project_id', '=', toBin(projectId)).execute()).map((x) => x.number as string);
+    const issues = tagIssues(t, others);
+    if (issues.length) throw invalid('The tag is not right', issues.map((x) => `tag:${x}`));
+    const id = uuidv7();
+    await a.db.transaction().execute(async (trx) => {
+      await trx.insertInto('eng_tags').values({ id: toBin(id), project_id: toBin(projectId), number: t.number, description: t.description, tag_class: t.tagClass, discipline: t.discipline, state: 'active', history: this.eng.hist(null, a.me, 'create', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.tag.created', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId, changes: { number: t.number } });
+    });
+    return { id };
+  }
+  /* the number stays once a document describes the tag: the client's data refers to it */
+  async update(ctx: RequestContext, id: string, b: TagInput & { expectedVersion: number }): Promise<void> {
+    const { t: was, a } = await this.tagRow(ctx, id);
+    if (!a.manage) throw denied('Managing the project\'s tags');
+    if (was.state === 'void') throw new ProblemException(409, 'invalid-state', 'A void tag is not changed', {}, [{ path: 'engineering', message: 'tag:void' }]);
+    const t = { number: normTag(b.number), description: b.description.trim(), tagClass: b.tagClass?.trim() || null, discipline: b.discipline?.trim() || null };
+    const others = (await a.db.selectFrom('eng_tags').select('number').where('project_id', '=', was.project_id).where('id', '!=', was.id).execute()).map((x) => x.number as string);
+    const issues: string[] = tagIssues(t, others);
+    if (t.number !== was.number && (await a.db.selectFrom('eng_document_tags').select('id').where('tag_id', '=', was.id).executeTakeFirst())) issues.push('renumber');
+    if (issues.length) throw invalid('The tag is not right', issues.map((x) => `tag:${x}`));
+    if (Number(was.version) !== b.expectedVersion) throw conflict();
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_tags').set((eb) => ({ number: t.number, description: t.description, tag_class: t.tagClass, discipline: t.discipline, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.tag.changed', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId: a.project.id, changes: { number: t.number } });
+    });
+  }
+  /* a tag is never deleted: it is made void with a reason, and leaves the handover data */
+  async void(ctx: RequestContext, id: string, b: { reason: string; expectedVersion: number }): Promise<void> {
+    const { t: was, a } = await this.tagRow(ctx, id);
+    if (!a.manage) throw denied('Managing the project\'s tags');
+    if (was.state === 'void') throw new ProblemException(409, 'invalid-state', 'Already void', {}, [{ path: 'engineering', message: 'tag:void' }]);
+    if (!b.reason.trim()) throw invalid('Say why the tag is void', ['tag:reason']);
+    if (Number(was.version) !== b.expectedVersion) throw conflict();
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_tags').set((eb) => ({ state: 'void', void_reason: b.reason.trim().slice(0, 300), history: this.eng.hist(was, a.me, 'void', b.reason.trim().slice(0, 300)), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.tag.voided', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId: a.project.id, changes: { number: was.number, reason: b.reason.trim().slice(0, 300) } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- documents and tags */
+  async ofDocument(ctx: RequestContext, documentId: string) {
+    const db = this.database.tenant(ctx);
+    const d = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(documentId)).executeTakeFirst();
+    if (!d) throw notFound();
+    const a = await this.eng.access(ctx, fromBin(d.project_id));
+    const rows = await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_tags as t', 't.id', 'l.tag_id').selectAll('t').where('l.document_id', '=', d.id).orderBy('t.number').execute();
+    return { items: rows.map((t) => tagView(t, 0)), can: { manage: a.manage && d.status !== 'cancelled' } };
+  }
+  /* the tags a document describes, given whole: active tags of its own project */
+  async setDocumentTags(ctx: RequestContext, documentId: string, tagIds: string[]): Promise<void> {
+    const db = this.database.tenant(ctx);
+    const d = await db.selectFrom('eng_documents').selectAll().where('id', '=', toBin(documentId)).executeTakeFirst();
+    if (!d) throw notFound();
+    const a = await this.eng.access(ctx, fromBin(d.project_id));
+    if (!a.manage) throw denied('Managing the project\'s tags');
+    if (d.status === 'cancelled') throw new ProblemException(409, 'invalid-state', 'A cancelled document describes nothing');
+    const ids = [...new Set(tagIds)];
+    const tags = ids.length ? await a.db.selectFrom('eng_tags').select(['id', 'state', 'project_id']).where('id', 'in', ids.map(toBin)).execute() : [];
+    if (tags.length !== ids.length || tags.some((t) => Buffer.compare(t.project_id, d.project_id) !== 0 || t.state !== 'active')) throw invalid('Only active tags of this project', ['tag:link']);
+    const was = (await a.db.selectFrom('eng_document_tags').select('tag_id').where('document_id', '=', d.id).execute()).map((x) => fromBin(x.tag_id));
+    const add = ids.filter((x) => !was.includes(x)); const drop = was.filter((x) => !ids.includes(x));
+    if (!add.length && !drop.length) return;
+    await a.db.transaction().execute(async (trx) => {
+      if (drop.length) await trx.deleteFrom('eng_document_tags').where('document_id', '=', d.id).where('tag_id', 'in', drop.map(toBin)).execute();
+      for (const t of add) await trx.insertInto('eng_document_tags').values({ id: toBin(uuidv7()), project_id: d.project_id, document_id: d.id, tag_id: toBin(t), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.document.tags', objectModule: 'engineering', objectType: 'document', objectId: documentId, projectId: a.project.id, changes: { added: add.length, removed: drop.length } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- the structured handover */
+  private async facts(db: Kysely<any>, projectId: string, withFiles: boolean) {
+    const docs = await db.selectFrom('eng_documents').selectAll().where('project_id', '=', toBin(projectId)).execute();
+    const tags = await db.selectFrom('eng_tags').selectAll().where('project_id', '=', toBin(projectId)).execute();
+    const links = await db.selectFrom('eng_document_tags').select(['document_id', 'tag_id']).where('project_id', '=', toBin(projectId)).execute();
+    const numOf = new Map(docs.map((d) => [fromBin(d.id), d.number as string])); const tagOf = new Map(tags.map((t) => [fromBin(t.id), t.number as string]));
+    const hDocs: HDoc[] = docs.map((d) => ({ number: d.number, title: d.title, docType: d.doc_type, discipline: d.discipline, originator: d.originator, clientNumber: d.client_number ?? null, cancelled: d.status === 'cancelled' }));
+    const hTags: HTag[] = tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tag_class ?? null, discipline: t.discipline ?? null, void: t.state === 'void' }));
+    const hLinks: HLink[] = links.map((l) => ({ document: numOf.get(fromBin(l.document_id))!, tag: tagOf.get(fromBin(l.tag_id))! })).filter((l) => l.document && l.tag);
+    const hRevs: HRev[] = [];
+    if (withFiles) {
+      const revs = await this.eng.revisionsOf(db, docs.map((d) => d.id));
+      for (const r of revs.filter((x) => x.state === 'issued' || x.state === 'superseded')) {
+        const fs = await this.documents.list(db, REV_OWNER(fromBin(r.id)), 'attachment');
+        const dg = fs.length ? await this.documents.integrityOf(db, fs.map((f) => f.id)) : {};
+        hRevs.push({ document: numOf.get(fromBin(r.document_id))!, code: r.code, state: r.state, purpose: r.purpose ?? null, issuedOn: day(r.issued_on), clientCode: r.client_code ?? null, files: fs.map((f) => ({ name: f.name, sha256: dg[f.id]?.sha256 ?? null })) });
+      }
+    }
+    return { hDocs, hTags, hLinks, hRevs };
+  }
+  async data(ctx: RequestContext, projectId: string) {
+    const a = await this.eng.access(ctx, projectId);
+    const classes = await this.classes(a.db, projectId);
+    const f = await this.facts(a.db, projectId, false);
+    const live = f.hDocs.filter((d) => !d.cancelled);
+    return { classes, types: [...new Set(live.map((d) => d.docType))].sort(), gaps: dataGaps({ docs: f.hDocs, tags: f.hTags, links: f.hLinks, classes }),
+      counts: { documents: live.length, tags: f.hTags.filter((t) => !t.void).length, links: f.hLinks.length }, can: { manage: a.manage } };
+  }
+  async saveClasses(ctx: RequestContext, projectId: string, classes: Record<string, string>): Promise<void> {
+    const a = await this.eng.access(ctx, projectId);
+    if (!a.manage) throw denied('Managing the project\'s documents');
+    const clean = Object.fromEntries(Object.entries(classes).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+    const bad = classMapIssues(clean, DOC_TYPES);
+    if (bad.length) throw invalid('A class code is not right', bad.map((x) => `class:${x}`));
+    /* a project without its own settings yet gets them, with the defaults, so the classes have a place */
+    if (!(await a.db.selectFrom('eng_project_settings').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst())) await this.eng.saveSettings(ctx, projectId, await this.eng.settings(a.db, projectId));
+    await a.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eng_project_settings').set({ doc_classes: JSON.stringify(clean), updated_by: toBin(a.me) }).where('project_id', '=', toBin(projectId)).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.classes.saved', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { types: Object.keys(clean).length } });
+    });
+  }
+  async export(ctx: RequestContext, projectId: string): Promise<{ name: string; bytes: Buffer }> {
+    const a = await this.eng.access(ctx, projectId);
+    const classes = await this.classes(a.db, projectId);
+    const f = await this.facts(a.db, projectId, true);
+    const tables = handoverTables({ project: a.project.code, docs: f.hDocs, revs: f.hRevs, tags: f.hTags, links: f.hLinks, classes });
+    const enc = new TextEncoder();
+    const bytes = zipStored(tables.map((t) => ({ name: t.name, bytes: enc.encode(csv(t.header, t.rows)) })));
+    await this.audit.record(a.db, ctx, { action: 'engineering.handover-data.exported', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { documents: tables[1]!.rows.length, tags: tables[0]!.rows.length } });
+    return { name: `${a.project.code}-handover-data.zip`, bytes };
+  }
+}

@@ -14,6 +14,7 @@ import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { Alert, FormDialog, TextField, shownError, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
+import { HandoverData } from './tags';
 import { Loaded } from '../common';
 import { engError } from './engineering';
 
@@ -75,6 +76,8 @@ export function HandoverView({ projectId }: { projectId: string }) {
             </table>
           )}
         </Panel>
+        {/* E-2k: the structured handover data */}
+        <HandoverData projectId={projectId} />
         {compiling && <CompileDialog projectId={projectId} sections={d.sections} disciplines={d.disciplines} onClose={() => setCompiling(false)} />}
       </div>
     )}</Loaded>

@@ -4455,6 +4455,31 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && mAfter.filter((c) => c.revisionId === i7.r.id && c.text === 'x').length === 0,
       JSON.stringify({ mark: cPlaced?.mark, plain: cPlain?.mark, offSheet, otherRev, markOutsider }));
 
+    /* ---------- E-2k: the tag register and the structured handover (ADR-089) ---------- */
+    const { TagService } = await import('./modules/engineering/public-api');
+    const tg = app.get(TagService);
+    const tP = await tg.create(ctxOf(dcc), pA, { number: ' p-101a ', description: 'Feed pump A', tagClass: 'PUMP' });
+    const tDup = await slug(tg.create(ctxOf(dcc), pA, { number: 'P-101A', description: 'Again' }));
+    const tQ = await tg.create(ctxOf(dcc), pA, { number: 'P-102', description: 'Spare pump' });
+    await tg.setDocumentTags(ctxOf(dcc), d6.id, [tP.id]);
+    const tOn = await tg.ofDocument(ctxOf(dcc), d6.id);
+    const tVer = async (id: string) => (await tg.list(ctxOf(dcc), pA)).items.find((x) => x.id === id)!.version;
+    const tRenumber = await slug(tg.update(ctxOf(dcc), tP.id, { number: 'P-101C', description: 'Feed pump A', tagClass: 'PUMP', expectedVersion: await tVer(tP.id) }));
+    await tg.void(ctxOf(dcc), tQ.id, { reason: 'Removed from the P&ID', expectedVersion: await tVer(tQ.id) });
+    const tLinkVoid = await slug(tg.setDocumentTags(ctxOf(dcc), d6.id, [tP.id, tQ.id]));
+    const tOutsider = await slug(tg.list(ctxOf(outsider), pA));
+    const tBadClass = await slug(tg.saveClasses(ctxOf(dcc), pA, { drawing: '=HYPERLINK()' }));
+    await tg.saveClasses(ctxOf(dcc), pA, { drawing: 'DWG' });
+    const tData = await tg.data(ctxOf(dcc), pA);
+    const tZip = (await tg.export(ctxOf(dcc), pA)).bytes.toString('utf8');
+    const tList = (await tg.list(ctxOf(dcc), pA)).items;
+    record('engineering E-2k: a tag is kept as written on the plant and unique in the project; a document describes it; a described tag keeps its number; a void tag stays listed and is not linked; the client\'s classes are checked; the handover data holds the four tables with the class and the link; someone outside the project sees no tag (ADR-089)',
+      tList.some((x) => x.number === 'P-101A' && x.documents === 1) && tDup === 'validation' && tOn.items.map((x) => x.number).join() === 'P-101A' && tRenumber === 'validation'
+      && tList.find((x) => x.id === tQ.id)?.state === 'void' && tLinkVoid === 'validation' && ['not-found', 'permission-denied'].includes(tOutsider) && tBadClass === 'validation'
+      && !tData.gaps.unmapped.includes('drawing') && tData.counts.tags === 1 && !tData.gaps.tagsWithoutDocument.includes('P-101A')
+      && ['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv'].every((n) => tZip.includes(n)) && tZip.includes('EP-ST-DWG-006,P-101A') && tZip.includes(',DWG,drawing,') && !tZip.includes(',P-102,'),
+      JSON.stringify({ tDup, tRenumber, tLinkVoid, tOutsider, tBadClass, gaps: tData.gaps, counts: tData.counts, list: tList.map((x) => [x.number, x.state, x.documents]) }));
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });

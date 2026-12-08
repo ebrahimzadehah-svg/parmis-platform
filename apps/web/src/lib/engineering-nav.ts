@@ -7,8 +7,8 @@ import { useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
 import type { ModuleNav, ModuleNavItem } from '@/shell/shell';
 
-export type EngView = 'home' | 'register' | 'transmittals' | 'comments' | 'construction' | 'settings' | 'packages' | 'incoming' | 'queries' | 'handover' | 'distribution';
-const VIEWS: readonly EngView[] = ['home', 'register', 'transmittals', 'comments', 'construction', 'settings', 'packages', 'incoming', 'queries', 'handover', 'distribution'];
+export type EngView = 'home' | 'register' | 'transmittals' | 'comments' | 'construction' | 'settings' | 'packages' | 'incoming' | 'queries' | 'handover' | 'distribution' | 'tags';
+const VIEWS: readonly EngView[] = ['home', 'register', 'transmittals', 'comments', 'construction', 'settings', 'packages', 'incoming', 'queries', 'handover', 'distribution', 'tags'];
 export const engViewOf = (v: string | null): EngView => (VIEWS as readonly string[]).includes(v ?? '') ? (v as EngView) : 'home';
 
 export function useEngineeringNav(projectId: string | null, active: EngView | null): ModuleNav | undefined {
@@ -24,7 +24,7 @@ export function useEngineeringNav(projectId: string | null, active: EngView | nu
   return {
     label: E.sections, title: t.moduleNames.engineering, icon: FileText, home: item('home', E.nav.overview),
     groups: [
-      { key: 'documents', label: E.nav.groups.documents, items: [item('register', E.nav.register), item('comments', E.nav.comments)] },
+      { key: 'documents', label: E.nav.groups.documents, items: [item('register', E.nav.register), item('comments', E.nav.comments), item('tags', E.tg.nav)] },
       { key: 'exchange', label: E.nav.groups.exchange, items: [item('transmittals', E.nav.transmittals), item('incoming', E.nav.incoming), item('queries', E.nav.queries), item('distribution', E.dist.nav),
         /* E-2f: my own copies, across projects */
         { key: 'copies', label: E.dist.mine, active: false, hash: href('/eng/copies'), onClick: () => navigate('/eng/copies') }] },

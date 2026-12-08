@@ -21,6 +21,7 @@ import { Loaded, PageHeader } from '../common';
 import { IncomingView, PackagesView } from './vendor';
 import { QueriesView } from './queries';
 import { HandoverView } from './handover';
+import { TagsView } from './tags';
 import { DistributionView } from './distribution';
 
 export type ReviewStatus = 'draft' | 'internal-review' | 'ready' | 'with-client' | 'client-overdue' | 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'issued' | 'superseded' | 'cancelled';
@@ -97,6 +98,7 @@ function EngView({ projectId, view }: { projectId: string; view: EngView }) {
     case 'queries': return <QueriesView projectId={projectId} />;
     case 'handover': return <HandoverView projectId={projectId} />;
     case 'distribution': return <DistributionPane projectId={projectId} />;
+    case 'tags': return <TagsView projectId={projectId} />;
     default: return <HomeView projectId={projectId} />;
   }
 }
