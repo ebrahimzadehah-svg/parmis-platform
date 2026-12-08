@@ -19,16 +19,18 @@ export function treasuryLines(kind: TreasuryKind, amount: string, treasury: Post
 /* ---------------------------------------------------------------- cheques */
 export type ChequeDirection = 'received' | 'issued';
 export type ChequeState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled' | 'replaced';
-export type ChequeStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace';
+export type ChequeStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace' | 'unendorse';
 
 /* the allowed steps of each state (received: in hand → in collection → cleared | bounced → back in hand…; issued:
-   issued → cleared | cancelled). A final state takes no step. */
+   issued → cleared | cancelled). A final state takes no step. F-9g (AUD-008 TR-11): an endorsed cheque the supplier
+   gives back is in hand again ("unendorse"), to be deposited, returned to its drawer or endorsed anew. */
 const FLOW: Record<ChequeState, Partial<Record<ChequeStep, ChequeState>>> = {
   'in-hand': { deposit: 'in-collection', clear: 'cleared', return: 'returned', endorse: 'endorsed', replace: 'replaced' },
   'in-collection': { clear: 'cleared', bounce: 'bounced' },
   bounced: { deposit: 'in-collection', return: 'returned', endorse: 'endorsed', replace: 'replaced' },
   issued: { clear: 'cleared', cancel: 'cancelled', replace: 'replaced' },
-  cleared: {}, returned: {}, endorsed: {}, cancelled: {}, replaced: {},
+  endorsed: { unendorse: 'in-hand' },
+  cleared: {}, returned: {}, cancelled: {}, replaced: {},
 };
 export function chequeNext(state: ChequeState, step: ChequeStep): ChequeState | null { return FLOW[state][step] ?? null; }
 export function chequeSteps(state: ChequeState): ChequeStep[] { return Object.keys(FLOW[state]) as ChequeStep[]; }
@@ -70,6 +72,8 @@ export function chequeStepLines(state: ChequeState, step: ChequeStep, c: ChequeM
     case 'bounce': return { to, lines: [line(acc.receivable, a, '0', description), line(acc.inCollection, '0', a, description)] };
     case 'return': return { to, lines: [line(c.party, a, '0', description), line(acc.receivable, '0', a, description)] };
     case 'endorse': return c.endorsee ? { to, lines: [line(c.endorsee, a, '0', description), line(acc.receivable, '0', a, description)] } : { issue: 'endorsee' };
+    /* the inverse of the endorsement, on the supplier (and details) it was endorsed to: the supplier is owed again */
+    case 'unendorse': return c.endorsee ? { to, lines: [line(acc.receivable, a, '0', description), line(c.endorsee, '0', a, description)] } : { issue: 'endorsee' };
     default: return { issue: 'step' };
   }
 }

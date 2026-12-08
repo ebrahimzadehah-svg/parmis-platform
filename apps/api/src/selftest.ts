@@ -3296,6 +3296,39 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && ff.state === 'forfeited' && closed === 'invalid-state' && after1.history.map((h) => h.step).join() === 'issue,reduce,extend,forfeit'
             && aft.m102 === before.m102 && aft.m005 === before.m005 && aft.c201 === before.c201 && aft.coll === before.coll && aft.loss - before.loss === 250000 && aft.fee - before.fee === 5000,
           JSON.stringify({ gDenied, gDup, lines: openV.lines.length, earlier, tooMuch, closed, steps: after1.history.map((h) => h.step), d: Object.fromEntries(Object.keys(aft).map((k) => [k, aft[k as keyof typeof aft] - before[k as keyof typeof before]])) }));
+        /* ---------- F-9g (AUD-008 TR-24): a demand tracked only; a partial settlement confirmed by the bank; the remainder released ---------- */
+        const g3 = await gs.create(ctxOf(rep2), le, { ...BG, number: 'BG-ST-3', amount: '1000000', collateral: '200000', fee: '0', expiresOn: '2027-03-01' });
+        const dm = await gs.step(ctxOf(rep2), g3.id, { step: 'demand', date: '2026-07-01', amount: '300000', expectedVersion: (await gv(g3.id)).version });
+        const overDemand = await slug(gs.step(ctxOf(rep2), g3.id, { step: 'demand', date: '2026-07-02', amount: '800000', expectedVersion: (await gv(g3.id)).version }));
+        const afterDemand = await gv(g3.id);
+        const tooMuchColl = await slug(gs.step(ctxOf(rep2), g3.id, { step: 'settle', date: '2026-07-05', amount: '300000', collateralUsed: '250000', resultAccount: '511110', expectedVersion: afterDemand.version }));
+        const sp = await gs.step(ctxOf(rep2), g3.id, { step: 'settle', date: '2026-07-05', amount: '300000', collateralUsed: '100000', resultAccount: '511110', expectedVersion: afterDemand.version });
+        const spV = await fin.voucher(ctxOf(pm), sp.voucherId!);
+        const afterSettle = await gv(g3.id);
+        const g3rel = await gs.step(ctxOf(rep2), g3.id, { step: 'release', date: '2026-07-10', expectedVersion: afterSettle.version });
+        const relV = await fin.voucher(ctxOf(pm), g3rel.voucherId!);
+        const lineOf = (v: typeof spV, acc: string) => v.lines.filter((l) => l.account === acc).map((l) => `${l.debit}:${l.credit}`).join();
+        record('treasury: a demand on a guarantee is tracked with no entry and never beyond what is left; the bank confirms 300,000 paid, 100,000 from the collateral and 200,000 from the bank: booked so, 700,000 stays live with 100,000 of collateral; never more collateral than there is; the release closes the 700,000 and returns the 100,000 (F-9g, AUD-008 TR-24)',
+          dm.voucherId === null && afterDemand.demanded === '300000' && afterDemand.current === '1000000' && overDemand === 'validation' && tooMuchColl === 'validation'
+            && sp.state === 'active' && afterSettle.current === '700000' && afterSettle.collateral === '100000' && afterSettle.demanded === '0'
+            && lineOf(spV, '511110') === '300000:0' && lineOf(spV, '911102') === '300000:0' && afterSettle.history.at(-1)?.collateralUsed === '100000'
+            && g3rel.state === 'released' && lineOf(relV, '911102') === '700000:0' && relV.lines.some((l) => l.account === '111001' && l.debit === '100000'),
+          JSON.stringify({ dm: dm.voucherId, afterDemand: [afterDemand.current, afterDemand.demanded], overDemand, tooMuchColl, afterSettle: [afterSettle.current, afterSettle.collateral, afterSettle.demanded], sp: spV.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`), rel: relV.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
+        /* ---------- F-9g (AUD-008 TR-11): a Sayad cheque endorsed to a supplier and given back ---------- */
+        const ce = await tr.addCheque(ctxOf(rep2), le, { direction: 'received', number: 'CH-ST-9', bankName: 'Mellat', dueDate: '2026-09-01', date: '2026-07-01', amount: '100000', partyAccount: '111201', partyDetails: ['C-010'], sayadId: '1111222233334446' });
+        const cv = async () => (await tr.cheques(ctxOf(rep2), le, {})).items.find((x) => x.id === ce.id)!;
+        const endV = await tr.chequeStep(ctxOf(rep2), ce.id, { step: 'endorse', date: '2026-07-02', endorseeAccount: '211001', endorseeDetails: ['S-001'], expectedVersion: (await cv()).version });
+        const noOwner = await slug(tr.chequeStep(ctxOf(rep2), ce.id, { step: 'unendorse', date: '2026-07-03', expectedVersion: (await cv()).version }));
+        const un = await tr.chequeStep(ctxOf(rep2), ce.id, { step: 'unendorse', date: '2026-07-03', ownership: 'pending', expectedVersion: (await cv()).version });
+        const unTwice = await slug(tr.chequeStep(ctxOf(rep2), ce.id, { step: 'unendorse', date: '2026-07-03', ownership: 'pending', expectedVersion: (await cv()).version }));
+        const [eV, uV] = [await fin.voucher(ctxOf(pm), endV.voucherId), await fin.voucher(ctxOf(pm), un.voucherId)];
+        const sig = (v: typeof eV, flip: boolean) => v.lines.map((l) => `${l.account}:${l.details[0] ?? ''}:${flip ? l.credit : l.debit}:${flip ? l.debit : l.credit}`).sort().join();
+        const back = await tr.chequeStep(ctxOf(rep2), ce.id, { step: 'return', date: '2026-07-04', expectedVersion: (await cv()).version });
+        const ch9 = await cv();
+        record('treasury: a cheque endorsed to a supplier and given back is in hand again by the exact inverse of its endorsement (the same supplier and detail, owed again; the customer untouched); a Sayad cheque says whether Sayad confirms the transfer back; once only; then returned to its drawer (F-9g, AUD-008 TR-11)',
+          noOwner === 'validation' && un.state === 'in-hand' && unTwice === 'invalid-state' && sig(uV, false) === sig(eV, true) && !uV.lines.some((l) => l.details[0] === 'C-010')
+            && back.state === 'returned' && ch9.history.find((h) => h.step === 'unendorse')?.ownership === 'pending',
+          JSON.stringify({ noOwner, un: un.state, unTwice, e: sig(eV, true), u: sig(uV, false), back: back.state, own: ch9.history.find((h) => h.step === 'unendorse')?.ownership }));
       }
       /* ---------- F-2b: bank reconciliation (ADR-065) ---------- */
       const { BankReconciliationService } = await import('./modules/finance/application/bank-reconciliation.service');

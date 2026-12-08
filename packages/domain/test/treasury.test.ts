@@ -29,7 +29,9 @@ describe('cheques (ADR-064)', () => {
     expect(chequeNext('bounced', 'clear')).toBeNull();
     expect(chequeNext('bounced', 'deposit')).toBe('in-collection');
     expect(chequeNext('issued', 'deposit')).toBeNull();
-    expect(chequeFinal('cleared') && chequeFinal('returned') && chequeFinal('endorsed') && chequeFinal('cancelled') && chequeFinal('replaced')).toBe(true);
+    expect(chequeFinal('cleared') && chequeFinal('returned') && chequeFinal('cancelled') && chequeFinal('replaced')).toBe(true);
+    /* F-9g: an endorsed cheque can come back from the supplier */
+    expect(chequeFinal('endorsed')).toBe(false); expect(chequeSteps('endorsed')).toEqual(['unendorse']);
   });
   it('received: in hand, deposited, bounced, deposited again, cleared: each step balanced, receivable back to zero', () => {
     const open = chequeOpenLines(rc, acc, null);
@@ -67,5 +69,28 @@ describe('cheques (ADR-064)', () => {
     const ca = chequeStepLines('issued', 'cancel', ic, acc, null);
     expect('lines' in ca && ca.lines.map((l) => l.account)).toEqual(['211002', '211001']);
     expect(chequeStepLines('issued', 'bounce', ic, acc, null)).toEqual({ issue: 'step' });
+  });
+});
+
+describe('a cheque the supplier gives back (F-9g, AUD-008 TR-11)', () => {
+  const party = { account: '111201', details: ['C-1'] }; const bank = { account: '111001', details: ['B01'] }; const supplier = { account: '211001', details: ['S-1'] };
+  const rc: ChequeMove = { direction: 'received', amount: '100', party, bank, endorsee: null };
+  it('received 100 from C, endorsed to S, given back by S: the supplier is owed again, the customer untouched; then returned to C', () => {
+    const e = chequeStepLines('in-hand', 'endorse', { ...rc, endorsee: supplier }, acc, null);
+    const u = chequeStepLines('endorsed', 'unendorse', { ...rc, endorsee: supplier }, acc, null);
+    if ('issue' in e || 'issue' in u) throw new Error('issue');
+    expect(u.to).toBe('in-hand');
+    /* exactly the inverse of the endorsement, on the same supplier and details */
+    const key = (x: (string | null)[]) => x.join(':');
+    expect(u.lines.map((l) => key([l.account, l.details[0] ?? null, l.debit, l.credit])).sort()).toEqual(e.lines.map((l) => key([l.account, l.details[0] ?? null, l.credit, l.debit])).sort());
+    expect(u.lines.some((l) => l.account === party.account)).toBe(false);
+    const back = chequeStepLines(u.to, 'return', rc, acc, null);
+    if ('issue' in back) throw new Error('issue');
+    expect(back.lines.map((l) => [l.account, l.debit, l.credit])).toEqual([['111201', '100', '0'], ['111202', '0', '100']]);
+  });
+  it('only an endorsed cheque comes back, and only with the supplier it was endorsed to', () => {
+    expect(chequeStepLines('in-hand', 'unendorse', { ...rc, endorsee: supplier }, acc, null)).toEqual({ issue: 'step' });
+    expect(chequeStepLines('endorsed', 'unendorse', rc, acc, null)).toEqual({ issue: 'endorsee' });
+    expect(chequeStepLines('endorsed', 'deposit', rc, acc, null)).toEqual({ issue: 'step' });
   });
 });

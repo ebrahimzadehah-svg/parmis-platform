@@ -26,7 +26,7 @@ export interface GuaranteeInput {
   partyAccount: string; partyDetails?: (string | null)[]; projectId?: string | null; amount: string; issuedOn: string; expiresOn?: string | null;
   collateral?: string | null; fee?: string | null; description?: string | null;
 }
-export interface GuaranteeStepBody { step: GuaranteeStep; date: string; amount?: string | null; expiresOn?: string | null; resultAccount?: string | null; resultDetails?: (string | null)[]; treasuryId?: string | null; note?: string | null; expectedVersion: number }
+export interface GuaranteeStepBody { step: GuaranteeStep; date: string; amount?: string | null; collateralUsed?: string | null; expiresOn?: string | null; resultAccount?: string | null; resultDetails?: (string | null)[]; treasuryId?: string | null; note?: string | null; expectedVersion: number }
 
 @Injectable()
 export class GuaranteeService {
@@ -95,19 +95,19 @@ export class GuaranteeService {
     const bankRow = g.treasury_id ? await r.db.selectFrom('fin_treasury_accounts').selectAll().where('id', '=', g.treasury_id).executeTakeFirst() : null;
     const settleRow = b.treasuryId ? await this.bank(r.db, le, b.treasuryId) : null;
     const res = guaranteeStepLines({ direction: g.direction, memo: { account: g.memo_account, details: [] }, contra: { account: g.contra_account, details: party }, state: g.state, current: new Decimal(g.current_amount).toFixed(dec), expiresOn: day(g.expires_on),
-      collateral: new Decimal(g.collateral).toFixed(dec), collateralAccount: g.collateral_account && bankRow ? { account: g.collateral_account, details: [bankRow.code] } : null, bank: bankRow ? this.postTo(bankRow) : null },
-      { step: b.step, amount: b.amount ? new Decimal(b.amount).toFixed(dec) : null, expiresOn: b.expiresOn ?? null, settle: settleRow ? this.postTo(settleRow) : null, result: b.resultAccount ? { account: b.resultAccount.trim(), details: details(b.resultDetails) } : null }, `${g.direction === 'given' ? '⇢' : '⇠'} ${g.number} · ${b.step}`);
+      collateral: new Decimal(g.collateral).toFixed(dec), collateralAccount: g.collateral_account && bankRow ? { account: g.collateral_account, details: [bankRow.code] } : null, bank: bankRow ? this.postTo(bankRow) : null, demanded: new Decimal(g.demanded ?? 0).toFixed(dec) },
+      { step: b.step, collateralUsed: b.collateralUsed ? new Decimal(b.collateralUsed).toFixed(dec) : null, amount: b.amount ? new Decimal(b.amount).toFixed(dec) : null, expiresOn: b.expiresOn ?? null, settle: settleRow ? this.postTo(settleRow) : null, result: b.resultAccount ? { account: b.resultAccount.trim(), details: details(b.resultDetails) } : null }, `${g.direction === 'given' ? '⇢' : '⇠'} ${g.number} · ${b.step}`);
     if ('issue' in res) {
       if (res.issue === 'state') throw new ProblemException(409, 'invalid-state', `"${b.step}" is not possible from "${g.state}"`);
-      const path = res.issue === 'expiry' ? 'expiresOn' : res.issue === 'account' ? (g.direction === 'received' && !settleRow ? 'treasuryId' : 'resultAccount') : 'amount';
-      throw new ProblemException(400, 'validation', res.issue === 'expiry' ? 'A later expiry date' : res.issue === 'account' ? 'The account of what is paid or collected' : 'An amount within the guarantee', {}, [{ path, message: res.issue }]);
+      const path = res.issue === 'collateral' ? 'collateralUsed' : res.issue === 'expiry' ? 'expiresOn' : res.issue === 'account' ? (g.direction === 'received' && !settleRow ? 'treasuryId' : 'resultAccount') : 'amount';
+      throw new ProblemException(400, 'validation', res.issue === 'collateral' ? 'At most the collateral and at most the amount paid' : res.issue === 'expiry' ? 'A later expiry date' : res.issue === 'account' ? 'The account of what is paid or collected' : 'An amount within the guarantee', {}, [{ path, message: res.issue }]);
     }
     const n = Number((await r.db.selectFrom('fin_guarantee_events').select((eb) => eb.fn.countAll().as('n')).where('guarantee_id', '=', g.id).executeTakeFirst())?.n ?? 0);
     const voucherId = await r.db.transaction().execute(async (trx) => {
       const vid = res.lines.length ? await this.fin.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: `${g.number} · ${b.step}`, reference: g.number, lines: res.lines, sourceType: 'guarantee', sourceKey: `${id}:${n}` }) : null;
-      const upd = await trx.updateTable('fin_guarantees').set((eb) => ({ state: res.state, current_amount: res.current, expires_on: res.expiresOn, collateral: res.collateral, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', g.id).where('version', '=', b.expectedVersion).executeTakeFirst();
+      const upd = await trx.updateTable('fin_guarantees').set((eb) => ({ state: res.state, current_amount: res.current, expires_on: res.expiresOn, collateral: res.collateral, demanded: res.demanded, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', g.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(upd.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
-      await trx.insertInto('fin_guarantee_events').values({ id: toBin(uuidv7()), guarantee_id: g.id, step: b.step, date: b.date, amount: b.amount ? new Decimal(b.amount).toFixed(dec) : null, expires_on: b.step === 'extend' ? res.expiresOn : null, voucher_id: vid ? toBin(vid) : null, note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('fin_guarantee_events').values({ id: toBin(uuidv7()), guarantee_id: g.id, step: b.step, date: b.date, amount: b.amount ? new Decimal(b.amount).toFixed(dec) : null, expires_on: b.step === 'extend' ? res.expiresOn : null, collateral_used: b.step === 'settle' && b.collateralUsed ? new Decimal(b.collateralUsed).toFixed(dec) : null, voucher_id: vid ? toBin(vid) : null, note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: `finance.guarantee.${b.step}`, objectModule: 'finance', objectType: 'guarantee', objectId: id, changes: { from: g.state, to: res.state, amount: b.amount ?? null, expires: res.expiresOn, voucher: vid, note: b.note ?? null } });
       return vid;
     });
@@ -127,9 +127,9 @@ export class GuaranteeService {
       const x = { state: g.state as GuaranteeState, expiresOn: day(g.expires_on) };
       return { id: fromBin(g.id), direction: g.direction as GuaranteeDirection, kind: g.kind as GuaranteeKind, purpose: g.purpose as GuaranteePurpose, number: g.number as string, issuer: g.issuer ?? null,
         treasuryId: g.treasury_id ? fromBin(g.treasury_id) : null, partyAccount: g.party_account as string, partyDetails: json<(string | null)[]>(g.party_details, []), projectId: g.project_id ? fromBin(g.project_id) : null,
-        amount: String(new Decimal(g.amount).toFixed(r.book.decimals)), current: String(new Decimal(g.current_amount).toFixed(r.book.decimals)), collateral: String(new Decimal(g.collateral).toFixed(r.book.decimals)),
+        amount: String(new Decimal(g.amount).toFixed(r.book.decimals)), current: String(new Decimal(g.current_amount).toFixed(r.book.decimals)), collateral: String(new Decimal(g.collateral).toFixed(r.book.decimals)), demanded: String(new Decimal(g.demanded ?? 0).toFixed(r.book.decimals)),
         issuedOn: day(g.issued_on)!, expiresOn: x.expiresOn, state: x.state, expiring: guaranteeExpiring(x, t, 30), expired: x.state === 'active' && !!x.expiresOn && x.expiresOn < t, description: g.description ?? null, version: Number(g.version),
-        history: ev.filter((e) => fromBin(e.guarantee_id) === fromBin(g.id)).map((e) => ({ step: e.step as string, date: day(e.date)!, amount: e.amount === null ? null : String(new Decimal(e.amount).toFixed(r.book.decimals)), expiresOn: day(e.expires_on), voucherId: e.voucher_id ? fromBin(e.voucher_id) : null, note: e.note ?? null })) };
+        history: ev.filter((e) => fromBin(e.guarantee_id) === fromBin(g.id)).map((e) => ({ step: e.step as string, date: day(e.date)!, amount: e.amount === null ? null : String(new Decimal(e.amount).toFixed(r.book.decimals)), expiresOn: day(e.expires_on), collateralUsed: e.collateral_used == null ? null : String(new Decimal(e.collateral_used).toFixed(r.book.decimals)), voucherId: e.voucher_id ? fromBin(e.voucher_id) : null, note: e.note ?? null })) };
     });
     return { items, expiring: items.filter((x) => x.expiring).length, can: { write: r.treasury } };
   }

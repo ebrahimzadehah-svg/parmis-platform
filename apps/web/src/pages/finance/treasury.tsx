@@ -18,8 +18,8 @@ interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cas
 interface Overview { book: Book & { standard: 'ir' | 'fr' }; accounts: TAccount[]; settings: { receivable: string | null; inCollection: string | null; payable: string | null }; can: { write: boolean; manage: boolean } }
 interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; pos?: { code: string; settled: boolean } | null; voucher: { id: string; state: string; number: number | null; draftNo: number } }
 type CState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled' | 'replaced';
-type CStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace';
-interface Cheque { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null; bookId?: string | null; replacesId?: string | null; replacedById?: string | null; id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null }[] }
+type CStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace' | 'unendorse';
+interface Cheque { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null; bookId?: string | null; replacesId?: string | null; replacedById?: string | null; id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null; ownership?: string | null }[] }
 
 const STATE_TONE: Record<CState, Tone> = { 'in-hand': 'info', 'in-collection': 'warning', cleared: 'success', bounced: 'danger', returned: 'neutral', endorsed: 'neutral', issued: 'info', cancelled: 'neutral', replaced: 'neutral' };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -325,13 +325,16 @@ function StepDialog({ c, step, banks, onClose }: { c: Cheque; step: CStep; banks
   const needBank = step === 'deposit' || (step === 'clear' && c.direction === 'received' && c.state === 'in-hand');
   const [date, setDate] = useState(today()); const [bank, setBank] = useState(banks[0]?.id ?? '');
   const [endorsee, setEndorsee] = useState('211001'); const [detail, setDetail] = useState(''); const [note, setNote] = useState('');
-  const ok = (!needBank || !!bank) && (step !== 'endorse' || /^\d{2,20}$/.test(endorsee));
+  /* F-9g (TR-11): a Sayad cheque given back by the endorsee says whether the transfer back is confirmed in the Sayad system */
+  const [ownership, setOwnership] = useState<'' | 'confirmed' | 'pending' | 'not-applicable'>(c.sayadId ? '' : 'not-applicable');
+  const ok = (!needBank || !!bank) && (step !== 'endorse' || /^\d{2,20}$/.test(endorsee)) && (step !== 'unendorse' || !!ownership);
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${T.steps[step]} · ${c.number}`} description={(T.stepHelp as Record<string, string>)[step]} submitLabel={T.steps[step]} canSubmit={ok}
-      onSubmit={async () => { await api('POST', `/finance/cheques/${c.id}/step`, { body: { step, date, treasuryId: needBank ? bank : null, endorseeAccount: step === 'endorse' ? endorsee : null, endorseeDetails: step === 'endorse' ? [detail.trim() || null] : [], note: note.trim() || null, expectedVersion: c.version } }); invalidate('finance'); onClose(); }}>
+      onSubmit={async () => { await api('POST', `/finance/cheques/${c.id}/step`, { body: { step, date, treasuryId: needBank ? bank : null, endorseeAccount: step === 'endorse' ? endorsee : null, endorseeDetails: step === 'endorse' ? [detail.trim() || null] : [], ...(step === 'unendorse' ? { ownership } : {}), note: note.trim() || null, expectedVersion: c.version } }); invalidate('finance'); onClose(); }}>
       <label className="grid gap-1 text-sm">{T.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={T.date} dir="ltr" /></label>
       {needBank && <SelectField label={T.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}
       {step === 'endorse' && <><TextField label={T.endorsee} value={endorsee} onChange={setEndorsee} dir="ltr" /><TextField label={T.detail} value={detail} onChange={setDetail} dir="ltr" /></>}
+      {step === 'unendorse' && <SelectField label={T.ownership} value={ownership} onChange={(v) => setOwnership(v as typeof ownership)} options={[...(c.sayadId ? [{ value: '', label: '—' }] : []), { value: 'confirmed', label: T.ownerships.confirmed }, { value: 'pending', label: T.ownerships.pending }, ...(c.sayadId ? [] : [{ value: 'not-applicable', label: T.ownerships['not-applicable'] }])]} />}
       <TextField label={T.note} value={note} onChange={setNote} />
     </FormDialog>
   );
@@ -341,8 +344,8 @@ function StepDialog({ c, step, banks, onClose }: { c: Cheque; step: CStep; banks
 type GKind = 'bank-guarantee' | 'cheque' | 'promissory-note';
 type GPurpose = 'bid' | 'performance' | 'advance' | 'retention' | 'orders' | 'customs' | 'facility' | 'employee' | 'other';
 type GState = 'active' | 'released' | 'forfeited';
-type GStep = 'extend' | 'reduce' | 'release' | 'forfeit';
-interface Guarantee { id: string; direction: 'given' | 'received'; kind: GKind; purpose: GPurpose; number: string; issuer: string | null; partyAccount: string; partyDetails: (string | null)[]; amount: string; current: string; collateral: string; issuedOn: string; expiresOn: string | null; state: GState; expiring: boolean; expired: boolean; description: string | null; version: number; history: { step: string; date: string; amount: string | null; expiresOn: string | null; voucherId: string | null; note: string | null }[] }
+type GStep = 'extend' | 'reduce' | 'release' | 'forfeit' | 'demand' | 'settle';
+interface Guarantee { id: string; direction: 'given' | 'received'; kind: GKind; purpose: GPurpose; number: string; issuer: string | null; partyAccount: string; partyDetails: (string | null)[]; amount: string; current: string; collateral: string; demanded?: string; issuedOn: string; expiresOn: string | null; state: GState; expiring: boolean; expired: boolean; description: string | null; version: number; history: { step: string; date: string; amount: string | null; expiresOn: string | null; voucherId: string | null; note: string | null }[] }
 const G_TONE: Record<GState, Tone> = { active: 'info', released: 'neutral', forfeited: 'danger' };
 
 export function GuaranteesView({ e }: { e: Entity }) {
@@ -378,7 +381,7 @@ export function GuaranteesView({ e }: { e: Entity }) {
                     <td className="num">{fmt.num(Number(g.current))}{g.current !== g.amount && <span className="block text-2xs text-fg-2">{fill(G.ofAmount, { a: fmt.num(Number(g.amount)) })}</span>}{Number(g.collateral) > 0 && <span className="block text-2xs text-fg-2">{fill(G.collateralOf, { a: fmt.num(Number(g.collateral)) })}</span>}</td>
                     <td className={cn('num', g.expired ? 'font-semibold text-danger' : g.expiring && 'font-semibold text-warning')} data-expiry>{g.expiresOn ? fmt.date(g.expiresOn) : '—'}{g.expired && <span className="block text-2xs">{G.expired}</span>}</td>
                     <td><Badge tone={G_TONE[g.state]}>{G.states[g.state]}</Badge></td>
-                    <td className="whitespace-nowrap text-end">{d.can.write && g.state === 'active' && (['extend', 'reduce', 'release', 'forfeit'] as GStep[]).map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ g, step: s })} data-gstep={s}>{G.steps[s]}</Button>)}</td>
+                    <td className="whitespace-nowrap text-end">{d.can.write && g.state === 'active' && (['demand', 'settle', 'extend', 'reduce', 'release', 'forfeit'] as GStep[]).map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ g, step: s })} data-gstep={s}>{G.steps[s]}</Button>)}</td>
                   </tr>
                   {open === g.id && <tr><td colSpan={7} className="bg-surface-2 px-3 py-2">
                     <ol className="space-y-0.5 text-xs" data-guarantee-history>{g.history.map((h, i) => <li key={i}><b>{(G.events as Record<string, string>)[h.step] ?? h.step}</b> · {fmt.date(h.date)}{h.amount ? ` · ${fmt.num(Number(h.amount))}` : ''}{h.expiresOn ? ` · ${fmt.date(h.expiresOn)}` : ''}{h.note ? ` — ${h.note}` : ''}{h.voucherId && <> · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{t.treasury.voucher}</button></>}</li>)}</ol>
@@ -427,21 +430,27 @@ function GuaranteeDialog({ le, dir, banks, onClose }: { le: string; dir: 'given'
 }
 
 function GuaranteeStepDialog({ g, step, banks, onClose }: { g: Guarantee; step: GStep; banks: TAccount[]; onClose: () => void }) {
-  const { t } = useT();
+  const { t, fmt } = useT();
   const G = t.guarantees;
   const [date, setDate] = useState(today()); const [amount, setAmount] = useState(step === 'forfeit' ? g.current : ''); const [expiresOn, setExpires] = useState('');
   const [result, setResult] = useState(g.direction === 'given' ? '511110' : '621109'); const [bank, setBank] = useState(banks[0]?.id ?? ''); const [note, setNote] = useState('');
-  const a = clean(amount);
+  const [used, setUsed] = useState('0');
+  const a = clean(amount); const u = clean(used) || '0';
+  const demanded = Number(g.demanded ?? 0);
   const ok = step === 'extend' ? !!expiresOn && (!g.expiresOn || expiresOn > g.expiresOn)
     : step === 'reduce' ? amountRe.test(a) && Number(a) > 0 && Number(a) < Number(g.current)
-    : step === 'forfeit' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' || !!bank) : true;
+    : step === 'forfeit' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' || !!bank)
+    : step === 'demand' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) - demanded
+    : step === 'settle' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' ? amountRe.test(u) && Number(u) <= Number(g.collateral) && Number(u) <= Number(a) && (Number(u) === Number(a) || !!bank) : !!bank) : true;
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${G.steps[step]} · ${g.number}`} description={G.stepHelp[step]} submitLabel={G.steps[step]} canSubmit={ok}
-      onSubmit={async () => { await api('POST', `/finance/guarantees/${g.id}/step`, { body: { step, date, amount: step === 'reduce' || step === 'forfeit' ? a : null, expiresOn: step === 'extend' ? expiresOn : null, resultAccount: step === 'forfeit' ? result : null, treasuryId: step === 'forfeit' ? bank || null : null, note: note.trim() || null, expectedVersion: g.version } }); invalidate('finance'); }}>
+      onSubmit={async () => { await api('POST', `/finance/guarantees/${g.id}/step`, { body: { step, date, amount: step === 'reduce' || step === 'forfeit' || step === 'demand' || step === 'settle' ? a : null, ...(step === 'settle' && g.direction === 'given' ? { collateralUsed: u } : {}), expiresOn: step === 'extend' ? expiresOn : null, resultAccount: step === 'forfeit' || step === 'settle' ? result : null, treasuryId: step === 'forfeit' || step === 'settle' ? bank || null : null, note: note.trim() || null, expectedVersion: g.version } }); invalidate('finance'); }}>
       <label className="grid gap-1 text-sm">{t.treasury.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={t.treasury.date} dir="ltr" /></label>
       {step === 'extend' && <label className="grid gap-1 text-sm">{G.newExpiry}<input type="date" className={field} value={expiresOn} onChange={(x) => setExpires(x.target.value)} aria-label={G.newExpiry} dir="ltr" /></label>}
-      {(step === 'reduce' || step === 'forfeit') && <TextField label={step === 'reduce' ? G.reduceBy : G.forfeitAmount} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />}
-      {step === 'forfeit' && <><TextField label={g.direction === 'given' ? G.lossAccount : G.incomeAccount} value={result} onChange={setResult} dir="ltr" inputMode="numeric" />
+      {(step === 'reduce' || step === 'forfeit' || step === 'demand' || step === 'settle') && <TextField label={step === 'reduce' ? G.reduceBy : step === 'demand' ? G.demandAmount : step === 'settle' ? G.settleAmount : G.forfeitAmount} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />}
+      {step === 'settle' && g.direction === 'given' && Number(g.collateral) > 0 && <TextField label={fill(G.collateralUsed, { c: fmt.num(Number(g.collateral)) })} value={used} onChange={setUsed} dir="ltr" inputMode="numeric" />}
+      {(step === 'demand' || step === 'settle') && demanded > 0 && <p className="text-xs text-fg-2" data-demanded>{fill(G.demandedN, { a: fmt.num(demanded) })}</p>}
+      {(step === 'forfeit' || step === 'settle') && <><TextField label={g.direction === 'given' ? G.lossAccount : G.incomeAccount} value={result} onChange={setResult} dir="ltr" inputMode="numeric" />
         <SelectField label={g.direction === 'given' ? G.paidFrom : G.collectedTo} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} /></>}
       <TextField label={t.treasury.note} value={note} onChange={setNote} />
     </FormDialog>

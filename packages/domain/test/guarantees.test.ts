@@ -52,3 +52,49 @@ describe('guarantees (TR-23, TR-24)', () => {
     expect(guaranteeExpiring({ state: 'released', expiresOn: '2026-12-10' }, '2026-12-06', 30)).toBe(false);
   });
 });
+
+describe('demand, partial settlement and release (F-9g, AUD-008 TR-24)', () => {
+  /* given 100 with a cash collateral of 20 */
+  const g: GuaranteeNow = { direction: 'given', memo: P('911102'), contra: P('911201', 'C-1'), state: 'active', current: '100', expiresOn: '2027-12-31', collateral: '20', collateralAccount: P('111303', 'B01'), bank: P('111001', 'B01'), demanded: '0' };
+  const result = P('621104');
+  it('a demand of 30 is tracked only: face 100, no entry; no more is demanded than is left', () => {
+    const d = guaranteeStepLines(g, { step: 'demand', amount: '30' }, null);
+    expect(d).toMatchObject({ lines: [], current: '100', state: 'active', collateral: '20', demanded: '30' });
+    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'demand', amount: '71' }, null)).toEqual({ issue: 'amount' });
+    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'reduce', amount: '71' }, null)).toEqual({ issue: 'amount' });
+    /* a reduction or an extension keeps what is demanded; a release clears it */
+    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'reduce', amount: '20' }, null)).toMatchObject({ current: '80', demanded: '30' });
+    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'extend', expiresOn: '2028-01-31' }, null)).toMatchObject({ demanded: '30' });
+    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'release' }, null)).toMatchObject({ demanded: '0', state: 'released' });
+  });
+  it('the bank confirms 30 paid, 10 from the collateral and 20 from the bank: 70 stays live with 10 of collateral; the release returns the 10', () => {
+    const s1 = guaranteeStepLines({ ...g, demanded: '30' }, { step: 'settle', amount: '30', collateralUsed: '10', result }, null);
+    if ('issue' in s1) throw new Error(s1.issue);
+    expect(rows(s1.lines)).toEqual([['911201', '0', '30'], ['911102', '30', '0'], ['621104', '30', '0'], ['111303', '0', '10'], ['111001', '0', '20']]);
+    expect(sum(s1.lines)).toBe(0);
+    expect(s1).toMatchObject({ current: '70', state: 'active', collateral: '10', demanded: '0' });
+    const rel = guaranteeStepLines({ ...g, current: s1.current, collateral: s1.collateral, demanded: s1.demanded }, { step: 'release' }, null);
+    if ('issue' in rel) throw new Error(rel.issue);
+    expect(rows(rel.lines)).toEqual([['911201', '0', '70'], ['911102', '70', '0'], ['111001', '10', '0'], ['111303', '0', '10']]);
+    expect(rel).toMatchObject({ state: 'released', current: '0', collateral: '0', demanded: '0' });
+  });
+  it('a settlement of the whole guarantee ends it and returns the collateral left; never more collateral than there is or than is paid', () => {
+    const all = guaranteeStepLines(g, { step: 'settle', amount: '100', collateralUsed: '5', result }, null);
+    if ('issue' in all) throw new Error(all.issue);
+    expect(all).toMatchObject({ state: 'forfeited', current: '0', collateral: '0' });
+    expect(rows(all.lines).slice(-2)).toEqual([['111001', '15', '0'], ['111303', '0', '15']]);
+    expect(guaranteeStepLines(g, { step: 'settle', amount: '30', collateralUsed: '21', result }, null)).toEqual({ issue: 'collateral' });
+    expect(guaranteeStepLines(g, { step: 'settle', amount: '5', collateralUsed: '10', result }, null)).toEqual({ issue: 'collateral' });
+    expect(guaranteeStepLines(g, { step: 'settle', amount: '101', result }, null)).toEqual({ issue: 'amount' });
+    expect(guaranteeStepLines(g, { step: 'settle', amount: '30' }, null)).toEqual({ issue: 'account' });
+  });
+  it('received: the bank collects 40 of 100; 60 stays; a terminated one takes no second claim', () => {
+    const rcv: GuaranteeNow = { ...g, direction: 'received', memo: P('911002'), collateral: '0', collateralAccount: null };
+    const s1 = guaranteeStepLines(rcv, { step: 'settle', amount: '40', settle: P('111001', 'B01'), result: P('621109') }, null);
+    if ('issue' in s1) throw new Error(s1.issue);
+    expect(rows(s1.lines)).toEqual([['911002', '0', '40'], ['911201', '40', '0'], ['111001', '40', '0'], ['621109', '0', '40']]);
+    expect(s1).toMatchObject({ current: '60', state: 'active' });
+    expect(guaranteeStepLines({ ...rcv, state: 'forfeited' }, { step: 'demand', amount: '1' }, null)).toEqual({ issue: 'state' });
+  });
+});
+

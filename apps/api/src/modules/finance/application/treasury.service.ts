@@ -26,7 +26,9 @@ export interface TxnInput { kind: TreasuryKind; date: string; treasuryId: string
 export interface ChequeInput extends ChequeFields { direction: ChequeDirection; number: string; bankName: string | null; dueDate: string; date: string; amount: string; partyAccount: string; partyDetails?: (string | null)[]; treasuryId?: string | null; description?: string | null }
 export interface ChequeFields { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null }
 export interface ChequeReplaceInput extends ChequeFields { number: string; bankName?: string | null; dueDate: string; date: string; amount: string; note?: string | null; expectedVersion: number }
-export interface ChequeStepInput { step: ChequeStep; date: string; treasuryId?: string | null; endorseeAccount?: string | null; endorseeDetails?: (string | null)[]; note?: string | null; expectedVersion: number }
+export interface ChequeStepInput { step: ChequeStep; date: string; treasuryId?: string | null; endorseeAccount?: string | null; endorseeDetails?: (string | null)[]; note?: string | null; expectedVersion: number;
+  /* F-9g (TR-11): for a cheque the endorsee gives back, the ownership in the Sayad system (recorded, not checked: no connection) */
+  ownership?: 'confirmed' | 'pending' | 'not-applicable' | null }
 
 @Injectable()
 export class TreasuryService {
@@ -195,7 +197,19 @@ export class TreasuryService {
     else if (c.treasury_id) bankRow = await r.db.selectFrom('fin_treasury_accounts').selectAll().where('id', '=', c.treasury_id).executeTakeFirst() ?? null;
     if (b.step === 'deposit' && !b.treasuryId) throw new ProblemException(400, 'validation', 'The bank it is deposited to', {}, [{ path: 'treasuryId', message: 'required' }]);
     const bank = bankRow ? this.postTo(bankRow) : null;
-    const endorsee = b.endorseeAccount ? { account: b.endorseeAccount.trim(), details: details(b.endorseeDetails) } : null;
+    let endorsee: PostTo | null = b.endorseeAccount ? { account: b.endorseeAccount.trim(), details: details(b.endorseeDetails) } : null;
+    /* F-9g (AUD-008 TR-11): given back by the endorsee, the inverse goes to the supplier and details of the endorsement
+       itself, read from its voucher; an endorsement whose voucher was voided goes to the accountant instead */
+    let ownership: string | null = null;
+    if (b.step === 'unendorse') {
+      const e = await r.db.selectFrom('fin_cheque_events as e').innerJoin('fin_vouchers as v', 'v.id', 'e.voucher_id').select(['e.voucher_id', 'v.state']).where('e.cheque_id', '=', c.id).where('e.step', '=', 'endorse').orderBy('e.created_at', 'desc').executeTakeFirst() as Row | undefined;
+      if (!e || e.state === 'void') throw new ProblemException(409, 'cheque-review', 'The endorsement of this cheque has no valid voucher: the accountant corrects it by hand');
+      const dl = (await r.db.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', e.voucher_id).execute() as Row[]).filter((l) => new Decimal(String(l.debit)).gt(0));
+      if (dl.length !== 1) throw new ProblemException(409, 'cheque-review', 'The endorsement of this cheque has no single supplier line: the accountant corrects it by hand');
+      endorsee = { account: dl[0]!.account, details: [dl[0]!.d1 ?? null, dl[0]!.d2 ?? null, dl[0]!.d3 ?? null, dl[0]!.d4 ?? null] };
+      ownership = b.ownership ?? (c.sayad_id ? null : 'not-applicable');
+      if (c.sayad_id && (ownership !== 'confirmed' && ownership !== 'pending')) throw new ProblemException(400, 'validation', 'A Sayad cheque: say whether the transfer back is confirmed in the Sayad system or pending', {}, [{ path: 'ownership', message: 'required' }]);
+    }
     const acc = await this.chequeAccounts(r.db, le, r.book.standard, party, bank);
     const description = `${c.direction === 'received' ? '⇠' : '⇢'} ${c.number} · ${b.step}`;
     const res = chequeStepLines(c.state as ChequeState, b.step, { direction: c.direction, amount: String(new Decimal(c.amount).toFixed(r.book.decimals)), party, bank, endorsee }, acc, description);
@@ -208,7 +222,7 @@ export class TreasuryService {
       const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: b.date, description, reference: c.number, lines: res.lines, sourceType: 'cheque-step', sourceKey: `${id}:${n}` });
       const upd = await trx.updateTable('fin_cheques').set((eb) => ({ state: res.to, ...(b.step === 'deposit' && bankRow ? { treasury_id: bankRow.id } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', c.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(upd.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
-      await trx.insertInto('fin_cheque_events').values({ id: toBin(uuidv7()), cheque_id: c.id, step: b.step, from_state: c.state, to_state: res.to, date: b.date, voucher_id: toBin(vid), note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('fin_cheque_events').values({ id: toBin(uuidv7()), cheque_id: c.id, step: b.step, from_state: c.state, to_state: res.to, date: b.date, voucher_id: toBin(vid), note: b.note?.trim() || null, ownership, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: `finance.cheque.${b.step}`, objectModule: 'finance', objectType: 'cheque', objectId: id, changes: { from: c.state, to: res.to, date: b.date, voucher: vid, note: b.note ?? null } });
       return vid;
     });
@@ -345,7 +359,7 @@ export class TreasuryService {
         state: c.state as ChequeState, steps: chequeSteps(c.state as ChequeState), description: c.description ?? null, version: Number(c.version),
         sayadId: c.sayad_id ?? null, series: c.series ?? null, branch: c.branch ?? null, accountNo: c.account_no ?? null, drawer: c.drawer ?? null, bookId: c.book_id ? fromBin(c.book_id) : null,
         replacesId: c.replaces_id ? fromBin(c.replaces_id) : null, replacedById: c.replaced_by_id ? fromBin(c.replaced_by_id) : null,
-        history: ev.filter((e: Row) => fromBin(e.cheque_id) === fromBin(c.id)).map((e: Row) => ({ step: e.step, from: e.from_state ?? null, to: e.to_state, date: day(e.date), voucherId: fromBin(e.voucher_id), note: e.note ?? null })),
+        history: ev.filter((e: Row) => fromBin(e.cheque_id) === fromBin(c.id)).map((e: Row) => ({ step: e.step, from: e.from_state ?? null, to: e.to_state, date: day(e.date), voucherId: fromBin(e.voucher_id), note: e.note ?? null, ownership: e.ownership ?? null })),
       })),
       can: { write: r.treasury },
     };
