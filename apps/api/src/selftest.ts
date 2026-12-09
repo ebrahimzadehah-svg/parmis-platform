@@ -3340,7 +3340,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const cleared = allCh.find((c) => c.state === 'cleared')!;
         const bs = await tr.batchStep(ctxOf(rep2), le, { step: 'deposit', date: '2026-07-06', treasuryId: b01.id, items: [...mine, cleared].map((c) => ({ id: c.id, expectedVersion: c.version })) });
         const afterBs = (await tr.cheques(ctxOf(rep2), le, { direction: 'received' })).items.filter((c) => mine.some((m) => m.id === c.id));
-        const iss = await tr.addCheque(ctxOf(rep2), le, { direction: 'issued', number: 'ST-PAYEE-1', bankName: null, dueDate: '2026-08-01', date: '2026-07-05', amount: '400000', partyAccount: '211001', partyDetails: ['S-001'], treasuryId: b01.id });
+        const iss = await tr.addCheque(ctxOf(rep2), le, { direction: 'issued', number: '5009', bankName: null, dueDate: '2026-08-01', date: '2026-07-05', amount: '400000', partyAccount: '211001', partyDetails: ['S-001'], treasuryId: b01.id });
         const ret = await tr.chequeStep(ctxOf(rep2), iss.id, { step: 'return', date: '2026-07-07', note: 'payee gave it back', expectedVersion: (await tr.cheques(ctxOf(rep2), le, { direction: 'issued' })).items.find((c) => c.id === iss.id)!.version });
         const retV = await fin.voucher(ctxOf(pm), ret.voucherId);
         record('treasury: a series of three cheques splits 1,000,000 as 333,333 + 333,333 + 333,334, a month apart (31 August, 30 September, 31 October), and a series overlapping a recorded number records none; one deposit for many does the three and reports the cleared one; our cheque given back by the payee brings the debt back (F-9h TR-06, TR-10, TR-13)',
