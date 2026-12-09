@@ -94,7 +94,7 @@ const PEOPLE = [
       const file = process.argv[4] ?? '';
       if (!set || !file) { console.error(`usage: demo.js refdata-import ${REF_DATA_SETS.map((x) => x.key).join('|')} FILE`); process.exitCode = 2; return; }
       const bytes = readFileSync(file);
-      const r = await new GlobalLibraryService(database).importRefData({ ...set, bytes, files: unzip(bytes) });
+      const r = await new GlobalLibraryService(database).importRefData({ ...set, bytes, tables: set.read(unzip(bytes, { want: set.want })) });
       console.log(`refdata ${set.key}: version ${r.versionNo}${r.created ? '' : ' (the same file: nothing imported)'}`);
       for (const t of r.tables) console.log(`  ${t.key}: ${t.rows} rows${t.skipped ? `, ${t.skipped} without code or name` : ''}${t.duplicates ? `, ${t.duplicates} duplicates` : ''}`);
       return;

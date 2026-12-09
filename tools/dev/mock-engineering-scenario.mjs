@@ -525,14 +525,25 @@ const REF = {
     { code: 'RQ-3', parent: 'RC-301', name: 'operating manual', data: { 'document type CFIHOS unique code': 'RD-3' } },
   ],
 };
-const refClass = (code) => REF['tag-class'].find((x) => x.code === code);
+/* E-2m: a made-up DEXPI-shaped class table */
+const DEXPI = {
+  class: [
+    { code: 'ProcessEquipment.SpinningWidget', short: 'ProcessEquipment', name: 'spinning widget', parent: 'ProcessEquipment.Widget', data: { package: 'ProcessEquipment', description: 'A made-up DEXPI-shaped class.' } },
+    { code: 'Piping.TestFlange', short: 'Piping', name: 'test flange', parent: 'Piping.PipeFitting', data: { package: 'Piping' } },
+  ],
+  'class-property': [{ code: 'ProcessEquipment.SpinningWidget|DesignSpeed', parent: 'ProcessEquipment.SpinningWidget', name: 'design speed', data: { kind: 'template' } }],
+};
+const refClass = (code) => (code?.startsWith('dexpi:') ? ((c) => c && { ...c, code: `dexpi:${c.code}` })(DEXPI.class.find((x) => x.code === code.slice(6))) : REF['tag-class'].find((x) => x.code === code));
 export const tagRoutes = [
   ['POST', /^\/__e2e\/eng\/reference-off$/, () => { S.refOn = false; return [204, null]; }],
-  ['GET', /^\/engineering\/projects\/[^/]+\/reference$/, () => [200, { available: S.refOn, key: 'ref.cfihos-rdl', versionNo: S.refOn ? 1 : null, edition: S.refOn ? 'test' : null, publisher: S.refOn ? 'Synthetic' : null }]],
+  ['GET', /^\/engineering\/projects\/[^/]+\/reference$/, () => [200, { available: S.refOn, key: 'ref.cfihos-rdl', versionNo: S.refOn ? 1 : null, edition: S.refOn ? 'test' : null, publisher: S.refOn ? 'Synthetic' : null, dexpi: { available: S.refOn, versionNo: S.refOn ? 1 : null, edition: S.refOn ? 'test' : null } }]],
+  ['GET', /^\/engineering\/projects\/[^/]+\/reference\/dexpi-class/, (u) => { const q = new URLSearchParams(u.split('?')[1] ?? '').get('q') ?? '';
+    return [200, { items: S.refOn ? dom.refSearch(DEXPI.class, q, 30).map((x) => ({ code: `dexpi:${x.code}`, short: x.data.package, name: x.name, parent: x.parent, definition: x.data.description ?? null })) : [] }]; }],
   ['GET', /^\/engineering\/projects\/[^/]+\/reference\/(tag-class|document-type)/, (u) => { const [path, qs] = u.split('?'); const tbl = path.split('/').pop(); const q = new URLSearchParams(qs ?? '').get('q') ?? '';
     return [200, { items: S.refOn ? dom.refSearch(REF[tbl], q, 30).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: x.parent, definition: x.data['tag class definition'] ?? x.data['document type description'] ?? null })) : [] }]; }],
   ['GET', /^\/engineering\/tags\/[^/]+\/class$/, (u) => { const t = S.tags.find((x) => x.id === u.split('/')[3]); const c = t?.classCode ? refClass(t.classCode) : null;
     if (!c) return [200, { class: null, properties: [], documents: [] }];
+    if (c.code.startsWith('dexpi:')) return [200, { source: 'dexpi', class: { code: c.code, name: c.name, parent: c.parent, definition: c.data.description ?? null }, properties: DEXPI['class-property'].filter((p) => `dexpi:${p.parent}` === c.code).map((p) => ({ code: p.code, name: p.name, unit: null })), documents: [] }];
     const mapped = S.docTags.filter((l) => l.tagId === t.id).map((l) => S.docs.find((d) => d.id === l.documentId)).filter((d) => d && d.status !== 'cancelled').map((d) => ({ number: d.number, code: (S.classes[d.docType] ?? '').trim().toLowerCase() })).filter((d) => d.code);
     return [200, { class: { code: c.code, name: c.name, parent: c.parent, definition: c.data['tag class definition'] ?? null },
       properties: REF['tag-class-property'].filter((p) => p.parent === c.code).map((p) => ({ code: p.data['property CFIHOS unique code'], name: p.name, unit: p.data['SI unit of measure name'] ?? null })),

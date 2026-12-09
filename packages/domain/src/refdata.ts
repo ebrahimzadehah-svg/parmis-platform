@@ -87,3 +87,74 @@ export function refSearch<T extends { code: string; short: string | null; name: 
   return rows.filter((r) => { const n = `${r.name} ${r.short ?? ''} ${r.code}`.toLowerCase(); return words.every((w) => n.includes(w)); })
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, limit);
 }
+
+/* ---------------------------------------------------------------- tables read from CSV files (CFIHOS) */
+export interface RefTable { key: string; rows: RefRow[]; skipped: number; duplicates: number }
+/* every table a spec names, from the one file it matches; a missing file or column is said, never guessed */
+export function csvTables(specs: readonly RefTableSpec[], files: readonly { name: string; bytes: Uint8Array }[]): RefTable[] {
+  return specs.map((sp) => {
+    const f = files.filter((e) => sp.file.test(e.name.split('/').pop()!));
+    if (f.length !== 1) throw new Error(`refdata: ${sp.key}: ${f.length} files match`);
+    const r = refRows(sp, readCsv(decodeCsv(f[0]!.bytes)));
+    if (r.missing.length) throw new Error(`refdata: ${sp.key}: columns missing: ${r.missing.join(', ')}`);
+    return { key: sp.key, rows: r.rows, skipped: r.skipped, duplicates: r.duplicates };
+  });
+}
+
+/* ---------------------------------------------------------------- DEXPI (its model files) */
+/* The DEXPI specification (P&ID data exchange; dexpi.org, CC BY 4.0) defines its plant classes in model files of its
+   own notation: `PACKAGE.Name = CONCRETE_CLASS(superTypes=[...], rdl=..., description=r'''...''', templates=[...])` and
+   `PACKAGE.Class.Property = DATA_PROPERTY(description=r'''...''', ...)`. Read here as two tables: the classes (code
+   "Package.Name", name in words, parent class, the ISO 15926 reference it names) and their properties (each template
+   and data property of a class). */
+const DEXPI_PACKAGES: Readonly<Record<string, string>> = { PROCESS_EQUIPMENT: 'ProcessEquipment', INSTRUMENTATION: 'Instrumentation', PIPING: 'Piping', PLANT_STRUCTURE: 'PlantStructure' };
+/* CentrifugalPump → centrifugal pump; PSV → PSV; NozzleInletOutlet → nozzle inlet outlet */
+export const dexpiWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(' ').map((w) => (/^[A-Z][a-z]/.test(w) ? w.toLowerCase() : w)).join(' ');
+/* the text of a call from its opening parenthesis to the matching one, strings aside */
+function callBody(s: string, open: number): string {
+  let d = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s.startsWith("r'''", i) || s.startsWith("'''", i)) { const st = s.indexOf("'''", i) + 3; const e = s.indexOf("'''", st); if (e < 0) return s.slice(open + 1); i = e + 2; continue; }
+    const c = s[i];
+    if (c === "'" || c === '"') { const e = s.indexOf(c, i + 1); if (e < 0) return s.slice(open + 1); i = e; continue; }
+    if (c === '(') d++;
+    else if (c === ')') { d--; if (d === 0) return s.slice(open + 1, i); }
+  }
+  return s.slice(open + 1);
+}
+const descOf = (body: string) => { const m = /description\s*=\s*r?'''([\s\S]*?)'''/.exec(body); return m ? m[1]!.replace(/\s+/g, ' ').trim() : null; };
+const refName = (x: string) => { const p = x.trim().split('.'); const pk = DEXPI_PACKAGES[p[0]!]; return pk && p[1] ? `${pk}.${p[1]}` : p[p.length - 1] ?? ''; };
+export function dexpiTables(files: readonly { name: string; text: string }[]): RefTable[] {
+  const classes: RefRow[] = []; const props: RefRow[] = []; let duplicates = 0;
+  const seen = new Set<string>(); const seenP = new Set<string>();
+  for (const f of files) {
+    const s = f.text;
+    for (const m of s.matchAll(/^(\w+)\.(\w+)\s*=\s*(CONCRETE|ABSTRACT)_CLASS\(/gm)) {
+      const pkg = DEXPI_PACKAGES[m[1]!]; if (!pkg) continue;
+      const code = `${pkg}.${m[2]}`;
+      if (seen.has(code)) { duplicates++; continue; }
+      seen.add(code);
+      const body = callBody(s, m.index! + m[0].length - 1);
+      const sup = /superTypes\s*=\s*\[([^\]]*)\]/.exec(body)?.[1]?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
+      const rdl = /\brdl\s*=\s*([\w.]+)/.exec(body)?.[1] ?? '';
+      const templates = (/templates\s*=\s*\[([^\]]*)\]/.exec(body)?.[1] ?? '').split(',').map((x) => x.replace(/#.*$/gm, '').trim().split('.').pop()!).filter((x) => /^\w+$/.test(x));
+      const data: Record<string, string> = { package: pkg, abstract: m[3] === 'ABSTRACT' ? 'yes' : 'no' };
+      const d = descOf(body); if (d) data.description = d.replace(/<OWNER>/g, dexpiWords(m[2]!));
+      if (rdl) data.rdl = rdl;
+      if (sup.length > 1) data.supertypes = sup.map(refName).join('; ');
+      classes.push({ code, short: m[2]!, name: dexpiWords(m[2]!), parent: sup[0] ? refName(sup[0]) : null, data });
+      for (const t of templates) {
+        const pc = `${code}|${t}`; if (seenP.has(pc)) continue; seenP.add(pc);
+        props.push({ code: pc, short: null, name: dexpiWords(t), parent: code, data: { kind: 'template' } });
+      }
+    }
+    for (const m of s.matchAll(/^(\w+)\.(\w+)\.(\w+)\s*=\s*DATA_PROPERTY\(/gm)) {
+      const pkg = DEXPI_PACKAGES[m[1]!]; if (!pkg) continue;
+      const cls = `${pkg}.${m[2]}`; const pc = `${cls}|${m[3]}`;
+      if (seenP.has(pc)) continue; seenP.add(pc);
+      const d = descOf(callBody(s, m.index! + m[0].length - 1));
+      props.push({ code: pc, short: null, name: dexpiWords(m[3]!), parent: cls, data: { kind: 'property', ...(d ? { description: d.replace(/<OWNER>/g, dexpiWords(m[2]!)).slice(0, REF_LIMITS.field) } : {}) } });
+    }
+  }
+  return [{ key: 'class', rows: classes, skipped: 0, duplicates }, { key: 'class-property', rows: props, skipped: 0, duplicates: 0 }];
+}

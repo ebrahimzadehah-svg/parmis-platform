@@ -4539,6 +4539,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       const { LibraryService } = await import('./modules/library/public-api');
       const { unzip } = await import('./modules/platform/application/unzip');
       const { zipStored } = await import('./modules/engineering/application/zip');
+      const { csvTables } = await import('@pax/domain');
       const G = app.get(GlobalLibraryService); const L = app.get(LibraryService);
       const RKEY = `ref.selftest-${Date.now().toString(36)}`;
       const specs = [
@@ -4551,14 +4552,14 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
         { name: 'set/widget docs v1.csv', bytes: enc.encode('class code,doc code,doc name\nW-1,D-1,data sheet\nW-1,D-2,manual\n') },
       ]);
       const base = { key: RKEY, title: { en: 'Selftest reference', fr: 'Selftest reference', fa: 'Selftest reference' }, summary: null, tags: ['selftest'], industries: [], countries: ['INTL'],
-        dataset: 'selftest-ref', edition: '1', publisher: 'Selftest', sourceUrl: 'https://example.invalid/ref', sourceFile: 'ref.zip', permission: 'Synthetic data for the selftest', specs,
+        dataset: 'selftest-ref', edition: '1', publisher: 'Selftest', sourceUrl: 'https://example.invalid/ref', sourceFile: 'ref.zip', permission: 'Synthetic data for the selftest',
         meta: { references: [], jurisdictions: ['INTL'], industries: [], languages: ['en' as const], dependencies: { modules: [], items: [] } } };
       try {
-        const z1 = zipOf('first'); const r1 = await G.importRefData({ ...base, bytes: z1, files: unzip(z1) });
-        const again = await G.importRefData({ ...base, bytes: z1, files: unzip(z1) });
+        const z1 = zipOf('first'); const r1 = await G.importRefData({ ...base, bytes: z1, tables: csvTables(specs, unzip(z1)) });
+        const again = await G.importRefData({ ...base, bytes: z1, tables: csvTables(specs, unzip(z1)) });
         const found = await G.refFind(RKEY, 'tag-class', 'widget spin');
         const docs = await G.refGet(RKEY, 'class-document', { parent: 'W-1' });
-        const z2 = zipOf('second'); const r2 = await G.importRefData({ ...base, bytes: z2, files: unzip(z2) });
+        const z2 = zipOf('second'); const r2 = await G.importRefData({ ...base, bytes: z2, tables: csvTables(specs, unzip(z2)) });
         const vs = await mig.selectFrom('plat_lib_versions as v').innerJoin('plat_lib_items as i', 'i.id', 'v.item_id').select(['v.version_no', 'v.state']).where('i.item_key', '=', RKEY).orderBy('v.version_no').execute();
         const stillNow = (await G.refGet(RKEY, 'tag-class', { codes: ['W-2'] }))?.items[0]?.data.definition;
         const handWritten = await slug(G.saveDraft(RKEY, { changeKind: 'minor', changeNote: { en: 'x', fr: 'x', fa: 'x' }, payload: {}, meta: base.meta }, uuidv7()));

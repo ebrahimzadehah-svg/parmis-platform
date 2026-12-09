@@ -3,12 +3,13 @@
    entry is never written to disk. */
 import { inflateRawSync } from 'node:zlib';
 
-export function unzip(buf: Buffer, limits = { files: 200, bytes: 200 * 1024 * 1024 }): { name: string; bytes: Buffer }[] {
+/* `want` names the entries to unpack (the others are skipped unread); the limits count what is unpacked */
+export function unzip(buf: Buffer, opts: { want?: (name: string) => boolean; files?: number; bytes?: number } = {}): { name: string; bytes: Buffer }[] {
+  const limits = { files: opts.files ?? 200, bytes: opts.bytes ?? 200 * 1024 * 1024 };
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new Error('zip: no end of central directory');
   const count = buf.readUInt16LE(eocd + 10); let p = buf.readUInt32LE(eocd + 16);
-  if (count > limits.files) throw new Error(`zip: more than ${limits.files} entries`);
   const out: { name: string; bytes: Buffer }[] = []; let total = 0;
   for (let k = 0; k < count; k++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('zip: bad central directory');
@@ -18,7 +19,8 @@ export function unzip(buf: Buffer, limits = { files: 200, bytes: 200 * 1024 * 10
     const local = buf.readUInt32LE(p + 42);
     const name = buf.subarray(p + 46, p + 46 + nlen).toString(flags & 0x800 ? 'utf8' : 'latin1');
     p += 46 + nlen + xlen + clen;
-    if (name.endsWith('/')) continue;
+    if (name.endsWith('/') || (opts.want && !opts.want(name))) continue;
+    if (out.length >= limits.files) throw new Error(`zip: more than ${limits.files} files to read`);
     if (flags & 1) throw new Error(`zip: ${name} is encrypted`);
     if (csize === 0xffffffff || usize === 0xffffffff) throw new Error('zip: ZIP64 is not read');
     total += usize; if (total > limits.bytes) throw new Error('zip: too large once unpacked');

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Database, Download, Pencil, Plus, Tags, X } from 'lucide-react';
 
-import { Badge, Button, Dialog, DialogContent, EmptyState, KpiTile, Panel, cn } from '@pax/ui';
+import { Badge, Button, Dialog, DialogContent, EmptyState, KpiTile, Panel, Segmented, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -69,6 +69,8 @@ function TagDialog({ projectId, tag, onClose }: { projectId: string; tag: TagRow
   const [number, setNumber] = useState(tag?.number ?? ''); const [description, setDescription] = useState(tag?.description ?? '');
   const [tagClass, setTagClass] = useState(tag?.tagClass ?? ''); const [discipline, setDiscipline] = useState(tag?.discipline ?? '');
   const [classCode, setClassCode] = useState<string | null>(tag?.classCode ?? null);
+  const [picked, setSource] = useState<'cfihos' | 'dexpi' | null>(null);
+  const source = picked ?? (ref?.available ? 'cfihos' : 'dexpi');
   const [err, setErr] = useState<string | null>(null);
   return (
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={tag ? fill(G.editTitle, { n: tag.number }) : G.add} submitLabel={t.common.save} canSubmit={!!number.trim() && !!description.trim()}
@@ -83,15 +85,21 @@ function TagDialog({ projectId, tag, onClose }: { projectId: string; tag: TagRow
       <TextField label={G.number} value={number} onChange={setNumber} maxLength={60} dir="ltr" hint={G.numberHelp} />
       <TextField label={G.description} value={description} onChange={setDescription} maxLength={200} />
       {/* E-2l: the class from the reference library of the PAX library, when the company has it */}
-      {ref?.available && (
+      {(ref?.available || ref?.dexpi?.available) && (
         <div className="grid gap-1" data-class-pick>
-          <p className="text-xs font-medium text-fg-2">{fill(G.fromRef, { e: ref.edition ?? '' })}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-fg-2">{G.fromLib}</p>
+            {/* E-2m: CFIHOS or DEXPI, when the library has both */}
+            {ref.available && ref.dexpi?.available && !classCode && (
+              <Segmented ariaLabel={G.source} value={source} onChange={(v) => setSource(v as 'cfihos' | 'dexpi')} options={[{ value: 'cfihos', label: `CFIHOS ${ref.edition ?? ''}` }, { value: 'dexpi', label: `DEXPI ${ref.dexpi.edition ?? ''}` }]} />
+            )}
+          </div>
           {classCode ? (
             <div className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/5 px-2 py-1.5 text-sm" data-class-chosen={classCode}>
               <span className="flex-1"><bdi dir="ltr">{tagClass}</bdi> <span className="num text-xs text-fg-3" dir="ltr">{classCode}</span></span>
               <Button size="sm" variant="ghost" onClick={() => { setClassCode(null); setTagClass(''); }} aria-label={G.clearClass} data-class-clear><X className="size-3.5" /></Button>
             </div>
-          ) : <RefPicker projectId={projectId} tbl="tag-class" label={G.findClass} onPick={(x) => { setClassCode(x.code); setTagClass(x.name); }} />}
+          ) : <RefPicker key={source} projectId={projectId} tbl={source === 'dexpi' ? 'dexpi-class' : 'tag-class'} label={G.findClass} onPick={(x) => { setClassCode(x.code); setTagClass(x.name); }} />}
         </div>
       )}
       {!classCode && <TextField label={G.tagClass} value={tagClass} onChange={setTagClass} maxLength={60} dir="ltr" optional hint={G.classHelp} />}
@@ -101,14 +109,14 @@ function TagDialog({ projectId, tag, onClose }: { projectId: string; tag: TagRow
 }
 
 /* ---------------------------------------------------------------- the reference library (E-2l) */
-interface RefState { available: boolean; key: string; versionNo: number | null; edition: string | null; publisher: string | null }
+interface RefState { available: boolean; key: string; versionNo: number | null; edition: string | null; publisher: string | null; /* E-2m */ dexpi?: { available: boolean; versionNo: number | null; edition: string | null } }
 export function useReference(projectId: string): RefState | null {
   const r = useResource((signal) => api<RefState>('GET', `/engineering/projects/${projectId}/reference`, { signal }), [projectId], ['engineering']);
   return r.data ?? null;
 }
 interface RefHit { code: string; short: string | null; name: string; parent: string | null; definition: string | null }
 /* a search in one table of the reference library: what is typed, after a pause, the best matches to choose from */
-export function RefPicker({ projectId, tbl, label, onPick }: { projectId: string; tbl: 'tag-class' | 'document-type'; label: string; onPick: (x: RefHit) => void }) {
+export function RefPicker({ projectId, tbl, label, onPick }: { projectId: string; tbl: 'tag-class' | 'document-type' | 'dexpi-class'; label: string; onPick: (x: RefHit) => void }) {
   const { t } = useT();
   const G = t.eng.tg;
   const [q, setQ] = useState(''); const [d, setD] = useState('');
@@ -131,7 +139,7 @@ export function RefPicker({ projectId, tbl, label, onPick }: { projectId: string
 }
 
 /* a tag's class: its definition, its properties, and the documents it requires with who covers each */
-interface ClassInfo { class: { code: string; name: string; parent: string | null; definition: string | null } | null; properties: { code: string; name: string; unit: string | null }[]; documents: { code: string; name: string; short: string | null; by: string[] }[] }
+interface ClassInfo { source?: 'cfihos' | 'dexpi'; class: { code: string; name: string; parent: string | null; definition: string | null } | null; properties: { code: string; name: string; unit: string | null }[]; documents: { code: string; name: string; short: string | null; by: string[] }[] }
 function ClassDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
   const { t, fmt } = useT();
   const G = t.eng.tg;
@@ -145,15 +153,15 @@ function ClassDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
             <div><p className="font-medium" dir="ltr">{d.class.name} <span className="num text-xs text-fg-3">{d.class.code}</span></p>
               {d.class.parent && <p className="text-xs text-fg-2" dir="ltr">{d.class.parent} › {d.class.name}</p>}
               {d.class.definition && <p className="mt-1 text-fg-2" dir="ltr">{d.class.definition}</p>}</div>
-            <div data-class-docs><p className="mb-1 text-xs font-medium text-fg-2">{G.requiredDocs} ({fmt.num(d.documents.filter((x) => x.by.length).length)}/{fmt.num(d.documents.length)})</p>
+            {d.source === 'dexpi' ? <p className="text-xs text-fg-2" data-class-dexpi>{G.dexpiNoDocs}</p> : <div data-class-docs><p className="mb-1 text-xs font-medium text-fg-2">{G.requiredDocs} ({fmt.num(d.documents.filter((x) => x.by.length).length)}/{fmt.num(d.documents.length)})</p>
               {d.documents.length === 0 ? <p className="text-xs text-fg-3">—</p> : <ul className="grid gap-1">{d.documents.map((x) => (
                 <li key={x.code} className="flex flex-wrap items-center gap-2" data-class-doc={x.code} data-covered={x.by.length ? 'yes' : 'no'}>
                   <Badge tone={x.by.length ? 'success' : 'warning'}>{x.by.length ? G.covered : G.missingDoc}</Badge>
                   <span dir="ltr">{x.name}</span>{x.by.length > 0 && <span className="num text-xs text-fg-3" dir="ltr">{x.by.join(', ')}</span>}
-                </li>))}</ul>}</div>
+                </li>))}</ul>}</div>}
             <div data-class-props><p className="mb-1 text-xs font-medium text-fg-2">{G.properties} ({fmt.num(d.properties.length)})</p>
               <ul className="flex flex-wrap gap-1">{d.properties.map((p) => <li key={p.code} className="rounded border border-line px-1.5 py-0.5 text-xs" dir="ltr">{p.name}{p.unit && <span className="text-fg-3"> ({p.unit})</span>}</li>)}</ul></div>
-            <p className="text-2xs text-fg-3">{G.refSource}</p>
+            <p className="text-2xs text-fg-3">{d.source === 'dexpi' ? G.refSourceDexpi : G.refSource}</p>
           </div>
         )}</Loaded>
         </div>

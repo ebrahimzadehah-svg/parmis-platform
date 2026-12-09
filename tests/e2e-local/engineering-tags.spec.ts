@@ -214,3 +214,27 @@ test('the client\'s document classes chosen from the reference library; without 
   await expect(page.getByRole('dialog').locator('[data-class-pick]')).toHaveCount(0);
   await expect(page.getByRole('dialog').getByLabel('Class (the client’s)')).toBeVisible();
 });
+
+test('E-2m: a tag\'s class from DEXPI when the library has both sources; its properties shown, no required documents', async ({ page }) => {
+  await page.goto(`/?lang=en#/eng?project=${P}&view=tags`);
+  await page.locator('[data-tag-add]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Tag number').fill('W-1');
+  await dlg.getByLabel('Description').fill('Spinner');
+  /* CFIHOS first; DEXPI chosen */
+  await expect(dlg.locator('[data-ref-picker="tag-class"]')).toBeVisible();
+  await dlg.getByRole('radio', { name: /^DEXPI/ }).click();
+  await dlg.locator('[data-ref-picker="dexpi-class"] input').fill('spinning');
+  await dlg.locator('[data-ref-hit="dexpi:ProcessEquipment.SpinningWidget"]').click();
+  await expect(dlg.locator('[data-class-chosen="dexpi:ProcessEquipment.SpinningWidget"]')).toContainText('spinning widget');
+  /* once chosen, the source is not offered again until the class is removed */
+  await expect(dlg.getByRole('radio', { name: /^DEXPI/ })).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await page.locator('[data-tag="W-1"] [data-tag-class]').click();
+  const cd = page.locator('[data-class-dialog]');
+  await expect(cd).toContainText('A made-up DEXPI-shaped class.');
+  await expect(cd.locator('[data-class-props] li')).toHaveText(['design speed']);
+  await expect(cd.locator('[data-class-dexpi]')).toBeVisible();
+  await expect(cd.locator('[data-class-docs]')).toHaveCount(0);
+  await expect(cd).toContainText('CC BY 4.0');
+});

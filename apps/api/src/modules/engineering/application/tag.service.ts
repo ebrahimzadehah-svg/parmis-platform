@@ -28,6 +28,9 @@ const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id
 export interface TagInput { number: string; description: string; tagClass?: string | null; discipline?: string | null; /* E-2l */ classCode?: string | null }
 /* E-2l: the reference dataset of the PAX library that tags and document classes are taken from */
 export const REF_KEY = 'ref.cfihos-rdl';
+/* E-2m: DEXPI's plant classes, a second source of tag classes; their codes are kept with this prefix on the tag */
+export const DEXPI_KEY = 'ref.dexpi';
+export const DEXPI_PREFIX = 'dexpi:';
 const tagView = (t: Row, docs: number) => ({ id: fromBin(t.id), number: t.number as string, description: t.description as string, tagClass: t.tag_class ?? null, discipline: t.discipline ?? null,
   classCode: t.class_code ?? null, state: t.state as 'active' | 'void', voidReason: t.void_reason ?? null, documents: docs, version: Number(t.version) });
 
@@ -43,10 +46,11 @@ export class TagService {
   /* a class code given with a tag is one of the reference dataset's tag classes; its name fills an empty class */
   private async classOf(ctx: RequestContext, code: string | null | undefined): Promise<{ code: string; name: string } | null> {
     if (!code) return null;
-    const r = await this.library.refGet(ctx, REF_KEY, 'tag-class', { codes: [code] });
+    const dexpi = code.startsWith(DEXPI_PREFIX);
+    const r = dexpi ? await this.library.refGet(ctx, DEXPI_KEY, 'class', { codes: [code.slice(DEXPI_PREFIX.length)] }) : await this.library.refGet(ctx, REF_KEY, 'tag-class', { codes: [code] });
     const row = r?.items[0];
     if (!row) throw invalid('Choose a class of the reference library', ['tag:class-code']);
-    return { code: row.code, name: row.name };
+    return { code: dexpi ? `${DEXPI_PREFIX}${row.code}` : row.code, name: row.name };
   }
 
   private async tagRow(ctx: RequestContext, id: string) {
@@ -201,10 +205,16 @@ export class TagService {
   async reference(ctx: RequestContext, projectId: string) {
     await this.eng.access(ctx, projectId);
     const info = await this.library.refInfo(ctx, REF_KEY);
-    return { available: !!info, key: REF_KEY, versionNo: info?.versionNo ?? null, edition: (info?.manifest.edition as string | undefined) ?? null, publisher: (info?.manifest.publisher as string | undefined) ?? null };
+    const dx = await this.library.refInfo(ctx, DEXPI_KEY);
+    return { available: !!info, key: REF_KEY, versionNo: info?.versionNo ?? null, edition: (info?.manifest.edition as string | undefined) ?? null, publisher: (info?.manifest.publisher as string | undefined) ?? null,
+      /* E-2m */ dexpi: { available: !!dx, versionNo: dx?.versionNo ?? null, edition: (dx?.manifest.edition as string | undefined) ?? null } };
   }
-  async referenceFind(ctx: RequestContext, projectId: string, tbl: 'tag-class' | 'document-type', q: string) {
+  async referenceFind(ctx: RequestContext, projectId: string, tbl: 'tag-class' | 'document-type' | 'dexpi-class', q: string) {
     await this.eng.access(ctx, projectId);
+    if (tbl === 'dexpi-class') {
+      const d = await this.library.refFind(ctx, DEXPI_KEY, 'class', q, 30);
+      return { items: (d?.items ?? []).map((x) => ({ code: `${DEXPI_PREFIX}${x.code}`, short: x.data.package ?? null, name: x.name, parent: x.parent, definition: x.data.description ?? null })) };
+    }
     const r = await this.library.refFind(ctx, REF_KEY, tbl, q, 30);
     return { items: (r?.items ?? []).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: x.parent, definition: x.data['tag class definition'] ?? x.data['document type description'] ?? null })) };
   }
@@ -214,6 +224,14 @@ export class TagService {
   async tagClass(ctx: RequestContext, id: string) {
     const { t, a } = await this.tagRow(ctx, id);
     if (!t.class_code) return { class: null, properties: [], documents: [] };
+    /* E-2m: a DEXPI class: its definition and properties; DEXPI names no required documents */
+    if (String(t.class_code).startsWith(DEXPI_PREFIX)) {
+      const code = String(t.class_code).slice(DEXPI_PREFIX.length);
+      const c = (await this.library.refGet(ctx, DEXPI_KEY, 'class', { codes: [code] }))?.items[0] ?? null;
+      if (!c) return { class: null, properties: [], documents: [] };
+      const ps = (await this.library.refGet(ctx, DEXPI_KEY, 'class-property', { parent: c.code }))?.items ?? [];
+      return { source: 'dexpi', class: { code: t.class_code as string, name: c.name, parent: c.parent, definition: c.data.description ?? null }, properties: ps.map((p) => ({ code: p.code, name: p.name, unit: null })), documents: [] };
+    }
     const cls = (await this.library.refGet(ctx, REF_KEY, 'tag-class', { codes: [t.class_code] }))?.items[0] ?? null;
     if (!cls) return { class: null, properties: [], documents: [] };
     const props = (await this.library.refGet(ctx, REF_KEY, 'tag-class-property', { parent: cls.code }))?.items ?? [];
@@ -222,7 +240,7 @@ export class TagService {
     const classes = await this.classes(a.db, fromBin(t.project_id));
     const docTypes = (await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').select(['d.doc_type', 'd.number']).where('l.tag_id', '=', t.id).where('d.status', '!=', 'cancelled').execute());
     const mapped = docTypes.map((d) => ({ number: d.number as string, code: (classes[d.doc_type as string] ?? '').trim().toLowerCase() })).filter((d) => d.code);
-    return {
+    return { source: 'cfihos',
       class: { code: cls.code, name: cls.name, parent: cls.parent, definition: cls.data['tag class definition'] ?? null },
       properties: props.map((p) => ({ code: p.data['property CFIHOS unique code'] ?? p.code, name: p.name, unit: p.data['SI unit of measure name'] ?? null })),
       documents: req.map((r) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CFIHOS_TABLES, decodeCsv, readCsv, refRows, refSearch, type RefTableSpec } from '../src/refdata';
+import { CFIHOS_TABLES, csvTables, decodeCsv, dexpiTables, dexpiWords, readCsv, refRows, refSearch, type RefTableSpec } from '../src/refdata';
 
 /* The fixtures are made up for the test, in the publisher's table shape: no publisher's data is in PAX's code. */
 const SPEC: RefTableSpec = { key: 'widget', file: /widget v[\d.]+\.csv$/i, code: 'unique code', short: 'short', name: 'widget name', parent: 'parent name', data: ['definition', 'synonym'] };
@@ -67,5 +67,53 @@ describe('reference data (E-2l)', () => {
     /* one file each: the document type table is not the discipline–document type table */
     const files = ['X CORE document type v2.0.csv', 'X CORE discipline document type v2.0.csv', 'X CORE discipline v2.0.csv', 'X CORE tag class v2.0.csv', 'X CORE tag class property v2.0.csv', 'X CORE equipment class v2.0.csv', 'X CORE equipment class property v2.0.csv'];
     for (const k of ['document-type', 'discipline', 'tag-class', 'tag-class-property', 'equipment-class']) expect(files.filter((f) => CFIHOS_TABLES.find((t) => t.key === k)!.file.test(f))).toHaveLength(1);
+  });
+  it('tables from the CSV files of an archive: each spec from the one file it matches; none or two, or a missing column, is an error', () => {
+    const enc = new TextEncoder();
+    const f = (name: string, text: string) => ({ name, bytes: enc.encode(text) });
+    const t = csvTables([SPEC], [f('set/widget v1.csv', 'parent name,unique code,widget name,short,definition,synonym\n,W-1,spinner,,,'), f('set/readme.txt', 'x')]);
+    expect(t).toEqual([{ key: 'widget', rows: [{ code: 'W-1', short: null, name: 'spinner', parent: null, data: {} }], skipped: 0, duplicates: 0 }]);
+    expect(() => csvTables([SPEC], [])).toThrow('widget: 0 files match');
+    expect(() => csvTables([SPEC], [f('a/widget v1.csv', 'x'), f('b/widget v2.csv', 'x')])).toThrow('widget: 2 files match');
+    expect(() => csvTables([SPEC], [f('widget v1.csv', 'unique code,widget name\nW-1,x')])).toThrow('columns missing: short, parent name, definition, synonym');
+  });
+  it('DEXPI model files (made-up, in its notation): classes with package, words, parent and reference; their templates and data properties', () => {
+    expect([dexpiWords('CentrifugalPump'), dexpiWords('PSVValve'), dexpiWords('Nozzle'), dexpiWords('DesignShaftPower')]).toEqual(['centrifugal pump', 'PSV valve', 'nozzle', 'design shaft power']);
+    const text = [
+      "PROCESS_EQUIPMENT.Widget = ABSTRACT_CLASS(",
+      "    superTypes=[Core.ConceptualObject],",
+      "    description=r'''",
+      "        A made-up thing, (with brackets), one ( left open, the widget's casing.",
+      "    ''')",
+      "",
+      "PROCESS_EQUIPMENT.SpinningWidget = CONCRETE_CLASS(",
+      "    superTypes=[PROCESS_EQUIPMENT.Widget, Core.Other],",
+      "    rdl=JORD_RDL.SPINNING_WIDGET,",
+      "    description=AUTO,",
+      "    templates=[",
+      "        PLANT_TEMPLATES.DesignSpeed,",
+      "        #TODO: see section 4.2, then decide",
+      "        PLANT_TEMPLATES.RatedFlow])",
+      "",
+      "PROCESS_EQUIPMENT.SpinningWidget.WidgetColour = DATA_PROPERTY(",
+      "    description=r'''",
+      "        The colour of the <OWNER>.",
+      "    ''',",
+      "    type=DATA_TYPES.String)",
+      "",
+      "PROCESS_EQUIPMENT.SpinningWidget = CONCRETE_CLASS(superTypes=[PROCESS_EQUIPMENT.Widget])",
+      "DIAGRAM.Shape = CONCRETE_CLASS(superTypes=[Core.Thing])",
+    ].join('\n');
+    const [classes, props] = dexpiTables([{ name: 'ProcessEquipment.py', text }]);
+    expect(classes!.duplicates).toBe(1);
+    expect(classes!.rows).toEqual([
+      { code: 'ProcessEquipment.Widget', short: 'Widget', name: 'widget', parent: 'ConceptualObject', data: { package: 'ProcessEquipment', abstract: 'yes', description: "A made-up thing, (with brackets), one ( left open, the widget's casing." } },
+      { code: 'ProcessEquipment.SpinningWidget', short: 'SpinningWidget', name: 'spinning widget', parent: 'ProcessEquipment.Widget', data: { package: 'ProcessEquipment', abstract: 'no', rdl: 'JORD_RDL.SPINNING_WIDGET', supertypes: 'ProcessEquipment.Widget; Other' } },
+    ]);
+    expect(props!.rows.map((r) => [r.code, r.name, r.parent, r.data.kind, r.data.description ?? null])).toEqual([
+      ['ProcessEquipment.SpinningWidget|DesignSpeed', 'design speed', 'ProcessEquipment.SpinningWidget', 'template', null],
+      ['ProcessEquipment.SpinningWidget|RatedFlow', 'rated flow', 'ProcessEquipment.SpinningWidget', 'template', null],
+      ['ProcessEquipment.SpinningWidget|WidgetColour', 'widget colour', 'ProcessEquipment.SpinningWidget', 'property', 'The colour of the spinning widget.'],
+    ]);
   });
 });

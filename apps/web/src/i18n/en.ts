@@ -1197,6 +1197,7 @@ export const en = {
       none: 'None.', noSheet: 'This revision has no drawing (PDF or image) to mark.', notReadable: 'The sheet could not be drawn.', placed: 'on the sheet',
     },
     tg: {
+      fromLib: 'Class from the reference library', source: 'Source', dexpiNoDocs: 'DEXPI describes the class on the P&ID; it names no required documents.', refSourceDexpi: 'Source: DEXPI Specification 2.0.1, DEXPI Initiative, CC BY 4.0, in the PAX library.',
       fromRef: 'Class from the reference library ({e})', findClass: 'Search a class, e.g. centrifugal pump', clearClass: 'Remove the class', noHit: 'Nothing found.', classOf: 'Class of {n}', noRefClass: 'This tag has no class of the reference library.', requiredDocs: 'Documents the class requires', covered: 'covered', missingDoc: 'missing', properties: 'Properties of the class', refSource: 'Source: CFIHOS reference data library, IOGP / JIP36, in the PAX library.', findDocType: 'Search a document type', findIn: 'Choose from the reference library ({e})',
       nav: 'Tags', title: 'Tag register', intro: 'The plant items of the project (equipment, instruments, lines) and the documents that describe each. The client receives them with the documents at handover.',
       add: 'Add a tag', edit: 'Change', editTitle: 'Change {n}', void: 'Make void', voidTitle: 'Make {n} void', voidHelp: 'A tag is never deleted: it stays in the register, marked void, and leaves the handover data.', reason: 'Reason', voided: 'Void',

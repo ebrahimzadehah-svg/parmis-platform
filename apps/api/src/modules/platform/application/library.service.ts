@@ -11,7 +11,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { canonicalJson, checkLibraryStep, decodeCsv, LIBRARY_CONTENT_CHECKS, libraryTarget, readCsv, refRows, refSearch, type RefRow, type RefTableSpec, type GovernanceState, type LibraryStep, type SpecialistReview, type StaffRank, type Validity } from '@pax/domain';
+import { canonicalJson, checkLibraryStep, LIBRARY_CONTENT_CHECKS, libraryTarget, refSearch, type RefTable, type GovernanceState, type LibraryStep, type SpecialistReview, type StaffRank, type Validity } from '@pax/domain';
 import { LIBRARY_PAYLOAD_MAX_BYTES, LIBRARY_PAYLOADS, libraryCategory, libraryMeta, type LibraryDraftBody, type LibraryGlobalItemBody, type LibraryMeta, type LibrarySpecialistReviewBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { sha256 } from '../../../kernel/crypto';
@@ -248,7 +248,7 @@ export class GlobalLibraryService {
      rows and fingerprint; the rows are kept with the version and never changed. The version before is superseded. The
      same file imported again creates nothing. */
   async importRefData(x: { key: string; title: { fa: string; en: string; fr: string }; summary: { fa: string; en: string; fr: string } | null; tags: string[]; industries: string[]; countries: string[];
-    dataset: string; edition: string; publisher: string; sourceUrl: string; sourceFile: string; bytes: Buffer; permission: string; specs: readonly RefTableSpec[]; files: { name: string; bytes: Buffer }[]; meta: LibraryMeta }): Promise<{ versionNo: number; created: boolean; tables: { key: string; rows: number; skipped: number; duplicates: number }[] }> {
+    dataset: string; edition: string; publisher: string; sourceUrl: string; sourceFile: string; bytes: Buffer; permission: string; tables: readonly RefTable[]; meta: LibraryMeta }): Promise<{ versionNo: number; created: boolean; tables: { key: string; rows: number; skipped: number; duplicates: number }[] }> {
     const sourceSha256 = sha256(x.bytes).toString('hex');
     const item = await this.db.selectFrom('plat_lib_items').selectAll().where('item_key', '=', x.key).executeTakeFirst();
     if (item && item.category !== 'reference-data') throw new Error(`${x.key} is not reference data`);
@@ -256,15 +256,8 @@ export class GlobalLibraryService {
       const cur = await this.db.selectFrom('plat_lib_versions').select(['payload']).where('item_id', '=', item.id).where('version_no', '=', item.current_version_no).executeTakeFirst();
       if (json<{ sourceSha256?: string }>(cur?.payload, {}).sourceSha256 === sourceSha256) return { versionNo: Number(item.current_version_no), created: false, tables: [] };
     }
-    /* every table the specs name is in the file, once, with all its columns */
-    const tables: { key: string; rows: RefRow[]; skipped: number; duplicates: number; sha: string }[] = [];
-    for (const sp of x.specs) {
-      const f = x.files.filter((e) => sp.file.test(e.name.split('/').pop()!));
-      if (f.length !== 1) throw new Error(`refdata: ${sp.key}: ${f.length} files match`);
-      const r = refRows(sp, readCsv(decodeCsv(f[0]!.bytes)));
-      if (r.missing.length) throw new Error(`refdata: ${sp.key}: columns missing: ${r.missing.join(', ')}`);
-      tables.push({ key: sp.key, rows: r.rows, skipped: r.skipped, duplicates: r.duplicates, sha: sha256(canonicalJson(r.rows)).toString('hex') });
-    }
+    /* the tables as the dataset's reader gave them, each with its fingerprint */
+    const tables = x.tables.map((tb) => ({ ...tb, sha: sha256(canonicalJson(tb.rows)).toString('hex') }));
     const payload = { dataset: x.dataset, edition: x.edition, publisher: x.publisher, sourceUrl: x.sourceUrl, sourceFile: x.sourceFile, sourceSha256, permission: x.permission, tables: tables.map((t) => ({ key: t.key, rows: t.rows.length, sha256: t.sha })) };
     const { issues } = this.checkContent('reference-data', 'refdata@1', payload);
     if (issues.length) throw new Error(`refdata: ${JSON.stringify(issues)}`);
