@@ -145,7 +145,9 @@ export function PageHero({ title, sub, icon, kicker, children, tone = 'accent', 
       <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)] rtl:bg-[linear-gradient(270deg,color-mix(in_srgb,var(--hero)_45%,transparent),transparent_65%)]" />
       <div className="relative flex flex-wrap items-center gap-4 px-5 pb-4 pt-5">
         {icon && <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--hero)] text-white shadow-sm [&_svg]:size-5">{icon}</span>}
-        <div className="min-w-0 flex-1">
+        {/* at least 14rem (or the whole width) before the actions take the room: on a phone they wrap below the title
+            instead of squeezing it to a letter a line */}
+        <div className="min-w-[min(100%,14rem)] flex-1">
           {kicker && <div className="mb-2">{kicker}</div>}
           <h1 className="text-balance break-words text-2xl font-bold leading-tight tracking-[-0.02em] text-fg [overflow-wrap:anywhere]">{title}</h1>
           {sub && <div className="mt-1 text-sm text-fg-2">{sub}</div>}

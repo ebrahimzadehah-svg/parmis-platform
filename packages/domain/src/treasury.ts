@@ -28,7 +28,8 @@ const FLOW: Record<ChequeState, Partial<Record<ChequeStep, ChequeState>>> = {
   'in-hand': { deposit: 'in-collection', clear: 'cleared', return: 'returned', endorse: 'endorsed', replace: 'replaced' },
   'in-collection': { clear: 'cleared', bounce: 'bounced' },
   bounced: { deposit: 'in-collection', return: 'returned', endorse: 'endorsed', replace: 'replaced' },
-  issued: { clear: 'cleared', cancel: 'cancelled', replace: 'replaced' },
+  /* F-9h (TR-13): an issued cheque the payee gives back (unpaid, not wanted) is returned: the debt to the payee comes back */
+  issued: { clear: 'cleared', cancel: 'cancelled', replace: 'replaced', return: 'returned' },
   endorsed: { unendorse: 'in-hand' },
   cleared: {}, returned: {}, cancelled: {}, replaced: {},
 };

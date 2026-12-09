@@ -3329,6 +3329,25 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           noOwner === 'validation' && un.state === 'in-hand' && unTwice === 'invalid-state' && sig(uV, false) === sig(eV, true) && !uV.lines.some((l) => l.account === '111201')
             && back.state === 'returned' && ch9.history.find((h) => h.step === 'unendorse')?.ownership === 'pending',
           JSON.stringify({ noOwner, un: un.state, unTwice, e: sig(eV, true), u: sig(uV, false), back: back.state, own: ch9.history.find((h) => h.step === 'unendorse')?.ownership }));
+        /* ---------- F-9h (TR-06, TR-10, TR-13): a series of cheques, every one or none; one step for many; our cheque given back by the payee ---------- */
+        const SER = { direction: 'received' as const, bankName: 'Tejarat', date: '2026-07-05', partyAccount: '111201', partyDetails: ['C-010'] };
+        const ser = await tr.addSeries(ctxOf(rep2), le, { ...SER, plan: { firstNumber: '070001', count: 3, firstDue: '2026-08-31', everyMonths: 1, total: '1000000' } });
+        /* an overlapping series (its second number is taken): nothing of it is recorded */
+        const overlap = await slug(tr.addSeries(ctxOf(rep2), le, { ...SER, plan: { firstNumber: '070000', count: 2, firstDue: '2026-08-31', everyMonths: 1, amount: '5000' } }));
+        const allCh = (await tr.cheques(ctxOf(rep2), le, { direction: 'received' })).items;
+        const mine = allCh.filter((c) => c.number.startsWith('0700') && c.bankName === 'Tejarat').sort((a, b) => a.number.localeCompare(b.number));
+        /* deposit the three, and one already cleared that cannot be deposited */
+        const cleared = allCh.find((c) => c.state === 'cleared')!;
+        const bs = await tr.batchStep(ctxOf(rep2), le, { step: 'deposit', date: '2026-07-06', treasuryId: b01.id, items: [...mine, cleared].map((c) => ({ id: c.id, expectedVersion: c.version })) });
+        const afterBs = (await tr.cheques(ctxOf(rep2), le, { direction: 'received' })).items.filter((c) => mine.some((m) => m.id === c.id));
+        const iss = await tr.addCheque(ctxOf(rep2), le, { direction: 'issued', number: 'ST-PAYEE-1', bankName: null, dueDate: '2026-08-01', date: '2026-07-05', amount: '400000', partyAccount: '211001', partyDetails: ['S-001'], treasuryId: b01.id });
+        const ret = await tr.chequeStep(ctxOf(rep2), iss.id, { step: 'return', date: '2026-07-07', note: 'payee gave it back', expectedVersion: (await tr.cheques(ctxOf(rep2), le, { direction: 'issued' })).items.find((c) => c.id === iss.id)!.version });
+        const retV = await fin.voucher(ctxOf(pm), ret.voucherId);
+        record('treasury: a series of three cheques splits 1,000,000 as 333,333 + 333,333 + 333,334, a month apart (31 August, 30 September, 31 October), and a series overlapping a recorded number records none; one deposit for many does the three and reports the cleared one; our cheque given back by the payee brings the debt back (F-9h TR-06, TR-10, TR-13)',
+          ser.created.length === 3 && overlap === 'duplicate' && !allCh.some((c) => c.number === '070000') && mine.map((c) => `${c.number}:${c.dueDate}:${Number(c.amount)}`).join() === '070001:2026-08-31:333333,070002:2026-09-30:333333,070003:2026-10-31:333334'
+            && bs.done.length === 3 && bs.failed.length === 1 && bs.failed[0]?.id === cleared.id && bs.failed[0]?.reason === 'invalid-state' && afterBs.every((c) => c.state === 'in-collection')
+            && ret.state === 'returned' && retV.lines.find((l) => l.account === '211001')?.credit !== '0' && retV.lines.some((l) => l.debit !== '0' && l.account !== '211001'),
+          JSON.stringify({ created: ser.created.length, overlap, mine: mine.map((c) => `${c.number}:${c.dueDate}:${c.amount}`), bs: [bs.done.length, bs.failed], after: afterBs.map((c) => c.state), ret: ret.state, lines: retV.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
       }
       /* ---------- F-2b: bank reconciliation (ADR-065) ---------- */
       const { BankReconciliationService } = await import('./modules/finance/application/bank-reconciliation.service');

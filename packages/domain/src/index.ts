@@ -83,3 +83,4 @@ export * from './pos';
 export * from './netting';
 export * from './instalments';
 export * from './cash-forecast';
+export * from './cheque-ops';

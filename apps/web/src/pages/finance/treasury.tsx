@@ -1,14 +1,16 @@
 /* Treasury, step F-2a (ADR-064): banks and cash boxes with their balances, receipts, payments and transfers, received
    and issued cheques through their allowed steps. Every event makes a system voucher (a draft that accounting checks
    and posts); its link opens the voucher. The rules are the server's (@pax/domain treasury.ts). */
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, BookCopy, Landmark, Plus, Settings2, ShieldCheck } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
-import { FormDialog, SelectField, TextField } from '@/lib/ui';
+import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
+import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
+import { averageDue, chequeReport, chequeSeries, sumAmounts } from '@pax/domain';
 import { Loaded } from '../common';
 import { usePosTerminals, type Terminal } from './pos-netting';
 
@@ -172,19 +174,34 @@ export function ChequesView({ e }: { e: Entity }) {
   const [stepOf, setStepOf] = useState<{ c: Cheque; step: CStep } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const banks = (ov.data?.accounts ?? []).filter((a) => a.active && a.kind === 'bank');
+  /* F-9h: picked cheques (their total and average due date), one step for all, the deposit slip, a series, the report */
+  const [view, setView] = useState<'list' | 'report'>('list');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [batch, setBatch] = useState<'deposit' | 'clear' | 'bounce' | null>(null);
+  const [series, setSeries] = useState(false);
+  const dec = ov.data?.book.decimals ?? 0;
+  const pick = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  useEffect(() => { setPicked(new Set()); }, [qs]);
   const soon = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   return (
-    <Panel flush title={T.cheques} icon={<Banknote className="size-4" />} actions={<div className="flex flex-wrap items-center gap-2">
+    <Panel flush title={T.cheques} icon={<Banknote className="size-4" />}>
+      {/* the views, directions and actions in a row of their own, wrapping on a phone */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2" data-cheques-toolbar>
+      <Segmented ariaLabel={T.ops.view} value={view} onChange={(v) => setView(v as typeof view)} options={[{ value: 'list', label: T.ops.list }, { value: 'report', label: T.ops.report }]} />
       <Segmented ariaLabel={T.cheques} value={dir} onChange={(v) => setDir(v as typeof dir)} options={[{ value: 'received', label: T.directions.received }, { value: 'issued', label: T.directions.issued }]} />
       <select aria-label={T.state} value={state} onChange={(x) => setState(x.target.value)} className={field}><option value="open">{T.openOnly}</option><option value="">{T.allStates}</option></select>
+      {r.data?.can.write && <Button size="sm" variant="ghost" onClick={() => setSeries(true)} data-new-series>{T.ops.series}</Button>}
       {r.data?.can.write && <Button size="sm" variant="secondary" onClick={() => setAdding(true)} data-new-cheque><Plus className="size-3.5" />{dir === 'received' ? T.receiveCheque : T.issueCheque}</Button>}
-    </div>}>
-      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={T.noCheques} /> : (
-        <table className="w-full text-sm" data-cheques>
-          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{T.number}</th><th>{T.bankName}</th><th>{T.due}</th><th>{T.party}</th><th>{T.amount}</th><th>{T.state}</th><th /></tr></thead>
+      </div>
+      {view === 'report' ? <ChequeReportView e={e} decimals={dec} /> :
+      <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState title={T.noCheques} /> : (<>
+        <PickedBar items={d.items.filter((c) => picked.has(c.id))} write={d.can.write} decimals={dec} entityId={e.id} onBatch={setBatch} onClear={() => setPicked(new Set())} />
+        <div className="overflow-x-auto"><table className="w-full min-w-[44rem] text-sm" data-cheques>
+          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th className="w-8"><input type="checkbox" aria-label={T.ops.pickAll} checked={d.items.length > 0 && d.items.every((c) => picked.has(c.id))} onChange={(x) => setPicked(new Set(x.target.checked ? d.items.map((c) => c.id) : []))} /></th><th>{T.number}</th><th>{T.bankName}</th><th>{T.due}</th><th>{T.party}</th><th>{T.amount}</th><th>{T.state}</th><th /></tr></thead>
           <tbody className="divide-y divide-line">{d.items.map((c) => (
             <Fragment key={c.id}>
-              <tr className="[&>td]:px-3 [&>td]:py-1.5" data-cheque-row={c.number}>
+              <tr className={cn('[&>td]:px-3 [&>td]:py-1.5', picked.has(c.id) && 'bg-accent-soft/40')} data-cheque-row={c.number}>
+                <td><input type="checkbox" aria-label={c.number} checked={picked.has(c.id)} onChange={() => pick(c.id)} data-pick /></td>
                 <td className="font-mono text-xs"><button type="button" className="hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>{c.series ? `${c.series}/` : ''}{c.number}</button>
                   {c.sayadId && <span className="block font-sans text-2xs text-fg-2" data-sayad>{T.sayad}: <span dir="ltr">{c.sayadId}</span></span>}
                   {c.replacedById && <span className="block font-sans text-2xs text-fg-2" data-replaced-by>{T.replacedBy}: <span dir="ltr">{d.items.find((x) => x.id === c.replacedById)?.number ?? '…'}</span></span>}
@@ -194,18 +211,137 @@ export function ChequesView({ e }: { e: Entity }) {
                 <td className="num text-xs" dir="ltr">{c.partyAccount} {c.partyDetails.filter(Boolean).join(" · ")}</td>
                 <td className="num">{fmt.num(Number(c.amount))}</td>
                 <td><span data-cheque-state={c.state}><Badge tone={STATE_TONE[c.state]}>{T.states[c.state]}</Badge></span></td>
-                <td className="whitespace-nowrap text-end">{d.can.write && c.steps.map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ c, step: s })} data-step={s}>{T.steps[s]}</Button>)}</td>
+                <td className="whitespace-nowrap text-end">{d.can.write && c.steps.map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ c, step: s })} data-step={s}>{c.direction === 'issued' && s === 'return' ? T.ops.returnIssued : T.steps[s]}</Button>)}</td>
               </tr>
-              {open === c.id && <tr><td colSpan={7} className="bg-surface-2 px-3 py-2">
+              {open === c.id && <tr><td colSpan={8} className="bg-surface-2 px-3 py-2">
                 <ol className="space-y-0.5 text-xs" data-cheque-history>{c.history.map((h, i) => <li key={i}><b>{(T.events as Record<string, string>)[h.step] ?? h.step}</b> · {fmt.date(h.date)} · {T.states[h.to as CState]}{h.note ? ` — ${h.note}` : ''} · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{T.voucher}</button></li>)}</ol>
               </td></tr>}
             </Fragment>))}</tbody>
-        </table>
-      )}</Loaded>
+        </table></div>
+        {batch && <BatchDialog le={e.id} step={batch} items={d.items.filter((c) => picked.has(c.id))} banks={banks} onClose={(ok) => { setBatch(null); if (ok) setPicked(new Set()); }} />}
+      </>)}</Loaded>}
+      {series && <SeriesDialog le={e.id} dir={dir} banks={banks} decimals={dec} onClose={() => setSeries(false)} />}
       {adding && <ChequeDialog le={e.id} dir={dir} banks={banks} decimals={ov.data?.book.decimals ?? 0} onClose={() => setAdding(false)} />}
       {stepOf && (stepOf.step === 'replace' ? <ReplaceDialog c={stepOf.c} onClose={() => setStepOf(null)} /> : <StepDialog c={stepOf.c} step={stepOf.step} banks={banks} onClose={() => setStepOf(null)} />)}
       {dir === 'issued' && <ChequeBooks e={e} banks={banks} />}
     </Panel>
+  );
+}
+
+/* F-9h: what is picked — its count, exact total and average due date (TR-16); one step for all (TR-10); the deposit slip */
+function PickedBar({ items, write, decimals, entityId, onBatch, onClear }: { items: Cheque[]; write: boolean; decimals: number; entityId: string; onBatch: (s: 'deposit' | 'clear' | 'bounce') => void; onClear: () => void }) {
+  const { t, fmt } = useT();
+  const T = t.treasury;
+  const [slip, setSlip] = useState(false);
+  useEffect(() => { if (!slip) return; const id = window.setTimeout(() => { window.print(); setSlip(false); }, 50); return () => window.clearTimeout(id); }, [slip]);
+  if (!items.length) return null;
+  const total = sumAmounts(items.map((c) => c.amount), decimals);
+  const avg = averageDue(items);
+  /* a step offered to all only when every picked cheque can take it */
+  const common = (['deposit', 'clear', 'bounce'] as const).filter((s) => items.every((c) => c.steps.includes(s)));
+  const slipOk = items.every((c) => c.direction === 'received' && (c.state === 'in-hand' || c.state === 'bounced'));
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line bg-accent-soft/30 px-3 py-2 text-sm" data-picked>
+      <span data-picked-sum>{fill(T.ops.pickedN, { n: fmt.num(items.length), a: fmt.dec(total) })}</span>
+      {avg && <span className="text-xs text-fg-2" data-average-due>{fill(T.ops.averageDue, { d: fmt.date(avg) })}</span>}
+      <span className="ms-auto flex flex-wrap gap-1.5">
+        {write && common.map((s) => <Button key={s} size="sm" variant="secondary" onClick={() => onBatch(s)} data-batch={s}>{fill(T.ops.batchStep, { s: T.steps[s] })}</Button>)}
+        {slipOk && <Button size="sm" variant="ghost" onClick={() => setSlip(true)} data-slip>{T.ops.slip}</Button>}
+        <Button size="sm" variant="ghost" onClick={onClear}>{T.ops.unpick}</Button>
+      </span>
+      {slip && <PrintDocument title={T.ops.slipTitle} entityId={entityId} meta={[{ label: T.ops.slipCount, value: fmt.num(items.length) }, { label: T.amount, value: fmt.dec(total) }]}>
+        <PrintSection>
+          <table className="w-full text-sm" data-slip-table><thead><tr className="[&>th]:border-b [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{T.number}</th><th>{T.sayad}</th><th>{T.bankName}</th><th>{T.due}</th><th>{T.amount}</th></tr></thead>
+            <tbody>{items.map((c, i) => <tr key={c.id} className="[&>td]:py-1"><td>{fmt.num(i + 1)}</td><td dir="ltr">{c.number}</td><td dir="ltr">{c.sayadId ?? ''}</td><td>{c.bankName ?? ''}</td><td>{fmt.date(c.dueDate)}</td><td className="text-end">{fmt.dec(c.amount)}</td></tr>)}</tbody>
+            <tfoot><tr className="[&>td]:border-t [&>td]:py-1 font-semibold"><td colSpan={5}>{T.ops.total}</td><td className="text-end">{fmt.dec(total)}</td></tr></tfoot></table>
+        </PrintSection>
+        <PrintSignatures boxes={[{ key: 'by', title: T.ops.slipBy, name: '', date: '' }, { key: 'bank', title: T.ops.slipBank, name: '', date: '' }]} />
+      </PrintDocument>}
+    </div>
+  );
+}
+
+function BatchDialog({ le, step, items, banks, onClose }: { le: string; step: 'deposit' | 'clear' | 'bounce'; items: Cheque[]; banks: TAccount[]; onClose: (ok: boolean) => void }) {
+  const { t, fmt } = useT();
+  const T = t.treasury;
+  const toast = useToast();
+  const needBank = step === 'deposit' || (step === 'clear' && items.some((c) => c.direction === 'received' && c.state === 'in-hand'));
+  const [date, setDate] = useState(today()); const [bank, setBank] = useState(banks[0]?.id ?? ''); const [note, setNote] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(false); }} title={fill(T.ops.batchTitle, { s: T.steps[step], n: fmt.num(items.length) })} description={T.ops.batchHelp} submitLabel={T.steps[step]} canSubmit={!needBank || !!bank}
+      onSubmit={async () => {
+        const x = await api<{ done: { id: string }[]; failed: { id: string; reason: string }[] }>('POST', `/finance/entities/${le}/cheques/batch-step`, { body: { items: items.map((c) => ({ id: c.id, expectedVersion: c.version })), step, date, treasuryId: needBank ? bank : null, note: note.trim() || null } });
+        invalidate('finance');
+        toast(fill(T.ops.batchDone, { d: fmt.num(x.done.length), f: fmt.num(x.failed.length) }), x.failed.length ? 'danger' : undefined);
+        onClose(true);
+      }}>
+      <ul className="max-h-40 overflow-auto text-xs" data-batch-list>{items.map((c) => <li key={c.id} className="flex justify-between gap-2"><span dir="ltr">{c.number}</span><span>{fmt.date(c.dueDate)}</span><span className="num">{fmt.dec(c.amount)}</span></li>)}</ul>
+      <label className="grid gap-1 text-sm">{T.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={T.date} dir="ltr" /></label>
+      {needBank && <SelectField label={T.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}
+      <TextField label={T.note} value={note} onChange={setNote} optional />
+    </FormDialog>
+  );
+}
+
+/* TR-06: a series of cheques — first number and count, first due date and months between, an amount each or a total */
+function SeriesDialog({ le, dir, banks, decimals, onClose }: { le: string; dir: 'received' | 'issued'; banks: TAccount[]; decimals: number; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const T = t.treasury;
+  const [first, setFirst] = useState(''); const [count, setCount] = useState('12'); const [due, setDue] = useState(today()); const [every, setEvery] = useState('1');
+  const [mode, setMode] = useState<'each' | 'total'>('each'); const [amount, setAmount] = useState('');
+  const [bankName, setBankName] = useState(''); const [party, setParty] = useState(dir === 'received' ? '111201' : '211001'); const [detail, setDetail] = useState('');
+  const [bank, setBank] = useState(banks[0]?.id ?? ''); const [date, setDate] = useState(today());
+  const plan = { firstNumber: clean(first), count: Number(clean(count)), firstDue: due, everyMonths: Number(clean(every)), ...(mode === 'each' ? { amount: clean(amount) } : { total: clean(amount) }) };
+  const res = chequeSeries(plan, decimals);
+  const ok = !('issue' in res) && /^\d{2,20}$/.test(party) && (dir === 'received' || !!bank);
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={T.ops.seriesTitle} description={T.ops.seriesHelp} submitLabel={'issue' in res ? T.ops.series : fill(T.ops.seriesSave, { n: fmt.num(res.rows.length) })} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/cheques/series`, { body: { plan, direction: dir, bankName: bankName.trim() || null, date, partyAccount: party, partyDetails: [detail.trim() || null], treasuryId: dir === 'issued' ? bank : null } }); invalidate('finance'); onClose(); }}>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label={T.ops.firstNumber} value={first} onChange={setFirst} dir="ltr" inputMode="numeric" />
+        <TextField label={T.ops.count} value={count} onChange={setCount} dir="ltr" inputMode="numeric" />
+        <TextField label={T.ops.everyMonths} value={every} onChange={setEvery} dir="ltr" inputMode="numeric" />
+        <label className="grid gap-1 text-sm">{T.ops.firstDue}<input type="date" className={field} value={due} onChange={(x) => setDue(x.target.value)} aria-label={T.ops.firstDue} dir="ltr" /></label>
+        <SelectField label={T.ops.amountMode} value={mode} onChange={(v) => setMode(v as typeof mode)} options={[{ value: 'each', label: T.ops.each }, { value: 'total', label: T.ops.totalSplit }]} />
+        <TextField label={mode === 'each' ? T.ops.each : T.ops.totalSplit} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />
+        <TextField label={T.party} value={party} onChange={setParty} dir="ltr" inputMode="numeric" />
+        <TextField label={T.detail} value={detail} onChange={setDetail} dir="ltr" optional />
+        {dir === 'received' ? <TextField label={T.bankName} value={bankName} onChange={setBankName} optional /> : <SelectField label={T.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}
+        <label className="grid gap-1 text-sm">{T.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={T.date} dir="ltr" /></label>
+      </div>
+      {!('issue' in res) && <div className="max-h-48 overflow-auto rounded-lg border border-line" data-series-preview><table className="w-full text-xs"><thead className="sticky top-0 bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{T.number}</th><th>{T.due}</th><th>{T.amount}</th></tr></thead>
+        <tbody className="divide-y divide-line">{res.rows.map((x, i) => <tr key={x.number} className="[&>td]:px-2 [&>td]:py-0.5" data-series-row={x.number}><td>{fmt.num(i + 1)}</td><td dir="ltr">{x.number}</td><td>{fmt.date(x.dueDate)}</td><td className="num">{fmt.dec(x.amount)}</td></tr>)}</tbody></table></div>}
+    </FormDialog>
+  );
+}
+
+/* TR-20: received cheques in hand and at the bank, the company's own not cleared; due today or not; with the average due */
+function ChequeReportView({ e, decimals }: { e: Entity; decimals: number }) {
+  const { t, fmt } = useT();
+  const T = t.treasury;
+  const [day, setDay] = useState(today());
+  const r = useResource(async (signal) => {
+    const [a, b] = await Promise.all(['received', 'issued'].map((d) => api<{ items: Cheque[] }>('GET', `/finance/entities/${e.id}/cheques?direction=${d}&state=open`, { signal })));
+    return [...a!.items, ...b!.items];
+  }, [e.id], ['finance']);
+  return (
+    <div className="flex flex-col gap-2" data-cheque-report>
+      <div className="flex flex-wrap items-end gap-2 border-b border-line px-4 py-2"><p className="me-auto max-w-xl text-xs text-fg-2">{T.ops.reportHelp}</p>
+        <label className="grid gap-1 text-xs">{T.ops.dueOn}<input type="date" className={field} value={day} onChange={(x) => x.target.value && setDay(x.target.value)} aria-label={T.ops.dueOn} dir="ltr" /></label>
+        <Button size="sm" variant="ghost" onClick={() => window.print()}>{t.assets.reg.print}</Button></div>
+      <Loaded r={r}>{(items) => (
+        <div className="overflow-x-auto"><table className="w-full min-w-[40rem] text-sm" data-report-table>
+          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{T.ops.group}</th><th>{T.ops.due}</th><th>{T.ops.notDue}</th><th>{T.ops.total}</th><th>{T.ops.averageDueCol}</th></tr></thead>
+          <tbody className="divide-y divide-line">{chequeReport(items, day, decimals).map((g) => (
+            <tr key={g.group} className="[&>td]:px-3 [&>td]:py-1.5" data-report-row={g.group}>
+              <td>{T.ops.groups[g.group]}</td>
+              <td className={cn('num', g.due.count > 0 && 'font-semibold text-warning')} data-col="due">{fmt.dec(g.due.amount)} <span className="text-2xs text-fg-2">({fmt.num(g.due.count)})</span></td>
+              <td className="num" data-col="notDue">{fmt.dec(g.notDue.amount)} <span className="text-2xs text-fg-2">({fmt.num(g.notDue.count)})</span></td>
+              <td className="num font-semibold" data-col="total">{fmt.dec(g.total.amount)}</td>
+              <td className="num" data-col="avg">{g.averageDue ? fmt.date(g.averageDue) : '—'}</td>
+            </tr>))}</tbody>
+        </table></div>)}</Loaded>
+    </div>
   );
 }
 
@@ -329,7 +465,7 @@ function StepDialog({ c, step, banks, onClose }: { c: Cheque; step: CStep; banks
   const [ownership, setOwnership] = useState<'' | 'confirmed' | 'pending' | 'not-applicable'>(c.sayadId ? '' : 'not-applicable');
   const ok = (!needBank || !!bank) && (step !== 'endorse' || /^\d{2,20}$/.test(endorsee)) && (step !== 'unendorse' || !!ownership);
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${T.steps[step]} · ${c.number}`} description={(T.stepHelp as Record<string, string>)[step]} submitLabel={T.steps[step]} canSubmit={ok}
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${c.direction === 'issued' && step === 'return' ? T.ops.returnIssued : T.steps[step]} · ${c.number}`} description={c.direction === 'issued' && step === 'return' ? T.ops.returnIssuedHelp : (T.stepHelp as Record<string, string>)[step]} submitLabel={c.direction === 'issued' && step === 'return' ? T.ops.returnIssued : T.steps[step]} canSubmit={ok}
       onSubmit={async () => { await api('POST', `/finance/cheques/${c.id}/step`, { body: { step, date, treasuryId: needBank ? bank : null, endorseeAccount: step === 'endorse' ? endorsee : null, endorseeDetails: step === 'endorse' ? [detail.trim() || null] : [], ...(step === 'unendorse' ? { ownership } : {}), note: note.trim() || null, expectedVersion: c.version } }); invalidate('finance'); onClose(); }}>
       <label className="grid gap-1 text-sm">{T.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={T.date} dir="ltr" /></label>
       {needBank && <SelectField label={T.bank} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />}

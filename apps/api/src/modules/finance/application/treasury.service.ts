@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { DEFAULT_CHEQUE_ACCOUNTS, bookLeaves, chequeReplaceLines, leafCheck, normalizeSayad, validSayad, type ChequeBook, chequeOpenLines, chequeStepLines, chequeSteps, postable, treasuryLines, type ChequeAccounts, type ChequeDirection, type ChequeState, type ChequeStep, type PostTo, type TreasuryKind } from '@pax/domain';
+import { chequeSeries, type SeriesInput, DEFAULT_CHEQUE_ACCOUNTS, bookLeaves, chequeReplaceLines, leafCheck, normalizeSayad, validSayad, type ChequeBook, chequeOpenLines, chequeStepLines, chequeSteps, postable, treasuryLines, type ChequeAccounts, type ChequeDirection, type ChequeState, type ChequeStep, type PostTo, type TreasuryKind } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -159,27 +159,63 @@ export class TreasuryService {
 
   async addCheque(ctx: RequestContext, le: string, b: ChequeInput): Promise<{ id: string; voucherId: string }> {
     const r = await this.may(ctx, le, 'write');
+    return r.db.transaction().execute((trx) => this.openCheque(trx, ctx, le, r, b));
+  }
+
+  /* F-9h (TR-06): a series of cheques, received or issued, in one go: every one or none */
+  async addSeries(ctx: RequestContext, le: string, b: Omit<ChequeInput, 'number' | 'dueDate' | 'amount' | 'sayadId'> & { plan: SeriesInput }): Promise<{ created: { id: string; number: string; voucherId: string }[] }> {
+    const r = await this.may(ctx, le, 'write');
+    const res = chequeSeries(b.plan, r.book.decimals);
+    if ('issue' in res) throw new ProblemException(400, 'validation', res.issue === 'amount' ? 'An amount (or a total) in the book currency, for every cheque' : `The series: ${res.issue}`, {}, [{ path: `plan.${res.issue === 'months' ? 'everyMonths' : res.issue === 'date' ? 'firstDue' : res.issue === 'number' ? 'firstNumber' : res.issue}`, message: res.issue }]);
+    const { plan: _p, ...rest } = b;
+    return r.db.transaction().execute(async (trx) => {
+      const created: { id: string; number: string; voucherId: string }[] = [];
+      for (const [i, x] of res.rows.entries()) {
+        try { created.push({ ...(await this.openCheque(trx, ctx, le, r, { ...rest, number: x.number, dueDate: x.dueDate, amount: x.amount })), number: x.number }); }
+        catch (e) { if (e instanceof ProblemException) (e as ProblemException & { detail?: string }).message = `Cheque ${i + 1} (${x.number}): ${e.message}`; throw e; }
+      }
+      return { created };
+    });
+  }
+
+  /* F-9h (TR-10): one step for many cheques (deposit to a bank, cleared, bounced…): each its own voucher; those that
+     cannot take it are reported with the reason and the others go on */
+  async batchStep(ctx: RequestContext, le: string, b: { items: { id: string; expectedVersion: number }[]; step: ChequeStep; date: string; treasuryId?: string | null; note?: string | null }): Promise<{ done: { id: string; voucherId: string }[]; failed: { id: string; reason: string }[] }> {
+    await this.may(ctx, le, 'write');
+    const done: { id: string; voucherId: string }[] = []; const failed: { id: string; reason: string }[] = [];
+    for (const x of b.items) {
+      const c = await this.finance.tenantDb(ctx).selectFrom('fin_cheques').select('legal_entity_id').where('id', '=', toBin(x.id)).executeTakeFirst();
+      if (!c || fromBin(c.legal_entity_id) !== le) { failed.push({ id: x.id, reason: 'not-found' }); continue; }
+      try { const s = await this.chequeStep(ctx, x.id, { step: b.step, date: b.date, treasuryId: b.treasuryId ?? null, note: b.note ?? null, expectedVersion: x.expectedVersion }); done.push({ id: x.id, voucherId: s.voucherId }); }
+      catch (e) { failed.push({ id: x.id, reason: (e as { slug?: string }).slug ?? 'error' }); }
+    }
+    return { done, failed };
+  }
+
+  /* one cheque's first entry, inside the caller's transaction */
+  private async openCheque(db: Kysely<any>, ctx: RequestContext, le: string, r: Awaited<ReturnType<TreasuryService['may']>>, b: ChequeInput): Promise<{ id: string; voucherId: string }> {
     if (!amountOk(b.amount, r.book.decimals)) throw new ProblemException(400, 'validation', 'A positive amount in the book currency', {}, [{ path: 'amount', message: 'amount' }]);
     const party: PostTo = { account: b.partyAccount.trim(), details: details(b.partyDetails) };
     let bank: Row | null = null;
-    if (b.direction === 'issued') { if (!b.treasuryId) throw new ProblemException(400, 'validation', 'The bank the cheque is drawn on', {}, [{ path: 'treasuryId', message: 'required' }]); bank = await this.treasury(r.db, le, b.treasuryId); if (bank.kind !== 'bank') throw new ProblemException(400, 'validation', 'A bank, not a cash box', {}, [{ path: 'treasuryId', message: 'kind' }]); }
-    const dup = await r.db.selectFrom('fin_cheques').select('id').where('legal_entity_id', '=', toBin(le)).where('direction', '=', b.direction).where('number', '=', b.number.trim()).where('bank_name', b.bankName ? '=' : 'is', b.bankName ?? null).executeTakeFirst();
+    if (b.direction === 'issued') { if (!b.treasuryId) throw new ProblemException(400, 'validation', 'The bank the cheque is drawn on', {}, [{ path: 'treasuryId', message: 'required' }]); bank = await this.treasury(db, le, b.treasuryId); if (bank.kind !== 'bank') throw new ProblemException(400, 'validation', 'A bank, not a cash box', {}, [{ path: 'treasuryId', message: 'kind' }]); }
+    const dup = await db.selectFrom('fin_cheques').select('id').where('legal_entity_id', '=', toBin(le)).where('direction', '=', b.direction).where('number', '=', b.number.trim()).where('bank_name', b.bankName ? '=' : 'is', b.bankName ?? null).executeTakeFirst();
     if (dup) throw new ProblemException(409, 'duplicate', 'This cheque is already recorded', {}, [{ path: 'number', message: 'taken' }]);
-    const sayad = await this.sayadOf(r.db, le, b.sayadId);
-    const bookId = bank ? await this.leafOf(r.db, le, fromBin(bank.id), b.number) : null;
-    const acc = await this.chequeAccounts(r.db, le, r.book.standard, party, bank ? this.postTo(bank) : null);
+    const sayad = await this.sayadOf(db, le, b.sayadId);
+    const bookId = bank ? await this.leafOf(db, le, fromBin(bank.id), b.number) : null;
+    const acc = await this.chequeAccounts(db, le, r.book.standard, party, bank ? this.postTo(bank) : null);
     const amount = new Decimal(b.amount).toFixed(r.book.decimals);
     const id = uuidv7();
     const description = b.description?.trim() || `${b.direction === 'received' ? '⇠' : '⇢'} ${b.number}`;
     const lines = chequeOpenLines({ direction: b.direction, amount, party, bank: bank ? this.postTo(bank) : null, endorsee: null }, acc, description);
     const state: ChequeState = b.direction === 'received' ? 'in-hand' : 'issued';
-    const voucherId = await r.db.transaction().execute(async (trx) => {
+    const trx = db;
+    const voucherId = await (async () => {
       const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: b.date, description, reference: b.number, lines, sourceType: 'cheque-open', sourceKey: id });
       await trx.insertInto('fin_cheques').values({ id: toBin(id), legal_entity_id: toBin(le), direction: b.direction, number: b.number.trim(), bank_name: b.bankName ?? (bank?.bank_name ?? null), due_date: b.dueDate, amount, party_account: party.account, party_details: JSON.stringify(party.details), treasury_id: bank ? bank.id : null, state, description, ...this.fields(b, sayad), book_id: bookId ? toBin(bookId) : null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await trx.insertInto('fin_cheque_events').values({ id: toBin(uuidv7()), cheque_id: toBin(id), step: b.direction === 'received' ? 'receive' : 'issue', from_state: null, to_state: state, date: b.date, voucher_id: toBin(vid), note: null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: `finance.cheque.${b.direction}`, objectModule: 'finance', objectType: 'cheque', objectId: id, changes: { entity: le, number: b.number, amount, due: b.dueDate, voucher: vid } });
       return vid;
-    });
+    })();
     return { id, voucherId };
   }
 
