@@ -29,6 +29,8 @@ const reverseBody = z.strictObject({ reason: z.string().trim().min(5).max(1000),
 export class InventoryController {
   constructor(@Inject(InventoryService) private readonly inv: InventoryService) {}
 
+  @Get('places') @Authenticated()
+  places(@Ctx() ctx: RequestContext) { return this.inv.places(ctx); }
   @Get('items') @Authenticated()
   items(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ search: z.string().max(100).optional() }))) q: { search?: string }) { return this.inv.items(ctx, q); }
   @Post('items') @Authenticated() @HttpCode(201)

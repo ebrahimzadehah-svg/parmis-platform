@@ -51,6 +51,7 @@ import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
 import { EngineeringPage } from './pages/engineering/engineering';
 import { ContractPage, ContractsPage } from './pages/contracts/contracts';
+import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -152,6 +153,14 @@ function Router() {
           case 'calendars': return <CalendarsPage />;
           /* ADR-090: contracts and progress certificates */
           case 'contracts': return second ? <ContractPage key={second} id={second} /> : <ContractsPage />;
+          /* inventory P0 (INVENTORY-PURCHASING.md): warehouses and items, a warehouse, the stock card, a stock document */
+          case 'inventory': {
+            const rid = route.segments[2];
+            if (second === 'w' && rid && route.segments[3] === 'card' && route.segments[4]) return <StockCardPage key={`${rid}:${route.segments[4]}`} warehouseId={rid} itemId={route.segments[4]} />;
+            if (second === 'w' && rid) return <WarehousePage key={rid} id={rid} />;
+            if (second === 'd' && rid) return <InventoryDocumentPage key={rid} id={rid} />;
+            return second ? <NotFound /> : <InventoryPage />;
+          }
           case 'finance': return second === 'voucher' && route.segments[2] ? <VoucherPage key={route.segments[2]} id={route.segments[2] === 'new' ? null : route.segments[2]} /> : <FinancePage />;
           case 'quality': {
             const qid = route.segments[2];

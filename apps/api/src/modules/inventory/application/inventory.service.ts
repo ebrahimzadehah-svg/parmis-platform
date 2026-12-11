@@ -14,7 +14,7 @@ import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
-import { AuthzService } from '../../company-core/public-api';
+import { AuthzService, applyScope } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
@@ -82,6 +82,17 @@ export class InventoryService {
     const r = await db.selectFrom('core_legal_entities').select('currency').where('id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
     if (!r) throw invalid('legalEntityId', 'unknown', 'Unknown legal entity');
     return String(r.currency);
+  }
+
+  /* the places where one may set up warehouses (legal entities and projects), and whether one keeps the items */
+  async places(ctx: RequestContext) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const f = await this.authz.scopeFilter(ctx, P.settings);
+    const ents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name', 'e.currency']), f, { legalEntity: 'e.id' }).orderBy('e.name').execute() as Row[];
+    const projs = await applyScope(db.selectFrom('core_projects as p').select(['p.id', 'p.code', 'p.name', 'p.legal_entity_id']).where('p.status', '!=', 'archived'), f, { legalEntity: 'p.legal_entity_id', project: 'p.id' }).orderBy('p.code').limit(1000).execute() as Row[];
+    const items = (await this.authz.check(ctx, P.settings, { projectId: null, legalEntityId: null, orgUnitId: null } as never)).allowed;
+    return { entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string, currency: e.currency as string })), projects: projs.map((x) => ({ id: fromBin(x.id), code: x.code as string, name: x.name as string, legalEntityId: fromBin(x.legal_entity_id) })), canItems: items };
   }
 
   /* ---------------------------------------------------------------- items (the company's catalogue) */

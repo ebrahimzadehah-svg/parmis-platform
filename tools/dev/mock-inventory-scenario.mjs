@@ -1,0 +1,131 @@
+/* Inventory P0 (docs/research/rnd/INVENTORY-PURCHASING.md), development only, synthetic data only: warehouses, items,
+   stock documents posted into moves with the real domain rules (@pax/domain inventory.ts: moving average, no negative
+   stock), the stock card and reversal. A second user without inventory.stock.adjust is tried with POST /__e2e/inv/role.
+   Reset: POST /__e2e/inv/reset. */
+import { dom } from './mock-incident-scenario.mjs';
+
+const LE = '0193aaaa-0000-7000-8000-0000000000e1';
+const P1 = '0193aaaa-0000-7000-8000-000000000101';
+let S; let seq;
+const nid = (p) => `${p}-${(++seq).toString().padStart(4, '0')}`;
+const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
+const problem = (status, slug, title, issues = []) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, errors: issues.map((m) => ({ path: 'inventory', message: m })) }];
+const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+function fresh() {
+  seq = 0;
+  S = {
+    role: 'manager',
+    items: [{ id: 'i-cem', code: 'CEM', name: 'سیمان تیپ ۲', unit: 'کیسه', group: 'مصالح', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1 },
+      { id: 'i-reb', code: 'REB12', name: 'میلگرد ۱۲', unit: 'تن', group: 'مصالح', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1 }],
+    whs: [{ id: 'w1', legalEntityId: LE, projectId: null, code: 'WH1', name: 'انبار مرکزی', kind: 'central', keepers: [], status: 'active', version: 1 },
+      { id: 'w2', legalEntityId: LE, projectId: P1, code: 'WH2', name: 'انبار کارگاه برج الف', kind: 'site', keepers: [], status: 'active', version: 1 }],
+    docs: [], lines: [], moves: [], bal: new Map(), nums: {},
+  };
+}
+fresh();
+const can = () => ({ view: true, receive: true, issue: true, count: true, adjust: S.role === 'manager', settings: S.role === 'manager' });
+const key = (w, i) => `${w}:${i}`;
+const balOf = (w, i) => S.bal.get(key(w, i)) ?? { qty: 0, value: 0 };
+const PREFIX = { receipt: 'GR', issue: 'GI', transfer: 'TR', 'return-in': 'RI', 'return-supplier': 'RS', scrap: 'SC' };
+const docView = (d) => ({ ...d, lines: S.lines.filter((l) => l.documentId === d.id).map((l) => { const it = S.items.find((x) => x.id === l.itemId); return { ...l, code: it.code, name: it.name, unit: it.unit }; }) });
+const REVERSE = { receipt: 'adjust-out', issue: 'return-in', 'transfer-out': 'transfer-in', 'transfer-in': 'transfer-out', 'return-in': 'issue', 'return-supplier': 'adjust-in', scrap: 'adjust-in' };
+
+function post(d) {
+  const ls = S.lines.filter((l) => l.documentId === d.id);
+  const next = new Map(S.bal); const moves = []; const short = [];
+  const get = (w, i) => next.get(key(w, i)) ?? { qty: 0, value: 0 };
+  for (const l of ls) {
+    const b = get(d.warehouseId, l.itemId);
+    if (d.kind === 'receipt' || d.kind === 'return-in') {
+      const r = dom.stockIn(b, l.qty, l.unitCost ?? (b.qty > 0 ? b.value / b.qty : 0), 0);
+      next.set(key(d.warehouseId, l.itemId), r.balance); moves.push({ w: d.warehouseId, l, kind: d.kind, value: r.value, balance: r.balance });
+    } else {
+      const r = dom.stockOut(b, l.qty, 0);
+      if (r.problem) { short.push(`negative-stock:${l.itemId}`); continue; }
+      next.set(key(d.warehouseId, l.itemId), r.balance);
+      moves.push({ w: d.warehouseId, l, kind: d.kind === 'transfer' ? 'transfer-out' : d.kind, value: r.value, balance: r.balance });
+      if (d.kind === 'transfer') { const b2 = get(d.toWarehouseId, l.itemId); const nb = { qty: b2.qty + l.qty, value: b2.value + r.value }; next.set(key(d.toWarehouseId, l.itemId), nb); moves.push({ w: d.toWarehouseId, l, kind: 'transfer-in', value: r.value, balance: nb }); }
+    }
+  }
+  if (short.length) return short;
+  S.bal = next;
+  for (const m of moves) { S.moves.push({ id: nid('m'), warehouseId: m.w, itemId: m.l.itemId, kind: m.kind, qty: m.l.qty, value: m.value, movedOn: d.docDate, documentId: d.id, balance: m.balance }); if (m.w === d.warehouseId) m.l.value = m.value; }
+  const wh = S.whs.find((w) => w.id === d.warehouseId);
+  S.nums[d.kind] = (S.nums[d.kind] ?? 0) + 1;
+  Object.assign(d, { state: 'posted', number: `${wh.code}-${PREFIX[d.kind]}-${String(S.nums[d.kind]).padStart(5, '0')}`, voucherId: d.kind === 'transfer' ? null : `v-${d.id}` });
+  d.version++;
+  return null;
+}
+
+export function inventoryRoutes() {
+  return [
+    ['POST', /^\/__e2e\/inv\/reset$/, () => { fresh(); return [204, null]; }],
+    ['POST', /^\/__e2e\/inv\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
+    ['GET', /^\/inventory\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه', currency: 'IRR' }] : [], projects: S.role === 'manager' ? [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] : [], canItems: S.role === 'manager' }]],
+    ['GET', /^\/inventory\/items/, (u) => { const q = new URL(`http://x${u}`).searchParams.get('search')?.trim(); return [200, { items: S.items.filter((x) => !q || x.code.includes(q.toUpperCase()) || x.name.includes(q)) }]; }],
+    ['POST', /^\/inventory\/items$/, (u, raw) => {
+      if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.settings.manage');
+      const b = body(raw); const code = b.code.trim().toUpperCase();
+      if (S.items.some((x) => x.code === code)) return problem(409, 'duplicate-code', 'An item with this code exists');
+      const it = { id: nid('i'), code, name: b.name, unit: b.unit, group: b.group ?? null, stocked: b.stocked ?? true, taxCode: null, reorder: null, status: 'active', version: 1 };
+      S.items.push(it); return [201, { id: it.id }];
+    }],
+    ['PUT', /^\/inventory\/items\/[^/]+$/, (u, raw) => { const it = S.items.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (b.expectedVersion !== it.version) return problem(409, 'version-conflict', 'Changed'); Object.assign(it, { code: b.code.toUpperCase(), name: b.name, unit: b.unit, group: b.group ?? null }); it.version++; return [200, { id: it.id }]; }],
+    ['GET', /^\/inventory\/warehouses(\?.*)?$/, () => [200, { items: S.whs.map((w) => ({ ...w, can: can() })) }]],
+    ['POST', /^\/inventory\/warehouses$/, (u, raw) => {
+      if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.settings.manage');
+      const b = body(raw); const w = { id: nid('w'), legalEntityId: b.legalEntityId, projectId: b.projectId ?? null, code: b.code.toUpperCase(), name: b.name, kind: b.kind, keepers: [], status: 'active', version: 1 };
+      S.whs.push(w); return [201, { id: w.id }];
+    }],
+    ['GET', /^\/inventory\/warehouses\/[^/]+\/stock$/, (u) => {
+      const w = S.whs.find((x) => x.id === u.split('/')[3]); if (!w) return problem(404, 'not-found', 'Not found');
+      const items = S.items.map((it) => ({ it, b: balOf(w.id, it.id) })).filter((x) => x.b.qty || x.b.value).map(({ it, b }) => ({ itemId: it.id, code: it.code, name: it.name, unit: it.unit, qty: b.qty, value: b.value, average: b.qty > 0 ? b.value / b.qty : null }));
+      return [200, { warehouse: { ...w, can: can() }, currency: 'IRR', items, total: items.reduce((s, x) => s + x.value, 0) }];
+    }],
+    ['GET', /^\/inventory\/warehouses\/[^/]+\/items\/[^/]+\/card$/, (u) => {
+      const [, , , wid, , iid] = u.split('/'); const w = S.whs.find((x) => x.id === wid); const it = S.items.find((x) => x.id === iid);
+      return [200, { warehouse: w, item: it, currency: 'IRR', moves: S.moves.filter((m) => m.warehouseId === wid && m.itemId === iid).map((m) => ({ ...m, number: S.docs.find((d) => d.id === m.documentId)?.number ?? null })) }];
+    }],
+    ['GET', /^\/inventory\/warehouses\/[^/]+\/documents$/, (u) => { const wid = u.split('/')[3]; return [200, { warehouse: { ...S.whs.find((x) => x.id === wid), can: can() }, items: S.docs.filter((d) => d.warehouseId === wid || d.toWarehouseId === wid).slice().reverse() }]; }],
+    ['POST', /^\/inventory\/documents$/, (u, raw) => {
+      const b = body(raw);
+      if (b.kind === 'receipt' && !b.reason?.trim()) return problem(400, 'validation', 'A receipt without an order says why');
+      if ((b.kind === 'issue' || b.kind === 'return-in') && !b.projectId) return problem(400, 'validation', 'An issue goes to a project');
+      const d = { id: nid('d'), legalEntityId: LE, warehouseId: b.warehouseId, toWarehouseId: b.toWarehouseId ?? null, kind: b.kind, number: null, docDate: b.docDate, projectId: b.projectId ?? null, activityId: null, partyCode: null, partyName: b.partyName ?? null,
+        orderId: null, deliveryRef: null, reason: b.reason ?? null, note: null, state: 'draft', postedAt: null, reversesId: null, reversedById: null, voucherId: null, version: 1 };
+      S.docs.push(d);
+      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, unitCost: l.unitCost ?? null, value: null, note: null });
+      return [201, { id: d.id }];
+    }],
+    ['GET', /^\/inventory\/documents\/[^/]+$/, (u) => { const d = S.docs.find((x) => x.id === u.split('/')[3]); if (!d) return problem(404, 'not-found', 'Not found'); return [200, { document: docView(d), warehouse: { ...S.whs.find((w) => w.id === d.warehouseId), can: can() }, currency: 'IRR' }]; }],
+    ['POST', /^\/inventory\/documents\/[^/]+\/post$/, (u, raw) => {
+      const d = S.docs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (d.state !== 'draft') return problem(409, 'invalid-state', 'Already posted or cancelled');
+      if (b.expectedVersion !== d.version) return problem(409, 'version-conflict', 'Changed meanwhile');
+      const short = post(d);
+      if (short) return problem(409, 'negative-stock', 'Not enough stock for this document', short);
+      return [200, { number: d.number, voucherId: d.voucherId }];
+    }],
+    ['POST', /^\/inventory\/documents\/[^/]+\/cancel$/, (u, raw) => { const d = S.docs.find((x) => x.id === u.split('/')[3]); if (d.state !== 'draft' || body(raw).expectedVersion !== d.version) return problem(409, 'version-conflict', 'Changed'); d.state = 'cancelled'; d.version++; return [204, null]; }],
+    ['POST', /^\/inventory\/documents\/[^/]+\/reverse$/, (u, raw) => {
+      if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.stock.adjust');
+      const d = S.docs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (d.state !== 'posted' || d.reversedById || d.reversesId) return problem(409, 'invalid-state', 'Not reversible');
+      const ms = S.moves.filter((m) => m.documentId === d.id);
+      const next = new Map(S.bal); const out = [];
+      for (const m of ms) {
+        const cur = next.get(key(m.warehouseId, m.itemId)) ?? { qty: 0, value: 0 }; const sign = dom.moveSign(m.kind) * -1;
+        const nb = { qty: cur.qty + sign * m.qty, value: cur.value + sign * m.value };
+        if (nb.qty < 0) return problem(409, 'negative-stock', 'The stock has moved on', [`negative-stock:${m.itemId}`]);
+        next.set(key(m.warehouseId, m.itemId), nb); out.push({ m, nb });
+      }
+      S.bal = next;
+      const r = { ...d, id: nid('d'), docDate: today(), reason: b.reason, reversesId: d.id, reversedById: null, number: `${S.whs.find((w) => w.id === d.warehouseId).code}-RV-${String(seq).padStart(5, '0')}`, voucherId: d.voucherId ? `v-rv-${d.id}` : null, version: 1 };
+      S.docs.push(r);
+      for (const l of S.lines.filter((x) => x.documentId === d.id)) S.lines.push({ ...l, id: nid('l'), documentId: r.id });
+      for (const { m, nb } of out) S.moves.push({ id: nid('m'), warehouseId: m.warehouseId, itemId: m.itemId, kind: REVERSE[m.kind] ?? 'adjust-in', qty: m.qty, value: m.value, movedOn: r.docDate, documentId: r.id, balance: nb });
+      d.reversedById = r.id; d.version++;
+      return [200, { id: r.id, number: r.number, voucherId: r.voucherId }];
+    }],
+  ];
+}
