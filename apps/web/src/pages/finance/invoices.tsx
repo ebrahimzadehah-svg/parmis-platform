@@ -207,16 +207,20 @@ function AllocateDialog({ e, kind, invoices, onClose }: { e: Entity; kind: 'sale
   const { t, fmt } = useT();
   const I = t.invoices;
   const txns = useResource((signal) => api<{ items: { id: string; kind: string; date: string; amount: string; counterDetails: (string | null)[]; reference: string | null }[] }>('GET', `/finance/entities/${e.id}/treasury/txns`, { signal }), [e.id]);
+  /* F-9n (audit AU-E1): the cheques that still stand settle invoices too */
+  const dir = kind === 'sales' ? 'received' : 'issued';
+  const cheques = useResource((signal) => api<{ items: { id: string; number: string; dueDate: string; amount: string; partyDetails: (string | null)[]; state: string }[] }>('GET', `/finance/entities/${e.id}/cheques?direction=${dir}`, { signal }), [e.id, dir]);
   const [txn, setTxn] = useState('');
   const [amounts, setAmounts] = useState<Record<string, string>>({});
-  const tx = txns.data?.items.find((x) => x.id === txn);
+  const chqs = (cheques.data?.items ?? []).filter((c) => ['in-hand', 'in-collection', 'cleared', 'endorsed', 'issued'].includes(c.state)).map((c) => ({ id: c.id, kind: kind === 'sales' ? 'receipt' : 'payment', date: c.dueDate, amount: c.amount, counterDetails: c.partyDetails, reference: `${I.chequeTag} ${c.number}`, cheque: true }));
+  const tx = [...(txns.data?.items ?? []), ...chqs].find((x) => x.id === txn);
   const mine = invoices.filter((x) => !tx || x.partyCode === tx.counterDetails[0]);
   const parts = Object.entries(amounts).filter(([, v]) => Number(clean(v)) > 0).map(([invoiceId, v]) => ({ invoiceId, amount: clean(v) }));
-  const list = (txns.data?.items ?? []).filter((x) => x.kind === (kind === 'sales' ? 'receipt' : 'payment'));
+  const list = [...(txns.data?.items ?? []).filter((x) => x.kind === (kind === 'sales' ? 'receipt' : 'payment')), ...chqs];
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={I.allocate} description={I.allocateHelp} submitLabel={I.allocate} canSubmit={!!txn && parts.length > 0}
       onSubmit={async () => { await api('POST', `/finance/entities/${e.id}/allocations`, { body: { txnId: txn, parts } }); invalidate('finance'); onClose(); }}>
-      <SelectField label={kind === 'sales' ? I.receipt : I.payment} value={txn} onChange={setTxn} options={[{ value: '', label: '—' }, ...list.map((x) => ({ value: x.id, label: `${fmt.date(x.date)} · ${x.counterDetails[0] ?? ''} · ${fmt.num(Number(x.amount))}${x.reference ? ` · ${x.reference}` : ''}` }))]} />
+      <SelectField label={kind === 'sales' ? I.receiptOrCheque : I.paymentOrCheque} value={txn} onChange={setTxn} options={[{ value: '', label: '—' }, ...list.map((x) => ({ value: x.id, label: `${fmt.date(x.date)} · ${x.counterDetails[0] ?? ''} · ${fmt.num(Number(x.amount))}${x.reference ? ` · ${x.reference}` : ''}` }))]} />
       {tx && (mine.length === 0 ? <p className="text-sm text-fg-2">{I.noOpen}</p> : <ul className="space-y-1 text-sm">{mine.map((x) => (
         <li key={x.id} className="flex items-center gap-2"><span className="flex-1">{x.reference ?? `#${x.number}`} · {I.open} {fmt.num(Number(x.open))}</span>
           <input aria-label={`${I.amount} ${x.reference ?? x.number}`} className={cn(field, 'num w-32')} value={amounts[x.id] ?? ''} onChange={(z) => setAmounts({ ...amounts, [x.id]: z.target.value })} dir="ltr" /></li>))}</ul>)}

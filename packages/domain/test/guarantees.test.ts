@@ -65,7 +65,7 @@ describe('demand, partial settlement and release (F-9g, AUD-008 TR-24)', () => {
     /* a reduction or an extension keeps what is demanded; a release clears it */
     expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'reduce', amount: '20' }, null)).toMatchObject({ current: '80', demanded: '30' });
     expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'extend', expiresOn: '2028-01-31' }, null)).toMatchObject({ demanded: '30' });
-    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'release' }, null)).toMatchObject({ demanded: '0', state: 'released' });
+    expect(guaranteeStepLines({ ...g, demanded: '30' }, { step: 'release', claimWithdrawn: true }, null)).toMatchObject({ demanded: '0', state: 'released' });
   });
   it('the bank confirms 30 paid, 10 from the collateral and 20 from the bank: 70 stays live with 10 of collateral; the release returns the 10', () => {
     const s1 = guaranteeStepLines({ ...g, demanded: '30' }, { step: 'settle', amount: '30', collateralUsed: '10', result }, null);
@@ -98,3 +98,13 @@ describe('demand, partial settlement and release (F-9g, AUD-008 TR-24)', () => {
   });
 });
 
+
+describe('a release with a claim not settled (F-9n, audit AU-G3)', () => {
+  const P = (account: string, ...details: string[]) => ({ account, details });
+  const g = { direction: 'given' as const, memo: P('911102'), contra: P('911201', 'C-1'), state: 'active' as const, current: '100', expiresOn: '2027-12-31', collateral: '0', collateralAccount: null, bank: null, demanded: '30' };
+  it('is refused while part is claimed, unless the beneficiary withdrew the claim; allowed once nothing is claimed', () => {
+    expect(guaranteeStepLines(g, { step: 'release' }, null)).toEqual({ issue: 'demanded' });
+    expect(guaranteeStepLines(g, { step: 'release', claimWithdrawn: true }, null)).toMatchObject({ state: 'released', demanded: '0' });
+    expect('issue' in guaranteeStepLines({ ...g, demanded: '0' }, { step: 'release' }, null)).toBe(false);
+  });
+});

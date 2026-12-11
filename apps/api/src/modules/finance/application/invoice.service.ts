@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
+import { chequeSettles, type ChequeState, DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -246,10 +246,19 @@ export class InvoiceService {
   async allocate(ctx: RequestContext, le: string, txnId: string, parts: { invoiceId: string; amount: string }[]): Promise<void> {
     const r = await this.rights(ctx, le, 'write');
     const txn0 = await r.db.selectFrom('fin_treasury_txns').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(txnId)).executeTakeFirst();
-    if (!txn0 || txn0.kind === 'transfer') throw new ProblemException(400, 'validation', 'A receipt or a payment', {}, [{ path: 'txnId', message: 'unknown' }]);
+    /* F-9n (audit AU-E1): a cheque settles invoices too (received: sales, issued: purchase), while it stands */
+    const chq0 = txn0 ? null : await r.db.selectFrom('fin_cheques').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(txnId)).executeTakeFirst();
+    if ((!txn0 && !chq0) || txn0?.kind === 'transfer') throw new ProblemException(400, 'validation', 'A receipt, a payment or a cheque', {}, [{ path: 'txnId', message: 'unknown' }]);
+    if (chq0 && !r.treasury) throw new ProblemException(403, 'permission-denied', 'Settling invoices with a cheque needs the treasury right');
     await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* F-9l (AU-07): the payment and its invoices are locked, then what is open is read */
-      const txn = await trx.selectFrom('fin_treasury_txns').selectAll().where('id', '=', txn0.id).forUpdate().executeTakeFirst() as Row;
+      const txn = (txn0
+        ? await trx.selectFrom('fin_treasury_txns').selectAll().where('id', '=', txn0.id).forUpdate().executeTakeFirst()
+        : await trx.selectFrom('fin_cheques').select(['id', 'amount', 'state', 'direction', 'party_details as counter_details']).where('id', '=', chq0!.id).forUpdate().executeTakeFirst()) as Row;
+      if (chq0) {
+        if (!chequeSettles(txn.state as ChequeState)) throw new ProblemException(409, 'invalid-state', 'A bounced, returned, cancelled or replaced cheque settles nothing');
+        txn.kind = txn.direction === 'received' ? 'receipt' : 'payment';
+      }
       await this.finance.lockInvoices(trx, parts.map((p) => p.invoiceId));
       const party = json<(string | null)[]>(txn.counter_details, [])[0];
       const already = (await trx.selectFrom('fin_allocations').select((eb) => eb.fn.sum<string>('amount').as('a')).where('txn_id', '=', txn.id).executeTakeFirst())?.a ?? '0';
@@ -264,7 +273,7 @@ export class InvoiceService {
       const issue = allocationIssue(String(txn.amount), String(already), items);
       if (issue) throw new ProblemException(409, issue === 'over-payment' ? 'over-allocation' : issue === 'over-invoice' ? 'over-invoice' : 'validation', issue === 'over-payment' ? 'More than the payment' : issue === 'over-invoice' ? 'More than the open amount of an invoice' : 'A positive amount in the book currency');
       for (const it of items) await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), txn_id: txn.id, invoice_id: it.inv.id, amount: new Decimal(it.amount).toFixed(r.book.decimals), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      await this.audit.record(trx, ctx, { action: 'finance.allocation', objectModule: 'finance', objectType: 'treasury-txn', objectId: txnId, changes: { parts } });
+      await this.audit.record(trx, ctx, { action: 'finance.allocation', objectModule: 'finance', objectType: chq0 ? 'cheque' : 'treasury-txn', objectId: txnId, changes: { parts } });
     });
   }
 

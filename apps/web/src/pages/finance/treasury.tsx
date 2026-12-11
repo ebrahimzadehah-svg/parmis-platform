@@ -664,20 +664,24 @@ function GuaranteeStepDialog({ g, step, banks, onClose }: { g: Guarantee; step: 
   const [date, setDate] = useState(today()); const [amount, setAmount] = useState(step === 'forfeit' ? g.current : ''); const [expiresOn, setExpires] = useState('');
   const [result, setResult] = useState(g.direction === 'given' ? '511110' : '621109'); const [bank, setBank] = useState(banks[0]?.id ?? ''); const [note, setNote] = useState('');
   const [used, setUsed] = useState('0');
+  const [withdrawn, setWithdrawn] = useState(false);
   const a = clean(amount); const u = clean(used) || '0';
   const demanded = Number(g.demanded ?? 0);
   const ok = step === 'extend' ? !!expiresOn && (!g.expiresOn || expiresOn > g.expiresOn)
     : step === 'reduce' ? amountRe.test(a) && Number(a) > 0 && Number(a) < Number(g.current)
     : step === 'forfeit' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' || !!bank)
     : step === 'demand' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) - demanded
-    : step === 'settle' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' ? amountRe.test(u) && Number(u) <= Number(g.collateral) && Number(u) <= Number(a) && (Number(u) === Number(a) || !!bank) : !!bank) : true;
+    : step === 'settle' ? amountRe.test(a) && Number(a) > 0 && Number(a) <= Number(g.current) && /^\d{2,20}$/.test(result) && (g.direction === 'given' ? amountRe.test(u) && Number(u) <= Number(g.collateral) && Number(u) <= Number(a) && (Number(u) === Number(a) || !!bank) : !!bank)
+    /* F-9n (audit AU-G3): a release with a claim not settled says that the beneficiary withdrew it */
+    : step === 'release' ? demanded === 0 || withdrawn : true;
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${G.steps[step]} · ${g.number}`} description={G.stepHelp[step]} submitLabel={G.steps[step]} canSubmit={ok}
-      onSubmit={async () => { await api('POST', `/finance/guarantees/${g.id}/step`, { body: { step, date, amount: step === 'reduce' || step === 'forfeit' || step === 'demand' || step === 'settle' ? a : null, ...(step === 'settle' && g.direction === 'given' ? { collateralUsed: u } : {}), expiresOn: step === 'extend' ? expiresOn : null, resultAccount: step === 'forfeit' || step === 'settle' ? result : null, treasuryId: step === 'forfeit' || step === 'settle' ? bank || null : null, note: note.trim() || null, expectedVersion: g.version } }); invalidate('finance'); }}>
+      onSubmit={async () => { await api('POST', `/finance/guarantees/${g.id}/step`, { body: { step, date, amount: step === 'reduce' || step === 'forfeit' || step === 'demand' || step === 'settle' ? a : null, ...(step === 'settle' && g.direction === 'given' ? { collateralUsed: u } : {}), ...(step === 'release' && demanded > 0 ? { claimWithdrawn: withdrawn } : {}), expiresOn: step === 'extend' ? expiresOn : null, resultAccount: step === 'forfeit' || step === 'settle' ? result : null, treasuryId: step === 'forfeit' || step === 'settle' ? bank || null : null, note: note.trim() || null, expectedVersion: g.version } }); invalidate('finance'); }}>
       <label className="grid gap-1 text-sm">{t.treasury.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={t.treasury.date} dir="ltr" /></label>
       {step === 'extend' && <label className="grid gap-1 text-sm">{G.newExpiry}<input type="date" className={field} value={expiresOn} onChange={(x) => setExpires(x.target.value)} aria-label={G.newExpiry} dir="ltr" /></label>}
       {(step === 'reduce' || step === 'forfeit' || step === 'demand' || step === 'settle') && <TextField label={step === 'reduce' ? G.reduceBy : step === 'demand' ? G.demandAmount : step === 'settle' ? G.settleAmount : G.forfeitAmount} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />}
       {step === 'settle' && g.direction === 'given' && Number(g.collateral) > 0 && <TextField label={fill(G.collateralUsed, { c: fmt.num(Number(g.collateral)) })} value={used} onChange={setUsed} dir="ltr" inputMode="numeric" />}
+      {step === 'release' && demanded > 0 && <label className="flex items-start gap-2 text-sm text-warning" data-claim-withdrawn><input type="checkbox" checked={withdrawn} onChange={(x) => setWithdrawn(x.target.checked)} className="mt-1" />{fill(G.claimWithdrawn, { a: fmt.num(demanded) })}</label>}
       {(step === 'demand' || step === 'settle') && demanded > 0 && <p className="text-xs text-fg-2" data-demanded>{fill(G.demandedN, { a: fmt.num(demanded) })}</p>}
       {(step === 'forfeit' || step === 'settle') && <><TextField label={g.direction === 'given' ? G.lossAccount : G.incomeAccount} value={result} onChange={setResult} dir="ltr" inputMode="numeric" />
         <SelectField label={g.direction === 'given' ? G.paidFrom : G.collectedTo} value={bank} onChange={setBank} options={banks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} /></>}

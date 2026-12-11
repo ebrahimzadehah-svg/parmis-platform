@@ -26,7 +26,7 @@ export interface GuaranteeInput {
   partyAccount: string; partyDetails?: (string | null)[]; projectId?: string | null; amount: string; issuedOn: string; expiresOn?: string | null;
   collateral?: string | null; fee?: string | null; description?: string | null;
 }
-export interface GuaranteeStepBody { step: GuaranteeStep; date: string; amount?: string | null; collateralUsed?: string | null; expiresOn?: string | null; resultAccount?: string | null; resultDetails?: (string | null)[]; treasuryId?: string | null; note?: string | null; expectedVersion: number }
+export interface GuaranteeStepBody { step: GuaranteeStep; date: string; amount?: string | null; collateralUsed?: string | null; claimWithdrawn?: boolean; expiresOn?: string | null; resultAccount?: string | null; resultDetails?: (string | null)[]; treasuryId?: string | null; note?: string | null; expectedVersion: number }
 
 @Injectable()
 export class GuaranteeService {
@@ -96,9 +96,10 @@ export class GuaranteeService {
     const settleRow = b.treasuryId ? await this.bank(r.db, le, b.treasuryId) : null;
     const res = guaranteeStepLines({ direction: g.direction, memo: { account: g.memo_account, details: [] }, contra: { account: g.contra_account, details: party }, state: g.state, current: new Decimal(g.current_amount).toFixed(dec), expiresOn: day(g.expires_on),
       collateral: new Decimal(g.collateral).toFixed(dec), collateralAccount: g.collateral_account && bankRow ? { account: g.collateral_account, details: [bankRow.code] } : null, bank: bankRow ? this.postTo(bankRow) : null, demanded: new Decimal(g.demanded ?? 0).toFixed(dec) },
-      { step: b.step, collateralUsed: b.collateralUsed ? new Decimal(b.collateralUsed).toFixed(dec) : null, amount: b.amount ? new Decimal(b.amount).toFixed(dec) : null, expiresOn: b.expiresOn ?? null, settle: settleRow ? this.postTo(settleRow) : null, result: b.resultAccount ? { account: b.resultAccount.trim(), details: details(b.resultDetails) } : null }, `${g.direction === 'given' ? '⇢' : '⇠'} ${g.number} · ${b.step}`);
+      { step: b.step, collateralUsed: b.collateralUsed ? new Decimal(b.collateralUsed).toFixed(dec) : null, amount: b.amount ? new Decimal(b.amount).toFixed(dec) : null, expiresOn: b.expiresOn ?? null, settle: settleRow ? this.postTo(settleRow) : null, result: b.resultAccount ? { account: b.resultAccount.trim(), details: details(b.resultDetails) } : null, claimWithdrawn: b.claimWithdrawn === true }, `${g.direction === 'given' ? '⇢' : '⇠'} ${g.number} · ${b.step}`);
     if ('issue' in res) {
       if (res.issue === 'state') throw new ProblemException(409, 'invalid-state', `"${b.step}" is not possible from "${g.state}"`);
+      if (res.issue === 'demanded') throw new ProblemException(409, 'guarantee-demanded', 'The beneficiary has claimed part of this guarantee: settle the claim, or say that the beneficiary withdrew it');
       const path = res.issue === 'collateral' ? 'collateralUsed' : res.issue === 'expiry' ? 'expiresOn' : res.issue === 'account' ? (g.direction === 'received' && !settleRow ? 'treasuryId' : 'resultAccount') : 'amount';
       throw new ProblemException(400, 'validation', res.issue === 'collateral' ? 'At most the collateral and at most the amount paid' : res.issue === 'expiry' ? 'A later expiry date' : res.issue === 'account' ? 'The account of what is paid or collected' : 'An amount within the guarantee', {}, [{ path, message: res.issue }]);
     }

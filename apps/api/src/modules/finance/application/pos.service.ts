@@ -163,7 +163,7 @@ export class PosService {
     const le = fromBin(head.legal_entity_id);
     const r = await this.may(ctx, le, 'write');
     if (!b.reason?.trim()) throw new ProblemException(400, 'validation', 'The reason', {}, [{ path: 'reason', message: 'required' }]);
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       const st = await trx.selectFrom('fin_pos_settlements').selectAll().where('id', '=', head.id).forUpdate().executeTakeFirst() as Row;
       if ((st.state ?? 'active') !== 'active') throw new ProblemException(409, 'pos-reversed', 'This settlement is reversed already');
       if (b.date < day(st.date)) throw new ProblemException(400, 'validation', 'On or after the settlement', {}, [{ path: 'date', message: 'date' }]);
@@ -171,7 +171,10 @@ export class PosService {
       const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', st.voucher_id).orderBy('seq').execute() as Row[];
       if (lines.length && (await trx.selectFrom('fin_bank_matches').select('id').where('voucher_line_id', 'in', lines.map((l) => l.id)).executeTakeFirst() || await trx.selectFrom('fin_bank_group_lines').select('id').where('side', '=', 'book').where('line_id', 'in', lines.map((l) => l.id)).executeTakeFirst())) throw new ProblemException(409, 'pos-reconciled', 'The bank line of this settlement is reconciled: undo the match first');
       let vid: string | null = null;
-      if (v && v.state !== 'void') {
+      /* F-9n (audit AU-F1): a settlement voucher not posted yet is voided, not reversed: a reversal posted alone would move
+         the bank for nothing */
+      if (v && v.state !== 'void' && v.state !== 'posted') await trx.updateTable('fin_vouchers').set({ state: 'void', updated_by: toBin(r.me) }).where('id', '=', v.id).execute();
+      else if (v && v.state === 'posted') {
         const term = await trx.selectFrom('fin_pos_terminals').select('code').where('id', '=', st.terminal_id).executeTakeFirst() as Row;
         const text = `${term.code} · ${b.reason.trim()}`.slice(0, 500);
         vid = await this.fin.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: text, reference: st.reference ?? null, sourceType: 'pos-settlement-reversal', sourceKey: fromBin(st.id),

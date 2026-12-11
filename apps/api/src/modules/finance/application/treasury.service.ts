@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { chequeSeries, layoutIssue, type ChequeLayout, type SeriesInput, DEFAULT_CHEQUE_ACCOUNTS, bookLeaves, chequeReplaceLines, leafCheck, normalizeSayad, validSayad, type ChequeBook, chequeOpenLines, chequeStepLines, chequeSteps, postable, treasuryLines, type ChequeAccounts, type ChequeDirection, type ChequeState, type ChequeStep, type PostTo, type TreasuryKind } from '@pax/domain';
+import { carryAllocations, chequeStepReleases, chequeSeries, layoutIssue, type ChequeLayout, type SeriesInput, DEFAULT_CHEQUE_ACCOUNTS, bookLeaves, chequeReplaceLines, leafCheck, normalizeSayad, validSayad, type ChequeBook, chequeOpenLines, chequeStepLines, chequeSteps, postable, treasuryLines, type ChequeAccounts, type ChequeDirection, type ChequeState, type ChequeStep, type PostTo, type TreasuryKind } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -159,7 +159,7 @@ export class TreasuryService {
 
   async addCheque(ctx: RequestContext, le: string, b: ChequeInput): Promise<{ id: string; voucherId: string }> {
     const r = await this.may(ctx, le, 'write');
-    return r.db.transaction().execute((trx) => this.openCheque(trx, ctx, le, r, b));
+    return r.db.transaction().setIsolationLevel('read committed').execute((trx) => this.openCheque(trx, ctx, le, r, b));
   }
 
   /* F-9h (TR-06): a series of cheques, received or issued, in one go: every one or none */
@@ -168,7 +168,7 @@ export class TreasuryService {
     const res = chequeSeries(b.plan, r.book.decimals, r.book.calendar);
     if ('issue' in res) throw new ProblemException(400, 'validation', res.issue === 'amount' ? 'An amount (or a total) in the book currency, for every cheque' : `The series: ${res.issue}`, {}, [{ path: `plan.${res.issue === 'months' ? 'everyMonths' : res.issue === 'date' ? 'firstDue' : res.issue === 'number' ? 'firstNumber' : res.issue}`, message: res.issue }]);
     const { plan: _p, ...rest } = b;
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       const created: { id: string; number: string; voucherId: string }[] = [];
       for (const [i, x] of res.rows.entries()) {
         try { created.push({ ...(await this.openCheque(trx, ctx, le, r, { ...rest, number: x.number, dueDate: x.dueDate, amount: x.amount })), number: x.number }); }
@@ -198,6 +198,9 @@ export class TreasuryService {
     const party: PostTo = { account: b.partyAccount.trim(), details: details(b.partyDetails) };
     let bank: Row | null = null;
     if (b.direction === 'issued') { if (!b.treasuryId) throw new ProblemException(400, 'validation', 'The bank the cheque is drawn on', {}, [{ path: 'treasuryId', message: 'required' }]); bank = await this.treasury(db, le, b.treasuryId); if (bank.kind !== 'bank') throw new ProblemException(400, 'validation', 'A bank, not a cash box', {}, [{ path: 'treasuryId', message: 'kind' }]); }
+    /* F-9n (audit AU-H2): our cheques of one bank are numbered one after the other: the bank is locked before its leaves
+       and the duplicates are read, so two at once never take the same leaf */
+    if (bank) await db.selectFrom('fin_treasury_accounts').select('id').where('id', '=', bank.id).forUpdate().executeTakeFirst();
     const dup = await db.selectFrom('fin_cheques').select('id').where('legal_entity_id', '=', toBin(le)).where('direction', '=', b.direction).where('number', '=', b.number.trim()).where('bank_name', b.bankName ? '=' : 'is', b.bankName ?? null).executeTakeFirst();
     if (dup) throw new ProblemException(409, 'duplicate', 'This cheque is already recorded', {}, [{ path: 'number', message: 'taken' }]);
     const sayad = await this.sayadOf(db, le, b.sayadId);
@@ -260,6 +263,8 @@ export class TreasuryService {
       const upd = await trx.updateTable('fin_cheques').set((eb) => ({ state: res.to, ...(b.step === 'deposit' && bankRow ? { treasury_id: bankRow.id } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', c.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(upd.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       await trx.insertInto('fin_cheque_events').values({ id: toBin(uuidv7()), cheque_id: c.id, step: b.step, from_state: c.state, to_state: res.to, date: b.date, voucher_id: toBin(vid), note: b.note?.trim() || null, ownership, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      /* F-9n (audit AU-E1): a cheque that bounces, is given back or is cancelled no longer settles its invoices */
+      if (chequeStepReleases(b.step)) await trx.deleteFrom('fin_allocations').where('txn_id', '=', c.id).execute();
       await this.audit.record(trx, ctx, { action: `finance.cheque.${b.step}`, objectModule: 'finance', objectType: 'cheque', objectId: id, changes: { from: c.state, to: res.to, date: b.date, voucher: vid, note: b.note ?? null } });
       return vid;
     });
@@ -367,13 +372,22 @@ export class TreasuryService {
     const n = Number((await r.db.selectFrom('fin_cheque_events').select((eb) => eb.fn.countAll().as('n')).where('cheque_id', '=', c.id).executeTakeFirst())?.n ?? 0);
     const nid = uuidv7();
     const state: ChequeState = c.direction === 'received' ? 'in-hand' : 'issued';
-    const voucherId = await r.db.transaction().execute(async (trx) => {
+    const voucherId = await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      /* F-9n (audit AU-H2): the leaf of the new cheque is checked again under the bank's lock */
+      if (c.direction === 'issued' && bankRow) { await trx.selectFrom('fin_treasury_accounts').select('id').where('id', '=', bankRow.id).forUpdate().executeTakeFirst(); await this.leafOf(trx, le, fromBin(bankRow.id), b.number); }
       const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: b.date, description, reference: b.number.trim(), lines, sourceType: 'cheque-step', sourceKey: `${id}:${n}` });
       const upd = await trx.updateTable('fin_cheques').set((eb) => ({ state: 'replaced', replaced_by_id: toBin(nid), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', c.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(upd.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       await trx.insertInto('fin_cheques').values({ id: toBin(nid), legal_entity_id: c.legal_entity_id, direction: c.direction, number: b.number.trim(), bank_name: b.bankName ?? c.bank_name ?? null, due_date: b.dueDate, amount, party_account: c.party_account, party_details: JSON.stringify(json<(string | null)[]>(c.party_details, [])), treasury_id: c.direction === 'issued' ? c.treasury_id : null, state, description: `${c.direction === 'received' ? '⇠' : '⇢'} ${b.number.trim()}`, ...this.fields(b, sayad), book_id: bookId ? toBin(bookId) : null, replaces_id: c.id, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await trx.insertInto('fin_cheque_events').values({ id: toBin(uuidv7()), cheque_id: c.id, step: 'replace', from_state: c.state, to_state: 'replaced', date: b.date, voucher_id: toBin(vid), note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await trx.insertInto('fin_cheque_events').values({ id: toBin(uuidv7()), cheque_id: toBin(nid), step: 'replaces', from_state: null, to_state: state, date: b.date, voucher_id: toBin(vid), note: c.number, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      /* F-9n (audit AU-E1): the replacing cheque takes over the invoices the old one settled, up to its amount */
+      const olds = await trx.selectFrom('fin_allocations').selectAll().where('txn_id', '=', c.id).orderBy('created_at').execute() as Row[];
+      if (olds.length) {
+        const { keep } = carryAllocations(olds.map((a) => ({ le: a.legal_entity_id as unknown, invoice: a.invoice_id as unknown, amount: String(a.amount) })), String(amount));
+        await trx.deleteFrom('fin_allocations').where('txn_id', '=', c.id).execute();
+        for (const a of keep) await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: a.le as never, txn_id: toBin(nid), invoice_id: a.invoice as never, amount: a.amount, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      }
       await this.audit.record(trx, ctx, { action: 'finance.cheque.replace', objectModule: 'finance', objectType: 'cheque', objectId: id, changes: { from: c.state, by: nid, number: b.number, amount, due: b.dueDate, voucher: vid } });
       return vid;
     });

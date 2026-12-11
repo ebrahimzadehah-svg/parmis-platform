@@ -3625,6 +3625,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           fd === 'ok' && fAfter.open === '980.00' && fAfter.discounts[0]?.account === '665000', JSON.stringify({ fd, open: fAfter.open, acc: fAfter.discounts[0]?.account }));
       }
       {
+        /* F-9n (audit AU-E1): a post-dated cheque settles the sales invoice it pays; given back, the invoice is open again */
+        const sinv = await iv.create(ctxOf(planner), le, { kind: 'sales', partyCode: 'C-010', partyAccount: '111201', date: '2026-06-02', reference: 'IPC-CHQ', deductions: [], lines: [{ description: 'Works paid by cheque', quantity: '1', unitPrice: '500000', account: '411003', taxes: [] }] });
+        await iv.issue(ctxOf(pm), sinv.id, (await iv.get(ctxOf(pm), sinv.id)).version);
+        const cq = await tr.addCheque(ctxOf(rep2), le, { direction: 'received', number: 'CH-AU-E1', bankName: 'Mellat', dueDate: '2026-08-02', date: '2026-06-03', amount: '500000', partyAccount: '111201', partyDetails: ['C-010'] });
+        const byAccountant = await slug(iv.allocate(ctxOf(planner), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]));
+        await iv.allocate(ctxOf(rep2), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]);
+        const settled = await iv.get(ctxOf(pm), sinv.id);
+        const twice = await slug(iv.allocate(ctxOf(rep2), le, cq.id, [{ invoiceId: sinv.id, amount: '1' }]));
+        const cqv = (await tr.cheques(ctxOf(rep2), le, { direction: 'received' })).items.find((x) => x.id === cq.id)!.version;
+        await tr.chequeStep(ctxOf(rep2), cq.id, { step: 'return', date: '2026-06-05', expectedVersion: cqv });
+        const reopened = await iv.get(ctxOf(pm), sinv.id);
+        const afterReturn = await slug(iv.allocate(ctxOf(rep2), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]));
+        record('internal audit of F-9e: a received cheque settles the sales invoice it pays (open 0, so neither aging nor the forecast counts it twice); not by someone without the treasury right; given back, the invoice is open again and the cheque settles nothing (F-9n AU-E1)',
+          byAccountant === 'permission-denied' && settled.open === '0' && ['over-allocation', 'over-invoice'].includes(twice) && reopened.open === '500000' && afterReturn === 'invalid-state',
+          JSON.stringify({ byAccountant, open: settled.open, twice, reopened: reopened.open, afterReturn }));
+      }
+      {
         /* F-9m (audit AU-I4): nor to a supplier's account (that is a payment, which settles invoices) */
         const openSt = (await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-12-31', null)).openStatement[0];
         const toParty = openSt ? await slug(br.bookLine(ctxOf(rep2), le, b01.id, openSt.id, { account: '211001', details: ['S-001'] })) : 'no-open-line';
@@ -3669,6 +3686,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const won = race.find((x) => typeof x !== 'string') as Awaited<ReturnType<typeof ps.settle>> | undefined;
         const lost = race.find((x) => typeof x === 'string');
         const opened = await tl();
+        /* posted first: a posted settlement is reversed by a voucher (F-9n AU-F1: a draft one is voided, below) */
+        const wonV = (await ps.settlements(ctxOf(rep2), term.id, 0, 50)).items.find((x) => x.id === won!.id)!.voucher!.id;
+        await fin.step(ctxOf(planner), wonV, 'check', null, await vv(wonV)); await fin.step(ctxOf(pm), wonV, 'post', null, await vv(wonV));
         const rv = await ps.reverse(ctxOf(rep2), won!.id, { date: '2026-06-13', reason: 'the bank settled it twice' });
         const rvTwice = await slug(ps.reverse(ctxOf(rep2), won!.id, { date: '2026-06-13', reason: 'again' }));
         const rvv = await fin.voucher(ctxOf(pm), rv.voucherId!);
@@ -3679,6 +3699,15 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && rv.receipts === 2 && rvTwice === 'pos-reversed' && rvv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`).join() === '111001:0:497500,621002:0:2500,111006:500000:0'
             && after.openCount === 3 && after.openTotal === '600000' && hist.total === 2 && hist.items[0]?.state === 'reversed' && hist.items[0]?.reversal?.id === rv.voucherId && hist.items[0]?.cutoff === '2026-06-11',
           JSON.stringify({ codeLocked, pastCutoff, race: race.map((x) => typeof x === 'string' ? x : x.gross), opened: [opened.openCount, opened.openTotal], rv, rvTwice, lines: rvv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`), after: [after.openCount, after.openTotal], hist: hist.items.map((h) => [h.state, h.cutoff]) }));
+        {
+          /* F-9n (audit AU-F1): a settlement whose voucher is still a draft is reversed by voiding that draft, no second voucher */
+          const st2 = await ps.settle(ctxOf(rep2), term.id, { date: '2026-06-14', receiptIds: [k5.id], reference: 'SH-3' });
+          const st2v = (await ps.settlements(ctxOf(rep2), term.id, 0, 50)).items.find((x) => x.id === st2.id)!.voucher!.id;
+          const rv2 = await ps.reverse(ctxOf(rep2), st2.id, { date: '2026-06-14', reason: 'entered by mistake' });
+          const v2 = await fin.voucher(ctxOf(pm), st2v);
+          record('treasury: a card settlement whose voucher is still a draft is undone by voiding the draft, with no reversal voucher; its receipt is open again (F-9n AU-F1)',
+            rv2.voucherId === null && v2.state === 'void' && rv2.receipts === 1, JSON.stringify({ rv2, state: v2.state }));
+        }
         await iv.saveParty(ctxOf(planner), le, { code: 'N-001', name: 'Both Ways Co', role: 'both', paymentDays: 30 });
         const mk = async (kind: 'sales' | 'purchase', amount: string, ref: string) => { const x = await iv.create(ctxOf(planner), le, { kind, partyCode: 'N-001', partyAccount: kind === 'sales' ? '111201' : '211001', date: '2026-06-06', reference: ref, deductions: [], lines: [{ description: ref, quantity: '1', unitPrice: amount, account: kind === 'sales' ? '411003' : '511101', taxes: [] }] }); await iv.issue(ctxOf(pm), x.id, (await iv.get(ctxOf(pm), x.id)).version); return x.id; };
         const s1 = await mk('sales', '600000', 'NS-1'); const s2 = await mk('sales', '400000', 'NS-2'); const p1 = await mk('purchase', '700000', 'NP-1');

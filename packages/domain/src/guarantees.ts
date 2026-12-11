@@ -43,9 +43,9 @@ export function guaranteeOpenLines(g: GuaranteeOpen, d: string | null): Treasury
   return lines;
 }
 
-export type GuaranteeIssue = 'state' | 'amount' | 'expiry' | 'account' | 'collateral';
+export type GuaranteeIssue = 'state' | 'amount' | 'expiry' | 'account' | 'collateral' | 'demanded';
 export interface GuaranteeNow extends GuaranteeMove { state: GuaranteeState; current: string; expiresOn: string | null; collateral: string; collateralAccount: PostTo | null; bank: PostTo | null; demanded?: string }
-export interface GuaranteeStepInput { step: GuaranteeStep; amount?: string | null; expiresOn?: string | null; settle?: PostTo | null; result?: PostTo | null; collateralUsed?: string | null }
+export interface GuaranteeStepInput { step: GuaranteeStep; amount?: string | null; expiresOn?: string | null; settle?: PostTo | null; result?: PostTo | null; collateralUsed?: string | null; claimWithdrawn?: boolean }
 
 /* a step from the guarantee as it is: the lines (none for an extension), the new amount, state and expiry, or why not */
 export function guaranteeStepLines(g: GuaranteeNow, s: GuaranteeStepInput, d: string | null): { lines: TreasuryLine[]; current: string; state: GuaranteeState; expiresOn: string | null; collateral: string; demanded: string } | { issue: GuaranteeIssue } {
@@ -103,6 +103,9 @@ function guaranteeStep(g: GuaranteeNow, s: GuaranteeStepInput, d: string | null)
       return { lines, current: left.toString(), state: 'active', expiresOn: g.expiresOn, collateral: collLeft.toString(), demanded: demandLeft };
     }
     case 'release':
+      /* F-9n (audit AU-G3): a claim the beneficiary made and nobody settled does not vanish silently: the release says
+         that the beneficiary withdrew it (or the claim is settled first) */
+      if (demanded.gt(0) && !s.claimWithdrawn) return { issue: 'demanded' };
       return { lines: [...memoLines(g, cur.toString(), true, d), ...back(coll)], current: '0', state: 'released', expiresOn: g.expiresOn, collateral: '0' };
     case 'forfeit': {
       /* the amount really paid (given) or collected (received): at most the guarantee */

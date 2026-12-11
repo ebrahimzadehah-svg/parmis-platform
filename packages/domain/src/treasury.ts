@@ -1,6 +1,7 @@
 /* Treasury, step F-2a (ADR-064; FINANCE_DESIGN.md): receipts, payments, transfers and the life of a cheque. Every event
    gives the lines of one system voucher; a cheque moves only along its allowed steps, each one voucher. Pure rules, no
    I/O; amounts are decimal strings in the book currency (exact, never JavaScript numbers). */
+import Decimal from 'decimal.js';
 
 export interface PostTo { account: string; details: readonly (string | null)[] }
 export interface TreasuryLine { account: string; details: (string | null)[]; debit: string; credit: string; description: string | null }
@@ -95,3 +96,24 @@ export const DEFAULT_CHEQUE_ACCOUNTS: Readonly<Record<'ir' | 'fr', { receivable:
   ir: { receivable: '111202', inCollection: '111204', payable: '211002' },
   fr: null,
 };
+
+/* F-9n (audit AU-E1): a cheque settles the invoices of its party like a receipt or a payment (received: sales, issued:
+   purchase), while it stands: in hand, at the bank, cleared or passed on to a supplier. A cheque that bounces, is
+   given back or is cancelled no longer settles them: its allocations are removed and the invoices are open again. A
+   replaced cheque hands its allocations to the cheque that replaces it, up to that cheque's amount. */
+export const CHEQUE_SETTLES: readonly ChequeState[] = ['in-hand', 'in-collection', 'cleared', 'endorsed', 'issued'];
+export const chequeSettles = (s: ChequeState) => CHEQUE_SETTLES.includes(s);
+export const chequeStepReleases = (step: ChequeStep) => step === 'bounce' || step === 'return' || step === 'cancel';
+/* which allocations move to the replacing cheque (oldest first, the last cut to fit), the rest are released */
+export function carryAllocations<T extends { amount: string }>(allocs: T[], newAmount: string): { keep: (T & { amount: string })[]; release: T[] } {
+  let room = new Decimal(newAmount);
+  const keep: (T & { amount: string })[] = []; const release: T[] = [];
+  for (const a of allocs) {
+    if (room.lte(0)) { release.push(a); continue; }
+    const take = Decimal.min(room, a.amount);
+    keep.push({ ...a, amount: take.toString() });
+    if (take.lt(a.amount)) release.push({ ...a, amount: new Decimal(a.amount).minus(take).toString() });
+    room = room.minus(take);
+  }
+  return { keep, release };
+}
