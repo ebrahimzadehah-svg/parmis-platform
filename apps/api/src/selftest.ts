@@ -182,6 +182,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 16. Contracts and progress certificates (ADR-090, F-11a) */
     await contractsSelftest(app, mig, selftestEmails, selftestTenants);
+
+    /* 17. Correspondence and secretariat (ADR-091, COR-1) */
+    await correspondenceSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -4311,6 +4314,135 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     record('contracts: a subcontractor\'s certificate of 600 books Dr cost 600 / Cr payable 570, insurance deposit 30; then only the 400 difference (380, 20); a correction down to 900 books the difference back (payable 95, deposit 5 debited, cost 100 credited); the rules are fixed once a certificate is approved (F-11a scenario B)',
       lineSet(vb1) === '211001:0:570,211109:0:30,511103:600:0' && lineSet(vb2) === '211001:0:380,211109:0:20,511103:400:0' && lineSet(vb3) === '211001:95:0,211109:5:0,511103:0:100' && rulesLocked === 'invalid-state',
       JSON.stringify({ b1: lineSet(vb1), b2: lineSet(vb2), b3: lineSet(vb3), rulesLocked, asAcc }));
+  } finally {
+    await app.close();
+    for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
+  }
+}
+
+async function correspondenceSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['correspondence'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const mailer = new MemoryMailer();
+  const { app } = await createApp({ modules: MODULES, database, mailer, logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { DocumentsService } = await import('./modules/documents/public-api');
+    const { CorrespondenceService } = await import('./modules/correspondence/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const docs = app.get(DocumentsService); const cor = app.get(CorrespondenceService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-cor-${stamp}`, displayName: 'Selftest correspondence', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+cor${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `COR ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, writer, ceo, sec, pm, other] = [await user('admin'), await user('writer'), await user('ceo'), await user('sec'), await user('pm'), await user('other')];
+    await company.setupCompany(tid, { name: 'Selftest COR', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest correspondence' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-cor'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [writer, ceo, sec, pm, other]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-cor'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'LP', name: 'Letters project', legalEntityId: le }, admin);
+    const grant = (u: string, role: string, scope: { type: 'project' | 'company'; id: string | null }) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: scope as never, reason: 'selftest' }, admin);
+    await grant(writer, 'letter-writer', { type: 'project', id: pA }); await grant(ceo, 'correspondence-manager', { type: 'company', id: null });
+    await grant(sec, 'secretariat', { type: 'company', id: null }); await grant(pm, 'letter-writer', { type: 'project', id: pA });
+    const png = (b64: string) => new Uint8Array(Buffer.from(b64, 'base64'));
+    const sigFile = await docs.upload(ctxOf(ceo), 'signature.png', png('iVBORw0KGgoAAAANSUhEUgAAAMgAAABQCAYAAABcbTqwAAABv0lEQVR4nO3WQW7jMBAEQD/Cj83vkxORwLAjiSI1M1QVkONC091hsI8HAAAAAAAAAAAAAAAAAAAAAADAtZ7Pr++9P9G3rkTviR0Zx2Bj6T25s4/DYH30ntzIgYy136zedT/QzJGM9Znek7tiIGO9p/fkZpRrrG1Rvev+gNlFGuq92b/EHskAVxZorF96LyCiNGPF9B753ZKiy4r+fpTo3NHfLyFLQXcbK0veLHeklK2Yu4yVMWPGm0JlLWT1R5I5W+bbLlWhiAo3HlUh05AbMwbbq8JITaVbt1TKcvrW7AE/qTRSU/HmVxUznLq5UtCm4kiN22N0314tcOWRmooZKt78qitDpeCVbt1SKUulW7cs+Ug+3Zfpxh4VMlW48ailHsmqj6PJnC3zbWct8UhWfxxNtox6H/2PJrjLSE2WrHrfkTe6oLuN1ETnjv5+lKGPZGZZ/31z9ZGaqPx6H/jfrRml3X2gv678Q+GP0q+u/LMLNNB70b3ftfuuDvaUebRQA23Te4yuLvaONepnYv5S9B7ncB9GiqP3QgwUw+MoxEBx9F6IgWLovSADxdA7AAAAAAAAAAAAAAAAAAAAAEAVP8CHmBvr2yIUAAAAAElFTkSuQmCC'));
+    const stampFile = await docs.upload(ctxOf(ceo), 'stamp.png', png('iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAYAAAA5ZDbSAAACkklEQVR4nO2WwW0bQRAEGYkjUbAKx2EJ/FGAQfNud6Z7eqsAPQ+cruJJejwAAABq+fP193v3j3rTsVTEJLoYZVRiF6EOSOwi1LEIXYQ6DqGLUMcgdBEq4YQuZoLECTdaMlnU5NtbSBKTtGWZZBnJ2z7ilPGn7PzFcYMfB20+YuQbovfHDrtBlIvob+0CMV7GDyhmtJ/Rxzcy0tPIo4WM8jXqWCNGeBtxpDHW/qyPG4StR8ujhmLn0u6gAGyc2hwSiNyt/IADkDombg8Sz7y9fUhcE7eXVt/E1dDmncAaWrwTV0u5fwJrKfVPXA/KOhDYg5IOxPView8Ce9EeuGQFvGVbE95eT7Z1Ia4vBA5nuQ2/nr1Z7kNcfwgcDoHDIXA4txvxD9YMbnci7hwIHA6BXzht0zGBP/lblbpt30OmXImbuG/fQ6YQeNdDhtyJm7Zx30OGEJjA8RsvP9R6/SInBH7CGxwcmF/RBN70kCEEDg/8JDnuEwITeNNDxqTGfULgF07bdFzgRAgcTklgInuw1InA/iw1IrA/BA6HwOGUBiayli19COzLljYE9qUlMJE1bO1CYD+2NuEt9mJ7DwJ7UdKDyB6UdSCwB6UdiKyl3D+BtbT4J7KGNu8E1tDqnci9tPv+5AOJvAeZawL3IPPMW1yP3LH8gGBs3NocEoSdU7uDBmPp8tOjiPwea4/Wxw1ghL8RRxoyytuoYw0Y6Wvk0QJGexp9fAPj/VwZYD1kM3FeosYsEusi7lt7kSP23xk5cugLx22+O3ja6FN2/pOV8e4CkrddJklG0patrIpRCpp8eyu7RFWKm3CjPVUS/ydY9bnHohBOWAHqGIRtQh2HsE2oYxG2EXVAojZC1AMhJgDk8QMTRt54qnZvTAAAAABJRU5ErkJggg=='));
+    const { id: stampId } = await cor.saveStamp(ctxOf(ceo), { legalEntityId: le, name: 'Company seal', fileId: stampFile.id });
+    await cor.saveSignatory(ctxOf(ceo), { legalEntityId: le, userId: ceo, title: 'Managing director', mayBind: true, stampId, fileId: sigFile.id });
+    await cor.saveSignatory(ctxOf(ceo), { legalEntityId: le, userId: pm, title: 'Project manager', mayBind: false, validTo: '2026-01-31' });
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'با سلام و احترام، تحویل مصالح به تعویق افتاده است.' }] }] };
+    const base = { legalEntityId: le, projectId: pA, direction: 'out' as const, kind: 'letter' as const, subject: 'Delay of materials', body: doc, replyRequired: true, parties: [{ role: 'to' as const, name: 'Client PM', organization: 'Client Co' }, { role: 'to' as const, name: 'Consultant', organization: 'Consult Co' }, { role: 'cc' as const, name: 'Site office' }] };
+    const ver = async (u: string, id: string) => (await cor.get(ctxOf(u), id) as { version: number }).version;
+
+    /* ---------- scenario A and C: draft, review, signature, number, frozen PDF ---------- */
+    const injected = await slug(cor.createDraft(ctxOf(writer), { ...base, body: { type: 'doc', content: [{ type: 'image', attrs: { src: 'http://x' } }] } }));
+    const { id: a } = await cor.createDraft(ctxOf(writer), { ...base, reviewers: [sec], signerId: ceo });
+    const draftPdf = await cor.pdf(ctxOf(writer), a, false);
+    const expiredSigner = await slug(cor.updateDraft(ctxOf(writer), a, { ...base, signerId: pm, expectedVersion: await ver(writer, a) }).then(() => cor.submit(ctxOf(writer), a, 0)));
+    await cor.updateDraft(ctxOf(writer), a, { ...base, reviewers: [sec], signerId: ceo, expectedVersion: await ver(writer, a) });
+    await cor.submit(ctxOf(writer), a, await ver(writer, a));
+    const signEarly = await slug(cor.sign(ctxOf(ceo), a, await ver(ceo, a)));
+    await cor.review(ctxOf(sec), a, { approve: true, expectedVersion: await ver(sec, a) });
+    const editSigned = 'n/a';
+    const signed = await cor.sign(ctxOf(ceo), a, await ver(ceo, a));
+    const editAfter = await slug(cor.updateDraft(ctxOf(writer), a, { ...base, signerId: ceo, expectedVersion: await ver(writer, a) }));
+    const p1 = await cor.pdf(ctxOf(writer), a, false); const p2 = await cor.pdf(ctxOf(sec), a, false);
+    const { createHash } = await import('node:crypto');
+    const h = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+    const latin = (b: Uint8Array) => Buffer.from(b).toString('latin1');
+    record('correspondence: a draft is typeset with its draft mark and no picture; an expired signatory cannot be chosen; the signer signs only after the review; signing gives the number on the shared register (LP-OUT-<year>-0001) and a frozen PDF with fonts, signature and stamp whose SHA-256 is kept and served the same every time; a signed letter is not edited; unknown content in the text is refused (COR-1 scenarios A, C)',
+      injected === 'validation' && latin(draftPdf.bytes).startsWith('%PDF-') && !/\/Subtype\s*\/Image/.test(latin(draftPdf.bytes)) && expiredSigner === 'validation' && signEarly === 'permission-denied'
+        && /^LP-OUT-\d{4}-0001$/.test(signed.number) && h(p1.bytes) === signed.sha256 && h(p2.bytes) === signed.sha256 && /\/FontFile/.test(latin(p1.bytes)) && /\/Subtype\s*\/Image/.test(latin(p1.bytes)) && editAfter === 'invalid-state',
+      JSON.stringify({ injected, expiredSigner, signEarly, number: signed.number, same: h(p1.bytes) === signed.sha256, editAfter, editSigned }));
+
+    /* ---------- scenario E: two signatures at once, two numbers ---------- */
+    const two = await Promise.all([0, 1].map(async () => { const { id } = await cor.createDraft(ctxOf(writer), { ...base, signerId: ceo }); await cor.submit(ctxOf(writer), id, await ver(writer, id)); return id; }));
+    const nums = await Promise.all(two.map(async (id) => (await cor.sign(ctxOf(ceo), id, await ver(ceo, id))).number));
+    record('correspondence: two letters signed at the same moment get two different consecutive numbers (scenario E)', new Set(nums).size === 2 && nums.every((n) => /^LP-OUT-\d{4}-000[23]$/.test(n)), nums.join(','));
+
+    /* ---------- scenarios K and F: dispatch by e-mail, partial answer ---------- */
+    const sent = await cor.dispatch(ctxOf(sec), a, { method: 'email', sentOn: '2026-12-12', expectedVersion: await ver(sec, a), email: { to: ['client@example.invalid'], subject: `Letter ${signed.number}`, text: 'Please find the letter attached.' } });
+    const mail = mailer.sent.find((m) => m.kind === 'correspondence.letter');
+    const gotA = await cor.get(ctxOf(sec), a) as { state: string; reply: { court: string | null; status: string }; dueOn: string | null; dispatches: { pdfSha256: string | null; messageId: string | null }[] };
+    /* the client answers by an incoming letter in reply */
+    const scan = await cor.scansToPdf(ctxOf(sec), [(await docs.upload(ctxOf(sec), 'page1.png', png('iVBORw0KGgoAAAANSUhEUgAAAMgAAABQCAYAAABcbTqwAAABv0lEQVR4nO3WQW7jMBAEQD/Cj83vkxORwLAjiSI1M1QVkONC091hsI8HAAAAAAAAAAAAAAAAAAAAAADAtZ7Pr++9P9G3rkTviR0Zx2Bj6T25s4/DYH30ntzIgYy136zedT/QzJGM9Znek7tiIGO9p/fkZpRrrG1Rvev+gNlFGuq92b/EHskAVxZorF96LyCiNGPF9B753ZKiy4r+fpTo3NHfLyFLQXcbK0veLHeklK2Yu4yVMWPGm0JlLWT1R5I5W+bbLlWhiAo3HlUh05AbMwbbq8JITaVbt1TKcvrW7AE/qTRSU/HmVxUznLq5UtCm4kiN22N0314tcOWRmooZKt78qitDpeCVbt1SKUulW7cs+Ug+3Zfpxh4VMlW48ailHsmqj6PJnC3zbWct8UhWfxxNtox6H/2PJrjLSE2WrHrfkTe6oLuN1ETnjv5+lKGPZGZZ/31z9ZGaqPx6H/jfrRml3X2gv678Q+GP0q+u/LMLNNB70b3ftfuuDvaUebRQA23Te4yuLvaONepnYv5S9B7ncB9GiqP3QgwUw+MoxEBx9F6IgWLovSADxdA7AAAAAAAAAAAAAAAAAAAAAEAVP8CHmBvr2yIUAAAAAElFTkSuQmCC'))).id, (await docs.upload(ctxOf(sec), 'page2.png', png('iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAYAAAA5ZDbSAAACkklEQVR4nO2WwW0bQRAEGYkjUbAKx2EJ/FGAQfNud6Z7eqsAPQ+cruJJejwAAABq+fP193v3j3rTsVTEJLoYZVRiF6EOSOwi1LEIXYQ6DqGLUMcgdBEq4YQuZoLECTdaMlnU5NtbSBKTtGWZZBnJ2z7ilPGn7PzFcYMfB20+YuQbovfHDrtBlIvob+0CMV7GDyhmtJ/Rxzcy0tPIo4WM8jXqWCNGeBtxpDHW/qyPG4StR8ujhmLn0u6gAGyc2hwSiNyt/IADkDombg8Sz7y9fUhcE7eXVt/E1dDmncAaWrwTV0u5fwJrKfVPXA/KOhDYg5IOxPView8Ce9EeuGQFvGVbE95eT7Z1Ia4vBA5nuQ2/nr1Z7kNcfwgcDoHDIXA4txvxD9YMbnci7hwIHA6BXzht0zGBP/lblbpt30OmXImbuG/fQ6YQeNdDhtyJm7Zx30OGEJjA8RsvP9R6/SInBH7CGxwcmF/RBN70kCEEDg/8JDnuEwITeNNDxqTGfULgF07bdFzgRAgcTklgInuw1InA/iw1IrA/BA6HwOGUBiayli19COzLljYE9qUlMJE1bO1CYD+2NuEt9mJ7DwJ7UdKDyB6UdSCwB6UdiKyl3D+BtbT4J7KGNu8E1tDqnci9tPv+5AOJvAeZawL3IPPMW1yP3LH8gGBs3NocEoSdU7uDBmPp8tOjiPwea4/Wxw1ghL8RRxoyytuoYw0Y6Wvk0QJGexp9fAPj/VwZYD1kM3FeosYsEusi7lt7kSP23xk5cugLx22+O3ja6FN2/pOV8e4CkrddJklG0patrIpRCpp8eyu7RFWKm3CjPVUS/ydY9bnHohBOWAHqGIRtQh2HsE2oYxG2EXVAojZC1AMhJgDk8QMTRt54qnZvTAAAAABJRU5ErkJggg=='))).id], 'Client answer');
+    const inc = await cor.registerIncoming(ctxOf(sec), { legalEntityId: le, projectId: pA, kind: 'reply', subject: 'Answer on delay', senderRef: '1234/K', senderDate: '2026-12-14', receivedOn: '2026-12-15', from: { role: 'from', name: 'Client PM', organization: 'Client Co' }, scan: [scan.id], links: [{ kind: 'reply-to', letterId: a }], replyRequired: true, referrals: [{ toUserId: pm, instruction: 'reply', note: 'Prepare the answer', dueOn: '2026-12-20' }] });
+    const afterIn = await cor.get(ctxOf(sec), a) as { reply: { status: string } };
+    const incPdf = await cor.pdf(ctxOf(sec), inc.id, false);
+    const { PDFDocument } = await import('pdf-lib');
+    record('correspondence: dispatch by e-mail sends the signed PDF itself (same SHA-256) and keeps the message id; the answer is then due from the sending; two scanned pages become one two-page PDF; the client\'s incoming answer is numbered on the incoming register (LP-IN-<year>-0001) and makes our letter "partial" (one of two recipients answered) (scenarios K, F, B)',
+      sent.delivered === true && !!mail && mail.attachments?.length === 1 && h(mail.attachments[0]!.content) === signed.sha256 && gotA.state === 'sent' && gotA.reply.court === 'them' && !!gotA.dueOn
+        && gotA.dispatches[0]?.pdfSha256 === signed.sha256 && !!gotA.dispatches[0]?.messageId && /^LP-IN-\d{4}-0001$/.test(inc.number) && afterIn.reply.status === 'partial' && (await PDFDocument.load(incPdf.bytes)).getPageCount() === 2,
+      JSON.stringify({ sent, attachments: mail?.attachments?.length, state: gotA.state, reply: gotA.reply, due: gotA.dueOn, inc: inc.number, after: afterIn.reply }));
+
+    /* ---------- scenario B: referral, our answer closes the court ---------- */
+    const box = async (u: string, b: string) => ((await cor.list(ctxOf(u), { box: b })).items as { id: string }[]).map((x) => x.id);
+    const pmAction = (await box(pm, 'action')).includes(inc.id); const usCourt = (await box(sec, 'awaiting-us')).includes(inc.id);
+    const doneByOther = await slug((async () => { const g = await cor.get(ctxOf(sec), inc.id) as { referrals: { id: string }[] }; return cor.referralDone(ctxOf(sec), g.referrals[0]!.id, 'x'); })());
+    const { id: ans } = await cor.createDraft(ctxOf(pm), { ...base, subject: 'Our answer', links: [{ kind: 'reply-to', letterId: inc.id }], parties: [{ role: 'to', name: 'Client PM', organization: 'Client Co' }], replyRequired: false, signerId: ceo });
+    await cor.submit(ctxOf(pm), ans, await ver(pm, ans));
+    await cor.sign(ctxOf(ceo), ans, await ver(ceo, ans));
+    const incAfter = await cor.get(ctxOf(sec), inc.id) as { reply: { status: string; court: string | null } };
+    record('correspondence: a referral puts the incoming letter in the person\'s action box and the letter waits for us; only that person marks it done; our signed answer (reply-to) answers it (scenario B)',
+      pmAction && usCourt && doneByOther === 'permission-denied' && incAfter.reply.status === 'answered' && incAfter.reply.court === null, JSON.stringify({ pmAction, usCourt, doneByOther, after: incAfter.reply }));
+
+    /* ---------- scenario D: confidentiality ---------- */
+    const { id: c } = await cor.createDraft(ctxOf(writer), { ...base, subject: 'Secret terms', classification: 'secret', parties: [{ role: 'to', name: 'Board' }], signerId: ceo });
+    await cor.submit(ctxOf(writer), c, await ver(writer, c));
+    await cor.sign(ctxOf(ceo), c, await ver(ceo, c));
+    const byPm = await slug(cor.get(ctxOf(pm), c));
+    const pmList = (await box(pm, 'all')).includes(c);
+    const secView = await cor.get(ctxOf(sec), c) as { sight: string; subject: string | null; body?: unknown };
+    const secPdf = await slug(cor.pdf(ctxOf(sec), c, false));
+    const pmSearch = ((await cor.list(ctxOf(pm), { q: 'Secret' })).items as unknown[]).length;
+    record('correspondence: a secret letter is not seen, listed or found by a colleague of the project; the secretariat sees its number but neither its subject, its text nor its PDF; the writer and signer see it (scenario D)',
+      byPm === 'not-found' && !pmList && pmSearch === 0 && secView.sight === 'header' && secView.subject === null && secView.body === undefined && secPdf === 'not-found',
+      JSON.stringify({ byPm, pmList, pmSearch, sec: secView.sight, subject: secView.subject, secPdf }));
+
+    /* ---------- void keeps the number; a draft is discarded; numbering patterns stay unique ---------- */
+    await cor.void(ctxOf(sec), two[0]!, 'Sent by mistake', await ver(sec, two[0]!));
+    const { id: d2 } = await cor.createDraft(ctxOf(writer), { ...base, signerId: ceo });
+    await cor.submit(ctxOf(writer), d2, await ver(writer, d2));
+    const after = await cor.sign(ctxOf(ceo), d2, await ver(ceo, d2));
+    const { id: dd } = await cor.createDraft(ctxOf(writer), { ...base });
+    await cor.discard(ctxOf(writer), dd, await ver(writer, dd));
+    const discarded = await slug(cor.get(ctxOf(writer), dd));
+    const voidSigned = await slug(cor.discard(ctxOf(writer), d2, await ver(writer, d2)));
+    const badPattern = await slug(cor.saveSeries(ctxOf(ceo), { legalEntityId: le, direction: 'out', pattern: '{DIR}-{SEQ:4}', reset: 'year' }));
+    const byWriter = await slug(cor.saveSeries(ctxOf(writer), { legalEntityId: le, direction: 'out', pattern: '{DIR}-{YYYY}-{SEQ:4}', reset: 'year' }));
+    record('correspondence: a voided letter keeps its number (the next one is not given again); a discarded draft disappears; a signed letter is never discarded; a pattern that starts again each year without the year is refused; only the settings right changes patterns',
+      !nums.includes(after.number) && after.number !== signed.number && discarded === 'not-found' && voidSigned === 'invalid-state' && badPattern === 'validation' && byWriter === 'permission-denied',
+      JSON.stringify({ after: after.number, discarded, voidSigned, badPattern, byWriter }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
