@@ -39,7 +39,7 @@ interface RegisterItem {
 interface Register { project: { id: string; code: string; name: string }; settings: Settings; items: RegisterItem[]; disciplines: string[]; docTypes: string[]; can: { manage: boolean; approve: boolean; send: boolean } }
 export interface CodeDef { code: string; label: { fa: string; en: string; fr: string }; kind: 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required'; proceed: boolean; resubmit: boolean; approval: boolean }
 type Credits = Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD', number>;
-export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean; deemed?: { code: string; clause: string } | null }
+export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits>; typeHours?: Record<string, number>; approvalOnIfr?: boolean }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean; deemed?: { code: string; clause: string } | null }
 /* the client's code as the project's set names it (research 1405/09/15: each project has its own set) */
 export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 'en' | 'fr'): string {
   const c = codes.find((x) => x.code === code);
@@ -500,6 +500,7 @@ function SettingsView({ projectId }: { projectId: string }) {
         <Panel title={E.credits} flush actions={d.can.manage ? <select aria-label={E.creditPreset} defaultValue="" onChange={(e) => { const p = CREDIT_PRESETS_WEB[e.target.value]; if (p) setS({ ...s, credits: { ...s.credits, default: { ...p } } }); e.target.value = ''; }} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs" data-credit-preset>
           <option value="">{E.creditPreset}</option>{Object.keys(CREDIT_PRESETS_WEB).map((k) => <option key={k} value={k}>{(E.creditPresets as Record<string, string>)[k] ?? k}</option>)}</select> : undefined}>
           <p className="border-b border-line px-4 py-2 text-xs text-fg-2">{E.creditsHelp}</p>
+          <label className="flex items-start gap-2 border-b border-line px-4 py-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!s.credits.approvalOnIfr} disabled={!d.can.manage} onChange={(e) => setS({ ...s, credits: { ...s.credits, approvalOnIfr: e.target.checked } })} data-approval-on-ifr /><span><span className="font-medium">{E.approvalOnIfr}</span> <span className="text-fg-2">{E.approvalOnIfrHelp}</span></span></label>
           <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[640px] text-sm" data-credits>
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.docType}</th>{STAGES.map((k) => <th key={k}>{(E.stageNames as Record<string, string>)[k]}</th>)}</tr></thead>
             <tbody className="divide-y divide-line">

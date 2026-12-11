@@ -106,8 +106,12 @@ describe('the register\'s progress (PROGRESS_RULES_STANDARD.md section 3)', () =
     expect(documentProgress([R('a', 'A', null, 'draft')])).toBe(0);
     expect(documentProgress([R('a', 'A', null, 'in-review')])).toBe(0.2);
     expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01')])).toBe(0.5);
-    /* code 2 on an IFR is approval with comments: APP 85 */
-    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01', '2')])).toBe(0.85);
+    /* code 2 on an IFR is "comments received, proceed": it stays at IFR 50 … */
+    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01', '2')])).toBe(0.5);
+    /* … unless the contract has no IFA stage (the project's option): then it is the approval */
+    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01', '2')], creditsFor({ default: CREDIT_PRESETS.pax, approvalOnIfr: true }, 'drawing'))).toBe(0.85);
+    expect(completedOn([{ ...R('a', 'A', 'IFR', 'issued', '2026-01-01', '1'), clientAnsweredOn: '2026-01-09' }], CREDIT_PRESETS['pax-calc'])).toBeNull();
+    expect(completedOn([{ ...R('a', 'A', 'IFR', 'issued', '2026-01-01', '1'), clientAnsweredOn: '2026-01-09' }], creditsFor({ default: CREDIT_PRESETS['pax-calc'], approvalOnIfr: true }, 'x'))).toBe('2026-01-09');
     expect(documentProgress([R('a', 'A', 'IFR', 'superseded', '2026-01-01'), R('b', 'B', 'IFA', 'issued', '2026-02-01')])).toBe(0.7);
     expect(documentProgress([R('b', 'B', 'IFA', 'issued', '2026-02-01', '1')])).toBe(0.85);
     expect(documentProgress([R('b', 'B', 'IFA', 'superseded', '2026-02-01', '1'), R('c', '0', 'IFC', 'issued', '2026-03-01')])).toBe(1);

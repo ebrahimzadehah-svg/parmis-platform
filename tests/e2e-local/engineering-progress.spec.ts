@@ -31,3 +31,24 @@ test('the settings offer the standard\'s tables; choosing one fills the credits'
   /* the default row: started 0, internal check 20 … for construction 90, as built 100 */
   await expect.poll(async () => (await page.locator('[data-credits] tbody tr').first().locator('input').evaluateAll((xs) => xs.map((x) => (x as HTMLInputElement).value))).join(' ')).toBe('0 20 50 70 85 90 100');
 });
+
+test('a code 2 on an IFR stays at 50%; with "no IFA stage" on, it is the approval (85%)', async ({ page, request, baseURL }) => {
+  const d = await (await request.post(api(baseURL, `/engineering/projects/${P}/documents`), { data: { number: 'A-ST-DWG-091', title: 'Pile cap', discipline: 'ST', docType: 'drawing', originator: 'own', weight: 2 } })).json();
+  const r = await (await request.post(api(baseURL, `/engineering/documents/${d.id}/revisions`), { data: { fileIds: ['f-dwg'] } })).json();
+  await request.post(api(baseURL, `/engineering/revisions/${r.id}/submit`), { data: { expectedVersion: 1 } });
+  await request.post(api(baseURL, `/__e2e/eng/approve/${r.id}`));
+  const t = await (await request.post(api(baseURL, `/engineering/projects/${P}/transmittals`), { data: { recipient: 'Client', via: 'email', purpose: 'IFR', lines: [{ revisionId: r.id }] } })).json();
+  const tv = async () => (await (await request.get(api(baseURL, `/engineering/transmittals/${t.id}`))).json()).transmittal;
+  await request.post(api(baseURL, `/engineering/transmittals/${t.id}/send`), { data: { sentOn: new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10), expectedVersion: (await tv()).version } });
+  const x = await tv();
+  await request.post(api(baseURL, `/engineering/transmittals/${t.id}/answer`), { data: { lines: [{ lineId: x.lines[0].id, code: '2', answeredOn: x.sentOn }], expectedVersion: x.version } });
+  await page.goto('/?lang=en#/eng?view=register');
+  await expect(page.locator('[data-doc="A-ST-DWG-091"]')).toContainText('50%');
+  await page.goto('/?lang=en#/eng?view=settings');
+  await page.locator('[data-approval-on-ifr]').check();
+  await page.locator('[data-save-settings]').click();
+  await page.reload();
+  await expect(page.locator('[data-approval-on-ifr]')).toBeChecked();
+  await page.goto('/?lang=en#/eng?view=register');
+  await expect(page.locator('[data-doc="A-ST-DWG-091"]')).toContainText('85%');
+});

@@ -213,7 +213,8 @@ export function transmittalStatus(t: { state: TransmittalState; dueOn: string | 
    and the project's, by document type, frozen with the baseline.
    - The first credit is the internal check (IDC): a revision sent to review. Opening a draft earns nothing.
    - Approval is never 100% while an issue for construction remains (drawing: APP 85, IFC 100).
-   - The client's code acts by what it means in the project's set: approved (or with comments) earns APP; revise and
+   - The client's code acts by what it means in the project's set: approved (or with comments) on an IFA earns APP (on
+     an IFR only where the project's option says the contract has no IFA stage); revise and
      resubmit keeps the issue's credit of that revision but voids an IFC; rejected withdraws that revision's issue credit.
      A superseded revision keeps what it earned unless such a code voided it.
    - As built is a separate handover deliverable by default (its own rule: issue 70, approval 100); a project whose
@@ -221,7 +222,7 @@ export function transmittalStatus(t: { state: TransmittalState; dueOn: string | 
    Presets also keep the earlier PAX table ("pax-2026", for projects whose baseline froze it) and the Saudi EXPRO
    drawing table. Issued for information earns only on the "information only" table. */
 export type CreditStage = 'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD';
-export type Credits = Readonly<Record<CreditStage, number>> & { readonly IFI?: number };
+export type Credits = Readonly<Record<CreditStage, number>> & { readonly IFI?: number; /* the project's option for contracts with no IFA stage: a code 1 or 2 on an IFR counts as approval */ readonly approvalOnIfr?: boolean };
 export const CREDIT_PRESETS = {
   /* drawings (and the default) */
   pax: { STARTED: 0, IDC: 0.2, IFR: 0.5, IFA: 0.7, APPROVED: 0.85, IFC: 1, ABD: 1 },
@@ -240,14 +241,22 @@ export const CREDIT_PRESETS = {
 export type CreditPreset = keyof typeof CREDIT_PRESETS;
 export const DEFAULT_CREDITS: Credits = CREDIT_PRESETS.pax;
 /* the credits of one document type: the project's for that type, else the project's default */
-export interface CreditTable { default: Credits; byType?: Partial<Record<string, Credits>>; /* the standard man-hours of each document type, the weight of a document without budget hours */ typeHours?: Partial<Record<string, number>> }
+export interface CreditTable { default: Credits; byType?: Partial<Record<string, Credits>>; /* contracts with no IFA stage (IFR then IFC): a code 1 or 2 on an IFR counts as approval; frozen with the baseline */ approvalOnIfr?: boolean; /* the standard man-hours of each document type, the weight of a document without budget hours */ typeHours?: Partial<Record<string, number>> }
 /* the standard's table: drawings by default, specifications and the like, calculations and reports */
 export const DEFAULT_CREDIT_TABLE: CreditTable = {
   default: CREDIT_PRESETS.pax,
   byType: { specification: CREDIT_PRESETS['pax-spec'], datasheet: CREDIT_PRESETS['pax-spec'], list: CREDIT_PRESETS['pax-spec'], 'method-statement': CREDIT_PRESETS['pax-spec'], procedure: CREDIT_PRESETS['pax-spec'],
     calculation: CREDIT_PRESETS['pax-calc'], report: CREDIT_PRESETS['pax-calc'] },
 };
-export const creditsFor = (t: CreditTable | null | undefined, docType: string): Credits => (t ?? DEFAULT_CREDIT_TABLE).byType?.[docType] ?? (t ?? DEFAULT_CREDIT_TABLE).default;
+export const creditsFor = (t: CreditTable | null | undefined, docType: string): Credits => {
+  const c = (t ?? DEFAULT_CREDIT_TABLE).byType?.[docType] ?? (t ?? DEFAULT_CREDIT_TABLE).default;
+  return t?.approvalOnIfr ? { ...c, approvalOnIfr: true } : c;
+};
+/* approval is earned by a code 1 or 2 (as the set means it) on an approval issue (IFA), or on an issue for construction
+   or as built; on an IFR it means "comments received, proceed" and keeps IFR, unless the project's option says the
+   contract has no IFA stage (AU recheck of PROGRESS_RULES_STANDARD section 3-3) */
+const earnsApproval = (r: RevFacts, credits: Credits, codes: readonly CodeDef[]) =>
+  finalApproval(r.clientCode, codes) && r.purpose !== 'IFI' && (r.purpose !== 'IFR' || !!credits.approvalOnIfr);
 /* credits only grow along the steps and stay between 0 and 1 */
 export function creditIssues(c: Credits): ('range' | 'order')[] {
   const v = [c.STARTED, c.IDC, c.IFR, c.IFA, c.IFC, c.ABD];
@@ -274,7 +283,7 @@ function revisionCredit(r: RevFacts, credits: Credits, codes: readonly CodeDef[]
   const voided = k === 'revise-resubmit';
   if (r.purpose === 'IFC' && !voided) p = Math.max(p, credits.IFC);
   if (r.purpose === 'ABD' && !voided) p = Math.max(p, credits.ABD);
-  if (finalApproval(r.clientCode, codes)) p = Math.max(p, credits.APPROVED);
+  if (earnsApproval(r, credits, codes)) p = Math.max(p, credits.APPROVED);
   return p;
 }
 export function documentProgress(revs: readonly RevFacts[], credits: Credits = DEFAULT_CREDITS, codes: readonly CodeDef[] = DEFAULT_CODES): number {
@@ -330,7 +339,7 @@ export function completedOn(revs: readonly (RevFacts & { clientAnsweredOn?: stri
     if ((r.state !== 'issued' && r.state !== 'superseded') || !full(revisionCredit(r, credits, codes))) return [];
     const k = codeKind(r.clientCode, codes);
     const issueFull = r.issuedOn && k !== 'rejected' && ((r.purpose === 'IFC' && k !== 'revise-resubmit' && full(credits.IFC)) || (r.purpose === 'ABD' && k !== 'revise-resubmit' && full(credits.ABD)) || (r.purpose === 'IFI' && full(credits.IFI ?? 0)) || (r.purpose === 'IFR' && full(credits.IFR)) || (r.purpose === 'IFA' && full(credits.IFA)));
-    return [...(issueFull ? [r.issuedOn!] : []), ...(full(credits.APPROVED) && finalApproval(r.clientCode, codes) && r.clientAnsweredOn ? [r.clientAnsweredOn] : [])];
+    return [...(issueFull ? [r.issuedOn!] : []), ...(full(credits.APPROVED) && earnsApproval(r, credits, codes) && r.clientAnsweredOn ? [r.clientAnsweredOn] : [])];
   }).sort();
   return days[0] ?? null;
 }
