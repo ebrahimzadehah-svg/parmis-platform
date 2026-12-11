@@ -894,6 +894,7 @@ export const en = {
     },
   },
   site: {
+    todayActs: 'Today\'s activities (tap to add)', blocked: 'blocked', blockedWarn: '{a} is waiting for {b}: check it can start', crews: 'My crews:', saveCrew: 'Keep this crew', crewSaved: 'Crew "{n}" kept for next time', repeatWarn: 'Same as the last two days: measured again?', less: 'One less', more: 'One more',
     x: {
       materials: 'Materials of the project', addMaterial: 'Add a material', materialsHelp: 'The materials the site receives and uses: the quantity required for the whole project, and per work below how much of each a unit of the work uses.',
       noMaterials: 'No material yet.', noMaterialsManager: 'No material yet: add them in Settings, then link them to the works.', code: 'Code', materialName: 'Material', required: 'Required (whole project)', group: 'Group',

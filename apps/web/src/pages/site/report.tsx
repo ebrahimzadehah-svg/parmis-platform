@@ -5,10 +5,10 @@
    approvals inbox. The print is the formal sheet with the company's logo and the signatures of the route; the day print
    gathers every report of the project's day. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase, PackageCheck } from 'lucide-react';
+import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, Minus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase, PackageCheck, Bookmark, Lock, Zap } from 'lucide-react';
 import { ApprovalTimeline, Badge, Button, Checkbox, Panel, Segmented, cn, type TimelineStep } from '@pax/ui';
 import {
-  OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, pruneReport, reportSummary,
+  OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, pruneReport, repeatedQuantities, reportSummary, todaysActivities,
   type DailyReportContent, type ReportIssue, type SiteWorkItem, type WorkLine,
 } from '@pax/domain';
 import { api, ApiError } from '@/lib/api';
@@ -28,7 +28,7 @@ import { REPORT_TONE, todayIso, useActivities, useSite, type Activity, type Repo
 
 interface Detail extends ReportSummary {
   unitName: string; phase: string; content: DailyReportContent; photos: (FileMeta & { uploadedAt: string | null })[]; lock: string | null; cancelReason: string | null;
-  remaining: Record<string, number>; names: Record<string, string | null>;
+  remaining: Record<string, number>; names: Record<string, string | null>; recentQuantities?: Record<string, (number | null)[]>;
   request: null | { id: string; status: string; round: number; currentStage: string | null; due: string | null;
     route: { key: string; name: string; skipped: boolean | string | null; groups: { label: string; members: string[]; fallback?: boolean }[] }[];
     history: { seq: number; round: number; stage: string | null; action: string; actor: string; comment: string | null; reason: string | null; at: string }[] };
@@ -36,7 +36,8 @@ interface Detail extends ReportSummary {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const INPUT = 'h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
+/* site S-3a: on a phone every field is at least 44 px high (one hand, gloves); 32 px from the small breakpoint up */
+const INPUT = 'h-11 sm:h-8 w-full rounded-lg border border-line-input bg-surface px-2 text-base sm:text-sm text-fg outline-none focus-visible:outline-2 focus-visible:outline-focus';
 const EQUIPMENT = ['Excavator', 'Loader', 'Bulldozer', 'Grader', 'Roller', 'Mobile crane', 'Tower crane', 'Concrete pump', 'Truck mixer', 'Dump truck', 'Generator', 'Compressor'];
 const rid = () => Math.random().toString(36).slice(2, 10);
 
@@ -132,7 +133,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-4">
           {sections.has('work') && <Section icon={<HardHat className="size-4" />} title={t.site.sec.work} count={c.work.length}>
-            <WorkSection c={c} setC={setC} edit={edit} o={o} items={items} remaining={d.remaining} acts={acts.data?.items ?? []} names={d.names} issueAt={issueAt} />
+            <WorkSection c={c} setC={setC} edit={edit} o={o} items={items} remaining={d.remaining} acts={acts.data?.items ?? []} names={d.names} issueAt={issueAt} date={d.date} unitId={d.unitId} recent={d.recentQuantities ?? {}} />
           </Section>}
           {sections.has('completed') && (o?.schedule || c.completed.length > 0) && <Section icon={<CheckCircle2 className="size-4" />} title={t.site.sec.completed} count={c.completed.length}>
             <CompletedSection c={c} setC={setC} edit={edit} acts={acts.data?.items ?? []} date={d.date} />
@@ -159,7 +160,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
             <Rows edit={edit} rows={c.equipment} onChange={(equipment) => setC({ ...c, equipment })} add={() => ({ name: '', count: 1 }) as DailyReportContent['equipment'][number]} addLabel={t.site.addMachine}
               head={[t.site.machine, t.site.count, t.site.hours, t.site.idle]} render={(r, set) => [
                 edit ? <input key="n" className={INPUT} list="site-equipment" value={r.name} maxLength={120} onChange={(e) => set({ ...r, name: e.target.value })} /> : <span key="n">{r.name}</span>,
-                <Num key="c" value={r.count} onChange={(count) => set({ ...r, count: Math.max(0, Math.round(count ?? 0)) })} edit={edit} max={1000} />,
+                <Stepper key="c" value={r.count} onChange={(count) => set({ ...r, count })} edit={edit} max={1000} label={t.site.count} />,
                 <Num key="h" value={r.hours} onChange={(hours) => set({ ...r, hours })} edit={edit} max={24} />,
                 <Num key="i" value={r.idle} onChange={(idle) => set({ ...r, idle })} edit={edit} max={24} />,
               ]} />
@@ -251,6 +252,30 @@ function Num({ value, onChange, edit, max }: { value: number | null | undefined;
   return <input type="number" inputMode="decimal" dir="ltr" min={0} max={max} step="any" value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Math.min(max, Math.max(0, Number(e.target.value))))} className={cn(INPUT, 'num w-24 text-end')} />;
 }
 
+/* a count with large − and + (one hand, gloves); the number itself can still be typed */
+function Stepper({ value, onChange, edit, max, label }: { value: number | null | undefined; onChange: (v: number) => void; edit: boolean; max: number; label: string }) {
+  const { t, fmt } = useT();
+  const v = typeof value === 'number' ? value : 0;
+  if (!edit) return <span className="num">{fmt.num(v)}</span>;
+  const btn = 'grid size-11 sm:size-8 shrink-0 place-items-center rounded-lg border border-line-input bg-surface text-fg hover:bg-surface-2 disabled:opacity-40';
+  return (
+    <div className="flex items-center gap-1" data-stepper>
+      <button type="button" className={btn} aria-label={`${t.site.less} ${label}`} disabled={v <= 0} onClick={() => onChange(Math.max(0, v - 1))}><Minus className="size-4" /></button>
+      <input type="number" inputMode="numeric" dir="ltr" min={0} max={max} aria-label={label} value={v} onChange={(e) => onChange(Math.min(max, Math.max(0, Math.round(Number(e.target.value) || 0))))} className={cn(INPUT, 'num w-16 text-center')} />
+      <button type="button" className={btn} aria-label={`${t.site.more} ${label}`} disabled={v >= max} onClick={() => onChange(Math.min(max, v + 1))}><Plus className="size-4" /></button>
+    </div>
+  );
+}
+
+/* site S-3a: a crew saved by the reporter (foreman, helpers, kind), per unit, in the member's own settings */
+interface Crew { name: string; kind: WorkLine['kind']; foreman: string | null; helpers: string[] }
+function useCrews(unitId: string) {
+  const key = `site.crews.${unitId}`;
+  const r = useResource((signal) => api<{ value: Crew[] | null }>('GET', `/company-core/me/settings/${key}`, { signal, quiet: true }).catch(() => ({ value: null })), [key]);
+  const save = async (crews: Crew[]) => { await api('PUT', `/company-core/me/settings/${key}`, { body: { value: crews.slice(0, 30) }, quiet: true }); r.reload(); };
+  return { crews: r.data?.value ?? [], save };
+}
+
 function PersonField({ value, onChange, edit, names }: { value: string | null | undefined; onChange: (v: string) => void; edit: boolean; names: Record<string, string | null> }) {
   const { t } = useT();
   const people = usePeopleList();
@@ -304,11 +329,28 @@ function Rows<R>({ rows, onChange, add, addLabel, head, render, edit, issueAt }:
 }
 
 /* works done (legacy drWkCard): a crew of ours, a subcontractor or staff; a work of the list or one outside it */
-function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt }: {
+function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt, date, unitId, recent }: {
   c: DailyReportContent; setC: (c: DailyReportContent) => void; edit: boolean; o: SiteOverview | undefined; items: Map<string, SiteWorkItem>; remaining: Record<string, number>;
-  acts: Activity[]; names: Record<string, string | null>; issueAt: (p: string) => string[];
+  acts: Activity[]; names: Record<string, string | null>; issueAt: (p: string) => string[]; date: string; unitId: string; recent: Record<string, (number | null)[]>;
 }) {
   const { t, fmt } = useT();
+  const toast = useToast();
+  const { crews, save: saveCrews } = useCrews(unitId);
+  const repeated = new Set(repeatedQuantities(c.work, recent));
+  const today = edit ? todaysActivities(acts, date).slice(0, 12) : [];
+  /* a work row from one of today's activities: its work item if the list has one, else a work outside the list linked to it */
+  const addFromActivity = (a: Activity) => {
+    const it = (o?.items ?? []).find((x) => x.active && x.activityId === a.id);
+    const row: WorkLine = it ? { id: rid(), kind: 'crew', helpers: [], workItemId: it.id } : { id: rid(), kind: 'crew', helpers: [], workItemId: null, free: { title: a.name, unit: '', activityId: a.id } };
+    setC({ ...c, work: [...c.work, row] });
+    if (a.ready === false) toast(fill(t.site.blockedWarn, { a: a.code, b: (a.blockedBy ?? []).join('، ') }), 'danger');
+  };
+  const addCrew = (k: Crew) => setC({ ...c, work: [...c.work, { id: rid(), kind: k.kind, foreman: k.foreman, helpers: [...k.helpers] }] });
+  const keepCrew = async (w: WorkLine) => {
+    const name = (w.foreman && (UUID.test(w.foreman) ? names[w.foreman] : w.foreman)) || t.site.kinds[w.kind];
+    await saveCrews([{ name: name.trim(), kind: w.kind, foreman: w.foreman ?? null, helpers: w.helpers ?? [] }, ...crews.filter((x) => x.name !== name.trim())]);
+    toast(fill(t.site.crewSaved, { n: name.trim() }));
+  };
   const set = (i: number, w: WorkLine) => setC({ ...c, work: c.work.map((x, j) => (j === i ? w : x)) });
   const list = (o?.items ?? []).filter((i) => i.active);
   /* what is left after this report too (live) */
@@ -316,6 +358,23 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt 
   if (!edit && !c.work.length) return <p className="text-sm text-fg-3">—</p>;
   return (
     <div className="flex flex-col gap-3">
+      {edit && today.length > 0 && (
+        <div className="rounded-lg border border-line bg-surface-2/40 p-2" data-today>
+          <p className="mb-1.5 flex items-center gap-1 text-xs font-medium text-fg-2"><Zap className="size-3.5" />{t.site.todayActs}</p>
+          <div className="flex flex-wrap gap-1.5">{today.map((a) => (
+            <button key={a.id} type="button" onClick={() => addFromActivity(a)} data-today-act={a.code}
+              className={cn('inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-sm', a.ready === false ? 'border-warning/50 bg-[var(--warning-soft)] text-fg' : 'border-line bg-surface hover:border-accent')}>
+              <span dir="ltr" className="num text-xs text-fg-2">{a.code}</span><span className="max-w-[12rem] truncate">{a.name}</span>
+              {a.ready === false && <span className="inline-flex items-center gap-0.5 text-2xs text-warning" data-blocked><Lock className="size-3" />{t.site.blocked}</span>}
+            </button>))}</div>
+        </div>
+      )}
+      {edit && crews.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" data-crews>
+          <span className="text-xs text-fg-2">{t.site.crews}</span>
+          {crews.map((k) => <button key={k.name} type="button" onClick={() => addCrew(k)} className="inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 text-sm hover:border-accent" data-crew={k.name}><Bookmark className="size-3.5" />{k.name}<span className="num text-2xs text-fg-2">({fmt.num(1 + k.helpers.length)})</span></button>)}
+        </div>
+      )}
       {c.work.map((w, i) => {
         const it = w.workItemId ? items.get(w.workItemId) : null;
         const lump = !!it && it.quantity === null;
@@ -327,6 +386,7 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt 
               {edit ? <Segmented ariaLabel={t.site.kind} value={w.kind} onChange={(kind) => set(i, { ...w, kind })} options={(['crew', 'subcontract', 'staff'] as const).map((k) => ({ value: k, label: t.site.kinds[k] }))} />
                 : <Badge variant="outline">{t.site.kinds[w.kind]}</Badge>}
               {edit && <div className="ms-auto flex gap-1">
+                {w.kind !== 'subcontract' && (w.foreman || (w.helpers ?? []).length > 0) && <Button size="icon-sm" variant="ghost" aria-label={t.site.saveCrew} onClick={() => void keepCrew(w)} data-save-crew><Bookmark className="size-3.5" /></Button>}
                 <Button size="icon-sm" variant="ghost" aria-label={t.site.duplicate} onClick={() => setC({ ...c, work: [...c.work.slice(0, i + 1), { ...w, id: rid(), quantity: null, done: false }, ...c.work.slice(i + 1)] })}><Copy className="size-3.5" /></Button>
                 <Button size="icon-sm" variant="ghost" aria-label={t.site.removeRow} onClick={() => setC({ ...c, work: c.work.filter((_, j) => j !== i) })}><Trash2 className="size-3.5" /></Button>
               </div>}
@@ -350,11 +410,12 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt 
                 {lump ? (edit ? <span className="flex h-8 items-center"><Checkbox checked={!!w.done} onCheckedChange={(v) => set(i, { ...w, done: v === true })} /></span> : <span>{w.done ? '✓' : '—'}</span>)
                   : <Num value={w.quantity} onChange={(quantity) => set(i, { ...w, quantity })} edit={edit} max={1e12} />}
                 {left !== null && edit && <span className={cn('text-2xs', typeof w.quantity === 'number' && w.quantity > left ? 'text-danger' : 'text-fg-3')}>{fill(t.site.leftN, { n: fmt.num(left) })}</span>}
+                {edit && it && repeated.has(it.id) && <span className="text-2xs text-warning" data-repeat>{t.site.repeatWarn}</span>}
               </label>
               <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.hours}<Num value={w.hours} onChange={(hours) => set(i, { ...w, hours })} edit={edit} max={24} /></label>
               {w.kind === 'subcontract' ? <>
                 <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.subcontractor}{edit ? <input className={INPUT} value={w.subcontractor ?? ''} maxLength={200} onChange={(e) => set(i, { ...w, subcontractor: e.target.value || null })} /> : <span className="text-sm text-fg">{w.subcontractor ?? '—'}</span>}</label>
-                <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.peopleCount}<Num value={w.people} onChange={(people) => set(i, { ...w, people })} edit={edit} max={5000} /></label>
+                <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.peopleCount}<Stepper value={w.people ?? 0} onChange={(people) => set(i, { ...w, people })} edit={edit} max={5000} label={t.site.peopleCount} /></label>
               </> : <>
                 <label className="flex flex-col gap-1 text-xs text-fg-2">{w.kind === 'staff' ? t.site.doneBy : t.site.foreman}<PersonField value={w.foreman ?? null} onChange={(foreman) => set(i, { ...w, foreman })} edit={edit} names={names} /></label>
                 {w.kind === 'crew' && <label className="flex flex-col gap-1 text-xs text-fg-2 sm:col-span-2">{t.site.helpers}

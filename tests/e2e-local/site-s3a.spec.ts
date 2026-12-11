@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+
+/* Site S-3a (research docs/research/rnd/SITE-DAILY-REPORT.md §4, scenarios A and B): faster entry in the daily report.
+   Today's activities from the schedule, the ready ones first and a blocked one marked; a work row from a tap; a crew
+   kept and reused; counts with − and +; a quantity copied from the last two days flagged. Against tools/dev/web-mock.mjs. */
+const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}`;
+test.beforeEach(async ({ request }) => { await request.post(`${MOCK}/v1/__e2e/site-reset`).catch(() => undefined); });
+
+test('today\'s activities: ready first, the blocked one marked; a tap adds the work of the list tied to it; a blocked one warns but is added', async ({ page }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  const today = page.locator('[data-today]');
+  await expect(today.locator('[data-today-act]')).toHaveCount(2);
+  await expect(today.locator('[data-today-act]').first()).toHaveAttribute('data-today-act', 'A-120');
+  await expect(today.locator('[data-today-act="A-130"] [data-blocked]')).toBeVisible();
+  await expect(today.locator('[data-today-act="A-100"]')).toHaveCount(0);
+  await today.locator('[data-today-act="A-120"]').click();
+  await expect(page.getByRole('combobox', { name: /Work/ }).first()).toHaveValue('wi-1');
+  await today.locator('[data-today-act="A-130"]').click();
+  await expect(page.getByText('A-130 is waiting for A-120: check it can start')).toBeVisible();
+});
+
+test('the quantity copied from the last two days is flagged; another value is not', async ({ page }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  await page.locator('[data-today-act="A-120"]').click();
+  const qty = page.locator('input[type=number][inputmode=decimal]').first();
+  await qty.fill('12');
+  await expect(page.locator('[data-repeat]')).toHaveText('Same as the last two days: measured again?');
+  await qty.fill('14');
+  await expect(page.locator('[data-repeat]')).toHaveCount(0);
+});
+
+test('a crew is kept once and added again in one tap; counts move with − and +', async ({ page }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  await page.getByRole('button', { name: 'Add a work row' }).click();
+  /* the foreman picked from the members */
+  await page.getByRole('combobox', { name: 'Foreman' }).first().selectOption({ index: 1 });
+  const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/company-core/me/settings/site.crews.'));
+  await page.locator('[data-save-crew]').first().click();
+  expect((await put).postDataJSON().value[0]).toMatchObject({ kind: 'crew', helpers: [] });
+  await page.reload();
+  await page.locator('[data-crews] [data-crew]').first().click();
+  await expect(page.locator('[data-save-crew]')).toHaveCount(1);
+  /* the machine count with + and − */
+  const st = page.locator('[data-stepper]').first();
+  await st.getByRole('button', { name: /One more/ }).click();
+  await expect(st.locator('input')).toHaveValue('2');
+  await st.getByRole('button', { name: /One less/ }).click();
+  await st.getByRole('button', { name: /One less/ }).click();
+  await expect(st.locator('input')).toHaveValue('0');
+  await expect(st.getByRole('button', { name: /One less/ })).toBeDisabled();
+});
+
+test('on a phone the fields and buttons are at least 44 px high and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?lang=fa#/dr/dr-1');
+  await page.locator('[data-today-act="A-120"]').click();
+  const h = await page.locator('[data-today-act]').first().evaluate((e) => e.getBoundingClientRect().height);
+  expect(h).toBeGreaterThanOrEqual(44);
+  const qh = await page.locator('input[type=number][inputmode=decimal]').first().evaluate((e) => e.getBoundingClientRect().height);
+  expect(qh).toBeGreaterThanOrEqual(44);
+  const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(sw).toBeLessThanOrEqual(cw);
+});

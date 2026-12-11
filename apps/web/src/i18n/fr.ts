@@ -896,6 +896,7 @@ export const fr: Dict = {
     },
   },
   site: {
+    todayActs: 'Activités du jour (touchez pour ajouter)', blocked: 'bloquée', blockedWarn: '{a} attend {b} : vérifiez qu’elle peut commencer', crews: 'Mes équipes :', saveCrew: 'Garder cette équipe', crewSaved: 'Équipe « {n} » gardée pour la prochaine fois', repeatWarn: 'Identique aux deux derniers jours : remesuré ?', less: 'Un de moins', more: 'Un de plus',
     x: {
       materials: 'Matériaux du projet', addMaterial: 'Ajouter un matériau', materialsHelp: 'Les matériaux reçus et utilisés sur le chantier : la quantité nécessaire pour tout le projet et, pour chaque ouvrage, ce qu\'en consomme une unité.',
       noMaterials: 'Aucun matériau pour l\'instant.', noMaterialsManager: 'Aucun matériau : ajoutez-les dans les réglages, puis liez-les aux ouvrages.', code: 'Code', materialName: 'Matériau', required: 'Nécessaire (tout le projet)', group: 'Groupe',

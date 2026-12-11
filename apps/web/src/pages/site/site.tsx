@@ -28,7 +28,7 @@ export interface ReportSummary {
   id: string; projectId: string; unitId: string; unitKey: string; unitName: string; date: string; seq: number; number: string | null; status: ReportStatus; revision: number; author: string;
   people: number; manHours: number; stoppageHours: number; submittedAt: string | null; approvedAt: string | null; returnReason: string | null; version: number;
 }
-export interface Activity { id: string; code: string; name: string; start: string | null; finish: string | null; progress: number }
+export interface Activity { id: string; code: string; name: string; start: string | null; finish: string | null; progress: number; ready?: boolean; blockedBy?: string[] }
 
 export const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

@@ -259,7 +259,30 @@ const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اص
   ],
   can: { manage: false, revise: true, approveRevision: true, prepare: true, approve: true, rules: false } });
 
+/* site S-3a: a unit, two works (one tied to activity A-120), and a draft report whose last two days gave 12 m² of formwork */
+const SITE_U = 'su000000-0000-7000-8000-0000000000u1';
+let siteCrews = null;
+const siteOverview = () => ({ project: { id: P1, code: 'A', name: project.name }, units: [{ id: SITE_U, key: 'C.MAIN', name: 'اجرای سازه', phase: 'C', discipline: null, active: true, sections: ['work', 'attendance', 'equipment', 'notes'], reporters: [U1], approvers: [U2] }],
+  items: [{ id: 'wi-1', number: 'W-01', title: 'قالب‌بندی ستون', unit: 'm²', quantity: 500, activityId: 'act-120', weight: 1, unitId: SITE_U, active: true }, { id: 'wi-2', number: 'W-02', title: 'بتن‌ریزی دال', unit: 'm³', quantity: 300, activityId: null, weight: 1, unitId: SITE_U, active: true }],
+  materials: [], remaining: { 'wi-1': 340, 'wi-2': 300 }, mine: { report: [SITE_U], approve: [] }, can: { manage: false, view: true, create: true }, schedule: true, lock: null, names: { [U1]: names[U1], [U2]: names[U2] } });
+const siteReport = () => ({ id: 'dr-1', projectId: P1, unitId: SITE_U, unitKey: 'C.MAIN', unitName: 'اجرای سازه', date: '2026-06-10', seq: 1, number: null, status: 'draft', revision: 0, author: U1, people: 0, manHours: 0, stoppageHours: 0, submittedAt: null, approvedAt: null, returnReason: null, version: 3,
+  phase: 'C', content: { work: [], completed: [], attendance: [], office: [], equipment: [{ name: 'Excavator', count: 1 }], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] }, photos: [], lock: null, cancelReason: null,
+  remaining: { 'wi-1': 340, 'wi-2': 300 }, names: { [U1]: names[U1], [U2]: names[U2] }, recentQuantities: { 'wi-1': [12, 12] }, request: null,
+  can: { edit: true, submit: true, withdraw: false, remove: true, cancel: false, unapprove: false, redate: true } });
+
 const routes = [
+  ['GET', /^\/site\/projects\/[^/]+\/activities$/, () => [200, { items: [
+    { id: 'act-130', code: 'A-130', name: 'دال طبقه‌ی ۲', start: '2026-06-10', finish: '2026-06-20', progress: 0, ready: false, blockedBy: ['A-120'] },
+    { id: 'act-120', code: 'A-120', name: 'ستون‌های طبقه‌ی ۲', start: '2026-06-08', finish: '2026-06-12', progress: 40, ready: true, blockedBy: [] },
+    { id: 'act-100', code: 'A-100', name: 'پی', start: '2026-05-01', finish: '2026-05-20', progress: 100, ready: true, blockedBy: [] },
+  ] }]],
+  ['GET', /^\/site\/projects\/[^/]+$/, () => [200, siteOverview()]],
+  ['GET', /^\/site\/reports\/dr-1$/, () => [200, siteReport()]],
+  ['PUT', /^\/site\/reports\/dr-1$/, () => [200, { version: 4 }]],
+  ['GET', /^\/company-core\/me\/settings\/site\.crews\./, () => [200, { value: siteCrews, version: 1 }]],
+  ['PUT', /^\/company-core\/me\/settings\/site\.crews\./, (_u, raw) => { siteCrews = JSON.parse(raw || '{}').value ?? null; return [204, null]; }],
+  ['POST', /^\/__e2e\/site-reset$/, () => { siteCrews = null; return [204, null]; }],
+
   ['GET', /^\/contracts\/places$/, () => [200, { entities: [{ id: 'le1', name: 'پارس سازه', currency: 'IRR', country: 'IR', companyWide: true }], projects: [{ id: P1, code: 'A', name: project.name, legalEntityId: 'le1' }] }]],
   ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],
   ['GET', /^\/contracts\/certificates\/cert-1\/preview$/, () => [200, { result: CON_RES1, issue: null }]],

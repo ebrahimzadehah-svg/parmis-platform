@@ -142,6 +142,21 @@ export class SiteService {
     };
   }
 
+  /* site S-3a: what the unit's last two reports before this day gave for each work item (newest first), so the editor
+     can warn when a quantity is copied rather than measured */
+  private async recentQuantities(db: Kysely<any>, r: Row): Promise<Record<string, (number | null)[]>> {
+    const prev = await db.selectFrom('site_daily_reports').select(['content']).where('unit_id', '=', r.unit_id).where('report_date', '<', r.report_date).where('status', '!=', 'cancelled')
+      .orderBy('report_date', 'desc').orderBy('seq', 'desc').limit(2).execute() as Row[];
+    const out: Record<string, (number | null)[]> = {};
+    prev.forEach((p, k) => {
+      const totals = new Map<string, number>();
+      for (const w of json<DailyReportContent>(p.content).work) if (w.workItemId && typeof w.quantity === 'number') totals.set(w.workItemId, (totals.get(w.workItemId) ?? 0) + w.quantity);
+      for (const [id, q] of totals) { out[id] ??= [null, null]; out[id]![k] = q; }
+    });
+    for (const id of Object.keys(out)) out[id] = out[id]!.slice(0, prev.length);
+    return out;
+  }
+
   async activities(ctx: RequestContext, projectId: string) {
     await this.project(ctx, projectId);
     return { items: (await this.withSchedule(ctx)) ? await this.schedule.siteActivities(ctx, projectId) : [] };
@@ -367,6 +382,7 @@ export class SiteService {
     return {
       ...this.summary(r), unitName: r.unit_name, phase: r.phase, content, photos, lock, cancelReason: r.cancel_reason ?? null,
       remaining: Object.fromEntries(await this.remaining(db, scope.projectId, r.id)),
+      recentQuantities: await this.recentQuantities(db, r),
       request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
       can: {

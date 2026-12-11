@@ -206,3 +206,29 @@ export function stoppageDays(start: string, end: string | null, today: string): 
   const to = end ?? today;
   return to >= start ? Math.round((Date.parse(to) - Date.parse(start)) / 86_400_000) + 1 : 0;
 }
+
+/* ---------------------------------------------------------------- site S-3a: faster entry (research SITE-DAILY-REPORT §4) */
+export interface TodayActivity { id: string; code: string; name: string; start: string | null; finish: string | null; progress: number; ready?: boolean; blockedBy?: string[] }
+
+/* the activities of the day's work: not finished, started or due to start within the next week, not finished long ago in
+   the plan; the ready ones first (every predecessor done), then by planned start. A blocked activity stays in the list
+   with its blockers: work on it gets a warning, never a refusal. */
+export function todaysActivities<T extends TodayActivity>(acts: T[], date: string, horizonDays = 7): T[] {
+  const day = (s: string) => Math.round(Date.parse(`${s}T00:00:00Z`) / 86_400_000);
+  const d = day(date);
+  return acts
+    .filter((a) => a.progress < 100 && (!a.start || day(a.start) <= d + horizonDays))
+    .sort((a, b) => Number(b.ready !== false) - Number(a.ready !== false) || (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.code.localeCompare(b.code));
+}
+
+/* a quantity entered exactly as in each of the last reports (default: the last two) is a sign of copying without
+   measuring; the work items concerned get a warning (not a refusal) */
+export function repeatedQuantities(work: Pick<WorkLine, 'workItemId' | 'quantity'>[], recent: Record<string, (number | null)[]>, times = 2): string[] {
+  const out: string[] = [];
+  for (const w of work) {
+    if (!w.workItemId || typeof w.quantity !== 'number' || w.quantity <= 0) continue;
+    const r = recent[w.workItemId] ?? [];
+    if (r.length >= times && r.slice(0, times).every((q) => q === w.quantity) && !out.includes(w.workItemId)) out.push(w.workItemId);
+  }
+  return out;
+}
