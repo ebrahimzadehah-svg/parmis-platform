@@ -3586,7 +3586,13 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const afterCancel = await iv.get(ctxOf(pm), pinv2.id);
         const okAfter = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [r4.id] }));
         /* AU-11: a print is recorded; a reprint needs its reason */
-        const chq = (await tr.cheques(ctxOf(rep2), le, { direction: 'issued' })).items.find((x) => x.state === 'issued')!;
+        /* its own issued cheque, on the first free leaf of the 5001 book */
+        let chq: { id: string } | null = null;
+        for (const n of ['5010', '5008', '5007', '5006', '5005', '5004']) {
+          chq = await tr.addCheque(ctxOf(rep2), le, { direction: 'issued', number: n, bankName: null, dueDate: '2026-08-10', date: '2026-07-06', amount: '1000', partyAccount: '211001', partyDetails: ['S-001'], treasuryId: b01.id }).catch(() => null);
+          if (chq) break;
+        }
+        if (!chq) throw new Error('F-9l selftest: no free leaf for the print check');
         const p1 = await tr.recordPrint(ctxOf(rep2), chq.id, { payee: 'Steel Co' });
         const p2noReason = await slug(tr.recordPrint(ctxOf(rep2), chq.id, { payee: 'Steel Co' }));
         const p2 = await tr.recordPrint(ctxOf(rep2), chq.id, { payee: 'Steel Co', reason: 'jammed in the printer' });
