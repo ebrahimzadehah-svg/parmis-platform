@@ -114,13 +114,15 @@ export function aging(items: readonly { party: string; dueDate: string; open: st
   return { parties: [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([party, r]) => ({ party, buckets: str(r), total: sum(r) })), totals: str(tot), total: sum(tot) };
 }
 
-/* draft starting codes by standard (the company edits them; a specialist confirms) */
-export const DEFAULT_TAX_CODES: Readonly<Record<'ir' | 'fr', readonly (TaxCode & { name: string })[]>> = {
+/* draft starting codes by standard (the company edits them). R&D legal register LR-TAX-05 (1405/09/21): the 3 % "tax on
+   account" withheld from contractors has no legal basis since art. 104 of the Direct Taxes Law was deleted (amendment of
+   1394/04/31, in force 1395/01/01); the code is kept for contracts that say so, switched off by default. */
+export const DEFAULT_TAX_CODES: Readonly<Record<'ir' | 'fr', readonly (TaxCode & { name: string; active?: boolean })[]>> = {
   ir: [
     { code: 'VAT', name: 'مالیات و عوارض ارزش افزوده', kind: 'tax', rate: '10', salesAccount: '211105', purchaseAccount: '111305', base: 'net' },
     { code: 'RET', name: 'سپرده‌ی حسن انجام کار', kind: 'deduction', rate: '10', salesAccount: '111206', purchaseAccount: '211106', base: 'net' },
     { code: 'INS', name: 'کسر بیمه', kind: 'deduction', rate: '5', salesAccount: '111207', purchaseAccount: '211109', base: 'net' },
-    { code: 'WHT', name: 'علی‌الحساب مالیات', kind: 'deduction', rate: '3', salesAccount: '111503', purchaseAccount: '211108', base: 'net' },
+    { code: 'WHT', name: 'علی‌الحساب مالیات (فقط اگر قرارداد بگوید؛ مبنای قانونی ندارد)', kind: 'deduction', rate: '3', salesAccount: '111503', purchaseAccount: '211108', base: 'net', active: false },
   ],
   fr: [
     { code: 'TVA20', name: 'TVA 20 %', kind: 'tax', rate: '20', salesAccount: '445710', purchaseAccount: '445660', base: 'net' },
