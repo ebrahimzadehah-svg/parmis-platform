@@ -247,7 +247,7 @@ export class InvoiceService {
     const r = await this.rights(ctx, le, 'write');
     const txn0 = await r.db.selectFrom('fin_treasury_txns').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(txnId)).executeTakeFirst();
     if (!txn0 || txn0.kind === 'transfer') throw new ProblemException(400, 'validation', 'A receipt or a payment', {}, [{ path: 'txnId', message: 'unknown' }]);
-    await r.db.transaction().execute(async (trx) => {
+    await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* F-9l (AU-07): the payment and its invoices are locked, then what is open is read */
       const txn = await trx.selectFrom('fin_treasury_txns').selectAll().where('id', '=', txn0.id).forUpdate().executeTakeFirst() as Row;
       await this.finance.lockInvoices(trx, parts.map((p) => p.invoiceId));
@@ -291,7 +291,7 @@ export class InvoiceService {
     if (!acc?.active || !postable(account, r.book.standard)) throw new ProblemException(400, 'validation', 'An active account of the last level', {}, [{ path: 'account', message: 'unknown' }]);
     if (b.date < day(inv.date)!) throw new ProblemException(400, 'validation', 'On or after the invoice', {}, [{ path: 'date', message: 'date' }]);
     const did = uuidv7();
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* the invoice is locked while its open amount is read, so two discounts cannot both take the same open amount */
       await this.finance.lockInvoices(trx, [inv.id]);
       const locked = await trx.selectFrom('fin_invoices').select(['version']).where('id', '=', inv.id).executeTakeFirst();
@@ -318,7 +318,7 @@ export class InvoiceService {
     const { inv, le } = await this.row(ctx, id);
     const r = await this.rights(ctx, le, 'issue');
     if (!b.reason?.trim()) throw new ProblemException(400, 'validation', 'The reason', {}, [{ path: 'reason', message: 'required' }]);
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       await this.finance.lockInvoices(trx, [inv.id]);
       const d = await trx.selectFrom('fin_invoice_discounts').selectAll().where('id', '=', toBin(discountId)).where('invoice_id', '=', inv.id).forUpdate().executeTakeFirst() as Row | undefined;
       if (!d) throw new ProblemException(404, 'not-found', 'Not a discount of this invoice');

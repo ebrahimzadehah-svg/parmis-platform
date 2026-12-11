@@ -132,7 +132,7 @@ export class PaymentService {
     const wanted = b.lines ?? (b.requestIds ?? []).map((requestId) => ({ requestId, amount: null }));
     if (!wanted.length || new Set(wanted.map((w) => w.requestId)).size !== wanted.length) throw new ProblemException(400, 'validation', 'Each request once', {}, [{ path: 'lines', message: 'required' }]);
     const id = uuidv7();
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* F-9l (AU-04): the bank first, so two batches on one bank are checked one after the other */
       await trx.selectFrom('fin_treasury_accounts').select('id').where('id', '=', bank.id).forUpdate().executeTakeFirst();
       /* the requests are locked while what is left of them is read, so two batches cannot take the same stage */
@@ -242,7 +242,7 @@ export class PaymentService {
     /* F-9l (AU-14): neither its approvers nor whoever released a hold on one of its requests records it paid */
     if (!mayPayBatch([...lines0.map((l) => fromBin(l.decided_by)), ...lines0.filter((l) => l.released_by).map((l) => fromBin(l.released_by))], r.me)) throw denied('Someone other than the approvers of these payments records them as paid');
     let lines = lines0;
-    await r.db.transaction().execute(async (trx) => {
+    await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* F-9l (AU-01): the batch, then its requests (in id order) and their invoices are locked, and everything is read
          again inside the transaction, so two batches holding stages of one request are recorded one after the other */
       const locked = await trx.selectFrom('fin_payment_batches').select(['state', 'version']).where('id', '=', bt.id).forUpdate().executeTakeFirst() as Row | undefined;

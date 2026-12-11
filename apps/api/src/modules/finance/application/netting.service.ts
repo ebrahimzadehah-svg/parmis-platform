@@ -78,7 +78,7 @@ export class NettingService {
     let amount: string;
     try { amount = new Decimal(b.amount).toFixed(dec); if (new Decimal(b.amount).decimalPlaces() > dec) throw new Error(); } catch { throw new ProblemException(400, 'validation', 'An amount in the book currency', {}, [{ path: 'amount', message: 'amount' }]); }
     const id = uuidv7();
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* F-9l (AU-07): the invoices it settles are locked, then the balances and open invoices are read as they are now */
       await this.fin.lockInvoices(trx, [...b.sales, ...b.purchases].map((x) => x.invoiceId));
       const [rb, pb, sales, purchases] = await Promise.all([this.balance(trx, le, b.receivableAccount, b.partyCode), this.balance(trx, le, b.payableAccount, b.partyCode), this.openInvoices(trx, le, b.partyCode, 'sales'), this.openInvoices(trx, le, b.partyCode, 'purchase')]);

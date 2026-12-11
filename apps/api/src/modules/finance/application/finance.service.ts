@@ -269,6 +269,9 @@ export class FinanceService {
   /* F-9l (AU-07): every writer of fin_allocations (receipt or payment allocation, cash discount, payment batch, netting)
      locks the invoices it settles, in id order, before it reads what is open, so two writers never both take the same
      open amount */
+  /* The transactions that lock with this (and the batch, request and bank locks) run in READ COMMITTED (F-9l fix-up):
+     under MariaDB's REPEATABLE READ a plain read before the lock would fix the snapshot and miss what the transaction
+     it waited for has just written. */
   async lockInvoices(trx: Kysely<any>, ids: readonly (string | Buffer)[]): Promise<void> {
     const bins = [...new Map(ids.map((i) => { const b = typeof i === 'string' ? toBin(i) : i; return [b.toString('hex'), b] as const; })).entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, b]) => b);
     if (bins.length) await trx.selectFrom('fin_invoices').select('id').where('id', 'in', bins).orderBy('id').forUpdate().execute();
