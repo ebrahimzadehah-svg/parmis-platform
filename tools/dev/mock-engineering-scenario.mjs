@@ -7,7 +7,7 @@ import { dom } from './mock-incident-scenario.mjs';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف' };
-const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, deemed: null });
+const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: structuredClone(dom.DEFAULT_CREDIT_TABLE), clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, deemed: null });
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 let seq = 0; const nid = (p) => `${p}${++seq}`;
@@ -44,6 +44,7 @@ const revView = (r, w = awaiting()) => ({ ...facts(r), documentId: r.documentId,
 function registerItem(d) {
   const revs = revsOf(d.id); const f = revs.map(facts); const cur = dom.currentRevision(f); const last = revs.at(-1);
   return { ...d, current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null, latest: last ? revView(last) : null,
+    weightUsed: dom.documentWeight({ weight: d.weight ?? null, docType: d.docType }, S.settings.credits.typeHours),
     progress: d.status === 'cancelled' ? 0 : dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes), late: d.status === 'active' && !!d.plannedOn && d.plannedOn < today() && !f.some((r) => r.state === 'issued' || r.state === 'superseded'),
     openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length, construction: dom.constructionUse(f, needsCode(d), S.settings.codes), resubmitDue: null };
 }
@@ -73,10 +74,10 @@ export const engineeringRoutes = [
   ['GET', /^\/engineering\/projects\/[^/]+\/overview$/, () => {
     const reg = register(); const live = reg.items.filter((i) => i.status === 'active'); const trs = S.trs.map(trView);
     const discs = [...new Set(live.map((i) => i.discipline))].sort();
-    return [200, { project, indicators: { documents: live.length, progress: dom.registerProgress(live.map((i) => ({ weight: i.weight, progress: i.progress }))), inReview: live.filter((i) => i.latest?.state === 'in-review').length, ready: ready().length,
+    return [200, { project, indicators: { documents: live.length, progress: dom.registerProgress(live.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))), unweighted: live.filter((i) => i.weightUsed.source === 'none').length, inReview: live.filter((i) => i.latest?.state === 'in-review').length, ready: ready().length,
       withClient: live.filter((i) => ['with-client', 'client-overdue'].includes(i.latest?.status)).length, overdueAnswers: trs.filter((x) => x.overdue).length, late: live.filter((i) => i.late).length,
       openComments: S.comments.filter((c) => c.state === 'open').length, overdueComments: 0, forConstruction: live.filter((i) => i.construction.usable).length },
-    byDiscipline: discs.map((k) => { const xs = live.filter((i) => i.discipline === k); return { discipline: k, documents: xs.length, progress: dom.registerProgress(xs.map((i) => ({ weight: i.weight, progress: i.progress }))) ?? 0 }; }),
+    byDiscipline: discs.map((k) => { const xs = live.filter((i) => i.discipline === k); return { discipline: k, documents: xs.length, progress: dom.registerProgress(xs.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))) ?? 0 }; }),
     work: [...S.copies.filter((c) => c.userId === U1 && !c.ackOn && !c.supersededOn).map((c) => { const v = copyView(c); return { kind: 'copy', id: c.id, label: `${v.number} rev ${v.rev}`, sub: v.title }; }), ...ready().map((r) => ({ kind: 'transmit', id: r.documentId, label: `${r.number} rev ${r.code}`, sub: r.title })), ...trs.filter((x) => x.overdue).map((x) => ({ kind: 'chase', id: x.id, label: x.number, sub: x.recipient }))],
     can: { manage: true, approve: true, send: true } }];
   }],

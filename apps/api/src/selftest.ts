@@ -4448,8 +4448,8 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const notPlanner = await slug(schedule.decideProposals(ctxOf(dcc), pA, { ids: open1.map((x) => x.id), decision: 'approve' }, dcc));
     const det = (open1[0]?.detail ?? []) as { number: string; rev: string | null; progress: number }[];
     record('engineering: the documents propose the activity\'s progress, with each document and its stage; the schedule waits for project controls; a rejection needs its reason (ADR-089)',
-      pWaiting?.p === 0 && open1.length === 1 && open1[0]!.source === 'engineering' && open1[0]!.percent === 22.5 && open1[0]!.current === 0
-      && det.length === 2 && det.some((d) => d.number === 'EP-ST-DWG-001' && d.rev === 'A' && d.progress === 0.3) && noReason === 'validation' && notPlanner === 'permission-denied',
+      pWaiting?.p === 0 && open1.length === 1 && open1[0]!.source === 'engineering' && open1[0]!.percent === 15 && open1[0]!.current === 0
+      && det.length === 2 && det.some((d) => d.number === 'EP-ST-DWG-001' && d.rev === 'A' && d.progress === 0.2) && noReason === 'validation' && notPlanner === 'permission-denied',
       JSON.stringify({ pWaiting, open1: open1.map((x) => [x.percent, x.current]), det, noReason, notPlanner }));
     await schedule.decideProposals(ctxOf(planner), pA, { ids: open1.map((x) => x.id), decision: 'approve' }, planner);
     const pReview = await progressOf(aDesign);
@@ -4467,8 +4467,8 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     await deliver();
     const pIfa = await progressOf(aDesign);
     /* (3 × 80% + 1 × 0%) / 4 = 60%: the calculation not started keeps the activity below its drawing */
-    record('engineering: the activity takes the weighted progress of its documents at each step: registered 0%, in review 22.5%, issued for approval 60% (ADR-089)',
-      p0?.p === 0 && pReview?.p === 22.5 && pIfa?.p === 60 && pIfa?.s !== null && pIfa?.f === null, JSON.stringify({ p0, pReview, pIfa }));
+    record('engineering: the activity takes the weighted progress of its documents at each step: registered 0%, in internal check 15%, issued for approval 52.5% (the standard\'s drawing table: IDC 20, IFA 70; ADR-089)',
+      p0?.p === 0 && pReview?.p === 15 && pIfa?.p === 52.5 && pIfa?.s !== null && pIfa?.f === null, JSON.stringify({ p0, pReview, pIfa }));
     record('engineering: a manual progress change of an activity driven by documents is refused; the whole-schedule save keeps its progress (ADR-089, AUD-009 G3)',
       (await slug(schedule.saveProgress(ctxOf(planner), pA, { version: (await tdbE.selectFrom('pc_schedules').select('version').where('project_id', '=', toBin(pA)).executeTakeFirstOrThrow()).version, dataDate: '2026-03-02', items: [{ id: aDesign, progress: 90, actualStart: '2026-01-05', actualFinish: null }] } as never, planner))) === 'progress-from-documents');
     const t1v = await tv(t1.id);

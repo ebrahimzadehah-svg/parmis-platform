@@ -27,8 +27,8 @@ const updateDoc = z.strictObject({ ...docBody, ...version });
 const reason = z.strictObject({ reason: z.string().trim().min(3).max(500) });
 const l3 = z.strictObject({ fa: z.string().trim().max(80), en: z.string().trim().max(80), fr: z.string().trim().max(80) });
 const codeDef = z.strictObject({ code: z.string().regex(/^[A-Z0-9]{1,4}$/), label: l3, kind: z.enum(['approved', 'approved-with-comments', 'revise-resubmit', 'rejected', 'noted', 'not-required']), proceed: z.boolean(), resubmit: z.boolean(), approval: z.boolean() });
-const credit = z.strictObject({ STARTED: z.number(), IDC: z.number(), IFR: z.number(), IFA: z.number(), APPROVED: z.number(), IFC: z.number(), ABD: z.number() });
-const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), codes: z.array(codeDef).min(1).max(12), credits: z.strictObject({ default: credit, byType: z.record(z.string().max(30), credit).optional() }),
+const credit = z.strictObject({ STARTED: z.number(), IDC: z.number(), IFR: z.number(), IFA: z.number(), APPROVED: z.number(), IFC: z.number(), ABD: z.number(), IFI: z.number().optional() });
+const settings = z.strictObject({ revFormat: z.enum(['alpha-then-numeric', 'n', 'n2', 'a']), codes: z.array(codeDef).min(1).max(12), credits: z.strictObject({ default: credit, byType: z.record(z.string().max(30), credit).optional(), typeHours: z.record(z.string().max(30), z.number().min(0).max(100000)).optional() }),
   clientApproval: z.boolean(), answerDays: z.number().int().min(1).max(120), resubmitDays: z.number().int().min(1).max(120).nullable(), workingDays: z.boolean(), externalReview: z.boolean(), asBuiltRequired: z.boolean().optional(),
   deemed: z.strictObject({ code: z.string().trim().min(1).max(4), clause: z.string().trim().max(200) }).nullable().optional() });
 const createRev = z.strictObject({ code: z.string().trim().max(3).nullable().optional(), description: z.string().trim().max(1000).nullable().optional(), fileIds: z.array(uuid).max(30).optional() });

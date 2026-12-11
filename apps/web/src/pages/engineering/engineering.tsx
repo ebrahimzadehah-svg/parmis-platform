@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck, CheckCircle2, Download, FileText, FolderKanban, HardHat, Plus, Send, Upload } from 'lucide-react';
 import { mdrFromRows, mdrToRows, readXlsx, writeXlsx, type MdrIssue, type MdrRow } from '@pax/domain';
 import { Badge, BarChart, Button, cn, EmptyState, FlowDiagram, KpiTile, Panel, RingGauge, type Tone } from '@pax/ui';
+import { CREDIT_PRESETS } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -31,7 +32,7 @@ export const STATUS_TONE: Record<ReviewStatus, Tone> = {
 };
 export type Construction = { usable: true; revisionId: string; code: string } | { usable: false; reason: 'not-issued' | 'not-for-construction' | 'awaiting-client' | 'client-rejected' };
 interface RegisterItem {
-  id: string; number: string; clientNumber: string | null; activityId: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled';
+  id: string; number: string; clientNumber: string | null; activityId: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; weightUsed?: { weight: number; source: 'budget' | 'type' | 'none' }; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled';
   current: { id: string; code: string; purpose: string | null; clientCode: string | null; issuedOn: string | null } | null;
   latest: { id: string; code: string; state: string; status: ReviewStatus; requestId: string | null } | null; progress: number; late: boolean; openComments: number; construction: Construction; version: number; resubmitDue: string | null;
 }
@@ -47,7 +48,7 @@ export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 
 export const codeTone = (codes: readonly CodeDef[], code: string): Tone => { const c = codes.find((x) => x.code === code); return !c ? 'neutral' : c.approval ? 'success' : c.resubmit ? 'warning' : 'neutral'; };
 interface Overview {
   project: { id: string; code: string; name: string };
-  indicators: { documents: number; progress: number | null; inReview: number; ready: number; withClient: number; overdueAnswers: number; late: number; openComments: number; overdueComments: number; forConstruction: number };
+  indicators: { documents: number; progress: number | null; unweighted?: number; inReview: number; ready: number; withClient: number; overdueAnswers: number; late: number; openComments: number; overdueComments: number; forConstruction: number };
   byDiscipline: { discipline: string; documents: number; progress: number }[];
   work: { kind: 'copy' | 'review' | 'transmit' | 'chase' | 'comments'; id: string; label: string; sub: string }[];
   can: { manage: boolean; approve: boolean; send: boolean };
@@ -130,7 +131,7 @@ function HomeView({ projectId }: { projectId: string }) {
                 </div>
               </Panel>
               <section className={cn(card, 'flex flex-col gap-5 p-5')} data-eng-ring>
-                <RingGauge value={i.progress} ariaValue={i.progress === null ? '—' : fmt.pct(i.progress)} label={E.ind.progress} note={fill(E.ind.progressNote, { n: fmt.num(i.documents) })} />
+                <RingGauge value={i.progress} ariaValue={i.progress === null ? '—' : fmt.pct(i.progress)} label={E.ind.progress} note={i.unweighted ? `${fill(E.ind.progressNote, { n: fmt.num(i.documents) })} · ${fill(E.unweighted, { n: fmt.num(i.unweighted) })}` : fill(E.ind.progressNote, { n: fmt.num(i.documents) })} />
                 <dl className="mt-auto divide-y divide-line border-t border-line text-[13px]">
                   <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{E.ind.forConstruction}</dt><dd className="num font-[510] text-fg" data-figure="construction">{fmt.num(i.forConstruction)}</dd></div>
                   <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{E.ind.late}</dt><dd className={cn('num font-[510]', i.late ? 'text-warning' : 'text-fg')}>{fmt.num(i.late)}</dd></div>
@@ -217,7 +218,7 @@ function RegisterView({ projectId }: { projectId: string }) {
                   <td className="text-xs">{(E.types as Record<string, string>)[i.docType] ?? i.docType}</td>
                   <td className="num text-xs" dir="ltr">{i.current?.code ?? i.latest?.code ?? '—'}</td>
                   <td>{i.resubmitDue && <div className="mb-0.5 text-2xs text-warning" data-resubmit-due>{fill(E.resubmitDue, { d: fmt.date(i.resubmitDue) })}</div>}{i.status === 'cancelled' ? <Badge tone="neutral">{E.cancelled}</Badge> : i.latest ? <span data-status={i.latest.status}><Badge tone={STATUS_TONE[i.latest.status]}>{E.statuses[i.latest.status]}</Badge></span> : '—'}</td>
-                  <td className="num text-xs">{fmt.pct(i.progress)}</td>
+                  <td className="num text-xs">{fmt.pct(i.progress)}{i.weightUsed?.source === 'none' && i.status === 'active' && <span className="ms-1" title={E.noWeightHelp} data-no-weight><Badge tone="warning">{E.noWeight}</Badge></span>}</td>
                   <td className={cn('num text-xs', i.openComments > 0 && 'font-medium text-warning')}>{fmt.num(i.openComments)}</td>
                 </tr>))}</tbody>
             </table></div>
@@ -532,10 +533,8 @@ const CODE_PRESETS_WEB: Record<string, CodeDef[]> = {
   'ir-epc': [C('AP', L3('تأیید', 'Approved', 'Approuvé'), 'approved', true, false, true), C('AN', L3('تأیید با یادداشت', 'Approved as noted', 'Approuvé avec annotations'), 'approved-with-comments', true, false, true), C('CM', L3('دارای نظر؛ اصلاح و ارسال', 'Commented: revise and resubmit', 'Commenté : reprendre'), 'revise-resubmit', false, true, false), C('RJ', L3('رد', 'Rejected', 'Refusé'), 'rejected', false, true, false), C('NC', L3('بدون نظر (برای اطلاع)', 'No comment (information)', 'Sans observation (information)'), 'noted', true, false, false)],
   'fr-visa': [C('VSO', L3('ویزا بدون نظر', 'Visa without observation', 'Visa sans observation'), 'approved', true, false, true), C('VAO', L3('ویزا با نظر', 'Visa with observations', 'Visa avec observations'), 'approved-with-comments', true, false, true), C('REF', L3('رد', 'Refused', 'Refusé'), 'rejected', false, true, false)],
 };
-const CREDIT_PRESETS_WEB: Record<string, Credits> = {
-  pax: { STARTED: 0.1, IDC: 0.3, IFR: 0.6, IFA: 0.8, APPROVED: 1, IFC: 1, ABD: 1 },
-  'expro-drawing': { STARTED: 0.05, IDC: 0.05, IFR: 0.2, IFA: 0.3, APPROVED: 0.6, IFC: 0.8, ABD: 1 },
-};
+/* the standard's tables (PROGRESS_RULES_STANDARD.md section 3), the same as the server's */
+const CREDIT_PRESETS_WEB: Record<string, Credits> = CREDIT_PRESETS as unknown as Record<string, Credits>;
 
 /* E-2f: the matrix with the register's disciplines and types */
 function DistributionPane({ projectId }: { projectId: string }) {

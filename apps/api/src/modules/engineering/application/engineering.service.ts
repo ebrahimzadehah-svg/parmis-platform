@@ -6,7 +6,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
+  activityFromDocuments, DEFAULT_CREDIT_TABLE, documentWeight, startedOn, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
   clientCodeEffect, copyState, decisiveCode, forwardIssues, revisionCheck, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
   markIssues, type Mark, answerChange, sendDateIssues, sentLate,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
@@ -50,7 +50,7 @@ export interface Access { db: Kysely<any>; me: string; view: boolean; manage: bo
 export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean;
   /* E-2d: drawings and models are handed over as built (Iran's general conditions art. 22; on by default) */ asBuiltRequired?: boolean;
   /* E-2e: the approval the contract deems given when the client's delay passes, with its clause (off: null; owner, 1405/09/15) */ deemed?: DeemedRule | null }
-const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, asBuiltRequired: true, deemed: null };
+const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: DEFAULT_CREDIT_TABLE, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, asBuiltRequired: true, deemed: null };
 export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null;
   /* E-2a: a line of a vendor package's document list, with the vendor's own number */
   packageId?: string | null; vendorNumber?: string | null;
@@ -103,7 +103,7 @@ export class EngineeringService {
   /* ---------------------------------------------------------------- settings */
   async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
     const r = await db.selectFrom('eng_project_settings').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? { default: CREDIT_PRESETS.pax },
+    return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? DEFAULT_CREDIT_TABLE,
       clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days), externalReview: Boolean(r.external_review), asBuiltRequired: r.as_built_required === undefined || r.as_built_required === null ? true : Boolean(r.as_built_required),
       deemed: r.deemed_code ? { code: r.deemed_code, clause: r.deemed_clause ?? '' } : null } : DEFAULT_SETTINGS;
   }
@@ -152,6 +152,8 @@ export class EngineeringService {
     return new Map(rows.filter((r) => r.purpose === 'IFR' || r.purpose === 'IFA' || r.purpose === 'IFC').map((r) => [fromBin(r.revision_id), day(r.due_on)]));
   }
   /* shared with the vendor service (E-2a) */
+  /* the day a revision left draft (its internal check), else the day it was received or issued (a vendor's) */
+  submittedOn(r: Row): string | null { return json<Step[]>(r.history, []).find((h) => h.step === 'submit')?.at.slice(0, 10) ?? day(r.received_on) ?? day(r.issued_on); }
   facts(r: Row): RevFacts & { clientAnsweredOn: string | null } { return { id: fromBin(r.id), code: r.code, purpose: r.purpose ?? null, state: r.state, issuedOn: day(r.issued_on), clientCode: decisiveCode(r.client_code ?? null, r.vendor_code ?? null), clientAnsweredOn: day(r.client_answered_on) }; }
   private revisionView(r: Row, waiting: Map<string, string | null>, t: string, codes: readonly CodeDef[]) {
     const f = this.facts(r);
@@ -274,7 +276,7 @@ export class EngineeringService {
         const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
         const f = rs.map((r) => this.facts(r));
         const cr = creditsFor(settings.credits, d.doc_type);
-        return { d, cur: f.filter((x) => x.state !== 'cancelled').at(-1) ?? null, v: { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
+        return { d, cur: f.filter((x) => x.state !== 'cancelled').at(-1) ?? null, v: { weight: documentWeight({ weight: d.weight === null ? null : Number(d.weight), docType: d.doc_type }, settings.credits.typeHours).weight, progress: documentProgress(f, cr, settings.codes), startedOn: startedOn(rs.map((r) => ({ state: r.state, submittedOn: this.submittedOn(r) }))), completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
       });
       const v = activityFromDocuments(each.map((x) => x.v));
       /* what project controls sees before approving: each document, its latest revision and its own progress */
@@ -309,6 +311,8 @@ export class EngineeringService {
       return {
         id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, vendorNumber: (d.vendor_number ?? null) as string | null, packageId: d.package_id ? fromBin(d.package_id) : null, handoverSection: (d.handover_section ?? null) as string | null, handoverRequired: d.handover_required === undefined ? true : Boolean(d.handover_required), activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
         weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on), clientApproval: Boolean(d.client_approval), status: d.status as 'active' | 'cancelled', cancelReason: d.cancel_reason ?? null,
+        /* the weight used (budget hours, the type's standard hours, else 1 with a warning) */
+        weightUsed: documentWeight({ weight: d.weight === null ? null : Number(d.weight), docType: d.doc_type }, settings.credits.typeHours),
         current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null,
         latest: last ? this.revisionView(last, waiting, t, settings.codes) : null,
         progress: d.status === 'cancelled' ? 0 : documentProgress(facts, creditsFor(settings.credits, d.doc_type), settings.codes),
@@ -932,7 +936,7 @@ export class EngineeringService {
     const live = reg.items.filter((i) => i.status === 'active');
     const byDiscipline = [...new Set(live.map((i) => i.discipline))].sort().map((k) => {
       const xs = live.filter((i) => i.discipline === k);
-      return { discipline: k, documents: xs.length, progress: registerProgress(xs.map((i) => ({ weight: i.weight, progress: i.progress }))) ?? 0 };
+      return { discipline: k, documents: xs.length, progress: registerProgress(xs.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))) ?? 0 };
     });
     const openComments = await a.db.selectFrom('eng_comments as c').innerJoin('eng_documents as d', 'd.id', 'c.document_id').select(['c.state', 'c.due_on', 'c.responsible_user_id']).where('d.project_id', '=', toBin(projectId)).where('c.state', '!=', 'closed').execute();
     const t = today();
@@ -941,7 +945,7 @@ export class EngineeringService {
     return {
       project: reg.project,
       indicators: {
-        documents: live.length, progress: registerProgress(live.map((i) => ({ weight: i.weight, progress: i.progress }))), inReview: live.filter((i) => i.latest?.state === 'in-review').length,
+        documents: live.length, progress: registerProgress(live.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))), unweighted: live.filter((i) => i.weightUsed.source === 'none').length, inReview: live.filter((i) => i.latest?.state === 'in-review').length,
         ready: tr.ready.length, withClient: live.filter((i) => i.latest?.status === 'with-client' || i.latest?.status === 'client-overdue').length,
         overdueAnswers: tr.items.filter((x) => x.overdue).length, late: live.filter((i) => i.late).length,
         openComments: openComments.filter((c) => c.state === 'open').length, overdueComments: openComments.filter((c) => c.state === 'open' && c.due_on && day(c.due_on)! < t).length,
