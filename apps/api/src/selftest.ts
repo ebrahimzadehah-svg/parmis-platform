@@ -4706,6 +4706,25 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && ['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv'].every((n) => tZip.includes(n)) && tZip.includes('EP-ST-DWG-006,P-101A') && tZip.includes(',DWG,drawing,') && !tZip.includes(',P-102,'),
       JSON.stringify({ tDup, tRenumber, tLinkVoid, tOutsider, tBadClass, gaps: tData.gaps, counts: tData.counts, list: tList.map((x) => [x.number, x.state, x.documents]) }));
 
+    /* ---------- DEF-095: two changes of the same record at once: one is kept, the other told it changed meanwhile ---------- */
+    {
+      const ct = await tg.create(ctxOf(dcc), pA, { number: 'R-095', description: 'Race' });
+      const [u1, u2] = await Promise.all([slug(tg.update(ctxOf(dcc), ct.id, { number: 'R-095', description: 'First', expectedVersion: 1 })), slug(tg.update(ctxOf(dcc), ct.id, { number: 'R-095', description: 'Second', expectedVersion: 1 }))]);
+      const after = (await tg.list(ctxOf(dcc), pA)).items.find((x) => x.id === ct.id)!;
+      const rd = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-ST-DWG-095', title: 'Race drawing', discipline: 'ST', docType: 'drawing', originator: 'own' });
+      const rr = await eng.createRevision(ctxOf(dcc), rd.id, {});
+      const rf = await files.upload(ctxOf(dcc), 'EP-ST-DWG-095-A.pdf', pdf);
+      await eng.updateRevision(ctxOf(dcc), rr.id, { fileIds: [rf.id], expectedVersion: (await eng.document(ctxOf(dcc), rd.id)).revisions[0]!.version });
+      const rv = (await eng.document(ctxOf(dcc), rd.id)).revisions[0]!.version;
+      const [s1, s2] = await Promise.all([slug(eng.submit(ctxOf(dcc), rr.id, rv)), slug(eng.submit(ctxOf(dcc), rr.id, rv))]);
+      const reqs = await app.get(Database).tenant(sys).selectFrom('wf_requests').select('id').where('subject_id', '=', toBin(rr.id)).execute();
+      const subOutcome = [s1, s2].sort().join();
+      record('engineering DEF-095: two changes of the same tag at once keep one and tell the other it changed meanwhile; two submits of the same revision at once start one review only (ADR-089)',
+        [u1, u2].sort().join() === 'ok,version-conflict' && after.version === 2 && ['First', 'Second'].includes(after.description)
+        && subOutcome === 'ok,version-conflict' && reqs.length === 1,
+        JSON.stringify({ u: [u1, u2], v: after.version, s: [s1, s2], reqs: reqs.length }));
+    }
+
     /* ---------- E-2n: the tag register from Excel (rows as the browser reads them) ---------- */
     {
       const rows = [{ row: 2, number: 'p-301', description: 'Booster pump', discipline: 'me', documents: ['ep-st-dwg-006'] }, { row: 3, number: 'P-101A', description: 'Already there' }, { row: 4, number: 'P-302', description: 'Unknown document', documents: ['Z-999'] }, { row: 5, number: 'P-303', description: 'Unknown class', classCode: 'NOPE-1' }];

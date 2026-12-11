@@ -68,7 +68,9 @@ export class DistributionService {
       if (b.id) {
         const was = await trx.selectFrom('eng_distribution_rules').selectAll().where('id', '=', toBin(b.id)).where('project_id', '=', toBin(projectId)).where('active', '=', true).executeTakeFirst();
         if (!was) throw notFound();
-        await trx.updateTable('eng_distribution_rules').set((eb) => ({ ...cols, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+        /* DEF-095: the rule as read, still in the matrix */
+        const u = await trx.updateTable('eng_distribution_rules').set((eb) => ({ ...cols, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).where('version', '=', was.version).where('active', '=', true).executeTakeFirst();
+        if (Number(u?.numUpdatedRows ?? 0) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
       } else {
         await trx.insertInto('eng_distribution_rules').values({ id: toBin(id), project_id: toBin(projectId), ...cols, active: true, history: this.eng.hist(null, a.me, 'create', null), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       }
@@ -84,7 +86,9 @@ export class DistributionService {
     const a = await this.eng.access(ctx, fromBin(was.project_id));
     if (!a.manage) throw denied('Keeping the distribution matrix');
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_distribution_rules').set((eb) => ({ active: false, history: this.eng.hist(was, a.me, 'remove', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+      /* DEF-095: the rule as read, still in the matrix */
+      const u = await trx.updateTable('eng_distribution_rules').set((eb) => ({ active: false, history: this.eng.hist(was, a.me, 'remove', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).where('version', '=', was.version).where('active', '=', true).executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
       await this.audit.record(trx, ctx, { action: 'engineering.distribution.removed', objectModule: 'engineering', objectType: 'distribution-rule', objectId: id, projectId: a.project.id, changes: {} });
     });
   }

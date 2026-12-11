@@ -104,7 +104,9 @@ export class TagService {
     if (issues.length) throw invalid('The tag is not right', issues.map((x) => `tag:${x}`));
     if (Number(was.version) !== b.expectedVersion) throw conflict();
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_tags').set((eb) => ({ number: t.number, description: t.description, tag_class: t.tagClass, class_code: cls?.code ?? null, discipline: t.discipline, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+      /* DEF-095: the version read is the version changed */
+      const u = await trx.updateTable('eng_tags').set((eb) => ({ number: t.number, description: t.description, tag_class: t.tagClass, class_code: cls?.code ?? null, discipline: t.discipline, history: this.eng.hist(was, a.me, 'change', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).where('version', '=', b.expectedVersion).where('state', '=', 'active').executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw conflict();
       await this.audit.record(trx, ctx, { action: 'engineering.tag.changed', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId: a.project.id, changes: { number: t.number } });
     });
   }
@@ -116,7 +118,9 @@ export class TagService {
     if (!b.reason.trim()) throw invalid('Say why the tag is void', ['tag:reason']);
     if (Number(was.version) !== b.expectedVersion) throw conflict();
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_tags').set((eb) => ({ state: 'void', void_reason: b.reason.trim().slice(0, 300), history: this.eng.hist(was, a.me, 'void', b.reason.trim().slice(0, 300)), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).execute();
+      /* DEF-095: the version read is the version changed */
+      const u = await trx.updateTable('eng_tags').set((eb) => ({ state: 'void', void_reason: b.reason.trim().slice(0, 300), history: this.eng.hist(was, a.me, 'void', b.reason.trim().slice(0, 300)), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', was.id).where('version', '=', b.expectedVersion).where('state', '=', 'active').executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw conflict();
       await this.audit.record(trx, ctx, { action: 'engineering.tag.voided', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId: a.project.id, changes: { number: was.number, reason: b.reason.trim().slice(0, 300) } });
     });
   }

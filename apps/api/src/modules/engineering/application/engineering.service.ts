@@ -412,7 +412,9 @@ export class EngineeringService {
     const busy = await a.db.selectFrom('eng_revisions').select('id').where('document_id', '=', d.id).where('state', '=', 'in-review').executeTakeFirst();
     if (busy) throw state('A revision is in review: cancel or finish it first');
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_documents').set((eb) => ({ status: 'cancelled', cancel_reason: reason, history: this.hist(d, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).execute();
+      /* DEF-095: only while still active (two cancels at once: the second is told) */
+      const u = await trx.updateTable('eng_documents').set((eb) => ({ status: 'cancelled', cancel_reason: reason, history: this.hist(d, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', d.id).where('status', '=', 'active').executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
       await this.audit.record(trx, ctx, { action: 'engineering.document.cancelled', objectModule: 'engineering', objectType: 'document', objectId: id, projectId: a.project.id, changes: { reason } });
       await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null], a.me);
     });
@@ -521,6 +523,9 @@ export class EngineeringService {
     if (issues.length) throw invalid(issues.includes('no-file') ? 'Attach the file of the revision first' : 'Answer every comment of the previous revision first', issues);
     let next: RevisionState = 'in-review';
     await a.db.transaction().execute(async (trx) => {
+      /* DEF-095: the revision locked and checked again, so two clicks at once never start two reviews */
+      const now = await trx.selectFrom('eng_revisions').select(['state', 'version']).where('id', '=', r.id).forUpdate().executeTakeFirstOrThrow();
+      if (now.state !== r.state || Number(now.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The revision was changed meanwhile; reload');
       const started = await this.workflow.startRequest(trx, ctx, {
         requestType: REVIEW_REQUEST, subject: { module: 'engineering', type: 'revision', id, title: `${d.number} rev ${r.code} — ${d.title}`.slice(0, 300) },
         context: { projectId: a.project.id, legalEntityId: a.project.legalEntityId, orgUnitId: a.project.orgUnitId, operationalUnitId: null, amount: null, currency: null, fields: { discipline: d.discipline } },
@@ -566,7 +571,9 @@ export class EngineeringService {
     if (revisionTarget('cancel', r.state) === null) throw state('An issued revision is never cancelled: issue a new one');
     await a.db.transaction().execute(async (trx) => {
       if (r.state === 'in-review' && r.request_id) await this.workflow.cancelRequest(trx, ctx, fromBin(r.request_id), reason);
-      await trx.updateTable('eng_revisions').set((eb) => ({ state: 'cancelled', history: this.hist(r, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      /* DEF-095: only from the state it was read in */
+      const u = await trx.updateTable('eng_revisions').set((eb) => ({ state: 'cancelled', history: this.hist(r, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).where('state', '=', r.state).executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
       await this.audit.record(trx, ctx, { action: 'engineering.revision.cancelled', objectModule: 'engineering', objectType: 'revision', objectId: id, projectId: a.project.id, changes: { reason } });
       await this.progress(trx, ctx, a.project.id, [d.activity_id ? fromBin(d.activity_id) : null], a.me);
     });
@@ -750,7 +757,9 @@ export class EngineeringService {
     if (t.state !== 'draft') throw state('A sent transmittal does not change');
     if (Number(t.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_transmittals').set((eb) => ({ recipient: b.recipient.trim(), via: b.via, purpose: b.purpose, note: b.note?.trim() || null, history: this.hist(t, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      /* DEF-095: the version read is the version changed */
+      const u = await trx.updateTable('eng_transmittals').set((eb) => ({ recipient: b.recipient.trim(), via: b.via, purpose: b.purpose, note: b.note?.trim() || null, history: this.hist(t, a.me, 'edit', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
       await this.putLines(trx, a, id, b.lines);
     });
   }
@@ -886,7 +895,9 @@ export class EngineeringService {
     if (!a.send) throw denied('Cancelling transmittals');
     if (t.state !== 'draft') throw state('A sent transmittal is not cancelled: what was sent stays on record');
     await a.db.transaction().execute(async (trx) => {
-      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'cancelled', history: this.hist(t, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      /* DEF-095: only a draft, still a draft */
+      const u = await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'cancelled', history: this.hist(t, a.me, 'cancel', reason), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).where('state', '=', 'draft').executeTakeFirst();
+      if (Number(u?.numUpdatedRows ?? 0) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile; reload');
       await this.audit.record(trx, ctx, { action: 'engineering.transmittal.cancelled', objectModule: 'engineering', objectType: 'transmittal', objectId: id, projectId: a.project.id, changes: { reason } });
     });
   }

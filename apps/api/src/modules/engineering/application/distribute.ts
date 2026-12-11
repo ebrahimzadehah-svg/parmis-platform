@@ -22,7 +22,7 @@ export async function distributeIssued(trx: Kysely<any>, notifications: Notify, 
     /* the copies of earlier revisions are out of date from today */
     const old = await trx.selectFrom('eng_copies').selectAll().where('document_id', '=', d.id).where('revision_id', '!=', r.id).where('superseded_on', 'is', null).execute();
     if (old.length) {
-      await trx.updateTable('eng_copies').set((eb) => ({ superseded_on: x.sentOn, superseded_by: r.id, updated_by: toBin(x.actor), version: eb('version', '+', 1) })).where('id', 'in', old.map((o) => o.id)).execute();
+      await trx.updateTable('eng_copies').set((eb) => ({ superseded_on: x.sentOn, superseded_by: r.id, updated_by: toBin(x.actor), version: eb('version', '+', 1) })).where('id', 'in', old.map((o) => o.id)).where('superseded_on', 'is', null).execute();
       superseded += old.length;
       for (const u of new Set(old.filter((o) => o.recipient_user_id).map((o) => fromBin(o.recipient_user_id))))
         await notifications.notify(trx, { recipientUserId: u, kind: 'engineering.copy.superseded', title: `${d.number} rev ${r.code}`, body: `${x.projectCode} — ${d.title}`, link: '/eng/copies' });
