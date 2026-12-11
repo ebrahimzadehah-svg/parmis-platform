@@ -31,7 +31,7 @@ function wasmPath(): string {
 interface Compiler { map_shadow(path: string, content: Uint8Array): boolean; unmap_shadow(path: string): boolean; add_source(path: string, content: string): boolean; compile(main: string, inputs: null, fmt: string, diag: number): Uint8Array }
 let compiler: Promise<Compiler> | null = null;
 async function load(): Promise<Compiler> {
-  const mod = await import('@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler.mjs') as unknown as { default: (o: { module_or_path: Uint8Array }) => Promise<unknown>; TypstCompilerBuilder: new () => { set_dummy_access_model(): void; add_raw_font(b: Uint8Array): Promise<void>; build(): Promise<Compiler> } };
+  const mod = await import('@myriaddreamin/typst-ts-web-compiler') as unknown as { default: (o: { module_or_path: Uint8Array }) => Promise<unknown>; TypstCompilerBuilder: new () => { set_dummy_access_model(): void; add_raw_font(b: Uint8Array): Promise<void>; build(): Promise<Compiler> } };
   await mod.default({ module_or_path: new Uint8Array(readFileSync(wasmPath())) });
   const b = new mod.TypstCompilerBuilder();
   b.set_dummy_access_model();
