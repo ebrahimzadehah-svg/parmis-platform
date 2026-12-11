@@ -1,4 +1,5 @@
 /* Builds the Nest application from the module registry. Shared by main.ts and the tests. */
+import { sessionCookieName } from './kernel/request-context';
 import 'reflect-metadata';
 import { Module, type Provider, type Type } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
@@ -96,6 +97,9 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const RAW_ROUTES = /^\/(api\/)?v1\/documents\/uploads(\?|$)/;
   fastify.addContentTypeParser('application/octet-stream', (req, payload, done) => {
     if (!RAW_ROUTES.test(req.url)) { done(Object.assign(new Error('A raw body is accepted only for uploads'), { statusCode: 415 }), undefined); return; }
+    /* audit recheck of R-02: no session cookie and no Authorization header: answered 401 before a byte of the upload is read */
+    const h = req.headers as Record<string, string | undefined>;
+    if (!h.authorization && !(h.cookie ?? '').split(';').some((c) => c.trim().startsWith(`${sessionCookieName()}=`))) { done(Object.assign(new Error('Sign-in required'), { statusCode: 401 }), undefined); return; }
     const chunks: Buffer[] = []; let size = 0; let failed = false;
     payload.on('data', (c: Buffer) => {
       if (failed) return;
