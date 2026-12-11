@@ -1,0 +1,408 @@
+/* Contracts (F-11a, ADR-090): contracts with the client and with subcontractors, their items, revisions and ceiling,
+   the deduction rules, and the progress certificates. Rights by place (the contract's legal entity and project):
+   contracts.contract.view / manage, contracts.revision.approve, contracts.certificate.prepare / approve and
+   contracts.rates.view for the unit prices of subcontracts. The rules are pure, in @pax/domain contracts.ts. With
+   finance (entitled, and the legal entity keeps books) an approved certificate asks finance for its voucher by role
+   (requestPosting), in the same transaction; without it the certificate is approved and printed all the same. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import Decimal from 'decimal.js';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import { certificate, certificateRoles, contractCeiling, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { hasEntitlement, type RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, applyScope } from '../../company-core/public-api';
+import { PlatformService } from '../../platform/public-api';
+import { FinanceService } from '../../finance/public-api';
+
+type Row = Record<string, any>;
+const P = { view: 'contracts.contract.view', manage: 'contracts.contract.manage', revise: 'contracts.revision.approve', prepare: 'contracts.certificate.prepare', approve: 'contracts.certificate.approve', rates: 'contracts.rates.view' } as const;
+const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+const invalid = (path: string, message: string, title: string) => new ProblemException(400, 'validation', title, {}, [{ path, message }]);
+const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : typeof v === 'string' ? JSON.parse(v) as T : v as T);
+const num = /^\d{1,20}(\.\d{1,6})?$/;
+
+export interface ContractBody { legalEntityId: string; projectId?: string | null; direction: ContractDirection; kind: ContractKind; code: string; title: string; partyCode: string; partyName?: string | null; currency: string; initialAmount: string; startsOn?: string | null; endsOn?: string | null; allowancePct?: string; note?: string | null }
+export interface ItemBody { code: string; description: string; unit: string; quantity: string; unitPrice: string; lumpSum?: boolean }
+export interface RuleBody { code: string; kind: DeductionKind; ratePct: string; cap?: string | null }
+export interface RevisionBody { kind: 'amendment' | 'addendum' | 'work-order' | 'minutes'; amountChange: string; daysChange?: number; reason: string; items?: ItemBody[] }
+
+interface Rights { db: Kysely<any>; me: string; view: boolean; manage: boolean; revise: boolean; prepare: boolean; approve: boolean; rates: boolean }
+
+@Injectable()
+export class ContractsService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PlatformService) private readonly platform: PlatformService,
+    @Inject(FinanceService) private readonly finance: FinanceService,
+  ) {}
+
+  private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Contracts are kept by people'); return ctx.actor.userId; }
+
+  /* the rights at a place: the legal entity and, if any, the project (its org unit from company-core) */
+  private async rights(ctx: RequestContext, le: string, projectId: string | null): Promise<Rights> {
+    const me = this.me(ctx);
+    const db = this.database.tenant(ctx);
+    let orgUnitId: string | null = null;
+    if (projectId) {
+      const p = await db.selectFrom('core_projects').select(['legal_entity_id', 'responsible_org_unit_id']).where('id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+      if (!p || fromBin(p.legal_entity_id) !== le) throw invalid('projectId', 'unknown', 'A project of this legal entity');
+      orgUnitId = p.responsible_org_unit_id ? fromBin(p.responsible_org_unit_id) : null;
+    }
+    const scope = { projectId, legalEntityId: le, orgUnitId } as never;
+    const ok = async (p: string) => (await this.authz.check(ctx, p, scope)).allowed;
+    const [manage, revise, prepare, approve, rates, view0] = await Promise.all([ok(P.manage), ok(P.revise), ok(P.prepare), ok(P.approve), ok(P.rates), ok(P.view)]);
+    const view = view0 || manage || revise || prepare || approve;
+    if (!view) throw denied('Not on the contracts of this place');
+    return { db, me, view, manage, revise, prepare, approve, rates };
+  }
+  private async row(ctx: RequestContext, id: string, forUpdate?: Kysely<any>) {
+    const db = forUpdate ?? this.database.tenant(ctx);
+    let q = db.selectFrom('con_contracts').selectAll().where('id', '=', toBin(id));
+    if (forUpdate) q = q.forUpdate();
+    const c = await q.executeTakeFirst() as Row | undefined;
+    if (!c) throw notFound();
+    return c;
+  }
+  private async contractRights(ctx: RequestContext, id: string) {
+    const c = await this.row(ctx, id);
+    const r = await this.rights(ctx, fromBin(c.legal_entity_id), c.project_id ? fromBin(c.project_id) : null);
+    return { c, r };
+  }
+  private bump(trx: Kysely<any>, c: Row, me: string, expected: number, set: Row = {}) {
+    return trx.updateTable('con_contracts').set((eb) => ({ ...set, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', c.id).where('version', '=', expected).executeTakeFirst()
+      .then((u) => { if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile'); });
+  }
+  private async decimalsOf(db: Kysely<any>, le: string, currency: string): Promise<number> {
+    if (await this.finance.hasBooks(db, le)) { const b = await this.finance.bookOf(db, le); if (b.currency === currency) return Number(b.decimals); }
+    return ['IRR', 'IRT'].includes(currency) ? 0 : 2;
+  }
+  private async withFinance(ctx: RequestContext, db: Kysely<any>, le: string): Promise<boolean> {
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    return !!snap && hasEntitlement(snap, 'finance') && (await this.finance.hasBooks(db, le));
+  }
+
+  /* ---------------------------------------------------------------- contracts */
+  /* the places where the user may keep contracts: legal entities (company-wide contracts) and projects */
+  async places(ctx: RequestContext) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const f = await this.authz.scopeFilter(ctx, P.manage);
+    const ents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name', 'e.currency', 'e.country']), f, { legalEntity: 'e.id' }).orderBy('e.name').execute() as Row[];
+    const projs = await applyScope(db.selectFrom('core_projects as p').select(['p.id', 'p.code', 'p.name', 'p.legal_entity_id']).where('p.status', '!=', 'archived'), f, { legalEntity: 'p.legal_entity_id', project: 'p.id' }).orderBy('p.code').limit(1000).execute() as Row[];
+    const allEnts = projs.length ? await db.selectFrom('core_legal_entities').select(['id', 'name', 'currency', 'country']).where('id', 'in', [...new Set(projs.map((x) => fromBin(x.legal_entity_id)))].map(toBin)).execute() as Row[] : [];
+    const byId = new Map([...allEnts, ...ents].map((e) => [fromBin(e.id), { id: fromBin(e.id), name: e.name as string, currency: e.currency as string, country: e.country as string, companyWide: ents.some((x) => fromBin(x.id) === fromBin(e.id)) }]));
+    return { entities: [...byId.values()], projects: projs.map((x) => ({ id: fromBin(x.id), code: x.code, name: x.name, legalEntityId: fromBin(x.legal_entity_id) })) };
+  }
+  async list(ctx: RequestContext, q: { legalEntityId?: string; projectId?: string; direction?: ContractDirection }) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const f = await this.authz.scopeFilter(ctx, P.view);
+    const fm = await this.authz.scopeFilter(ctx, P.manage);
+    let qb = db.selectFrom('con_contracts as c').selectAll('c');
+    if (q.legalEntityId) qb = qb.where('c.legal_entity_id', '=', toBin(q.legalEntityId));
+    if (q.projectId) qb = qb.where('c.project_id', '=', toBin(q.projectId));
+    if (q.direction) qb = qb.where('c.direction', '=', q.direction);
+    const cols = { legalEntity: 'c.legal_entity_id', project: 'c.project_id' };
+    const rows = [...new Map([...(await applyScope(qb, f, cols).orderBy('c.code').limit(1000).execute()), ...(await applyScope(qb, fm, cols).orderBy('c.code').limit(1000).execute())].map((x: Row) => [fromBin(x.id), x])).values()] as Row[];
+    const ids = rows.map((x) => x.id);
+    const revs = ids.length ? await db.selectFrom('con_revisions').select(['contract_id', 'amount_change']).where('contract_id', 'in', ids).where('state', '=', 'approved').execute() as Row[] : [];
+    const certs = ids.length ? await db.selectFrom('con_certificates').select(['contract_id', 'number', 'state', 'gross_to_date']).where('contract_id', 'in', ids).execute() as Row[] : [];
+    return {
+      items: rows.sort((a, b) => String(a.code).localeCompare(String(b.code))).map((c) => {
+        const mine = certs.filter((x) => fromBin(x.contract_id) === fromBin(c.id));
+        const approved = mine.filter((x) => x.state === 'approved').sort((a, b) => Number(b.number) - Number(a.number))[0];
+        const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => fromBin(x.contract_id) === fromBin(c.id)).map((x) => String(x.amount_change)));
+        return { id: fromBin(c.id), code: c.code, title: c.title, direction: c.direction, kind: c.kind, state: c.state, partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency,
+          legalEntityId: fromBin(c.legal_entity_id), projectId: c.project_id ? fromBin(c.project_id) : null, ceiling: new Decimal(ceiling).toString(),
+          certifiedToDate: approved ? new Decimal(approved.gross_to_date).toString() : '0', openCertificate: mine.some((x) => x.state === 'draft' || x.state === 'submitted') };
+      }),
+    };
+  }
+
+  async create(ctx: RequestContext, b: ContractBody): Promise<{ id: string }> {
+    const r = await this.rights(ctx, b.legalEntityId, b.projectId ?? null);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    this.checkContract(b);
+    const id = uuidv7();
+    await r.db.transaction().execute(async (trx) => {
+      const dup = await trx.selectFrom('con_contracts').select('id').where('legal_entity_id', '=', toBin(b.legalEntityId)).where('code', '=', b.code.trim()).executeTakeFirst();
+      if (dup) throw new ProblemException(409, 'duplicate', 'A contract with this code exists', {}, [{ path: 'code', message: 'taken' }]);
+      await trx.insertInto('con_contracts').values({ id: toBin(id), legal_entity_id: toBin(b.legalEntityId), project_id: b.projectId ? toBin(b.projectId) : null, direction: b.direction, kind: b.kind, code: b.code.trim(), title: b.title.trim(),
+        party_code: b.partyCode.trim(), party_name: b.partyName?.trim() || null, currency: b.currency, initial_amount: b.initialAmount, starts_on: b.startsOn ?? null, ends_on: b.endsOn ?? null, allowance_pct: b.allowancePct ?? '0',
+        state: 'draft', note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.contract.created', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { code: b.code, direction: b.direction, amount: b.initialAmount, party: b.partyCode } });
+    });
+    return { id };
+  }
+  private checkContract(b: ContractBody) {
+    if (!num.test(b.initialAmount)) throw invalid('initialAmount', 'amount', 'The contract amount, 0 or more');
+    if (b.allowancePct !== undefined && (!num.test(b.allowancePct) || Number(b.allowancePct) > 100)) throw invalid('allowancePct', 'range', 'An allowance between 0 and 100 %');
+    if (b.startsOn && b.endsOn && b.endsOn < b.startsOn) throw invalid('endsOn', 'date', 'The end on or after the start');
+  }
+
+  /* a draft contract: its header, its items and its rules change freely; signed, only by revisions (the rules until a
+     certificate is approved) */
+  async update(ctx: RequestContext, id: string, b: Omit<ContractBody, 'legalEntityId' | 'direction'> & { expectedVersion: number }) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (c.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'A signed contract changes by a revision');
+    this.checkContract({ ...b, legalEntityId: fromBin(c.legal_entity_id), direction: c.direction });
+    if (b.projectId !== (c.project_id ? fromBin(c.project_id) : null)) await this.rights(ctx, fromBin(c.legal_entity_id), b.projectId ?? null);
+    await r.db.transaction().execute(async (trx) => {
+      await this.bump(trx, c, r.me, b.expectedVersion, { project_id: b.projectId ? toBin(b.projectId) : null, kind: b.kind, code: b.code.trim(), title: b.title.trim(), party_code: b.partyCode.trim(), party_name: b.partyName?.trim() || null,
+        currency: b.currency, initial_amount: b.initialAmount, starts_on: b.startsOn ?? null, ends_on: b.endsOn ?? null, allowance_pct: b.allowancePct ?? '0', note: b.note?.trim() || null });
+      await this.audit.record(trx, ctx, { action: 'contracts.contract.updated', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { code: b.code, amount: b.initialAmount } });
+    });
+  }
+
+  private checkItems(items: ItemBody[]) {
+    const seen = new Set<string>();
+    for (const [i, it] of items.entries()) {
+      if (!it.code?.trim() || seen.has(it.code.trim())) throw invalid(`items.${i}.code`, 'unique', 'Each item has its own code');
+      seen.add(it.code.trim());
+      if (!num.test(it.quantity) || !num.test(it.unitPrice)) throw invalid(`items.${i}.quantity`, 'amount', 'A quantity and a unit price, 0 or more');
+      if (it.lumpSum && new Decimal(it.quantity).isZero()) throw invalid(`items.${i}.quantity`, 'amount', 'A lump sum of at least one');
+    }
+  }
+  async setItems(ctx: RequestContext, id: string, b: { items: ItemBody[]; expectedVersion: number }) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (c.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'A signed contract changes its items by a revision');
+    this.checkItems(b.items);
+    await r.db.transaction().execute(async (trx) => {
+      await this.bump(trx, c, r.me, b.expectedVersion);
+      await trx.deleteFrom('con_items').where('contract_id', '=', c.id).execute();
+      for (const [i, it] of b.items.entries()) await trx.insertInto('con_items').values({ id: toBin(uuidv7()), contract_id: c.id, code: it.code.trim(), description: it.description.trim(), unit: it.unit.trim(), quantity: it.quantity, unit_price: it.unitPrice, lump_sum: !!it.lumpSum, sort: i, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.items.set', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { items: b.items.length } });
+    });
+  }
+  async setRules(ctx: RequestContext, id: string, b: { rules: RuleBody[]; expectedVersion: number }) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    const seen = new Set<string>();
+    for (const [i, x] of b.rules.entries()) {
+      if (!x.code?.trim() || seen.has(x.code.trim())) throw invalid(`rules.${i}.code`, 'unique', 'Each rule has its own code');
+      seen.add(x.code.trim());
+      if (!num.test(x.ratePct) || ruleIssue({ code: x.code, kind: x.kind, ratePct: x.ratePct, cap: x.cap ?? null }) || (x.cap && !num.test(x.cap))) throw invalid(`rules.${i}.ratePct`, 'range', 'A rate between 0 and 100 % and a cap of 0 or more');
+    }
+    await r.db.transaction().execute(async (trx) => {
+      await this.row(ctx, id, trx);
+      /* the rules of the certificates already approved stay as they were frozen; a change applies to later ones only if
+         nothing is approved yet (a later change goes through a revision, F-11b) */
+      const approved = await trx.selectFrom('con_certificates').select('id').where('contract_id', '=', c.id).where('state', '=', 'approved').executeTakeFirst();
+      if (approved) throw new ProblemException(409, 'invalid-state', 'A certificate is approved: the deduction rules are fixed');
+      await this.bump(trx, c, r.me, b.expectedVersion);
+      await trx.deleteFrom('con_rules').where('contract_id', '=', c.id).execute();
+      for (const [i, x] of b.rules.entries()) await trx.insertInto('con_rules').values({ id: toBin(uuidv7()), contract_id: c.id, code: x.code.trim(), kind: x.kind, rate_pct: x.ratePct, cap: x.cap ?? null, sort: i, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.rules.set', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { rules: b.rules } });
+    });
+  }
+  async sign(ctx: RequestContext, id: string, b: { signedOn: string; expectedVersion: number }) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (c.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft is signed');
+    const items = await r.db.selectFrom('con_items').select('id').where('contract_id', '=', c.id).execute();
+    if (!items.length) throw new ProblemException(409, 'contract-empty', 'A contract is signed with its items');
+    await r.db.transaction().execute(async (trx) => {
+      await this.bump(trx, c, r.me, b.expectedVersion, { state: 'signed', signed_on: b.signedOn });
+      await this.audit.record(trx, ctx, { action: 'contracts.contract.signed', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { on: b.signedOn } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- revisions */
+  async propose(ctx: RequestContext, id: string, b: RevisionBody): Promise<{ id: string; number: number }> {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (c.state !== 'signed') throw new ProblemException(409, 'invalid-state', 'A revision is made to a signed contract');
+    if (!/^-?\d{1,20}(\.\d{1,4})?$/.test(b.amountChange)) throw invalid('amountChange', 'amount', 'The change of the amount');
+    if (!b.reason?.trim() || b.reason.trim().length < 5) throw invalid('reason', 'required', 'The reason');
+    if (b.items?.length) this.checkItems(b.items);
+    const rid = uuidv7();
+    const number = await r.db.transaction().execute(async (trx) => {
+      await this.row(ctx, id, trx);
+      if (b.items?.length) {
+        const taken = await trx.selectFrom('con_items').select('code').where('contract_id', '=', c.id).where('code', 'in', b.items.map((x) => x.code.trim())).executeTakeFirst();
+        if (taken) throw invalid('items', 'unique', `The item ${taken.code} is in the contract already`);
+      }
+      const n = Number(((await trx.selectFrom('con_revisions').select((eb) => eb.fn.max('number').as('n')).where('contract_id', '=', c.id).executeTakeFirst()) as Row | undefined)?.n ?? 0) + 1;
+      await trx.insertInto('con_revisions').values({ id: toBin(rid), contract_id: c.id, number: n, kind: b.kind, amount_change: b.amountChange, days_change: b.daysChange ?? 0, items: b.items?.length ? JSON.stringify(b.items) : null, reason: b.reason.trim(), state: 'proposed', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.revision.proposed', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { number: n, kind: b.kind, amount: b.amountChange } });
+      return n;
+    });
+    return { id: rid, number };
+  }
+  /* approved by someone with the right who did not propose it: the ceiling moves and its new items join the contract */
+  async decide(ctx: RequestContext, revisionId: string, b: { approve: boolean; note?: string | null }) {
+    const rv0 = await this.database.tenant(ctx).selectFrom('con_revisions').selectAll().where('id', '=', toBin(revisionId)).executeTakeFirst() as Row | undefined;
+    if (!rv0) throw notFound();
+    const { c, r } = await this.contractRights(ctx, fromBin(rv0.contract_id));
+    if (!r.revise) throw denied('Approving a revision needs its right');
+    if (fromBin(rv0.created_by) === r.me) throw denied('Someone other than the one who proposed it approves a revision');
+    if (!b.approve && !b.note?.trim()) throw invalid('note', 'required', 'Why it is rejected');
+    await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      await this.row(ctx, fromBin(c.id), trx);
+      const rv = await trx.selectFrom('con_revisions').selectAll().where('id', '=', rv0.id).forUpdate().executeTakeFirst() as Row;
+      if (rv.state !== 'proposed') throw new ProblemException(409, 'invalid-state', 'This revision is decided already');
+      if (b.approve) {
+        const items = json<ItemBody[]>(rv.items, []);
+        const max = Number(((await trx.selectFrom('con_items').select((eb) => eb.fn.max('sort').as('n')).where('contract_id', '=', c.id).executeTakeFirst()) as Row | undefined)?.n ?? 0);
+        for (const [i, it] of items.entries()) await trx.insertInto('con_items').values({ id: toBin(uuidv7()), contract_id: c.id, code: it.code, description: it.description, unit: it.unit, quantity: it.quantity, unit_price: it.unitPrice, lump_sum: !!it.lumpSum, revision_id: rv.id, sort: max + 1 + i, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+        if (Number(rv.days_change) && c.ends_on) await trx.updateTable('con_contracts').set({ ends_on: new Date(Date.parse(`${day(c.ends_on)}T00:00:00Z`) + Number(rv.days_change) * 86_400_000).toISOString().slice(0, 10) }).where('id', '=', c.id).execute();
+      }
+      await trx.updateTable('con_revisions').set((eb) => ({ state: b.approve ? 'approved' : 'rejected', decided_by: toBin(r.me), decided_at: new Date(), decision_note: b.note?.trim() || null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', rv.id).execute();
+      await trx.updateTable('con_contracts').set((eb) => ({ version: eb('version', '+', 1), updated_by: toBin(r.me) })).where('id', '=', c.id).execute();
+      await this.audit.record(trx, ctx, { action: `contracts.revision.${b.approve ? 'approved' : 'rejected'}`, objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(rv.number), amount: String(rv.amount_change), note: b.note ?? null } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- certificates */
+  private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null) {
+    const items = (await db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
+      .map((i): ContractItem => ({ code: i.code, unit: i.unit, quantity: String(i.quantity), unitPrice: String(i.unit_price), lumpSum: !!i.lump_sum }));
+    const rules = (await db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
+      .map((x): DeductionRule => ({ code: x.code, kind: x.kind, ratePct: String(x.rate_pct), cap: x.cap === null ? null : String(x.cap) }));
+    const revs = await db.selectFrom('con_revisions').select('amount_change').where('contract_id', '=', c.id).where('state', '=', 'approved').execute() as Row[];
+    let pq = db.selectFrom('con_certificates').select(['number', 'result']).where('contract_id', '=', c.id).where('state', '=', 'approved');
+    if (beforeNumber !== null) pq = pq.where('number', '<', beforeNumber);
+    const prev = await pq.orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+    const pr = prev ? json<CertificateResult>(prev.result, null as never) : null;
+    return {
+      items, rules, ceiling: contractCeiling(String(c.initial_amount), revs.map((x) => String(x.amount_change))),
+      previousLines: pr ? Object.fromEntries(pr.lines.map((l) => [l.code, l.amount])) : {}, previousDeductions: pr ? Object.fromEntries(pr.deductions.map((d) => [d.code, d.cumulative])) : {},
+      decimals: await this.decimalsOf(db, fromBin(c.legal_entity_id), c.currency), quantityAllowancePct: String(c.allowance_pct ?? 0),
+    };
+  }
+  private checkLines(lines: CertificateLine[]) {
+    for (const [i, l] of lines.entries()) if (!l.code?.trim() || !num.test(l.done)) throw invalid(`lines.${i}.done`, 'amount', 'The quantity done to date, 0 or more');
+    if (new Set(lines.map((l) => l.code)).size !== lines.length) throw invalid('lines', 'unique', 'Each item once');
+  }
+  async createCertificate(ctx: RequestContext, contractId: string, b: { periodEnd: string; lines: CertificateLine[]; claimRef?: string | null }): Promise<{ id: string; number: number }> {
+    const { c, r } = await this.contractRights(ctx, contractId);
+    if (!r.prepare) throw denied('Preparing certificates needs its right');
+    if (c.state !== 'signed') throw new ProblemException(409, 'invalid-state', 'Certificates are made on a signed contract');
+    this.checkLines(b.lines);
+    const id = uuidv7();
+    const number = await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      await this.row(ctx, contractId, trx);
+      const open = await trx.selectFrom('con_certificates').select('number').where('contract_id', '=', c.id).where('state', 'in', ['draft', 'submitted']).executeTakeFirst();
+      if (open) throw new ProblemException(409, 'certificate-open', `Certificate ${open.number} is still open: finish it first`);
+      const last = await trx.selectFrom('con_certificates').select(['number', 'period_end']).where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+      if (last && b.periodEnd < day(last.period_end)!) throw invalid('periodEnd', 'date', 'On or after the period of the last approved certificate');
+      const n = Number(((await trx.selectFrom('con_certificates').select((eb) => eb.fn.max('number').as('n')).where('contract_id', '=', c.id).executeTakeFirst()) as Row | undefined)?.n ?? 0) + 1;
+      await trx.insertInto('con_certificates').values({ id: toBin(id), contract_id: c.id, number: n, period_end: b.periodEnd, state: 'draft', lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, prepared_by: toBin(r.me), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.certificate.created', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { contract: c.code, number: n, period: b.periodEnd } });
+      return n;
+    });
+    return { id, number };
+  }
+  private async certRow(ctx: RequestContext, id: string) {
+    const x = await this.database.tenant(ctx).selectFrom('con_certificates').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
+    if (!x) throw notFound();
+    const { c, r } = await this.contractRights(ctx, fromBin(x.contract_id));
+    return { x, c, r };
+  }
+  async updateCertificate(ctx: RequestContext, id: string, b: { periodEnd: string; lines: CertificateLine[]; claimRef?: string | null; expectedVersion: number }) {
+    const { x, r } = await this.certRow(ctx, id);
+    if (!r.prepare) throw denied('Preparing certificates needs its right');
+    if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft changes (a submitted one is sent back first)');
+    this.checkLines(b.lines);
+    const u = await r.db.updateTable('con_certificates').set((eb) => ({ period_end: b.periodEnd, lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
+    if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+  }
+  /* the engine's answer for a certificate as it stands (frozen once approved) */
+  async preview(ctx: RequestContext, id: string) {
+    const { x, c, r } = await this.certRow(ctx, id);
+    if (x.state === 'approved') return { result: json<CertificateResult>(x.result, null as never), issue: null };
+    const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
+    return 'issue' in res ? { result: null, issue: { issue: res.issue, code: res.code ?? null } } : { result: res.result, issue: null };
+  }
+  async submit(ctx: RequestContext, id: string, b: { expectedVersion: number }) {
+    const { x, c, r } = await this.certRow(ctx, id);
+    if (!r.prepare) throw denied('Preparing certificates needs its right');
+    if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft is submitted');
+    const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
+    if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
+    const u = await r.db.updateTable('con_certificates').set((eb) => ({ state: 'submitted', submitted_at: new Date(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
+    if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    await this.audit.record(r.db, ctx, { action: 'contracts.certificate.submitted', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { gross: res.result.gross.cumulative, net: res.result.net } });
+  }
+  private issueTitle(i: string) {
+    return ({ 'over-ceiling': 'Beyond the contract amount and its approved revisions: a revision first', 'over-quantity': 'Beyond the quantity of an item (and its allowance): a revision first', 'unknown-item': 'An item that is not in the contract', quantity: 'A quantity of 0 or more (a lump sum: 0 to 100 %)', rule: 'A deduction rule is not valid' } as Record<string, string>)[i] ?? i;
+  }
+  /* approved by someone with the right who did not prepare it; the engine runs again under the contract's lock, its
+     result is frozen and, with finance, the voucher is asked for by role in the same transaction (once: the source key
+     is the certificate) */
+  async decideCertificate(ctx: RequestContext, id: string, b: { approve: boolean; note?: string | null; expectedVersion: number }): Promise<{ voucherId: string | null; booksConnected: boolean }> {
+    const { x: x0, c: c0, r } = await this.certRow(ctx, id);
+    if (!r.approve) throw denied('Approving certificates needs its right');
+    if (x0.prepared_by && fromBin(x0.prepared_by) === r.me) throw denied('Someone other than the one who prepared it approves a certificate');
+    if (!b.approve && !b.note?.trim()) throw invalid('note', 'required', 'Why it is sent back');
+    const le = fromBin(c0.legal_entity_id);
+    const books = b.approve && (await this.withFinance(ctx, r.db, le));
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const c = await this.row(ctx, fromBin(c0.id), trx);
+      const x = await trx.selectFrom('con_certificates').selectAll().where('id', '=', x0.id).forUpdate().executeTakeFirst() as Row;
+      if (x.state !== 'submitted' || Number(x.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile, or not submitted');
+      if (!b.approve) {
+        await trx.updateTable('con_certificates').set((eb) => ({ state: 'draft', decision_note: b.note!.trim(), decided_by: toBin(r.me), decided_at: new Date(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
+        await this.audit.record(trx, ctx, { action: 'contracts.certificate.returned', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { note: b.note } });
+        return { voucherId: null, booksConnected: books };
+      }
+      const res = certificate({ ...(await this.engineInput(trx, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
+      if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
+      let voucherId: string | null = null;
+      if (books) {
+        const party = [c.party_code as string];
+        const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
+        const lines = certificateRoles(c.direction as ContractDirection, res.result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, contract: c.code as string } }));
+        if (lines.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate', sourceKey: fromBin(x.id), date: day(x.period_end)!,
+          description: `${c.code} · ${c.direction === 'client' ? 'صورت‌وضعیت' : 'صورت‌وضعیت پیمانکار'} ${x.number}`.slice(0, 500), reference: `${c.code}/${x.number}`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines });
+      }
+      await trx.updateTable('con_certificates').set((eb) => ({ state: 'approved', result: JSON.stringify(res.result), gross_to_date: res.result.gross.cumulative, net: res.result.net, decided_by: toBin(r.me), decided_at: new Date(), decision_note: b.note?.trim() || null,
+        voucher_id: voucherId ? toBin(voucherId) : null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
+      await trx.updateTable('con_contracts').set((eb) => ({ version: eb('version', '+', 1), updated_by: toBin(r.me) })).where('id', '=', c.id).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.certificate.approved', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { contract: c.code, number: Number(x.number), gross: res.result.gross.cumulative, current: res.result.gross.current, net: res.result.net, voucher: voucherId } });
+      return { voucherId, booksConnected: books };
+    });
+  }
+
+  /* ---------------------------------------------------------------- one contract */
+  async get(ctx: RequestContext, id: string) {
+    const { c, r } = await this.contractRights(ctx, id);
+    const hidePrices = c.direction === 'subcontract' && !r.rates;
+    const items = await r.db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
+    const rules = await r.db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
+    const revs = await r.db.selectFrom('con_revisions').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
+    const certs = await r.db.selectFrom('con_certificates').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
+    const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => x.state === 'approved').map((x) => String(x.amount_change)));
+    const approved = certs.filter((x) => x.state === 'approved');
+    const last = approved.at(-1);
+    const lastResult = last ? json<CertificateResult>(last.result, null as never) : null;
+    const le = fromBin(c.legal_entity_id);
+    const D = (v: unknown) => new Decimal(String(v ?? 0)).toString();
+    return {
+      id, code: c.code, title: c.title, direction: c.direction, kind: c.kind, state: c.state, legalEntityId: le, projectId: c.project_id ? fromBin(c.project_id) : null,
+      partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency, initialAmount: D(c.initial_amount), startsOn: day(c.starts_on), endsOn: day(c.ends_on), signedOn: day(c.signed_on),
+      allowancePct: D(c.allowance_pct), note: c.note ?? null, version: Number(c.version), pricesHidden: hidePrices,
+      decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
+      ceiling: D(ceiling), certifiedToDate: last ? D(last.gross_to_date) : '0', remaining: new Decimal(ceiling).minus(last ? String(last.gross_to_date) : 0).toString(),
+      deductionsToDate: lastResult ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
+      items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
+        doneToDate: lastResult?.lines.find((l) => l.code === i.code)?.done ?? '0', amountToDate: hidePrices ? null : (lastResult?.lines.find((l) => l.code === i.code)?.amount ?? '0') })),
+      rules: rules.map((x) => ({ code: x.code, kind: x.kind, ratePct: D(x.rate_pct), cap: x.cap === null ? null : D(x.cap) })),
+      revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
+        mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
+      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, lines: json<CertificateLine[]>(x.lines, []),
+        grossToDate: x.gross_to_date === null ? null : D(x.gross_to_date), net: x.net === null ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
+        preparedByMe: x.prepared_by ? fromBin(x.prepared_by) === r.me : false, decisionNote: x.decision_note ?? null })),
+      can: { manage: r.manage && c.state === 'draft', revise: r.manage && c.state === 'signed', approveRevision: r.revise, prepare: r.prepare && c.state === 'signed', approve: r.approve, rules: r.manage && !approved.length },
+    };
+  }
+}

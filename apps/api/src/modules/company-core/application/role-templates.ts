@@ -121,6 +121,18 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => ofModule(all, 'finance'),
   },
   {
+    /* Contracts (ADR-090): keeps the contracts, proposes revisions and prepares the certificates of its places */
+    key: 'contracts-engineer', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'contracts',
+    name: { fa: 'کارشناس پیمان', en: 'Contracts engineer', fr: 'Ingénieur contrats' },
+    permissions: (all) => ['company-core.project.view', 'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.rates.view'].filter((p) => all.includes(p)),
+  },
+  {
+    /* Contracts (ADR-090): approves revisions and certificates (never those it proposed or prepared) */
+    key: 'contracts-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'contracts',
+    name: { fa: 'مدیر پیمان', en: 'Contracts manager', fr: 'Responsable contrats' },
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'contracts')],
+  },
+  {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
     key: 'project-controller', version: 8, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
     name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },

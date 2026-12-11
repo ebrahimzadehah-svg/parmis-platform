@@ -16,7 +16,8 @@ const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
 const perms = ['hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view',
-  'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send', 'engineering.external.review'];
+  'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send', 'engineering.external.review',
+  'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.certificate.approve', 'contracts.revision.approve', 'contracts.rates.view'];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
 const Lz = (fa, en, fr) => ({ fa, en, fr });
@@ -241,7 +242,32 @@ const CARDS = {
 /* F-9f: seven settlements of POS1, the newest first; the third was reversed */
 const POS_SETS = Array.from({ length: 7 }, (_, i) => ({ id: `ps${i + 1}`, date: `2026-11-${String(20 - i).padStart(2, '0')}`, receipts: 4, gross: '8000000', fee: '40000', net: '7960000', reference: `SH-${88 - i}`, voucher: { id: 'v2', state: 'draft' },
   state: i === 2 ? 'reversed' : 'active', cutoff: null, reversedOn: i === 2 ? '2026-11-25' : null, reason: i === 2 ? 'double settled' : null, reversal: i === 2 ? { id: 'v2', state: 'draft' } : null }));
+/* F-11a (ADR-090): a contract with the client in scenario A of the research (10,000; certificate 1 approved at 1,500;
+   certificate 2 a draft at 4,000) and a subcontract whose prices the reader does not see */
+const CON_A = 'c0000000-0000-7000-8000-0000000000a1';
+const CON_RES1 = { lines: [{ code: 'A', done: '150', amount: '1500', previous: '0', current: '1500', over: false }], gross: { cumulative: '1500', previous: '0', current: '1500' },
+  deductions: [['RET', 'retention', '150'], ['INS', 'insurance', '75'], ['ADV', 'advance', '300'], ['WHT', 'wht', '45'], ['VAT', 'vat', '150']].map(([code, kind, a]) => ({ code, kind, cumulative: a, previous: '0', current: a })), net: '1080' };
+const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', legalEntityId: 'le1', projectId: P1, partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR',
+  initialAmount: '10000', startsOn: '2026-05-01', endsOn: null, signedOn: '2026-05-01', allowancePct: '0', version: 4, pricesHidden: false, decimals: 0, booksConnected: true, ceiling: '10000', certifiedToDate: '1500', remaining: '8500',
+  deductionsToDate: CON_RES1.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })),
+  items: [{ id: 'i1', code: 'A', description: 'بتن‌ریزی', unit: 'm3', quantity: '1000', unitPrice: '10', lumpSum: false, fromRevision: false, doneToDate: '150', amountToDate: '1500' }],
+  rules: [{ code: 'RET', kind: 'retention', ratePct: '10', cap: null }, { code: 'INS', kind: 'insurance', ratePct: '5', cap: null }, { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3', cap: null }, { code: 'VAT', kind: 'vat', ratePct: '10', cap: null }],
+  revisions: [],
+  certificates: [
+    { id: 'cert-1', number: 1, periodEnd: '2026-06-30', state: 'approved', claimRef: null, lines: [{ code: 'A', done: '150' }], grossToDate: '1500', net: '1080', voucherId: 'v-con-1', version: 3, preparedByMe: false, decisionNote: null },
+    { id: 'cert-2', number: 2, periodEnd: '2026-07-31', state: 'draft', claimRef: null, lines: [{ code: 'A', done: '400' }], grossToDate: null, net: null, voucherId: null, version: 1, preparedByMe: true, decisionNote: null },
+  ],
+  can: { manage: false, revise: true, approveRevision: true, prepare: true, approve: true, rules: false } });
+
 const routes = [
+  ['GET', /^\/contracts\/places$/, () => [200, { entities: [{ id: 'le1', name: 'پارس سازه', currency: 'IRR', country: 'IR', companyWide: true }], projects: [{ id: P1, code: 'A', name: project.name, legalEntityId: 'le1' }] }]],
+  ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],
+  ['GET', /^\/contracts\/certificates\/cert-1\/preview$/, () => [200, { result: CON_RES1, issue: null }]],
+  ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1$/, () => [200, conContract()]],
+  ['PUT', /^\/contracts\/certificates\/[^/]+$/, () => [204, null]],
+  ['POST', /^\/contracts\/certificates\/[^/]+\/(submit|decision)$/, () => [200, { voucherId: null, booksConnected: true }]],
+  ['POST', /^\/contracts$/, () => [201, { id: CON_A }]],
+
   ['GET', /^\/identity\/sessions\/current$/, () => [200, { user: { id: U1, email: 'admin@example.invalid', displayName: 'مدیر نمونه', locale: 'fa', emailVerified: true, mfaEnabled: true }, aal: 2, mfaPending: false, tenantId: 't1', lastAuthAt: new Date().toISOString(), csrfToken: 'x' }]],
   ['GET', /^\/identity\/companies$/, () => [200, { items: [{ tenantId: 't1', name: 'PAX Demo — پارس سازه (نمونه)' }], current: 't1' }]],
   /* ADR-059: monthly time */

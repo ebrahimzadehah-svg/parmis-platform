@@ -1,0 +1,68 @@
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { z } from 'zod';
+import type { RequestContext } from '@pax/shared';
+import { Authenticated } from '../../../kernel/access';
+import { Ctx } from '../../../kernel/request-context';
+import { ZodPipe } from '../../../kernel/validation';
+import { ContractsService } from '../application/contracts.service';
+
+const uuid = z.string().uuid();
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dec = z.string().regex(/^\d{1,20}(\.\d{1,6})?$/);
+const signed = z.string().regex(/^-?\d{1,20}(\.\d{1,4})?$/);
+const code = z.string().trim().min(1).max(40);
+const version = z.number().int();
+const contractFields = {
+  projectId: uuid.nullable().optional(), kind: z.enum(['unit-price', 'lump-sum', 'price-list', 'cost-plus']), code, title: z.string().trim().min(1).max(300), partyCode: code,
+  partyName: z.string().trim().max(200).nullable().optional(), currency: z.string().regex(/^[A-Z]{3}$/), initialAmount: dec, startsOn: date.nullable().optional(), endsOn: date.nullable().optional(),
+  allowancePct: dec.optional(), note: z.string().trim().max(4000).nullable().optional(),
+};
+const createBody = z.strictObject({ legalEntityId: uuid, direction: z.enum(['client', 'subcontract']), ...contractFields });
+const updateBody = z.strictObject({ ...contractFields, expectedVersion: version });
+const item = z.strictObject({ code, description: z.string().trim().min(1).max(500), unit: z.string().trim().min(1).max(20), quantity: dec, unitPrice: dec, lumpSum: z.boolean().optional() });
+const itemsBody = z.strictObject({ items: z.array(item).max(5000), expectedVersion: version });
+const rulesBody = z.strictObject({ rules: z.array(z.strictObject({ code: z.string().trim().min(1).max(20), kind: z.enum(['retention', 'insurance', 'advance', 'wht', 'vat', 'other']), ratePct: dec, cap: dec.nullable().optional() })).max(30), expectedVersion: version });
+const signBody = z.strictObject({ signedOn: date, expectedVersion: version });
+const revisionBody = z.strictObject({ kind: z.enum(['amendment', 'addendum', 'work-order', 'minutes']), amountChange: signed, daysChange: z.number().int().min(-36500).max(36500).optional(), reason: z.string().trim().min(5).max(1000), items: z.array(item).max(1000).optional() });
+const decideBody = z.strictObject({ approve: z.boolean(), note: z.string().trim().max(1000).nullable().optional() });
+const lines = z.array(z.strictObject({ code, done: dec })).max(5000);
+const certBody = z.strictObject({ periodEnd: date, lines, claimRef: z.string().trim().max(100).nullable().optional() });
+const certUpdate = z.strictObject({ periodEnd: date, lines, claimRef: z.string().trim().max(100).nullable().optional(), expectedVersion: version });
+const listQuery = z.strictObject({ legalEntityId: uuid.optional(), projectId: uuid.optional(), direction: z.enum(['client', 'subcontract']).optional() });
+
+/* Contracts and progress certificates (ADR-090): the service checks the rights at the contract's place */
+@Controller('v1/contracts')
+export class ContractsController {
+  constructor(@Inject(ContractsService) private readonly contracts: ContractsService) {}
+
+  @Get('places') @Authenticated()
+  places(@Ctx() ctx: RequestContext) { return this.contracts.places(ctx); }
+  @Get() @Authenticated()
+  list(@Ctx() ctx: RequestContext, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) { return this.contracts.list(ctx, q); }
+  @Post() @Authenticated() @HttpCode(201)
+  create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(createBody)) b: z.infer<typeof createBody>) { return this.contracts.create(ctx, b); }
+  @Get(':id') @Authenticated()
+  get(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.get(ctx, id); }
+  @Put(':id') @Authenticated() @HttpCode(204)
+  async update(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(updateBody)) b: z.infer<typeof updateBody>) { await this.contracts.update(ctx, id, b); }
+  @Put(':id/items') @Authenticated() @HttpCode(204)
+  async items(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(itemsBody)) b: z.infer<typeof itemsBody>) { await this.contracts.setItems(ctx, id, b); }
+  @Put(':id/rules') @Authenticated() @HttpCode(204)
+  async rules(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(rulesBody)) b: z.infer<typeof rulesBody>) { await this.contracts.setRules(ctx, id, b); }
+  @Post(':id/sign') @Authenticated() @HttpCode(204)
+  async sign(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(signBody)) b: z.infer<typeof signBody>) { await this.contracts.sign(ctx, id, b); }
+  @Post(':id/revisions') @Authenticated() @HttpCode(201)
+  propose(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(revisionBody)) b: z.infer<typeof revisionBody>) { return this.contracts.propose(ctx, id, b); }
+  @Post('revisions/:rid/decision') @Authenticated() @HttpCode(204)
+  async decide(@Ctx() ctx: RequestContext, @Param('rid', new ZodPipe(uuid)) rid: string, @Body(new ZodPipe(decideBody)) b: z.infer<typeof decideBody>) { await this.contracts.decide(ctx, rid, b); }
+  @Post(':id/certificates') @Authenticated() @HttpCode(201)
+  createCertificate(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(certBody)) b: z.infer<typeof certBody>) { return this.contracts.createCertificate(ctx, id, b); }
+  @Put('certificates/:cid') @Authenticated() @HttpCode(204)
+  async updateCertificate(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string, @Body(new ZodPipe(certUpdate)) b: z.infer<typeof certUpdate>) { await this.contracts.updateCertificate(ctx, cid, b); }
+  @Get('certificates/:cid/preview') @Authenticated()
+  preview(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string) { return this.contracts.preview(ctx, cid); }
+  @Post('certificates/:cid/submit') @Authenticated() @HttpCode(204)
+  async submit(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: version }))) b: { expectedVersion: number }) { await this.contracts.submit(ctx, cid, b); }
+  @Post('certificates/:cid/decision') @Authenticated()
+  decideCertificate(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string, @Body(new ZodPipe(decideBody.extend({ expectedVersion: version }))) b: { approve: boolean; note?: string | null; expectedVersion: number }) { return this.contracts.decideCertificate(ctx, cid, b); }
+}

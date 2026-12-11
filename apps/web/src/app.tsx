@@ -50,6 +50,7 @@ import { FinancePage, VoucherPage } from '@/pages/finance/finance';
 import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
 import { EngineeringPage } from './pages/engineering/engineering';
+import { ContractPage, ContractsPage } from './pages/contracts/contracts';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -149,6 +150,8 @@ function Router() {
           case 'company': return <CompanyProfilePage />;
           case 'profiles': return <ProfilesPage />;
           case 'calendars': return <CalendarsPage />;
+          /* ADR-090: contracts and progress certificates */
+          case 'contracts': return second ? <ContractPage key={second} id={second} /> : <ContractsPage />;
           case 'finance': return second === 'voucher' && route.segments[2] ? <VoucherPage key={route.segments[2]} id={route.segments[2] === 'new' ? null : route.segments[2]} /> : <FinancePage />;
           case 'quality': {
             const qid = route.segments[2];

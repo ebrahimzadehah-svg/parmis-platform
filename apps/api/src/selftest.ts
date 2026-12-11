@@ -178,6 +178,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 15. Engineering and document control (ADR-089) */
     await engineeringSelftest(app, mig, selftestEmails, selftestTenants);
+
+    /* 16. Contracts and progress certificates (ADR-090, F-11a) */
+    await contractsSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -4172,6 +4175,127 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
    project manager), transmittal for approval with its number, the client's code 3 with a comment, the next revision
    blocked until the comment is answered, an issue for construction superseding the earlier revision, the client's
    code 1, and what site and quality may then build from. */
+/* F-11a (ADR-090): the research's scenario A (a certificate to the client: deductions to date, only the difference
+   booked, the advance never recovered beyond what was advanced, the ceiling) and B (a subcontractor's certificate, a
+   correction), on the real database with the Iranian books; the four-eyes rules; one voucher for two approvals at once */
+async function contractsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['contracts', 'finance'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { FinanceService } = await import('./modules/finance/public-api');
+    const { ContractsService } = await import('./modules/contracts/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const fin = app.get(FinanceService); const con = app.get(ContractsService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-con-${stamp}`, displayName: 'Selftest contracts', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+con${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `CON ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, eng, mgr, acc, outsider] = [await user('admin'), await user('eng'), await user('mgr'), await user('acc'), await user('out')];
+    await company.setupCompany(tid, { name: 'Selftest CON', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest contracts' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-con'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [eng, mgr, acc, outsider]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-con'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'CP', name: 'Contract project', legalEntityId: le }, admin);
+    const pB = await company.createProject(ctxOf(admin), { code: 'CQ', name: 'Other', legalEntityId: le }, admin);
+    const grant = (u: string, role: string, scope: { type: 'project' | 'company'; id?: string }) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: scope as never, reason: 'selftest' }, admin);
+    await grant(eng, 'contracts-engineer', { type: 'project', id: pA }); await grant(mgr, 'contracts-manager', { type: 'project', id: pA });
+    await grant(acc, 'chief-accountant', { type: 'company' }); await grant(outsider, 'contracts-engineer', { type: 'project', id: pB });
+    await fin.setup(ctxOf(acc), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+    await fin.saveDetail(ctxOf(acc), le, { code: 'EMP-1', name: 'Client', type: 'party' });
+    await fin.saveDetail(ctxOf(acc), le, { code: 'SUB-1', name: 'Subcontractor', type: 'party' });
+
+    /* ---------- scenario A: with the client ---------- */
+    const A = { legalEntityId: le, projectId: pA, direction: 'client' as const, kind: 'unit-price' as const, code: 'C-A', title: 'Main contract', partyCode: 'EMP-1', currency: 'IRR', initialAmount: '10000' };
+    const byOutsider = await slug(con.create(ctxOf(outsider), A));
+    const { id: ca } = await con.create(ctxOf(eng), A);
+    const cv = async (id: string) => (await con.get(ctxOf(eng), id)).version;
+    await con.setItems(ctxOf(eng), ca, { items: [{ code: 'A', description: 'Concrete', unit: 'm3', quantity: '1000', unitPrice: '10' }], expectedVersion: await cv(ca) });
+    await con.setRules(ctxOf(eng), ca, { rules: [{ code: 'RET', kind: 'retention', ratePct: '10' }, { code: 'INS', kind: 'insurance', ratePct: '5' }, { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3' }, { code: 'VAT', kind: 'vat', ratePct: '10' }], expectedVersion: await cv(ca) });
+    const certEarly = await slug(con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-06-30', lines: [{ code: 'A', done: '150' }] }));
+    await con.sign(ctxOf(eng), ca, { signedOn: '2026-05-01', expectedVersion: await cv(ca) });
+    const c1 = await con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-06-30', lines: [{ code: 'A', done: '150' }] });
+    const secondOpen = await slug(con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-06-30', lines: [] }));
+    const certV = async (cid: string) => (await con.get(ctxOf(eng), ca)).certificates.find((x) => x.id === cid)!.version;
+    await con.submit(ctxOf(eng), c1.id, { expectedVersion: await certV(c1.id) });
+    const selfApprove = await slug(con.decideCertificate(ctxOf(eng), c1.id, { approve: true, expectedVersion: await certV(c1.id) }));
+    /* two approvals at once: one voucher */
+    const v1 = await certV(c1.id);
+    const both = await Promise.all([0, 1].map(() => con.decideCertificate(ctxOf(mgr), c1.id, { approve: true, expectedVersion: v1 }).then((x) => x, (e) => (e as { slug?: string }).slug ?? String(e))));
+    const won = both.find((x) => typeof x !== 'string') as { voucherId: string | null } | undefined;
+    const vA1 = won?.voucherId ? await fin.voucher(ctxOf(acc), won.voucherId) : null;
+    const lineSet = (v: { lines: { account: string; debit: string; credit: string }[] } | null) => (v?.lines ?? []).map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join();
+    record('contracts: certificate 1 to the client of 1,500 to date (retention 10 %, insurance 5 %, advance 20 % up to 2,000, tax withheld 3 %, VAT 10 %) books Dr receivable 1,080, retention 150, insurance 75, advance 300, tax 45 / Cr revenue 1,500, VAT 150; the preparer does not approve; two approvals at once make one voucher; only a signed contract is certified, one certificate open at a time; not outside one\'s project (F-11a scenario A)',
+      byOutsider === 'permission-denied' && certEarly === 'invalid-state' && secondOpen === 'certificate-open' && selfApprove === 'permission-denied' && both.filter((x) => typeof x === 'string').length === 1 && !!won?.voucherId
+        && lineSet(vA1) === '111205:1080:0,111206:150:0,111207:75:0,111503:45:0,211105:0:150,211202:300:0,411010:0:1500',
+      JSON.stringify({ byOutsider, certEarly, secondOpen, selfApprove, both: both.map((x) => (typeof x === 'string' ? x : 'ok')), lines: lineSet(vA1) }));
+    const c2 = await con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-07-31', lines: [{ code: 'A', done: '400' }] });
+    await con.submit(ctxOf(eng), c2.id, { expectedVersion: await certV(c2.id) });
+    const r2 = await con.decideCertificate(ctxOf(mgr), c2.id, { approve: true, expectedVersion: await certV(c2.id) });
+    const vA2 = await fin.voucher(ctxOf(acc), r2.voucherId!);
+    const g2 = await con.get(ctxOf(mgr), ca);
+    record('contracts: certificate 2, 4,000 to date, books only the 2,500 difference: receivable 1,800, retention 250, insurance 125, advance 500, tax 75 / revenue 2,500, VAT 250; insurance to date 200, advance 800 (F-11a scenario A)',
+      lineSet(vA2) === '111205:1800:0,111206:250:0,111207:125:0,111503:75:0,211105:0:250,211202:500:0,411010:0:2500' && g2.certifiedToDate === '4000'
+        && g2.deductionsToDate.find((d) => d.code === 'INS')?.amount === '200' && g2.deductionsToDate.find((d) => d.code === 'ADV')?.amount === '800',
+      JSON.stringify({ lines: lineSet(vA2), toDate: g2.certifiedToDate, ded: g2.deductionsToDate }));
+    /* beyond the ceiling: refused until an amendment, which its proposer does not approve */
+    const c3 = await con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-08-31', lines: [{ code: 'A', done: '1000' }] });
+    await con.submit(ctxOf(eng), c3.id, { expectedVersion: await certV(c3.id) });
+    await con.decideCertificate(ctxOf(mgr), c3.id, { approve: true, expectedVersion: await certV(c3.id) });
+    const c4 = await con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-09-30', lines: [{ code: 'A', done: '1000' }, { code: 'B', done: '1' }] });
+    const unknownItem = await slug(con.submit(ctxOf(eng), c4.id, { expectedVersion: await certV(c4.id) }));
+    const rev = await con.propose(ctxOf(eng), ca, { kind: 'amendment', amountChange: '500', reason: 'Extra works ordered', items: [{ code: 'B', description: 'Extra', unit: 'ls', quantity: '1', unitPrice: '600' }] });
+    const revSelf = await slug(con.decide(ctxOf(eng), rev.id, { approve: true }));
+    await con.decide(ctxOf(mgr), rev.id, { approve: true });
+    const overCeiling = await slug(con.submit(ctxOf(eng), c4.id, { expectedVersion: await certV(c4.id) }));
+    await con.updateCertificate(ctxOf(eng), c4.id, { periodEnd: '2026-09-30', lines: [{ code: 'A', done: '1000' }, { code: 'B', done: '0.8333' }], expectedVersion: await certV(c4.id) });
+    await con.submit(ctxOf(eng), c4.id, { expectedVersion: await certV(c4.id) });
+    const r4 = await con.decideCertificate(ctxOf(mgr), c4.id, { approve: true, expectedVersion: await certV(c4.id) });
+    const vA4 = await fin.voucher(ctxOf(acc), r4.voucherId!);
+    const g4 = await con.get(ctxOf(mgr), ca);
+    record('contracts: an item not in the contract is refused; an amendment of 500 (not approved by its proposer) brings item B and raises the ceiling to 10,500; beyond it (600) refused, at 500 accepted; the advance stops at 2,000 (no recovery on the last 500) (F-11a scenario A)',
+      unknownItem === 'unknown-item' && revSelf === 'permission-denied' && overCeiling === 'over-ceiling' && g4.ceiling === '10500' && g4.certifiedToDate === '10500'
+        && g4.deductionsToDate.find((d) => d.code === 'ADV')?.amount === '2000' && !vA4.lines.some((l) => l.account === '211202'),
+      JSON.stringify({ unknownItem, revSelf, overCeiling, ceiling: g4.ceiling, toDate: g4.certifiedToDate, adv: g4.deductionsToDate.find((d) => d.code === 'ADV')?.amount, lines: lineSet(vA4) }));
+
+    /* ---------- scenario B: a subcontractor, insurance 5 % only ---------- */
+    const { id: cb } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-B', title: 'Piling', partyCode: 'SUB-1', currency: 'IRR', initialAmount: '1000' });
+    await con.setItems(ctxOf(eng), cb, { items: [{ code: 'P', description: 'Piles', unit: 'm', quantity: '100', unitPrice: '10' }], expectedVersion: await cv(cb) });
+    await con.setRules(ctxOf(eng), cb, { rules: [{ code: 'INS', kind: 'insurance', ratePct: '5' }], expectedVersion: await cv(cb) });
+    await con.sign(ctxOf(eng), cb, { signedOn: '2026-05-01', expectedVersion: await cv(cb) });
+    const certB = async (lines: { code: string; done: string }[], periodEnd: string) => {
+      const c = await con.createCertificate(ctxOf(eng), cb, { periodEnd, lines });
+      const v = async () => (await con.get(ctxOf(eng), cb)).certificates.find((x) => x.id === c.id)!.version;
+      await con.submit(ctxOf(eng), c.id, { expectedVersion: await v() });
+      return con.decideCertificate(ctxOf(mgr), c.id, { approve: true, expectedVersion: await v() });
+    };
+    const b1 = await certB([{ code: 'P', done: '60' }], '2026-06-30');
+    const b2 = await certB([{ code: 'P', done: '100' }], '2026-07-31');
+    const b3 = await certB([{ code: 'P', done: '90' }], '2026-08-31');
+    const [vb1, vb2, vb3] = [await fin.voucher(ctxOf(acc), b1.voucherId!), await fin.voucher(ctxOf(acc), b2.voucherId!), await fin.voucher(ctxOf(acc), b3.voucherId!)];
+    const rulesLocked = await slug(con.setRules(ctxOf(eng), cb, { rules: [], expectedVersion: await cv(cb) }));
+    /* the subcontract's unit prices are hidden from whoever lacks contracts.rates.view */
+    const asAcc = await slug(con.get(ctxOf(acc), cb));
+    record('contracts: a subcontractor\'s certificate of 600 books Dr cost 600 / Cr payable 570, insurance deposit 30; then only the 400 difference (380, 20); a correction down to 900 books the difference back (payable 95, deposit 5 debited, cost 100 credited); the rules are fixed once a certificate is approved (F-11a scenario B)',
+      lineSet(vb1) === '211001:0:570,211109:0:30,511103:600:0' && lineSet(vb2) === '211001:0:380,211109:0:20,511103:400:0' && lineSet(vb3) === '211001:95:0,211109:5:0,511103:0:100' && rulesLocked === 'invalid-state',
+      JSON.stringify({ b1: lineSet(vb1), b2: lineSet(vb2), b3: lineSet(vb3), rulesLocked, asAcc }));
+  } finally {
+    await app.close();
+    for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
+  }
+}
+
 async function engineeringSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
   const keys = ['engineering', 'project-controls', 'quality', 'site'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();

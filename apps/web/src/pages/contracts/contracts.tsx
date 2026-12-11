@@ -1,0 +1,370 @@
+/* Contracts and progress certificates, step F-11a (ADR-090). A contract with the client (revenue) or a subcontractor
+   (cost): its items, deduction rules and revisions; once signed, certificates of the work done to date. The certificate
+   editor shows the same ladder the server computes (@pax/domain contracts.ts): gross to date, this certificate's part,
+   each deduction to date and its difference, and the net. The four-eyes rules, the ceiling and the voucher are the
+   server's. */
+import { useMemo, useState } from 'react';
+import { CheckCircle2, FilePlus2, FileSignature, Plus, Send, Trash2, Undo2 } from 'lucide-react';
+import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, Segmented, cn, type Tone } from '@pax/ui';
+import { certificate, type CertificateResult, type DeductionKind } from '@pax/domain';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { navigate } from '@/lib/router';
+import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
+import { Shell } from '@/shell/shell';
+import { Loaded } from '../common';
+
+type Dir = 'client' | 'subcontract';
+interface ListItem { id: string; code: string; title: string; direction: Dir; kind: string; state: string; partyCode: string; partyName: string | null; currency: string; ceiling: string; certifiedToDate: string; openCertificate: boolean }
+interface Places { entities: { id: string; name: string; currency: string; country: string; companyWide: boolean }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
+interface Item { id: string; code: string; description: string; unit: string; quantity: string; unitPrice: string | null; lumpSum: boolean; fromRevision: boolean; doneToDate: string; amountToDate: string | null }
+interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string | null }
+interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
+interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; lines: { code: string; done: string }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
+interface Contract {
+  id: string; code: string; title: string; direction: Dir; kind: string; state: string; legalEntityId: string; projectId: string | null; partyCode: string; partyName: string | null; currency: string;
+  initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
+  ceiling: string; certifiedToDate: string; remaining: string; deductionsToDate: { code: string; kind: DeductionKind; amount: string }[];
+  items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[];
+  can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫', '.');
+const decRe = /^\d{1,20}(\.\d{1,6})?$/;
+const STATE_TONE: Record<string, Tone> = { draft: 'neutral', signed: 'success', submitted: 'warning', approved: 'success', proposed: 'warning', rejected: 'danger' };
+
+/* ---------------------------------------------------------------- the list */
+export function ContractsPage() {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const [dir, setDir] = useState<'all' | Dir>('all');
+  const r = useResource((signal) => api<{ items: ListItem[] }>('GET', `/contracts${dir === 'all' ? '' : `?direction=${dir}`}`, { signal }), [dir], ['contracts']);
+  const places = useResource((signal) => api<Places>('GET', '/contracts/places', { signal }), [], ['contracts']);
+  const [create, setCreate] = useState(false);
+  const canCreate = (places.data?.entities.length ?? 0) > 0;
+  return (
+    <Shell crumbs={[{ label: C.title }]}>
+      <section className="mx-auto w-full max-w-6xl px-4 pb-10">
+        <header className="relative mb-4 mt-5 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 pb-4 pt-5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm"><FileSignature className="size-5" /></span>
+          <div className="min-w-[min(100%,14rem)] flex-1"><h1 className="text-2xl font-bold tracking-[-0.02em] text-fg">{C.title}</h1><p className="mt-1 text-sm text-fg-2">{C.sub}</p></div>
+          {canCreate && <Button onClick={() => setCreate(true)} data-new-contract><Plus className="size-4" />{C.newContract}</Button>}
+        </header>
+        <Panel flush title={C.list} actions={<Segmented ariaLabel={C.direction} value={dir} onChange={(v) => setDir(v as typeof dir)} options={[{ value: 'all', label: C.all }, { value: 'client', label: C.dirs.client }, { value: 'subcontract', label: C.dirs.subcontract }]} />}>
+          <Loaded r={r}>{(d) => d.items.length === 0 ? (
+            <EmptyState icon={<FileSignature className="size-5" />} title={C.none} hint={canCreate ? C.noneHelp : C.noneNoRight}>{canCreate && <Button onClick={() => setCreate(true)}><Plus className="size-4" />{C.newContract}</Button>}</EmptyState>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm" data-contracts>
+                <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.titleField}</th><th>{C.party}</th><th>{C.direction}</th><th className="!text-end">{C.ceiling}</th><th className="!text-end">{C.certified}</th><th>{C.state}</th></tr></thead>
+                <tbody>{d.items.map((x) => {
+                  const pct = Number(x.ceiling) > 0 ? Math.round((Number(x.certifiedToDate) / Number(x.ceiling)) * 100) : 0;
+                  return (
+                    <tr key={x.id} className="cursor-pointer border-t border-line hover:bg-surface-2 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/contracts/${x.id}`)} data-contract-row={x.code}>
+                      <td className="num font-medium"><a href={`#/contracts/${x.id}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{x.code}</a></td>
+                      <td className="max-w-[18rem] truncate">{x.title}</td>
+                      <td>{x.partyName ?? x.partyCode}</td>
+                      <td><Badge tone={x.direction === 'client' ? 'accent' : 'neutral'}>{C.dirs[x.direction]}</Badge></td>
+                      <td className="num text-end">{fmt.dec(x.ceiling)} <span className="text-2xs text-fg-2">{x.currency}</span></td>
+                      <td className="num text-end">{fmt.dec(x.certifiedToDate)} <span className="text-2xs text-fg-2">{fmt.num(pct)}٪</span></td>
+                      <td><Badge tone={STATE_TONE[x.state] ?? 'neutral'}>{(C.states as Record<string, string>)[x.state] ?? x.state}</Badge>{x.openCertificate && <span className="ms-1 text-2xs text-warning" data-open-cert>{C.openCert}</span>}</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          )}</Loaded>
+        </Panel>
+      </section>
+      {create && places.data && <CreateDialog places={places.data} onClose={() => setCreate(false)} />}
+    </Shell>
+  );
+}
+
+function CreateDialog({ places, onClose }: { places: Places; onClose: () => void }) {
+  const { t } = useT();
+  const C = t.con;
+  const [projectId, setProject] = useState(places.projects[0]?.id ?? '');
+  const companyWide = places.entities.filter((e) => e.companyWide);
+  const [le, setLe] = useState(places.projects[0]?.legalEntityId ?? companyWide[0]?.id ?? '');
+  const [direction, setDirection] = useState<Dir>('client');
+  const [kind, setKind] = useState('unit-price');
+  const [code, setCode] = useState(''); const [title, setTitle] = useState(''); const [party, setParty] = useState(''); const [partyName, setPartyName] = useState(''); const [amount, setAmount] = useState('');
+  const ent = places.entities.find((e) => e.id === (projectId ? places.projects.find((p) => p.id === projectId)?.legalEntityId : le));
+  const ok = !!ent && !!code.trim() && !!title.trim() && !!party.trim() && decRe.test(clean(amount));
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={C.newContract} description={C.newHelp} submitLabel={C.create} canSubmit={!!ok}
+      onSubmit={async () => {
+        const res = await api<{ id: string }>('POST', '/contracts', { body: { legalEntityId: ent!.id, projectId: projectId || null, direction, kind, code: code.trim(), title: title.trim(), partyCode: party.trim(), partyName: partyName.trim() || null, currency: ent!.currency, initialAmount: clean(amount) } });
+        invalidate('contracts'); onClose(); navigate(`/contracts/${res.id}`);
+      }}>
+      <SelectField label={C.project} value={projectId} onChange={setProject} options={[...places.projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` })), ...(companyWide.length ? [{ value: '', label: C.companyWide }] : [])]} />
+      {!projectId && <SelectField label={C.entity} value={le} onChange={setLe} options={companyWide.map((e) => ({ value: e.id, label: e.name }))} />}
+      <SelectField label={C.direction} value={direction} onChange={(v) => setDirection(v as Dir)} options={[{ value: 'client', label: C.dirs.client }, { value: 'subcontract', label: C.dirs.subcontract }]} />
+      <SelectField label={C.kind} value={kind} onChange={setKind} options={(['unit-price', 'lump-sum', 'price-list', 'cost-plus'] as const).map((k) => ({ value: k, label: C.kinds[k] }))} />
+      <TextField label={C.code} value={code} onChange={setCode} dir="ltr" />
+      <TextField label={C.titleField} value={title} onChange={setTitle} />
+      <TextField label={C.partyCode} value={party} onChange={setParty} dir="ltr" hint={C.partyHint} />
+      <TextField label={C.partyName} value={partyName} onChange={setPartyName} optional />
+      <TextField label={fill(C.amount, { c: ent?.currency ?? '' })} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" />
+    </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- one contract */
+export function ContractPage({ id }: { id: string }) {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const r = useResource((signal) => api<Contract>('GET', `/contracts/${id}`, { signal }), [id], ['contracts']);
+  const [tab, setTab] = useState<'items' | 'rules' | 'revisions' | 'certificates'>('certificates');
+  const [cert, setCert] = useState<string | 'new' | null>(null);
+  const [revise, setRevise] = useState(false);
+  const [sign, setSign] = useState(false);
+  const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); invalidate('contracts'); toast(ok); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
+  return (
+    <Shell crumbs={[{ label: C.title, path: '/contracts' }, { label: r.data?.code ?? '…' }]}>
+      <section className="mx-auto w-full max-w-6xl px-4 pb-10 pt-5">
+        <Loaded r={r}>{(c) => {
+          const pct = Number(c.ceiling) > 0 ? Math.round((Number(c.certifiedToDate) / Number(c.ceiling)) * 100) : 0;
+          const open = c.certificates.find((x) => x.state !== 'approved');
+          return (<>
+            <CaseHero reference={c.code} title={c.title} kicker={`${C.dirs[c.direction]} · ${c.partyName ?? c.partyCode}`} tone={c.direction === 'client' ? 'accent' : 'neutral'}
+              chips={<><Badge tone={STATE_TONE[c.state] ?? 'neutral'}>{(C.states as Record<string, string>)[c.state] ?? c.state}</Badge><Badge tone="neutral">{C.kinds[c.kind as keyof typeof C.kinds] ?? c.kind}</Badge>
+                {!c.booksConnected && <Badge tone="warning" data-no-books>{C.noBooks}</Badge>}</>}
+              actions={<>
+                {c.can.manage && <Button variant="secondary" onClick={() => setSign(true)} data-sign><FileSignature className="size-4" />{C.sign}</Button>}
+                {c.can.prepare && !open && <Button onClick={() => setCert('new')} data-new-cert><FilePlus2 className="size-4" />{C.newCert}</Button>}
+                {c.can.revise && <Button variant="secondary" onClick={() => setRevise(true)} data-propose><Plus className="size-4" />{C.propose}</Button>}
+              </>}
+              facts={<>
+                <HeroFact label={C.ceiling}><span className="num" data-ceiling>{fmt.dec(c.ceiling)}</span></HeroFact>
+                <HeroFact label={C.certified}><span className="num" data-certified>{fmt.dec(c.certifiedToDate)}</span> <span className="num text-sm font-normal text-fg-2" data-certified-pct>{fill(C.pctOf, { p: fmt.num(pct) })}</span></HeroFact>
+                <HeroFact label={C.remaining}><span className="num">{fmt.dec(c.remaining)}</span></HeroFact>
+                <HeroFact label={C.next}>{open ? <button type="button" className="text-start text-accent hover:underline" onClick={() => setCert(open.id)} data-next>{fill(C.nextCert, { n: fmt.num(open.number), s: C.states[open.state] })}</button> : <span className="text-fg-2">{c.state === 'draft' ? C.nextSign : C.nextNone}</span>}</HeroFact>
+              </>} />
+            <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }]} /></div>
+            {tab === 'items' && <ItemsPanel c={c} />}
+            {tab === 'rules' && <RulesPanel c={c} />}
+            {tab === 'revisions' && (
+              <Panel flush title={C.tabs.revisions}>
+                {c.revisions.length === 0 ? <p className="p-4 text-sm text-fg-2">{C.noRevisions}</p> : (
+                  <ul className="divide-y divide-line" data-revisions>{c.revisions.map((x) => (
+                    <li key={x.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm" data-revision={x.number}>
+                      <span className="num font-medium">#{fmt.num(x.number)}</span><span>{C.revKinds[x.kind as keyof typeof C.revKinds] ?? x.kind}</span>
+                      <span className="num">{Number(x.amountChange) >= 0 ? '+' : ''}{fmt.dec(x.amountChange)}</span>
+                      <span className="min-w-0 flex-1 truncate text-fg-2">{x.reason}</span>
+                      <Badge tone={STATE_TONE[x.state] ?? 'neutral'}>{(C.states as Record<string, string>)[x.state] ?? x.state}</Badge>
+                      {x.state === 'proposed' && c.can.approveRevision && !x.mine && <>
+                        <Button size="sm" onClick={() => void act(() => api('POST', `/contracts/revisions/${x.id}/decision`, { body: { approve: true } }), C.revApproved)} data-approve-revision><CheckCircle2 className="size-4" />{C.approve}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => { const note = window.prompt(C.whyReject); if (note?.trim()) void act(() => api('POST', `/contracts/revisions/${x.id}/decision`, { body: { approve: false, note } }), C.revRejected); }} data-reject-revision>{C.reject}</Button>
+                      </>}
+                      {x.state === 'proposed' && x.mine && <span className="text-2xs text-fg-2">{C.notYours}</span>}
+                    </li>))}</ul>)}
+              </Panel>
+            )}
+            {tab === 'certificates' && (
+              <Panel flush title={C.tabs.certificates}>
+                {c.certificates.length === 0 ? <p className="p-4 text-sm text-fg-2">{c.state === 'signed' ? C.noCerts : C.signFirst}</p> : (
+                  <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-sm" data-certificates>
+                    <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th>{C.period}</th><th className="!text-end">{C.grossToDate}</th><th className="!text-end">{C.net}</th><th>{C.state}</th><th /></tr></thead>
+                    <tbody>{c.certificates.map((x) => (
+                      <tr key={x.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-cert={x.number}>
+                        <td className="num"><button type="button" className="font-medium text-accent hover:underline" onClick={() => setCert(x.id)} aria-label={fill(C.certN, { n: fmt.num(x.number) })}>{fmt.num(x.number)}</button></td><td>{fmt.date(x.periodEnd)}</td>
+                        <td className="num text-end">{x.grossToDate === null ? '—' : fmt.dec(x.grossToDate)}</td><td className="num text-end">{x.net === null ? '—' : fmt.dec(x.net)}</td>
+                        <td><Badge tone={STATE_TONE[x.state] ?? 'neutral'}>{C.states[x.state]}</Badge>{x.voucherId && <a className="ms-2 text-2xs text-accent hover:underline" href={`#/finance/voucher/${x.voucherId}`} data-voucher>{C.voucher}</a>}</td>
+                        <td className="text-end"><Button size="sm" variant="ghost" onClick={() => setCert(x.id)} data-open-cert={x.number}>{C.open}</Button></td>
+                      </tr>))}</tbody>
+                  </table></div>)}
+              </Panel>
+            )}
+            {cert && <CertificateDialog c={c} certId={cert} onClose={() => setCert(null)} />}
+            {revise && <RevisionDialog c={c} onClose={() => setRevise(false)} />}
+            {sign && <FormDialog open onOpenChange={(o) => { if (!o) setSign(false); }} title={C.sign} description={C.signHelp} submitLabel={C.sign} canSubmit={c.items.length > 0}
+              onSubmit={async () => { await api('POST', `/contracts/${c.id}/sign`, { body: { signedOn: today(), expectedVersion: c.version } }); invalidate('contracts'); setSign(false); toast(C.signed); }}>
+              {c.items.length === 0 && <p className="text-sm text-warning">{C.signNeedsItems}</p>}
+            </FormDialog>}
+          </>);
+        }}</Loaded>
+      </section>
+    </Shell>
+  );
+}
+
+function ItemsPanel({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const [rows, setRows] = useState(c.items.map((i) => ({ code: i.code, description: i.description, unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice ?? '', lumpSum: i.lumpSum })));
+  const total = rows.reduce((s, x) => s + Number(clean(x.quantity) || 0) * Number(clean(x.unitPrice) || 0), 0);
+  const valid = rows.every((x) => x.code.trim() && x.description.trim() && x.unit.trim() && decRe.test(clean(x.quantity)) && decRe.test(clean(x.unitPrice))) && new Set(rows.map((x) => x.code.trim())).size === rows.length;
+  const save = async () => { try { await api('PUT', `/contracts/${c.id}/items`, { body: { items: rows.map((x) => ({ ...x, code: x.code.trim(), quantity: clean(x.quantity), unitPrice: clean(x.unitPrice) })), expectedVersion: c.version } }); invalidate('contracts'); toast(t.common.saved); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
+  const set = (i: number, k: keyof (typeof rows)[number], v: string | boolean) => setRows(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const cell = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
+  return (
+    <Panel flush title={C.tabs.items} actions={c.can.manage ? <div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setRows([...rows, { code: '', description: '', unit: '', quantity: '', unitPrice: '', lumpSum: false }])} data-add-item><Plus className="size-4" />{C.addItem}</Button><Button size="sm" disabled={!valid} onClick={() => void save()} data-save-items>{t.common.save}</Button></div> : undefined}>
+      {c.pricesHidden && <p className="px-4 pt-3 text-xs text-fg-2" data-prices-hidden>{C.pricesHidden}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" data-items>
+          <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th>{C.unit}</th><th className="!text-end">{C.quantity}</th><th className="!text-end">{C.unitPrice}</th><th className="!text-end">{C.doneToDate}</th>{c.can.manage && <th />}</tr></thead>
+          <tbody>{c.can.manage ? rows.map((x, i) => (
+            <tr key={i} className="border-t border-line [&>td]:px-2 [&>td]:py-1" data-item-row={i}>
+              <td><input aria-label={`${C.code} ${i + 1}`} className={cn(cell, 'w-24')} value={x.code} onChange={(z) => set(i, 'code', z.target.value)} dir="ltr" /></td>
+              <td><input aria-label={`${C.description} ${i + 1}`} className={cell} value={x.description} onChange={(z) => set(i, 'description', z.target.value)} /></td>
+              <td><input aria-label={`${C.unit} ${i + 1}`} className={cn(cell, 'w-16')} value={x.unit} onChange={(z) => set(i, 'unit', z.target.value)} /></td>
+              <td><input aria-label={`${C.quantity} ${i + 1}`} className={cn(cell, 'num w-24 text-end')} value={x.quantity} onChange={(z) => set(i, 'quantity', z.target.value)} dir="ltr" /></td>
+              <td><input aria-label={`${C.unitPrice} ${i + 1}`} className={cn(cell, 'num w-28 text-end')} value={x.unitPrice} onChange={(z) => set(i, 'unitPrice', z.target.value)} dir="ltr" /></td>
+              <td className="num text-end text-fg-2">—</td>
+              <td><button type="button" aria-label={C.removeItem} className="grid size-7 place-items-center rounded-md text-fg-2 hover:bg-surface-2 hover:text-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button></td>
+            </tr>)) : c.items.map((x) => (
+            <tr key={x.id} className="border-t border-line [&>td]:px-2 [&>td]:py-2" data-item={x.code}>
+              <td className="num">{x.code}</td><td>{x.description}{x.fromRevision && <Badge tone="neutral" className="ms-2">{C.fromRevision}</Badge>}</td><td>{x.unit}</td>
+              <td className="num text-end">{fmt.dec(x.quantity)}</td><td className="num text-end">{x.unitPrice === null ? '•••' : fmt.dec(x.unitPrice)}</td><td className="num text-end">{fmt.dec(x.doneToDate)}</td>
+            </tr>))}</tbody>
+          {c.can.manage && <tfoot><tr className="border-t border-line text-sm font-medium"><td colSpan={4} className="px-2 py-2 text-end text-fg-2">{C.itemsTotal}</td><td className="num px-2 py-2 text-end" data-items-total>{fmt.num(total)}</td><td colSpan={2} /></tr></tfoot>}
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function RulesPanel({ c }: { c: Contract }) {
+  const { t } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const [rows, setRows] = useState<Rule[]>(c.rules.length ? c.rules : []);
+  const valid = rows.every((x) => x.code.trim() && decRe.test(clean(x.ratePct)) && Number(clean(x.ratePct)) <= 100 && (!x.cap || decRe.test(clean(x.cap)))) && new Set(rows.map((x) => x.code.trim())).size === rows.length;
+  const save = async () => { try { await api('PUT', `/contracts/${c.id}/rules`, { body: { rules: rows.map((x) => ({ code: x.code.trim(), kind: x.kind, ratePct: clean(x.ratePct), cap: x.cap ? clean(x.cap) : null })), expectedVersion: c.version } }); invalidate('contracts'); toast(t.common.saved); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
+  const set = (i: number, k: keyof Rule, v: string) => setRows(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const cell = 'h-8 rounded-md border border-line-input bg-surface px-2 text-sm';
+  return (
+    <Panel flush title={C.tabs.rules} actions={c.can.rules ? <div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setRows([...rows, { code: '', kind: 'retention', ratePct: '', cap: null }])} data-add-rule><Plus className="size-4" />{C.addRule}</Button><Button size="sm" disabled={!valid} onClick={() => void save()} data-save-rules>{t.common.save}</Button></div> : undefined}>
+      <p className="px-4 pt-3 text-xs text-warning" data-draft-rates>{C.draftRates}</p>
+      {!c.can.rules && rows.length > 0 && <p className="px-4 pt-1 text-xs text-fg-2">{C.rulesLocked}</p>}
+      <ul className="divide-y divide-line">{rows.map((x, i) => (
+        <li key={i} className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm" data-rule-row={i}>
+          {c.can.rules ? <>
+            <input aria-label={`${C.ruleCode} ${i + 1}`} className={cn(cell, 'w-20')} value={x.code} onChange={(z) => set(i, 'code', z.target.value)} dir="ltr" />
+            <select aria-label={`${C.ruleKind} ${i + 1}`} className={cn(cell, 'w-44')} value={x.kind} onChange={(z) => set(i, 'kind', z.target.value)}>{(['retention', 'insurance', 'advance', 'wht', 'vat', 'other'] as const).map((k) => <option key={k} value={k}>{C.ruleKinds[k]}</option>)}</select>
+            <input aria-label={`${C.rate} ${i + 1}`} className={cn(cell, 'num w-20 text-end')} value={x.ratePct} onChange={(z) => set(i, 'ratePct', z.target.value)} dir="ltr" /><span className="text-fg-2">٪</span>
+            <input aria-label={`${C.cap} ${i + 1}`} placeholder={C.cap} className={cn(cell, 'num w-32 text-end')} value={x.cap ?? ''} onChange={(z) => set(i, 'cap', z.target.value)} dir="ltr" />
+            <button type="button" aria-label={C.removeRule} className="grid size-7 place-items-center rounded-md text-fg-2 hover:bg-surface-2 hover:text-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button>
+          </> : <><span className="num w-20 font-medium">{x.code}</span><span className="w-44">{C.ruleKinds[x.kind]}</span><span className="num">{x.ratePct}٪</span>{x.cap && <span className="num text-fg-2">≤ {x.cap}</span>}</>}
+        </li>))}</ul>
+      {rows.length === 0 && <p className="p-4 text-sm text-fg-2">{C.noRules}</p>}
+    </Panel>
+  );
+}
+
+function RevisionDialog({ c, onClose }: { c: Contract; onClose: () => void }) {
+  const { t } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const [kind, setKind] = useState('amendment'); const [amount, setAmount] = useState(''); const [reason, setReason] = useState('');
+  const [item, setItem] = useState({ code: '', description: '', unit: '', quantity: '', unitPrice: '' });
+  const withItem = item.code.trim() !== '';
+  const a = clean(amount);
+  const ok = /^-?\d{1,20}(\.\d{1,4})?$/.test(a) && reason.trim().length >= 5 && (!withItem || (!!item.description.trim() && !!item.unit.trim() && decRe.test(clean(item.quantity)) && decRe.test(clean(item.unitPrice))));
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={C.propose} description={C.proposeHelp} submitLabel={C.propose} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/contracts/${c.id}/revisions`, { body: { kind, amountChange: a, reason: reason.trim(), ...(withItem ? { items: [{ ...item, code: item.code.trim(), quantity: clean(item.quantity), unitPrice: clean(item.unitPrice) }] } : {}) } }); invalidate('contracts'); toast(C.proposed); onClose(); }}>
+      <SelectField label={C.revKind} value={kind} onChange={setKind} options={(['amendment', 'addendum', 'work-order', 'minutes'] as const).map((k) => ({ value: k, label: C.revKinds[k] }))} />
+      <TextField label={C.amountChange} value={amount} onChange={setAmount} dir="ltr" hint={C.amountChangeHint} />
+      <TextField label={C.reason} value={reason} onChange={setReason} />
+      <fieldset className="grid gap-2 rounded-xl border border-line p-3"><legend className="px-1 text-xs text-fg-2">{C.newItem}</legend>
+        <div className="grid grid-cols-2 gap-2"><TextField label={C.code} value={item.code} onChange={(v) => setItem({ ...item, code: v })} dir="ltr" optional /><TextField label={C.unit} value={item.unit} onChange={(v) => setItem({ ...item, unit: v })} optional /></div>
+        <TextField label={C.description} value={item.description} onChange={(v) => setItem({ ...item, description: v })} optional />
+        <div className="grid grid-cols-2 gap-2"><TextField label={C.quantity} value={item.quantity} onChange={(v) => setItem({ ...item, quantity: v })} dir="ltr" optional /><TextField label={C.unitPrice} value={item.unitPrice} onChange={(v) => setItem({ ...item, unitPrice: v })} dir="ltr" optional /></div>
+      </fieldset>
+    </FormDialog>
+  );
+}
+
+/* the certificate: the quantities to date and, beside them, the ladder of deductions the server will compute */
+function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const x = certId === 'new' ? null : c.certificates.find((k) => k.id === certId) ?? null;
+  const editable = certId === 'new' || x?.state === 'draft';
+  const [periodEnd, setPeriod] = useState(x?.periodEnd ?? today());
+  const [done, setDone] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.done ?? i.doneToDate])));
+  const [note, setNote] = useState('');
+  const prev = [...c.certificates].filter((k) => k.state === 'approved' && (!x || k.number < x.number)).pop();
+  const frozen = useResource((signal) => (x && x.state === 'approved' ? api<{ result: CertificateResult | null }>('GET', `/contracts/certificates/${x.id}/preview`, { signal }) : Promise.resolve(null)), [x?.id, x?.state]);
+  const prevResult = useResource((signal) => (prev ? api<{ result: CertificateResult | null }>('GET', `/contracts/certificates/${prev.id}/preview`, { signal }) : Promise.resolve(null)), [prev?.id]);
+  /* the same engine as the server: what this certificate will book */
+  const live = useMemo(() => {
+    if (c.pricesHidden) return null;
+    const pr = prevResult.data?.result ?? null;
+    return certificate({
+      items: c.items.map((i) => ({ code: i.code, unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice ?? '0', lumpSum: i.lumpSum })),
+      lines: c.items.map((i) => ({ code: i.code, done: clean(done[i.code] ?? '0') || '0' })),
+      previousLines: pr ? Object.fromEntries(pr.lines.map((l) => [l.code, l.amount])) : {}, previousDeductions: pr ? Object.fromEntries(pr.deductions.map((d) => [d.code, d.cumulative])) : {},
+      rules: c.rules, ceiling: c.ceiling, decimals: c.decimals, quantityAllowancePct: c.allowancePct,
+    });
+  }, [c, done, prevResult.data]);
+  const result = x?.state === 'approved' ? frozen.data?.result ?? null : live && 'result' in live ? live.result : null;
+  const issue = x?.state !== 'approved' && live && 'issue' in live ? live : null;
+  const lines = c.items.map((i) => ({ code: i.code, done: clean(done[i.code] ?? '0') || '0' }));
+  const linesOk = lines.every((l) => decRe.test(l.done));
+  const run = async (f: () => Promise<unknown>, ok: string) => { try { await f(); invalidate('contracts'); toast(ok); onClose(); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
+  const title = x ? fill(C.certN, { n: fmt.num(x.number) }) : C.newCert;
+  const footer = (
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+      {x?.state === 'draft' && c.can.prepare && <Button variant="secondary" disabled={!!issue || !linesOk} onClick={() => void run(async () => { await api('PUT', `/contracts/certificates/${x.id}`, { body: { periodEnd, lines, expectedVersion: x.version } }); const fresh = await api<Contract>('GET', `/contracts/${c.id}`); const v = fresh.certificates.find((k) => k.id === x.id)!.version; await api('POST', `/contracts/certificates/${x.id}/submit`, { body: { expectedVersion: v } }); }, C.submitted)} data-submit-cert><Send className="size-4" />{C.submit}</Button>}
+      {x?.state === 'submitted' && c.can.approve && !x.preparedByMe && <>
+        <input aria-label={C.decisionNote} placeholder={C.decisionNote} className="h-8 w-56 rounded-md border border-line-input bg-surface px-2 text-sm" value={note} onChange={(z) => setNote(z.target.value)} />
+        <Button variant="ghost" disabled={note.trim().length < 3} onClick={() => void run(() => api('POST', `/contracts/certificates/${x.id}/decision`, { body: { approve: false, note: note.trim(), expectedVersion: x.version } }), C.returned)} data-return-cert><Undo2 className="size-4" />{C.sendBack}</Button>
+        <Button disabled={!!issue} onClick={() => void run(() => api('POST', `/contracts/certificates/${x.id}/decision`, { body: { approve: true, note: note.trim() || null, expectedVersion: x.version } }), C.approved)} data-approve-cert><CheckCircle2 className="size-4" />{C.approve}</Button>
+      </>}
+      {x?.state === 'submitted' && x.preparedByMe && <span className="text-xs text-fg-2" data-not-yours>{C.notYoursCert}</span>}
+    </div>
+  );
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={title} description={x?.decisionNote ? fill(C.sentBackBecause, { n: x.decisionNote }) : C.certHelp}
+      submitLabel={certId === 'new' ? C.createCert : x?.state === 'draft' ? t.common.save : t.common.close} canSubmit={certId === 'new' || x?.state === 'draft' ? linesOk && !issue : true}
+      onSubmit={async () => {
+        if (certId === 'new') { await api('POST', `/contracts/${c.id}/certificates`, { body: { periodEnd, lines } }); invalidate('contracts'); toast(C.created); onClose(); return; }
+        if (x?.state === 'draft') { await api('PUT', `/contracts/certificates/${x.id}`, { body: { periodEnd, lines, expectedVersion: x.version } }); invalidate('contracts'); toast(t.common.saved); }
+        onClose();
+      }}>
+      <label className="grid gap-1 text-sm">{C.period}<input type="date" className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" value={periodEnd} onChange={(z) => setPeriod(z.target.value)} disabled={!editable} aria-label={C.period} dir="ltr" /></label>
+      <div className="grid gap-4 md:grid-cols-[1fr_17rem]">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-cert-lines>
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th><th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
+            <tbody>{c.items.map((i) => {
+              const line = result?.lines.find((l) => l.code === i.code);
+              const over = !!issue && issue.code === i.code;
+              return (
+                <tr key={i.code} className={cn('border-t border-line [&>td]:px-2 [&>td]:py-1', over && 'bg-[var(--warning-soft)]')} data-cert-line={i.code}>
+                  <td className="num">{i.code}</td><td className="max-w-[14rem] truncate">{i.description}</td>
+                  <td className="num text-end text-fg-2">{i.lumpSum ? '100٪' : fmt.dec(i.quantity)}</td>
+                  <td className="text-end">{editable ? <input aria-label={`${C.doneToDate} ${i.code}`} className={cn('num h-8 w-24 rounded-md border bg-surface px-2 text-end text-sm', over ? 'border-warning' : 'border-line-input')} value={done[i.code] ?? ''} onChange={(z) => setDone({ ...done, [i.code]: z.target.value })} dir="ltr" /> : <span className="num">{fmt.dec(x?.lines.find((l) => l.code === i.code)?.done ?? '0')}</span>}</td>
+                  {!c.pricesHidden && <td className="num text-end">{line ? fmt.dec(line.current) : '—'}</td>}
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+        <aside className="rounded-xl border border-line bg-surface-2/50 p-3 text-sm" data-ladder>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-fg-2">{C.ladder}</h3>
+          {issue ? <p className="text-sm text-warning" data-cert-issue={issue.issue}>{(C.issues as Record<string, string>)[issue.issue] ?? issue.issue}{issue.code ? ` (${issue.code})` : ''}</p>
+            : !result ? <p className="text-fg-2">{c.pricesHidden ? C.pricesHidden : '…'}</p> : (
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+              <dt className="text-fg-2">{C.grossToDate}</dt><dd className="num text-end" data-gross-to-date>{fmt.dec(result.gross.cumulative)}</dd>
+              <dt className="text-fg-2">{C.previous}</dt><dd className="num text-end"><span dir="ltr">−{fmt.dec(result.gross.previous)}</span></dd>
+              <dt className="font-medium">{C.thisCert}</dt><dd className="num text-end font-medium" data-gross-current>{fmt.dec(result.gross.current)}</dd>
+              {result.deductions.map((d) => (<div key={d.code} className="contents" data-ded={d.code}><dt className="text-fg-2">{d.kind === 'vat' ? '+' : '−'} {C.ruleKinds[d.kind]} <span className="num text-2xs">({fmt.dec(d.cumulative)})</span></dt><dd className="num text-end">{fmt.dec(d.current)}</dd></div>))}
+              <dt className="mt-1 border-t border-line pt-1 font-semibold">{c.direction === 'client' ? C.netReceivable : C.netPayable}</dt><dd className="num mt-1 border-t border-line pt-1 text-end font-semibold" data-net>{fmt.dec(result.net)}</dd>
+            </dl>)}
+          {!c.booksConnected && <p className="mt-2 text-2xs text-fg-2">{C.noBooksHelp}</p>}
+        </aside>
+      </div>
+      {footer}
+    </FormDialog>
+  );
+}

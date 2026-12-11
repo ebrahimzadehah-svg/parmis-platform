@@ -6,3 +6,4 @@ export { InvoiceService } from './application/invoice.service';
 export { PettyCashService } from './application/petty-cash.service';
 export { PaymentService } from './application/payment.service';
 export { AmortizationService } from './application/amortization.service';
+export { FinanceService } from './application/finance.service';

@@ -7,6 +7,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
+import { DEFAULT_ROLE_ACCOUNTS, type PostingRole } from '@pax/domain';
+export interface PostingDims { party?: string | null; project?: string | null; unit?: string | null; costCenter?: string | null; contract?: string | null }
+export interface PostingQualifiers { direction?: string | null; contractKind?: string | null; itemGroup?: string | null; currency?: string | null }
 import {
   FR_CHART, IR_CHART, checkChart, checkVoucher, checkVoucherStep, dn2iso, fiscalPeriods, j2dn, jMonthLen, kindOf, levelOf, natureOf, postable, reverseLines, statements, trialBalance, voucherTarget,
   type Account, type ChartStandard, type DetailUse, type FiscalCalendar, type PostedLine, type VoucherLine, type VoucherState, type VoucherStep, bookStandardOf, nextDue, voucherFilesChange } from '@pax/domain';
@@ -266,6 +269,57 @@ export class FinanceService {
     await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: 'draft', kind: 'system', source: `${b.sourceType}:${b.sourceKey}`, total: check.debit } });
     return id;
   }
+  /* ---------------------------------------------------------------- F-11a: requestPosting (ADR-090, AUD-009 §5.2)
+     The one command by which another module asks for a voucher: amounts by role, each role mapped to the company's
+     account (fin_posting_roles) or the default of its standard. Behind it the same systemVoucher: a draft the accountant
+     checks and posts, once per source (uq_fin_voucher_source), in the caller's transaction. Null when the legal entity
+     keeps no books here (the caller works on without them). */
+  async hasBooks(db: Kysely<any>, le: string): Promise<boolean> {
+    return !!(await db.selectFrom('fin_books').select('legal_entity_id').where('legal_entity_id', '=', toBin(le)).executeTakeFirst());
+  }
+  /* the account of a role: the company's most specific rule (a rule may be narrowed by direction, contract kind, item
+     group or currency; nulls match anything, the one with the most matching qualifiers wins), else the default of the
+     standard (internal audit X-04: room for the account determination trade and retail will need) */
+  async roleAccount(db: Kysely<any>, le: string, role: PostingRole, q: PostingQualifiers = {}): Promise<string> {
+    const book = await this.needBook(db, le);
+    const rules = await db.selectFrom('fin_posting_roles').selectAll().where('legal_entity_id', '=', toBin(le)).where('role', '=', role).execute() as Row[];
+    const keys = ['direction', 'contract_kind', 'item_group', 'currency'] as const;
+    const asked: Record<(typeof keys)[number], string | null | undefined> = { direction: q.direction, contract_kind: q.contractKind, item_group: q.itemGroup, currency: q.currency };
+    const fits = rules.filter((r) => keys.every((k) => r[k] === null || r[k] === undefined || r[k] === asked[k]))
+      .sort((a, b) => keys.filter((k) => b[k] !== null && b[k] !== undefined).length - keys.filter((k) => a[k] !== null && a[k] !== undefined).length);
+    return (fits[0]?.account as string | undefined) ?? DEFAULT_ROLE_ACCOUNTS[book.standard as 'ir' | 'fr'][role];
+  }
+  /* named dimensions placed in the account's detail levels (internal audit X-02): the caller says what it knows (the
+     party, project, unit, cost centre, contract), finance fills the levels the account uses, in that order of priority,
+     only with codes the books know */
+  private async placeDims(db: Kysely<any>, le: string, account: string, dims: PostingDims | undefined): Promise<(string | null)[]> {
+    if (!dims) return [];
+    const acc = await db.selectFrom('fin_accounts').select('details').where('legal_entity_id', '=', toBin(le)).where('code', '=', account).executeTakeFirst() as Row | undefined;
+    const uses = (typeof acc?.details === 'string' ? JSON.parse(acc.details) : acc?.details ?? []) as string[];
+    const wanted = [dims.party, dims.project, dims.contract, dims.unit, dims.costCenter].filter((x): x is string => !!x);
+    const known = wanted.length ? new Set((await db.selectFrom('fin_details').select('code').where('legal_entity_id', '=', toBin(le)).where('code', 'in', wanted).where('active', '=', true).execute()).map((x: Row) => x.code as string)) : new Set<string>();
+    const queue = wanted.filter((c) => known.has(c));
+    const out: (string | null)[] = [];
+    for (let k = 0; k < 4; k++) out.push(uses[k] && uses[k] !== 'none' && queue.length ? queue.shift()! : null);
+    while (out.length && out[out.length - 1] === null) out.pop();
+    return out;
+  }
+  async requestPosting(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, e: {
+    sourceModule: string; sourceType: string; sourceKey: string; date: string; description: string | null; reference: string | null; qualifiers?: PostingQualifiers;
+    /* currency and fxAmount (internal audit X-07): a line in a foreign currency on a currency account keeps its amount */
+    lines: { role: PostingRole; debit: string; credit: string; dims?: PostingDims; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null }[];
+  }): Promise<string | null> {
+    if (!(await this.hasBooks(trx, le))) return null;
+    const done = await trx.selectFrom('fin_vouchers').select('id').where('legal_entity_id', '=', toBin(le)).where('source_module', '=', e.sourceModule).where('source_type', '=', e.sourceType).where('source_key', '=', e.sourceKey).executeTakeFirst();
+    if (done) return fromBin(done.id);
+    const lines: LineInput[] = [];
+    for (const l of e.lines) {
+      const account = await this.roleAccount(trx, le, l.role, { ...e.qualifiers, currency: l.currency ?? e.qualifiers?.currency });
+      lines.push({ account, details: await this.placeDims(trx, le, account, l.dims), debit: l.debit, credit: l.credit, currency: l.currency ?? null, fxAmount: l.fxAmount ?? null, rate: l.rate ?? null, description: l.description ?? e.description });
+    }
+    return this.systemVoucher(trx, ctx, le, me, { date: e.date, description: e.description, reference: e.reference, sourceModule: e.sourceModule, sourceType: e.sourceType, sourceKey: e.sourceKey, lines });
+  }
+
   /* F-9l (AU-07): every writer of fin_allocations (receipt or payment allocation, cash discount, payment batch, netting)
      locks the invoices it settles, in id order, before it reads what is open, so two writers never both take the same
      open amount */

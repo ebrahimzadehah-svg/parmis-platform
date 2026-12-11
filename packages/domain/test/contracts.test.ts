@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { certificate, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import Decimal from 'decimal.js';
+
+/* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
+   advance of 2,000 recovered at 20 %, retention 10 %, insurance 5 %, tax withheld 3 %, VAT 10 % (sample rates) */
+const items: ContractItem[] = [{ code: 'A', unit: 'm3', quantity: '1000', unitPrice: '10' }];
+const rulesA: DeductionRule[] = [
+  { code: 'RET', kind: 'retention', ratePct: '10' }, { code: 'INS', kind: 'insurance', ratePct: '5' },
+  { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3' }, { code: 'VAT', kind: 'vat', ratePct: '10' },
+];
+const ok = (r: ReturnType<typeof certificate>): CertificateResult => { if ('issue' in r) throw new Error(r.issue); return r.result; };
+const ded = (r: CertificateResult) => Object.fromEntries(r.deductions.map((d) => [d.code, d.current]));
+const cum = (r: CertificateResult) => Object.fromEntries(r.deductions.map((d) => [d.code, d.cumulative]));
+
+describe('a certificate to the client (scenario A)', () => {
+  const c1 = ok(certificate({ items, lines: [{ code: 'A', done: '150' }], previousLines: {}, previousDeductions: {}, rules: rulesA, ceiling: '10000', decimals: 0 }));
+  it('certificate 1, 1,500 to date: deductions 150, 75, 300, 45, VAT 150, net 1,080', () => {
+    expect(c1.gross).toEqual({ cumulative: '1500', previous: '0', current: '1500' });
+    expect(ded(c1)).toEqual({ RET: '150', INS: '75', ADV: '300', WHT: '45', VAT: '150' });
+    expect(c1.net).toBe('1080');
+  });
+  it('its voucher by role balances: Dr receivable 1,080, retention 150, insurance 75, advance 300, tax 45; Cr revenue 1,500, VAT 150', () => {
+    const roles = certificateRoles('client', c1);
+    expect(roles.map((x) => `${x.role}:${x.debit}:${x.credit}`).sort()).toEqual([
+      'advance-received:300:0', 'contract-receivable:1080:0', 'contract-revenue:0:1500', 'insurance-receivable:75:0', 'retention-receivable:150:0', 'vat-output:0:150', 'wht-receivable:45:0']);
+    const sum = (k: 'debit' | 'credit') => roles.reduce((t, x) => t.plus(x[k]), new Decimal(0)).toString();
+    expect(sum('debit')).toBe('1650'); expect(sum('credit')).toBe('1650');
+  });
+  const c2 = ok(certificate({ items, lines: [{ code: 'A', done: '400' }], previousLines: { A: '1500' }, previousDeductions: cum(c1), rules: rulesA, ceiling: '10000', decimals: 0 }));
+  it('certificate 2, 4,000 to date: only the 2,500 difference: 250, 125, 500, 75, VAT 250, net 1,800; insurance to date 200, advance 800', () => {
+    expect(c2.gross.current).toBe('2500');
+    expect(ded(c2)).toEqual({ RET: '250', INS: '125', ADV: '500', WHT: '75', VAT: '250' });
+    expect(c2.net).toBe('1800');
+    expect(cum(c2)).toMatchObject({ INS: '200', ADV: '800' });
+  });
+  it('the advance is never recovered beyond what was advanced: 10,500 to date with an amendment of 500 recovers nothing more after 10,000', () => {
+    const at10k = ok(certificate({ items, lines: [{ code: 'A', done: '1000' }], previousLines: { A: '4000' }, previousDeductions: cum(c2), rules: rulesA, ceiling: '10000', decimals: 0 }));
+    expect(cum(at10k).ADV).toBe('2000');
+    const more: ContractItem[] = [...items, { code: 'B', unit: 'ls', quantity: '1', unitPrice: '500' }];
+    const at105 = ok(certificate({ items: more, lines: [{ code: 'A', done: '1000' }, { code: 'B', done: '1' }], previousLines: { A: '10000' }, previousDeductions: cum(at10k), rules: rulesA, ceiling: contractCeiling('10000', ['500']), decimals: 0 }));
+    expect(ded(at105).ADV).toBe('0');
+    expect(ded(at105).RET).toBe('50');
+  });
+  it('beyond the ceiling without an amendment: over-ceiling; beyond an item\'s quantity: over-quantity', () => {
+    const more: ContractItem[] = [...items, { code: 'B', unit: 'ls', quantity: '1', unitPrice: '600' }];
+    expect(certificate({ items: more, lines: [{ code: 'A', done: '1000' }, { code: 'B', done: '1' }], previousLines: {}, previousDeductions: {}, rules: rulesA, ceiling: '10000', decimals: 0 })).toEqual({ issue: 'over-ceiling' });
+    expect(certificate({ items, lines: [{ code: 'A', done: '1001' }], previousLines: {}, previousDeductions: {}, rules: rulesA, ceiling: '20000', decimals: 0 })).toEqual({ issue: 'over-quantity', code: 'A' });
+    /* an allowance on the quantity, if the contract gives one */
+    expect('result' in certificate({ items, lines: [{ code: 'A', done: '1050' }], previousLines: {}, previousDeductions: {}, rules: rulesA, ceiling: '20000', decimals: 0, quantityAllowancePct: '5' })).toBe(true);
+  });
+  it('an item not in the contract, a negative quantity, a lump sum beyond 100 % or a bad rule is refused', () => {
+    expect(certificate({ items, lines: [{ code: 'Z', done: '1' }], previousLines: {}, previousDeductions: {}, rules: [], ceiling: '1', decimals: 0 })).toEqual({ issue: 'unknown-item', code: 'Z' });
+    expect(certificate({ items, lines: [{ code: 'A', done: '-1' }], previousLines: {}, previousDeductions: {}, rules: [], ceiling: '1', decimals: 0 })).toEqual({ issue: 'quantity', code: 'A' });
+    expect(certificate({ items: [{ code: 'L', unit: 'ls', quantity: '1', unitPrice: '100', lumpSum: true }], lines: [{ code: 'L', done: '101' }], previousLines: {}, previousDeductions: {}, rules: [], ceiling: '1000', decimals: 0 })).toEqual({ issue: 'quantity', code: 'L' });
+    expect(certificate({ items, lines: [{ code: 'A', done: '1' }], previousLines: {}, previousDeductions: {}, rules: [{ code: 'X', kind: 'other', ratePct: '101' }], ceiling: '100', decimals: 0 })).toEqual({ issue: 'rule' });
+  });
+  it('a lump-sum item goes by its percentage done', () => {
+    const r = ok(certificate({ items: [{ code: 'L', unit: 'ls', quantity: '1', unitPrice: '2000', lumpSum: true }], lines: [{ code: 'L', done: '35' }], previousLines: {}, previousDeductions: {}, rules: [], ceiling: '2000', decimals: 0 }));
+    expect(r.gross.cumulative).toBe('700');
+  });
+});
+
+describe('a certificate from a subcontractor (scenario B: insurance 5 % only)', () => {
+  const rulesB: DeductionRule[] = [{ code: 'INS', kind: 'insurance', ratePct: '5' }];
+  const sub: ContractItem[] = [{ code: 'P', unit: 'm', quantity: '100', unitPrice: '10' }];
+  const b1 = ok(certificate({ items: sub, lines: [{ code: 'P', done: '60' }], previousLines: {}, previousDeductions: {}, rules: rulesB, ceiling: '1000', decimals: 0 }));
+  it('600 to date: Dr cost 600, Cr payable 570, Cr insurance deposit 30', () => {
+    expect(certificateRoles('subcontract', b1).map((x) => `${x.role}:${x.debit}:${x.credit}`).sort()).toEqual(['contract-cost:600:0', 'contract-payable:0:570', 'insurance-payable:0:30']);
+  });
+  const b2 = ok(certificate({ items: sub, lines: [{ code: 'P', done: '100' }], previousLines: { P: '600' }, previousDeductions: cum(b1), rules: rulesB, ceiling: '1000', decimals: 0 }));
+  it('1,000 to date: only the 400 difference: payable 380, deposit 20 (50 to date)', () => {
+    expect(certificateRoles('subcontract', b2).map((x) => `${x.role}:${x.debit}:${x.credit}`).sort()).toEqual(['contract-cost:400:0', 'contract-payable:0:380', 'insurance-payable:0:20']);
+    expect(cum(b2).INS).toBe('50');
+  });
+  it('a correction down to 900: the difference goes back: payable 95 and deposit 5 debited, cost 100 credited', () => {
+    const b3 = ok(certificate({ items: sub, lines: [{ code: 'P', done: '90' }], previousLines: { P: '1000' }, previousDeductions: cum(b2), rules: rulesB, ceiling: '1000', decimals: 0 }));
+    expect(b3.net).toBe('-95');
+    expect(certificateRoles('subcontract', b3).map((x) => `${x.role}:${x.debit}:${x.credit}`).sort()).toEqual(['contract-cost:0:100', 'contract-payable:95:0', 'insurance-payable:5:0']);
+  });
+  it('an item left out of a later certificate keeps its amount to date', () => {
+    const two: ContractItem[] = [...sub, { code: 'Q', unit: 'm', quantity: '10', unitPrice: '10' }];
+    const r = ok(certificate({ items: two, lines: [{ code: 'Q', done: '5' }], previousLines: { P: '600' }, previousDeductions: cum(b1), rules: rulesB, ceiling: '2000', decimals: 0 }));
+    expect(r.gross).toEqual({ cumulative: '650', previous: '600', current: '50' });
+  });
+});
+
+describe('rounding once on the amount to date', () => {
+  it('three certificates of 333.33 at 10 % with two decimals deduct 33.33, 33.34, 33.33 (to date 33.33, 66.67, 100.00), never drifting', () => {
+    const r = { code: 'R', kind: 'retention' as const, ratePct: '10' };
+    expect([333.33, 666.67, 1000].map((g) => deductionToDate(r, new Decimal(g), 2).toString())).toEqual(['33.33', '66.67', '100']);
+  });
+});
