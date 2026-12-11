@@ -169,7 +169,7 @@ export class PosService {
       if (b.date < day(st.date)) throw new ProblemException(400, 'validation', 'On or after the settlement', {}, [{ path: 'date', message: 'date' }]);
       const v = await trx.selectFrom('fin_vouchers').select(['id', 'state']).where('id', '=', st.voucher_id).executeTakeFirst() as Row | undefined;
       const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', st.voucher_id).orderBy('seq').execute() as Row[];
-      if (lines.length && await trx.selectFrom('fin_bank_matches').select('id').where('voucher_line_id', 'in', lines.map((l) => l.id)).executeTakeFirst()) throw new ProblemException(409, 'pos-reconciled', 'The bank line of this settlement is reconciled: undo the match first');
+      if (lines.length && (await trx.selectFrom('fin_bank_matches').select('id').where('voucher_line_id', 'in', lines.map((l) => l.id)).executeTakeFirst() || await trx.selectFrom('fin_bank_group_lines').select('id').where('side', '=', 'book').where('line_id', 'in', lines.map((l) => l.id)).executeTakeFirst())) throw new ProblemException(409, 'pos-reconciled', 'The bank line of this settlement is reconciled: undo the match first');
       let vid: string | null = null;
       if (v && v.state !== 'void') {
         const term = await trx.selectFrom('fin_pos_terminals').select('code').where('id', '=', st.terminal_id).executeTakeFirst() as Row;

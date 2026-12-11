@@ -3374,6 +3374,28 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const rec2 = await br.reconciliation(ctxOf(planner), le, b01.id, '2026-05-31', '11450000');
       record('bank reconciliation: unmatched and matched again by hand; different amounts or a line already matched are refused (ADR-065)',
         wrongPair === 'amounts-differ' && twice === 'invalid-state' && rec2.matched === 3 && rec2.matchedLines.some((x) => x.id === wd.id && x.method === 'manual'), `${wrongPair} ${twice}`);
+      /* ---------- F-9i (TR-15): the bank paid the cheque of 400,000 in two parts; interest the books do not have; the fee booked from its line ---------- */
+      await br.import(ctxOf(rep2), le, b01.id, 'june.tsv', 'date\tamount\tdescription\treference\n2026-05-29\t-150000\tCheque part 1\t100245\n2026-05-29\t-250000\tCheque part 2\t100245\n2026-05-31\t1200\tInterest\t\n', { ...stMap, delimiter: '\t' as const });
+      const rec3 = await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-05-31', null);
+      const part = (a: string) => rec3.openStatement.find((x) => x.amount === a)!;
+      const cheque = rec3.openBook.find((x) => x.amount === '-400000')!;
+      const feeLine = part('-50000');
+      const badGroup = await slug(br.matchGroup(ctxOf(rep2), le, b01.id, { statementLineIds: [part('-150000').id, feeLine.id], voucherLineIds: [cheque.id] }));
+      const oneSide = await slug(br.matchGroup(ctxOf(rep2), le, b01.id, { statementLineIds: [part('-150000').id], voucherLineIds: [] }));
+      const grp = await br.matchGroup(ctxOf(rep2), le, b01.id, { statementLineIds: [part('-150000').id, part('-250000').id], voucherLineIds: [cheque.id] });
+      const grpAgain = await slug(br.matchGroup(ctxOf(rep2), le, b01.id, { statementLineIds: [part('-150000').id], voucherLineIds: [cheque.id] }));
+      const booked = await br.bookLine(ctxOf(rep2), le, b01.id, feeLine.id, { account: '621002' });
+      const bookedTwice = await slug(br.bookLine(ctxOf(rep2), le, b01.id, feeLine.id, { account: '621002' }));
+      const feeV = await fin.voucher(ctxOf(pm), booked.voucherId);
+      await fin.step(ctxOf(planner), booked.voucherId, 'check', null, await vv(booked.voucherId)); await fin.step(ctxOf(pm), booked.voucherId, 'post', null, await vv(booked.voucherId));
+      await br.autoMatchNow(ctxOf(rep2), le, b01.id);
+      const rec4 = await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-05-31', null);
+      record('bank reconciliation: a cheque of 400,000 the bank paid in two parts is matched as one group, not with lines of another total nor a line already in a group; the bank fee is booked from its statement line once (fee debited, bank credited) and, posted, matches it; the interest stays open as credited by the bank and not in the books (F-9i TR-15)',
+          badGroup === 'amounts-differ' && oneSide === 'invalid-state' && !!grp.id && grpAgain === 'invalid-state' && bookedTwice === 'bank-line-booked'
+            && feeV.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`).sort().join() === '111001:0:50000,621002:50000:0'
+            && rec4.openBook.length === 0 && rec4.openStatement.map((x) => x.amount).join() === '1200' && rec4.groups.length === 1 && rec4.groups[0]!.statement.length === 2
+            && rec4.statementGroups.bankIn.total === '1200' && rec4.statementGroups.outstanding.total === '0',
+          JSON.stringify({ badGroup, oneSide, grp: !!grp.id, grpAgain, bookedTwice, fee: feeV.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`), ob: rec4.openBook.map((x) => x.amount), os: rec4.openStatement.map((x) => x.amount), groups: rec4.groups.length, sg: rec4.statementGroups }));
       /* ---------- F-3a: parties, invoices, taxes and deductions, settlement, aging (ADR-066) ---------- */
       const { InvoiceService } = await import('./modules/finance/application/invoice.service');
       const iv = app.get(InvoiceService);

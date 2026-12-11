@@ -3,13 +3,16 @@
    posted lines of the bank's ledger account and detail (automatically after each import and on request; by hand with
    the same amount). The reconciliation at a date shows the book balance, what is open on each side and the bank
    balance it implies against the statement's. Nothing is booked silently: an open bank line is booked as a treasury
-   receipt or payment, and matches once its voucher is posted. Right: finance.treasury.write. Rules: @pax/domain. */
+   receipt or payment, and matches once its voucher is posted. Right: finance.treasury.write. Rules: @pax/domain.
+   F-9i (TR-15): many statement lines with many book lines as one group of the same total; a statement line the books do
+   not have (a fee, interest) booked from here as a draft voucher, once, that matches when posted; the reconciliation
+   statement grouped (deposits in transit, cheques not yet paid, credits and debits of the bank not in the books). */
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoMatch, readStatement, reconcile, type StatementMapping } from '@pax/domain';
+import { autoMatch, groupMatchIssue, postable, readStatement, reconcile, reconciliationGroups, statementBookingLines, type StatementMapping } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -79,14 +82,19 @@ export class BankReconciliationService {
 
   /* the open lines of each side of a bank, up to a date (both sides) */
   private async sides(db: Kysely<any>, le: string, t: Row, at: string | null) {
-    let st = db.selectFrom('fin_statement_lines as s').leftJoin('fin_bank_matches as m', 'm.statement_line_id', 's.id').select(['s.id', 's.date', 's.amount', 's.description', 's.reference', 'm.voucher_line_id as matchedTo', 'm.method']).where('s.treasury_id', '=', t.id);
+    let st = db.selectFrom('fin_statement_lines as s').leftJoin('fin_bank_matches as m', 'm.statement_line_id', 's.id').select(['s.id', 's.date', 's.amount', 's.description', 's.reference', 's.booked_voucher_id', 'm.voucher_line_id as matchedTo', 'm.method']).where('s.treasury_id', '=', t.id);
     if (at) st = st.where('s.date', '<=', at);
     let bk = db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').leftJoin('fin_bank_matches as m', 'm.voucher_line_id', 'l.id')
       .select(['l.id', 'v.date', 'l.debit', 'l.credit', 'l.description', 'v.reference', 'v.number', 'v.description as vdesc', 'v.id as voucherId', 'm.statement_line_id as matchedTo'])
       .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('l.account', '=', t.ledger_account).where('l.d1', '=', t.code);
     if (at) bk = bk.where('v.date', '<=', at);
-    const statement = (await st.orderBy('s.date').execute()).map((x: Row) => ({ id: fromBin(x.id), date: day(x.date), amount: dec(x.amount).toString(), description: x.description ?? null, reference: x.reference ?? null, matchedTo: x.matchedTo ? fromBin(x.matchedTo) : null, method: x.method ?? null }));
-    const book = (await bk.orderBy('v.date').execute()).map((x: Row) => ({ id: fromBin(x.id), date: day(x.date), amount: dec(x.debit).minus(dec(x.credit)).toString(), description: x.description ?? x.vdesc ?? null, reference: x.reference ?? null, number: x.number === null ? null : Number(x.number), voucherId: fromBin(x.voucherId), matchedTo: x.matchedTo ? fromBin(x.matchedTo) : null }));
+    /* the lines matched in a group (F-9i) count as matched, to "group:<id>" */
+    const gl = await db.selectFrom('fin_bank_group_lines as g').innerJoin('fin_bank_match_groups as m', 'm.id', 'g.group_id').select(['g.side', 'g.line_id', 'g.group_id']).where('m.treasury_id', '=', t.id).execute() as Row[];
+    const inGroup = new Map(gl.map((g) => [`${g.side}:${fromBin(g.line_id)}`, `group:${fromBin(g.group_id)}`]));
+    const statement = (await st.orderBy('s.date').execute()).map((x: Row) => ({ id: fromBin(x.id), date: day(x.date), amount: dec(x.amount).toString(), description: x.description ?? null, reference: x.reference ?? null, matchedTo: x.matchedTo ? fromBin(x.matchedTo) : null as string | null, method: x.method ?? null, bookedVoucherId: x.booked_voucher_id ? fromBin(x.booked_voucher_id) : null }));
+    const book = (await bk.orderBy('v.date').execute()).map((x: Row) => ({ id: fromBin(x.id), date: day(x.date), amount: dec(x.debit).minus(dec(x.credit)).toString(), description: x.description ?? x.vdesc ?? null, reference: x.reference ?? null, number: x.number === null ? null : Number(x.number), voucherId: fromBin(x.voucherId), matchedTo: x.matchedTo ? fromBin(x.matchedTo) : null as string | null }));
+    for (const x of statement) if (!x.matchedTo) { const g = inGroup.get(`statement:${x.id}`); if (g) x.matchedTo = g; }
+    for (const x of book) if (!x.matchedTo) { const g = inGroup.get(`book:${x.id}`); if (g) x.matchedTo = g; }
     return { statement, book };
   }
 
@@ -139,9 +147,70 @@ export class BankReconciliationService {
       bank: { id: fromBin(t.id), code: t.code, name: t.name }, at, decimals: bookInfo.decimals,
       bookBalance: fx(bookBalance.toString()), implied: fx(rec.implied), statementBalance, difference: rec.difference === null ? null : fx(rec.difference),
       matched: statement.filter((x) => x.matchedTo).length, openBook, openStatement,
-      matchedLines: statement.filter((x) => x.matchedTo).slice(-200).map((s) => ({ ...s, book: book.find((b) => b.id === s.matchedTo) ?? null })),
+      matchedLines: statement.filter((x) => x.matchedTo && !x.matchedTo.startsWith('group:')).slice(-200).map((s) => ({ ...s, book: book.find((b) => b.id === s.matchedTo) ?? null })),
+      /* F-9i: the groups, each with its lines of both sides; the reconciliation statement */
+      groups: [...new Set(statement.map((x) => x.matchedTo).filter((m): m is string => !!m?.startsWith('group:')))].slice(-100).map((g) => ({ id: g.slice(6), statement: statement.filter((x) => x.matchedTo === g), book: book.filter((x) => x.matchedTo === g) })),
+      statementGroups: (({ inTransit, outstanding, bankIn, bankOut }) => ({ inTransit: { ...inTransit, total: fx(inTransit.total) }, outstanding: { ...outstanding, total: fx(outstanding.total) }, bankIn: { ...bankIn, total: fx(bankIn.total) }, bankOut: { ...bankOut, total: fx(bankOut.total) } }))(reconciliationGroups(openBook, openStatement)),
       imports: imports.map((i: Row) => ({ id: fromBin(i.id), fileName: i.file_name, at: String(i.created_at), summary: json<StatementSummary>(i.summary) })),
       can: { write: r.treasury },
     };
+  }
+
+  /* ---------------------------------------------------------------- F-9i (TR-15) */
+  /* many statement lines with many book lines of this bank, all open, the same total, as one group */
+  async matchGroup(ctx: RequestContext, le: string, treasuryId: string, b: { statementLineIds: string[]; voucherLineIds: string[]; note?: string | null }): Promise<{ id: string }> {
+    const { r, t } = await this.bank(ctx, le, treasuryId, true);
+    return r.db.transaction().execute(async (trx) => {
+      /* the bank's lines are read inside the transaction, under a lock on the bank, so two groups cannot take one line */
+      await trx.selectFrom('fin_treasury_accounts').select('id').where('id', '=', t.id).forUpdate().executeTakeFirst();
+      const { statement, book } = await this.sides(trx, le, t, null);
+      const sIds = [...new Set(b.statementLineIds)]; const bIds = [...new Set(b.voucherLineIds)];
+      const ss = sIds.map((id) => statement.find((x) => x.id === id)); const bs = bIds.map((id) => book.find((x) => x.id === id));
+      if (ss.some((x) => !x) || bs.some((x) => !x)) throw new ProblemException(404, 'not-found', 'Not a line of this bank');
+      if ([...ss, ...bs].some((x) => x!.matchedTo)) throw new ProblemException(409, 'invalid-state', 'One of these lines is already matched');
+      const issue = groupMatchIssue(ss.map((x) => x!.amount), bs.map((x) => x!.amount));
+      if (issue) throw new ProblemException(409, issue === 'sides' ? 'invalid-state' : 'amounts-differ', issue === 'sides' ? 'At least one line of each side' : 'The two totals differ');
+      const id = uuidv7();
+      const total = ss.reduce((a, x) => a.plus(x!.amount), new Decimal(0)).toString();
+      await trx.insertInto('fin_bank_match_groups').values({ id: toBin(id), treasury_id: t.id, total, note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('fin_bank_group_lines').values([...sIds.map((l) => ({ side: 'statement', l })), ...bIds.map((l) => ({ side: 'book', l }))].map((x) => ({ id: toBin(uuidv7()), group_id: toBin(id), side: x.side, line_id: toBin(x.l), created_by: toBin(r.me), updated_by: toBin(r.me) }))).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.bank.group-matched', objectModule: 'finance', objectType: 'bank-match', objectId: id, changes: { bank: t.code, statement: sIds, book: bIds, total } });
+      return { id };
+    });
+  }
+  async unmatchGroup(ctx: RequestContext, le: string, treasuryId: string, groupId: string): Promise<void> {
+    const { r, t } = await this.bank(ctx, le, treasuryId, true);
+    const g = await r.db.selectFrom('fin_bank_match_groups').select('id').where('treasury_id', '=', t.id).where('id', '=', toBin(groupId)).executeTakeFirst();
+    if (!g) throw new ProblemException(404, 'not-found', 'Not a group of this bank');
+    await r.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('fin_bank_group_lines').where('group_id', '=', g.id).execute();
+      await trx.deleteFrom('fin_bank_match_groups').where('id', '=', g.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.bank.group-unmatched', objectModule: 'finance', objectType: 'bank-match', objectId: groupId, changes: { bank: t.code } });
+    });
+  }
+
+  /* a statement line the books do not have (a fee, interest): a draft voucher on the bank and the account given, once;
+     it matches the line once it is posted (automatic matching: same amount and date) */
+  async bookLine(ctx: RequestContext, le: string, treasuryId: string, statementLineId: string, b: { account: string; details?: (string | null)[]; description?: string | null }): Promise<{ voucherId: string }> {
+    const { r, book, t } = await this.bank(ctx, le, treasuryId, true);
+    const acc = await r.db.selectFrom('fin_accounts').select(['active']).where('legal_entity_id', '=', toBin(le)).where('code', '=', b.account).executeTakeFirst();
+    if (!acc?.active || !postable(b.account, book.standard)) throw new ProblemException(400, 'validation', 'An active account of the last level', {}, [{ path: 'account', message: 'unknown' }]);
+    return r.db.transaction().execute(async (trx) => {
+      const s = await trx.selectFrom('fin_statement_lines as s').leftJoin('fin_bank_matches as m', 'm.statement_line_id', 's.id').select(['s.id', 's.date', 's.amount', 's.description', 's.reference', 's.booked_voucher_id', 'm.id as mid']).where('s.treasury_id', '=', t.id).where('s.id', '=', toBin(statementLineId)).forUpdate().executeTakeFirst() as Row | undefined;
+      if (!s) throw new ProblemException(404, 'not-found', 'Not a line of this bank');
+      const inGroup = await trx.selectFrom('fin_bank_group_lines').select('id').where('side', '=', 'statement').where('line_id', '=', s.id).executeTakeFirst();
+      if (s.mid || inGroup) throw new ProblemException(409, 'invalid-state', 'This line is matched already');
+      if (s.booked_voucher_id) {
+        const v = await trx.selectFrom('fin_vouchers').select('state').where('id', '=', s.booked_voucher_id).executeTakeFirst();
+        if (v && v.state !== 'void') throw new ProblemException(409, 'bank-line-booked', 'This line is booked already: post its voucher, then match');
+      }
+      const text = (b.description?.trim() || s.description || s.reference || t.code).slice(0, 500);
+      const lines = statementBookingLines(dec(s.amount).toString(), { account: t.ledger_account, details: [t.code] }, { account: b.account, details: b.details ?? [] }, text);
+      if (!lines) throw new ProblemException(400, 'validation', 'A line with an amount', {}, [{ path: 'amount', message: 'zero' }]);
+      const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: day(s.date), description: text, reference: s.reference ?? null, lines, sourceType: 'bank-statement-line', sourceKey: fromBin(s.id) });
+      await trx.updateTable('fin_statement_lines').set({ booked_voucher_id: toBin(vid), updated_by: toBin(r.me) }).where('id', '=', s.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.bank.line-booked', objectModule: 'finance', objectType: 'bank-statement-line', objectId: statementLineId, changes: { bank: t.code, account: b.account, amount: dec(s.amount).toString(), voucher: vid } });
+      return { voucherId: vid };
+    });
   }
 }

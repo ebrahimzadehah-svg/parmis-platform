@@ -96,3 +96,36 @@ export function reconcile(bookBalance: string, openBook: readonly { amount: stri
   const implied = new D(bookBalance).minus(sum(openBook)).plus(sum(openStatement));
   return { implied: implied.toString(), difference: statementBalance === null ? null : new D(statementBalance).minus(implied).toString() };
 }
+
+/* ---------------------------------------------------------------- F-9i (TR-15) */
+export type GroupIssue = 'sides' | 'amounts';
+/* many statement lines with many book lines: at least one of each, and the same total to the last decimal */
+export function groupMatchIssue(statement: readonly string[], book: readonly string[]): GroupIssue | null {
+  if (!statement.length || !book.length) return 'sides';
+  const sum = (xs: readonly string[]) => xs.reduce((a, x) => a.plus(x), new D(0));
+  return sum(statement).eq(sum(book)) ? null : 'amounts';
+}
+
+/* booking a statement line the books do not have (a bank fee, interest): money in debits the bank and credits the
+   account given; money out debits the account and credits the bank */
+export function statementBookingLines(amount: string, bank: { account: string; details: (string | null)[] }, other: { account: string; details: (string | null)[] }, description: string | null): { account: string; details: (string | null)[]; debit: string; credit: string; description: string | null }[] | null {
+  const a = new D(amount);
+  if (a.isZero()) return null;
+  const abs = a.abs().toString();
+  const d4 = (d: (string | null)[]) => [0, 1, 2, 3].map((i) => d[i] ?? null);
+  return a.gt(0)
+    ? [{ account: bank.account, details: d4(bank.details), debit: abs, credit: '0', description }, { account: other.account, details: d4(other.details), debit: '0', credit: abs, description }]
+    : [{ account: other.account, details: d4(other.details), debit: abs, credit: '0', description }, { account: bank.account, details: d4(bank.details), debit: '0', credit: abs, description }];
+}
+
+export interface RecItem { id: string; date: string; amount: string }
+export interface RecGroup { items: RecItem[]; total: string }
+/* the reconciliation statement: the book balance, less deposits the bank has not yet credited, plus payments (cheques)
+   it has not yet paid, plus what the bank credited and the books do not have, less what it debited: the bank balance */
+export function reconciliationGroups(openBook: readonly RecItem[], openStatement: readonly RecItem[]): { inTransit: RecGroup; outstanding: RecGroup; bankIn: RecGroup; bankOut: RecGroup } {
+  const g = (xs: readonly RecItem[]): RecGroup => ({ items: [...xs], total: xs.reduce((a, x) => a.plus(x.amount), new D(0)).toString() });
+  return {
+    inTransit: g(openBook.filter((x) => new D(x.amount).gt(0))), outstanding: g(openBook.filter((x) => new D(x.amount).lt(0))),
+    bankIn: g(openStatement.filter((x) => new D(x.amount).gt(0))), bankOut: g(openStatement.filter((x) => new D(x.amount).lt(0))),
+  };
+}

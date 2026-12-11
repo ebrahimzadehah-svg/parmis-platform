@@ -166,4 +166,11 @@ export class TreasuryController {
 
   @Post('entities/:le/banks/:bank/unmatch') @Authenticated() @HttpCode(204)
   async unmatch(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(z.strictObject({ statementLineId: uuid }))) b: { statementLineId: string }) { await this.rec.unmatch(ctx, le, bank, b.statementLineId); }
+  /* F-9i (TR-15) */
+  @Post('entities/:le/banks/:bank/match-group') @Authenticated()
+  matchGroup(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(z.strictObject({ statementLineIds: z.array(uuid).min(1).max(200), voucherLineIds: z.array(uuid).min(1).max(200), note: z.string().trim().max(500).nullable().optional() }))) b: { statementLineIds: string[]; voucherLineIds: string[]; note?: string | null }) { return this.rec.matchGroup(ctx, le, bank, b); }
+  @Post('entities/:le/banks/:bank/unmatch-group') @Authenticated() @HttpCode(204)
+  async unmatchGroup(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Body(new ZodPipe(z.strictObject({ groupId: uuid }))) b: { groupId: string }) { await this.rec.unmatchGroup(ctx, le, bank, b.groupId); }
+  @Post('entities/:le/banks/:bank/statement-lines/:line/book') @Authenticated()
+  bookLine(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('bank', new ZodPipe(uuid)) bank: string, @Param('line', new ZodPipe(uuid)) line: string, @Body(new ZodPipe(z.strictObject({ account: code, details: dets, description: z.string().trim().max(500).nullable().optional() }))) b: { account: string; details?: (string | null)[]; description?: string | null }) { return this.rec.bookLine(ctx, le, bank, line, b); }
 }

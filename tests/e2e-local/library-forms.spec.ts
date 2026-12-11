@@ -329,8 +329,8 @@ test('bank reconciliation: the difference, a match by hand, a statement previewe
   let pair: unknown = null;
   await page.route('**/v1/finance/entities/le1/banks/*/match', async (r) => { pair = r.request().postDataJSON(); await r.fulfill({ status: 204 }); });
   await expect(page.locator('[data-match]')).toHaveCount(0);
-  await page.locator('[data-statement-line="-400000"] input[type=radio]').check();
-  await page.locator('[data-book-line="-400000"] input[type=radio]').check();
+  await page.locator('[data-statement-line="-400000"] input[type=checkbox]').check();
+  await page.locator('[data-book-line="-400000"] input[type=checkbox]').check();
   await page.locator('[data-match]').click();
   await expect.poll(() => pair).toEqual({ statementLineId: '00000000-0000-7000-8000-0000000000s8', voucherLineId: '00000000-0000-7000-8000-0000000000k1' });
   const bodies: string[] = [];
