@@ -3516,6 +3516,35 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           && dV.lines.map((l) => `${l.account}:${l.details[0] ?? ''}:${l.debit}:${l.credit}`).join() === '621104::20000:0,111201:C-010:0:20000'
           && badLayout === 'validation' && layoutDenied === 'permission-denied' && lay?.fields.amount?.start === 135,
         JSON.stringify({ accDisc, overDisc, staleDisc, open: dAfter.open, lines: dV.lines.map((l) => `${l.account}:${l.details[0] ?? ''}:${l.debit}:${l.credit}`), badLayout, layoutDenied, lay: lay?.fields.amount }));
+      /* ---------- F-9k (TR-28): a request paid in two stages; held and released; a batch beyond the bank's balance ---------- */
+      const prK = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '600000', dueDate: '2026-06-30', reason: 'Scaffolding in two stages', invoiceIds: [] });
+      await pay.decide(ctxOf(pm), prK.id, true, null, await prv(prK.id));
+      const reqK = async () => (await pay.requests(ctxOf(pm), le)).items.find((x) => x.id === prK.id)!;
+      const stage1 = await pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, lines: [{ requestId: prK.id, amount: '250000' }] });
+      const afterS1 = await reqK();
+      const tooMuch = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, lines: [{ requestId: prK.id, amount: '350001' }] }));
+      await pay.hold(ctxOf(pm), prK.id, { hold: true, reason: 'Missing delivery note', expectedVersion: (await reqK()).version });
+      const whileHeld = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, lines: [{ requestId: prK.id }] }));
+      await pay.hold(ctxOf(pm), prK.id, { hold: false, expectedVersion: (await reqK()).version });
+      const stage2 = await pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, lines: [{ requestId: prK.id }] });
+      const afterS2 = await reqK();
+      const bv = async (id: string) => (await pay.batches(ctxOf(rep2), le)).items.find((x) => x.id === id)!.version;
+      await pay.exportFile(ctxOf(rep2), stage1.id);
+      await pay.markPaid(ctxOf(rep2), stage1.id, { date: '2026-06-10', expectedVersion: await bv(stage1.id) });
+      const afterPay1 = await reqK();
+      await pay.exportFile(ctxOf(rep2), stage2.id);
+      await pay.markPaid(ctxOf(rep2), stage2.id, { date: '2026-06-20', expectedVersion: await bv(stage2.id) });
+      const afterPay2 = await reqK();
+      /* far beyond the bank: refused, and not overridden by the treasurer */
+      const prBig = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '90000000000', dueDate: '2026-06-30', reason: 'Plant purchase', invoiceIds: [] });
+      await pay.decide(ctxOf(pm), prBig.id, true, null, await prv(prBig.id));
+      const noFunds = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [prBig.id] }));
+      const noOverride = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [prBig.id], overrideReason: 'credit line agreed' }));
+      record('payments: a request of 600,000 is paid in two stages, 250,000 then the 350,000 left (never more than is left); held with a reason it takes no stage until released; paid once its stages add up; a batch beyond the bank\'s balance less the batches not yet paid is refused, and the treasurer does not override it (F-9k TR-28)',
+        afterS1.state === 'approved' && afterS1.remaining === '350000' && tooMuch === 'batch-refused' && whileHeld === 'batch-refused' && afterS2.state === 'batched' && afterS2.remaining === '0'
+          && afterPay1.paidAmount === '250000' && afterPay1.state === 'batched' && afterPay2.paidAmount === '600000' && afterPay2.state === 'paid'
+          && noFunds === 'insufficient-funds' && noOverride === 'permission-denied',
+        JSON.stringify({ s1: [afterS1.state, afterS1.remaining], tooMuch, whileHeld, s2: [afterS2.state, afterS2.remaining], p1: [afterPay1.paidAmount, afterPay1.state], p2: [afterPay2.paidAmount, afterPay2.state], noFunds, noOverride }));
       const prB = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '7000', dueDate: '2026-06-05', reason: 'Transport', invoiceIds: [] });
       await pay.decide(ctxOf(pm), prB.id, true, null, await prv(prB.id));
       await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR820540102680020817909002', paymentDays: 30 });

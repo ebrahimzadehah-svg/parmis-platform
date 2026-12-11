@@ -424,10 +424,10 @@ test('payments: approve a request, make a batch without the payee whose bank cha
   await page.route('**/v1/finance/entities/le1/payment-batches', async (r) => { if (r.request().method() === 'POST') { batch = r.request().postDataJSON(); await r.fulfill({ status: 201, body: '{"id":"x","number":2}', contentType: 'application/json' }); } else await r.fallback(); });
   await page.locator('[data-new-batch]').click();
   const dlg = page.getByRole('dialog');
-  await expect(dlg.locator('[data-batch-requests] input').nth(1)).toBeDisabled();
-  await dlg.locator('[data-batch-requests] input').first().check();
+  await expect(dlg.locator('[data-batch-request="1"] input[type=checkbox]')).toBeDisabled();
+  await dlg.locator('[data-batch-request="2"] input[type=checkbox]').check();
   await dlg.getByRole('button', { name: 'Make the batch' }).click();
-  await expect.poll(() => batch).toEqual({ treasuryId: '00000000-0000-7000-8000-0000000000b1', requestIds: ['00000000-0000-7000-8000-0000000000r2'] });
+  await expect.poll(() => batch).toEqual({ treasuryId: '00000000-0000-7000-8000-0000000000b1', lines: [{ requestId: '00000000-0000-7000-8000-0000000000r2', amount: '500000' }], overrideReason: null });
   let paid: unknown = null;
   await page.route('**/v1/finance/payment-batches/*/paid', async (r) => { paid = r.request().postDataJSON(); await r.fulfill({ status: 200, body: '{"payments":1}', contentType: 'application/json' }); });
   await page.locator('[data-batch-row="1"] [data-mark-paid]').click();

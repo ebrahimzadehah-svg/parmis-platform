@@ -1,31 +1,37 @@
 /* Payment requests and batches, step F-4b (ADR-068): requested by one person, approved or rejected with a reason by
    another, gathered by the treasurer in a batch for one bank (a payee with a bank change waiting is refused), the bank
    file taken (the batch is then fixed) and, once the bank has paid, recorded as paid by someone other than the
-   approvers. PAX moves no money. */
+   approvers. PAX moves no money.
+   F-9k (TR-28): a request paid in stages (each batch takes part of what is left), held and released by an approver; the
+   batch dialog shows each bank's balance less the batches not yet paid, and a batch beyond it needs an override reason. */
 import { useState } from 'react';
 import { Banknote, Check, Download, FileSpreadsheet, Plus, X } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, cn, type Tone } from '@pax/ui';
 import { api, API_BASE } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
-import { useT } from '@/lib/i18n';
+import { fill, useT } from '@/lib/i18n';
+import { fundsShortfall, stageIssue, sumAmounts } from '@pax/domain';
 import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 
 type RState = 'submitted' | 'approved' | 'rejected' | 'batched' | 'paid';
-interface Req { id: string; number: number; partyCode: string; partyName: string | null; iban: string | null; bankChangePending: boolean; amount: string; dueDate: string; reason: string; invoiceIds: string[]; state: RState; requestedBy: string; decidedBy: string | null; rejectReason: string | null; batchId: string | null; version: number }
+interface Req { paidAmount?: string; remaining?: string; reserved?: string; held?: boolean; holdReason?: string | null; id: string; number: number; partyCode: string; partyName: string | null; iban: string | null; bankChangePending: boolean; amount: string; dueDate: string; reason: string; invoiceIds: string[]; state: RState; requestedBy: string; decidedBy: string | null; rejectReason: string | null; batchId: string | null; version: number }
 interface Batch { id: string; number: number; state: 'open' | 'exported' | 'paid'; bank: { code: string; name: string }; exportedAt: string | null; paidOn: string | null; total: string; count: number; version: number }
 const TONE: Record<RState, Tone> = { submitted: 'info', approved: 'success', rejected: 'danger', batched: 'warning', paid: 'neutral' };
 const field = 'h-8 rounded-lg border border-line-input bg-surface px-2 text-sm';
 const today = () => new Date().toISOString().slice(0, 10);
 const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 
-export function PaymentsView({ e }: { e: { id: string; book: { standard: 'ir' | 'fr' } | null } }) {
+interface Funds { id: string; code: string; name: string; balance: string; reserved: string; available: string }
+
+export function PaymentsView({ e }: { e: { id: string; book: { standard: 'ir' | 'fr'; decimals?: number } | null } }) {
   const { t, fmt } = useT();
   const Y = t.payments;
   const toast = useToast();
   const [state, setState] = useState<'' | RState>('');
-  const r = useResource((signal) => api<{ me: string; can: { request: boolean; approve: boolean; batch: boolean }; items: Req[] }>('GET', `/finance/entities/${e.id}/payment-requests${state ? `?state=${state}` : ''}`, { signal }), [e.id, state], ['finance']);
-  const batches = useResource((signal) => api<{ items: Batch[]; can: { batch: boolean } }>('GET', `/finance/entities/${e.id}/payment-batches`, { signal }), [e.id], ['finance']);
+  const r = useResource((signal) => api<{ me: string; can: { request: boolean; approve: boolean; batch: boolean }; items: Req[]; banks?: Funds[] }>('GET', `/finance/entities/${e.id}/payment-requests${state ? `?state=${state}` : ''}`, { signal }), [e.id, state], ['finance']);
+  const [holding, setHolding] = useState<Req | null>(null);
+  const batches = useResource((signal) => api<{ items: Batch[]; can: { batch: boolean; override?: boolean } }>('GET', `/finance/entities/${e.id}/payment-batches`, { signal }), [e.id], ['finance']);
   const [adding, setAdding] = useState(false);
   const [rejecting, setRejecting] = useState<Req | null>(null);
   const [batching, setBatching] = useState(false);
@@ -50,12 +56,15 @@ export function PaymentsView({ e }: { e: { id: string; book: { standard: 'ir' | 
               <tr key={x.id} className="[&>td]:px-3 [&>td]:py-1.5 align-top" data-request-row={x.number}>
                 <td className="num">{fmt.num(x.number)}</td>
                 <td>{x.partyName ?? x.partyCode}{x.bankChangePending && <div><Badge tone="warning">{Y.bankPending}</Badge></div>}{!x.iban && <div className="text-2xs text-danger">{Y.noIban}</div>}</td>
-                <td className="num">{fmt.num(Number(x.amount))}</td><td className="num text-xs">{fmt.date(x.dueDate)}</td>
+                <td className="num">{fmt.num(Number(x.amount))}{x.paidAmount && Number(x.paidAmount) > 0 && x.state !== 'paid' && <div className="text-2xs text-fg-2" data-paid-part>{fill(Y.st.paidOf, { p: fmt.dec(x.paidAmount), r: fmt.dec(x.remaining ?? '0') })}</div>}</td><td className="num text-xs">{fmt.date(x.dueDate)}</td>
                 <td className="text-xs">{x.reason}{x.rejectReason && <div className="text-danger">{x.rejectReason}</div>}</td>
-                <td><Badge tone={TONE[x.state]}>{Y.states[x.state]}</Badge></td>
+                <td><Badge tone={TONE[x.state]}>{Y.states[x.state]}</Badge>{x.held && <div className="mt-0.5" data-held><Badge tone="danger">{Y.st.held}</Badge>{x.holdReason && <span className="block text-2xs text-fg-2">{x.holdReason}</span>}</div>}</td>
                 <td className="whitespace-nowrap text-end">{d.can.approve && x.state === 'submitted' && x.requestedBy !== d.me && <>
                   <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `/finance/payment-requests/${x.id}/decide`, { body: { approve: true, reason: null, expectedVersion: x.version } }))} data-approve-request><Check className="size-3.5" />{Y.approve}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setRejecting(x)}><X className="size-3.5" />{Y.reject}</Button></>}</td>
+                  <Button size="sm" variant="ghost" onClick={() => setRejecting(x)}><X className="size-3.5" />{Y.reject}</Button></>}
+                  {d.can.approve && (x.state === 'approved' || x.state === 'batched') && (x.held
+                    ? <Button size="sm" variant="ghost" onClick={() => void act(() => api('POST', `/finance/payment-requests/${x.id}/hold`, { body: { hold: false, reason: null, expectedVersion: x.version } }))} data-release>{Y.st.release}</Button>
+                    : <Button size="sm" variant="ghost" onClick={() => setHolding(x)} data-hold>{Y.st.hold}</Button>)}</td>
               </tr>))}</tbody>
           </table>
         )}</Loaded>
@@ -77,7 +86,8 @@ export function PaymentsView({ e }: { e: { id: string; book: { standard: 'ir' | 
       </Panel>
       {adding && <RequestDialog le={e.id} std={e.book?.standard ?? 'ir'} onClose={() => setAdding(false)} />}
       {rejecting && <RejectDialog r={rejecting} onClose={() => setRejecting(null)} />}
-      {batching && <BatchDialog le={e.id} requests={(r.data?.items ?? []).filter((x) => x.state === 'approved')} onClose={() => setBatching(false)} />}
+      {batching && <BatchDialog le={e.id} requests={(r.data?.items ?? []).filter((x) => x.state === 'approved' && Number(x.remaining ?? x.amount) > 0)} funds={r.data?.banks ?? []} override={!!batches.data?.can.override} decimals={e.book?.decimals ?? 0} onClose={() => setBatching(false)} />}
+      {holding && <HoldDialog r={holding} onClose={() => setHolding(null)} />}
       {paying && <PaidDialog b={paying} onClose={() => setPaying(null)} />}
     </div>
   );
@@ -121,21 +131,49 @@ function RejectDialog({ r, onClose }: { r: Req; onClose: () => void }) {
   );
 }
 
-function BatchDialog({ le, requests, onClose }: { le: string; requests: Req[]; onClose: () => void }) {
+function BatchDialog({ le, requests, funds, override, decimals, onClose }: { le: string; requests: Req[]; funds: Funds[]; override: boolean; decimals: number; onClose: () => void }) {
   const { t, fmt } = useT();
-  const Y = t.payments;
-  const banks = useResource((signal) => api<{ accounts: { id: string; code: string; name: string; kind: string; active: boolean }[] }>('GET', `/finance/entities/${le}/treasury`, { signal }), [le]);
-  const list = (banks.data?.accounts ?? []).filter((a) => a.kind === 'bank' && a.active);
-  const [bank, setBank] = useState(''); const [ids, setIds] = useState<string[]>([]);
-  const b = bank || list[0]?.id || '';
-  const total = requests.filter((x) => ids.includes(x.id)).reduce((a, x) => a + Number(x.amount), 0);
+  const Y = t.payments; const S = Y.st;
+  const [bank, setBank] = useState(''); const [picked, setPicked] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState('');
+  const b = bank || funds[0]?.id || '';
+  const f = funds.find((x) => x.id === b);
+  const chosen = requests.filter((x) => x.id in picked);
+  const amountOf = (x: Req) => clean(picked[x.id] ?? '') || (x.remaining ?? x.amount);
+  const issues = chosen.map((x) => stageIssue({ held: !!x.held }, amountOf(x), x.remaining ?? x.amount, decimals));
+  const total = sumAmounts(chosen.map(amountOf), decimals);
+  const short = f ? fundsShortfall(f.balance, f.reserved, total) : null;
+  const ok = !!b && chosen.length > 0 && issues.every((i) => i === null) && (!short || (override && reason.trim().length >= 3));
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={Y.newBatch} description={Y.batchHelp} submitLabel={Y.makeBatch} canSubmit={!!b && ids.length > 0}
-      onSubmit={async () => { await api('POST', `/finance/entities/${le}/payment-batches`, { body: { treasuryId: b, requestIds: ids } }); invalidate('finance'); onClose(); }}>
-      <SelectField label={Y.bank} value={b} onChange={setBank} options={list.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />
-      {requests.length === 0 ? <p className="text-sm text-fg-2">{Y.noApproved}</p> : <ul className="space-y-1 text-sm" data-batch-requests>{requests.map((x) => (
-        <li key={x.id}><label className={cn('flex items-center gap-2', (x.bankChangePending || !x.iban) && 'text-fg-3')}><input type="checkbox" disabled={x.bankChangePending || !x.iban} checked={ids.includes(x.id)} onChange={(z) => setIds(z.target.checked ? [...ids, x.id] : ids.filter((y) => y !== x.id))} />#{x.number} · {x.partyName ?? x.partyCode} · {fmt.num(Number(x.amount))}{x.bankChangePending ? ` · ${Y.bankPending}` : !x.iban ? ` · ${Y.noIban}` : ''}</label></li>))}</ul>}
-      <p className="text-sm">{Y.total}: <b className="num">{fmt.num(total)}</b></p>
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={Y.newBatch} description={`${Y.batchHelp} ${S.batchHelp}`} submitLabel={Y.makeBatch} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/finance/entities/${le}/payment-batches`, { body: { treasuryId: b, lines: chosen.map((x) => ({ requestId: x.id, amount: amountOf(x) })), overrideReason: short ? reason.trim() : null } }); invalidate('finance'); onClose(); }}>
+      <SelectField label={Y.bank} value={b} onChange={setBank} options={funds.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} />
+      {f && <p className="text-xs text-fg-2" data-funds>{fill(S.funds, { b: fmt.dec(f.balance), r: fmt.dec(f.reserved), a: fmt.dec(f.available) })}</p>}
+      {requests.length === 0 ? <p className="text-sm text-fg-2">{Y.noApproved}</p> : <ul className="space-y-1 text-sm" data-batch-requests>{requests.map((x) => {
+        const off = x.bankChangePending || !x.iban || !!x.held;
+        const i = chosen.indexOf(x);
+        return (
+          <li key={x.id} className={cn('flex flex-wrap items-center gap-2', off && 'text-fg-3')} data-batch-request={x.number}>
+            <label className="flex flex-1 items-center gap-2"><input type="checkbox" disabled={off} checked={x.id in picked} onChange={(z) => setPicked((p) => { const n = { ...p }; if (z.target.checked) n[x.id] = ''; else delete n[x.id]; return n; })} />#{x.number} · {x.partyName ?? x.partyCode} · <span className="num">{fmt.dec(x.remaining ?? x.amount)}</span>{x.held && <Badge tone="danger">{S.held}</Badge>}</label>
+            {x.id in picked && <input aria-label={fill(S.stageOf, { n: String(x.number) })} className={cn(field, 'w-36 num')} placeholder={x.remaining ?? x.amount} value={picked[x.id]} onChange={(z) => setPicked((p) => ({ ...p, [x.id]: z.target.value }))} dir="ltr" inputMode="numeric" />}
+            {i >= 0 && issues[i] && <span className="text-2xs text-danger" data-stage-issue>{S.issues[issues[i]!]}</span>}
+          </li>);
+      })}</ul>}
+      <p className="text-sm">{Y.total}: <b className="num" data-batch-total>{fmt.dec(total)}</b></p>
+      {short && <div className="rounded-lg border border-danger/40 bg-danger-soft p-2 text-xs text-danger" data-shortfall>{fill(S.short, { s: fmt.dec(short) })}
+        {override ? <div className="mt-1"><TextField label={S.overrideReason} value={reason} onChange={setReason} /></div> : <p className="mt-1">{S.noOverride}</p>}</div>}
+    </FormDialog>
+  );
+}
+
+function HoldDialog({ r, onClose }: { r: Req; onClose: () => void }) {
+  const { t } = useT();
+  const S = t.payments.st;
+  const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(S.holdTitle, { n: String(r.number) })} description={S.holdHelp} submitLabel={S.hold} canSubmit={reason.trim().length >= 3}
+      onSubmit={async () => { await api('POST', `/finance/payment-requests/${r.id}/hold`, { body: { hold: true, reason: reason.trim(), expectedVersion: r.version } }); invalidate('finance'); onClose(); }}>
+      <TextField label={S.holdReason} value={reason} onChange={setReason} />
     </FormDialog>
   );
 }
