@@ -61,12 +61,13 @@ export function dataGaps(x: { docs: readonly HDoc[]; tags: readonly HTag[]; link
    CRLF; the file starts with a byte order mark so a spreadsheet reads Persian and French letters right. A field that
    starts like a formula is prefixed with an apostrophe so a spreadsheet does not run it. */
 export function csv(header: readonly string[], rows: readonly (readonly (string | number | null)[])[]): string {
-  const cell = (v: string | number | null) => {
-    let s = v === null ? '' : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return `﻿${[header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
+  return `﻿${[header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+/* One CSV cell, shared by every CSV PAX writes (DEF-092: the handover book's index did not neutralise formulas) */
+export function csvCell(v: unknown): string {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /* The four linked tables of the handover data: tags, documents (with the client's class), revisions issued (with their
@@ -168,4 +169,18 @@ export function valueIssues(v: { value: string; unit: string | null }, dataType:
   else if (dataType && /^(number|numeric|integer|decimal|real)$/i.test(dataType) && !/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(toLatinNumber(val))) out.push('number');
   if (v.unit !== null && v.unit.trim().length > 40) out.push('unit');
   return out;
+}
+
+/* ---------------------------------------------------------------- the handover book's ZIP (E-2d; DEF-092, DEF-093) */
+/* The plan of a handover book's ZIP: each file's path (a folder per section, named after its document and revision) and
+   the index (CSV) with each file's SHA-256. Names keep no character a file system refuses and no "." or ".." segment;
+   every index cell is written by csvCell, so a title that starts like a formula is not run by the client's
+   spreadsheet. */
+export interface BookFile { section: string; number: string; clientNumber: string | null; title: string; rev: string | null; purpose: string | null; code: string | null; issuedOn: string | null; revisionId: string; file: { id: string; name: string; sha256: string | null } }
+export const zipSafe = (s: string) => { const x = s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120).trim(); return !x || /^\.+$/.test(x) ? '_' : x; };
+export function bookZipPlan(files: readonly BookFile[]): { index: string; entries: { name: string; fileId: string; revisionId: string }[] } {
+  const header = ['section', 'number', 'client number', 'title', 'revision', 'purpose', 'code', 'issued on', 'file', 'sha256'];
+  const entries = files.map((f) => ({ name: `${zipSafe(f.section)}/${zipSafe(`${f.number}_${f.rev}`)}__${zipSafe(f.file.name)}`, fileId: f.file.id, revisionId: f.revisionId }));
+  const rows = files.map((f, k) => [f.section, f.number, f.clientNumber, f.title, f.rev, f.purpose, f.code, f.issuedOn, entries[k]!.name, f.file.sha256]);
+  return { index: `\uFEFF${[header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`, entries };
 }

@@ -5,7 +5,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { bookIndex, currentRevision, handoverGaps, readiness, sectionOf, type HandoverGap } from '@pax/domain';
+import { bookIndex, bookZipPlan, currentRevision, handoverGaps, readiness, sectionOf, zipSafe, type HandoverGap } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -142,17 +142,11 @@ export class HandoverService {
     const lines = json<Line[]>(b.lines, []);
     const total = lines.reduce((n, l) => n + l.files.reduce((m, f) => m + f.size, 0), 0);
     if (total > ZIP_LIMIT) throw new ProblemException(413, 'too-large', 'The book is too large to download in one file');
-    const safe = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120);
+    /* DEF-092, DEF-093: the paths and the index from @pax/domain bookZipPlan (formulas neutralised, no ".." path) */
+    const plan = bookZipPlan(lines.flatMap((l) => l.files.map((f) => ({ section: l.section, number: l.number, clientNumber: l.clientNumber, title: l.title, rev: l.rev, purpose: l.purpose, code: l.code, issuedOn: l.issuedOn, revisionId: l.revisionId!, file: { id: f.id, name: f.name, sha256: f.sha256 } }))));
     const entries: { name: string; bytes: Uint8Array }[] = [];
-    const csv = [['section', 'number', 'client number', 'title', 'revision', 'purpose', 'code', 'issued on', 'file', 'sha256'].join(',')];
-    const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    for (const l of lines) for (const f of l.files) {
-      const name = `${safe(l.section)}/${safe(`${l.number}_${l.rev}`)}__${safe(f.name)}`;
-      const file = await this.documents.read(ctx, f.id, REV_OWNER(l.revisionId!));
-      entries.push({ name, bytes: file.bytes });
-      csv.push([l.section, l.number, l.clientNumber, l.title, l.rev, l.purpose, l.code, l.issuedOn, name, f.sha256].map(q).join(','));
-    }
+    for (const e of plan.entries) entries.push({ name: e.name, bytes: (await this.documents.read(ctx, e.fileId, REV_OWNER(e.revisionId))).bytes });
     await this.audit.record(this.database.tenant(ctx), ctx, { action: 'engineering.handover.downloaded', objectModule: 'engineering', objectType: 'handover-book', objectId: id, projectId: a.project.id, changes: { number: b.number, files: entries.length } });
-    return { name: `${safe(b.number)}.zip`, bytes: zipStored([{ name: '00_INDEX.csv', bytes: new TextEncoder().encode(`﻿${csv.join('\r\n')}\r\n`) }, ...entries]) };
+    return { name: `${zipSafe(b.number)}.zip`, bytes: zipStored([{ name: '00_INDEX.csv', bytes: new TextEncoder().encode(plan.index) }, ...entries]) };
   }
 }

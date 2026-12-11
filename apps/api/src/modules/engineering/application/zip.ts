@@ -19,9 +19,11 @@ export function zipStored(files: readonly { name: string; bytes: Uint8Array }[],
   let offset = 0;
   const seen = new Set<string>();
   for (const f of files) {
-    /* a name used twice gets a number, so no file hides another */
-    let name = f.name.replace(/\\/g, '/').replace(/^\/+/, '');
-    for (let k = 2; seen.has(name); k++) name = f.name.replace(/(\.[^./]*)?$/, (ext) => ` (${k})${ext}`);
+    /* DEF-093: an entry's path is made of real names only: no ".", ".." or empty segment, so nothing lands outside the
+       folder it is unpacked in, whatever the tool; a name used twice gets a number, so no file hides another */
+    const base = f.name.replace(/\\/g, '/').split('/').map((x) => x.trim()).filter((x) => x && x !== '.' && x !== '..').join('/') || '_';
+    let name = base;
+    for (let k = 2; seen.has(name); k++) name = base.replace(/(\.[^./]*)?$/, (ext) => ` (${k})${ext}`);
     seen.add(name);
     const n = Buffer.from(name, 'utf8'); const data = Buffer.from(f.bytes); const crc = crc32(data);
     const local = Buffer.concat([u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(time), u16(date), u32(crc), u32(data.length), u32(data.length), u16(n.length), u16(0), n]);

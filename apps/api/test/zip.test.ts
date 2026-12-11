@@ -28,4 +28,19 @@ describe('a ZIP of stored files (ADR-089 E-2d)', () => {
     writeFileSync(f, zipStored([]));
     expect(execFileSync('python3', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(len(z.infolist()), z.testzip())', f]).toString().trim()).toBe('0 None');
   });
+  it('DEF-093: no entry lands outside the folder it is unpacked in: "." and ".." and empty segments are dropped', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pax-zip-'));
+    const z = zipStored([
+      { name: '../../evil.txt', bytes: new TextEncoder().encode('x') },
+      { name: 'ST/./../a.txt', bytes: new TextEncoder().encode('y') },
+      { name: '\\\\server\\share\\b.txt', bytes: new TextEncoder().encode('z') },
+      { name: '..', bytes: new TextEncoder().encode('w') },
+      { name: '../ST/a.txt', bytes: new TextEncoder().encode('v') },
+    ]);
+    const f = join(dir, 'book.zip');
+    writeFileSync(f, z);
+    const list = JSON.parse(execFileSync('python3', ['-c', 'import json,sys,zipfile; print(json.dumps([i.filename for i in zipfile.ZipFile(sys.argv[1]).infolist()]))', f]).toString());
+    expect(list).toEqual(['evil.txt', 'ST/a.txt', 'server/share/b.txt', '_', 'ST/a (2).txt']);
+    expect(list.every((n: string) => !n.split('/').includes('..') && !n.startsWith('/'))).toBe(true);
+  });
 });

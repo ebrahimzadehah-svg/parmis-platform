@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classMapIssues, csv, dataGaps, handoverTables, normTag, tagIssues, toLatinNumber, valueIssues, tagMapping, tagsFromRows, tagsToRows, type HDoc, type HLink, type HRev, type HTag } from '../src/engineering-cfihos';
+import { bookZipPlan, classMapIssues, csv, csvCell, dataGaps, zipSafe, type BookFile, handoverTables, normTag, tagIssues, toLatinNumber, valueIssues, tagMapping, tagsFromRows, tagsToRows, type HDoc, type HLink, type HRev, type HTag } from '../src/engineering-cfihos';
 
 const T = (o: Partial<HTag>): HTag => ({ number: 'P-101A', description: 'Feed pump', tagClass: 'PUMP-CENTRIFUGAL', discipline: 'ME', void: false, ...o });
 const D = (o: Partial<HDoc>): HDoc => ({ number: 'A-ME-DAT-001', title: 'Pump datasheet', docType: 'datasheet', discipline: 'ME', originator: 'own', clientNumber: null, cancelled: false, ...o });
@@ -156,5 +156,29 @@ describe('tag property values (E-2o)', () => {
     const tags = [T({ number: 'P-1', classCode: 'RC-1' }), T({ number: 'P-2', classCode: 'RC-1' }), T({ number: 'P-3', classCode: null }), T({ number: 'P-4', classCode: 'RC-1', void: true })];
     expect(dataGaps({ docs: [], tags, links: [], classes: {}, values }).tagsWithoutValues).toEqual(['P-1']);
     expect(dataGaps({ docs: [], tags: [T({ number: 'P-2', classCode: 'RC-1' })], links: [], classes: {}, values: [{ tag: 'P-2', property: 'RP-3', name: 'x', value: ' ', unit: null }] }).tagsWithoutValues).toEqual(['P-2']);
+  });
+});
+
+describe('the handover book\'s ZIP plan (E-2d; DEF-092, DEF-093)', () => {
+  const F = (o: Partial<BookFile>): BookFile => ({ section: 'ME', number: 'A-ME-DAT-001', clientNumber: null, title: 'Pump data sheet', rev: '0', purpose: 'IFC', code: '1', issuedOn: '2026-11-01', revisionId: 'r1', file: { id: 'f1', name: 'dat.pdf', sha256: 'aa' }, ...o });
+  it('DEF-092: every index cell is written by csvCell, so a title that starts like a formula is not run', () => {
+    expect(csvCell('=HYPERLINK("http://x","y")')).toBe('"\'=HYPERLINK(""http://x"",""y"")"');
+    expect(csvCell(null)).toBe('');
+    expect(csvCell(3)).toBe('3');
+    const p = bookZipPlan([F({ title: '=HYPERLINK("http://x")', clientNumber: '+CL-1' })]);
+    const row = p.index.split('\r\n')[1]!;
+    expect(row).toContain('"\'=HYPERLINK(""http://x"")"');
+    expect(row).toContain("'+CL-1");
+    expect(p.index.startsWith('﻿section,number,')).toBe(true);
+  });
+  it('DEF-093: no path leaves its folder: "." and ".." sections or numbers become "_", refused characters "_"', () => {
+    expect(bookZipPlan([F({ section: '..' })]).entries[0]!.name).toBe('_/A-ME-DAT-001_0__dat.pdf');
+    expect(bookZipPlan([F({ section: '.' })]).entries[0]!.name.startsWith('_/')).toBe(true);
+    expect(bookZipPlan([F({ section: '../..' })]).entries[0]!.name).toBe('.._../A-ME-DAT-001_0__dat.pdf');
+    expect(bookZipPlan([F({ section: 'ME', file: { id: 'f', name: '../../evil.sh', sha256: null } })]).entries[0]!.name).toBe('ME/A-ME-DAT-001_0__.._.._evil.sh');
+    expect(zipSafe('  ')).toBe('_');
+    expect(zipSafe('...')).toBe('_');
+    expect(zipSafe('a:b*c')).toBe('a_b_c');
+    expect(bookZipPlan([F({})]).entries).toEqual([{ name: 'ME/A-ME-DAT-001_0__dat.pdf', fileId: 'f1', revisionId: 'r1' }]);
   });
 });
