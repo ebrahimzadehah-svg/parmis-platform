@@ -182,6 +182,9 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 16. Contracts and progress certificates (ADR-090, F-11a) */
     await contractsSelftest(app, mig, selftestEmails, selftestTenants);
+
+    /* 17. Inventory P0 (INVENTORY-PURCHASING.md) */
+    await inventorySelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -5079,5 +5082,99 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
   } finally {
     await app.close();
     for (const p of prev) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', p.key).execute();
+  }
+}
+
+/* Inventory P0 (docs/research/rnd/INVENTORY-PURCHASING.md scenario B and the immutable moves): receipts of 100 × 10
+   and 100 × 14 average 12; 50 issued to a project cost 600 and book Dr 511102 (the project) / Cr 111401; the stock never
+   goes below zero, also for two issues posted at once; a transfer moves the value whole; a reversal puts back the same
+   values (approved by the inventory manager, not the storekeeper); the balance is always the sum of its moves */
+async function inventorySelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['inventory', 'finance'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { FinanceService } = await import('./modules/finance/public-api');
+    const { InventoryService } = await import('./modules/inventory/public-api');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const fin = app.get(FinanceService); const inv = app.get(InventoryService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-inv-${stamp}`, displayName: 'Selftest inventory', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+inv${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `INV ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, keeper, mgr, acc, outsider] = [await user('admin'), await user('keeper'), await user('mgr'), await user('acc'), await user('out')];
+    await company.setupCompany(tid, { name: 'Selftest INV', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest inventory' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-inv'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [keeper, mgr, acc, outsider]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-inv'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'IP', name: 'Inventory project', legalEntityId: le }, admin);
+    const grant = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await grant(keeper, 'storekeeper'); await grant(mgr, 'inventory-manager'); await grant(acc, 'chief-accountant');
+    await fin.setup(ctxOf(acc), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+
+    const byKeeper = await slug(inv.saveItem(ctxOf(keeper), null, { code: 'CEM', name: 'Cement', unit: 'bag' }));
+    const { id: cem } = await inv.saveItem(ctxOf(mgr), null, { code: 'cem', name: 'Cement', unit: 'bag' });
+    const { id: w1 } = await inv.saveWarehouse(ctxOf(mgr), null, { legalEntityId: le, code: 'wh1', name: 'Central', kind: 'central' });
+    const { id: w2 } = await inv.saveWarehouse(ctxOf(mgr), null, { legalEntityId: le, projectId: pA, code: 'wh2', name: 'Site store', kind: 'site' });
+    const outsiderSees = await slug(inv.stock(ctxOf(outsider), w1));
+    const dv = async (id: string) => (await inv.document(ctxOf(mgr), id)).document.version;
+    const post = async (u: string, b: Parameters<typeof inv.createDocument>[1]) => { const { id } = await inv.createDocument(ctxOf(u), b); return { id, ...(await inv.post(ctxOf(u), id, await dv(id))) }; };
+    const lineSet = (v: { lines: { account: string; debit: string; credit: string }[] } | null) => (v?.lines ?? []).map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join();
+    const noReason = await slug(inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-06-01', lines: [{ itemId: cem, qty: 100, unitCost: 10 }] }));
+    const r1 = await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-01', partyName: 'Supplier A', reason: 'Opening purchase before procurement', lines: [{ itemId: cem, qty: 100, unitCost: 10 }] });
+    await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-02', reason: 'Second purchase', lines: [{ itemId: cem, qty: 100, unitCost: 14 }] });
+    const vr1 = r1.voucherId ? await fin.voucher(ctxOf(acc), r1.voucherId) : null;
+    const i1 = await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-06-03', projectId: pA, lines: [{ itemId: cem, qty: 50 }] });
+    const vi1 = i1.voucherId ? await fin.voucher(ctxOf(acc), i1.voucherId) : null;
+    const s1 = await inv.stock(ctxOf(keeper), w1);
+    const issueLine = (await inv.document(ctxOf(keeper), i1.id)).document.lines[0];
+    const cons = vi1?.lines.find((l) => l.account === '511102');
+    record('inventory: receipts of 100 × 10 and 100 × 14 average 12; 50 issued to a project cost 600; 150 left at 1,800 (INVENTORY-PURCHASING scenario B)',
+      byKeeper === 'permission-denied' && outsiderSees === 'permission-denied' && noReason === 'validation' && issueLine?.value === 600 && s1.items[0]?.qty === 150 && s1.items[0]?.value === 1800 && s1.items[0]?.average === 12,
+      JSON.stringify({ byKeeper, outsiderSees, noReason, issue: issueLine?.value, stock: s1.items }));
+    record('inventory: the receipt books Dr 111401 / Cr 211101 (received, not yet invoiced) 1,000; the issue Dr 511102 with the project / Cr 111401 600',
+      lineSet(vr1) === '111401:1000:0,211101:0:1000' && lineSet(vi1) === '111401:0:600,511102:600:0' && !!cons?.details.includes('PRJ-IP'), JSON.stringify({ r: lineSet(vr1), i: lineSet(vi1), dims: cons?.details }));
+    /* never below zero, also for two issues posted at once */
+    const tooMuch = await slug(post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-06-04', projectId: pA, lines: [{ itemId: cem, qty: 151 }] }));
+    const a = await inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'issue', docDate: '2026-06-04', projectId: pA, lines: [{ itemId: cem, qty: 100 }] });
+    const b = await inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'issue', docDate: '2026-06-04', projectId: pA, lines: [{ itemId: cem, qty: 100 }] });
+    const [va, vb] = [await dv(a.id), await dv(b.id)];
+    const both = await Promise.all([inv.post(ctxOf(keeper), a.id, va), inv.post(ctxOf(keeper), b.id, vb)].map((p) => p.then(() => 'ok', (e) => (e as { slug?: string }).slug ?? String(e))));
+    const replay = await slug(inv.post(ctxOf(keeper), a.id, va));
+    const s2 = await inv.stock(ctxOf(keeper), w1);
+    record('inventory: the stock never goes below zero: 151 of 150 is refused; of two issues of 100 posted at once one passes, 50 stay at 600; posting again changes nothing',
+      tooMuch === 'negative-stock' && both.filter((x) => x === 'ok').length === 1 && both.includes('negative-stock') && ['invalid-state', 'version-conflict'].includes(replay) && s2.items[0]?.qty === 50 && s2.items[0]?.value === 600,
+      JSON.stringify({ tooMuch, both, replay, stock: s2.items }));
+    /* a transfer moves the value whole and books nothing */
+    const t1 = await post(keeper, { warehouseId: w1, kind: 'transfer', docDate: '2026-06-05', toWarehouseId: w2, lines: [{ itemId: cem, qty: 20 }] });
+    const sw1 = await inv.stock(ctxOf(keeper), w1); const sw2 = await inv.stock(ctxOf(keeper), w2);
+    record('inventory: a transfer of 20 moves 240 to the site store and asks for no voucher', t1.voucherId === null && sw1.items[0]?.value === 360 && sw2.items[0]?.qty === 20 && sw2.items[0]?.value === 240,
+      JSON.stringify({ v: t1.voucherId, w1: sw1.items, w2: sw2.items }));
+    /* a reversal: by the manager, at the same values, with the voucher swapped */
+    const ok = (await inv.documents(ctxOf(mgr), { warehouseId: w1 })).items.find((x) => x.id === (both[0] === 'ok' ? a.id : b.id))!;
+    const keeperReverses = await slug(inv.reverse(ctxOf(keeper), ok.id, { reason: 'Issued by mistake', expectedVersion: ok.version }));
+    const rv = await inv.reverse(ctxOf(mgr), ok.id, { reason: 'Issued by mistake', expectedVersion: ok.version });
+    const again = await slug(inv.reverse(ctxOf(mgr), ok.id, { reason: 'Issued by mistake', expectedVersion: ok.version + 1 }));
+    const vrv = rv.voucherId ? await fin.voucher(ctxOf(acc), rv.voucherId) : null;
+    const s3 = await inv.stock(ctxOf(mgr), w1);
+    const check = await inv.verify(ctxOf(mgr), w1, cem);
+    record('inventory: the inventory manager reverses an issue of 100 (1,200): the stock is back at 130 and 1,560, the voucher swapped (Dr 111401 / Cr 511102); the storekeeper may not, nor twice; the balance equals the sum of its moves',
+      keeperReverses === 'permission-denied' && again === 'invalid-state' && lineSet(vrv) === '111401:1200:0,511102:0:1200' && s3.items[0]?.qty === 130 && s3.items[0]?.value === 1560
+        && check.fromMoves.qty === check.balance.qty && check.fromMoves.value === check.balance.value,
+      JSON.stringify({ keeperReverses, again, v: lineSet(vrv), stock: s3.items, check }));
+  } finally {
+    await app.close();
+    for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
   }
 }

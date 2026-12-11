@@ -133,6 +133,19 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'contracts')],
   },
   {
+    /* Inventory (INVENTORY-PURCHASING.md): keeps a warehouse: receives, issues, transfers and counts; never approves a
+       count's adjustment nor reverses a posted document */
+    key: 'storekeeper', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'inventory',
+    name: { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' },
+    permissions: (all) => ['company-core.project.view', 'inventory.stock.view', 'inventory.stock.receive', 'inventory.stock.issue', 'inventory.stock.count'].filter((p) => all.includes(p)),
+  },
+  {
+    /* Inventory: the warehouses, items and keepers; approves count adjustments (never its own count) and reversals */
+    key: 'inventory-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'inventory',
+    name: { fa: 'مدیر انبار', en: 'Inventory manager', fr: 'Responsable stocks' },
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'inventory')],
+  },
+  {
     /* Project controls (docs/modules/project-controls.md 3): plans and updates schedules in the projects of its scope */
     key: 'project-controller', version: 8, maxScope: 'company', locked: false, assignableToExternal: false, module: 'project-controls',
     name: { fa: 'کنترل پروژه', en: 'Project controls', fr: 'Contrôle de projet' },
