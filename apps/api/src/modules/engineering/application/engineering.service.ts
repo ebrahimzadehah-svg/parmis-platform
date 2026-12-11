@@ -8,7 +8,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
   clientCodeEffect, copyState, decisiveCode, forwardIssues, revisionCheck, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
-  markIssues, type Mark,
+  markIssues, type Mark, answerChange, sendDateIssues,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -775,7 +775,12 @@ export class EngineeringService {
     if (!a.send) throw denied('Sending transmittals');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.sentOn)) throw invalid('Give the date it was sent');
     const settings = await this.settings(a.db, a.project.id);
-    const dueOn = b.dueOn ?? (t0.purpose === 'IFR' || t0.purpose === 'IFA' ? dueDate(b.sentOn, settings.answerDays, await this.calendarOf(a.db, a.project.id, settings)) : null);
+    const contractualDue = t0.purpose === 'IFR' || t0.purpose === 'IFA' ? dueDate(b.sentOn, settings.answerDays, await this.calendarOf(a.db, a.project.id, settings)) : null;
+    const dueOn = b.dueOn ?? contractualDue;
+    /* DEF-131 (AU E2-02): sent not later than today; due on or after it; with deemed approval, never before the contract's
+       delay, so a backdated or shortened delay cannot open a deemed approval at once */
+    const dateIssues = sendDateIssues({ sentOn: b.sentOn, dueOn, today: today(), contractualDue, deemedOn: t0.kind !== 'return' && !!settings.deemed });
+    if (dateIssues.length) throw invalid(dateIssues.includes('sent-future') ? 'A transmittal is not sent on a future day' : dateIssues.includes('due-before-sent') ? 'The answer is due on or after the day it is sent' : 'With deemed approval, the answer is not due before the contract\'s delay', dateIssues.map((x) => `send:${x}`));
     return a.db.transaction().execute(async (trx) => {
       const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
       if (t.state !== 'draft') throw state('Already sent');
@@ -817,7 +822,7 @@ export class EngineeringService {
   }
 
   /* the client's answer, document by document (one code vocabulary); the transmittal is answered when every line is */
-  async answer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[]; comments?: { lineId: string; text: string }[]; expectedVersion: number }): Promise<void> {
+  async answer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null; correction?: string | null }[]; comments?: { lineId: string; text: string }[]; expectedVersion: number }): Promise<void> {
     const db0 = this.database.tenant(ctx);
     const t0 = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!t0) throw notFound();
@@ -855,7 +860,7 @@ export class EngineeringService {
   }
   /* the client's answer, document by document, in the project's code set; the transmittal is answered when every line is;
      each answer is recorded with its signature (who, how, on which files) */
-  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[], comments: { lineId: string; text: string; mark?: Mark | null }[], actor: string, method: 'session' | 'recorded', expectedVersion: number, deemedClause: string | null = null): Promise<void> {
+  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null; correction?: string | null }[], comments: { lineId: string; text: string; mark?: Mark | null }[], actor: string, method: 'session' | 'recorded', expectedVersion: number, deemedClause: string | null = null): Promise<void> {
     if (t0.state !== 'sent' && t0.state !== 'answered') throw state('Only a sent transmittal is answered');
     const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
     if (Number(t.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
@@ -866,12 +871,20 @@ export class EngineeringService {
       if (!l) throw invalid('A line of another transmittal');
       if (!codeOf(codes, x.code)) throw invalid('This code is not one of the project\'s codes', ['code']);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.answeredOn) || (t.sent_on && x.answeredOn < day(t.sent_on)!)) throw invalid('The answer comes on or after the day it was sent');
-      /* E-2e: an approval deemed under the contract stands; the client's later remarks go to the comment sheet */
-      if (l.deemed) throw state('This line was deemed approved under the contract; record the client\'s remarks as comments', ['deemed:answered']);
+      /* DEF-130 (AU E2-01): an answer is given once. The same code again changes nothing; another code is a correction with a
+         reason, kept in the history and signed again; never over a code the client's reviewer signed in PAX; a deemed
+         approval stands (E-2e); a cancelled document takes no answer */
+      const doc = await trx.selectFrom('eng_documents').select(['status']).where('id', '=', l.document_id).executeTakeFirst();
+      const signedByClient = l.client_code ? !!(await trx.selectFrom('eng_signatures').select('id').where('object_type', '=', 'client-answer').where('object_id', '=', l.id).where('method', '=', 'session').executeTakeFirst()) : false;
+      const change = answerChange({ existing: (l.client_code ?? null) as ClientCode | null, next: x.code, deemed: Boolean(l.deemed), documentCancelled: doc?.status === 'cancelled', clientSigned: signedByClient, reason: x.correction ?? null });
+      if (change === 'same') continue;
+      if (change === 'deemed:answered') throw state('This line was deemed approved under the contract; record the client\'s remarks as comments', ['deemed:answered']);
+      if (change !== 'new' && change !== 'correct') throw state(change === 'answer:client-signed' ? 'The client signed this answer in PAX: it is not corrected here' : change === 'answer:cancelled' ? 'A cancelled document takes no answer' : 'Say why the answer is corrected (at least 10 characters)', [change]);
+      const correcting = change === 'correct' ? `corrected ${l.client_code}->${x.code}: ${x.correction!.trim().slice(0, 300)}` : null;
       await trx.updateTable('eng_transmittal_lines').set({ client_code: x.code, answered_on: x.answeredOn, answer_ref: x.ref?.trim() || null, answered_by: toBin(actor), updated_by: toBin(actor), ...(deemedClause ? { deemed: true } : {}) }).where('id', '=', l.id).execute();
       const r = await trx.selectFrom('eng_revisions').selectAll().where('id', '=', l.revision_id).executeTakeFirstOrThrow();
-      await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, actor, deemedClause ? `deemed:${x.code}` : `client:${x.code}`, x.ref?.trim() || null), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-      await this.sign(trx, { projectId, type: 'client-answer', objectId: fromBin(l.id), revisionId: fromBin(l.revision_id), signer: actor, method, statement: deemedClause ? `${t.number ?? ''} code ${x.code} deemed (${deemedClause})`.slice(0, 200) : `${t.number ?? ''} code ${x.code}` });
+      await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, actor, deemedClause ? `deemed:${x.code}` : correcting ? `client-corrected:${x.code}` : `client:${x.code}`, correcting ?? (x.ref?.trim() || null)), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.sign(trx, { projectId, type: 'client-answer', objectId: fromBin(l.id), revisionId: fromBin(l.revision_id), signer: actor, method, statement: deemedClause ? `${t.number ?? ''} code ${x.code} deemed (${deemedClause})`.slice(0, 200) : correcting ? `${t.number ?? ''} ${correcting}`.slice(0, 200) : `${t.number ?? ''} code ${x.code}` });
       l.client_code = x.code;
     }
     /* the client's comments go to the comment resolution sheet of the revision */

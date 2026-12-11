@@ -44,7 +44,7 @@ const createTr = z.strictObject(trBody);
 const updateTr = z.strictObject({ ...trBody, ...version });
 const send = z.strictObject({ sentOn: date, dueOn: date.nullable().optional(), ...version });
 const deemedAnswer = z.strictObject({ lineIds: z.array(uuid).min(1).max(200), ...version });
-const answer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, answeredOn: date, ref: z.string().trim().max(120).nullable().optional() })).min(1).max(200), comments: z.array(z.strictObject({ lineId: uuid, text: z.string().trim().max(2000) })).max(500).optional(), ...version });
+const answer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, answeredOn: date, ref: z.string().trim().max(120).nullable().optional(), /* DEF-130 */ correction: z.string().trim().max(300).nullable().optional() })).min(1).max(200), comments: z.array(z.strictObject({ lineId: uuid, text: z.string().trim().max(2000) })).max(500).optional(), ...version });
 /* E-2j: the reviewer's boxes on the sheet, each with its comment */
 const reviewAnswer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, comment: z.string().trim().max(2000).nullable().optional(), marks: z.array(z.strictObject({ text: z.string().trim().min(1).max(2000), mark })).max(100).optional() })).min(1).max(200), ...version });
 const id = new ZodPipe(uuid);

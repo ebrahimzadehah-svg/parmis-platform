@@ -10,6 +10,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   afterIntake, codeOf, currentRevision, decisiveCode, DOC_TYPES, toReturn, intakeIssues, lateDays, originatorOf, packageStatus, resubmitDue,
   type ClientCode, type IssuePurpose, type SenderKind,
+  receivedLater,
 } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
@@ -294,12 +295,20 @@ export class VendorService {
       const used = (await trx.selectFrom('eng_revisions').select('code').where('document_id', '=', d.id).execute()).map((r) => r.code as string);
       if (used.includes(l.code)) throw invalid('This revision is already in the register', ['duplicate']);
       const go = afterIntake(i.sender_kind as SenderKind, l.purpose as IssuePurpose);
+      /* DEF-132 (AU E2-03): one revision of a document in review at a time */
+      if (go === 'review' && (await trx.selectFrom('eng_revisions').select('id').where('document_id', '=', d.id).where('state', '=', 'in-review').executeTakeFirst())) throw new ProblemException(409, 'invalid-state', 'A revision of this document is still in review: finish it first', {}, [{ path: 'engineering', message: 'intake:review-open' }]);
       const rid = uuidv7();
       await trx.insertInto('eng_revisions').values({ id: toBin(rid), document_id: d.id, code: l.code, purpose: l.purpose, description: null, state: go === 'review' ? 'in-review' : 'issued', request_id: null, author_user_id: toBin(a.me),
         issued_on: go === 'received' ? day(i.received_on) : null, received_on: day(i.received_on), transmittal_id: null, client_code: null, history: this.eng.hist(null, a.me, 'received', i.number), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
       /* received as it is: the latest of the sender's revisions is the current one */
       if (go === 'received') {
-        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', d.id).where('state', '=', 'issued').where('id', '!=', toBin(rid)).execute();
+        /* DEF-132: the revision received later is the newer: it supersedes only those received before it, and enters
+           superseded itself when one received after it is already issued */
+        const me = { receivedOn: day(i.received_on), createdAt: '9999' };
+        const issued = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', d.id).where('state', '=', 'issued').where('id', '!=', toBin(rid)).execute();
+        const later = issued.filter((o) => receivedLater({ receivedOn: day(o.received_on), createdAt: String(o.created_at) }, me));
+        const older = issued.filter((o) => !later.includes(o));
+        if (later.length) await trx.updateTable('eng_revisions').set({ state: 'superseded' }).where('id', '=', toBin(rid)).execute();
         for (const o of older) await trx.updateTable('eng_revisions').set((eb) => ({ state: 'superseded', history: this.eng.hist(o, a.me, 'superseded', `${i.number} rev ${l.code}`), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
       }
       await this.documents.sync(trx, ctx, REV_OWNER(rid), 'attachment', (await this.documents.list(trx, LINE_OWNER(lineId), 'attachment')).map((f) => f.id), LINE_OWNER(lineId));
@@ -386,11 +395,15 @@ export class VendorService {
         const code = decisiveCode(r.client_code ?? null, r.vendor_code);
         const due = resubmitDue(code!, settings.codes, b.sentOn, days, cal);
         if (due && (!latest || due > latest)) latest = due;
-        const older = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').where('id', '!=', r.id).execute();
+        /* DEF-132: only revisions received before this one are superseded; one received after it stays current */
+        const others = await trx.selectFrom('eng_revisions').selectAll().where('document_id', '=', r.document_id).where('state', '=', 'issued').where('id', '!=', r.id).execute();
+        const mine = { receivedOn: day(r.received_on), createdAt: String(r.created_at) };
+        const newer = others.filter((o) => receivedLater({ receivedOn: day(o.received_on), createdAt: String(o.created_at) }, mine));
+        const older = others.filter((o) => !newer.includes(o));
         for (const o of older) await trx.updateTable('eng_revisions').set((eb) => ({ state: 'superseded', history: this.eng.hist(o, a.me, 'superseded', `${number} rev ${r.code}`), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
         const first = what.get(fromBin(r.id)) === 'ours';
         /* issued once: a revision already issued to the client keeps its day and its transmittal */
-        await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', issued_on: r.issued_on ?? b.sentOn, transmittal_id: r.transmittal_id ?? toBin(id), resubmit_due_on: due,
+        await trx.updateTable('eng_revisions').set((eb) => ({ state: newer.length ? 'superseded' : 'issued', issued_on: r.issued_on ?? b.sentOn, transmittal_id: r.transmittal_id ?? toBin(id), resubmit_due_on: due,
           ...(first ? { returned_on: b.sentOn } : {}), ...(r.client_code ? { client_passed_on: b.sentOn } : {}),
           history: this.eng.hist(r, a.me, first ? 'returned' : 'client-answer-returned', `${number} code ${code}`), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
         r.answer_code = code;

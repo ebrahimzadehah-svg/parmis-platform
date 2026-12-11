@@ -104,7 +104,7 @@ export const engineeringRoutes = [
     const t = S.trs.find((x) => x.id === u.split('/')[4]); const b = body(raw);
     for (const x of b.lines) for (const m of x.marks ?? []) { const l = S.lines.find((y) => y.id === x.lineId); const is = dom.markIssues(m.mark, S.files[l.revisionId] ?? []); if (is.length) return problem(400, 'validation', 'The place on the sheet is not right', is.map((i) => `mark:${i}`)); }
     for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); if (!S.settings.codes.some((c) => c.code === x.code)) return problem(400, 'validation', 'Unknown code', ['code']);
-      Object.assign(l, { clientCode: x.code, answeredOn: today() }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code });
+      Object.assign(l, { clientCode: x.code, answeredOn: today(), clientSigned: true }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code });
       S.sigs.push({ revisionId: l.revisionId, type: 'client-answer', signer: U1, method: 'session', statement: `${t.number} code ${x.code}`, at: new Date().toISOString(), files: [] });
       if (x.comment) S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: 1, source: 'client', text: x.comment, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 });
       /* E-2j: the reviewer's boxes on the sheet, each a comment at its place */
@@ -179,8 +179,11 @@ export const engineeringRoutes = [
   }],
   ['POST', /^\/engineering\/transmittals\/[^/]+\/answer$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
-    if (b.lines.some((x) => S.lines.find((y) => y.id === x.lineId)?.deemed)) return problem(409, 'invalid-state', 'Deemed approved', ['deemed:answered']);
-    for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); Object.assign(l, { clientCode: x.code, answeredOn: x.answeredOn, answerRef: x.ref ?? null }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code }); }
+    /* DEF-130: the server's rule (@pax/domain answerChange): an answer once; a correction needs a reason; never over the client's own signature */
+    const changes = b.lines.map((x) => { const l = S.lines.find((y) => y.id === x.lineId); return [x, l, dom.answerChange({ existing: l.clientCode ?? null, next: x.code, deemed: !!l.deemed, documentCancelled: S.docs.find((d) => d.id === l.documentId)?.status === 'cancelled', clientSigned: !!l.clientSigned, reason: x.correction ?? null })]; });
+    const bad = changes.find(([, , c]) => !['new', 'same', 'correct'].includes(c));
+    if (bad) return problem(409, 'invalid-state', 'Not answered', [bad[2]]);
+    for (const [x, l, c] of changes) { if (c === 'same') continue; if (c === 'correct') l.correctedFrom = l.clientCode; Object.assign(l, { clientCode: x.code, answeredOn: x.answeredOn, answerRef: x.ref ?? null }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code }); }
     for (const c of b.comments ?? []) { const l = S.lines.find((y) => y.id === c.lineId); S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: S.comments.filter((x) => x.revisionId === l.revisionId).length + 1, source: 'client', text: c.text, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }); }
     if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
     t.version++; return [204, null];

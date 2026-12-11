@@ -113,24 +113,37 @@ function SendDialog({ x, onClose }: { x: Transmittal; onClose: () => void }) {
 function AnswerDialog({ x, codes, onClose }: { x: Transmittal; codes: CodeDef[]; onClose: () => void }) {
   const { t, lang } = useT();
   const E = t.eng;
-  const [rows, setRows] = useState(x.lines.filter((l) => !l.deemed).map((l) => ({ lineId: l.id, number: l.number, code: l.clientCode ?? '', answeredOn: l.answeredOn ?? todayIso(), ref: l.answerRef ?? '', comment: '' })));
-  const upd = (i: number, k: 'code' | 'answeredOn' | 'ref' | 'comment', v: string) => setRows((r) => r.map((y, j) => (j === i ? { ...y, [k]: v } : y)));
-  const chosen = rows.filter((r) => r.code);
+  /* DEF-130: a line already answered keeps its code unless "correct" is chosen with a reason; only new or changed answers are sent */
+  const [rows, setRows] = useState(x.lines.filter((l) => !l.deemed).map((l) => ({ lineId: l.id, number: l.number, was: l.clientCode ?? '', code: l.clientCode ?? '', answeredOn: l.answeredOn ?? todayIso(), ref: l.answerRef ?? '', comment: '', correcting: false, reason: '' })));
+  const upd = (i: number, k: 'code' | 'answeredOn' | 'ref' | 'comment' | 'reason', v: string) => setRows((r) => r.map((y, j) => (j === i ? { ...y, [k]: v } : y)));
+  const toggle = (i: number) => setRows((r) => r.map((y, j) => (j === i ? { ...y, correcting: !y.correcting, code: y.was, reason: '' } : y)));
+  const chosen = rows.filter((r) => r.code && r.code !== r.was);
+  const missingReason = chosen.some((r) => r.was && r.reason.trim().length < 10);
+  const [err, setErr] = useState<string | null>(null);
   return (
-    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.recordAnswer} submitLabel={t.common.save} canSubmit={chosen.length > 0} wide
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.recordAnswer} submitLabel={t.common.save} canSubmit={(chosen.length > 0 || rows.some((r) => r.comment.trim())) && !missingReason} wide
       onSubmit={async () => {
-        await api('POST', `/engineering/transmittals/${x.id}/answer`, { body: { lines: chosen.map((r) => ({ lineId: r.lineId, code: r.code, answeredOn: r.answeredOn, ref: r.ref.trim() || null })), comments: rows.filter((r) => r.comment.trim()).map((r) => ({ lineId: r.lineId, text: r.comment.trim() })), expectedVersion: x.version } });
+        setErr(null);
+        try { await api('POST', `/engineering/transmittals/${x.id}/answer`, { body: { lines: chosen.map((r) => ({ lineId: r.lineId, code: r.code, answeredOn: r.answeredOn, ref: r.ref.trim() || null, ...(r.was ? { correction: r.reason.trim() } : {}) })), comments: rows.filter((r) => r.comment.trim()).map((r) => ({ lineId: r.lineId, text: r.comment.trim() })), expectedVersion: x.version } }); }
+        catch (e) { setErr(engError(t, e)); throw shownError(e); }
         invalidate('engineering'); onClose();
       }}>
+      {err && <Alert tone="danger">{err}</Alert>}
       <div className="grid gap-3" data-answer-rows>{rows.map((r, i) => (
         <fieldset key={r.lineId} className="grid gap-2 rounded-lg border border-line p-3" data-answer-row={r.number}>
           <legend className="num px-1 text-xs font-semibold" dir="ltr">{r.number}</legend>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="grid gap-1 text-xs"><span className="text-fg-2">{E.code}</span>
-              <select aria-label={`${E.code} ${r.number}`} value={r.code} onChange={(e) => upd(i, 'code', e.target.value)} className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm"><option value="">—</option>{codes.map((c) => <option key={c.code} value={c.code}>{codeLabel(codes, c.code, lang)}</option>)}</select></label>
+              <select aria-label={`${E.code} ${r.number}`} value={r.code} onChange={(e) => upd(i, 'code', e.target.value)} disabled={!!r.was && !r.correcting} className="h-9 rounded-lg border border-line-input bg-surface px-2 text-sm disabled:opacity-70"><option value="">—</option>{codes.map((c) => <option key={c.code} value={c.code}>{codeLabel(codes, c.code, lang)}</option>)}</select></label>
             <TextField label={E.answeredOn} type="date" value={r.answeredOn} onChange={(v) => upd(i, 'answeredOn', v)} dir="ltr" />
             <TextField label={E.answerRef} value={r.ref} onChange={(v) => upd(i, 'ref', v)} dir="ltr" optional maxLength={120} />
           </div>
+          {r.was && (
+            <div className="grid gap-2" data-answer-correct={r.number}>
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={r.correcting} onChange={() => toggle(i)} data-correct-toggle={r.number} />{E.correctAnswer}</label>
+              {r.correcting && <TextField label={E.correctionReason} value={r.reason} onChange={(v) => upd(i, 'reason', v)} maxLength={300} hint={E.correctionHint} />}
+            </div>
+          )}
           <TextField label={E.clientComment} value={r.comment} onChange={(v) => upd(i, 'comment', v)} optional maxLength={2000} />
         </fieldset>))}</div>
     </FormDialog>

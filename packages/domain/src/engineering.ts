@@ -428,3 +428,39 @@ export function mdrToRows(docs: readonly { number: string; clientNumber: string 
   const cols: (MdrField | 'rev' | 'status' | 'progress')[] = ['number', 'clientNumber', 'title', 'discipline', 'docType', 'originator', 'weight', 'plannedOn', 'activity', 'rev', 'status', 'progress'];
   return [cols.map((c) => labels[c]), ...docs.map((d) => [d.number, d.clientNumber, d.title, d.discipline, d.docType, d.originator, d.weight, d.plannedOn, d.activityCode, d.rev, d.status, Math.round(d.progress * 100)])];
 }
+
+/* ---------------------------------------------------------------- the client's answer once given (DEF-130, AU E2-01) */
+/* An answer is given once. The same code again changes nothing; another code is a correction, which needs a reason and
+   is kept in the history and signed again; a code the client's own reviewer signed in PAX is never corrected by anyone
+   else; a deemed approval stands; a cancelled document takes no answer. */
+export type AnswerChange = 'new' | 'same' | 'correct';
+export type AnswerChangeIssue = 'deemed:answered' | 'answer:cancelled' | 'answer:client-signed' | 'answer:reason';
+export function answerChange(x: { existing: ClientCode | null; next: ClientCode; deemed: boolean; documentCancelled: boolean; clientSigned: boolean; reason: string | null }): AnswerChange | AnswerChangeIssue {
+  if (x.documentCancelled) return 'answer:cancelled';
+  if (x.deemed) return 'deemed:answered';
+  if (!x.existing) return 'new';
+  if (x.existing === x.next) return 'same';
+  if (x.clientSigned) return 'answer:client-signed';
+  if ((x.reason?.trim().length ?? 0) < 10) return 'answer:reason';
+  return 'correct';
+}
+
+/* ---------------------------------------------------------------- the dates of a sent transmittal (DEF-131, AU E2-02) */
+/* It is sent on a real day, not later than today; its answer is due on or after it was sent; and where the project
+   deems an approval given once the delay passes, the due day is never earlier than the contract's delay, so a backdated
+   or shortened delay cannot open a deemed approval at once. */
+export type SendDateIssue = 'sent-future' | 'due-before-sent' | 'due-before-contract';
+export function sendDateIssues(x: { sentOn: string; dueOn: string | null; today: string; contractualDue: string | null; deemedOn: boolean }): SendDateIssue[] {
+  const out: SendDateIssue[] = [];
+  if (x.sentOn > x.today) out.push('sent-future');
+  if (x.dueOn && x.dueOn < x.sentOn) out.push('due-before-sent');
+  else if (x.deemedOn && x.dueOn && x.contractualDue && x.dueOn < x.contractualDue) out.push('due-before-contract');
+  return out;
+}
+
+/* ---------------------------------------------------------------- which revision supersedes which (DEF-132, AU E2-03) */
+/* Of a document's revisions received from the other side, the one received later is the newer: by the day it was
+   received, then by when it was registered. A revision never supersedes one received after it, whatever order they
+   are accepted or returned in. */
+export const receivedLater = (a: { receivedOn: string | null; createdAt: string }, b: { receivedOn: string | null; createdAt: string }) =>
+  (a.receivedOn ?? '') !== (b.receivedOn ?? '') ? (a.receivedOn ?? '') > (b.receivedOn ?? '') : a.createdAt > b.createdAt;
