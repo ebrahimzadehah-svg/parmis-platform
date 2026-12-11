@@ -86,3 +86,4 @@ export * from './cash-forecast';
 export * from './cheque-ops';
 export * from './cheque-print';
 export * from './contracts';
+export { DEFAULT_ROLE_ACCOUNTS } from './posting-roles';

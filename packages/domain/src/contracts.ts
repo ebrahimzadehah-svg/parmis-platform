@@ -4,6 +4,7 @@
    cumulative gross, capped, rounded once to the book's decimals, and the difference from what was deducted before is
    this certificate's part (no drift from rounding each period). Nothing here touches a database. */
 import Decimal from 'decimal.js';
+import type { PostingRole } from './posting-roles';
 
 export type ContractDirection = 'client' | 'subcontract';
 export type ContractKind = 'unit-price' | 'lump-sum' | 'price-list' | 'cost-plus';
@@ -93,11 +94,7 @@ export function certificate(input: {
 export const contractCeiling = (initial: string, approvedRevisions: string[]) => approvedRevisions.reduce((t, r) => t.plus(r), D(initial)).toString();
 
 /* ------------------------------------------------------------------ posting by role (requestPosting, AUD-009 §5.2) */
-export type PostingRole =
-  | 'contract-receivable' | 'contract-revenue' | 'contract-payable' | 'contract-cost'
-  | 'retention-receivable' | 'retention-payable' | 'insurance-receivable' | 'insurance-payable'
-  | 'advance-received' | 'advance-paid' | 'wht-receivable' | 'wht-payable' | 'vat-output' | 'vat-input'
-  | 'other-deduction-receivable' | 'other-deduction-payable';
+export type { PostingRole } from './posting-roles';
 export interface RoleLine { role: PostingRole; debit: string; credit: string }
 
 const ROLE_OF: Record<ContractDirection, Record<DeductionKind, PostingRole>> = {
@@ -129,21 +126,3 @@ export function certificateRoles(direction: ContractDirection, r: CertificateRes
   }
   return out;
 }
-
-/* the default account of each role by the book's standard (a company changes them in its posting rules) */
-export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, string>> = {
-  ir: {
-    'contract-receivable': '111205', 'contract-revenue': '411010', 'contract-payable': '211001', 'contract-cost': '511103',
-    'retention-receivable': '111206', 'retention-payable': '211106', 'insurance-receivable': '111207', 'insurance-payable': '211109',
-    'advance-received': '211202', 'advance-paid': '111502', 'wht-receivable': '111503', 'wht-payable': '211108',
-    'vat-output': '211105', 'vat-input': '111305', 'other-deduction-receivable': '111301', 'other-deduction-payable': '211110',
-  },
-  /* France: the accounts of the present chart; retenue, avances and autoliquidation get their own accounts with the French
-     posting rules (F-14) */
-  fr: {
-    'contract-receivable': '411000', 'contract-revenue': '704000', 'contract-payable': '401000', 'contract-cost': '604000',
-    'retention-receivable': '467000', 'retention-payable': '467000', 'insurance-receivable': '467000', 'insurance-payable': '467000',
-    'advance-received': '467000', 'advance-paid': '467000', 'wht-receivable': '467000', 'wht-payable': '467000',
-    'vat-output': '445710', 'vat-input': '445660', 'other-deduction-receivable': '467000', 'other-deduction-payable': '467000',
-  },
-};
