@@ -21,7 +21,7 @@ export const manifest = defineManifest({
     'site.settings.manage',
   ],
   events: {
-    emits: ['site.report.submitted', 'site.report.approved', 'site.report.returned', 'site.progress.reported'],
+    emits: ['site.report.submitted', 'site.report.approved', 'site.report.returned', 'site.progress.reported', 'site.day.approved', 'site.day.reopened'],
     consumes: ['workflow.request.decided', 'workflow.request.returned', 'workflow.request.withdrawn', 'workflow.request.cancelled'],
   },
 });

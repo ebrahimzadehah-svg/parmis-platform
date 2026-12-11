@@ -41,6 +41,12 @@ export class SiteController {
   @Get('projects/:projectId/reports') @Authenticated()
   list(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(reportQuery)) q: ReportQuery) { return this.site.list(ctx, pid, q); }
 
+  @Post('projects/:projectId/days/:date/approve') @Authenticated()
+  approveDay(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ note: z.string().trim().max(2000).nullable().optional(), expectedVersion: z.number().int() }))) b: { note?: string | null; expectedVersion: number }) { return this.site.approveDay(ctx, pid, date, b); }
+  @Post('projects/:projectId/days/:date/reopen') @Authenticated() @HttpCode(204)
+  async reopenDay(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(5).max(1000) }))) b: { reason: string }) { await this.site.reopenDay(ctx, pid, date, b); }
+  @Put('projects/:projectId/day-mode') @Authenticated() @HttpCode(204)
+  async dayMode(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(z.strictObject({ mode: z.enum(['unit', 'day']) }))) b: { mode: 'unit' | 'day' }) { await this.site.setDayMode(ctx, pid, b.mode); }
   @Get('projects/:projectId/days/:date') @Authenticated()
   day(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', date) d: string) { return this.site.day(ctx, pid, d); }
 

@@ -61,3 +61,19 @@ test('on a phone the fields and buttons are at least 44 px high and nothing scro
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(sw).toBeLessThanOrEqual(cw);
 });
+
+test('S-3b: the site day bar; approving with a unit that sent nothing needs a note, then the day shows approved', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=day&date=2026-06-10');
+  const bar = page.locator('[data-day-bar]');
+  await expect(bar).toHaveAttribute('data-day-state', 'open');
+  await bar.locator('[data-approve-day]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-day-missing]')).toHaveText('1 unit(s) sent nothing today.');
+  await expect(dlg.getByRole('button', { name: 'Approve the day' })).toBeDisabled();
+  await dlg.getByRole('textbox', { name: 'Why some units sent nothing' }).fill('The second unit was idle');
+  const req = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/2026-06-10/approve'));
+  await dlg.getByRole('button', { name: 'Approve the day' }).click();
+  expect((await req).postDataJSON()).toEqual({ note: 'The second unit was idle', expectedVersion: 1 });
+  await expect(bar).toHaveAttribute('data-day-state', 'approved');
+  await expect(bar.locator('[data-reopen-day]')).toBeVisible();
+});

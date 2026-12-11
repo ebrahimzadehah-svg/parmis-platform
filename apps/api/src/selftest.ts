@@ -1954,6 +1954,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('site: only the site manager sets up report units (403)', (await slug(site.saveUnit(ctxOf(rep), pA, { key: 'C.CV', name: 'Civil', phase: 'C' }))) === 'permission-denied');
     const unit = (await site.saveUnit(ctxOf(pm), pA, { key: 'C.CV', name: 'Civil works', phase: 'C' })).id;
     await site.setMembers(ctxOf(pm), pA, unit, [{ userId: rep, role: 'reporter' }, { userId: sup, role: 'approver' }]);
+    /* ADR-091: this project keeps the per-unit behaviour (as projects that reported before S-3b do); day mode is tested below */
+    await site.setDayMode(ctxOf(pm), pA, 'unit');
     const w1 = uuidv7(); const w2 = uuidv7();
     await site.saveItems(ctxOf(pm), pA, { items: [
       { id: w1, number: 'CW-01', title: 'Concrete C30', unit: 'm3', quantity: 100, activityId: a1, weight: 1, unitId: unit, active: true },
@@ -2067,6 +2069,37 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const dash = await x.dashboard(ctxOf(pm), pA, 30);
     record('dashboard: thirty days of people and man-hours, and the safety figures of the approved reports', dash.series.length === 30 && dash.safety.manHours > 0 && dash.safety.ltifr === 0 && dash.safety.nearMiss >= 0);
 
+    /* ---------- S-3b (ADR-091): the site day in day mode, on a project of its own ---------- */
+    {
+      const pD = await company.createProject(ctxOf(admin), { code: 'SD', name: 'Site day project', legalEntityId: le }, admin);
+      await grant(pm, 'site-manager', pD); await grant(rep, 'project-member', pD); await grant(sup, 'project-member', pD);
+      const uD = (await site.saveUnit(ctxOf(pm), pD, { key: 'C.DY', name: 'Day works', phase: 'C' })).id;
+      const uE = (await site.saveUnit(ctxOf(pm), pD, { key: 'C.EX', name: 'Second unit', phase: 'C' })).id;
+      await site.setMembers(ctxOf(pm), pD, uD, [{ userId: rep, role: 'reporter' }, { userId: sup, role: 'approver' }]);
+      await site.setMembers(ctxOf(pm), pD, uE, [{ userId: rep, role: 'reporter' }, { userId: sup, role: 'approver' }]);
+      const modeNew = (await site.day(ctxOf(pm), pD, '2026-01-12')).day.mode;
+      const rd = (await site.create(ctxOf(rep), pD, { unitId: uD, date: '2026-01-12' })).id;
+      const gd = await site.get(ctxOf(rep), rd);
+      const ud = await site.update(ctxOf(rep), rd, { ...gd.content, notes: { summary: 'Day mode' } } as never, gd.version);
+      await site.submit(ctxOf(rep), rd, ud.version);
+      const beforeApproval = (await site.day(ctxOf(pm), pD, '2026-01-12')).day;
+      const pendingTry = await slug(site.approveDay(ctxOf(pm), pD, '2026-01-12', { note: null, expectedVersion: beforeApproval.version }));
+      const before = Number((await tdb.selectFrom('sys_outbox').select((eb) => eb.fn.countAll().as('n')).where('event_type', '=', 'site.progress.reported').executeTakeFirst())?.n ?? 0);
+      await act(sup, rd);
+      const afterUnit = Number((await tdb.selectFrom('sys_outbox').select((eb) => eb.fn.countAll().as('n')).where('event_type', '=', 'site.progress.reported').executeTakeFirst())?.n ?? 0);
+      const dv = (await site.day(ctxOf(pm), pD, '2026-01-12')).day;
+      const byRep = await slug(site.approveDay(ctxOf(rep), pD, '2026-01-12', { note: null, expectedVersion: dv.version }));
+      const noNote = await slug(site.approveDay(ctxOf(pm), pD, '2026-01-12', { note: null, expectedVersion: dv.version }));
+      const ok = await site.approveDay(ctxOf(pm), pD, '2026-01-12', { note: 'Second unit idle today', expectedVersion: dv.version });
+      const late = await slug(site.create(ctxOf(rep), pD, { unitId: uE, date: '2026-01-12' }));
+      const dayEv = await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'site.day.approved').orderBy('occurred_at', 'desc').executeTakeFirst();
+      const reopenRep = await slug(site.reopenDay(ctxOf(rep), pD, '2026-01-12', { reason: 'wrong count' }));
+      await site.reopenDay(ctxOf(pm), pD, '2026-01-12', { reason: 'recount the second unit' });
+      const reopened = (await site.day(ctxOf(pm), pD, '2026-01-12')).day.state;
+      record('site S-3b (ADR-091): a new project takes progress from the approved site day: a unit report approved alone publishes nothing; the day is approved only with no contribution waiting, not by someone without the approval right, with a note when a unit sent nothing; then no new report that day; the settings manager reopens it with a reason',
+        modeNew === 'day' && pendingTry === 'day-pending' && afterUnit === before && byRep === 'permission-denied' && noNote === 'validation' && ok.state === 'approved' && ok.missing === 1 && late === 'day-approved' && !!dayEv && reopenRep === 'permission-denied' && reopened === 'open',
+        JSON.stringify({ modeNew, pendingTry, before, afterUnit, byRep, noNote, ok, late, dayEv: !!dayEv, reopenRep, reopened }));
+    }
     /* ---------- hse-quality: the professional incident case (ADR-046 phase B), observations, actions, statistics ---------- */
     const { HseService } = await import('./modules/hse-quality/application/hse.service');
     const { IncidentService } = await import('./modules/hse-quality/application/incident.service');

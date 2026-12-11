@@ -3,7 +3,7 @@
    the reports (archive with filters; drList) and the settings for the site manager (report units with their reporters
    and approvers, the list of works with its schedule activity; drAclBody, drCwView). */
 import { useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, BarChart3, CalendarDays, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
 import { DEFAULT_SECTIONS, SITE_SECTIONS, type SiteSection } from '@pax/domain';
 import { Badge, Button, Checkbox, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
@@ -77,8 +77,40 @@ export function SitePage({ projectId }: { projectId: string }) {
 
 /* ---------------------------------------------------------------- the day */
 
+/* S-3b (ADR-091): the site day, approved by the site manager once every contribution is decided; then progress, attendance
+   and machine hours go on from the day. Reopened only by whoever keeps the site settings, with a reason. */
+function DayBar({ projectId, date, day, missing, names }: { projectId: string; date: string; day: DayState; missing: number; names: Record<string, string | null> }) {
+  const { t, fmt } = useT();
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const [open, setOpen] = useState<null | 'approve' | 'reopen'>(null);
+  const approved = day.state === 'approved';
+  return (
+    <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3', approved ? 'border-success/40 bg-success/5' : 'border-line bg-surface')} data-day-bar data-day-state={day.state}>
+      <span className="text-sm font-medium">{approved ? fill(t.site.day.approvedBy, { n: (day.approvedBy && names[day.approvedBy]) || '—', d: day.approvedAt ? fmt.dateTime(day.approvedAt) : '' }) : t.site.day.open}</span>
+      {!approved && day.why && <span className="text-xs text-fg-2" data-day-why={day.why}>{(t.site.day.why as Record<string, string>)[day.why] ?? day.why}</span>}
+      {day.note && <span className="text-xs text-fg-2">{day.note}</span>}
+      <span className="ms-auto flex gap-2">
+        {day.can.approve && <Button size="sm" variant="primary" onClick={() => setOpen('approve')} data-approve-day><CheckCircle2 className="size-4" />{t.site.day.approve}</Button>}
+        {day.can.unapprove && <Button size="sm" variant="ghost" onClick={() => setOpen('reopen')} data-reopen-day>{t.site.day.reopen}</Button>}
+      </span>
+      {open === 'approve' && <FormDialog open onOpenChange={(v) => { if (!v) setOpen(null); }} title={t.site.day.approve} description={t.site.day.approveHelp} submitLabel={t.site.day.approve} canSubmit={missing === 0 || note.trim().length >= 3}
+        onSubmit={async () => { try { await api('POST', `/site/projects/${projectId}/days/${date}/approve`, { body: { note: note.trim() || null, expectedVersion: day.version } }); invalidate('site'); toast(t.site.day.approvedToast); setOpen(null); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } }}>
+        {missing > 0 && <p className="text-sm text-warning" data-day-missing>{fill(t.site.day.missingN, { n: fmt.num(missing) })}</p>}
+        <TextField label={missing > 0 ? t.site.day.noteRequired : t.site.day.note} value={note} onChange={setNote} maxLength={2000} />
+      </FormDialog>}
+      {open === 'reopen' && <FormDialog open onOpenChange={(v) => { if (!v) setOpen(null); }} title={t.site.day.reopen} submitLabel={t.site.day.reopen} canSubmit={reason.trim().length >= 5}
+        onSubmit={async () => { try { await api('POST', `/site/projects/${projectId}/days/${date}/reopen`, { body: { reason: reason.trim() } }); invalidate('site'); toast(t.site.day.reopenedToast); setOpen(null); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } }}>
+        <TextField label={t.site.reason} value={reason} onChange={setReason} maxLength={1000} />
+      </FormDialog>}
+    </div>
+  );
+}
+
+interface DayState { mode: 'unit' | 'day'; state: string; approvedBy: string | null; approvedAt: string | null; note: string | null; version: number; pending: number; approvedContributions: number; can: { approve: boolean; unapprove: boolean }; why: string | null }
 interface DayView {
-  date: string; units: (SiteUnit & { reports: ReportSummary[] })[];
+  day?: DayState; date: string; units: (SiteUnit & { reports: ReportSummary[] })[];
   totals: { units: number; approved: number; waiting: number; missing: number; people: number; manHours: number; stoppageHours: number; equipment: number; incidents: number; nearMiss: number; weather: string | null };
   names: Record<string, string | null>;
 }
@@ -111,6 +143,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
       {locked && <Alert tone="info">{fill(t.site.lockedUntil, { d: fmt.date(o.lock!) })}</Alert>}
       <Loaded r={r}>{(d) => (
         <>
+          {d.day && d.day.mode === 'day' && <DayBar projectId={projectId} date={date} day={d.day} missing={d.totals.missing} names={d.names} />}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <KpiTile label={t.site.kpi.reports} value={`${fmt.num(d.totals.approved + d.totals.waiting)}/${fmt.num(d.totals.units)}`} sub={fill(t.site.kpi.missing, { n: fmt.num(d.totals.missing) })} tone={d.totals.missing ? 'warning' : undefined} />
             <KpiTile label={t.site.kpi.people} value={fmt.num(d.totals.people)} sub={fill(t.site.kpi.manHours, { n: fmt.num(d.totals.manHours) })} />
