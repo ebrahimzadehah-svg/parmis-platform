@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { DEFAULT_TAX_CODES, aging, allocationIssue, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
+import { DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -228,11 +228,16 @@ export class InvoiceService {
     const { inv, le } = await this.row(ctx, id);
     const r = await this.rights(ctx, le, 'read');
     const alloc = await r.db.selectFrom('fin_allocations').select(['txn_id', 'amount', 'created_at']).where('invoice_id', '=', inv.id).execute();
+    const discounts = await r.db.selectFrom('fin_invoice_discounts').selectAll().where('invoice_id', '=', inv.id).orderBy('date').execute();
     const credits = await r.db.selectFrom('fin_invoices').select(['id', 'number', 'payable', 'date']).where('credit_of', '=', inv.id).execute();
     return {
       id, legalEntityId: le, kind: inv.kind, credit: !!inv.credit, number: inv.number === null ? null : Number(inv.number), state: inv.state, partyCode: inv.party_code, partyAccount: inv.party_account, date: day(inv.date), dueDate: day(inv.due_date), reference: inv.reference ?? null, description: inv.description ?? null,
       lines: json<InvoiceLineIn[]>(inv.lines, []), deductions: json<string[]>(inv.deductions, []), totals: json<InvoiceTotals>(inv.totals, null as never), version: Number(inv.version), voucherId: inv.voucher_id ? fromBin(inv.voucher_id) : null,
-      allocations: alloc.map((a: Row) => ({ txnId: fromBin(a.txn_id), amount: new Decimal(a.amount).toFixed(r.book.decimals) })), creditNotes: credits.map((c: Row) => ({ id: fromBin(c.id), number: Number(c.number), payable: new Decimal(c.payable).toFixed(r.book.decimals), date: day(c.date) })),
+      allocations: alloc.map((a: Row) => ({ txnId: fromBin(a.txn_id), amount: new Decimal(a.amount).toFixed(r.book.decimals) })),
+      /* F-9j: the cash discounts on it, and the default discount account of the book */
+      discounts: discounts.map((d: Row) => ({ id: fromBin(d.id), date: day(d.date), amount: new Decimal(d.amount).toFixed(r.book.decimals), account: d.account as string, voucherId: fromBin(d.voucher_id), note: d.note ?? null })),
+      discountAccount: DISCOUNT_DEFAULTS[r.book.standard][inv.kind === 'sales' ? 'granted' : 'received'],
+      open: new Decimal(inv.payable).minus(alloc.reduce((t: Decimal, a: Row) => t.plus(a.amount), new Decimal(0))).toFixed(r.book.decimals), creditNotes: credits.map((c: Row) => ({ id: fromBin(c.id), number: Number(c.number), payable: new Decimal(c.payable).toFixed(r.book.decimals), date: day(c.date) })),
       can: { edit: inv.state === 'draft' && !inv.credit && r.invWrite, issue: inv.state === 'draft' && r.invIssue, credit: inv.state === 'issued' && !inv.credit && r.invIssue },
     };
   }
@@ -269,5 +274,37 @@ export class InvoiceService {
     const names = new Map((await r.db.selectFrom('fin_parties').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).execute()).map((p: Row) => [p.code as string, p.name as string]));
     const a = aging(items, at);
     return { kind, at, ...a, parties: a.parties.map((p) => ({ ...p, name: names.get(p.party) ?? null })) };
+  }
+
+  /* F-9j (TR-07): a cash discount granted (sales) or received (purchase) for prompt payment: part of the open amount
+     settled by a voucher on the discount account, recorded like an allocation; never more than is open */
+  async discount(ctx: RequestContext, id: string, b: { date: string; amount: string; account?: string | null; note?: string | null; expectedVersion: number }): Promise<{ id: string; voucherId: string }> {
+    const { inv, le } = await this.row(ctx, id);
+    const r = await this.rights(ctx, le, 'issue');
+    if (inv.state !== 'issued' || inv.credit) throw new ProblemException(409, 'invalid-state', 'An issued invoice');
+    if (Number(inv.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    const account = b.account?.trim() || DISCOUNT_DEFAULTS[r.book.standard][inv.kind === 'sales' ? 'granted' : 'received'];
+    const acc = await r.db.selectFrom('fin_accounts').select(['active']).where('legal_entity_id', '=', toBin(le)).where('code', '=', account).executeTakeFirst();
+    if (!acc?.active || !postable(account, r.book.standard)) throw new ProblemException(400, 'validation', 'An active account of the last level', {}, [{ path: 'account', message: 'unknown' }]);
+    if (b.date < day(inv.date)!) throw new ProblemException(400, 'validation', 'On or after the invoice', {}, [{ path: 'date', message: 'date' }]);
+    const did = uuidv7();
+    return r.db.transaction().execute(async (trx) => {
+      /* the invoice is locked while its open amount is read, so two discounts cannot both take the same open amount */
+      const locked = await trx.selectFrom('fin_invoices').select(['version']).where('id', '=', inv.id).forUpdate().executeTakeFirst();
+      if (Number(locked?.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+      const paid = (await trx.selectFrom('fin_allocations').select((eb) => eb.fn.sum<string>('amount').as('a')).where('invoice_id', '=', inv.id).executeTakeFirst())?.a ?? '0';
+      const open = new Decimal(inv.payable).minus(paid).toFixed(r.book.decimals);
+      const issue = discountIssue(b.amount, open, r.book.decimals);
+      if (issue) throw new ProblemException(issue === 'open' ? 409 : 400, issue === 'open' ? 'over-invoice' : 'validation', issue === 'open' ? 'More than the open amount of the invoice' : 'A positive amount in the book currency', {}, [{ path: 'amount', message: issue }]);
+      const amount = new Decimal(b.amount).toFixed(r.book.decimals);
+      const text = `${inv.kind === 'sales' ? (r.book.standard === 'ir' ? 'تخفیف نقدی فروش' : 'Escompte accordé') : (r.book.standard === 'ir' ? 'تخفیف نقدی خرید' : 'Escompte obtenu')} · ${inv.number ?? ''}`;
+      const lines = discountLines(inv.kind, amount, { account: inv.party_account, details: [inv.party_code] }, account, (b.note?.trim() || text).slice(0, 500));
+      const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: text, reference: inv.number === null ? null : String(inv.number), lines, sourceType: 'invoice-discount', sourceKey: did });
+      await trx.insertInto('fin_invoice_discounts').values({ id: toBin(did), legal_entity_id: toBin(le), invoice_id: inv.id, date: b.date, amount, account, voucher_id: toBin(vid), note: b.note?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), txn_id: toBin(did), invoice_id: inv.id, amount, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.updateTable('fin_invoices').set((eb) => ({ version: eb('version', '+', 1), updated_by: toBin(r.me) })).where('id', '=', inv.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.invoice.discount', objectModule: 'finance', objectType: 'invoice', objectId: id, changes: { date: b.date, amount, account, voucher: vid } });
+      return { id: did, voucherId: vid };
+    });
   }
 }

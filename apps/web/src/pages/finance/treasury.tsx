@@ -8,9 +8,9 @@ import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
-import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
+import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
-import { averageDue, chequeReport, chequeSeries, sumAmounts } from '@pax/domain';
+import { averageDue, amountInWords, CHEQUE_LAYOUTS, chequeReport, chequeSeries, layoutIssue, sumAmounts, type ChequeField, type ChequeLayout } from '@pax/domain';
 import { Loaded } from '../common';
 import { usePosTerminals, type Terminal } from './pos-netting';
 
@@ -21,7 +21,7 @@ interface Overview { book: Book & { standard: 'ir' | 'fr' }; accounts: TAccount[
 interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; pos?: { code: string; settled: boolean } | null; voucher: { id: string; state: string; number: number | null; draftNo: number } }
 type CState = 'in-hand' | 'in-collection' | 'cleared' | 'bounced' | 'returned' | 'endorsed' | 'issued' | 'cancelled' | 'replaced';
 type CStep = 'deposit' | 'clear' | 'bounce' | 'return' | 'endorse' | 'cancel' | 'replace' | 'unendorse';
-interface Cheque { sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null; bookId?: string | null; replacesId?: string | null; replacedById?: string | null; id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null; ownership?: string | null }[] }
+interface Cheque { partyName?: string | null; treasuryId?: string | null; sayadId?: string | null; series?: string | null; branch?: string | null; accountNo?: string | null; drawer?: string | null; bookId?: string | null; replacesId?: string | null; replacedById?: string | null; id: string; direction: 'received' | 'issued'; number: string; bankName: string | null; dueDate: string; amount: string; partyAccount: string; partyDetails: (string | null)[]; state: CState; steps: CStep[]; description: string | null; version: number; history: { step: string; from: string | null; to: string; date: string; voucherId: string; note: string | null; ownership?: string | null }[] }
 
 const STATE_TONE: Record<CState, Tone> = { 'in-hand': 'info', 'in-collection': 'warning', cleared: 'success', bounced: 'danger', returned: 'neutral', endorsed: 'neutral', issued: 'info', cancelled: 'neutral', replaced: 'neutral' };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -179,6 +179,7 @@ export function ChequesView({ e }: { e: Entity }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [batch, setBatch] = useState<'deposit' | 'clear' | 'bounce' | null>(null);
   const [series, setSeries] = useState(false);
+  const [printing, setPrinting] = useState<Cheque | null>(null);
   const dec = ov.data?.book.decimals ?? 0;
   const pick = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   useEffect(() => { setPicked(new Set()); }, [qs]);
@@ -211,7 +212,8 @@ export function ChequesView({ e }: { e: Entity }) {
                 <td className="num text-xs" dir="ltr">{c.partyAccount} {c.partyDetails.filter(Boolean).join(" · ")}</td>
                 <td className="num">{fmt.num(Number(c.amount))}</td>
                 <td><span data-cheque-state={c.state}><Badge tone={STATE_TONE[c.state]}>{T.states[c.state]}</Badge></span></td>
-                <td className="whitespace-nowrap text-end">{d.can.write && c.steps.map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ c, step: s })} data-step={s}>{c.direction === 'issued' && s === 'return' ? T.ops.returnIssued : T.steps[s]}</Button>)}</td>
+                <td className="whitespace-nowrap text-end">{d.can.write && c.steps.map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ c, step: s })} data-step={s}>{c.direction === 'issued' && s === 'return' ? T.ops.returnIssued : T.steps[s]}</Button>)}
+                  {c.direction === 'issued' && c.state === 'issued' && <Button size="sm" variant="ghost" onClick={() => setPrinting(c)} data-print-cheque>{T.pr.print}</Button>}</td>
               </tr>
               {open === c.id && <tr><td colSpan={8} className="bg-surface-2 px-3 py-2">
                 <ol className="space-y-0.5 text-xs" data-cheque-history>{c.history.map((h, i) => <li key={i}><b>{(T.events as Record<string, string>)[h.step] ?? h.step}</b> · {fmt.date(h.date)} · {T.states[h.to as CState]}{h.note ? ` — ${h.note}` : ''} · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{T.voucher}</button></li>)}</ol>
@@ -220,6 +222,7 @@ export function ChequesView({ e }: { e: Entity }) {
         </table></div>
         {batch && <BatchDialog le={e.id} step={batch} items={d.items.filter((c) => picked.has(c.id))} banks={banks} onClose={(ok) => { setBatch(null); if (ok) setPicked(new Set()); }} />}
       </>)}</Loaded>}
+      {printing && <PrintChequeDialog le={e.id} c={printing} banks={ov.data?.accounts ?? []} book={ov.data?.book ?? null} manage={!!ov.data?.can.manage} onClose={() => setPrinting(null)} />}
       {series && <SeriesDialog le={e.id} dir={dir} banks={banks} decimals={dec} onClose={() => setSeries(false)} />}
       {adding && <ChequeDialog le={e.id} dir={dir} banks={banks} decimals={ov.data?.book.decimals ?? 0} onClose={() => setAdding(false)} />}
       {stepOf && (stepOf.step === 'replace' ? <ReplaceDialog c={stepOf.c} onClose={() => setStepOf(null)} /> : <StepDialog c={stepOf.c} step={stepOf.step} banks={banks} onClose={() => setStepOf(null)} />)}
@@ -342,6 +345,60 @@ function ChequeReportView({ e, decimals }: { e: Entity; decimals: number }) {
             </tr>))}</tbody>
         </table></div>)}</Loaded>
     </div>
+  );
+}
+
+/* F-9j (TR-14): a cheque printed on its leaf: date, amount in figures and in words, payee, Sayad ID, each at its place
+   (millimetres from the leaf's top and left edge) from the bank's layout or the default of its kind; the layout is
+   adjusted here by whoever sets up the treasury, after a test print */
+function PrintChequeDialog({ le, c, banks, book, manage, onClose }: { le: string; c: Cheque; banks: (TAccount & { chequeLayout?: ChequeLayout | null })[]; book: { standard?: 'ir' | 'fr'; currency?: string; decimals: number } | null; manage: boolean; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const T = t.treasury; const P = T.pr;
+  const bank = banks.find((b) => b.id === c.treasuryId);
+  const [kind, setKind] = useState<'sayad' | 'legacy'>(c.sayadId ? 'sayad' : 'legacy');
+  const [layout, setLayout] = useState<ChequeLayout>(bank?.chequeLayout ?? CHEQUE_LAYOUTS[c.sayadId ? 'sayad' : 'legacy']);
+  const [payee, setPayee] = useState(c.partyName ?? '');
+  const [note, setNote] = useState('');
+  const [go, setGo] = useState(false);
+  const toast = useToast();
+  /* the leaf is put on the page, printed, then taken away, all before the dialog closes */
+  const printNow = async () => { setGo(true); await new Promise((r) => window.setTimeout(r, 30)); await new Promise((r) => requestAnimationFrame(() => r(null))); window.print(); setGo(false); };
+  const lang = book?.standard === 'fr' ? 'fr' : 'fa';
+  const words = amountInWords(c.amount, book?.currency ?? 'IRR', lang);
+  const issue = layoutIssue(layout);
+  const text: Record<ChequeField, string> = { date: fmt.date(c.dueDate), amount: fmt.dec(sumAmounts([c.amount], book?.decimals ?? 0)), words, payee, sayad: c.sayadId ?? '', note };
+  const setField = (f: ChequeField, k: 'top' | 'start' | 'width', v: string) => setLayout((l) => ({ ...l, fields: { ...l.fields, [f]: l.fields[f] ? { ...l.fields[f]!, [k]: Number(v) || 0 } : null } }));
+  const save = async () => { try { await api('PUT', `/finance/entities/${le}/treasury/${c.treasuryId}/cheque-layout`, { body: { layout } }); invalidate('finance'); toast(t.common.saved); } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); } };
+  const leaf = (print: boolean) => (
+    <div className={print ? 'pax-cheque-leaf' : 'relative mx-auto origin-top-left overflow-hidden rounded border border-dashed border-line bg-white text-black'} style={{ width: `${layout.width}mm`, height: `${layout.height}mm`, position: 'relative' }} data-cheque-leaf={print ? 'print' : 'screen'}>
+      {(Object.keys(layout.fields) as ChequeField[]).map((f) => layout.fields[f] && text[f] ? (
+        <div key={f} data-cheque-field={f} dir={f === 'words' || f === 'payee' || f === 'note' ? 'auto' : 'ltr'} style={{ position: 'absolute', top: `${layout.fields[f]!.top}mm`, left: `${layout.fields[f]!.start}mm`, width: `${layout.fields[f]!.width}mm`, fontSize: f === 'words' ? '10pt' : '11pt', lineHeight: 1.2, whiteSpace: 'normal' }}>{f === 'amount' ? `${text[f]}#` : text[f]}</div>) : null)}
+    </div>);
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(P.title, { n: c.number })} description={P.help} submitLabel={P.print} canSubmit={!issue && payee.trim().length > 1} onSubmit={printNow}>
+      {/* the leaf at its real size when it fits, scaled down to the dialog on a phone (zoom keeps the layout's room right) */}
+      <div style={{ zoom: Math.min(1, (Math.min(window.innerWidth, 720) - 72) / (layout.width * 3.7795)) }} data-leaf-zoom>{leaf(false)}</div>
+      <p className="text-xs text-fg-2" data-words>{words}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label={P.payee} value={payee} onChange={setPayee} />
+        <TextField label={P.note} value={note} onChange={setNote} optional />
+      </div>
+      {manage && c.treasuryId && <details className="rounded-lg border border-line p-2 text-xs" data-layout>
+        <summary className="cursor-pointer font-semibold">{P.layout}</summary>
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <SelectField label={P.kind} value={kind} onChange={(v) => { setKind(v as typeof kind); setLayout(CHEQUE_LAYOUTS[v as 'sayad' | 'legacy']); }} options={[{ value: 'sayad', label: P.kinds.sayad }, { value: 'legacy', label: P.kinds.legacy }]} />
+          {(['width', 'height'] as const).map((k) => <label key={k} className="grid gap-1">{P[k]}<input className={cn(field, 'w-20')} value={layout[k]} onChange={(x) => setLayout((l) => ({ ...l, [k]: Number(x.target.value) || 0 }))} dir="ltr" inputMode="numeric" aria-label={P[k]} /></label>)}
+        </div>
+        <table className="mt-2 w-full"><thead><tr className="text-fg-2 [&>th]:text-start"><th>{P.field}</th><th>{P.top}</th><th>{P.start}</th><th>{P.fieldWidth}</th></tr></thead>
+          <tbody>{(Object.keys(layout.fields) as ChequeField[]).filter((f) => layout.fields[f]).map((f) => <tr key={f} data-layout-row={f}><td>{P.fields[f]}</td>{(['top', 'start', 'width'] as const).map((k) => <td key={k}><input className={cn(field, 'w-16')} value={layout.fields[f]![k]} onChange={(x) => setField(f, k, x.target.value)} dir="ltr" inputMode="numeric" aria-label={`${P.fields[f]} ${P[k === 'width' ? 'fieldWidth' : k]}`} /></td>)}</tr>)}</tbody></table>
+        {issue && <p className="mt-1 text-danger" data-layout-issue>{issue === 'size' ? P.badSize : fill(P.badField, { f: P.fields[issue as ChequeField] ?? issue })}</p>}
+        <Button size="sm" variant="secondary" className="mt-2" disabled={!!issue} onClick={() => void save()} data-save-layout>{P.saveLayout}</Button>
+      </details>}
+      {go && <div id="pax-cheque" className="hidden print:block">
+        <style>{`@media print { @page { size: ${layout.width}mm ${layout.height}mm; margin: 0; } html, body { background: #fff !important; } body * { visibility: hidden !important; } #pax-cheque, #pax-cheque * { visibility: visible !important; } #pax-cheque { position: absolute; inset: 0 auto auto 0; color: #000; } }`}</style>
+        {leaf(true)}
+      </div>}
+    </FormDialog>
   );
 }
 

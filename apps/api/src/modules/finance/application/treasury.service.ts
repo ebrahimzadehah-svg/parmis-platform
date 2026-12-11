@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { chequeSeries, type SeriesInput, DEFAULT_CHEQUE_ACCOUNTS, bookLeaves, chequeReplaceLines, leafCheck, normalizeSayad, validSayad, type ChequeBook, chequeOpenLines, chequeStepLines, chequeSteps, postable, treasuryLines, type ChequeAccounts, type ChequeDirection, type ChequeState, type ChequeStep, type PostTo, type TreasuryKind } from '@pax/domain';
+import { chequeSeries, layoutIssue, type ChequeLayout, type SeriesInput, DEFAULT_CHEQUE_ACCOUNTS, bookLeaves, chequeReplaceLines, leafCheck, normalizeSayad, validSayad, type ChequeBook, chequeOpenLines, chequeStepLines, chequeSteps, postable, treasuryLines, type ChequeAccounts, type ChequeDirection, type ChequeState, type ChequeStep, type PostTo, type TreasuryKind } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -69,7 +69,7 @@ export class TreasuryService {
     const s = await this.settings(r.db, le, r.book.standard);
     return {
       book: { currency: r.book.currency, decimals: r.book.decimals, standard: r.book.standard },
-      accounts: accounts.map((a: Row) => ({ id: fromBin(a.id), code: a.code, name: a.name, kind: a.kind, custodianUserId: a.custodian_user_id ? fromBin(a.custodian_user_id) : null, ceiling: a.ceiling === null || a.ceiling === undefined ? null : new Decimal(a.ceiling).toString(), ledgerAccount: a.ledger_account, bankName: a.bank_name ?? null, accountNo: a.account_no ?? null, iban: a.iban ?? null, currency: a.currency, active: !!a.active, balance: balanceOf(a), version: Number(a.version) })),
+      accounts: accounts.map((a: Row) => ({ id: fromBin(a.id), code: a.code, name: a.name, kind: a.kind, chequeLayout: a.cheque_layout ? json<ChequeLayout>(a.cheque_layout, null as never) : null, custodianUserId: a.custodian_user_id ? fromBin(a.custodian_user_id) : null, ceiling: a.ceiling === null || a.ceiling === undefined ? null : new Decimal(a.ceiling).toString(), ledgerAccount: a.ledger_account, bankName: a.bank_name ?? null, accountNo: a.account_no ?? null, iban: a.iban ?? null, currency: a.currency, active: !!a.active, balance: balanceOf(a), version: Number(a.version) })),
       settings: { receivable: s.receivable, inCollection: s.inCollection, payable: s.payable },
       can: { write: r.treasury, manage: r.treasuryManage },
     };
@@ -389,9 +389,17 @@ export class TreasuryService {
     const rows = await s.orderBy('due_date').limit(1000).execute();
     const ids = rows.map((c: Row) => c.id);
     const ev = ids.length ? await r.db.selectFrom('fin_cheque_events').selectAll().where('cheque_id', 'in', ids).orderBy('created_at').execute() : [];
+    /* F-9j: the name of each cheque's party (its first detail), to print on the cheque */
+    const codes = [...new Set(rows.map((c: Row) => json<(string | null)[]>(c.party_details, [])[0]).filter((x): x is string => !!x))];
+    const names = new Map<string, string>();
+    if (codes.length) {
+      for (const d of await r.db.selectFrom('fin_details').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).where('code', 'in', codes).execute() as Row[]) names.set(d.code, d.name);
+      for (const p of await r.db.selectFrom('fin_parties').select(['code', 'name']).where('legal_entity_id', '=', toBin(le)).where('code', 'in', codes).execute() as Row[]) names.set(p.code, p.name);
+    }
     return {
       items: rows.map((c: Row) => ({
         id: fromBin(c.id), direction: c.direction, number: c.number, bankName: c.bank_name ?? null, dueDate: day(c.due_date), amount: String(c.amount), partyAccount: c.party_account, partyDetails: json<(string | null)[]>(c.party_details, []),
+        partyName: names.get(json<(string | null)[]>(c.party_details, [])[0] ?? '') ?? null, treasuryId: c.treasury_id ? fromBin(c.treasury_id) : null,
         state: c.state as ChequeState, steps: chequeSteps(c.state as ChequeState), description: c.description ?? null, version: Number(c.version),
         sayadId: c.sayad_id ?? null, series: c.series ?? null, branch: c.branch ?? null, accountNo: c.account_no ?? null, drawer: c.drawer ?? null, bookId: c.book_id ? fromBin(c.book_id) : null,
         replacesId: c.replaces_id ? fromBin(c.replaces_id) : null, replacedById: c.replaced_by_id ? fromBin(c.replaced_by_id) : null,
@@ -399,5 +407,18 @@ export class TreasuryService {
       })),
       can: { write: r.treasury },
     };
+  }
+
+  /* F-9j (TR-14): the print layout of a bank's cheque leaf (millimetres), or none for the default of its kind */
+  async setChequeLayout(ctx: RequestContext, le: string, treasuryId: string, layout: ChequeLayout | null): Promise<void> {
+    const r = await this.may(ctx, le, 'manage');
+    const t = await this.treasury(r.db, le, treasuryId);
+    if (t.kind !== 'bank') throw new ProblemException(400, 'validation', 'A bank, not a cash box', {}, [{ path: 'treasuryId', message: 'kind' }]);
+    const issue = layout ? layoutIssue(layout) : null;
+    if (issue) throw new ProblemException(400, 'validation', issue === 'size' ? 'A leaf between 100×50 and 250×120 mm' : `The field "${issue}" is outside the leaf`, {}, [{ path: `layout.${issue}`, message: 'range' }]);
+    await r.db.transaction().execute(async (trx) => {
+      await trx.updateTable('fin_treasury_accounts').set({ cheque_layout: layout ? JSON.stringify(layout) : null, updated_by: toBin(r.me) }).where('id', '=', t.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.treasury.cheque-layout', objectModule: 'finance', objectType: 'treasury-account', objectId: treasuryId, changes: { layout } });
+    });
   }
 }

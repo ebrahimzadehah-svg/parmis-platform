@@ -43,6 +43,9 @@ export class InvoiceController {
   async update(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(invoiceBody.extend({ expectedVersion: z.number().int() }))) b: z.infer<typeof invoiceBody> & { expectedVersion: number }) { await this.invoices.update(ctx, id, b); }
   @Post('invoices/:id/issue') @Authenticated() @HttpCode(200)
   issue(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: z.number().int() }))) b: { expectedVersion: number }) { return this.invoices.issue(ctx, id, b.expectedVersion); }
+  /* F-9j (TR-07) */
+  @Post('invoices/:id/discount') @Authenticated()
+  discount(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: z.string().regex(/^\d{1,20}(\.\d{1,4})?$/), account: z.string().trim().regex(/^\d{2,20}$/).nullable().optional(), note: z.string().trim().max(500).nullable().optional(), expectedVersion: z.number().int() }))) b: { date: string; amount: string; account?: string | null; note?: string | null; expectedVersion: number }) { return this.invoices.discount(ctx, id, b); }
   @Post('invoices/:id/credit-note') @Authenticated()
   credit(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ date, reason: z.string().trim().min(5).max(500), lines: z.array(z.strictObject({ index: z.number().int().min(0), quantity: dec })).min(1) }))) b: { date: string; reason: string; lines: { index: number; quantity: string }[] }) { return this.invoices.creditNote(ctx, id, b); }
 

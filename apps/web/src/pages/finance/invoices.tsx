@@ -6,10 +6,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Building2, FilePlus2, Hourglass, Percent, Plus, Receipt, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, Segmented, cn } from '@pax/ui';
-import { DEFAULT_TAX_CODES, invoiceTotals, type InvoiceLineIn, type TaxCode } from '@pax/domain';
+import { DEFAULT_TAX_CODES, discountIssue, invoiceTotals, termDiscount, type InvoiceLineIn, type TaxCode } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
-import { useT } from '@/lib/i18n';
+import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
@@ -19,7 +19,7 @@ interface Code extends TaxCode { name: string; active: boolean; draft: boolean }
 interface Party { code: string; name: string; role: 'customer' | 'supplier' | 'both'; nationalId: string | null; economicCode: string | null; siret: string | null; vatNo: string | null; iban: string | null; pendingIban: string | null; pendingBy: string | null; paymentDays: number; active: boolean }
 interface Totals { net: string; taxes: { code: string; amount: string }[]; gross: string; deductions: { code: string; amount: string }[]; payable: string }
 interface Inv { id: string; kind: 'sales' | 'purchase'; credit: boolean; creditOf: string | null; number: number | null; state: 'draft' | 'issued'; partyCode: string; partyName: string | null; date: string; dueDate: string; reference: string | null; description: string | null; payable: string; open: string | null; totals: Totals; version: number; voucher: { id: string; state: string } | null }
-interface InvFull { id: string; kind: 'sales' | 'purchase'; credit: boolean; number: number | null; state: string; partyCode: string; partyAccount: string; date: string; dueDate: string; reference: string | null; description: string | null; lines: InvoiceLineIn[]; deductions: string[]; totals: Totals; version: number; voucherId: string | null; can: { edit: boolean; issue: boolean; credit: boolean } }
+interface InvFull { open?: string; discountAccount?: string; discounts?: { id: string; date: string; amount: string; account: string; voucherId: string; note: string | null }[]; id: string; kind: 'sales' | 'purchase'; credit: boolean; number: number | null; state: string; partyCode: string; partyAccount: string; date: string; dueDate: string; reference: string | null; description: string | null; lines: InvoiceLineIn[]; deductions: string[]; totals: Totals; version: number; voucherId: string | null; can: { edit: boolean; issue: boolean; credit: boolean } }
 
 const field = 'h-8 rounded-lg border border-line-input bg-surface px-2 text-sm';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -36,6 +36,7 @@ export function InvoicesView({ e }: { e: Entity }) {
   const r = useResource((signal) => api<{ items: Inv[]; can: { write: boolean; issue: boolean } }>('GET', `/finance/entities/${e.id}/invoices?kind=${kind}`, { signal }), [e.id, kind], ['finance']);
   const [edit, setEdit] = useState<string | 'new' | null>(null);
   const [credit, setCredit] = useState<string | null>(null);
+  const [discount, setDiscount] = useState<string | null>(null);
   const [alloc, setAlloc] = useState(false);
   const [codes, setCodes] = useState(false);
   const issue = async (x: Inv) => { try { await api('POST', `/finance/invoices/${x.id}/issue`, { body: { expectedVersion: x.version } }); invalidate('finance'); toast(I.issuedToast); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
@@ -61,12 +62,14 @@ export function InvoicesView({ e }: { e: Entity }) {
                 {x.state === 'draft' && d.can.write && <Button size="sm" variant="ghost" onClick={() => setEdit(x.id)}>{I.edit}</Button>}
                 {x.state === 'draft' && d.can.issue && <Button size="sm" variant="secondary" onClick={() => void issue(x)} data-issue>{I.issue}</Button>}
                 {x.state === 'issued' && !x.credit && d.can.issue && <Button size="sm" variant="ghost" onClick={() => setCredit(x.id)} data-credit><Undo2 className="size-3.5" />{I.creditNote}</Button>}
+                {x.state === 'issued' && !x.credit && d.can.issue && x.open !== null && Number(x.open) > 0 && <Button size="sm" variant="ghost" onClick={() => setDiscount(x.id)} data-discount>{I.disc.button}</Button>}
                 {x.voucher && <button type="button" className="ms-1 text-xs text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${x.voucher!.id}`)}>{I.voucher}</button>}
               </td>
             </tr>))}</tbody>
         </table>
       )}</Loaded>
       {edit && e.book && <InvoiceDialog e={e} kind={kind} id={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+{discount && <DiscountDialog id={discount} decimals={e.book?.decimals ?? 0} onClose={() => setDiscount(null)} />}
       {credit && <CreditDialog id={credit} onClose={() => setCredit(null)} />}
       {alloc && <AllocateDialog e={e} kind={kind} invoices={(r.data?.items ?? []).filter((x) => x.open !== null && Number(x.open) > 0)} onClose={() => setAlloc(false)} />}
       {codes && <CodesDialog e={e} onClose={() => setCodes(false)} />}
@@ -156,6 +159,42 @@ function CreditDialog({ id, onClose }: { id: string; onClose: () => void }) {
       <label className="grid gap-1 text-sm">{I.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={I.date} dir="ltr" /></label>
       <TextField label={I.reason} value={reason} onChange={setReason} />
     </FormDialog>
+  );
+}
+
+/* F-9j (TR-07): a cash discount for prompt payment, at most what is open; the terms (a percentage within some days of
+   the invoice) suggest the amount; VAT is not changed here (that is a credit note) */
+function DiscountDialog({ id, decimals, onClose }: { id: string; decimals: number; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const I = t.invoices; const D = I.disc;
+  const r = useResource((signal) => api<InvFull>('GET', `/finance/invoices/${id}`, { signal }), [id]);
+  const [date, setDate] = useState(today()); const [amount, setAmount] = useState(''); const [pct, setPct] = useState(''); const [days, setDays] = useState('10');
+  const [account, setAccount] = useState<string | null>(null); const [note, setNote] = useState('');
+  return (
+    <Loaded r={r}>{(d) => {
+      const open = d.open ?? '0';
+      const suggested = pct ? termDiscount(open, clean(pct), Number(clean(days)) || null, d.date, date, decimals) : null;
+      const a = clean(amount) || suggested || '';
+      const issue = a ? discountIssue(a, open, decimals) : 'amount';
+      const acc = account ?? d.discountAccount ?? '';
+      return (
+        <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(D.title, { n: String(d.number ?? '') })} description={D.help} submitLabel={D.button} canSubmit={!issue && /^\d{2,20}$/.test(acc)}
+          onSubmit={async () => { await api('POST', `/finance/invoices/${id}/discount`, { body: { date, amount: a, account: acc, note: note.trim() || null, expectedVersion: d.version } }); invalidate('finance'); onClose(); }}>
+          <p className="text-sm" data-open>{fill(D.open, { a: fmt.dec(open) })}</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <TextField label={D.pct} value={pct} onChange={setPct} dir="ltr" inputMode="numeric" optional />
+            <TextField label={D.days} value={days} onChange={setDays} dir="ltr" inputMode="numeric" />
+            <label className="grid gap-1 text-sm">{I.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={I.date} dir="ltr" /></label>
+            <TextField label={D.amount} value={amount} onChange={setAmount} dir="ltr" inputMode="numeric" placeholder={suggested && suggested !== '0' ? suggested : undefined} />
+            <TextField label={D.account} value={acc} onChange={setAccount} dir="ltr" inputMode="numeric" />
+            <TextField label={D.note} value={note} onChange={setNote} optional />
+          </div>
+          {suggested !== null && <p className="text-xs text-fg-2" data-suggested>{Number(suggested) > 0 ? fill(D.suggested, { a: fmt.dec(suggested) }) : D.late}</p>}
+          {issue === 'open' && <p className="text-xs text-danger" data-over>{D.over}</p>}
+          {(d.discounts ?? []).length > 0 && <ul className="text-xs text-fg-2" data-discounts>{d.discounts!.map((x) => <li key={x.id}>{fmt.date(x.date)} · {fmt.dec(x.amount)} · {x.account}</li>)}</ul>}
+        </FormDialog>
+      );
+    }}</Loaded>
   );
 }
 

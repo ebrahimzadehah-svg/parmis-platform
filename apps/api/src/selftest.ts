@@ -3498,6 +3498,24 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('payments: the treasurer batches the approved request, takes the bank file (payee, IBAN, amount, total); an approver does not record it paid; paid once: a payment allocated to the invoice, now settled (ADR-068)',
         csv1.includes('Steel Co,IR060120000000000000000001,1100000,PR-') && csv1.trim().endsWith('TOTAL,,1100000,1') && approverPays === 'permission-denied' && paid1.payments === 1 && paidTwice === 'invalid-state' && pinvAfter?.open === '0' && prAfter?.state === 'paid',
         JSON.stringify({ csv: csv1.split('\n')[1], approverPays, paidTwice, open: pinvAfter?.open, state: prAfter?.state }));
+      /* ---------- F-9j (TR-07): a cash discount for prompt payment; (TR-14) a bank's cheque print layout ---------- */
+      const dinv = await iv.create(ctxOf(planner), le, { kind: 'sales', partyCode: 'C-010', partyAccount: '111201', date: '2026-06-01', reference: 'DISC-1', deductions: [], lines: [{ description: 'Service', quantity: '1', unitPrice: '1000000', account: invIn.lines[0]!.account, taxes: [] }] });
+      await iv.issue(ctxOf(pm), dinv.id, (await iv.get(ctxOf(pm), dinv.id)).version);
+      const accDisc = await slug(iv.discount(ctxOf(planner), dinv.id, { date: '2026-06-05', amount: '20000', expectedVersion: (await iv.get(ctxOf(pm), dinv.id)).version }));
+      const overDisc = await slug(iv.discount(ctxOf(pm), dinv.id, { date: '2026-06-05', amount: '1000001', expectedVersion: (await iv.get(ctxOf(pm), dinv.id)).version }));
+      const disc = await iv.discount(ctxOf(pm), dinv.id, { date: '2026-06-05', amount: '20000', note: '2% within 10 days', expectedVersion: (await iv.get(ctxOf(pm), dinv.id)).version });
+      const staleDisc = await slug(iv.discount(ctxOf(pm), dinv.id, { date: '2026-06-05', amount: '1', expectedVersion: 1 }));
+      const dV = await fin.voucher(ctxOf(pm), disc.voucherId);
+      const dAfter = await iv.get(ctxOf(pm), dinv.id);
+      const badLayout = await slug(tr.setChequeLayout(ctxOf(pm), le, b01.id, { width: 180, height: 80, fields: { date: { top: 14, start: 150, width: 40 }, amount: null, words: null, payee: null, sayad: null, note: null } }));
+      const layoutDenied = await slug(tr.setChequeLayout(ctxOf(rep2), le, b01.id, { width: 180, height: 80, fields: { date: { top: 14, start: 130, width: 40 }, amount: null, words: null, payee: null, sayad: null, note: null } }));
+      await tr.setChequeLayout(ctxOf(pm), le, b01.id, { width: 180, height: 80, fields: { date: { top: 14, start: 130, width: 40 }, amount: { top: 40, start: 135, width: 40 }, words: { top: 30, start: 20, width: 150 }, payee: { top: 40, start: 20, width: 110 }, sayad: null, note: null } });
+      const lay = (await tr.overview(ctxOf(rep2), le)).accounts.find((a) => a.id === b01.id)?.chequeLayout;
+      record('invoices: a cash discount of 20,000 on a sales invoice of 1,000,000 books the discount expense against the customer and leaves 980,000 open; never more than is open, not by the accountant, not on a stale version; a bank keeps its cheque print layout, a field outside the leaf refused, set by whoever sets up the treasury (F-9j TR-07, TR-14)',
+        accDisc === 'permission-denied' && overDisc === 'over-invoice' && staleDisc === 'version-conflict' && dAfter.open === '980000' && dAfter.discounts.length === 1
+          && dV.lines.map((l) => `${l.account}:${l.details[0] ?? ''}:${l.debit}:${l.credit}`).join() === '621104::20000:0,111201:C-010:0:20000'
+          && badLayout === 'validation' && layoutDenied === 'permission-denied' && lay?.fields.amount?.start === 135,
+        JSON.stringify({ accDisc, overDisc, staleDisc, open: dAfter.open, lines: dV.lines.map((l) => `${l.account}:${l.details[0] ?? ''}:${l.debit}:${l.credit}`), badLayout, layoutDenied, lay: lay?.fields.amount }));
       const prB = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '7000', dueDate: '2026-06-05', reason: 'Transport', invoiceIds: [] });
       await pay.decide(ctxOf(pm), prB.id, true, null, await prv(prB.id));
       await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR820540102680020817909002', paymentDays: 30 });

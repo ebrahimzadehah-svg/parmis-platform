@@ -23,6 +23,9 @@ const txnBody = z.strictObject({ kind: z.enum(['receipt', 'payment', 'transfer']
 /* F-9a: the Sayad identifier and the other fields printed on a cheque */
 const chequeFields = { sayadId: z.string().trim().max(40).nullable().optional(), series: z.string().trim().max(20).nullable().optional(), branch: z.string().trim().max(120).nullable().optional(), accountNo: z.string().trim().max(60).nullable().optional(), drawer: z.string().trim().max(200).nullable().optional() };
 const chequeBody = z.strictObject({ ...chequeFields, direction: z.enum(['received', 'issued']), number: z.string().trim().min(1).max(40), bankName: z.string().trim().max(120).nullable(), dueDate: date, date, amount, partyAccount: code, partyDetails: dets, treasuryId: uuid.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
+/* F-9j (TR-14): a cheque leaf layout, millimetres */
+const mmField = z.strictObject({ top: z.number().min(0).max(250), start: z.number().min(0).max(250), width: z.number().min(1).max(250) }).nullable();
+const layoutBody = z.strictObject({ width: z.number(), height: z.number(), fields: z.strictObject({ date: mmField, amount: mmField, words: mmField, payee: mmField, sayad: mmField, note: mmField }) });
 /* F-9h (TR-06, TR-10) */
 const seriesBody = z.strictObject({ plan: z.strictObject({ firstNumber: z.string().trim().regex(/^\d{1,20}$/), count: z.number().int().min(1).max(120), firstDue: date, everyMonths: z.number().int().min(0).max(24), amount: amount.nullable().optional(), total: amount.nullable().optional() }),
   direction: z.enum(['received', 'issued']), bankName: z.string().trim().max(120).nullable(), date, partyAccount: code, partyDetails: dets, treasuryId: uuid.nullable().optional(), description: z.string().trim().max(500).nullable().optional() });
@@ -77,6 +80,9 @@ export class TreasuryController {
 
   @Post('entities/:le/cheques') @Authenticated()
   addCheque(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(chequeBody)) b: z.infer<typeof chequeBody>) { return this.treasury.addCheque(ctx, le, b); }
+  /* F-9j (TR-14) */
+  @Put('entities/:le/treasury/:id/cheque-layout') @Authenticated() @HttpCode(204)
+  async chequeLayout(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ layout: layoutBody.nullable() }))) b: { layout: z.infer<typeof layoutBody> | null }) { await this.treasury.setChequeLayout(ctx, le, id, b.layout); }
   /* F-9h */
   @Post('entities/:le/cheques/series') @Authenticated()
   addSeries(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(seriesBody)) b: z.infer<typeof seriesBody>) { return this.treasury.addSeries(ctx, le, b); }
