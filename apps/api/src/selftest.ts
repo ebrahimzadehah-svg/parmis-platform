@@ -4816,6 +4816,37 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       }
     }
 
+    /* ---------- DEF-091 (internal audit AU-P1): a suspended or cancelled subscription, over HTTP through the guard ---------- */
+    {
+      const http = app.getHttpAdapter().getInstance(); await http.ready();
+      const HOST = 'staging.pax-parmis.fr';
+      const call = (method: string, url: string, o: { token?: string; body?: unknown } = {}) => http.inject({ method: method as never, url, payload: o.body as never,
+        headers: { host: HOST, origin: `https://${HOST}`, ...(o.token ? { cookie: `__Host-pax_sid=${o.token}`, 'x-csrf-token': csrfTokenFor(o.token) } : {}) } });
+      const tokenOf = (r: Awaited<ReturnType<typeof call>>) => /__Host-pax_sid=([A-Za-z0-9_-]{43})/.exec(String(r.headers['set-cookie'] ?? ''))?.[1];
+      const email = `selftest+engmode${stamp}@example.invalid`; emails.push(email);
+      const password = `${randomToken(18)} long enough`;
+      const dm = await identity.createUser(email, 'ENG mode', password);
+      await company.activate(tid, dm, []);
+      const dmId = (await company.listMembers(sys)).find((m) => m.userId === dm)!.id;
+      await company.assignRole(sys, { membershipId: dmId, roleKey: 'document-controller', scope: { type: 'project', id: pA }, reason: 'selftest DEF-091' }, admin);
+      let token = tokenOf(await call('POST', '/v1/identity/sessions', { body: { email, password } }))!;
+      token = tokenOf(await call('POST', '/v1/identity/sessions/current/company', { token, body: { tenantId: tid } })) ?? token;
+      const setSub = async (status: string) => { await mig.updateTable('plat_subscriptions').set({ status }).where('tenant_id', '=', toBin(tid)).execute(); await platform.recompute(tid); };
+      const read = () => call('GET', `/v1/engineering/projects/${pA}/tags`, { token });
+      const write = (n: string) => call('POST', `/v1/engineering/projects/${pA}/tags`, { token, body: { number: n, description: 'Mode check' } });
+      const typeOf = (r: Awaited<ReturnType<typeof call>>) => { try { return String(r.json().type ?? '').split('/').pop(); } catch { return ''; } };
+      const full = [(await read()).statusCode, (await write('M-1')).statusCode];
+      await setSub('suspended');
+      const roRead = (await read()).statusCode; const roWrite = await write('M-2');
+      await setSub('cancelled');
+      const ex = await read();
+      await setSub('active');
+      const back = (await write('M-3')).statusCode;
+      record('engineering DEF-091 (AU-P1): over HTTP, a suspended subscription reads the project\'s tags but writes nothing; a cancelled one does not read them; active again, it writes (ADR-089)',
+        full[0] === 200 && full[1] === 201 && roRead === 200 && roWrite.statusCode === 403 && typeOf(roWrite) === 'subscription-read-only' && ex.statusCode === 403 && typeOf(ex) === 'subscription-inactive' && back === 201,
+        JSON.stringify({ full, ro: [roRead, roWrite.statusCode, typeOf(roWrite)], ex: [ex.statusCode, typeOf(ex)], back }));
+    }
+
     /* modules stay independent (the owner, 1405/09/15): a company with project controls but no engineering records the
        progress of every activity by hand; a company with engineering but no project controls links documents to nothing */
     await platform.addOverride(tid, { kind: 'revoke', key: 'engineering', expiresAt: null, reason: 'selftest: project controls alone' });
