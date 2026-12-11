@@ -8,7 +8,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
   clientCodeEffect, copyState, decisiveCode, forwardIssues, revisionCheck, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
-  markIssues, type Mark, answerChange, sendDateIssues,
+  markIssues, type Mark, answerChange, sendDateIssues, sentLate,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -39,6 +39,7 @@ const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 
 const state = (m: string, issues: string[] = []) => new ProblemException(409, 'invalid-state', m, {}, issues.map((x) => ({ path: 'engineering', message: x })));
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
+const LATE_OWNER = (id: string) => ({ module: 'engineering', type: 'transmittal-late', id });
 /* a document needs a code before site may use it: the client's when its approval is required, ours for a vendor's (E-2a) */
 export const needsCode = (d: Row) => Boolean(d.client_approval) || !!d.package_id;
 
@@ -167,7 +168,7 @@ export class EngineeringService {
      person in their own PAX session; 'recorded': someone recorded it for them (an answer received by letter); a later
      'certificate' method adds a licensed authority's certificate without changing this record. */
   /* shared with the vendor service (E-2a) */
-  async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer' | 'vendor-review'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
+  async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer' | 'vendor-review' | 'late-send'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
     const files = await this.documents.list(db, REV_OWNER(x.revisionId), 'attachment');
     const digests = files.length ? await this.documents.integrityOf(db, files.map((f) => f.id)) : {};
     await db.insertInto('eng_signatures').values({ id: toBin(uuidv7()), project_id: toBin(x.projectId), object_type: x.type, object_id: toBin(x.objectId), revision_id: toBin(x.revisionId), signer_user_id: toBin(x.signer), method: x.method,
@@ -680,7 +681,7 @@ export class EngineeringService {
       /* E-2e: answered by the passing of the delay; or may be, today */
       deemed: Boolean(l.deemed), deemable: deemedIssues({ rule, kind: (t.kind ?? 'issue') as 'issue' | 'return', state: t.state, purpose: t.purpose, dueOn: day(t.due_on), clientCode: l.client_code ?? null }, td).length === 0 }));
     const st = transmittalStatus({ state: t.state, dueOn: day(t.due_on), lines: ls.map((l) => ({ documentId: l.documentId, revisionId: l.revisionId, clientCode: l.clientCode })) }, td);
-    return { id: fromBin(t.id), number: t.number ?? null, kind: (t.kind ?? 'issue') as 'issue' | 'return', packageId: t.package_id ? fromBin(t.package_id) : null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), version: Number(t.version) };
+    return { id: fromBin(t.id), number: t.number ?? null, kind: (t.kind ?? 'issue') as 'issue' | 'return', packageId: t.package_id ? fromBin(t.package_id) : null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), lateSend: json<Step[]>(t.history, []).find((h) => h.step === 'send-late')?.note ?? null, version: Number(t.version) };
   }
   private async lines(db: Kysely<any>, ids: Buffer[]) {
     if (!ids.length) return [] as Row[];
@@ -767,7 +768,7 @@ export class EngineeringService {
   /* Sending: the number from the numbering service, every revision issued with the transmittal's purpose, every earlier
      issued revision of those documents superseded, all in one transaction (two transmittals cannot issue the same
      revision: the revision row is locked and must still be "approved"). */
-  async send(ctx: RequestContext, id: string, b: { sentOn: string; dueOn?: string | null; expectedVersion: number }): Promise<{ number: string }> {
+  async send(ctx: RequestContext, id: string, b: { sentOn: string; dueOn?: string | null; late?: { reason: string; fileIds: string[] } | null; expectedVersion: number }): Promise<{ number: string }> {
     const db0 = this.database.tenant(ctx);
     const t0 = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!t0) throw notFound();
@@ -779,8 +780,10 @@ export class EngineeringService {
     const dueOn = b.dueOn ?? contractualDue;
     /* DEF-131 (AU E2-02): sent not later than today; due on or after it; with deemed approval, never before the contract's
        delay, so a backdated or shortened delay cannot open a deemed approval at once */
-    const dateIssues = sendDateIssues({ sentOn: b.sentOn, dueOn, today: today(), contractualDue, deemedOn: t0.kind !== 'return' && !!settings.deemed });
-    if (dateIssues.length) throw invalid(dateIssues.includes('sent-future') ? 'A transmittal is not sent on a future day' : dateIssues.includes('due-before-sent') ? 'The answer is due on or after the day it is sent' : 'With deemed approval, the answer is not due before the contract\'s delay', dateIssues.map((x) => `send:${x}`));
+    const deemedOn = t0.kind !== 'return' && !!settings.deemed;
+    const isLate = deemedOn && sentLate(b.sentOn, today());
+    const dateIssues = sendDateIssues({ sentOn: b.sentOn, dueOn, today: today(), contractualDue, deemedOn, lateReason: b.late?.reason ?? null, lateEvidence: b.late?.fileIds.length ?? 0 });
+    if (dateIssues.length) throw invalid(dateIssues.includes('sent-future') ? 'A transmittal is not sent on a future day' : dateIssues.some((x) => x.startsWith('sent-late')) ? 'Registered late with deemed approval on: give the reason and attach the sending evidence' : dateIssues.includes('due-before-sent') ? 'The answer is due on or after the day it is sent' : 'With deemed approval, the answer is not due before the contract\'s delay', dateIssues.map((x) => `send:${x}`));
     return a.db.transaction().execute(async (trx) => {
       const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
       if (t.state !== 'draft') throw state('Already sent');
@@ -805,7 +808,13 @@ export class EngineeringService {
         /* a vendor's revision already returned to its vendor keeps the day it was first issued (E-2g) */
         await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', purpose: t.purpose, issued_on: r.issued_on ?? b.sentOn, transmittal_id: t.id, history: this.hist(r, a.me, vendorOk.has(fromBin(r.id)) ? 'forward' : 'issue', number), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       }
-      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      /* registered late: the reason and the sending evidence stay with the transmittal, its history and the signature */
+      const lateNote = isLate && b.late ? `registered ${today()} for ${b.sentOn}: ${b.late.reason.trim().slice(0, 300)}` : null;
+      if (lateNote) {
+        await this.documents.sync(trx, ctx, LATE_OWNER(id), 'attachment', b.late!.fileIds);
+        await this.sign(trx, { projectId: a.project.id, type: 'late-send', objectId: id, revisionId: fromBin(revs[0]!.id), signer: a.me, method: 'session', statement: `${number} ${lateNote}`.slice(0, 200) });
+      }
+      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: lateNote ? this.hist({ history: this.hist(t, a.me, 'send', null) } as Row, a.me, 'send-late', lateNote) : this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
       /* E-2f: the controlled copies the project's distribution matrix asks for, and the earlier ones superseded */
       const dist = (t.kind ?? 'issue') === 'issue' ? await distributeIssued(trx, this.notifications, { projectId: a.project.id, projectCode: a.project.code, transmittalId: id, number, purpose: t.purpose, sentOn: b.sentOn, actor: a.me,
         revisions: revs.map((r) => ({ id: r.id, documentId: r.document_id, code: r.code })) }) : { copies: 0, superseded: 0 };

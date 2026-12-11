@@ -449,10 +449,19 @@ export function answerChange(x: { existing: ClientCode | null; next: ClientCode;
 /* It is sent on a real day, not later than today; its answer is due on or after it was sent; and where the project
    deems an approval given once the delay passes, the due day is never earlier than the contract's delay, so a backdated
    or shortened delay cannot open a deemed approval at once. */
-export type SendDateIssue = 'sent-future' | 'due-before-sent' | 'due-before-contract';
-export function sendDateIssues(x: { sentOn: string; dueOn: string | null; today: string; contractualDue: string | null; deemedOn: boolean }): SendDateIssue[] {
+/* Registered late (AU recheck of E2-02): a transmittal e-mailed earlier and registered later is legitimate, but where the
+   delay opens a deemed approval, a send day more than LATE_SEND_DAYS before today needs a reason and the sending
+   evidence (the e-mail or the receipt), kept in the history and the signature and flagged on the transmittal. */
+export const LATE_SEND_DAYS = 3;
+export const sentLate = (sentOn: string, today: string) => Date.parse(`${today}T00:00:00Z`) - Date.parse(`${sentOn}T00:00:00Z`) > LATE_SEND_DAYS * 86_400_000;
+export type SendDateIssue = 'sent-future' | 'due-before-sent' | 'due-before-contract' | 'sent-late:reason' | 'sent-late:evidence';
+export function sendDateIssues(x: { sentOn: string; dueOn: string | null; today: string; contractualDue: string | null; deemedOn: boolean; lateReason?: string | null; lateEvidence?: number }): SendDateIssue[] {
   const out: SendDateIssue[] = [];
   if (x.sentOn > x.today) out.push('sent-future');
+  if (x.deemedOn && sentLate(x.sentOn, x.today)) {
+    if ((x.lateReason?.trim().length ?? 0) < 10) out.push('sent-late:reason');
+    if (!x.lateEvidence) out.push('sent-late:evidence');
+  }
   if (x.dueOn && x.dueOn < x.sentOn) out.push('due-before-sent');
   else if (x.deemedOn && x.dueOn && x.contractualDue && x.dueOn < x.contractualDue) out.push('due-before-contract');
   return out;

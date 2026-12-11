@@ -58,3 +58,37 @@ test('a code the client\'s reviewer signed in PAX is never corrected by document
   expect(r.status()).toBe(409);
   expect(JSON.stringify(await r.json())).toContain('answer:client-signed');
 });
+
+/* DEF-131 recheck (internal audit): a transmittal registered more than three days after it was sent, where the project
+   deems approval given once the delay passes, needs a reason and the sending evidence, and is flagged. */
+test('registered late with deemed approval on: reason and evidence asked, then flagged; off, nothing is asked', async ({ page, request, baseURL }) => {
+  const st = (await (await request.get(api(baseURL, `/engineering/projects/${P}/settings`))).json()).settings;
+  await request.put(api(baseURL, `/engineering/projects/${P}/settings`), { data: { ...st, deemed: { code: '2', clause: 'GC 5.3' } } });
+  const r = await (await request.post(api(baseURL, '/engineering/documents/d1/revisions'), { data: { fileIds: ['f-dwg'] } })).json();
+  await request.post(api(baseURL, `/engineering/revisions/${r.id}/submit`), { data: { expectedVersion: 1 } });
+  await request.post(api(baseURL, `/__e2e/eng/approve/${r.id}`));
+  const t = await (await request.post(api(baseURL, `/engineering/projects/${P}/transmittals`), { data: { recipient: 'Client', via: 'email', purpose: 'IFA', lines: [{ revisionId: r.id }] } })).json();
+  const back = new Date(Date.now() + 14 * 3600_000 - 30 * 86_400_000).toISOString().slice(0, 10);
+  /* the server refuses without them */
+  const v = (await trOf(request, baseURL, t.id)).version;
+  const bare = await request.post(api(baseURL, `/engineering/transmittals/${t.id}/send`), { data: { sentOn: back, expectedVersion: v } });
+  expect(bare.status()).toBe(400);
+  expect(JSON.stringify(await bare.json())).toContain('send:sent-late:evidence');
+  await page.goto(`/?lang=en#/eng/tr/${t.id}`);
+  await page.locator('[data-send]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-late-send]')).toHaveCount(0);
+  await dlg.getByLabel('Sent on').fill(back);
+  await expect(dlg.locator('[data-late-send]')).toBeVisible();
+  const send = dlg.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeDisabled();
+  await dlg.getByLabel('Why is it registered late?').fill('E-mailed a month ago, registered late');
+  await expect(send).toBeDisabled();
+  await dlg.locator('[data-late-send] input[type=file]').setInputFiles({ name: 'sent-mail.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 mail') });
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('[data-late-flag]')).toBeVisible();
+  await page.goto('/?lang=en#/eng?view=transmittals');
+  await expect(page.locator(`[data-transmittal] [data-late-flag]`).first()).toBeVisible();
+});

@@ -317,7 +317,7 @@ function ImportDialog({ projectId, onClose }: { projectId: string; onClose: () =
 
 /* ---------------------------------------------------------------- transmittals */
 interface TrLine { id: string; documentId: string; revisionId: string; number: string; title: string; code: string; sheets: number | null; copies: number | null; clientCode: string | null; answeredOn: string | null; answerRef: string | null; deemed?: boolean; deemable?: boolean }
-export interface Transmittal { id: string; number: string | null; kind: 'issue' | 'return'; packageId: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; version: number }
+export interface Transmittal { id: string; number: string | null; kind: 'issue' | 'return'; packageId: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; lateSend?: string | null; version: number }
 function TransmittalsView({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
   const E = t.eng;
@@ -337,7 +337,7 @@ function TransmittalsView({ projectId }: { projectId: string }) {
               <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.cols.number}</th><th>{E.recipient}</th><th>{E.purpose}</th><th>{E.sentOn}</th><th>{E.dueOn2}</th><th>{E.cols.status}</th></tr></thead>
               <tbody className="divide-y divide-line">{d.items.map((x) => (
                 <tr key={x.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/eng/tr/${x.id}`)} data-transmittal={x.number ?? 'draft'}>
-                  <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/eng/tr/${x.id}`}>{x.number ?? `(${E.draftTr})`}</RowLink></td>
+                  <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/eng/tr/${x.id}`}>{x.number ?? `(${E.draftTr})`}</RowLink>{x.lateSend && <span className="ms-1" title={x.lateSend} data-late-flag><Badge tone="warning">{E.lateSend.badge}</Badge></span>}</td>
                   <td>{x.recipient}</td><td className="text-xs">{x.kind === 'return' ? E.v.returnKind : (E.purposes as Record<string, string>)[x.purpose]}</td>
                   <td className="num text-xs">{x.sentOn ? fmt.date(x.sentOn) : '—'}</td><td className="num text-xs">{x.dueOn ? fmt.date(x.dueOn) : '—'}</td>
                   <td>{x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge>}{x.state !== 'draft' && <span className="ms-2 text-2xs text-fg-2">{fill(E.answered, { a: fmt.num(x.answered), n: fmt.num(x.total) })}</span>}{x.lines.some((l) => l.deemable) && <span className="ms-2" data-deemable><Badge tone="warning">{E.dm.available}</Badge></span>}</td>

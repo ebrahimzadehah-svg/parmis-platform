@@ -7,6 +7,9 @@ import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { Alert, FormDialog, shownError, TextField } from '@/lib/ui';
+import type { FileMeta } from '@/lib/files';
+import { FilesInput } from '../forms/files';
+import { sentLate } from '@pax/domain';
 import { useEngineeringNav } from '@/lib/engineering-nav';
 import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { Shell } from '@/shell/shell';
@@ -35,7 +38,7 @@ export function EngTransmittalPage({ id }: { id: string }) {
         return (
           <div className="grid gap-4" data-eng-transmittal={x.number ?? 'draft'}>
             <CaseHero reference={<bdi dir="ltr">{x.number ?? E.draftTr}</bdi>} kicker={`${x.kind === 'return' ? E.v.returnKind : (E.purposes as Record<string, string>)[x.purpose]} · ${(E.vias as Record<string, string>)[x.via]}`} title={x.recipient}
-              chips={x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <span data-tr-state={x.state}><Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge></span>}
+              chips={<>{x.lateSend && <span title={x.lateSend} data-late-flag><Badge tone="warning">{E.lateSend.badge}</Badge></span>}{x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <span data-tr-state={x.state}><Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge></span>}</>}
               actions={<div className="flex gap-2 print:hidden">
                 {x.state === 'draft' && d.can.send && <><Button size="sm" onClick={() => setSending(true)} data-send><Send className="size-3.5" />{E.send}</Button><Button size="sm" variant="ghost" onClick={() => setCancelling(true)}><X className="size-3.5" />{E.cancelTr}</Button></>}
                 {(x.state === 'sent' || x.state === 'answered') && x.kind !== 'return' && d.can.send && <Button size="sm" onClick={() => setAnswering(true)} data-record-answer>{E.recordAnswer}</Button>}
@@ -80,7 +83,7 @@ export function EngTransmittalPage({ id }: { id: string }) {
               {x.note && <PrintSection title={E.note}><p className="text-[12px]">{x.note}</p></PrintSection>}
               <PrintSignatures boxes={[{ key: 'sent', title: E.printSentBy, name: '', date: x.sentOn ? fmt.date(x.sentOn) : '' }, { key: 'received', title: E.printReceivedBy, name: '', date: '' }]} />
             </PrintDocument>
-            {sending && <SendDialog x={x} onClose={() => setSending(false)} />}
+            {sending && <SendDialog x={x} deemed={!!d.deemed && x.kind !== 'return'} onClose={() => setSending(false)} />}
             {answering && <AnswerDialog x={x} codes={d.codes} onClose={() => setAnswering(false)} />}
             {deeming && d.deemed && <DeemedDialog x={x} rule={d.deemed} codes={d.codes} onClose={() => setDeeming(false)} />}
             {cancelling && <ReasonDialog title={E.cancelTr} onClose={() => setCancelling(false)} onSubmit={async (reason) => { await api('POST', `/engineering/transmittals/${x.id}/cancel`, { body: { reason } }); invalidate('engineering'); }} />}
@@ -91,20 +94,30 @@ export function EngTransmittalPage({ id }: { id: string }) {
   );
 }
 
-function SendDialog({ x, onClose }: { x: Transmittal; onClose: () => void }) {
+function SendDialog({ x, deemed, onClose }: { x: Transmittal; deemed: boolean; onClose: () => void }) {
   const { t } = useT();
   const E = t.eng;
   const [sentOn, setSentOn] = useState(todayIso()); const [dueOn, setDueOn] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  /* DEF-131 recheck: registered more than three days after it was sent, with deemed approval on: the reason and the sending evidence */
+  const late = deemed && !!sentOn && sentLate(sentOn, todayIso());
+  const [reason, setReason] = useState(''); const [files, setFiles] = useState<string[]>([]); const [meta, setMeta] = useState<Record<string, FileMeta>>({});
   return (
-    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.sendTitle} submitLabel={E.send} canSubmit={!!sentOn}
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={E.sendTitle} submitLabel={E.send} canSubmit={!!sentOn && (!late || (reason.trim().length >= 10 && files.length > 0))}
       onSubmit={async () => {
         setErr(null);
-        try { await api('POST', `/engineering/transmittals/${x.id}/send`, { body: { sentOn, dueOn: dueOn || null, expectedVersion: x.version } }); invalidate('engineering'); onClose(); }
+        try { await api('POST', `/engineering/transmittals/${x.id}/send`, { body: { sentOn, dueOn: dueOn || null, ...(late ? { late: { reason: reason.trim(), fileIds: files } } : {}), expectedVersion: x.version } }); invalidate('engineering'); onClose(); }
         catch (e) { setErr(engError(t, e)); throw e; }
       }}>
       <TextField label={E.sentOn} type="date" value={sentOn} onChange={setSentOn} dir="ltr" />
       <TextField label={E.dueOn2} hint={fill(E.dueHelp, { n: '14' })} type="date" value={dueOn} onChange={setDueOn} dir="ltr" optional />
+      {late && (
+        <div className="grid gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3" data-late-send>
+          <p className="text-xs text-fg-2">{E.lateSend.help}</p>
+          <TextField label={E.lateSend.reason} value={reason} onChange={setReason} maxLength={300} />
+          <div><p className="mb-1 text-xs font-medium text-fg-2">{E.lateSend.evidence}</p><FilesInput value={files} onChange={setFiles} meta={meta} onMeta={(m) => setMeta((y) => ({ ...y, [m.id]: m }))} max={10} /></div>
+        </div>
+      )}
       {err && <Alert>{err}</Alert>}
     </FormDialog>
   );

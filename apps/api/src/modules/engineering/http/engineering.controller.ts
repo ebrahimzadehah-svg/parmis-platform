@@ -42,7 +42,7 @@ const line = z.strictObject({ revisionId: uuid, sheets: z.number().int().min(1).
 const trBody = { recipient: z.string().trim().min(1).max(200), via: z.enum(['letter', 'email', 'client-system', 'hand', 'pax']), purpose, note: z.string().trim().max(1000).nullable().optional(), lines: z.array(line).max(200) };
 const createTr = z.strictObject(trBody);
 const updateTr = z.strictObject({ ...trBody, ...version });
-const send = z.strictObject({ sentOn: date, dueOn: date.nullable().optional(), ...version });
+const send = z.strictObject({ sentOn: date, dueOn: date.nullable().optional(), /* DEF-131 recheck */ late: z.strictObject({ reason: z.string().trim().max(300), fileIds: z.array(uuid).max(10) }).nullable().optional(), ...version });
 const deemedAnswer = z.strictObject({ lineIds: z.array(uuid).min(1).max(200), ...version });
 const answer = z.strictObject({ lines: z.array(z.strictObject({ lineId: uuid, code, answeredOn: date, ref: z.string().trim().max(120).nullable().optional(), /* DEF-130 */ correction: z.string().trim().max(300).nullable().optional() })).min(1).max(200), comments: z.array(z.strictObject({ lineId: uuid, text: z.string().trim().max(2000) })).max(500).optional(), ...version });
 /* E-2j: the reviewer's boxes on the sheet, each with its comment */

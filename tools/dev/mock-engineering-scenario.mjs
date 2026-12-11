@@ -166,6 +166,11 @@ export const engineeringRoutes = [
     const ok = new Set(ls.map((l) => S.revs.find((r) => r.id === l.revisionId)).filter((r) => forwardable(r, t.id)).map((r) => r.id));
     const issues = dom.transmittalIssues({ lines: ls.map((l) => ({ documentId: l.documentId, revisionState: ok.has(l.revisionId) ? 'approved' : S.revs.find((r) => r.id === l.revisionId).state })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
     if (issues.length) return problem(400, 'validation', 'Cannot send', issues);
+    /* DEF-131 (and its recheck): the server's rule (@pax/domain sendDateIssues) */
+    const deemedOn = (t.kind ?? 'issue') !== 'return' && !!S.settings.deemed;
+    const dates = dom.sendDateIssues({ sentOn: b.sentOn, dueOn, today: today(), contractualDue: ['IFR', 'IFA'].includes(t.purpose) ? addDays(b.sentOn, S.settings.answerDays) : null, deemedOn, lateReason: b.late?.reason ?? null, lateEvidence: b.late?.fileIds?.length ?? 0 });
+    if (dates.length) return problem(400, 'validation', 'Cannot send', dates.map((x) => `send:${x}`));
+    if (deemedOn && dom.sentLate(b.sentOn, today()) && b.late) t.lateSend = `registered ${today()} for ${b.sentOn}: ${b.late.reason}`;
     t.number = `A-TR-${String(++S.trNo).padStart(4, '0')}`;
     for (const l of ls) { const r = S.revs.find((x) => x.id === l.revisionId); for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued' && x.id !== r.id)) o.state = 'superseded'; Object.assign(r, { state: 'issued', purpose: t.purpose, issuedOn: r.issuedOn ?? b.sentOn }); r.version++; }
     Object.assign(t, { state: 'sent', sentOn: b.sentOn, dueOn }); t.version++;
