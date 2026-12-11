@@ -288,3 +288,32 @@ test('E-2n: the register to Excel and back: a Persian sheet imported with a prev
   await expect(page.locator('[data-exists]')).toHaveText('2');
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Import 0 tags' })).toBeDisabled();
 });
+
+test('E-2o: a tag\'s property values: the class\'s properties filled, a number checked, sent in the handover data; a classed tag without values is a gap', async ({ page, request, baseURL }) => {
+  const id = (await (await request.post(api(baseURL, `/engineering/projects/${P}/tags`), { data: { number: 'P-101A', description: 'Feed pump A', classCode: 'RC-301' } })).json()).id as string;
+  await page.goto(`/?lang=en#/eng?project=${P}&view=handover`);
+  await expect(page.locator('[data-data-gap="tagsWithoutValues"]')).toContainText('P-101A');
+  await page.goto(`/?lang=en#/eng?project=${P}&view=tags`);
+  await page.locator('[data-tag-values="P-101A"]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-value]')).toHaveCount(2);
+  /* rated flow is a number: a word is refused at its field */
+  await dlg.locator('#v-RP-1').fill('about 120');
+  await dlg.locator('#v-RP-2').fill('16');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.locator('[data-value-error="RP-1"]')).toHaveText('This property takes a number.');
+  await expect(dlg.locator('[data-value-error="RP-2"]')).toHaveCount(0);
+  await dlg.locator('#v-RP-1').fill('۱۲۰٫۵');
+  await dlg.getByLabel('Unit design pressure').fill('barg');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('[data-tag-values="P-101A"]')).toHaveText('2');
+  /* the unit of the class is kept when none is written; the values go to the fifth table */
+  const tables = await (await request.get(api(baseURL, '/__e2e/eng/handover-tables'))).json() as { name: string; rows: (string | null)[][] }[];
+  expect(tables.find((t) => t.name === 'tag-properties.csv')!.rows).toEqual([['P-101A', 'RP-1', 'rated flow', '۱۲۰٫۵', 'cubic metre per hour'], ['P-101A', 'RP-2', 'design pressure', '16', 'barg']]);
+  await page.goto(`/?lang=en#/eng?project=${P}&view=handover`);
+  await expect(page.locator('[data-data-gap="tagsWithoutValues"]')).toHaveCount(0);
+  /* a property not of the class is refused by the server */
+  const r = await request.put(api(baseURL, `/engineering/tags/${id}/values`), { data: { values: [{ property: 'RP-9', value: '1' }] } });
+  expect(JSON.stringify(await r.json())).toContain('value:RP-9:property');
+});

@@ -4590,6 +4590,24 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
         JSON.stringify({ pre, done: done.created, again: again.created, outsiderImport }));
     }
 
+    /* ---------- E-2o: tag property values, on the CFIHOS library imported on this server (E-2l) ---------- */
+    {
+      const pump = await tg.create(ctxOf(dcc), pA, { number: 'P-401', description: 'Booster pump', classCode: 'CFIHOS-30000521' });
+      const v0 = await tg.values(ctxOf(dcc), pump.id);
+      const first = v0.properties[0]!;
+      const sample = /^(number|numeric|integer|decimal|real)$/i.test(String((first as { type?: string | null }).type ?? '')) ? '12.5' : 'stainless steel';
+      const notOfClass = await slug(tg.saveValues(ctxOf(dcc), pump.id, [{ property: 'NOPE-1', value: '1' }]));
+      const saved = await tg.saveValues(ctxOf(dcc), pump.id, [{ property: first.code, value: sample, unit: null }]);
+      const v1 = await tg.values(ctxOf(dcc), pump.id);
+      const zip = (await tg.export(ctxOf(dcc), pA)).bytes.toString('utf8');
+      const gaps = (await tg.data(ctxOf(dcc), pA)).gaps;
+      const outsiderValues = await slug(tg.saveValues(ctxOf(outsider), pump.id, [{ property: first.code, value: sample }]));
+      record('engineering E-2o: a tag of a CFIHOS class lists the class\'s properties; a value is kept with the class\'s unit when none is written; a property not of the class is refused; the values travel in tag-properties.csv; a tag with values is no longer a gap; someone outside cannot write them (ADR-089)',
+        v0.properties.length > 0 && notOfClass === 'validation' && saved.saved === 1 && v1.properties.find((p) => p.code === first.code)?.value === sample
+        && zip.includes('tag-properties.csv') && zip.includes(`P-401,${first.code},`) && !(gaps.tagsWithoutValues ?? []).includes('P-401') && ['not-found', 'permission-denied'].includes(outsiderValues),
+        JSON.stringify({ props: v0.properties.length, first: first.code, notOfClass, saved, outsiderValues, gap: gaps.tagsWithoutValues }));
+    }
+
     /* ---------- E-2l: reference data in the PAX library (made-up tables, a temporary item removed at the end) ---------- */
     {
       const { GlobalLibraryService } = await import('./modules/platform/public-api');

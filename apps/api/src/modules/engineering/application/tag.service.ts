@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { classMapIssues, csv, dataGaps, DOC_TYPES, handoverTables, normTag, tagIssues, type ClassMap, type HDoc, type HLink, type HRev, type HTag } from '@pax/domain';
+import { classMapIssues, csv, dataGaps, DOC_TYPES, handoverTables, normTag, tagIssues, valueIssues, type ClassMap, type HDoc, type HLink, type HRev, type HTag, type HValue } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -71,7 +71,10 @@ export class TagService {
     const counts = await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').select(['l.tag_id']).select((eb) => eb.fn.countAll().as('n'))
       .where('l.project_id', '=', toBin(projectId)).where('d.status', '!=', 'cancelled').groupBy('l.tag_id').execute();
     const n = new Map(counts.map((c) => [fromBin(c.tag_id), Number(c.n)]));
-    return { items: tags.map((t) => tagView(t, n.get(fromBin(t.id)) ?? 0)), can: { manage: a.manage } };
+    /* E-2o: how many property values each tag has */
+    const vc = await a.db.selectFrom('eng_tag_values').select(['tag_id']).select((eb) => eb.fn.countAll().as('n')).where('project_id', '=', toBin(projectId)).groupBy('tag_id').execute();
+    const nv = new Map(vc.map((c) => [fromBin(c.tag_id), Number(c.n)]));
+    return { items: tags.map((t) => ({ ...tagView(t, n.get(fromBin(t.id)) ?? 0), values: nv.get(fromBin(t.id)) ?? 0 })), can: { manage: a.manage } };
   }
   async create(ctx: RequestContext, projectId: string, b: TagInput): Promise<{ id: string }> {
     const a = await this.eng.access(ctx, projectId);
@@ -208,6 +211,8 @@ export class TagService {
     const hDocs: HDoc[] = docs.map((d) => ({ number: d.number, title: d.title, docType: d.doc_type, discipline: d.discipline, originator: d.originator, clientNumber: d.client_number ?? null, cancelled: d.status === 'cancelled' }));
     const hTags: HTag[] = tags.map((t) => ({ number: t.number, description: t.description, tagClass: t.tag_class ?? null, classCode: t.class_code ?? null, discipline: t.discipline ?? null, void: t.state === 'void' }));
     const hLinks: HLink[] = links.map((l) => ({ document: numOf.get(fromBin(l.document_id))!, tag: tagOf.get(fromBin(l.tag_id))! })).filter((l) => l.document && l.tag);
+    const vals = await db.selectFrom('eng_tag_values').select(['tag_id', 'property_code', 'property_name', 'value', 'unit']).where('project_id', '=', toBin(projectId)).execute();
+    const hValues: HValue[] = vals.map((v) => ({ tag: tagOf.get(fromBin(v.tag_id))!, property: v.property_code as string, name: v.property_name as string, value: v.value as string, unit: v.unit ?? null })).filter((v) => v.tag);
     const hRevs: HRev[] = [];
     if (withFiles) {
       const revs = await this.eng.revisionsOf(db, docs.map((d) => d.id));
@@ -217,14 +222,14 @@ export class TagService {
         hRevs.push({ document: numOf.get(fromBin(r.document_id))!, code: r.code, state: r.state, purpose: r.purpose ?? null, issuedOn: day(r.issued_on), clientCode: r.client_code ?? null, files: fs.map((f) => ({ name: f.name, sha256: dg[f.id]?.sha256 ?? null })) });
       }
     }
-    return { hDocs, hTags, hLinks, hRevs };
+    return { hDocs, hTags, hLinks, hRevs, hValues };
   }
   async data(ctx: RequestContext, projectId: string) {
     const a = await this.eng.access(ctx, projectId);
     const classes = await this.classes(a.db, projectId);
     const f = await this.facts(a.db, projectId, false);
     const live = f.hDocs.filter((d) => !d.cancelled);
-    return { classes, types: [...new Set(live.map((d) => d.docType))].sort(), gaps: dataGaps({ docs: f.hDocs, tags: f.hTags, links: f.hLinks, classes }),
+    return { classes, types: [...new Set(live.map((d) => d.docType))].sort(), gaps: dataGaps({ docs: f.hDocs, tags: f.hTags, links: f.hLinks, classes, values: f.hValues }),
       counts: { documents: live.length, tags: f.hTags.filter((t) => !t.void).length, links: f.hLinks.length }, can: { manage: a.manage } };
   }
   async saveClasses(ctx: RequestContext, projectId: string, classes: Record<string, string>): Promise<void> {
@@ -244,7 +249,7 @@ export class TagService {
     const a = await this.eng.access(ctx, projectId);
     const classes = await this.classes(a.db, projectId);
     const f = await this.facts(a.db, projectId, true);
-    const tables = handoverTables({ project: a.project.code, docs: f.hDocs, revs: f.hRevs, tags: f.hTags, links: f.hLinks, classes });
+    const tables = handoverTables({ project: a.project.code, docs: f.hDocs, revs: f.hRevs, tags: f.hTags, links: f.hLinks, classes, values: f.hValues });
     const enc = new TextEncoder();
     const bytes = zipStored(tables.map((t) => ({ name: t.name, bytes: enc.encode(csv(t.header, t.rows)) })));
     await this.audit.record(a.db, ctx, { action: 'engineering.handover-data.exported', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { documents: tables[1]!.rows.length, tags: tables[0]!.rows.length } });
@@ -281,24 +286,66 @@ export class TagService {
       const c = (await this.library.refGet(ctx, DEXPI_KEY, 'class', { codes: [code] }))?.items[0] ?? null;
       if (!c) return { class: null, properties: [], documents: [] };
       const ps = (await this.library.refGet(ctx, DEXPI_KEY, 'class-property', { parent: c.code }))?.items ?? [];
-      return { source: 'dexpi', class: { code: t.class_code as string, name: c.name, parent: c.parent, definition: c.data.description ?? null }, properties: ps.map((p) => ({ code: p.code, name: p.name, unit: null })), documents: [] };
+      return { source: 'dexpi', class: { code: t.class_code as string, name: c.name, parent: c.parent, definition: c.data.description ?? null }, properties: ps.map((p) => ({ code: p.code, name: p.name, unit: null, type: null })), documents: [] };
     }
     const cls = (await this.library.refGet(ctx, REF_KEY, 'tag-class', { codes: [t.class_code] }))?.items[0] ?? null;
     if (!cls) return { class: null, properties: [], documents: [] };
     const props = (await this.library.refGet(ctx, REF_KEY, 'tag-class-property', { parent: cls.code }))?.items ?? [];
     const req = (await this.library.refGet(ctx, REF_KEY, 'class-document', { parent: cls.code }))?.items ?? [];
     const types = (await this.library.refGet(ctx, REF_KEY, 'document-type', { codes: [...new Set(req.map((r) => r.data['document type CFIHOS unique code']).filter((x): x is string => !!x))] }))?.items ?? [];
+    /* each property's data type (number, text…), for the values */
+    const pcodes = [...new Set(props.map((p) => p.data['property CFIHOS unique code']).filter((x): x is string => !!x))];
+    const types2 = new Map(((await this.library.refGet(ctx, REF_KEY, 'property', { codes: pcodes }))?.items ?? []).map((p) => [p.code, p.data['property data type'] ?? null]));
     const classes = await this.classes(a.db, fromBin(t.project_id));
     const docTypes = (await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').select(['d.doc_type', 'd.number']).where('l.tag_id', '=', t.id).where('d.status', '!=', 'cancelled').execute());
     const mapped = docTypes.map((d) => ({ number: d.number as string, code: (classes[d.doc_type as string] ?? '').trim().toLowerCase() })).filter((d) => d.code);
     return { source: 'cfihos',
       class: { code: cls.code, name: cls.name, parent: cls.parent, definition: cls.data['tag class definition'] ?? null },
-      properties: props.map((p) => ({ code: p.data['property CFIHOS unique code'] ?? p.code, name: p.name, unit: p.data['SI unit of measure name'] ?? null })),
+      properties: props.map((p) => { const code = p.data['property CFIHOS unique code'] ?? p.code; return { code, name: p.name, unit: p.data['SI unit of measure name'] ?? null, type: types2.get(code) ?? null }; }),
       documents: req.map((r) => {
         const code = r.data['document type CFIHOS unique code'] ?? ''; const ty = types.find((x) => x.code === code);
         const keys = [code, ty?.short ?? ''].filter(Boolean).map((k) => k.toLowerCase());
         return { code, name: r.name, short: ty?.short ?? null, by: mapped.filter((m) => keys.includes(m.code)).map((m) => m.number) };
       }),
     };
+  }
+
+  /* ---------------------------------------------------------------- tag property values (E-2o) */
+  /* the properties of a tag's class with the values written for them */
+  async values(ctx: RequestContext, id: string) {
+    const { t, a } = await this.tagRow(ctx, id);
+    const cls = await this.tagClass(ctx, id);
+    const rows = await a.db.selectFrom('eng_tag_values').selectAll().where('tag_id', '=', t.id).execute();
+    const by = new Map(rows.map((r) => [r.property_code as string, r]));
+    return { tag: { id, number: t.number as string, classCode: t.class_code ?? null, state: t.state as string }, class: cls.class,
+      properties: cls.properties.map((p) => ({ ...p, value: (by.get(p.code)?.value as string | undefined) ?? '', unitWritten: (by.get(p.code)?.unit as string | null | undefined) ?? null })),
+      can: { manage: a.manage && t.state === 'active' } };
+  }
+  /* The values given whole: only properties of the tag's class, each checked against its data type; an empty value
+     removes the property's value. */
+  async saveValues(ctx: RequestContext, id: string, values: { property: string; value: string; unit?: string | null }[]): Promise<{ saved: number }> {
+    const { t, a } = await this.tagRow(ctx, id);
+    if (!a.manage) throw denied('Managing the project\'s tags');
+    if (t.state !== 'active') throw new ProblemException(409, 'invalid-state', 'A void tag is not changed', {}, [{ path: 'engineering', message: 'tag:void' }]);
+    const cls = await this.tagClass(ctx, id);
+    if (!cls.class) throw invalid('The tag has no class of the reference library', ['value:no-class']);
+    const props = new Map(cls.properties.map((p) => [p.code, p]));
+    const issues: string[] = []; const keep: { code: string; name: string; value: string; unit: string | null }[] = [];
+    for (const v of values) {
+      const p = props.get(v.property);
+      if (!p) { issues.push(`value:${v.property}:property`); continue; }
+      if (!v.value.trim()) continue;
+      const unit = v.unit?.trim() || p.unit || null;
+      const vi = valueIssues({ value: v.value, unit }, (p as { type?: string | null }).type ?? null);
+      if (vi.length) { issues.push(...vi.map((x) => `value:${v.property}:${x}`)); continue; }
+      keep.push({ code: p.code, name: p.name, value: v.value.trim(), unit });
+    }
+    if (issues.length) throw invalid('A value is not right', issues);
+    await a.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('eng_tag_values').where('tag_id', '=', t.id).execute();
+      for (const k of keep) await trx.insertInto('eng_tag_values').values({ id: toBin(uuidv7()), project_id: t.project_id, tag_id: t.id, property_code: k.code, property_name: k.name.slice(0, 300), value: k.value, unit: k.unit, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'engineering.tag.values', objectModule: 'engineering', objectType: 'tag', objectId: id, projectId: a.project.id, changes: { number: t.number, values: keep.length } });
+    });
+    return { saved: keep.length };
   }
 }

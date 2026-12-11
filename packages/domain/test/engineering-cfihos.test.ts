@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classMapIssues, csv, dataGaps, handoverTables, normTag, tagIssues, tagMapping, tagsFromRows, tagsToRows, type HDoc, type HLink, type HRev, type HTag } from '../src/engineering-cfihos';
+import { classMapIssues, csv, dataGaps, handoverTables, normTag, tagIssues, toLatinNumber, valueIssues, tagMapping, tagsFromRows, tagsToRows, type HDoc, type HLink, type HRev, type HTag } from '../src/engineering-cfihos';
 
 const T = (o: Partial<HTag>): HTag => ({ number: 'P-101A', description: 'Feed pump', tagClass: 'PUMP-CENTRIFUGAL', discipline: 'ME', void: false, ...o });
 const D = (o: Partial<HDoc>): HDoc => ({ number: 'A-ME-DAT-001', title: 'Pump datasheet', docType: 'datasheet', discipline: 'ME', originator: 'own', clientNumber: null, cancelled: false, ...o });
@@ -45,9 +45,10 @@ describe('tag register and structured handover (E-2k)', () => {
       tagsWithoutDocument: ['P-101B'],
       /* a report need not describe a tag; the cancelled data sheet is not asked for */
       documentsWithoutTag: ['A-ST-DWG-001'],
+      tagsWithoutValues: [],
     });
     expect(dataGaps({ docs: [D({})], tags: [T({})], links: [{ document: 'A-ME-DAT-001', tag: 'P-101A' }], classes: { datasheet: 'DS' } }))
-      .toEqual({ unmapped: [], tagsWithoutClass: [], tagsWithoutDocument: [], documentsWithoutTag: [] });
+      .toEqual({ unmapped: [], tagsWithoutClass: [], tagsWithoutDocument: [], documentsWithoutTag: [], tagsWithoutValues: [] });
     expect(dataGaps({ docs: [D({})], tags: [], links: [], classes: { datasheet: '  ' } }).unmapped).toEqual(['datasheet']);
     /* the type of a cancelled document is not asked for */
     expect(dataGaps({ docs: [D({}), D({ number: 'M-1', docType: 'model', cancelled: true })], tags: [], links: [], classes: { datasheet: 'DS' } }).unmapped).toEqual([]);
@@ -68,7 +69,7 @@ describe('tag register and structured handover (E-2k)', () => {
       links: [{ document: 'A-ME-DAT-001', tag: 'P-102' }, { document: 'A-ME-DAT-001', tag: 'P-101A' }, { document: 'A-ME-DAT-001', tag: 'P-101A' }, { document: 'C-9', tag: 'P-101A' }, { document: 'B-1', tag: 'X-1' }],
       classes: { drawing: 'DWG', datasheet: ' DS ' },
     });
-    expect(t.map((x) => x.name)).toEqual(['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv']);
+    expect(t.map((x) => x.name)).toEqual(['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv', 'tag-properties.csv']);
     expect(t[0]!.rows).toEqual([['EP', 'P-101A', 'Feed pump', 'PUMP-CENTRIFUGAL', null, 'ME'], ['EP', 'P-102', 'Feed pump', 'PUMP-CENTRIFUGAL', 'RC-301', 'ME']]);
     expect(t[1]!.rows).toEqual([['EP', 'A-ME-DAT-001', null, 'Pump datasheet', 'DS', 'datasheet', 'ME', 'own'], ['EP', 'B-1', 'CL-77', 'Plan, level 1', 'DWG', 'drawing', 'ME', 'own']]);
     expect(t[2]!.rows).toEqual([
@@ -130,5 +131,30 @@ describe('the tag register to and from Excel (E-2n)', () => {
     const rows = tagsToRows([{ number: 'P-101A', description: 'Feed pump', tagClass: 'centrifugal pump', classCode: 'dexpi:ProcessEquipment.CentrifugalPump', discipline: 'ME', documents: ['A-1', 'B-2'], state: 'active' }], labels);
     expect(rows[1]).toEqual(['P-101A', 'Feed pump', 'centrifugal pump', 'dexpi:ProcessEquipment.CentrifugalPump', 'ME', 'A-1; B-2', 'active']);
     expect(tagsFromRows(rows as string[][]).tags).toEqual([{ row: 2, number: 'P-101A', description: 'Feed pump', tagClass: 'centrifugal pump', classCode: 'dexpi:ProcessEquipment.CentrifugalPump', discipline: 'ME', documents: ['A-1', 'B-2'] }]);
+  });
+});
+
+describe('tag property values (E-2o)', () => {
+  it('a value is written; a number property takes a number, Persian digits and separator read; a unit is short', () => {
+    expect(valueIssues({ value: '120', unit: 'm3/h' }, 'Number')).toEqual([]);
+    expect(valueIssues({ value: '۱۲۰٫۵', unit: null }, 'Number')).toEqual([]);
+    expect(valueIssues({ value: '-1.5e3', unit: null }, 'number')).toEqual([]);
+    expect(valueIssues({ value: '12,5', unit: null }, 'Number')).toEqual([]);
+    expect(valueIssues({ value: 'about 120', unit: null }, 'Number')).toEqual(['number']);
+    expect(valueIssues({ value: '1.2.3', unit: null }, 'Number')).toEqual(['number']);
+    expect(valueIssues({ value: 'about 120', unit: null }, 'Text')).toEqual([]);
+    expect(valueIssues({ value: 'about 120', unit: null }, null)).toEqual([]);
+    expect(valueIssues({ value: '  ', unit: null }, null)).toEqual(['value']);
+    expect(valueIssues({ value: 'x'.repeat(201), unit: null }, null)).toEqual(['value']);
+    expect(valueIssues({ value: 'x'.repeat(200), unit: 'u'.repeat(41) }, null)).toEqual(['unit']);
+    expect(toLatinNumber(' ۱۲٫۵ ')).toBe('12.5');
+  });
+  it('the values travel in the fifth table, live tags only, in order; a classed tag without any value is a gap', () => {
+    const values = [{ tag: 'P-2', property: 'RP-2', name: 'design pressure', value: ' 16 ', unit: 'bar' }, { tag: 'P-2', property: 'RP-1', name: 'rated flow', value: '120', unit: null }, { tag: 'X-1', property: 'RP-1', name: 'rated flow', value: '9', unit: null }, { tag: 'P-2', property: 'RP-3', name: 'empty', value: ' ', unit: null }];
+    const t = handoverTables({ project: 'EP', docs: [], revs: [], tags: [T({ number: 'P-2', classCode: 'RC-1' }), T({ number: 'X-1', void: true })], links: [], classes: {}, values });
+    expect(t[4]!.rows).toEqual([['P-2', 'RP-1', 'rated flow', '120', null], ['P-2', 'RP-2', 'design pressure', '16', 'bar']]);
+    const tags = [T({ number: 'P-1', classCode: 'RC-1' }), T({ number: 'P-2', classCode: 'RC-1' }), T({ number: 'P-3', classCode: null }), T({ number: 'P-4', classCode: 'RC-1', void: true })];
+    expect(dataGaps({ docs: [], tags, links: [], classes: {}, values }).tagsWithoutValues).toEqual(['P-1']);
+    expect(dataGaps({ docs: [], tags: [T({ number: 'P-2', classCode: 'RC-1' })], links: [], classes: {}, values: [{ tag: 'P-2', property: 'RP-3', name: 'x', value: ' ', unit: null }] }).tagsWithoutValues).toEqual(['P-2']);
   });
 });

@@ -36,12 +36,14 @@ export interface HDoc { number: string; title: string; docType: string; discipli
 export interface HRev { document: string; code: string; state: string; purpose: string | null; issuedOn: string | null; clientCode: string | null; files: readonly { name: string; sha256: string | null }[] }
 export interface HTag extends Tag { void: boolean; /* E-2l: the class's code in a reference dataset (e.g. the CFIHOS RDL) */ classCode?: string | null }
 export interface HLink { document: string; tag: string }
+/* E-2o: the value of one property of a tag (the data of its data sheet), the property named by its library code */
+export interface HValue { tag: string; property: string; name: string; value: string; unit: string | null }
 
 /* What stops a clean handover of the data: document types in use with no class of the client's, tags without a class,
    tags no document describes, and documents of the types that describe plant (data sheets, drawings) with no tag. */
 export const TAGGED_TYPES: readonly string[] = ['datasheet', 'drawing'];
-export interface DataGaps { unmapped: string[]; tagsWithoutClass: string[]; tagsWithoutDocument: string[]; documentsWithoutTag: string[] }
-export function dataGaps(x: { docs: readonly HDoc[]; tags: readonly HTag[]; links: readonly HLink[]; classes: ClassMap }): DataGaps {
+export interface DataGaps { unmapped: string[]; tagsWithoutClass: string[]; tagsWithoutDocument: string[]; documentsWithoutTag: string[]; /* E-2o */ tagsWithoutValues: string[] }
+export function dataGaps(x: { docs: readonly HDoc[]; tags: readonly HTag[]; links: readonly HLink[]; classes: ClassMap; values?: readonly HValue[] }): DataGaps {
   const docs = x.docs.filter((d) => !d.cancelled); const tags = x.tags.filter((t) => !t.void);
   const live = new Set(docs.map((d) => d.number)); const liveTags = new Set(tags.map((t) => t.number));
   const links = x.links.filter((l) => live.has(l.document) && liveTags.has(l.tag));
@@ -50,6 +52,8 @@ export function dataGaps(x: { docs: readonly HDoc[]; tags: readonly HTag[]; link
     tagsWithoutClass: tags.filter((t) => !t.tagClass?.trim()).map((t) => t.number).sort(),
     tagsWithoutDocument: tags.filter((t) => !links.some((l) => l.tag === t.number)).map((t) => t.number).sort(),
     documentsWithoutTag: docs.filter((d) => TAGGED_TYPES.includes(d.docType) && !links.some((l) => l.document === d.number)).map((d) => d.number).sort(),
+    /* a tag of a library class carries the class's properties: one with none of their values filled */
+    tagsWithoutValues: tags.filter((t) => t.classCode && !(x.values ?? []).some((v) => v.tag === t.number && v.value.trim())).map((t) => t.number).sort(),
   };
 }
 
@@ -68,7 +72,7 @@ export function csv(header: readonly string[], rows: readonly (readonly (string 
 /* The four linked tables of the handover data: tags, documents (with the client's class), revisions issued (with their
    files' SHA-256), and which document describes which tag. Cancelled documents and void tags are left out, as are
    revisions never issued; rows are in number order so two exports of the same data are the same bytes. */
-export function handoverTables(x: { project: string; docs: readonly HDoc[]; revs: readonly HRev[]; tags: readonly HTag[]; links: readonly HLink[]; classes: ClassMap }): { name: string; header: string[]; rows: (string | number | null)[][] }[] {
+export function handoverTables(x: { project: string; docs: readonly HDoc[]; revs: readonly HRev[]; tags: readonly HTag[]; links: readonly HLink[]; classes: ClassMap; values?: readonly HValue[] }): { name: string; header: string[]; rows: (string | number | null)[][] }[] {
   const by = <T>(f: (a: T) => string) => (a: T, b: T) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
   const docs = x.docs.filter((d) => !d.cancelled).sort(by((d) => d.number));
   const tags = x.tags.filter((t) => !t.void).sort(by((t) => t.number));
@@ -84,6 +88,9 @@ export function handoverTables(x: { project: string; docs: readonly HDoc[]; revs
         .flatMap((r) => (r.files.length ? r.files : [{ name: '', sha256: null }]).map((f) => [r.document, r.code, r.state, r.purpose, r.issuedOn, r.clientCode, f.name || null, f.sha256])) },
     { name: 'document-tags.csv', header: ['document_number', 'tag_number'],
       rows: [...new Map(x.links.filter((l) => live.has(l.document) && liveTags.has(l.tag)).map((l) => [`${l.document}\u0000${l.tag}`, l])).values()].sort(by((l) => `${l.document}\u0000${l.tag}`)).map((l) => [l.document, l.tag]) },
+    /* E-2o: the values of the tags' properties (their data sheets' data) */
+    { name: 'tag-properties.csv', header: ['tag_number', 'property_code', 'property_name', 'value', 'unit'],
+      rows: (x.values ?? []).filter((v) => liveTags.has(v.tag) && v.value.trim()).sort(by((v) => `${v.tag}\u0000${v.property}`)).map((v) => [v.tag, v.property, v.name, v.value.trim(), v.unit?.trim() || null]) },
   ];
 }
 
@@ -147,4 +154,18 @@ export function tagsFromRows(rows: readonly (readonly string[])[]): { tags: TagR
 export function tagsToRows(tags: readonly { number: string; description: string; tagClass: string | null; classCode: string | null; discipline: string | null; documents: readonly string[]; state: string }[], labels: Record<TagField | 'state', string>): (string | null)[][] {
   const cols: (TagField | 'state')[] = ['number', 'description', 'tagClass', 'classCode', 'discipline', 'documents', 'state'];
   return [cols.map((c) => labels[c]), ...tags.map((t) => [t.number, t.description, t.tagClass, t.classCode, t.discipline, t.documents.join('; '), t.state])];
+}
+
+/* ---------------------------------------------------------------- tag property values (E-2o) */
+/* A value is written (at most 200 characters); a property of the number type takes a number (Persian digits and the
+   Persian decimal separator read as such); a unit is at most 40 characters. */
+export type ValueIssue = 'value' | 'number' | 'unit';
+export const toLatinNumber = (v: string) => v.trim().replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[٫,]/g, '.');
+export function valueIssues(v: { value: string; unit: string | null }, dataType: string | null): ValueIssue[] {
+  const out: ValueIssue[] = [];
+  const val = v.value.trim();
+  if (!val || val.length > 200) out.push('value');
+  else if (dataType && /^(number|numeric|integer|decimal|real)$/i.test(dataType) && !/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(toLatinNumber(val))) out.push('number');
+  if (v.unit !== null && v.unit.trim().length > 40) out.push('unit');
+  return out;
 }

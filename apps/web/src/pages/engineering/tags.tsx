@@ -14,7 +14,7 @@ import { Alert, FormDialog, TextField, shownError } from '@/lib/ui';
 import { Loaded } from '../common';
 import { engError } from './engineering';
 
-interface TagRow { id: string; number: string; description: string; tagClass: string | null; classCode?: string | null; discipline: string | null; state: 'active' | 'void'; voidReason: string | null; documents: number; version: number }
+interface TagRow { id: string; number: string; description: string; tagClass: string | null; classCode?: string | null; discipline: string | null; state: 'active' | 'void'; voidReason: string | null; documents: number; /* E-2o */ values?: number; version: number }
 
 /* ---------------------------------------------------------------- the register of tags */
 export function TagsView({ projectId }: { projectId: string }) {
@@ -24,6 +24,7 @@ export function TagsView({ projectId }: { projectId: string }) {
   const [q, setQ] = useState(''); const [editing, setEditing] = useState<TagRow | 'new' | null>(null); const [voiding, setVoiding] = useState<TagRow | null>(null);
   const [showing, setShowing] = useState<TagRow | null>(null);
   const [importing, setImporting] = useState(false);
+  const [valuing, setValuing] = useState<TagRow | null>(null);
   return (
     <Loaded r={r}>{(d) => {
       const s = q.trim().toLowerCase();
@@ -45,7 +46,7 @@ export function TagsView({ projectId }: { projectId: string }) {
             {shown.length === 0 ? <EmptyState title={d.items.length ? G.noMatch : G.none} /> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" data-tag-table>
-                  <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{G.number}</th><th>{G.description}</th><th>{G.tagClass}</th><th>{G.discipline}</th><th className="text-end">{G.documents}</th><th /></tr></thead>
+                  <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{G.number}</th><th>{G.description}</th><th>{G.tagClass}</th><th>{G.discipline}</th><th className="text-end">{G.documents}</th><th className="text-end">{G.valuesCol}</th><th /></tr></thead>
                   <tbody className="divide-y divide-line">{shown.map((x) => (
                     <tr key={x.id} className={cn('[&>td]:px-3 [&>td]:py-1.5', x.state === 'void' && 'opacity-60')} data-tag={x.number} data-tag-state={x.state}>
                       <td className="num whitespace-nowrap text-xs font-medium"><bdi dir="ltr">{x.number}</bdi></td>
@@ -55,6 +56,9 @@ export function TagsView({ projectId }: { projectId: string }) {
                         : <bdi dir="ltr">{x.tagClass}</bdi>) : <span className="text-warning">{G.noClass}</span>}</td>
                       <td className="text-xs">{x.discipline ?? '—'}</td>
                       <td className={cn('num text-end text-xs', x.state === 'active' && !x.documents && 'text-warning')}>{fmt.num(x.documents)}</td>
+                      <td className="text-end text-xs">{x.classCode
+                        ? <button type="button" className={cn('num underline-offset-2 hover:underline', !x.values && x.state === 'active' ? 'text-warning' : 'text-accent')} onClick={() => setValuing(x)} data-tag-values={x.number}>{fmt.num(x.values ?? 0)}</button>
+                        : <span className="text-fg-3">—</span>}</td>
                       <td className="whitespace-nowrap text-end">{d.can.manage && x.state === 'active' && <>
                         <Button size="sm" variant="ghost" onClick={() => setEditing(x)} aria-label={`${G.edit} ${x.number}`} data-tag-edit><Pencil className="size-3.5" /></Button>
                         <Button size="sm" variant="ghost" onClick={() => setVoiding(x)} aria-label={`${G.void} ${x.number}`} data-tag-void><X className="size-3.5" /></Button></>}</td>
@@ -67,6 +71,7 @@ export function TagsView({ projectId }: { projectId: string }) {
           {voiding && <VoidDialog tag={voiding} onClose={() => setVoiding(null)} />}
           {showing && <ClassDialog tag={showing} onClose={() => setShowing(null)} />}
           {importing && <ImportTags projectId={projectId} onClose={() => setImporting(false)} />}
+          {valuing && <ValuesDialog tag={valuing} onClose={() => setValuing(null)} />}
         </div>
       );
     }}</Loaded>
@@ -193,6 +198,48 @@ function VoidDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
   );
 }
 
+/* ---------------------------------------------------------------- property values (E-2o) */
+interface ValuesInfo { tag: { id: string; number: string }; class: { code: string; name: string } | null; properties: { code: string; name: string; unit: string | null; type?: string | null; value: string; unitWritten: string | null }[]; can: { manage: boolean } }
+function ValuesDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
+  const { t } = useT();
+  const G = t.eng.tg;
+  const r = useResource((signal) => api<ValuesInfo>('GET', `/engineering/tags/${tag.id}/values`, { signal }), [tag.id], ['engineering']);
+  const [v, setV] = useState<Record<string, { value: string; unit: string }> | null>(null);
+  const [bad, setBad] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const d = r.data;
+  const cur = v ?? Object.fromEntries((d?.properties ?? []).map((p) => [p.code, { value: p.value, unit: p.unitWritten ?? p.unit ?? '' }]));
+  const set = (code: string, k: 'value' | 'unit', x: string) => setV({ ...cur, [code]: { ...cur[code]!, [k]: x } });
+  return (
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={fill(G.valuesOf, { n: tag.number })} description={d?.class ? d.class.name : undefined} submitLabel={t.common.save} canSubmit={!!d?.can.manage && !!d.properties.length} wide
+      onSubmit={async () => {
+        setErr(null); setBad({});
+        try { await api('PUT', `/engineering/tags/${tag.id}/values`, { body: { values: Object.entries(cur).map(([property, x]) => ({ property, value: x.value, unit: x.unit || null })) } }); }
+        catch (e) {
+          const issues = ((e as { errors?: { message: string }[] }).errors ?? []).map((i) => i.message).filter((m) => m.startsWith('value:'));
+          setBad(Object.fromEntries(issues.map((m) => { const [, code, what] = m.split(':'); return [code!, (G.valueIssues as Record<string, string>)[what!] ?? what!]; })));
+          setErr(issues.length ? G.valuesBad : engError(t, e)); throw shownError(e);
+        }
+        invalidate('engineering'); onClose();
+      }}>
+      {err && <Alert tone="danger">{err}</Alert>}
+      <Loaded r={r}>{(x) => x.properties.length === 0 ? <p className="text-sm text-fg-3">{G.noProps}</p> : (
+        <div className="grid max-h-[55vh] gap-2 overflow-y-auto" data-values-form>
+          {x.properties.map((p) => (
+            <div key={p.code} className="grid grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2" data-value={p.code}>
+              <label htmlFor={`v-${p.code}`} className="text-sm" dir="ltr">{p.name}{p.type && <span className="ms-1 text-2xs text-fg-3">({p.type})</span>}</label>
+              <input id={`v-${p.code}`} value={cur[p.code]?.value ?? ''} onChange={(e) => set(p.code, 'value', e.target.value)} disabled={!x.can.manage} maxLength={200}
+                className={cn('h-8 rounded-lg border bg-surface px-2 text-sm', bad[p.code] ? 'border-danger' : 'border-line-input')} aria-invalid={!!bad[p.code]} dir="ltr" />
+              <input aria-label={`${G.unit} ${p.name}`} value={cur[p.code]?.unit ?? ''} onChange={(e) => set(p.code, 'unit', e.target.value)} disabled={!x.can.manage} maxLength={40} placeholder={G.unit} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs" dir="ltr" />
+              {bad[p.code] && <p className="col-span-3 text-xs text-danger" role="alert" data-value-error={p.code}>{bad[p.code]}</p>}
+            </div>
+          ))}
+        </div>
+      )}</Loaded>
+    </FormDialog>
+  );
+}
+
 /* ---------------------------------------------------------------- the register to and from Excel (E-2n) */
 type G_ = ReturnType<typeof useT>['t']['eng']['tg'];
 const sheetLabels = (G: G_) => ({ number: G.number, description: G.description, tagClass: G.tagClass, classCode: G.classCode, discipline: G.discipline, documents: G.documents, state: G.state });
@@ -289,7 +336,7 @@ function ChooseTags({ documentId, projectId, chosen, onClose }: { documentId: st
 }
 
 /* ---------------------------------------------------------------- the structured handover (on the handover page) */
-interface Data { classes: Record<string, string>; types: string[]; gaps: { unmapped: string[]; tagsWithoutClass: string[]; tagsWithoutDocument: string[]; documentsWithoutTag: string[] }; counts: { documents: number; tags: number; links: number }; can: { manage: boolean } }
+interface Data { classes: Record<string, string>; types: string[]; gaps: { unmapped: string[]; tagsWithoutClass: string[]; tagsWithoutDocument: string[]; documentsWithoutTag: string[]; tagsWithoutValues?: string[] }; counts: { documents: number; tags: number; links: number }; can: { manage: boolean } }
 export function HandoverData({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
   const G = t.eng.tg;
@@ -302,7 +349,7 @@ export function HandoverData({ projectId }: { projectId: string }) {
         <div data-data-gap={k}><p className="text-xs font-medium text-fg-2">{label} ({fmt.num(items.length)})</p>
           <p className="text-xs"><bdi dir="ltr">{items.slice(0, 30).join(' · ')}</bdi>{items.length > 30 && ' …'}</p></div>
       );
-      const clean = !g.unmapped.length && !g.tagsWithoutClass.length && !g.tagsWithoutDocument.length && !g.documentsWithoutTag.length;
+      const clean = !g.unmapped.length && !g.tagsWithoutClass.length && !g.tagsWithoutDocument.length && !g.documentsWithoutTag.length && !(g.tagsWithoutValues ?? []).length;
       return (
         <div data-handover-data><Panel title={G.dataTitle} icon={<Database className="size-4" />}>
           <div className="grid gap-3">
@@ -323,6 +370,7 @@ export function HandoverData({ projectId }: { projectId: string }) {
                 {list('tagsWithoutClass', g.tagsWithoutClass, G.gNoClass)}
                 {list('tagsWithoutDocument', g.tagsWithoutDocument, G.gNoDocument)}
                 {list('documentsWithoutTag', g.documentsWithoutTag, G.gNoTag)}
+                {list('tagsWithoutValues', g.tagsWithoutValues ?? [], G.gNoValues)}
               </div>
             )}
           </div>
