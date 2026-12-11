@@ -300,7 +300,8 @@ export class FinanceService {
     const known = wanted.length ? new Set((await db.selectFrom('fin_details').select('code').where('legal_entity_id', '=', toBin(le)).where('code', 'in', wanted).where('active', '=', true).execute()).map((x: Row) => x.code as string)) : new Set<string>();
     const queue = wanted.filter((c) => known.has(c));
     const out: (string | null)[] = [];
-    for (let k = 0; k < 4; k++) out.push(uses[k] && uses[k] !== 'none' && queue.length ? queue.shift()! : null);
+    /* a level the account does not declare is free (only 'none' forbids a detail, @pax/domain ledger.ts) */
+    for (let k = 0; k < 4; k++) out.push(uses[k] !== 'none' && queue.length ? queue.shift()! : null);
     while (out.length && out[out.length - 1] === null) out.pop();
     return out;
   }

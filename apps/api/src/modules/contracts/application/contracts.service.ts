@@ -8,7 +8,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { certificate, certificateRoles, contractCeiling, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -376,9 +376,23 @@ export class ContractsService {
       let voucherId: string | null = null;
       if (books) await this.checkCurrency(trx, le, c.currency);
       if (books) {
+        /* R&D review R-2: the party must be a detail of the books (else its balance would be incomplete, or approval would
+           fail with a vague message); R-1: the voucher carries the project, its detail created when missing (as project
+           costs do, ADR-070), so revenue and cost stay in the project's P&L */
+        const known = await trx.selectFrom('fin_details').select('code').where('legal_entity_id', '=', toBin(le)).where('code', '=', c.party_code).where('active', '=', true).executeTakeFirst();
+        if (!known) throw new ProblemException(409, 'party-not-in-books', `The party ${c.party_code} is not a detail of the books yet: the accountant adds it first`);
+        let projectDim: string | null = null;
+        if (c.project_id) {
+          const p = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', c.project_id).executeTakeFirst() as Row | undefined;
+          if (p) {
+            projectDim = projectDetailCode(p.code);
+            const has = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', projectDim).executeTakeFirst();
+            if (!has) await this.finance.saveDetailIn(trx, le, r.me, projectDim, String(p.name).slice(0, 200), 'project', null);
+          }
+        }
         const party = [c.party_code as string];
         const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
-        const lines = certificateRoles(c.direction as ContractDirection, res.result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, contract: c.code as string } }));
+        const lines = certificateRoles(c.direction as ContractDirection, res.result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
         if (lines.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate', sourceKey: fromBin(x.id), date: day(x.period_end)!,
           description: `${c.code} · ${c.direction === 'client' ? 'صورت‌وضعیت' : 'صورت‌وضعیت پیمانکار'} ${x.number}`.slice(0, 500), reference: `${c.code}/${x.number}`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines });
       }

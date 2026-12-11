@@ -4249,6 +4249,11 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
       byOutsider === 'permission-denied' && certEarly === 'invalid-state' && secondOpen === 'certificate-open' && selfApprove === 'permission-denied' && both.filter((x) => typeof x === 'string').length === 1 && !!won?.voucherId
         && lineSet(vA1) === '111205:1080:0,111206:150:0,111207:75:0,111503:45:0,211105:0:150,211202:300:0,411010:0:1500',
       JSON.stringify({ byOutsider, certEarly, secondOpen, selfApprove, both: both.map((x) => (typeof x === 'string' ? x : 'ok')), lines: lineSet(vA1) }));
+    /* R&D review R-1: the voucher carries the project (its detail created as for project costs), so revenue stays in the project's P&L */
+    const rev1 = vA1?.lines.find((l) => l.account === '411010');
+    const rec1 = vA1?.lines.find((l) => l.account === '111205');
+    record('contracts: the certificate voucher carries the project PRJ-CP on revenue and the party EMP-1 with the project on the receivable (R&D review R-1)',
+      !!rev1?.details.includes('PRJ-CP') && rec1?.details[0] === 'EMP-1' && rec1?.details.includes('PRJ-CP'), JSON.stringify({ rev: rev1?.details, rec: rec1?.details }));
     const c2 = await con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-07-31', lines: [{ code: 'A', done: '400' }] });
     await con.submit(ctxOf(eng), c2.id, { expectedVersion: await certV(c2.id) });
     const r2 = await con.decideCertificate(ctxOf(mgr), c2.id, { approve: true, expectedVersion: await certV(c2.id) });
