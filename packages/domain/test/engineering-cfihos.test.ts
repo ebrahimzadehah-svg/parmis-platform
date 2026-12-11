@@ -190,3 +190,12 @@ describe('the handover book\'s ZIP plan (E-2d; DEF-092, DEF-093)', () => {
     expect(bookZipPlan([F({})]).entries).toEqual([{ name: 'ME/A-ME-DAT-001_0__dat.pdf', fileId: 'f1', revisionId: 'r1' }]);
   });
 });
+
+/* DEF-092 follow-up: the server's and the browser's csvCell keep the same rules (two copies, one per package layer) */
+describe('csvCell parity with the browser (packages/ui)', () => {
+  it('gives the same field for every input', async () => {
+    const ui = await import('../../ui/src/table/logic');
+    const inputs: unknown[] = ['=1+1', '-1500', '-12.5', '-x', '+3', '@SUM(A1)', '\tx', 'a;b', 'a,b', ' a ', 'say "hi"', 'two\nlines', 'plain', '', 0, -3, 12.5, new Date('2026-12-11T00:00:00Z'), null, undefined, true];
+    expect(inputs.map((v) => csvCell(v))).toEqual(inputs.map((v) => ui.csvCell(v)));
+  });
+});
