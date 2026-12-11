@@ -130,6 +130,7 @@ export class ContractsService {
     const r = await this.rights(ctx, b.legalEntityId, b.projectId ?? null);
     if (!r.manage) throw denied('Keeping contracts needs its right');
     this.checkContract(b);
+    await this.checkCurrency(r.db, b.legalEntityId, b.currency);
     const id = uuidv7();
     await r.db.transaction().execute(async (trx) => {
       const dup = await trx.selectFrom('con_contracts').select('id').where('legal_entity_id', '=', toBin(b.legalEntityId)).where('code', '=', b.code.trim()).executeTakeFirst();
@@ -140,6 +141,13 @@ export class ContractsService {
       await this.audit.record(trx, ctx, { action: 'contracts.contract.created', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { code: b.code, direction: b.direction, amount: b.initialAmount, party: b.partyCode } });
     });
     return { id };
+  }
+  /* internal audit CT-01: with books, a contract is in the book's currency (foreign-currency contracts come with the FX
+     step: amounts converted at the period's rate with their foreign amount kept); without books, any currency */
+  private async checkCurrency(db: Kysely<any>, le: string, currency: string) {
+    if (!(await this.finance.hasBooks(db, le))) return;
+    const book = await this.finance.bookOf(db, le);
+    if (book.currency !== currency) throw invalid('currency', 'book-currency', `A contract in the book's currency (${book.currency}); foreign-currency contracts come with the exchange-rate step`);
   }
   private checkContract(b: ContractBody) {
     if (!num.test(b.initialAmount)) throw invalid('initialAmount', 'amount', 'The contract amount, 0 or more');
@@ -154,6 +162,7 @@ export class ContractsService {
     if (!r.manage) throw denied('Keeping contracts needs its right');
     if (c.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'A signed contract changes by a revision');
     this.checkContract({ ...b, legalEntityId: fromBin(c.legal_entity_id), direction: c.direction });
+    await this.checkCurrency(r.db, fromBin(c.legal_entity_id), b.currency);
     if (b.projectId !== (c.project_id ? fromBin(c.project_id) : null)) await this.rights(ctx, fromBin(c.legal_entity_id), b.projectId ?? null);
     await r.db.transaction().execute(async (trx) => {
       await this.bump(trx, c, r.me, b.expectedVersion, { project_id: b.projectId ? toBin(b.projectId) : null, kind: b.kind, code: b.code.trim(), title: b.title.trim(), party_code: b.partyCode.trim(), party_name: b.partyName?.trim() || null,
@@ -186,6 +195,8 @@ export class ContractsService {
   async setRules(ctx: RequestContext, id: string, b: { rules: RuleBody[]; expectedVersion: number }) {
     const { c, r } = await this.contractRights(ctx, id);
     if (!r.manage) throw denied('Keeping contracts needs its right');
+    /* internal audit CT-05: the deductions are part of the contract: they change freely only while it is a draft */
+    if (c.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'A signed contract changes its deductions by a revision');
     const seen = new Set<string>();
     for (const [i, x] of b.rules.entries()) {
       if (!x.code?.trim() || seen.has(x.code.trim())) throw invalid(`rules.${i}.code`, 'unique', 'Each rule has its own code');
@@ -296,12 +307,15 @@ export class ContractsService {
       const last = await trx.selectFrom('con_certificates').select(['number', 'period_end']).where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
       if (last && b.periodEnd < day(last.period_end)!) throw invalid('periodEnd', 'date', 'On or after the period of the last approved certificate');
       const n = Number(((await trx.selectFrom('con_certificates').select((eb) => eb.fn.max('number').as('n')).where('contract_id', '=', c.id).executeTakeFirst()) as Row | undefined)?.n ?? 0) + 1;
-      await trx.insertInto('con_certificates').values({ id: toBin(id), contract_id: c.id, number: n, period_end: b.periodEnd, state: 'draft', lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, prepared_by: toBin(r.me), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('con_certificates').values({ id: toBin(id), contract_id: c.id, number: n, period_end: b.periodEnd, state: 'draft', lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, prepared_by: toBin(r.me), editors: JSON.stringify([r.me]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'contracts.certificate.created', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { contract: c.code, number: n, period: b.periodEnd } });
       return n;
     });
     return { id, number };
   }
+  /* everyone who prepared, edited or submitted a certificate (internal audit CT-03) */
+  private editorsOf(x: Row): string[] { return [...new Set([...json<string[]>(x.editors, []), ...(x.prepared_by ? [fromBin(x.prepared_by)] : [])])]; }
+  private withEditor(x: Row, me: string): string[] { return [...new Set([...this.editorsOf(x), me])]; }
   private async certRow(ctx: RequestContext, id: string) {
     const x = await this.database.tenant(ctx).selectFrom('con_certificates').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
     if (!x) throw notFound();
@@ -313,15 +327,17 @@ export class ContractsService {
     if (!r.prepare) throw denied('Preparing certificates needs its right');
     if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft changes (a submitted one is sent back first)');
     this.checkLines(b.lines);
-    const u = await r.db.updateTable('con_certificates').set((eb) => ({ period_end: b.periodEnd, lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
+    const u = await r.db.updateTable('con_certificates').set((eb) => ({ period_end: b.periodEnd, lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, editors: JSON.stringify(this.withEditor(x, r.me)), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
     if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
   }
   /* the engine's answer for a certificate as it stands (frozen once approved) */
   async preview(ctx: RequestContext, id: string) {
     const { x, c, r } = await this.certRow(ctx, id);
-    if (x.state === 'approved') return { result: json<CertificateResult>(x.result, null as never), issue: null };
+    /* internal audit CT-04: whoever may not see a subcontract's prices sees no amount from which to derive them */
+    const hidden = c.direction === 'subcontract' && !r.rates;
+    if (x.state === 'approved') return { result: hidden ? null : json<CertificateResult>(x.result, null as never), issue: null };
     const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
-    return 'issue' in res ? { result: null, issue: { issue: res.issue, code: res.code ?? null } } : { result: res.result, issue: null };
+    return 'issue' in res ? { result: null, issue: { issue: res.issue, code: res.code ?? null } } : { result: hidden ? null : res.result, issue: null };
   }
   async submit(ctx: RequestContext, id: string, b: { expectedVersion: number }) {
     const { x, c, r } = await this.certRow(ctx, id);
@@ -329,7 +345,7 @@ export class ContractsService {
     if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft is submitted');
     const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
     if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
-    const u = await r.db.updateTable('con_certificates').set((eb) => ({ state: 'submitted', submitted_at: new Date(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
+    const u = await r.db.updateTable('con_certificates').set((eb) => ({ state: 'submitted', submitted_at: new Date(), editors: JSON.stringify(this.withEditor(x, r.me)), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
     if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
     await this.audit.record(r.db, ctx, { action: 'contracts.certificate.submitted', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { gross: res.result.gross.cumulative, net: res.result.net } });
   }
@@ -342,7 +358,7 @@ export class ContractsService {
   async decideCertificate(ctx: RequestContext, id: string, b: { approve: boolean; note?: string | null; expectedVersion: number }): Promise<{ voucherId: string | null; booksConnected: boolean }> {
     const { x: x0, c: c0, r } = await this.certRow(ctx, id);
     if (!r.approve) throw denied('Approving certificates needs its right');
-    if (x0.prepared_by && fromBin(x0.prepared_by) === r.me) throw denied('Someone other than the one who prepared it approves a certificate');
+    if (this.editorsOf(x0).includes(r.me)) throw denied('Someone other than those who prepared, edited or submitted it approves a certificate');
     if (!b.approve && !b.note?.trim()) throw invalid('note', 'required', 'Why it is sent back');
     const le = fromBin(c0.legal_entity_id);
     const books = b.approve && (await this.withFinance(ctx, r.db, le));
@@ -358,6 +374,7 @@ export class ContractsService {
       const res = certificate({ ...(await this.engineInput(trx, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
       if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
       let voucherId: string | null = null;
+      if (books) await this.checkCurrency(trx, le, c.currency);
       if (books) {
         const party = [c.party_code as string];
         const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
@@ -393,15 +410,15 @@ export class ContractsService {
       allowancePct: D(c.allowance_pct), note: c.note ?? null, version: Number(c.version), pricesHidden: hidePrices,
       decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
       ceiling: D(ceiling), certifiedToDate: last ? D(last.gross_to_date) : '0', remaining: new Decimal(ceiling).minus(last ? String(last.gross_to_date) : 0).toString(),
-      deductionsToDate: lastResult ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
+      deductionsToDate: lastResult && !hidePrices ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
       items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
         doneToDate: lastResult?.lines.find((l) => l.code === i.code)?.done ?? '0', amountToDate: hidePrices ? null : (lastResult?.lines.find((l) => l.code === i.code)?.amount ?? '0') })),
       rules: rules.map((x) => ({ code: x.code, kind: x.kind, ratePct: D(x.rate_pct), cap: x.cap === null ? null : D(x.cap) })),
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
         mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
       certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, lines: json<CertificateLine[]>(x.lines, []),
-        grossToDate: x.gross_to_date === null ? null : D(x.gross_to_date), net: x.net === null ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
-        preparedByMe: x.prepared_by ? fromBin(x.prepared_by) === r.me : false, decisionNote: x.decision_note ?? null })),
+        grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
+        preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),
       can: { manage: r.manage && c.state === 'draft', revise: r.manage && c.state === 'signed', approveRevision: r.revise, prepare: r.prepare && c.state === 'signed', approve: r.approve, rules: r.manage && !approved.length },
     };
   }

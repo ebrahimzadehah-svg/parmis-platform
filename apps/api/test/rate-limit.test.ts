@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { Database } from '../src/kernel/db';
-import { DEFAULT_RATE_LIMIT, RateLimiter, rateLimitFromEnv, ruleOf } from '../src/kernel/rate-limit';
+import { DEFAULT_RATE_LIMIT, RateLimiter, addressKey, rateLimitFromEnv, ruleOf } from '../src/kernel/rate-limit';
 import { MODULES } from '../src/modules';
 
 describe('which limit a request counts against', () => {
@@ -96,5 +96,20 @@ describe('HTTP: an address past its limit gets 429 before any controller runs', 
   it('when the shared store (database) cannot be reached, the strict limit still holds in memory and says so', async () => {
     expect(warned).toContainEqual({ rule: 'shared-store-down' });
     expect(JSON.stringify(warned)).not.toMatch(/198\.51/);
+  });
+});
+
+describe('internal audit L-04', () => {
+  it('an encoded, doubled or upper-case path is still an auth step; a broken encoding counts as one', () => {
+    for (const p of ['/api/v1/identity/session%73', '/api/v1/identity/%73essions', '/api/v1/identity/session%2573', '/api//v1/identity/sessions', '/api/V1/Identity/Sessions', '/api/v1/identity/password-resets%2Fredeem', '/api/v1/identity/sessions%'])
+      expect(ruleOf('POST', p), p).toBe('auth');
+    expect(ruleOf('POST', '/api/v1/finance/entities')).toBe('general');
+  });
+  it('an IPv6 /64 counts as one address; IPv4 and mapped IPv4 stay as they are', () => {
+    expect(addressKey('2001:db8:1:2:aaaa::1')).toBe(addressKey('2001:db8:1:2:bbbb:cccc:dddd:2'));
+    expect(addressKey('2001:db8:1:2::1')).not.toBe(addressKey('2001:db8:1:3::1'));
+    expect(addressKey('203.0.113.9')).toBe('203.0.113.9');
+    expect(addressKey('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(addressKey(undefined)).toBe('unknown');
   });
 });

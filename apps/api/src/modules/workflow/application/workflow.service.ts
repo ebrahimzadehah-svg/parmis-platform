@@ -283,7 +283,14 @@ export class WorkflowService {
            the personal request of the person who reports to them by that relation, checked again now (DEF-036), not by
            a forms role in the company's scope */
         const asManager = !onBehalfOf && await this.isLineManagerNow(trx, stage, r, actor, requester);
-        if (!asManager) await this.authz.assert(ctx, spec.approvePermission, record).catch(async (e) => { if (!onBehalfOf) throw e; });
+        /* internal audit L-02: a delegate acts on the principal's right, checked now: the principal's membership must be
+           active and hold the permission on this record; a suspended principal, or one whose role was revoked, delegates
+           nothing */
+        if (onBehalfOf) {
+          const pm = await trx.selectFrom('core_memberships').select(['id', 'status']).where('user_id', '=', toBin(onBehalfOf)).executeTakeFirst();
+          const d = pm && pm.status === 'active' ? await this.authz.explainFor(ctx, fromBin(pm.id), spec.approvePermission, record) : null;
+          if (!d?.allowed) throw problem(403, 'delegation-not-valid', 'The person you act for no longer holds this approval right');
+        } else if (!asManager) await this.authz.assert(ctx, spec.approvePermission, record);
         if ((input.action === 'return' || input.action === 'reject') && !input.reason?.trim()) throw problem(400, 'validation', 'A reason is required');
         if (input.action === 'approve' && stage.requiresAuthority && r.amount !== null) {
           authority = await this.authorityFor(trx, onBehalfOf ?? actor, r.request_type, Number(r.amount), r.currency ?? '', record);

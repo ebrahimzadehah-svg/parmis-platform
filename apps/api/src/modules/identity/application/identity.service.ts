@@ -429,9 +429,22 @@ export class IdentityService implements SessionResolver {
     const m = await this.confirmedTotp(this.pdb, userId);
     let step: number | null = null;
     if (m) {
+      /* internal audit L-03: every wrong code is counted against the user; the fifth burns the token (a new reset e-mail
+         is needed), so the six digits cannot be guessed within the token's life */
+      const since = instant(new Date(Date.now() - 60 * 60_000));
+      if (await this.countFailures({ userId, kind: 'totp', since }) >= 5) {
+        await this.pdb.updateTable('idn_one_time_tokens').set({ used_at: instant(new Date()) }).where('id', '=', row.id).where('used_at', 'is', null).execute();
+        throw new IdentityError('invalid-or-expired-token');
+      }
       if (secondFactor.totp) step = verifyTotp(this.secretOf(m.id, m.secret_enc), secondFactor.totp, Date.now(), m.last_used_step === null ? null : Number(m.last_used_step));
       const recoveryOk = !step && secondFactor.recoveryCode ? await this.useRecoveryCode(userId, secondFactor.recoveryCode) : false;
-      if (step === null && !recoveryOk) throw new IdentityError(secondFactor.totp || secondFactor.recoveryCode ? 'invalid-code' : 'mfa-required');
+      if (step === null && !recoveryOk) {
+        if (secondFactor.totp || secondFactor.recoveryCode) {
+          await this.recordAttempt({ ip: null, userId, kind: 'totp', succeeded: false, reason: 'reset-wrong-code' });
+          if (await this.countFailures({ userId, kind: 'totp', since }) >= 5) await this.pdb.updateTable('idn_one_time_tokens').set({ used_at: instant(new Date()) }).where('id', '=', row.id).where('used_at', 'is', null).execute();
+        }
+        throw new IdentityError(secondFactor.totp || secondFactor.recoveryCode ? 'invalid-code' : 'mfa-required');
+      }
     }
     const hash = await hashPassword(newPassword);
     await this.pdb.transaction().execute(async (trx) => {
