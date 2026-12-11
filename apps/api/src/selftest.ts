@@ -4552,6 +4552,22 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && ['tags.csv', 'documents.csv', 'document-revisions.csv', 'document-tags.csv'].every((n) => tZip.includes(n)) && tZip.includes('EP-ST-DWG-006,P-101A') && tZip.includes(',DWG,drawing,') && !tZip.includes(',P-102,'),
       JSON.stringify({ tDup, tRenumber, tLinkVoid, tOutsider, tBadClass, gaps: tData.gaps, counts: tData.counts, list: tList.map((x) => [x.number, x.state, x.documents]) }));
 
+    /* ---------- E-2n: the tag register from Excel (rows as the browser reads them) ---------- */
+    {
+      const rows = [{ row: 2, number: 'p-301', description: 'Booster pump', discipline: 'me', documents: ['ep-st-dwg-006'] }, { row: 3, number: 'P-101A', description: 'Already there' }, { row: 4, number: 'P-302', description: 'Unknown document', documents: ['Z-999'] }, { row: 5, number: 'P-303', description: 'Unknown class', classCode: 'NOPE-1' }];
+      const pre = await tg.importTags(ctxOf(dcc), pA, { dryRun: true, tags: rows });
+      const before = (await tg.list(ctxOf(dcc), pA)).items.length;
+      const done = await tg.importTags(ctxOf(dcc), pA, { dryRun: false, tags: rows });
+      const again = await tg.importTags(ctxOf(dcc), pA, { dryRun: false, tags: rows });
+      const after = (await tg.list(ctxOf(dcc), pA)).items;
+      const outsiderImport = await slug(tg.importTags(ctxOf(outsider), pA, { dryRun: true, tags: rows }));
+      record('engineering E-2n: tags from a sheet: a preview creates nothing; the import creates the new tag with its document linked, leaves the existing one, names each problem row; the same sheet again creates nothing; someone outside the project cannot import (ADR-089)',
+        pre.willCreate.join() === 'P-301' && pre.links === 1 && pre.exists.join() === 'P-101A' && pre.issues.map((i) => `${i.row}:${i.code}`).join() === '4:unknown-document,5:class-code'
+        && done.created.join() === 'P-301' && after.length === before + 1 && after.find((x) => x.number === 'P-301')?.documents === 1 && after.find((x) => x.number === 'P-301')?.discipline === 'ME'
+        && again.created.length === 0 && again.exists.includes('P-301') && ['not-found', 'permission-denied'].includes(outsiderImport),
+        JSON.stringify({ pre, done: done.created, again: again.created, outsiderImport }));
+    }
+
     /* ---------- E-2l: reference data in the PAX library (made-up tables, a temporary item removed at the end) ---------- */
     {
       const { GlobalLibraryService } = await import('./modules/platform/public-api');

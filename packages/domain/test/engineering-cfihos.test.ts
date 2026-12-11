@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classMapIssues, csv, dataGaps, handoverTables, normTag, tagIssues, type HDoc, type HLink, type HRev, type HTag } from '../src/engineering-cfihos';
+import { classMapIssues, csv, dataGaps, handoverTables, normTag, tagIssues, tagMapping, tagsFromRows, tagsToRows, type HDoc, type HLink, type HRev, type HTag } from '../src/engineering-cfihos';
 
 const T = (o: Partial<HTag>): HTag => ({ number: 'P-101A', description: 'Feed pump', tagClass: 'PUMP-CENTRIFUGAL', discipline: 'ME', void: false, ...o });
 const D = (o: Partial<HDoc>): HDoc => ({ number: 'A-ME-DAT-001', title: 'Pump datasheet', docType: 'datasheet', discipline: 'ME', originator: 'own', clientNumber: null, cancelled: false, ...o });
@@ -80,5 +80,55 @@ describe('tag register and structured handover (E-2k)', () => {
     expect(t[3]!.rows).toEqual([['A-ME-DAT-001', 'P-101A'], ['A-ME-DAT-001', 'P-102']]);
     /* an unmapped type exports with no class rather than a made-up one */
     expect(handoverTables({ project: 'EP', docs: [D({})], revs: [], tags: [], links: [], classes: {} })[1]!.rows[0]![4]).toBeNull();
+  });
+});
+
+describe('the tag register to and from Excel (E-2n)', () => {
+  it('the columns in any of the three languages; number and description needed', () => {
+    expect(tagMapping(['Tag Number', 'Description', 'Tag-Class', 'CFIHOS code', 'Disc.', 'Documents', 'Other'])).toEqual(['number', 'description', 'tagClass', 'classCode', 'discipline', 'documents', null]);
+    expect(tagMapping(['شماره‌ی تگ', 'شرح', 'کلاس', 'کد کلاس', 'رشته', 'مدارک'])).toEqual(['number', 'description', 'tagClass', 'classCode', 'discipline', 'documents']);
+    expect(tagMapping(['شماره تگ', 'شرح'])).toEqual(['number', 'description']);
+    expect(tagMapping(['Repère', 'Désignation', 'Classe'])).toEqual(['number', 'description', 'tagClass']);
+    /* a field read once: the second column of the same name is not read */
+    expect(tagMapping(['tag', 'tag', 'description'])).toEqual(['number', null, 'description']);
+    expect(tagsFromRows([['Description']]).issues).toEqual([{ row: 1, field: 'sheet', code: 'no-number-column' }]);
+    expect(tagsFromRows([['Tag']]).issues).toEqual([{ row: 1, field: 'sheet', code: 'no-description-column' }]);
+    expect(tagsFromRows([]).issues).toHaveLength(2);
+  });
+  it('each row: the number as on the plant, Persian digits read, documents split, every problem with its Excel row', () => {
+    const r = tagsFromRows([
+      ['Tag', 'Description', 'Class', 'Class code', 'Discipline', 'Documents'],
+      [' p-101a ', 'Feed pump A', 'centrifugal pump', 'CFIHOS-30000521', 'me', 'a-me-dat-001; A-ST-DWG-001, a-me-dat-001'],
+      ['', '', '', '', '', ''],
+      ['۱۰-PT-۰۰۱', 'Pressure transmitter', '', '', '', ''],
+      ['P-101A', 'Again', '', '', '', ''],
+      ['', 'No number', '', '', '', ''],
+      ['-X', 'Bad number', '', '', '', ''],
+      ['P-200', '', '', '', '', ''],
+      ['P-201', 'x'.repeat(201), '', '', '', ''],
+      ['P-202', 'Class too long', 'c'.repeat(61), '', '', ''],
+      ['P-203', 'Bad discipline', '', '', 'M1', ''],
+      ['P-204', 'Bad document', '', '', '', 'A B'],
+    ]);
+    expect(r.tags).toEqual([
+      { row: 2, number: 'P-101A', description: 'Feed pump A', tagClass: 'centrifugal pump', classCode: 'CFIHOS-30000521', discipline: 'ME', documents: ['A-ME-DAT-001', 'A-ST-DWG-001'] },
+      { row: 4, number: '10-PT-001', description: 'Pressure transmitter', tagClass: null, classCode: null, discipline: null, documents: [] },
+    ]);
+    expect(r.issues).toEqual([
+      { row: 5, field: 'number', code: 'duplicate' },
+      { row: 6, field: 'number', code: 'required' },
+      { row: 7, field: 'number', code: 'number' },
+      { row: 8, field: 'description', code: 'required' },
+      { row: 9, field: 'description', code: 'description' },
+      { row: 10, field: 'tagClass', code: 'class' },
+      { row: 11, field: 'discipline', code: 'discipline' },
+      { row: 12, field: 'documents', code: 'document' },
+    ]);
+  });
+  it('the register as a sheet reads back the same', () => {
+    const labels = { number: 'Tag', description: 'Description', tagClass: 'Class', classCode: 'Class code', discipline: 'Discipline', documents: 'Documents', state: 'State' };
+    const rows = tagsToRows([{ number: 'P-101A', description: 'Feed pump', tagClass: 'centrifugal pump', classCode: 'dexpi:ProcessEquipment.CentrifugalPump', discipline: 'ME', documents: ['A-1', 'B-2'], state: 'active' }], labels);
+    expect(rows[1]).toEqual(['P-101A', 'Feed pump', 'centrifugal pump', 'dexpi:ProcessEquipment.CentrifugalPump', 'ME', 'A-1; B-2', 'active']);
+    expect(tagsFromRows(rows as string[][]).tags).toEqual([{ row: 2, number: 'P-101A', description: 'Feed pump', tagClass: 'centrifugal pump', classCode: 'dexpi:ProcessEquipment.CentrifugalPump', discipline: 'ME', documents: ['A-1', 'B-2'] }]);
   });
 });

@@ -139,6 +139,10 @@ test('in Persian on a phone: the tag register reads right to left and its table 
   const row = page.locator('[data-tag="10-PT-001"]');
   await expect(row).toContainText('ترانسمیتر فشار خروجی پمپ');
   expect(await page.locator('[data-tags]').evaluate((e) => getComputedStyle(e).direction)).toBe('rtl');
+  /* DEF-084: the panel's title keeps its room beside the actions, and the actions stay inside the screen */
+  const title = (await page.getByText('فهرست تگ‌ها', { exact: true }).boundingBox())!;
+  expect(title.width).toBeGreaterThan(50);
+  for (const sel of ['[data-tag-export]', '[data-tag-import]', '[data-tag-add]']) { const b = (await page.locator(sel).boundingBox())!; expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(390); }
   /* the page itself never scrolls sideways; the table scrolls in its own box, and a description is not a word per line */
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect((await row.locator('td').nth(1).boundingBox())!.height).toBeLessThan(60);
@@ -237,4 +241,50 @@ test('E-2m: a tag\'s class from DEXPI when the library has both sources; its pro
   await expect(cd.locator('[data-class-dexpi]')).toBeVisible();
   await expect(cd.locator('[data-class-docs]')).toHaveCount(0);
   await expect(cd).toContainText('CC BY 4.0');
+});
+
+test('E-2n: the register to Excel and back: a Persian sheet imported with a preview that names each problem row, documents linked, nothing twice', async ({ page, request, baseURL }) => {
+  await tag(request, baseURL, 'P-101A', 'Feed pump A');
+  const old = await tag(request, baseURL, 'X-9', 'Removed');
+  await request.post(api(baseURL, `/engineering/tags/${old}/void`), { data: { reason: 'Gone', expectedVersion: 1 } });
+  await page.goto(`/?lang=en#/eng?project=${P}&view=tags`);
+  const dl = page.waitForEvent('download');
+  await page.locator('[data-tag-export]').click();
+  expect((await dl).suggestedFilename()).toBe('TAGS-A.xlsx');
+  const { writeXlsx, readXlsx, tagsFromRows } = await import('../../packages/domain/src/index');
+  /* what was downloaded reads back as the same register */
+  const sheet = (await readXlsx(require('node:fs').readFileSync(await (await dl).path()))).rows;
+  expect(tagsFromRows(sheet).tags.map((t) => t.number)).toEqual(['P-101A', 'X-9']);
+  /* a void tag says so in the sheet */
+  const st = sheet[0]!.indexOf('State');
+  expect(sheet.find((r) => r[0] === 'X-9')![st]).toBe('Void');
+  expect(sheet.find((r) => r[0] === 'P-101A')![st] ?? '').toBe('');
+  /* a sheet as an engineer keeps it: Persian headers and digits, one new tag linked to two documents with a library class, one already there, three bad rows */
+  const xlsx = writeXlsx([{ name: 'Tags', rows: [
+    ['شماره‌ی تگ', 'شرح', 'کد کلاس', 'رشته', 'مدارک'],
+    ['p-۱۰۲', 'پمپ تغذیه‌ی B', 'RC-301', 'ME', 'A-ST-DWG-001; A-ME-SPC-002'],
+    ['P-101A', 'Already there', '', '', ''],
+    ['P-103', 'Unknown class', 'NOPE', '', ''],
+    ['P-104', 'Unknown document', '', '', 'Z-999'],
+    ['P-102', 'Twice in the sheet', '', '', ''],
+  ] }]);
+  await page.locator('[data-tag-import]').click();
+  await page.locator('[data-tag-import-file]').setInputFiles({ name: 'tags.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(xlsx) });
+  await expect(page.locator('[data-will-create]')).toHaveText('1');
+  await expect(page.locator('[data-links]')).toHaveText('2');
+  await expect(page.locator('[data-exists]')).toHaveText('1');
+  await expect(page.locator('[data-issue="4:class-code"]')).toContainText('Row 4');
+  await expect(page.locator('[data-issue="5:unknown-document"]')).toBeVisible();
+  await expect(page.locator('[data-issue="6:duplicate"]')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Import 1 tags' }).click();
+  const row = page.locator('[data-tag="P-102"]');
+  await expect(row).toContainText('پمپ تغذیه‌ی B');
+  await expect(row.locator('[data-tag-class="RC-301"]')).toHaveText('centrifugal pump');
+  await expect(row.locator('td').nth(4)).toHaveText('2');
+  /* the same sheet again creates nothing */
+  await page.locator('[data-tag-import]').click();
+  await page.locator('[data-tag-import-file]').setInputFiles({ name: 'tags.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(xlsx) });
+  await expect(page.locator('[data-will-create]')).toHaveText('0');
+  await expect(page.locator('[data-exists]')).toHaveText('2');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Import 0 tags' })).toBeDisabled();
 });

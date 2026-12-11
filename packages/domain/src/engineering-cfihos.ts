@@ -86,3 +86,65 @@ export function handoverTables(x: { project: string; docs: readonly HDoc[]; revs
       rows: [...new Map(x.links.filter((l) => live.has(l.document) && liveTags.has(l.tag)).map((l) => [`${l.document}\u0000${l.tag}`, l])).values()].sort(by((l) => `${l.document}\u0000${l.tag}`)).map((l) => [l.document, l.tag]) },
   ];
 }
+
+/* ---------------------------------------------------------------- the tag register to and from Excel (E-2n) */
+/* the columns, read in the three languages (case, spaces, dots and dashes aside) */
+export type TagField = 'number' | 'description' | 'tagClass' | 'classCode' | 'discipline' | 'documents';
+const TAG_HEADERS: Record<TagField, string[]> = {
+  number: ['tag', 'tag number', 'tag no', 'tag nr', 'شماره تگ', 'شماره‌ی تگ', 'تگ', 'repère', 'numéro de repère', 'tag n°'],
+  description: ['description', 'tag description', 'شرح', 'شرح تگ', 'شرح‌ِ تگ', 'désignation', 'description du repère'],
+  tagClass: ['class', 'tag class', 'class name', 'کلاس', 'کلاس تگ', 'classe', 'classe du repère'],
+  classCode: ['class code', 'tag class code', 'cfihos code', 'dexpi class', 'کد کلاس', 'code de classe'],
+  discipline: ['discipline', 'disc', 'رشته'],
+  documents: ['documents', 'document numbers', 'described by', 'مدارک', 'شماره مدارک', 'documents décrivant'],
+};
+const tnorm = (s: string) => s.trim().toLowerCase().replace(/[‌\s._-]+/g, ' ').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').trim();
+export function tagMapping(headers: readonly string[]): (TagField | null)[] {
+  const seen = new Set<TagField>();
+  return headers.map((h) => {
+    const n = tnorm(h);
+    const f = (Object.keys(TAG_HEADERS) as TagField[]).find((k) => !seen.has(k) && TAG_HEADERS[k].some((x) => tnorm(x) === n)) ?? null;
+    if (f) seen.add(f);
+    return f;
+  });
+}
+export interface TagRow { row: number; number: string; description: string; tagClass: string | null; classCode: string | null; discipline: string | null; documents: string[] }
+export type TagRowIssue = { row: number; field: TagField | 'sheet'; code: 'no-number-column' | 'no-description-column' | 'required' | 'number' | 'description' | 'class' | 'discipline' | 'duplicate' | 'document' };
+/* A sheet of tags: the first row is the header (number and description required); empty rows are skipped; Persian
+   digits read as digits; documents are separated by ";" or ","; each problem names its row as Excel numbers it, and a
+   row with a problem is not imported. A number twice in the sheet: the second is the problem. */
+export function tagsFromRows(rows: readonly (readonly string[])[]): { tags: TagRow[]; issues: TagRowIssue[] } {
+  const issues: TagRowIssue[] = [];
+  const map = tagMapping(rows[0] ?? []);
+  if (!map.includes('number')) issues.push({ row: 1, field: 'sheet', code: 'no-number-column' });
+  if (!map.includes('description')) issues.push({ row: 1, field: 'sheet', code: 'no-description-column' });
+  if (issues.length) return { tags: [], issues };
+  const latin = (s: string) => s.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+  const tags: TagRow[] = []; const seen = new Set<string>();
+  rows.slice(1).forEach((cells, k) => {
+    const row = k + 2;
+    const get = (f: TagField) => { const i = map.indexOf(f); return i < 0 ? '' : latin(String(cells[i] ?? '')).trim(); };
+    if (!cells.some((c) => String(c ?? '').trim())) return;
+    const before = issues.length;
+    const number = normTag(get('number')); const description = get('description');
+    const ti = tagIssues({ number, description, tagClass: get('tagClass') || null, discipline: null }, []);
+    if (!number) issues.push({ row, field: 'number', code: 'required' });
+    else if (ti.includes('number')) issues.push({ row, field: 'number', code: 'number' });
+    else if (seen.has(number)) issues.push({ row, field: 'number', code: 'duplicate' });
+    if (!description) issues.push({ row, field: 'description', code: 'required' });
+    else if (ti.includes('description')) issues.push({ row, field: 'description', code: 'description' });
+    if (ti.includes('class')) issues.push({ row, field: 'tagClass', code: 'class' });
+    const discipline = get('discipline').toUpperCase() || null;
+    if (discipline && !/^[A-Z]{1,10}$/.test(discipline)) issues.push({ row, field: 'discipline', code: 'discipline' });
+    const documents = [...new Set(get('documents').split(/[;,]/).map((x) => x.trim().toUpperCase()).filter(Boolean))];
+    if (documents.some((d) => !/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(d))) issues.push({ row, field: 'documents', code: 'document' });
+    if (number) seen.add(number);
+    if (issues.length === before) tags.push({ row, number, description, tagClass: get('tagClass') || null, classCode: get('classCode') || null, discipline, documents });
+  });
+  return { tags, issues };
+}
+/* the register as a sheet: the same columns, so it can be edited and read back */
+export function tagsToRows(tags: readonly { number: string; description: string; tagClass: string | null; classCode: string | null; discipline: string | null; documents: readonly string[]; state: string }[], labels: Record<TagField | 'state', string>): (string | null)[][] {
+  const cols: (TagField | 'state')[] = ['number', 'description', 'tagClass', 'classCode', 'discipline', 'documents', 'state'];
+  return [cols.map((c) => labels[c]), ...tags.map((t) => [t.number, t.description, t.tagClass, t.classCode, t.discipline, t.documents.join('; '), t.state])];
+}

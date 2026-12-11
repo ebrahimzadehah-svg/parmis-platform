@@ -118,6 +118,57 @@ export class TagService {
     });
   }
 
+  /* ---------------------------------------------------------------- the register from Excel (E-2n) */
+  /* The rows read in the browser (@pax/domain tagsFromRows): a preview first, then the same rows created in one
+     transaction, each with the documents it names linked. A number already in the project is reported and left as it
+     is (an import never overwrites a tag), so the same sheet twice creates nothing the second time. A class code must be
+     one of the reference library; a document must be an active document of the project. */
+  async importTags(ctx: RequestContext, projectId: string, b: { dryRun: boolean; tags: { row: number; number: string; description: string; tagClass?: string | null; classCode?: string | null; discipline?: string | null; documents?: string[] }[] }) {
+    const a = await this.eng.access(ctx, projectId);
+    if (!a.manage) throw denied('Managing the project\'s tags');
+    const existing = new Set((await a.db.selectFrom('eng_tags').select('number').where('project_id', '=', toBin(projectId)).execute()).map((x) => normTag(x.number as string)));
+    const docs = new Map((await a.db.selectFrom('eng_documents').select(['id', 'number']).where('project_id', '=', toBin(projectId)).where('status', '!=', 'cancelled').execute()).map((d) => [String(d.number).toUpperCase(), d.id as Buffer]));
+    const issues: { row: number; field: string; code: string }[] = []; const exists: string[] = [];
+    const ready: { row: number; number: string; description: string; tagClass: string | null; classCode: string | null; discipline: string | null; docIds: Buffer[] }[] = [];
+    const inSheet: string[] = []; const classes = new Map<string, { code: string; name: string } | null>();
+    for (const t of b.tags) {
+      const number = normTag(t.number);
+      if (existing.has(number)) { exists.push(number); continue; }
+      const tagClass = t.tagClass?.trim() || null; const discipline = t.discipline?.trim().toUpperCase() || null;
+      const ti = tagIssues({ number, description: t.description.trim(), tagClass, discipline }, inSheet);
+      if (ti.length) { issues.push(...ti.map((code) => ({ row: t.row, field: code === 'duplicate' || code === 'number' ? 'number' : code === 'class' ? 'tagClass' : 'description', code }))); continue; }
+      let cls: { code: string; name: string } | null = null;
+      if (t.classCode?.trim()) {
+        const c = t.classCode.trim();
+        if (!classes.has(c)) classes.set(c, await this.classOf(ctx, c).catch(() => null));
+        cls = classes.get(c) ?? null;
+        if (!cls) { issues.push({ row: t.row, field: 'classCode', code: 'class-code' }); continue; }
+      }
+      const unknown = (t.documents ?? []).filter((n) => !docs.has(n.trim().toUpperCase()));
+      if (unknown.length) { issues.push({ row: t.row, field: 'documents', code: 'unknown-document' }); continue; }
+      inSheet.push(number);
+      ready.push({ row: t.row, number, description: t.description.trim(), tagClass: tagClass || cls?.name || null, classCode: cls?.code ?? null, discipline, docIds: [...new Set((t.documents ?? []).map((n) => n.trim().toUpperCase()))].map((n) => docs.get(n)!) });
+    }
+    if (b.dryRun || !ready.length) return { created: [] as string[], willCreate: ready.map((t) => t.number), links: ready.reduce((n, t) => n + t.docIds.length, 0), exists, issues };
+    await a.db.transaction().execute(async (trx) => {
+      for (const t of ready) {
+        const id = toBin(uuidv7());
+        await trx.insertInto('eng_tags').values({ id, project_id: toBin(projectId), number: t.number, description: t.description, tag_class: t.tagClass, class_code: t.classCode, discipline: t.discipline, state: 'active', history: this.eng.hist(null, a.me, 'import', `row ${t.row}`), created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+        for (const d of t.docIds) await trx.insertInto('eng_document_tags').values({ id: toBin(uuidv7()), project_id: toBin(projectId), document_id: d, tag_id: id, created_by: toBin(a.me), updated_by: toBin(a.me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'engineering.tags.imported', objectModule: 'engineering', objectType: 'project', objectId: projectId, projectId, changes: { created: ready.length, exists: exists.length } });
+    });
+    return { created: ready.map((t) => t.number), willCreate: [] as string[], links: ready.reduce((n, t) => n + t.docIds.length, 0), exists, issues };
+  }
+  /* the register as rows for the sheet: every tag with the numbers of the documents that describe it */
+  async exportRows(ctx: RequestContext, projectId: string) {
+    const a = await this.eng.access(ctx, projectId);
+    const tags = await a.db.selectFrom('eng_tags').selectAll().where('project_id', '=', toBin(projectId)).orderBy('number').limit(20000).execute();
+    const links = await a.db.selectFrom('eng_document_tags as l').innerJoin('eng_documents as d', 'd.id', 'l.document_id').select(['l.tag_id', 'd.number']).where('l.project_id', '=', toBin(projectId)).where('d.status', '!=', 'cancelled').orderBy('d.number').execute();
+    return { project: a.project.code, items: tags.map((t) => ({ number: t.number as string, description: t.description as string, tagClass: t.tag_class ?? null, classCode: t.class_code ?? null, discipline: t.discipline ?? null, state: t.state as string,
+      documents: links.filter((l) => Buffer.compare(l.tag_id, t.id) === 0).map((l) => l.number as string) })) };
+  }
+
   /* ---------------------------------------------------------------- documents and tags */
   async ofDocument(ctx: RequestContext, documentId: string) {
     const db = this.database.tenant(ctx);

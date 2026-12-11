@@ -3,7 +3,8 @@
    describes; on the handover page, the client's document class for each type, what still stops a clean handover of the
    data (@pax/domain dataGaps), and the data itself as four linked CSV tables in one ZIP (CFIHOS-style). */
 import { useEffect, useMemo, useState } from 'react';
-import { Database, Download, Pencil, Plus, Tags, X } from 'lucide-react';
+import { Database, Download, Pencil, Plus, Tags, Upload, X } from 'lucide-react';
+import { readXlsx, tagsFromRows, tagsToRows, writeXlsx, type TagRow as SheetTag } from '@pax/domain';
 
 import { Badge, Button, Dialog, DialogContent, EmptyState, KpiTile, Panel, Segmented, cn } from '@pax/ui';
 import { api } from '@/lib/api';
@@ -22,6 +23,7 @@ export function TagsView({ projectId }: { projectId: string }) {
   const r = useResource((signal) => api<{ items: TagRow[]; can: { manage: boolean } }>('GET', `/engineering/projects/${projectId}/tags`, { signal }), [projectId], ['engineering']);
   const [q, setQ] = useState(''); const [editing, setEditing] = useState<TagRow | 'new' | null>(null); const [voiding, setVoiding] = useState<TagRow | null>(null);
   const [showing, setShowing] = useState<TagRow | null>(null);
+  const [importing, setImporting] = useState(false);
   return (
     <Loaded r={r}>{(d) => {
       const s = q.trim().toLowerCase();
@@ -30,8 +32,16 @@ export function TagsView({ projectId }: { projectId: string }) {
         <div className="grid gap-4" data-tags>
           <p className="text-sm text-fg-2">{G.intro}</p>
           <Panel flush title={G.title} icon={<Tags className="size-4" />} meta={fmt.num(d.items.filter((x) => x.state === 'active').length)}
-            actions={d.can.manage ? <Button size="sm" variant="primary" onClick={() => setEditing('new')} data-tag-add><Plus className="size-3.5" />{G.add}</Button> : undefined}>
-            <div className="border-b border-line p-2"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={G.search} aria-label={G.search} className="h-9 w-full max-w-sm rounded-lg border border-line-input bg-surface px-2 text-sm" data-tag-search /></div>
+>
+            {/* DEF-084: the actions beside the search, wrapping on a phone, so the panel's title keeps its room */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-line p-2" data-tag-toolbar>
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={G.search} aria-label={G.search} className="h-9 min-w-[12rem] flex-1 rounded-lg border border-line-input bg-surface px-2 text-sm sm:max-w-sm" data-tag-search />
+              <div className="flex flex-wrap gap-1 sm:ms-auto">
+                <Button size="sm" variant="ghost" onClick={() => void exportTags(projectId, G)} data-tag-export><Download className="size-3.5" />{t.eng.excel}</Button>
+                {d.can.manage && <Button size="sm" variant="ghost" onClick={() => setImporting(true)} data-tag-import><Upload className="size-3.5" />{G.importExcel}</Button>}
+                {d.can.manage && <Button size="sm" variant="primary" onClick={() => setEditing('new')} data-tag-add><Plus className="size-3.5" />{G.add}</Button>}
+              </div>
+            </div>
             {shown.length === 0 ? <EmptyState title={d.items.length ? G.noMatch : G.none} /> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" data-tag-table>
@@ -56,6 +66,7 @@ export function TagsView({ projectId }: { projectId: string }) {
           {editing && <TagDialog projectId={projectId} tag={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
           {voiding && <VoidDialog tag={voiding} onClose={() => setVoiding(null)} />}
           {showing && <ClassDialog tag={showing} onClose={() => setShowing(null)} />}
+          {importing && <ImportTags projectId={projectId} onClose={() => setImporting(false)} />}
         </div>
       );
     }}</Loaded>
@@ -178,6 +189,49 @@ function VoidDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
     <FormDialog open onOpenChange={(o) => !o && onClose()} title={fill(G.voidTitle, { n: tag.number })} description={G.voidHelp} submitLabel={G.void} canSubmit={!!reason.trim()}
       onSubmit={async () => { await api('POST', `/engineering/tags/${tag.id}/void`, { body: { reason: reason.trim(), expectedVersion: tag.version } }); invalidate('engineering'); onClose(); }}>
       <TextField label={G.reason} value={reason} onChange={setReason} maxLength={300} />
+    </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- the register to and from Excel (E-2n) */
+type G_ = ReturnType<typeof useT>['t']['eng']['tg'];
+const sheetLabels = (G: G_) => ({ number: G.number, description: G.description, tagClass: G.tagClass, classCode: G.classCode, discipline: G.discipline, documents: G.documents, state: G.state });
+/* the register as an Excel sheet with the same columns the import reads back */
+async function exportTags(projectId: string, G: G_) {
+  const r = await api<{ project: string; items: { number: string; description: string; tagClass: string | null; classCode: string | null; discipline: string | null; documents: string[]; state: string }[] }>('GET', `/engineering/projects/${projectId}/tags/rows`);
+  const data = writeXlsx([{ name: 'Tags', rows: tagsToRows(r.items.map((x) => ({ ...x, state: x.state === 'void' ? G.voided : '' })), sheetLabels(G)), rtl: document.dir === 'rtl', widths: [18, 40, 24, 28, 10, 40, 10] }]);
+  const url = URL.createObjectURL(new Blob([data as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a'); a.href = url; a.download = `TAGS-${r.project}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+interface ImportPreview { willCreate: string[]; exists: string[]; links: number; issues: { row: number; field: string; code: string }[] }
+function ImportTags({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eng; const G = E.tg;
+  const [tags, setTags] = useState<SheetTag[]>([]);
+  const [preview, setPreview] = useState<(ImportPreview & { sheet: { row: number; field: string; code: string }[] }) | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const body = (dryRun: boolean, list: SheetTag[]) => ({ dryRun, tags: list.map((x) => ({ row: x.row, number: x.number, description: x.description, tagClass: x.tagClass, classCode: x.classCode, discipline: x.discipline, documents: x.documents })) });
+  const read = async (f: File) => {
+    setErr(null); setPreview(null);
+    try {
+      const x = tagsFromRows((await readXlsx(await f.arrayBuffer())).rows);
+      setTags(x.tags);
+      const p = x.tags.length ? await api<ImportPreview>('POST', `/engineering/projects/${projectId}/tags/import`, { body: body(true, x.tags) }) : { willCreate: [], exists: [], links: 0, issues: [] };
+      setPreview({ ...p, sheet: x.issues });
+    } catch (e) { setErr(engError(t, e)); }
+  };
+  const issues = preview ? [...preview.sheet, ...preview.issues].sort((a, b) => a.row - b.row) : [];
+  return (
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={G.importExcel} description={G.importHelp} submitLabel={preview ? fill(G.importGo, { n: fmt.num(preview.willCreate.length) }) : G.importExcel} canSubmit={!!preview?.willCreate.length} wide
+      onSubmit={async () => { await api('POST', `/engineering/projects/${projectId}/tags/import`, { body: body(false, tags) }); invalidate('engineering'); onClose(); }}>
+      <input type="file" accept=".xlsx,.xlsm" aria-label={E.importFile} onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); }} data-tag-import-file />
+      {err && <Alert>{err}</Alert>}
+      {preview && (
+        <div className="grid gap-2 text-sm" data-tag-import-preview>
+          <p><span className="num font-semibold" data-will-create>{fmt.num(preview.willCreate.length)}</span> {E.importNew} · <span className="num" data-links>{fmt.num(preview.links)}</span> {G.links} · <span className="num" data-exists>{fmt.num(preview.exists.length)}</span> {E.importExists} · <span className={cn('num', issues.length && 'text-danger')} data-issues>{fmt.num(issues.length)}</span> {E.importIssues}</p>
+          {issues.length > 0 && <ul className="max-h-48 overflow-auto rounded-lg border border-line text-xs" data-issue-list>{issues.map((i, k) => <li key={k} className="border-b border-line px-2 py-1 last:border-0" data-issue={`${i.row}:${i.code}`}>{fill(E.importRow, { n: fmt.num(i.row) })}: {(G.importCodes as Record<string, string>)[i.code] ?? i.code}</li>)}</ul>}
+        </div>
+      )}
     </FormDialog>
   );
 }

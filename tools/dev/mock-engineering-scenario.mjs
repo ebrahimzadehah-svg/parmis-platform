@@ -559,6 +559,27 @@ export const tagRoutes = [
     const is = dom.tagIssues(t, S.tags.filter((x) => x.id !== was.id).map((x) => x.number)); if (t.number !== was.number && S.docTags.some((l) => l.tagId === was.id)) is.push('renumber');
     if (is.length) return problem(400, 'validation', 'The tag is not right', is.map((x) => `tag:${x}`)); Object.assign(was, t); was.version++; return [204, null]; }],
   ['POST', /^\/engineering\/tags\/[^/]+\/void$/, (u, raw) => { const t = S.tags.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (!b.reason?.trim()) return problem(400, 'validation', 'Why', ['tag:reason']); Object.assign(t, { state: 'void', voidReason: b.reason.trim() }); t.version++; return [204, null]; }],
+  /* E-2n: the register from and to Excel, by the server's rules */
+  ['POST', /^\/engineering\/projects\/[^/]+\/tags\/import$/, (_u, raw) => { const b = body(raw);
+    const existing = new Set(S.tags.map((t) => t.number)); const issues = []; const exists = []; const ready = []; const inSheet = [];
+    for (const t of b.tags) {
+      const number = dom.normTag(t.number);
+      if (existing.has(number)) { exists.push(number); continue; }
+      const ti = dom.tagIssues({ number, description: t.description.trim(), tagClass: t.tagClass?.trim() || null, discipline: null }, inSheet);
+      if (ti.length) { issues.push(...ti.map((code) => ({ row: t.row, field: 'number', code }))); continue; }
+      const cls = t.classCode ? refClass(t.classCode) : null;
+      if (t.classCode && !cls) { issues.push({ row: t.row, field: 'classCode', code: 'class-code' }); continue; }
+      const docs = (t.documents ?? []).map((n) => S.docs.find((d) => d.number === n.toUpperCase() && d.status !== 'cancelled'));
+      if (docs.some((d) => !d)) { issues.push({ row: t.row, field: 'documents', code: 'unknown-document' }); continue; }
+      inSheet.push(number); ready.push({ t, number, cls, docs });
+    }
+    const links = ready.reduce((n, x) => n + x.docs.length, 0);
+    if (b.dryRun || !ready.length) return [200, { created: [], willCreate: ready.map((x) => x.number), links, exists, issues }];
+    for (const x of ready) { const id = nid('tag'); S.tags.push({ id, number: x.number, description: x.t.description.trim(), tagClass: x.t.tagClass?.trim() || x.cls?.name || null, classCode: x.cls?.code ?? null, discipline: x.t.discipline || null, state: 'active', voidReason: null, version: 1 });
+      for (const d of x.docs) S.docTags.push({ documentId: d.id, tagId: id }); }
+    return [200, { created: ready.map((x) => x.number), willCreate: [], links, exists, issues }]; }],
+  ['GET', /^\/engineering\/projects\/[^/]+\/tags\/rows$/, () => [200, { project: 'A', items: [...S.tags].sort((a, b) => (a.number < b.number ? -1 : 1)).map((t) => ({ number: t.number, description: t.description, tagClass: t.tagClass, classCode: t.classCode ?? null, discipline: t.discipline, state: t.state,
+    documents: S.docTags.filter((l) => l.tagId === t.id).map((l) => S.docs.find((d) => d.id === l.documentId)).filter((d) => d && d.status !== 'cancelled').map((d) => d.number).sort() })) }]],
   ['GET', /^\/engineering\/documents\/[^/]+\/tags$/, (u) => { const id = u.split('/')[3]; return [200, { items: S.docTags.filter((l) => l.documentId === id).map((l) => S.tags.find((t) => t.id === l.tagId)).sort((a, b) => (a.number < b.number ? -1 : 1)).map((t) => ({ ...t, documents: 0 })), can: { manage: true } }]; }],
   ['PUT', /^\/engineering\/documents\/[^/]+\/tags$/, (u, raw) => { const id = u.split('/')[3]; const b = body(raw);
     if (b.tagIds.some((x) => S.tags.find((t) => t.id === x)?.state !== 'active')) return problem(400, 'validation', 'Only active tags', ['tag:link']);
