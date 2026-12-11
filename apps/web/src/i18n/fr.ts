@@ -897,7 +897,7 @@ export const fr: Dict = {
   },
   site: {
     day: { open: 'Journée de chantier ouverte', approvedBy: 'Journée approuvée par {n} · {d}', approve: 'Approuver la journée', approveHelp: 'L’avancement, les présences et les heures d’engins partent alors de cette journée. Chaque contribution doit d’abord être décidée.', note: 'Note (facultative)', noteRequired: 'Pourquoi certaines unités n’ont rien envoyé', missingN: '{n} unité(s) n’ont rien envoyé aujourd’hui.', approvedToast: 'Journée approuvée', reopen: 'Rouvrir la journée', reopenedToast: 'Journée rouverte',
-      why: { pending: 'Une contribution attend encore sa décision', 'nothing-approved': 'Aucune contribution approuvée', 'only-mine': 'Une autre personne approuve une journée que vous seul avez écrite', 'unit-mode': '' } },
+      why: { pending: 'Une contribution attend encore sa décision', 'nothing-approved': 'Aucune contribution approuvée', 'only-mine': 'Une autre personne approuve une journée que vous seul avez écrite', 'unit-mode': 'Ce projet prend l’avancement de chaque rapport d’unité' } },
     todayActs: 'Activités du jour (touchez pour ajouter)', blocked: 'bloquée', blockedWarn: '{a} attend {b} : vérifiez qu’elle peut commencer', crews: 'Mes équipes :', saveCrew: 'Garder cette équipe', crewSaved: 'Équipe « {n} » gardée pour la prochaine fois', repeatWarn: 'Identique aux deux derniers jours : remesuré ?', less: 'Un de moins', more: 'Un de plus',
     x: {
       materials: 'Matériaux du projet', addMaterial: 'Ajouter un matériau', materialsHelp: 'Les matériaux reçus et utilisés sur le chantier : la quantité nécessaire pour tout le projet et, pour chaque ouvrage, ce qu\'en consomme une unité.',

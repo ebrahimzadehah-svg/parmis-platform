@@ -895,7 +895,7 @@ export const en = {
   },
   site: {
     day: { open: 'Site day open', approvedBy: 'Day approved by {n} · {d}', approve: 'Approve the day', approveHelp: 'Progress, attendance and machine hours then go on from this day. Every contribution must be decided first.', note: 'Note (optional)', noteRequired: 'Why some units sent nothing', missingN: '{n} unit(s) sent nothing today.', approvedToast: 'Site day approved', reopen: 'Reopen the day', reopenedToast: 'Site day reopened',
-      why: { pending: 'A contribution still waits for its decision', 'nothing-approved': 'No approved contribution yet', 'only-mine': 'Another person approves a day you alone wrote', 'unit-mode': '' } },
+      why: { pending: 'A contribution still waits for its decision', 'nothing-approved': 'No approved contribution yet', 'only-mine': 'Another person approves a day you alone wrote', 'unit-mode': 'This project takes progress from each unit report' } },
     todayActs: 'Today\'s activities (tap to add)', blocked: 'blocked', blockedWarn: '{a} is waiting for {b}: check it can start', crews: 'My crews:', saveCrew: 'Keep this crew', crewSaved: 'Crew "{n}" kept for next time', repeatWarn: 'Same as the last two days: measured again?', less: 'One less', more: 'One more',
     x: {
       materials: 'Materials of the project', addMaterial: 'Add a material', materialsHelp: 'The materials the site receives and uses: the quantity required for the whole project, and per work below how much of each a unit of the work uses.',
