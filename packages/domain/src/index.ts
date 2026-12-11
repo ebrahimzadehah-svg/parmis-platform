@@ -87,3 +87,5 @@ export * from './cheque-ops';
 export * from './cheque-print';
 export * from './contracts';
 export { DEFAULT_ROLE_ACCOUNTS } from './posting-roles';
+export * from './inventory';
+export * from './procurement';
