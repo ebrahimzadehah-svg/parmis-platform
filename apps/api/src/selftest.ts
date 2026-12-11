@@ -3396,6 +3396,17 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
             && rec4.openBook.length === 0 && rec4.openStatement.map((x) => x.amount).join() === '1200' && rec4.groups.length === 1 && rec4.groups[0]!.statement.length === 2
             && rec4.statementGroups.bankIn.total === '1200' && rec4.statementGroups.outstanding.total === '0',
           JSON.stringify({ badGroup, oneSide, grp: !!grp.id, grpAgain, bookedTwice, fee: feeV.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`), ob: rec4.openBook.map((x) => x.amount), os: rec4.openStatement.map((x) => x.amount), groups: rec4.groups.length, sg: rec4.statementGroups }));
+      /* ---------- F-9m: the internal audit of F-9i (AU-I1, AU-I4) ---------- */
+      {
+        /* AU-I1: at 28 May the cheque of 25 May is still outstanding: the bank paid it (in two parts) on 29 May */
+        const at28 = await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-05-28', null);
+        /* AU-I4: a statement line is not booked to a bank account nor to a party's account */
+        const interest = rec4.openStatement.find((x) => x.amount === '1200')!;
+        const toBank = await slug(br.bookLine(ctxOf(rep2), le, b01.id, interest.id, { account: '111001' }));
+        record('internal audit of F-9i: a reconciliation at a past date shows as outstanding a cheque the bank paid after that date; a statement line is not booked to a bank account (F-9m AU-I1, AU-I4)',
+          at28.openBook.some((x) => x.amount === '-400000') && at28.groups.length === 0 && at28.statementGroups.outstanding.total !== '0' && toBank === 'validation',
+          JSON.stringify({ ob: at28.openBook.map((x) => x.amount), groups: at28.groups.length, out: at28.statementGroups.outstanding.total, toBank }));
+      }
       /* ---------- F-3a: parties, invoices, taxes and deductions, settlement, aging (ADR-066) ---------- */
       const { InvoiceService } = await import('./modules/finance/application/invoice.service');
       const iv = app.get(InvoiceService);
@@ -3612,6 +3623,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const fAfter = await iv.get(ctxOf(pm), fi.id);
         record('internal audit of F-9j: a French book has its discount accounts (665000 granted, 765000 received) and a cash discount of 20.00 on 1,000.00 leaves 980.00 open (F-9l AU-03)',
           fd === 'ok' && fAfter.open === '980.00' && fAfter.discounts[0]?.account === '665000', JSON.stringify({ fd, open: fAfter.open, acc: fAfter.discounts[0]?.account }));
+      }
+      {
+        /* F-9m (audit AU-I4): nor to a supplier's account (that is a payment, which settles invoices) */
+        const openSt = (await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-12-31', null)).openStatement[0];
+        const toParty = openSt ? await slug(br.bookLine(ctxOf(rep2), le, b01.id, openSt.id, { account: '211001', details: ['S-001'] })) : 'no-open-line';
+        record('internal audit of F-9i: a statement line is not booked to a party\'s account (F-9m AU-I4)', toParty === 'validation', toParty);
       }
       const prB = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '7000', dueDate: '2026-06-05', reason: 'Transport', invoiceIds: [] });
       await pay.decide(ctxOf(pm), prB.id, true, null, await prv(prB.id));

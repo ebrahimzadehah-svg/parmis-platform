@@ -19,8 +19,11 @@ export const STEP_UP_WINDOW_MS = 10 * 60_000;
 
 /* Reachable without a session. Use sparingly: health, sign-in, public website forms. */
 export const Public = () => SetMetadata(PUBLIC, true);
-/* A signed-in user; allowMfaPending lets the second-factor step itself through */
-export const Authenticated = (opts: { allowMfaPending?: boolean } = {}) => SetMetadata(AUTHENTICATED, { allowMfaPending: opts.allowMfaPending ?? false });
+/* A signed-in user; allowMfaPending lets the second-factor step itself through. The route's service checks the
+   permission itself. Since F-9m (audit AU-P1) such a route acts on company data, so the company's subscription
+   (access mode and module) applies to it as to @RequirePermission routes; self: true marks the user's own
+   self-service actions (session, password, locale, notifications) that the subscription never limits. */
+export const Authenticated = (opts: { allowMfaPending?: boolean; self?: boolean } = {}) => SetMetadata(AUTHENTICATED, { allowMfaPending: opts.allowMfaPending ?? false, self: opts.self ?? false });
 /* Sensitive self-service action: needs a password (and second factor) entered within the last 10 minutes */
 export const StepUp = () => SetMetadata(STEP_UP, true);
 /* Permission name from the owning module's manifest: <module>.<resource>.<action> */
@@ -90,7 +93,7 @@ export class DenyByDefaultGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
     const permission = this.reflector.getAllAndOverride<string | undefined>(PERMISSION, targets);
-    const auth = this.reflector.getAllAndOverride<{ allowMfaPending: boolean } | undefined>(AUTHENTICATED, targets);
+    const auth = this.reflector.getAllAndOverride<{ allowMfaPending: boolean; self: boolean } | undefined>(AUTHENTICATED, targets);
     if (!permission && !auth) return false;
     const req = context.switchToHttp().getRequest<{ method?: string }>();
     const ctx = contextOf(req);
@@ -100,7 +103,7 @@ export class DenyByDefaultGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(STEP_UP, targets) && Date.now() - session.lastAuthAt.getTime() > STEP_UP_WINDOW_MS) {
       throw new ProblemException(401, 'reauthentication-required', 'Confirm your password to continue');
     }
-    if (auth) return true;
+    if (auth?.self) return true;
 
     /* Tenant data needs an active company in the session (chosen with the tenant switch, never from the request) */
     if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
@@ -110,6 +113,7 @@ export class DenyByDefaultGuard implements CanActivate {
       ?? (req.method === 'GET' || req.method === 'HEAD' ? 'read' : 'write');
     const denial = checkAccess(snapshot, this.owners.get(context.getClass()) ?? null, op);
     if (denial) throw new ProblemException(403, denial, DENIAL_TITLES[denial]!);
+    if (auth) return true;
 
     /* Steps 5 and 6: active membership, then the permission in at least one scope. Record scope (step 7) is checked by
        the module's service with authz.assert / applyScope and answers 404 outside the scope. */

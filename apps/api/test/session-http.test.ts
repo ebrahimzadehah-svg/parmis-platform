@@ -12,10 +12,10 @@ import { platformModule } from '../src/modules/platform';
 
 @Controller('v1/company-core/self')
 class SelfController {
-  @Get() @Authenticated() me(@Ctx() ctx: RequestContext) { return { actor: ctx.actor, tenantId: ctx.tenantId ?? null }; }
-  @Post() @Authenticated() change(@Body() b: unknown) { return { ok: true, b }; }
-  @Post('second-factor') @Authenticated({ allowMfaPending: true }) second() { return { ok: true }; }
-  @Post('sensitive') @Authenticated() @StepUp() sensitive() { return { ok: true }; }
+  @Get() @Authenticated({ self: true }) me(@Ctx() ctx: RequestContext) { return { actor: ctx.actor, tenantId: ctx.tenantId ?? null }; }
+  @Post() @Authenticated({ self: true }) change(@Body() b: unknown) { return { ok: true, b }; }
+  @Post('second-factor') @Authenticated({ allowMfaPending: true, self: true }) second() { return { ok: true }; }
+  @Post('sensitive') @Authenticated({ self: true }) @StepUp() sensitive() { return { ok: true }; }
   @Post('open') @Public() open() { return { ok: true }; }
 }
 

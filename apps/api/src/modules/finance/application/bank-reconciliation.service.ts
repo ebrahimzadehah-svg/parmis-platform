@@ -64,7 +64,8 @@ export class BankReconciliationService {
     const { r, book, t } = await this.bank(ctx, le, treasuryId, true);
     const { lines, rejects } = this.read(text, m, book.decimals);
     const id = uuidv7();
-    const summary = await r.db.transaction().execute(async (trx) => {
+    const summary = await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      await this.lockBank(trx, t);
       const kept = new Set((await trx.selectFrom('fin_statement_lines').select('key_hash').where('treasury_id', '=', t.id).where('key_hash', 'in', lines.map((l) => l.hash)).execute()).map((x: Row) => x.key_hash as string));
       const fresh = lines.filter((l) => !kept.has(l.hash));
       for (let i = 0; i < fresh.length; i += 500) {
@@ -81,7 +82,23 @@ export class BankReconciliationService {
   }
 
   /* the open lines of each side of a bank, up to a date (both sides) */
+  /* F-9m (audit AU-I1): at a past date a line counts as matched only if what it is matched with is dated on or before
+     that day (a cheque of May paid on the June statement is still outstanding at 31 May), and a group only if all its
+     lines are */
   private async sides(db: Kysely<any>, le: string, t: Row, at: string | null) {
+    const all = await this.sidesAll(db, le, t);
+    if (!at) return all;
+    const dates = new Map<string, string>([...all.statement.map((x) => [`s:${x.id}`, x.date] as const), ...all.book.map((x) => [`b:${x.id}`, x.date] as const)]);
+    const groupEnd = new Map<string, string>();
+    for (const x of [...all.statement, ...all.book]) if (x.matchedTo?.startsWith('group:') && (groupEnd.get(x.matchedTo) ?? '') < x.date) groupEnd.set(x.matchedTo, x.date);
+    const valid = (m: string | null, other: 's' | 'b') => !m ? null : m.startsWith('group:') ? ((groupEnd.get(m) ?? '9999') <= at ? m : null) : ((dates.get(`${other}:${m}`) ?? '9999') <= at ? m : null);
+    return {
+      statement: all.statement.filter((x) => x.date <= at).map((x) => ({ ...x, matchedTo: valid(x.matchedTo, 'b') })),
+      book: all.book.filter((x) => x.date <= at).map((x) => ({ ...x, matchedTo: valid(x.matchedTo, 's') })),
+    };
+  }
+  private async sidesAll(db: Kysely<any>, le: string, t: Row) {
+    const at: string | null = null;
     let st = db.selectFrom('fin_statement_lines as s').leftJoin('fin_bank_matches as m', 'm.statement_line_id', 's.id').select(['s.id', 's.date', 's.amount', 's.description', 's.reference', 's.booked_voucher_id', 'm.voucher_line_id as matchedTo', 'm.method']).where('s.treasury_id', '=', t.id);
     if (at) st = st.where('s.date', '<=', at);
     let bk = db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').leftJoin('fin_bank_matches as m', 'm.voucher_line_id', 'l.id')
@@ -98,7 +115,12 @@ export class BankReconciliationService {
     return { statement, book };
   }
 
+  /* F-9m (audit AU-I2): every writer of the matches of a bank (by hand, in groups, automatically, on import) takes
+     this lock first and reads the open lines under it, so a line is never matched twice */
+  private lockBank(trx: Kysely<any>, t: Row) { return trx.selectFrom('fin_treasury_accounts').select('id').where('id', '=', t.id).forUpdate().executeTakeFirst(); }
+
   private async runAuto(trx: Kysely<any>, le: string, t: Row, me: string): Promise<number> {
+    await this.lockBank(trx, t);
     const { statement, book } = await this.sides(trx, le, t, null);
     const pairs = autoMatch(statement.filter((s) => !s.matchedTo), book.filter((b) => !b.matchedTo));
     for (const p of pairs) await trx.insertInto('fin_bank_matches').values({ id: toBin(uuidv7()), treasury_id: t.id, statement_line_id: toBin(p.statementId), voucher_line_id: toBin(p.bookId), method: 'auto', created_by: toBin(me), updated_by: toBin(me) }).execute();
@@ -114,21 +136,23 @@ export class BankReconciliationService {
   /* by hand: one statement line with one book line of the same bank and amount, both open */
   async match(ctx: RequestContext, le: string, treasuryId: string, statementLineId: string, voucherLineId: string): Promise<void> {
     const { r, t } = await this.bank(ctx, le, treasuryId, true);
-    const { statement, book } = await this.sides(r.db, le, t, null);
-    const s = statement.find((x) => x.id === statementLineId); const b = book.find((x) => x.id === voucherLineId);
-    if (!s || !b) throw new ProblemException(404, 'not-found', 'Not a line of this bank');
-    if (s.matchedTo || b.matchedTo) throw new ProblemException(409, 'invalid-state', 'One of these lines is already matched');
-    if (!new Decimal(s.amount).eq(b.amount)) throw new ProblemException(409, 'amounts-differ', 'The two amounts differ');
-    await r.db.transaction().execute(async (trx) => {
+    await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      await this.lockBank(trx, t);
+      const { statement, book } = await this.sides(trx, le, t, null);
+      const s = statement.find((x) => x.id === statementLineId); const b = book.find((x) => x.id === voucherLineId);
+      if (!s || !b) throw new ProblemException(404, 'not-found', 'Not a line of this bank');
+      if (s.matchedTo || b.matchedTo) throw new ProblemException(409, 'invalid-state', 'One of these lines is already matched');
+      if (!new Decimal(s.amount).eq(b.amount)) throw new ProblemException(409, 'amounts-differ', 'The two amounts differ');
       await trx.insertInto('fin_bank_matches').values({ id: toBin(uuidv7()), treasury_id: t.id, statement_line_id: toBin(s.id), voucher_line_id: toBin(b.id), method: 'manual', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'finance.bank.matched', objectModule: 'finance', objectType: 'bank-match', objectId: s.id, changes: { bank: t.code, statement: s, book: { id: b.id, voucher: b.number } } });
     });
   }
   async unmatch(ctx: RequestContext, le: string, treasuryId: string, statementLineId: string): Promise<void> {
     const { r, t } = await this.bank(ctx, le, treasuryId, true);
-    const m = await r.db.selectFrom('fin_bank_matches').selectAll().where('treasury_id', '=', t.id).where('statement_line_id', '=', toBin(statementLineId)).executeTakeFirst();
-    if (!m) throw new ProblemException(404, 'not-found', 'This line is not matched');
-    await r.db.transaction().execute(async (trx) => {
+    await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      await this.lockBank(trx, t);
+      const m = await trx.selectFrom('fin_bank_matches').selectAll().where('treasury_id', '=', t.id).where('statement_line_id', '=', toBin(statementLineId)).executeTakeFirst();
+      if (!m) throw new ProblemException(404, 'not-found', 'This line is not matched');
       await trx.deleteFrom('fin_bank_matches').where('id', '=', m.id).execute();
       await this.audit.record(trx, ctx, { action: 'finance.bank.unmatched', objectModule: 'finance', objectType: 'bank-match', objectId: statementLineId, changes: { bank: t.code, method: m.method } });
     });
@@ -160,9 +184,9 @@ export class BankReconciliationService {
   /* many statement lines with many book lines of this bank, all open, the same total, as one group */
   async matchGroup(ctx: RequestContext, le: string, treasuryId: string, b: { statementLineIds: string[]; voucherLineIds: string[]; note?: string | null }): Promise<{ id: string }> {
     const { r, t } = await this.bank(ctx, le, treasuryId, true);
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       /* the bank's lines are read inside the transaction, under a lock on the bank, so two groups cannot take one line */
-      await trx.selectFrom('fin_treasury_accounts').select('id').where('id', '=', t.id).forUpdate().executeTakeFirst();
+      await this.lockBank(trx, t);
       const { statement, book } = await this.sides(trx, le, t, null);
       const sIds = [...new Set(b.statementLineIds)]; const bIds = [...new Set(b.voucherLineIds)];
       const ss = sIds.map((id) => statement.find((x) => x.id === id)); const bs = bIds.map((id) => book.find((x) => x.id === id));
@@ -195,6 +219,12 @@ export class BankReconciliationService {
     const { r, book, t } = await this.bank(ctx, le, treasuryId, true);
     const acc = await r.db.selectFrom('fin_accounts').select(['active']).where('legal_entity_id', '=', toBin(le)).where('code', '=', b.account).executeTakeFirst();
     if (!acc?.active || !postable(b.account, book.standard)) throw new ProblemException(400, 'validation', 'An active account of the last level', {}, [{ path: 'account', message: 'unknown' }]);
+    /* F-9m (audit AU-I4): a bank line is booked to an expense, income or transfer account, never to a bank or cash
+       account (that is a transfer between banks) nor to a customer's or supplier's account (that is a receipt or a
+       payment, which settles invoices) */
+    const isBank = await r.db.selectFrom('fin_treasury_accounts').select('id').where('legal_entity_id', '=', toBin(le)).where('ledger_account', '=', b.account).executeTakeFirst();
+    const isParty = await r.db.selectFrom('fin_invoices').select('id').where('legal_entity_id', '=', toBin(le)).where('party_account', '=', b.account).executeTakeFirst();
+    if (isBank || isParty) throw new ProblemException(400, 'validation', isBank ? 'Use a transfer between banks for this line' : 'Use a receipt or a payment for this line: it settles the party\'s invoices', {}, [{ path: 'account', message: isBank ? 'bank-account' : 'party-account' }]);
     return r.db.transaction().execute(async (trx) => {
       const s = await trx.selectFrom('fin_statement_lines as s').leftJoin('fin_bank_matches as m', 'm.statement_line_id', 's.id').select(['s.id', 's.date', 's.amount', 's.description', 's.reference', 's.booked_voucher_id', 'm.id as mid']).where('s.treasury_id', '=', t.id).where('s.id', '=', toBin(statementLineId)).forUpdate().executeTakeFirst() as Row | undefined;
       if (!s) throw new ProblemException(404, 'not-found', 'Not a line of this bank');

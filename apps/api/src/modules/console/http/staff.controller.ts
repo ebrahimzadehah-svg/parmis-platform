@@ -27,7 +27,7 @@ export class StaffController {
   ) {}
 
   /* Dashboard figures: companies by status, catalogue state, latest console actions */
-  @Get('overview') @Authenticated()
+  @Get('overview') @Authenticated({ self: true })
   async overview(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'viewer');
     const [tenants, cat, events] = await Promise.all([this.platform.listTenants(), this.catalogue.catalogue(), this.staff.events({ limit: 8, actionsOnly: true })]);
@@ -41,32 +41,32 @@ export class StaffController {
     };
   }
 
-  @Get('events') @Authenticated()
+  @Get('events') @Authenticated({ self: true })
   async events(@CurrentSession() s: RequestSession, @Query(new ZodPipe(eventsQuery)) q: z.infer<typeof eventsQuery>) {
     await this.access.require(s.userId, 'viewer');
     return { items: await this.staff.events({ before: q.before?.replace('T', ' ').replace('Z', ''), staffId: q.staffId, actionsOnly: q.actions === '1', limit: 100 }) };
   }
 
-  @Get('staff') @Authenticated()
+  @Get('staff') @Authenticated({ self: true })
   async list(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'owner');
     return { items: await this.staff.list() };
   }
 
-  @Post('staff') @Authenticated() @HttpCode(201)
+  @Post('staff') @Authenticated({ self: true }) @HttpCode(201)
   async invite(@CurrentSession() s: RequestSession, @Body(new ZodPipe(inviteBody)) b: z.infer<typeof inviteBody>) {
     await this.access.require(s.userId, 'owner');
     try { return await this.admin.invite(b.email, b.name, b.role, s.userId); }
     catch (e) { if (e instanceof StaffError && e.code === 'conflict') throw new ProblemException(409, 'conflict', 'This e-mail already has a console account'); throw e; }
   }
 
-  @Post('staff/:id/setup-link') @Authenticated() @HttpCode(204)
+  @Post('staff/:id/setup-link') @Authenticated({ self: true }) @HttpCode(204)
   async link(@CurrentSession() s: RequestSession, @Param('id', id) staffId: string) {
     await this.access.require(s.userId, 'owner');
     if (!(await this.admin.newLink(staffId, s.userId))) throw new ProblemException(404, 'not-found', 'Not found');
   }
 
-  @Put('staff/:id') @Authenticated() @HttpCode(204)
+  @Put('staff/:id') @Authenticated({ self: true }) @HttpCode(204)
   async update(@CurrentSession() s: RequestSession, @Param('id', id) staffId: string, @Body(new ZodPipe(updateBody)) b: z.infer<typeof updateBody>) {
     await this.access.require(s.userId, 'owner');
     try { await this.staff.update(staffId, { role: b.role, status: b.status }, s.userId); }

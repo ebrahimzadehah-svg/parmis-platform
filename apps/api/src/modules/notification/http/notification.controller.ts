@@ -24,26 +24,26 @@ const activeUser = (ctx: RequestContext) => {
 export class NotificationController {
   constructor(@Inject(NotificationService) private readonly notifications: NotificationService) {}
 
-  @Get('items') @Authenticated()
+  @Get('items') @Authenticated({ self: true })
   async items(@Ctx() ctx: RequestContext, @Query('unread') unread?: string) {
     const userId = activeUser(ctx);
     return { items: await this.notifications.list(ctx, userId, unread === '1'), unread: await this.notifications.unreadCount(ctx, userId) };
   }
 
-  @Post('items/read') @Authenticated() @HttpCode(200)
+  @Post('items/read') @Authenticated({ self: true }) @HttpCode(200)
   async read(@Ctx() ctx: RequestContext, @Body(new ZodPipe(markBody)) b: z.infer<typeof markBody>) {
     return { updated: await this.notifications.markRead(ctx, activeUser(ctx), b.ids) };
   }
 
-  @Get('preferences') @Authenticated()
+  @Get('preferences') @Authenticated({ self: true })
   async preferences(@Ctx() ctx: RequestContext) { return this.notifications.preferences(ctx, activeUser(ctx)); }
 
-  @Put('preferences') @Authenticated() @HttpCode(204)
+  @Put('preferences') @Authenticated({ self: true }) @HttpCode(204)
   async setPreferences(@Ctx() ctx: RequestContext, @Body(new ZodPipe(prefsBody)) b: z.infer<typeof prefsBody>) {
     await this.notifications.setPreferences(ctx, activeUser(ctx), b.emailEnabled);
   }
 
-  @Get('stream') @Authenticated()
+  @Get('stream') @Authenticated({ self: true })
   async stream(@Ctx() ctx: RequestContext, @Req() req: { raw: { on(e: string, f: () => void): void } }, @Res() reply: { hijack(): void; raw: NodeJS.WritableStream & { writeHead(s: number, h: Record<string, string>): void; end(): void } }) {
     const userId = activeUser(ctx);
     if (open >= MAX_STREAMS) throw new ProblemException(503, 'busy', 'Too many open streams; poll instead', { 'retry-after': '30' });

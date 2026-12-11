@@ -6,6 +6,8 @@
    - The cheque report (TR-20): received cheques in hand (and bounced back into hand), at the bank for collection, and
      the company's own cheques not yet cleared, each split into due (on or before a day) and not yet due. */
 import Decimal from 'decimal.js';
+import { nextDue, type TemplateCalendar } from './voucher-template';
+import { dn2j, dn2ymd, iso2dn } from './legacy/dates.js';
 
 export interface SeriesInput { firstNumber: string; count: number; firstDue: string; everyMonths: number; amount?: string | null; total?: string | null }
 export interface SeriesRow { number: string; dueDate: string; amount: string }
@@ -23,7 +25,9 @@ function plusMonths(iso: string, months: number): string {
   const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
 }
-export function chequeSeries(s: SeriesInput, decimals: number): { rows: SeriesRow[] } | { issue: SeriesIssue } {
+/* F-9m (audit AU-H1): the months are the book's: an Iranian series steps in Persian months (10 Shahrivar → 10 Mehr …,
+   31 Shahrivar → 30 Mehr), a French one in Gregorian months */
+export function chequeSeries(s: SeriesInput, decimals: number, calendar: TemplateCalendar = 'gregorian'): { rows: SeriesRow[] } | { issue: SeriesIssue } {
   if (!/^\d{1,20}$/.test(s.firstNumber)) return { issue: 'number' };
   if (!Number.isInteger(s.count) || s.count < 1 || s.count > 120) return { issue: 'count' };
   /* a real day: read back the same (2026-02-30 is not one) */
@@ -41,7 +45,10 @@ export function chequeSeries(s: SeriesInput, decimals: number): { rows: SeriesRo
     if (each.lte(0)) return { issue: 'amount' };
     amounts = Array.from({ length: s.count }, (_, i) => (i === s.count - 1 ? total.minus(each.times(s.count - 1)) : each));
   }
-  return { rows: amounts.map((a, i) => ({ number: nextNumber(s.firstNumber, i), dueDate: plusMonths(s.firstDue, i * s.everyMonths), amount: a.toFixed(decimals) })) };
+  const day = (calendar === 'persian' ? dn2j(iso2dn(s.firstDue)!) : dn2ymd(iso2dn(s.firstDue)!))[2] as number;
+  const dates: string[] = [s.firstDue];
+  for (let i = 1; i < s.count; i++) dates.push(calendar === 'persian' ? nextDue(dates[i - 1]!, { everyMonths: s.everyMonths, day }, calendar) : plusMonths(s.firstDue, i * s.everyMonths));
+  return { rows: amounts.map((a, i) => ({ number: nextNumber(s.firstNumber, i), dueDate: dates[i]!, amount: a.toFixed(decimals) })) };
 }
 
 /* the average due date of cheques, weighted by amount, to the nearest day (half a day rounds up); null for none */

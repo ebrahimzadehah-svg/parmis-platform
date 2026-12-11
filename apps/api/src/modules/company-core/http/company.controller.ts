@@ -36,7 +36,7 @@ export class CompanyController {
   ) {}
 
   /* For the web app to show or hide controls; not a security control (PERMISSION_MODEL 3) */
-  @Get('me/access') @Authenticated()
+  @Get('me/access') @Authenticated({ self: true })
   async myAccess(@Ctx() ctx: RequestContext) {
     if (!ctx.tenantId) throw new ProblemException(403, 'company-required', 'Choose a company first');
     const s = await this.authz.summary(ctx);
@@ -48,13 +48,13 @@ export class CompanyController {
   }
 
   /* The member's own settings in this company (saved table views); never another member's */
-  @Get('me/settings/:key') @Authenticated()
+  @Get('me/settings/:key') @Authenticated({ self: true })
   async mySetting(@Ctx() ctx: RequestContext, @Param('key', settingKey) key: string) {
     await this.member(ctx);
     return (await this.company.getSetting(ctx, userOf(ctx), key)) ?? { value: null, version: 0 };
   }
 
-  @Put('me/settings/:key') @Authenticated() @HttpCode(204)
+  @Put('me/settings/:key') @Authenticated({ self: true }) @HttpCode(204)
   async putMySetting(@Ctx() ctx: RequestContext, @Param('key', settingKey) key: string, @Body(new ZodPipe(settingBody)) b: z.infer<typeof settingBody>) {
     await this.member(ctx);
     await this.company.putSetting(ctx, userOf(ctx), key, b.value);
@@ -75,7 +75,7 @@ export class CompanyController {
   }
 
   /* the company's identity for printed documents, for every member (AUD-002) */
-  @Get('letterhead') @Authenticated()
+  @Get('letterhead') @Authenticated({ self: true })
   async letterhead(@Ctx() ctx: RequestContext) { return this.company.letterhead(ctx); }
 
   @Get('legal-entities') @RequirePermission('company-core.legal-entity.view')
@@ -193,7 +193,7 @@ export class CompanyController {
   }
 
   /* The signed-in member's own effective access (any member: "what can I do, and why") */
-  @Get('me/effective-access') @Authenticated()
+  @Get('me/effective-access') @Authenticated({ self: true })
   async myEffective(@Ctx() ctx: RequestContext) {
     const s = ctx.tenantId ? await this.authz.summary(ctx) : null;
     if (!s) throw new ProblemException(401, 'membership-inactive', 'Your membership in this company is not active');

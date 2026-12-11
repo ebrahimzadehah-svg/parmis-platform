@@ -51,7 +51,7 @@ export class IdentityController {
     return { mfaRequired: r.mfaRequired, csrfToken: csrfTokenFor(r.token) };
   }
 
-  @Get('sessions/current') @Authenticated({ allowMfaPending: true })
+  @Get('sessions/current') @Authenticated({ allowMfaPending: true, self: true })
   async current(@CurrentSession() s: RequestSession) {
     return {
       user: await this.identity.profile(s.userId), aal: s.aal, mfaPending: s.mfaPending, tenantId: s.tenantId,
@@ -59,13 +59,13 @@ export class IdentityController {
     };
   }
 
-  @Delete('sessions/current') @Authenticated({ allowMfaPending: true }) @HttpCode(204)
+  @Delete('sessions/current') @Authenticated({ allowMfaPending: true, self: true }) @HttpCode(204)
   async signOut(@CurrentSession() s: RequestSession, @Res({ passthrough: true }) reply: Reply) {
     await this.identity.revoke(s.sessionId, 'signed-out');
     reply.header('set-cookie', sessionCookie(null));
   }
 
-  @Post('sessions/current/mfa') @Authenticated({ allowMfaPending: true })
+  @Post('sessions/current/mfa') @Authenticated({ allowMfaPending: true, self: true })
   async mfa(@CurrentSession() s: RequestSession, @Body(new ZodPipe(mfaBody)) body: z.infer<typeof mfaBody>, @ClientIp() client: ClientInfo, @Res({ passthrough: true }) reply: Reply) {
     const token = await mapped(() => ('code' in body
       ? this.identity.completeMfa(s, body.code, client)
@@ -74,7 +74,7 @@ export class IdentityController {
     return { csrfToken: csrfTokenFor(token) };
   }
 
-  @Post('sessions/current/reauthenticate') @Authenticated()
+  @Post('sessions/current/reauthenticate') @Authenticated({ self: true })
   async reauthenticate(@CurrentSession() s: RequestSession, @Body(new ZodPipe(reauthenticateBody)) body: z.infer<typeof reauthenticateBody>, @ClientIp() client: ClientInfo, @Res({ passthrough: true }) reply: Reply) {
     const token = await mapped(() => this.identity.reauthenticate(s, body.password, body.code, client));
     setSession(reply, token);
@@ -82,42 +82,42 @@ export class IdentityController {
   }
 
   /* The language chosen in the app, kept on the account for e-mails */
-  @Put('me/locale') @Authenticated({ allowMfaPending: true }) @HttpCode(204)
+  @Put('me/locale') @Authenticated({ allowMfaPending: true, self: true }) @HttpCode(204)
   async setLocale(@CurrentSession() s: RequestSession, @Body(new ZodPipe(localeBody)) body: z.infer<typeof localeBody>) {
     await this.identity.setLocale(s.userId, body.locale);
   }
 
-  @Get('companies') @Authenticated()
+  @Get('companies') @Authenticated({ self: true })
   async companies(@CurrentSession() s: RequestSession) { return { items: await this.identity.companies(s.userId), current: s.tenantId }; }
 
   /* Choosing the active company: membership checked, session id rotated (CONVENTIONS 5). A company not found and one
      the user does not belong to give the same answer. */
-  @Post('sessions/current/company') @Authenticated()
+  @Post('sessions/current/company') @Authenticated({ self: true })
   async switchCompany(@CurrentSession() s: RequestSession, @Body(new ZodPipe(switchCompanyBody)) body: z.infer<typeof switchCompanyBody>, @ClientIp() client: ClientInfo, @Res({ passthrough: true }) reply: Reply) {
     const token = await mapped(() => this.identity.switchCompany(s, body.tenantId, client));
     setSession(reply, token);
     return { tenantId: body.tenantId, csrfToken: csrfTokenFor(token) };
   }
 
-  @Get('sessions') @Authenticated()
+  @Get('sessions') @Authenticated({ self: true })
   async sessions(@CurrentSession() s: RequestSession) { return { items: await this.identity.listSessions(s.userId, s.sessionId) }; }
 
-  @Delete('sessions/:id') @Authenticated() @HttpCode(204)
+  @Delete('sessions/:id') @Authenticated({ self: true }) @HttpCode(204)
   async revokeSession(@CurrentSession() s: RequestSession, @Param('id') id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id) || !(await this.identity.revokeOwn(s.userId, id))) throw new ProblemException(404, 'not-found', 'Not found');
   }
 
-  @Post('mfa/totp') @Authenticated() @StepUp()
+  @Post('mfa/totp') @Authenticated({ self: true }) @StepUp()
   async startTotp(@CurrentSession() s: RequestSession) { return this.identity.startTotp(s.userId); }
 
-  @Post('mfa/totp/confirm') @Authenticated()
+  @Post('mfa/totp/confirm') @Authenticated({ self: true })
   async confirmTotp(@CurrentSession() s: RequestSession, @Body(new ZodPipe(totpConfirmBody)) body: z.infer<typeof totpConfirmBody>, @ClientIp() client: ClientInfo, @Res({ passthrough: true }) reply: Reply) {
     const r = await mapped(() => this.identity.confirmTotp(s, body.code, client));
     setSession(reply, r.token);
     return { recoveryCodes: r.recoveryCodes, csrfToken: csrfTokenFor(r.token) };
   }
 
-  @Put('password') @Authenticated() @StepUp() @HttpCode(204)
+  @Put('password') @Authenticated({ self: true }) @StepUp() @HttpCode(204)
   async changePassword(@CurrentSession() s: RequestSession, @Body(new ZodPipe(changePasswordBody)) body: z.infer<typeof changePasswordBody>) {
     await mapped(() => this.identity.changePassword(s, body.newPassword));
   }

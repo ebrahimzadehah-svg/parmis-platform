@@ -13,10 +13,10 @@ const id = new ZodPipe(idParam);
 export class ProfileController {
   constructor(@Inject(ProfileService) private readonly profiles: ProfileService) {}
 
-  @Get() @Authenticated()
+  @Get() @Authenticated({ self: true })
   list(@Ctx() ctx: RequestContext) { return this.profiles.list(ctx); }
 
-  @Get('effective') @Authenticated()
+  @Get('effective') @Authenticated({ self: true })
   effective(@Ctx() ctx: RequestContext, @Query(new ZodPipe(profilePlaceQuery)) q: { module: string; projectId?: string; unitId?: string; legalEntityId?: string }) {
     return this.profiles.preview(ctx, q.module, { projectId: q.projectId, unitId: q.unitId, legalEntityId: q.legalEntityId });
   }

@@ -97,16 +97,16 @@ export class CatalogueController {
 
   /* ---------- catalogue ---------- */
 
-  @Get('catalogue') @Authenticated()
+  @Get('catalogue') @Authenticated({ self: true })
   async all(@CurrentSession() s: RequestSession) { await this.access.require(s.userId, 'viewer'); return this.catalogue.catalogue(); }
 
-  @Get('catalogue/items/:code/versions') @Authenticated()
+  @Get('catalogue/items/:code/versions') @Authenticated({ self: true })
   async versions(@CurrentSession() s: RequestSession, @Param('code', code) c: string) {
     await this.access.require(s.userId, 'viewer');
     return { items: await guarded(() => this.catalogue.versionsOf(c)) };
   }
 
-  @Post('catalogue/items') @Authenticated() @HttpCode(201)
+  @Post('catalogue/items') @Authenticated({ self: true }) @HttpCode(201)
   async createItem(@CurrentSession() s: RequestSession, @Body(new ZodPipe(itemBody)) b: z.infer<typeof itemBody>) {
     await this.access.require(s.userId, 'owner');
     const item = await guarded(() => this.catalogue.createItem(b, s.userId));
@@ -114,7 +114,7 @@ export class CatalogueController {
     return item;
   }
 
-  @Put('catalogue/items/:code') @Authenticated() @HttpCode(200)
+  @Put('catalogue/items/:code') @Authenticated({ self: true }) @HttpCode(200)
   async updateItem(@CurrentSession() s: RequestSession, @Param('code', code) c: string, @Body(new ZodPipe(itemPatch)) b: z.infer<typeof itemPatch>) {
     await this.access.require(s.userId, 'owner');
     const item = await guarded(() => this.catalogue.updateItem(c, b));
@@ -122,7 +122,7 @@ export class CatalogueController {
     return item;
   }
 
-  @Post('catalogue/items/:code/versions') @Authenticated() @HttpCode(201)
+  @Post('catalogue/items/:code/versions') @Authenticated({ self: true }) @HttpCode(201)
   async newVersion(@CurrentSession() s: RequestSession, @Param('code', code) c: string, @Body(new ZodPipe(versionBody)) b: z.infer<typeof versionBody>) {
     await this.access.require(s.userId, 'owner');
     const item = await guarded(() => this.catalogue.newVersion(c, b.content, b.note, s.userId));
@@ -130,7 +130,7 @@ export class CatalogueController {
     return item;
   }
 
-  @Put('catalogue/items/:code/status') @Authenticated() @HttpCode(200)
+  @Put('catalogue/items/:code/status') @Authenticated({ self: true }) @HttpCode(200)
   async itemStatus(@CurrentSession() s: RequestSession, @Param('code', code) c: string, @Body(new ZodPipe(itemStatus)) b: z.infer<typeof itemStatus>) {
     await this.access.require(s.userId, 'owner');
     const item = await guarded(() => this.catalogue.setItemStatus(c, b.status));
@@ -138,7 +138,7 @@ export class CatalogueController {
     return item;
   }
 
-  @Put('catalogue/modules/:key') @Authenticated() @HttpCode(200)
+  @Put('catalogue/modules/:key') @Authenticated({ self: true }) @HttpCode(200)
   async module(@CurrentSession() s: RequestSession, @Param('key', code) key: string, @Body(new ZodPipe(modulePatch)) b: z.infer<typeof modulePatch>) {
     await this.access.require(s.userId, 'owner');
     const { reason: why, ...patch } = b;
@@ -147,7 +147,7 @@ export class CatalogueController {
     return r;
   }
 
-  @Put('catalogue/features/:key') @Authenticated() @HttpCode(200)
+  @Put('catalogue/features/:key') @Authenticated({ self: true }) @HttpCode(200)
   async feature(@CurrentSession() s: RequestSession, @Param('key', featureKey) key: string, @Body(new ZodPipe(featurePatch)) b: z.infer<typeof featurePatch>) {
     await this.access.require(s.userId, 'owner');
     const { reason: why, ...patch } = b;
@@ -156,7 +156,7 @@ export class CatalogueController {
     return r;
   }
 
-  @Post('catalogue/families') @Authenticated() @HttpCode(201)
+  @Post('catalogue/families') @Authenticated({ self: true }) @HttpCode(201)
   async createFamily(@CurrentSession() s: RequestSession, @Body(new ZodPipe(familyBody)) b: z.infer<typeof familyBody>) {
     await this.access.require(s.userId, 'owner');
     const f = await guarded(() => this.catalogue.createFamily(b));
@@ -164,7 +164,7 @@ export class CatalogueController {
     return f;
   }
 
-  @Put('catalogue/families/:key') @Authenticated() @HttpCode(200)
+  @Put('catalogue/families/:key') @Authenticated({ self: true }) @HttpCode(200)
   async updateFamily(@CurrentSession() s: RequestSession, @Param('key', code) key: string, @Body(new ZodPipe(familyPatch)) b: z.infer<typeof familyPatch>) {
     await this.access.require(s.userId, 'owner');
     const f = await guarded(() => this.catalogue.updateFamily(key, b));
@@ -174,10 +174,10 @@ export class CatalogueController {
 
   /* ---------- feature flags ---------- */
 
-  @Get('flags') @Authenticated()
+  @Get('flags') @Authenticated({ self: true })
   async flags(@CurrentSession() s: RequestSession) { await this.access.require(s.userId, 'viewer'); return { items: await this.catalogue.flags() }; }
 
-  @Post('flags') @Authenticated() @HttpCode(201)
+  @Post('flags') @Authenticated({ self: true }) @HttpCode(201)
   async createFlag(@CurrentSession() s: RequestSession, @Body(new ZodPipe(flagBody)) b: z.infer<typeof flagBody>) {
     await this.access.require(s.userId, 'owner');
     const f = await guarded(() => this.catalogue.createFlag(b.key, b.description, b.default));
@@ -185,7 +185,7 @@ export class CatalogueController {
     return f;
   }
 
-  @Put('flags/:key') @Authenticated() @HttpCode(200)
+  @Put('flags/:key') @Authenticated({ self: true }) @HttpCode(200)
   async setFlag(@CurrentSession() s: RequestSession, @Param('key', flagKey) key: string, @Body(new ZodPipe(flagRule)) b: z.infer<typeof flagRule>) {
     await this.access.require(s.userId, 'owner');
     const r = await guarded(() => this.catalogue.setFlag(key, b.scope, b.enabled));
@@ -195,7 +195,7 @@ export class CatalogueController {
 
   /* ---------- one company's subscription ---------- */
 
-  @Get('tenants/:id/entitlements') @Authenticated()
+  @Get('tenants/:id/entitlements') @Authenticated({ self: true })
   async entitlements(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string) {
     await this.access.require(s.userId, 'viewer');
     await this.exists(tenantId);
@@ -203,7 +203,7 @@ export class CatalogueController {
   }
 
   /* What adding or ending items, or an override, would change: nothing is stored */
-  @Post('tenants/:id/entitlements/preview') @Authenticated() @HttpCode(200)
+  @Post('tenants/:id/entitlements/preview') @Authenticated({ self: true }) @HttpCode(200)
   async preview(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string, @Body(new ZodPipe(previewBody)) b: z.infer<typeof previewBody>) {
     await this.access.require(s.userId, 'viewer');
     await this.exists(tenantId);
@@ -223,7 +223,7 @@ export class CatalogueController {
     return { ...r, notSellable };
   }
 
-  @Post('tenants/:id/items') @Authenticated() @HttpCode(201)
+  @Post('tenants/:id/items') @Authenticated({ self: true }) @HttpCode(201)
   async addItems(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string, @Body(new ZodPipe(addItemsBody)) b: z.infer<typeof addItemsBody>) {
     await this.access.require(s.userId, 'operator');
     await this.exists(tenantId);
@@ -232,7 +232,7 @@ export class CatalogueController {
     return { version: snap.version, accessMode: snap.accessMode, modules: snap.modules, limits: snap.limits };
   }
 
-  @Post('tenants/:id/items/:itemId/end') @Authenticated() @HttpCode(200)
+  @Post('tenants/:id/items/:itemId/end') @Authenticated({ self: true }) @HttpCode(200)
   async endItem(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string, @Param('itemId', id) itemId: string, @Body(new ZodPipe(z.strictObject({ reason }))) b: { reason: string }) {
     await this.access.require(s.userId, 'operator');
     const snap = await guarded(() => this.platform.endItem(tenantId, itemId, b.reason));
@@ -240,7 +240,7 @@ export class CatalogueController {
     return { version: snap.version, modules: snap.modules, limits: snap.limits };
   }
 
-  @Post('tenants/:id/overrides') @Authenticated() @HttpCode(201)
+  @Post('tenants/:id/overrides') @Authenticated({ self: true }) @HttpCode(201)
   async override(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string, @Body(new ZodPipe(overrideBody)) b: z.infer<typeof overrideBody>) {
     await this.access.require(s.userId, 'operator');
     await this.exists(tenantId);
@@ -254,7 +254,7 @@ export class CatalogueController {
     return { version: snap.version, modules: snap.modules, features: snap.features, limits: snap.limits };
   }
 
-  @Post('tenants/:id/overrides/:overrideId/revoke') @Authenticated() @HttpCode(200)
+  @Post('tenants/:id/overrides/:overrideId/revoke') @Authenticated({ self: true }) @HttpCode(200)
   async revoke(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string, @Param('overrideId', id) overrideId: string, @Body(new ZodPipe(z.strictObject({ reason }))) b: { reason: string }) {
     await this.access.require(s.userId, 'operator');
     const snap = await guarded(() => this.platform.revokeOverride(tenantId, overrideId));

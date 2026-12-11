@@ -292,7 +292,12 @@ export class FixedAssetService {
       const text = book.standard === 'ir' ? `استهلاک دارایی‌های ثابت تا ${end}` : `Dotations aux amortissements au ${end}`;
       const all: AssetLine[] = items.flatMap((x) => depreciationLines(x.amount, { account: x.asset.expense_account, details: detailsAt(end, movesOf(x.asset), json<(string | null)[]>(x.asset.details, [])) }, x.asset.accumulated_account, `${x.asset.code} · ${x.asset.name}`.slice(0, 500)));
       const n = Number(((await r.db.selectFrom('fin_vouchers').select((eb: any) => eb.fn.countAll().as('n')).where('legal_entity_id', '=', toBin(le)).where('source_type', '=', 'depreciation').where('source_key', 'like', `${end}:%`).executeTakeFirst()) as { n: number }).n);
-      await r.db.transaction().execute(async (trx) => {
+      await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+        /* F-9m (audit AU-A1): the assets are locked and read again; one disposed (or booked) meanwhile is left out */
+        const ids = [...new Set(items.map((x) => fromBin(x.asset.id)))].sort();
+        const live = new Set((await trx.selectFrom('fin_assets').select('id').where('id', 'in', ids.map(toBin)).where('state', '=', 'active').orderBy('id').forUpdate().execute()).map((x: Row) => fromBin(x.id)));
+        const already = new Set((await trx.selectFrom('fin_asset_depreciation').select('asset_id').where('asset_id', 'in', ids.map(toBin)).where('period_end', '=', end).execute()).map((x: Row) => fromBin(x.asset_id)));
+        if (items.some((x) => !live.has(fromBin(x.asset.id)) || already.has(fromBin(x.asset.id)))) throw new ProblemException(409, 'version-conflict', 'An asset was disposed or depreciated meanwhile: run again');
         const vid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: end, description: text, reference: null, lines: all, sourceType: 'depreciation', sourceKey: `${end}:${n}` });
         for (const x of items) await trx.insertInto('fin_asset_depreciation').values({ id: toBin(uuidv7()), asset_id: x.asset.id, idx: x.idx, period_end: end, amount: x.amount, factor: x.factor, units: x.units, voucher_id: toBin(vid), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       });
@@ -343,7 +348,11 @@ export class FixedAssetService {
     ];
     const outgoing = b.cash?.direction === 'out' ? [{ account: b.cash.account, amount: b.cash.amount, details: [b.cash.detail ?? null] }] : [];
     const d = exitLines({ cost: cost.toString(), accumulated: acc.toString(), assetAccount: a.asset_account, accumulatedAccount: a.accumulated_account || a.asset_account, gainAccount: b.gainAccount, lossAccount: b.lossAccount, incoming, outgoing }, book.decimals, text.slice(0, 500));
-    return r.db.transaction().execute(async (trx) => {
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      /* F-9m (audit AU-A1): the asset is locked; a depreciation booked since it was read stops the exit (run it again) */
+      await trx.selectFrom('fin_assets').select('id').where('id', '=', a.id).forUpdate().executeTakeFirst();
+      const nowBooked = Number((await trx.selectFrom('fin_asset_depreciation').select((eb: any) => eb.fn.countAll().as('n')).where('asset_id', '=', a.id).executeTakeFirst() as Row)?.n ?? 0);
+      if (plan && nowBooked !== booked.length) throw new ProblemException(409, 'version-conflict', 'Its depreciation changed meanwhile: try again');
       let receivedId: string | null = null;
       if (cls) receivedId = (await this.createIn(trx, ctx, le, r.me, book, { code: b.received!.code, name: b.received!.name, category: null, classId: fromBin(cls.id), assetAccount: cls.asset_account, accumulatedAccount: cls.accumulated_account ?? '', expenseAccount: cls.expense_account ?? '', details: json<(string | null)[]>(a.details, []), cost: b.received!.value, residual: '0',
         method: (cls.method ?? 'straight') as DepreciationMethod, lifeMonths: cls.life_months === null ? null : Number(cls.life_months), rate: cls.rate === null ? null : String(cls.rate), inService: b.date, startRule: 'next', depreciable: !!cls.depreciable, custodian: a.custodian ?? null, location: a.location ?? null }, 'received.')).id;

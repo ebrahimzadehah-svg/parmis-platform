@@ -16,7 +16,7 @@ import { Loaded } from '../common';
 import { usePosTerminals, type Terminal } from './pos-netting';
 
 interface Entity { id: string; can: { treasury?: boolean; treasuryManage?: boolean } }
-interface Book { currency: string; decimals: number }
+interface Book { currency: string; decimals: number; calendar?: 'persian' | 'gregorian' }
 interface TAccount { id: string; code: string; name: string; kind: 'bank' | 'cash' | 'petty'; custodianUserId?: string | null; ceiling?: string | null; ledgerAccount: string; bankName: string | null; accountNo: string | null; iban: string | null; currency: string; active: boolean; balance: string }
 interface Overview { book: Book & { standard: 'ir' | 'fr' }; accounts: TAccount[]; settings: { receivable: string | null; inCollection: string | null; payable: string | null }; can: { write: boolean; manage: boolean } }
 interface Txn { id: string; kind: 'receipt' | 'payment' | 'transfer'; date: string; amount: string; method: string; reference: string | null; description: string | null; treasury: { code: string; name: string }; toTreasury: string | null; counterAccount: string | null; counterDetails: (string | null)[]; pos?: { code: string; settled: boolean } | null; voucher: { id: string; state: string; number: number | null; draftNo: number } }
@@ -224,7 +224,7 @@ export function ChequesView({ e }: { e: Entity }) {
         {batch && <BatchDialog le={e.id} step={batch} items={d.items.filter((c) => picked.has(c.id))} banks={banks} onClose={(ok) => { setBatch(null); if (ok) setPicked(new Set()); }} />}
       </>)}</Loaded>}
       {printing && <PrintChequeDialog le={e.id} c={printing} banks={ov.data?.accounts ?? []} book={ov.data?.book ?? null} manage={!!ov.data?.can.manage} onClose={() => setPrinting(null)} />}
-      {series && <SeriesDialog le={e.id} dir={dir} banks={banks} decimals={dec} onClose={() => setSeries(false)} />}
+      {series && <SeriesDialog le={e.id} dir={dir} banks={banks} decimals={dec} calendar={ov.data?.book.calendar ?? 'gregorian'} onClose={() => setSeries(false)} />}
       {adding && <ChequeDialog le={e.id} dir={dir} banks={banks} decimals={ov.data?.book.decimals ?? 0} onClose={() => setAdding(false)} />}
       {stepOf && (stepOf.step === 'replace' ? <ReplaceDialog c={stepOf.c} onClose={() => setStepOf(null)} /> : <StepDialog c={stepOf.c} step={stepOf.step} banks={banks} onClose={() => setStepOf(null)} />)}
       {dir === 'issued' && <ChequeBooks e={e} banks={banks} />}
@@ -288,7 +288,7 @@ function BatchDialog({ le, step, items, banks, onClose }: { le: string; step: 'd
 }
 
 /* TR-06: a series of cheques — first number and count, first due date and months between, an amount each or a total */
-function SeriesDialog({ le, dir, banks, decimals, onClose }: { le: string; dir: 'received' | 'issued'; banks: TAccount[]; decimals: number; onClose: () => void }) {
+function SeriesDialog({ le, dir, banks, decimals, calendar, onClose }: { le: string; dir: 'received' | 'issued'; banks: TAccount[]; decimals: number; calendar: 'persian' | 'gregorian'; onClose: () => void }) {
   const { t, fmt } = useT();
   const T = t.treasury;
   const [first, setFirst] = useState(''); const [count, setCount] = useState('12'); const [due, setDue] = useState(today()); const [every, setEvery] = useState('1');
@@ -296,7 +296,7 @@ function SeriesDialog({ le, dir, banks, decimals, onClose }: { le: string; dir: 
   const [bankName, setBankName] = useState(''); const [party, setParty] = useState(dir === 'received' ? '111201' : '211001'); const [detail, setDetail] = useState('');
   const [bank, setBank] = useState(banks[0]?.id ?? ''); const [date, setDate] = useState(today());
   const plan = { firstNumber: clean(first), count: Number(clean(count)), firstDue: due, everyMonths: Number(clean(every)), ...(mode === 'each' ? { amount: clean(amount) } : { total: clean(amount) }) };
-  const res = chequeSeries(plan, decimals);
+  const res = chequeSeries(plan, decimals, calendar);
   const ok = !('issue' in res) && /^\d{2,20}$/.test(party) && (dir === 'received' || !!bank);
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={T.ops.seriesTitle} description={T.ops.seriesHelp} submitLabel={'issue' in res ? T.ops.series : fill(T.ops.seriesSave, { n: fmt.num(res.rows.length) })} canSubmit={ok}

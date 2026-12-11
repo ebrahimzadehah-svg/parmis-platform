@@ -54,3 +54,22 @@ describe('many cheques at once (F-9h)', () => {
     expect(r.lines.map((l) => [l.account, l.debit, l.credit])).toEqual([['211002', '400', '0'], ['211001', '0', '400']]);
   });
 });
+
+describe('a series in the Persian calendar (F-9m, audit AU-H1)', () => {
+  /* the Gregorian date of a Persian day */
+  const jIso = async (y: number, m: number, d: number) => { const L = await import('../src/legacy/dates.js') as unknown as { j2dn: (y: number, m: number, d: number) => number; dn2iso: (n: number) => string; dn2j: (n: number) => number[]; iso2dn: (s: string) => number }; return L.dn2iso(L.j2dn(y, m, d)); };
+  const jOf = async (iso: string) => { const L = await import('../src/legacy/dates.js') as unknown as { dn2j: (n: number) => number[]; iso2dn: (s: string) => number }; return L.dn2j(L.iso2dn(iso)).slice(0, 3).join('/'); };
+  it('10 Shahrivar every month stays on the 10th for a year', async () => {
+    const r = chequeSeries({ firstNumber: '1', count: 12, firstDue: await jIso(1405, 6, 10), everyMonths: 1, amount: '1' }, 0, 'persian');
+    if ('issue' in r) throw new Error(r.issue);
+    const days = await Promise.all(r.rows.map((x) => jOf(x.dueDate)));
+    expect(days).toEqual(['1405/6/10', '1405/7/10', '1405/8/10', '1405/9/10', '1405/10/10', '1405/11/10', '1405/12/10', '1406/1/10', '1406/2/10', '1406/3/10', '1406/4/10', '1406/5/10']);
+  });
+  it('31 Shahrivar falls on the last day of a shorter month and comes back to the 31st', async () => {
+    const r = chequeSeries({ firstNumber: '1', count: 8, firstDue: await jIso(1405, 6, 31), everyMonths: 1, amount: '1' }, 0, 'persian');
+    if ('issue' in r) throw new Error(r.issue);
+    const days = await Promise.all(r.rows.map((x) => jOf(x.dueDate)));
+    expect(days.slice(0, 2)).toEqual(['1405/6/31', '1405/7/30']);
+    expect(days[7]).toBe('1406/1/31');
+  });
+});

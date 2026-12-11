@@ -27,7 +27,7 @@ export class SystemController {
   ) {}
 
   /* Background work, event delivery, sign-in security and PAX Intelligence, in one read */
-  @Get('health') @Authenticated()
+  @Get('health') @Authenticated({ self: true })
   async health(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'viewer');
     const [queue, outbox, security, aiOn] = await Promise.all([this.queue.health(), this.outbox.health(), this.identity.securityStats(), this.platform.flagOnCount('ai.enabled')]);
@@ -40,27 +40,27 @@ export class SystemController {
     };
   }
 
-  @Get('usage') @Authenticated()
+  @Get('usage') @Authenticated({ self: true })
   async usage(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'viewer');
     return { items: await this.platform.usage() };
   }
 
-  @Get('releases') @Authenticated()
+  @Get('releases') @Authenticated({ self: true })
   async releases(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'viewer');
     return { current: { release: this.boot.release, bootAt: this.boot.bootAt, modules: this.boot.modules }, items: await this.platform.releases() };
   }
 
   /* Module readiness: which companies have each module (the catalogue and the product map are read by the page) */
-  @Get('modules') @Authenticated()
+  @Get('modules') @Authenticated({ self: true })
   async modules(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'viewer');
     return { adoption: await this.platform.moduleAdoption(), running: this.boot.modules };
   }
 
   /* Recompute every company's sealed audit chain and report only whether it is intact (no audit event is returned) */
-  @Post('audit-check') @Authenticated() @HttpCode(200)
+  @Post('audit-check') @Authenticated({ self: true }) @HttpCode(200)
   async auditCheck(@CurrentSession() s: RequestSession) {
     await this.access.require(s.userId, 'viewer');
     const tenants = (await this.platform.listTenants()).filter((t) => t.status !== 'deleted');

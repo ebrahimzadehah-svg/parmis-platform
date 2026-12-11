@@ -3,7 +3,7 @@ import { Controller, Get, Post, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { resolveEntitlements, type EntitlementSnapshot, type RequestContext } from '@pax/shared';
 import { describe, expect, it } from 'vitest';
-import { DenyByDefaultGuard, Op, Public, RequirePermission } from '../src/kernel/access';
+import { Authenticated, DenyByDefaultGuard, Op, Public, RequirePermission } from '../src/kernel/access';
 import { ProblemException } from '../src/kernel/problem';
 
 @Controller('x') class FinanceController {
@@ -11,6 +11,9 @@ import { ProblemException } from '../src/kernel/problem';
   @Post() @RequirePermission('finance.voucher.create') create() {}
   @Post('users') @Op('expand') @RequirePermission('finance.voucher.create') invite() {}
   @Get('open') @Public() open() {}
+  @Get('mine') @Authenticated() mine() {}
+  @Post('mine') @Authenticated() writeMine() {}
+  @Post('me') @Authenticated({ self: true }) self() {}
 }
 @Controller('y') class CoreController { @Get() @RequirePermission('company-core.profile.view') view() {} }
 
@@ -69,5 +72,14 @@ describe('global guard: entitlement steps', () => {
   it('steps 5 and 6: permission in some scope allows; otherwise 403 permission-denied', async () => {
     expect(await run(FinanceController, 'list', 'GET', { tenantId: TENANT }, base)).toBe(true);
     expect(await slugOf(run(FinanceController, 'create', 'POST', { tenantId: TENANT }, base))).toBe('permission-denied');
+  });
+  it('AU-P1: an @Authenticated route on company data obeys the subscription; a self-service one does not', async () => {
+    expect(await slugOf(run(FinanceController, 'mine', 'GET', { tenantId: TENANT }, { ...base, accessMode: 'read_only' }))).toBe('passed');
+    expect(await slugOf(run(FinanceController, 'writeMine', 'POST', { tenantId: TENANT }, { ...base, accessMode: 'read_only' }))).toBe('subscription-read-only');
+    expect(await slugOf(run(FinanceController, 'mine', 'GET', { tenantId: TENANT }, { ...base, accessMode: 'export_only' }))).toBe('subscription-inactive');
+    expect(await slugOf(run(FinanceController, 'mine', 'GET', { tenantId: TENANT }, { ...base, modules: { 'company-core': base.modules['company-core']! } }))).toBe('module-not-entitled');
+    expect(await slugOf(run(FinanceController, 'mine', 'GET', {}, base))).toBe('company-required');
+    expect(await slugOf(run(FinanceController, 'self', 'POST', { tenantId: TENANT }, { ...base, accessMode: 'export_only' }))).toBe('passed');
+    expect(await slugOf(run(FinanceController, 'self', 'POST', {}, null))).toBe('passed');
   });
 });

@@ -45,29 +45,29 @@ export class ConsoleAuthController {
     return { mfaPending: true, enrolRequired: r.enrolRequired, csrfToken: csrfTokenFor(r.token) };
   }
 
-  @Get('sessions/current') @Authenticated({ allowMfaPending: true })
+  @Get('sessions/current') @Authenticated({ allowMfaPending: true, self: true })
   async current(@CurrentSession() s: RequestSession) {
     return { staff: await this.staff.profile(s.userId), mfaPending: s.mfaPending, csrfToken: csrfTokenFor(s.token) };
   }
 
-  @Delete('sessions/current') @Authenticated({ allowMfaPending: true }) @HttpCode(204)
+  @Delete('sessions/current') @Authenticated({ allowMfaPending: true, self: true }) @HttpCode(204)
   async signOut(@CurrentSession() s: RequestSession, @Res({ passthrough: true }) reply: Reply) {
     await this.staff.signOut(s.sessionId);
     reply.header('set-cookie', sessionCookie(null));
   }
 
   /* First sign-in: the second factor is enrolled before anything else */
-  @Post('mfa/totp') @Authenticated({ allowMfaPending: true })
+  @Post('mfa/totp') @Authenticated({ allowMfaPending: true, self: true })
   async startEnrolment(@CurrentSession() s: RequestSession) { return mapped(() => this.staff.startEnrolment(s.userId)); }
 
-  @Post('mfa/totp/confirm') @Authenticated({ allowMfaPending: true }) @HttpCode(200)
+  @Post('mfa/totp/confirm') @Authenticated({ allowMfaPending: true, self: true }) @HttpCode(200)
   async confirmEnrolment(@CurrentSession() s: RequestSession, @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>, @Client() client: StaffClient, @Res({ passthrough: true }) reply: Reply) {
     const t = await mapped(() => this.staff.confirmEnrolment(s, b.code, client));
     reply.header('set-cookie', sessionCookie(t));
     return { csrfToken: csrfTokenFor(t) };
   }
 
-  @Post('sessions/current/mfa') @Authenticated({ allowMfaPending: true }) @HttpCode(200)
+  @Post('sessions/current/mfa') @Authenticated({ allowMfaPending: true, self: true }) @HttpCode(200)
   async secondFactor(@CurrentSession() s: RequestSession, @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>, @Client() client: StaffClient, @Res({ passthrough: true }) reply: Reply) {
     const t = await mapped(() => this.staff.verifySecondFactor(s, b.code, client));
     reply.header('set-cookie', sessionCookie(t));

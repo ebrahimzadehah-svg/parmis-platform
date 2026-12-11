@@ -68,7 +68,7 @@ export class TreasuryService {
     const balanceOf = (a: Row) => { const b = bal.find((x: Row) => x.account === a.ledger_account && x.d1 === a.code); return b ? new Decimal(b.d ?? 0).minus(b.c ?? 0).toFixed(r.book.decimals) : new Decimal(0).toFixed(r.book.decimals); };
     const s = await this.settings(r.db, le, r.book.standard);
     return {
-      book: { currency: r.book.currency, decimals: r.book.decimals, standard: r.book.standard },
+      book: { currency: r.book.currency, decimals: r.book.decimals, standard: r.book.standard, calendar: r.book.calendar },
       accounts: accounts.map((a: Row) => ({ id: fromBin(a.id), code: a.code, name: a.name, kind: a.kind, chequeLayout: a.cheque_layout ? json<ChequeLayout>(a.cheque_layout, null as never) : null, custodianUserId: a.custodian_user_id ? fromBin(a.custodian_user_id) : null, ceiling: a.ceiling === null || a.ceiling === undefined ? null : new Decimal(a.ceiling).toString(), ledgerAccount: a.ledger_account, bankName: a.bank_name ?? null, accountNo: a.account_no ?? null, iban: a.iban ?? null, currency: a.currency, active: !!a.active, balance: balanceOf(a), version: Number(a.version) })),
       settings: { receivable: s.receivable, inCollection: s.inCollection, payable: s.payable },
       can: { write: r.treasury, manage: r.treasuryManage },
@@ -165,7 +165,7 @@ export class TreasuryService {
   /* F-9h (TR-06): a series of cheques, received or issued, in one go: every one or none */
   async addSeries(ctx: RequestContext, le: string, b: Omit<ChequeInput, 'number' | 'dueDate' | 'amount' | 'sayadId'> & { plan: SeriesInput }): Promise<{ created: { id: string; number: string; voucherId: string }[] }> {
     const r = await this.may(ctx, le, 'write');
-    const res = chequeSeries(b.plan, r.book.decimals);
+    const res = chequeSeries(b.plan, r.book.decimals, r.book.calendar);
     if ('issue' in res) throw new ProblemException(400, 'validation', res.issue === 'amount' ? 'An amount (or a total) in the book currency, for every cheque' : `The series: ${res.issue}`, {}, [{ path: `plan.${res.issue === 'months' ? 'everyMonths' : res.issue === 'date' ? 'firstDue' : res.issue === 'number' ? 'firstNumber' : res.issue}`, message: res.issue }]);
     const { plan: _p, ...rest } = b;
     return r.db.transaction().execute(async (trx) => {
@@ -238,8 +238,9 @@ export class TreasuryService {
        itself, read from its voucher; an endorsement whose voucher was voided goes to the accountant instead */
     let ownership: string | null = null;
     if (b.step === 'unendorse') {
-      const e = await r.db.selectFrom('fin_cheque_events as e').innerJoin('fin_vouchers as v', 'v.id', 'e.voucher_id').select(['e.voucher_id', 'v.state']).where('e.cheque_id', '=', c.id).where('e.step', '=', 'endorse').orderBy('e.created_at', 'desc').executeTakeFirst() as Row | undefined;
-      if (!e || e.state === 'void') throw new ProblemException(409, 'cheque-review', 'The endorsement of this cheque has no valid voucher: the accountant corrects it by hand');
+      const e = await r.db.selectFrom('fin_cheque_events as e').innerJoin('fin_vouchers as v', 'v.id', 'e.voucher_id').select(['e.voucher_id', 'v.state', 'v.reversed_by_id']).where('e.cheque_id', '=', c.id).where('e.step', '=', 'endorse').orderBy('e.created_at', 'desc').executeTakeFirst() as Row | undefined;
+      /* F-9m (audit AU-G1): a reversed endorsement voucher is no longer valid either: undoing it would credit the supplier twice */
+      if (!e || e.state === 'void' || e.reversed_by_id) throw new ProblemException(409, 'cheque-review', 'The endorsement of this cheque has no valid voucher: the accountant corrects it by hand');
       const dl = (await r.db.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', e.voucher_id).execute() as Row[]).filter((l) => new Decimal(String(l.debit)).gt(0));
       if (dl.length !== 1) throw new ProblemException(409, 'cheque-review', 'The endorsement of this cheque has no single supplier line: the accountant corrects it by hand');
       endorsee = { account: dl[0]!.account, details: [dl[0]!.d1 ?? null, dl[0]!.d2 ?? null, dl[0]!.d3 ?? null, dl[0]!.d4 ?? null] };

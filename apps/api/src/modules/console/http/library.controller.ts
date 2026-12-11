@@ -21,13 +21,13 @@ export class LibraryConsoleController {
     @Inject(ConsoleAccess) private readonly access: ConsoleAccess,
   ) {}
 
-  @Get() @Authenticated()
+  @Get() @Authenticated({ self: true })
   async list(@CurrentSession() s: RequestSession) { await this.access.require(s.userId, 'viewer'); return { items: await this.library.list() }; }
 
-  @Get(':key') @Authenticated()
+  @Get(':key') @Authenticated({ self: true })
   async item(@CurrentSession() s: RequestSession, @Param('key', key) k: string) { await this.access.require(s.userId, 'viewer'); return this.library.item(k); }
 
-  @Post() @Authenticated() @HttpCode(201)
+  @Post() @Authenticated({ self: true }) @HttpCode(201)
   async create(@CurrentSession() s: RequestSession, @Body(new ZodPipe(libraryGlobalItemBody)) b: LibraryGlobalItemBody) {
     await this.access.require(s.userId, 'operator');
     const r = await this.library.createItem(b, s.userId);
@@ -35,7 +35,7 @@ export class LibraryConsoleController {
     return r;
   }
 
-  @Put(':key/draft') @Authenticated()
+  @Put(':key/draft') @Authenticated({ self: true })
   async draft(@CurrentSession() s: RequestSession, @Param('key', key) k: string, @Body(new ZodPipe(libraryDraftBody)) b: LibraryDraftBody) {
     await this.access.require(s.userId, 'operator');
     const r = await this.library.saveDraft(k, b, s.userId);
@@ -43,7 +43,7 @@ export class LibraryConsoleController {
     return r;
   }
 
-  @Post(':key/versions/:no/step') @Authenticated() @HttpCode(200)
+  @Post(':key/versions/:no/step') @Authenticated({ self: true }) @HttpCode(200)
   async step(@CurrentSession() s: RequestSession, @Param('key', key) k: string, @Param('no', versionNo) no: number, @Body(new ZodPipe(libraryStepBody)) b: LibraryStepBody) {
     const rank = await this.access.require(s.userId, 'operator');
     const r = await this.library.step(k, no, b.step, s.userId, rank, b.note ?? null);
@@ -52,7 +52,7 @@ export class LibraryConsoleController {
   }
 
   /* AUD-LIB-004: an urgent recall, by an owner, with its reason; the companies that adopted the version are told at once */
-  @Post(':key/versions/:no/recall') @Authenticated() @HttpCode(200)
+  @Post(':key/versions/:no/recall') @Authenticated({ self: true }) @HttpCode(200)
   async recall(@CurrentSession() s: RequestSession, @Param('key', key) k: string, @Param('no', versionNo) no: number, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(10).max(1000) }))) b: { reason: string }) {
     const rank = await this.access.require(s.userId, 'owner');
     const r = await this.library.recall(k, no, s.userId, rank, b.reason);
@@ -61,7 +61,7 @@ export class LibraryConsoleController {
     return { ...r, ...told };
   }
 
-  @Post(':key/reviews') @Authenticated() @HttpCode(201)
+  @Post(':key/reviews') @Authenticated({ self: true }) @HttpCode(201)
   async review(@CurrentSession() s: RequestSession, @Param('key', key) k: string, @Body(new ZodPipe(librarySpecialistReviewBody)) b: LibrarySpecialistReviewBody) {
     await this.access.require(s.userId, 'operator');
     const r = await this.library.recordReview(k, b, s.userId);

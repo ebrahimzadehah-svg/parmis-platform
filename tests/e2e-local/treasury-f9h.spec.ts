@@ -57,6 +57,19 @@ test('TR-06: a series of cheques is previewed and sent as one; a bad series cann
   expect((await req).postDataJSON()).toMatchObject({ plan: { firstNumber: '000100', count: 3, firstDue: '2026-01-31', everyMonths: 1, total: '1000000' }, direction: 'received', partyAccount: '111201', treasuryId: null });
 });
 
+test('F-9m AU-H1: in a Persian book the series keeps the Persian day of the month (10 Shahrivar → 10 Mehr → 10 Aban)', async ({ page }) => {
+  await page.route('**/v1/finance/entities/le1/treasury', async (r) => { const res = await r.fetch(); const j = await res.json(); j.book.calendar = 'persian'; await r.fulfill({ response: res, json: j }); });
+  await page.goto('/?lang=en#/finance?le=le1&v=cheques');
+  await page.locator('[data-new-series]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('textbox', { name: 'First number' }).fill('000100');
+  await dlg.getByRole('textbox', { name: 'How many' }).fill('3');
+  await dlg.getByLabel('First due date').fill('2026-09-01');
+  await dlg.getByRole('textbox', { name: 'Amount of each' }).fill('1,000');
+  await expect(dlg.locator('[data-series-row="000101"]')).toContainText('2 Oct 2026');
+  await expect(dlg.locator('[data-series-row="000102"]')).toContainText('1 Nov 2026');
+});
+
 test('TR-20: the report splits cheques in hand, at the bank and ours by due or not', async ({ page }) => {
   await page.goto('/?lang=en#/finance?le=le1&v=cheques');
   await page.getByRole('radio', { name: 'Report' }).click();

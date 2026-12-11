@@ -54,9 +54,10 @@ export class ForecastService {
     const li = await r.db.selectFrom('fin_loan_instalments as i').innerJoin('fin_loans as l', 'l.id', 'i.loan_id').select(['i.id', 'i.seq', 'i.due_on', 'i.principal', 'i.interest', 'l.direction', 'l.number', 'l.party_code', 'l.lender', 'l.treasury_id']).where('i.legal_entity_id', '=', L).where('i.state', '=', 'open').where('i.due_on', '<=', to).execute();
     for (const i of li) { const amt = new Decimal(i.principal).plus(i.interest); events.push({ date: day(i.due_on), kind: i.direction === 'lent' ? 'instalment-in' : 'instalment-out', amount: f(i.direction === 'lent' ? amt : amt.neg()), ref: `${i.number} #${i.seq}`, party: i.party_code ?? i.lender ?? null, bank: code.get(fromBin(i.treasury_id)) ?? null, view: 'loans', id: fromBin(i.id) }); }
     /* approved payment requests; the invoices they cover are not counted again */
-    const pr = await r.db.selectFrom('fin_payment_requests').select(['id', 'number', 'party_code', 'amount', 'due_date', 'invoice_ids']).where('legal_entity_id', '=', L).where('state', 'in', ['approved', 'batched']).where('due_date', '<=', to).execute();
+    const pr = await r.db.selectFrom('fin_payment_requests').select(['id', 'number', 'party_code', 'amount', 'paid_amount', 'due_date', 'invoice_ids']).where('legal_entity_id', '=', L).where('state', 'in', ['approved', 'batched']).where('due_date', '<=', to).execute();
     const covered = new Set<string>();
-    for (const p of pr) { for (const x of json<string[]>(p.invoice_ids, [])) covered.add(x); events.push({ date: day(p.due_date), kind: 'payment', amount: f(new Decimal(p.amount).neg()), ref: `PR-${p.number}`, party: p.party_code, bank: null, view: 'payments', id: fromBin(p.id) }); }
+    /* F-9m (audit AU-E2): a request paid in part is forecast at what is left */
+    for (const p of pr) { for (const x of json<string[]>(p.invoice_ids, [])) covered.add(x); events.push({ date: day(p.due_date), kind: 'payment', amount: f(new Decimal(p.amount).minus(p.paid_amount ?? 0).neg()), ref: `PR-${p.number}`, party: p.party_code, bank: null, view: 'payments', id: fromBin(p.id) }); }
     /* open invoices */
     const inv = await r.db.selectFrom('fin_invoices').select(['id', 'kind', 'number', 'party_code', 'due_date', 'payable']).where('legal_entity_id', '=', L).where('state', '=', 'issued').where('credit', '=', false).where('due_date', '<=', to).execute();
     if (inv.length) {

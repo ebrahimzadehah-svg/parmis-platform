@@ -34,16 +34,16 @@ export class ConsoleController {
     @Inject(ConsoleAccess) private readonly access: ConsoleAccess,
   ) {}
 
-  @Get('me') @Authenticated()
+  @Get('me') @Authenticated({ self: true })
   me(@CurrentSession() s: RequestSession) { return this.staff.profile(s.userId); }
 
-  @Get('tenants') @Authenticated()
+  @Get('tenants') @Authenticated({ self: true })
   async tenants(@CurrentSession() s: RequestSession, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     await this.access.require(s.userId, 'viewer');
     return { items: await this.platform.listTenants(q) };
   }
 
-  @Get('tenants/:id') @Authenticated()
+  @Get('tenants/:id') @Authenticated({ self: true })
   async tenant(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string) {
     await this.access.require(s.userId, 'viewer');
     const t = await this.platform.tenantDetail(tenantId);
@@ -52,14 +52,14 @@ export class ConsoleController {
   }
 
   /* The company wizard: answers when the saga stops (done, or failed at a step that can be retried) */
-  @Post('tenants') @Authenticated() @HttpCode(201)
+  @Post('tenants') @Authenticated({ self: true }) @HttpCode(201)
   async create(@CurrentSession() s: RequestSession, @Body(new ZodPipe(wizardBody)) b: z.infer<typeof wizardBody>) {
     await this.access.require(s.userId, 'operator');
     try { return await this.provisioning.create(b, s.userId); }
     catch (e) { if (e instanceof SlugTakenError) throw new ProblemException(409, 'conflict', 'This short name is already used'); throw e; }
   }
 
-  @Post('provisioning/:id/retry') @Authenticated() @HttpCode(200)
+  @Post('provisioning/:id/retry') @Authenticated({ self: true }) @HttpCode(200)
   async retry(@CurrentSession() s: RequestSession, @Param('id', id) runId: string) {
     await this.access.require(s.userId, 'operator');
     const r = await this.provisioning.retry(runId, s.userId);
@@ -68,7 +68,7 @@ export class ConsoleController {
   }
 
   /* Lock (every user of the company loses access at once, data kept) or reactivate, always with a reason */
-  @Put('tenants/:id/status') @Authenticated() @HttpCode(200)
+  @Put('tenants/:id/status') @Authenticated({ self: true }) @HttpCode(200)
   async status(@CurrentSession() s: RequestSession, @Param('id', id) tenantId: string, @Body(new ZodPipe(statusBody)) b: z.infer<typeof statusBody>) {
     await this.access.require(s.userId, 'operator');
     try {
