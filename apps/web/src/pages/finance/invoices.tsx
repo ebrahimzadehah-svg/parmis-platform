@@ -170,6 +170,9 @@ function DiscountDialog({ id, decimals, onClose }: { id: string; decimals: numbe
   const r = useResource((signal) => api<InvFull>('GET', `/finance/invoices/${id}`, { signal }), [id]);
   const [date, setDate] = useState(today()); const [amount, setAmount] = useState(''); const [pct, setPct] = useState(''); const [days, setDays] = useState('10');
   const [account, setAccount] = useState<string | null>(null); const [note, setNote] = useState('');
+  const [cancelling, setCancelling] = useState<string | null>(null); const [cReason, setCReason] = useState('');
+  const toast = useToast();
+  const cancel = async (did: string) => { try { await api('POST', `/finance/invoices/${id}/discounts/${did}/cancel`, { body: { date, reason: cReason.trim() } }); setCancelling(null); invalidate('finance'); toast(t.common.saved); } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); } };
   return (
     <Loaded r={r}>{(d) => {
       const open = d.open ?? '0';
@@ -191,7 +194,9 @@ function DiscountDialog({ id, decimals, onClose }: { id: string; decimals: numbe
           </div>
           {suggested !== null && <p className="text-xs text-fg-2" data-suggested>{Number(suggested) > 0 ? fill(D.suggested, { a: fmt.dec(suggested) }) : D.late}</p>}
           {issue === 'open' && <p className="text-xs text-danger" data-over>{D.over}</p>}
-          {(d.discounts ?? []).length > 0 && <ul className="text-xs text-fg-2" data-discounts>{d.discounts!.map((x) => <li key={x.id}>{fmt.date(x.date)} · {fmt.dec(x.amount)} · {x.account}</li>)}</ul>}
+          {(d.discounts ?? []).length > 0 && <ul className="text-xs text-fg-2" data-discounts>{d.discounts!.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2">{fmt.date(x.date)} · {fmt.dec(x.amount)} · {x.account}
+            {cancelling === x.id ? <><input aria-label={D.cancelReason} className={cn(field, 'h-7 w-48')} value={cReason} onChange={(z) => setCReason(z.target.value)} /><Button size="sm" variant="ghost" disabled={cReason.trim().length < 3} onClick={() => void cancel(x.id)} data-confirm-cancel>{D.cancel}</Button></>
+              : <button type="button" className="text-danger hover:underline" onClick={() => { setCancelling(x.id); setCReason(''); }} data-cancel-discount>{D.cancel}</button>}</li>)}</ul>}
         </FormDialog>
       );
     }}</Loaded>

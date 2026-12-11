@@ -3545,6 +3545,68 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           && afterPay1.paidAmount === '250000' && afterPay1.state === 'batched' && afterPay2.paidAmount === '600000' && afterPay2.state === 'paid'
           && noFunds === 'insufficient-funds' && noOverride === 'permission-denied',
         JSON.stringify({ s1: [afterS1.state, afterS1.remaining], tooMuch, whileHeld, s2: [afterS2.state, afterS2.remaining], p1: [afterPay1.paidAmount, afterPay1.state], p2: [afterPay2.paidAmount, afterPay2.state], noFunds, noOverride }));
+      /* ---------- F-9l: the internal audit of F-9j/F-9k (AU-01, 04, 05, 06, 10, 11, 14, 03) ---------- */
+      {
+        /* AU-01: two batches with the two stages of one request, recorded paid at the same moment */
+        const prP = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '600000', dueDate: '2026-06-30', reason: 'Two stages paid at once', invoiceIds: [] });
+        await pay.decide(ctxOf(pm), prP.id, true, null, await prv(prP.id));
+        const bA = await pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, lines: [{ requestId: prP.id, amount: '250000' }] });
+        const bB = await pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, lines: [{ requestId: prP.id }] });
+        await pay.exportFile(ctxOf(rep2), bA.id); await pay.exportFile(ctxOf(rep2), bB.id);
+        const bvv = async (id: string) => (await pay.batches(ctxOf(rep2), le)).items.find((x) => x.id === id)!.version;
+        const [va, vb] = [await bvv(bA.id), await bvv(bB.id)];
+        await Promise.all([pay.markPaid(ctxOf(rep2), bA.id, { date: '2026-06-21', expectedVersion: va }), pay.markPaid(ctxOf(rep2), bB.id, { date: '2026-06-21', expectedVersion: vb })]);
+        const pP = (await pay.requests(ctxOf(pm), le)).items.find((x) => x.id === prP.id)!;
+        /* AU-04: two batches on one bank at once, each within the bank's room alone but not together */
+        const room = Number((await pay.requests(ctxOf(pm), le)).banks.find((x) => x.id === b01.id)!.available);
+        const half = String(Math.floor(room * 0.6));
+        const r1 = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: half, dueDate: '2026-06-30', reason: 'Race one', invoiceIds: [] });
+        const r2 = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: half, dueDate: '2026-06-30', reason: 'Race two', invoiceIds: [] });
+        await pay.decide(ctxOf(pm), r1.id, true, null, await prv(r1.id)); await pay.decide(ctxOf(pm), r2.id, true, null, await prv(r2.id));
+        const race = await Promise.all([r1, r2].map((x) => pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [x.id] }).then(() => 'ok', (e) => (e as { slug?: string }).slug ?? String(e))));
+        /* AU-05 and AU-14: held after batching, the open batch is not sent; the requester does not release; the releaser does not pay */
+        const r3 = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '1000', dueDate: '2026-06-30', reason: 'Held in its batch', invoiceIds: [] });
+        await pay.decide(ctxOf(pm), r3.id, true, null, await prv(r3.id));
+        const b3 = await pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [r3.id] });
+        await pay.hold(ctxOf(pm), r3.id, { hold: true, reason: 'Wrong quantity', expectedVersion: await prv(r3.id) });
+        const heldExport = await slug(pay.exportFile(ctxOf(rep2), b3.id));
+        const selfRelease = await slug(pay.hold(ctxOf(planner), r3.id, { hold: false, expectedVersion: await prv(r3.id) }));
+        await pay.hold(ctxOf(pm), r3.id, { hold: false, expectedVersion: await prv(r3.id) });
+        const releasedBy = (await pay.requests(ctxOf(pm), le)).items.find((x) => x.id === r3.id)!;
+        await pay.exportFile(ctxOf(rep2), b3.id);
+        const releaserPays = await slug(pay.markPaid(ctxOf(pm), b3.id, { date: '2026-06-22', expectedVersion: await bvv(b3.id) }));
+        /* AU-06 and AU-10: a discount lowers what the invoice owes, the request then cannot pay its whole amount; cancelled, it can */
+        const pinv2 = await iv.create(ctxOf(planner), le, { kind: 'purchase', partyCode: 'S-001', partyAccount: '211001', date: '2026-06-02', reference: 'SUP-201', deductions: [], lines: [{ description: 'Ties', quantity: '1', unitPrice: '100000', account: '511101', taxes: [] }] });
+        await iv.issue(ctxOf(pm), pinv2.id, (await iv.get(ctxOf(pm), pinv2.id)).version);
+        const r4 = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '100000', dueDate: '2026-06-30', reason: 'Ties', invoiceIds: [pinv2.id] });
+        await pay.decide(ctxOf(pm), r4.id, true, null, await prv(r4.id));
+        const dsc = await iv.discount(ctxOf(pm), pinv2.id, { date: '2026-06-03', amount: '2000', expectedVersion: (await iv.get(ctxOf(pm), pinv2.id)).version });
+        const overInvoice = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [r4.id] }));
+        const cancelled = await iv.cancelDiscount(ctxOf(pm), pinv2.id, dsc.id, { date: '2026-06-03', reason: 'Granted by mistake' });
+        const afterCancel = await iv.get(ctxOf(pm), pinv2.id);
+        const okAfter = await slug(pay.createBatch(ctxOf(rep2), le, { treasuryId: b01.id, requestIds: [r4.id] }));
+        /* AU-11: a print is recorded; a reprint needs its reason */
+        const chq = (await tr.cheques(ctxOf(rep2), le, { direction: 'issued' })).items.find((x) => x.state === 'issued')!;
+        const p1 = await tr.recordPrint(ctxOf(rep2), chq.id, { payee: 'Steel Co' });
+        const p2noReason = await slug(tr.recordPrint(ctxOf(rep2), chq.id, { payee: 'Steel Co' }));
+        const p2 = await tr.recordPrint(ctxOf(rep2), chq.id, { payee: 'Steel Co', reason: 'jammed in the printer' });
+        record('internal audit of F-9j/F-9k: two stages of one request recorded paid at once add up (600,000, paid); two batches on one bank at once beyond its room: one passes, one is refused; a request held after batching stops its batch\'s bank file, its requester cannot release it and its releaser cannot pay it; a request cannot pay more than its invoice owes after a discount, and can once the discount is cancelled; each cheque print is recorded, a reprint with its reason (F-9l AU-01, 04, 05, 06, 10, 11, 14)',
+          pP.paidAmount === '600000' && pP.state === 'paid' && race.filter((x) => x === 'ok').length === 1 && race.includes('insufficient-funds')
+            && heldExport === 'batch-refused' && selfRelease === 'permission-denied' && !releasedBy.held && releaserPays === 'permission-denied'
+            && overInvoice === 'batch-refused' && afterCancel.open === '100000' && afterCancel.discounts.length === 0 && okAfter === 'ok' && cancelled.voucherId === null
+            && p1.count >= 1 && p2noReason === 'validation' && p2.count === p1.count + 1,
+          JSON.stringify({ pP: [pP.paidAmount, pP.state], race, heldExport, selfRelease, held: releasedBy.held, releaserPays, overInvoice, open: afterCancel.open, okAfter, p: [p1.count, p2noReason, p2.count] }));
+      }
+      {
+        /* AU-03: a French company gives a cash discount out of the box (665000) */
+        await iv.saveParty(ctxOf(pm), leFr, { code: 'C-FR1', name: 'Client Lyon', role: 'customer', nationalId: null, iban: null, paymentDays: 30 });
+        const fi = await iv.create(ctxOf(pm), leFr, { kind: 'sales', partyCode: 'C-FR1', partyAccount: '411000', date: '2026-06-02', reference: 'FA-1', deductions: [], lines: [{ description: 'Travaux', quantity: '1', unitPrice: '1000.00', account: '704000', taxes: [] }] });
+        await iv.issue(ctxOf(pm), fi.id, (await iv.get(ctxOf(pm), fi.id)).version);
+        const fd = await slug(iv.discount(ctxOf(pm), fi.id, { date: '2026-06-05', amount: '20.00', expectedVersion: (await iv.get(ctxOf(pm), fi.id)).version }));
+        const fAfter = await iv.get(ctxOf(pm), fi.id);
+        record('internal audit of F-9j: a French book has its discount accounts (665000 granted, 765000 received) and a cash discount of 20.00 on 1,000.00 leaves 980.00 open (F-9l AU-03)',
+          fd === 'ok' && fAfter.open === '980.00' && fAfter.discounts[0]?.account === '665000', JSON.stringify({ fd, open: fAfter.open, acc: fAfter.discounts[0]?.account }));
+      }
       const prB = await pay.request(ctxOf(planner), le, { partyCode: 'S-001', partyAccount: '211001', amount: '7000', dueDate: '2026-06-05', reason: 'Transport', invoiceIds: [] });
       await pay.decide(ctxOf(pm), prB.id, true, null, await prv(prB.id));
       await iv.saveParty(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', role: 'supplier', iban: 'IR820540102680020817909002', paymentDays: 30 });

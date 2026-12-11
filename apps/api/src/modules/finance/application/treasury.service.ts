@@ -399,6 +399,7 @@ export class TreasuryService {
     return {
       items: rows.map((c: Row) => ({
         id: fromBin(c.id), direction: c.direction, number: c.number, bankName: c.bank_name ?? null, dueDate: day(c.due_date), amount: String(c.amount), partyAccount: c.party_account, partyDetails: json<(string | null)[]>(c.party_details, []),
+        printCount: Number(c.print_count ?? 0), printedPayee: c.printed_payee ?? null,
         partyName: names.get(json<(string | null)[]>(c.party_details, [])[0] ?? '') ?? null, treasuryId: c.treasury_id ? fromBin(c.treasury_id) : null,
         state: c.state as ChequeState, steps: chequeSteps(c.state as ChequeState), description: c.description ?? null, version: Number(c.version),
         sayadId: c.sayad_id ?? null, series: c.series ?? null, branch: c.branch ?? null, accountNo: c.account_no ?? null, drawer: c.drawer ?? null, bookId: c.book_id ? fromBin(c.book_id) : null,
@@ -420,5 +421,22 @@ export class TreasuryService {
       await trx.updateTable('fin_treasury_accounts').set({ cheque_layout: layout ? JSON.stringify(layout) : null, updated_by: toBin(r.me) }).where('id', '=', t.id).execute();
       await this.audit.record(trx, ctx, { action: 'finance.treasury.cheque-layout', objectModule: 'finance', objectType: 'treasury-account', objectId: treasuryId, changes: { layout } });
     });
+  }
+
+  /* F-9l (AU-11): printing a cheque is a controlled act: the treasury right, a record of each print (payee as printed,
+     count); a reprint needs its reason */
+  async recordPrint(ctx: RequestContext, id: string, b: { payee: string; reason?: string | null }): Promise<{ count: number }> {
+    const c = await this.finance.tenantDb(ctx).selectFrom('fin_cheques').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
+    if (!c) throw notFound();
+    const le = fromBin(c.legal_entity_id);
+    const r = await this.may(ctx, le, 'write');
+    if (c.direction !== 'issued' || c.state !== 'issued') throw new ProblemException(409, 'invalid-state', 'An issued cheque not yet cleared');
+    const n = Number(c.print_count ?? 0);
+    if (n > 0 && !b.reason?.trim()) throw new ProblemException(400, 'validation', 'The reason of the reprint', {}, [{ path: 'reason', message: 'required' }]);
+    await r.db.transaction().execute(async (trx) => {
+      await trx.updateTable('fin_cheques').set({ print_count: n + 1, printed_at: new Date(), printed_payee: b.payee.trim().slice(0, 200), updated_by: toBin(r.me) }).where('id', '=', c.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.cheque.printed', objectModule: 'finance', objectType: 'cheque', objectId: id, changes: { number: c.number, payee: b.payee.trim(), print: n + 1, reason: b.reason ?? null } });
+    });
+    return { count: n + 1 };
   }
 }

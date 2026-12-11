@@ -25,6 +25,8 @@ test('a batch takes a stage of a request, never more than is left; a held one ca
   const dlg = page.getByRole('dialog');
   await expect(dlg.locator('[data-funds]')).toHaveText('Balance 9,000,000 · in batches not yet paid 1,100,000 · available 7,900,000');
   await expect(dlg.locator('[data-batch-request="4"] input[type=checkbox]')).toBeDisabled();
+  /* F-9l AU-20: why a row is off is said again */
+  await expect(dlg.locator('[data-batch-request="1"]')).toContainText('bank change waiting');
   await dlg.locator('[data-batch-request="5"] input[type=checkbox]').check();
   const stage = dlg.getByRole('textbox', { name: 'Stage of request 5' });
   await stage.fill('3500001');

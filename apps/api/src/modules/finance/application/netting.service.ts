@@ -79,7 +79,8 @@ export class NettingService {
     try { amount = new Decimal(b.amount).toFixed(dec); if (new Decimal(b.amount).decimalPlaces() > dec) throw new Error(); } catch { throw new ProblemException(400, 'validation', 'An amount in the book currency', {}, [{ path: 'amount', message: 'amount' }]); }
     const id = uuidv7();
     return r.db.transaction().execute(async (trx) => {
-      /* read again inside the transaction: the balances and open invoices as they are now */
+      /* F-9l (AU-07): the invoices it settles are locked, then the balances and open invoices are read as they are now */
+      await this.fin.lockInvoices(trx, [...b.sales, ...b.purchases].map((x) => x.invoiceId));
       const [rb, pb, sales, purchases] = await Promise.all([this.balance(trx, le, b.receivableAccount, b.partyCode), this.balance(trx, le, b.payableAccount, b.partyCode), this.openInvoices(trx, le, b.partyCode, 'sales'), this.openInvoices(trx, le, b.partyCode, 'purchase')]);
       const parts = (want: { invoiceId: string; amount: string }[], have: typeof sales, path: string): NettingPart[] => want.map((w) => {
         const i = have.find((h) => h.id === w.invoiceId);

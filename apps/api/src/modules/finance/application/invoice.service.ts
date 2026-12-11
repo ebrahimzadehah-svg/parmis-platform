@@ -245,21 +245,24 @@ export class InvoiceService {
   /* allocate a receipt (to sales invoices) or a payment (to purchase invoices) of the same party */
   async allocate(ctx: RequestContext, le: string, txnId: string, parts: { invoiceId: string; amount: string }[]): Promise<void> {
     const r = await this.rights(ctx, le, 'write');
-    const txn = await r.db.selectFrom('fin_treasury_txns').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(txnId)).executeTakeFirst();
-    if (!txn || txn.kind === 'transfer') throw new ProblemException(400, 'validation', 'A receipt or a payment', {}, [{ path: 'txnId', message: 'unknown' }]);
-    const party = json<(string | null)[]>(txn.counter_details, [])[0];
-    const already = (await r.db.selectFrom('fin_allocations').select((eb) => eb.fn.sum<string>('amount').as('a')).where('txn_id', '=', txn.id).executeTakeFirst())?.a ?? '0';
-    const open = await this.openOf(r.db, le);
-    const items: { inv: Row; open: string; amount: string }[] = [];
-    for (const p of parts) {
-      const inv = await r.db.selectFrom('fin_invoices').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(p.invoiceId)).executeTakeFirst();
-      if (!inv || inv.state !== 'issued' || inv.credit) throw new ProblemException(400, 'validation', 'An issued invoice', {}, [{ path: 'invoiceId', message: p.invoiceId }]);
-      if ((txn.kind === 'receipt') !== (inv.kind === 'sales') || inv.party_code !== party) throw new ProblemException(400, 'validation', 'An invoice of the same party and side (receipt: sales; payment: purchase)', {}, [{ path: 'invoiceId', message: 'party' }]);
-      items.push({ inv, open: new Decimal(inv.payable).minus(open.get(fromBin(inv.id)) ?? 0).toString(), amount: p.amount });
-    }
-    const issue = allocationIssue(String(txn.amount), String(already), items);
-    if (issue) throw new ProblemException(409, issue === 'over-payment' ? 'over-allocation' : issue === 'over-invoice' ? 'over-invoice' : 'validation', issue === 'over-payment' ? 'More than the payment' : issue === 'over-invoice' ? 'More than the open amount of an invoice' : 'A positive amount');
+    const txn0 = await r.db.selectFrom('fin_treasury_txns').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(txnId)).executeTakeFirst();
+    if (!txn0 || txn0.kind === 'transfer') throw new ProblemException(400, 'validation', 'A receipt or a payment', {}, [{ path: 'txnId', message: 'unknown' }]);
     await r.db.transaction().execute(async (trx) => {
+      /* F-9l (AU-07): the payment and its invoices are locked, then what is open is read */
+      const txn = await trx.selectFrom('fin_treasury_txns').selectAll().where('id', '=', txn0.id).forUpdate().executeTakeFirst() as Row;
+      await this.finance.lockInvoices(trx, parts.map((p) => p.invoiceId));
+      const party = json<(string | null)[]>(txn.counter_details, [])[0];
+      const already = (await trx.selectFrom('fin_allocations').select((eb) => eb.fn.sum<string>('amount').as('a')).where('txn_id', '=', txn.id).executeTakeFirst())?.a ?? '0';
+      const open = await this.openOf(trx, le);
+      const items: { inv: Row; open: string; amount: string }[] = [];
+      for (const p of parts) {
+        const inv = await trx.selectFrom('fin_invoices').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', '=', toBin(p.invoiceId)).executeTakeFirst();
+        if (!inv || inv.state !== 'issued' || inv.credit) throw new ProblemException(400, 'validation', 'An issued invoice', {}, [{ path: 'invoiceId', message: p.invoiceId }]);
+        if ((txn.kind === 'receipt') !== (inv.kind === 'sales') || inv.party_code !== party) throw new ProblemException(400, 'validation', 'An invoice of the same party and side (receipt: sales; payment: purchase)', {}, [{ path: 'invoiceId', message: 'party' }]);
+        items.push({ inv, open: new Decimal(inv.payable).minus(open.get(fromBin(inv.id)) ?? 0).toString(), amount: p.amount });
+      }
+      const issue = allocationIssue(String(txn.amount), String(already), items);
+      if (issue) throw new ProblemException(409, issue === 'over-payment' ? 'over-allocation' : issue === 'over-invoice' ? 'over-invoice' : 'validation', issue === 'over-payment' ? 'More than the payment' : issue === 'over-invoice' ? 'More than the open amount of an invoice' : 'A positive amount in the book currency');
       for (const it of items) await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), txn_id: txn.id, invoice_id: it.inv.id, amount: new Decimal(it.amount).toFixed(r.book.decimals), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'finance.allocation', objectModule: 'finance', objectType: 'treasury-txn', objectId: txnId, changes: { parts } });
     });
@@ -290,7 +293,8 @@ export class InvoiceService {
     const did = uuidv7();
     return r.db.transaction().execute(async (trx) => {
       /* the invoice is locked while its open amount is read, so two discounts cannot both take the same open amount */
-      const locked = await trx.selectFrom('fin_invoices').select(['version']).where('id', '=', inv.id).forUpdate().executeTakeFirst();
+      await this.finance.lockInvoices(trx, [inv.id]);
+      const locked = await trx.selectFrom('fin_invoices').select(['version']).where('id', '=', inv.id).executeTakeFirst();
       if (Number(locked?.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       const paid = (await trx.selectFrom('fin_allocations').select((eb) => eb.fn.sum<string>('amount').as('a')).where('invoice_id', '=', inv.id).executeTakeFirst())?.a ?? '0';
       const open = new Decimal(inv.payable).minus(paid).toFixed(r.book.decimals);
@@ -305,6 +309,33 @@ export class InvoiceService {
       await trx.updateTable('fin_invoices').set((eb) => ({ version: eb('version', '+', 1), updated_by: toBin(r.me) })).where('id', '=', inv.id).execute();
       await this.audit.record(trx, ctx, { action: 'finance.invoice.discount', objectModule: 'finance', objectType: 'invoice', objectId: id, changes: { date: b.date, amount, account, voucher: vid } });
       return { id: did, voucherId: vid };
+    });
+  }
+
+  /* F-9l (AU-10): a discount given by mistake is cancelled: its voucher voided while a draft, or reversed once posted,
+     and its share of the invoice open again, in one transaction */
+  async cancelDiscount(ctx: RequestContext, id: string, discountId: string, b: { date: string; reason: string }): Promise<{ voucherId: string | null }> {
+    const { inv, le } = await this.row(ctx, id);
+    const r = await this.rights(ctx, le, 'issue');
+    if (!b.reason?.trim()) throw new ProblemException(400, 'validation', 'The reason', {}, [{ path: 'reason', message: 'required' }]);
+    return r.db.transaction().execute(async (trx) => {
+      await this.finance.lockInvoices(trx, [inv.id]);
+      const d = await trx.selectFrom('fin_invoice_discounts').selectAll().where('id', '=', toBin(discountId)).where('invoice_id', '=', inv.id).forUpdate().executeTakeFirst() as Row | undefined;
+      if (!d) throw new ProblemException(404, 'not-found', 'Not a discount of this invoice');
+      const v = await trx.selectFrom('fin_vouchers').select(['id', 'state']).where('id', '=', d.voucher_id).executeTakeFirst() as Row | undefined;
+      let rid: string | null = null;
+      if (v && v.state === 'posted') {
+        const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', v.id).orderBy('seq').execute() as Row[];
+        rid = await this.finance.systemVoucher(trx, ctx, le, r.me, { date: b.date, description: `${b.reason.trim()}`.slice(0, 500), reference: inv.number === null ? null : String(inv.number), sourceType: 'invoice-discount-cancel', sourceKey: discountId,
+          lines: lines.map((l) => ({ account: l.account as string, details: [l.d1 ?? null, l.d2 ?? null, l.d3 ?? null, l.d4 ?? null], debit: new Decimal(String(l.credit)).toString(), credit: new Decimal(String(l.debit)).toString(), description: b.reason.trim().slice(0, 500) })) });
+      } else if (v && v.state !== 'void') {
+        await trx.updateTable('fin_vouchers').set({ state: 'void', updated_by: toBin(r.me) }).where('id', '=', v.id).execute();
+      }
+      await trx.deleteFrom('fin_allocations').where('txn_id', '=', d.id).execute();
+      await trx.deleteFrom('fin_invoice_discounts').where('id', '=', d.id).execute();
+      await trx.updateTable('fin_invoices').set((eb) => ({ version: eb('version', '+', 1), updated_by: toBin(r.me) })).where('id', '=', inv.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.invoice.discount-cancelled', objectModule: 'finance', objectType: 'invoice', objectId: id, changes: { discount: discountId, amount: String(d.amount), voucher: fromBin(d.voucher_id), reversal: rid, reason: b.reason.trim() } });
+      return { voucherId: rid };
     });
   }
 }

@@ -80,6 +80,9 @@ export class TreasuryController {
 
   @Post('entities/:le/cheques') @Authenticated()
   addCheque(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(chequeBody)) b: z.infer<typeof chequeBody>) { return this.treasury.addCheque(ctx, le, b); }
+  /* F-9l (AU-11) */
+  @Post('cheques/:id/printed') @Authenticated() @HttpCode(200)
+  chequePrinted(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ payee: z.string().trim().min(2).max(200), reason: z.string().trim().max(500).nullable().optional() }))) b: { payee: string; reason?: string | null }) { return this.treasury.recordPrint(ctx, id, b); }
   /* F-9j (TR-14) */
   @Put('entities/:le/treasury/:id/cheque-layout') @Authenticated() @HttpCode(204)
   async chequeLayout(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ layout: layoutBody.nullable() }))) b: { layout: z.infer<typeof layoutBody> | null }) { await this.treasury.setChequeLayout(ctx, le, id, b.layout); }

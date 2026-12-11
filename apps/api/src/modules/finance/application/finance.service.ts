@@ -266,6 +266,13 @@ export class FinanceService {
     await this.audit.record(trx, ctx, { action: 'finance.voucher.created', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, date: b.date, state: 'draft', kind: 'system', source: `${b.sourceType}:${b.sourceKey}`, total: check.debit } });
     return id;
   }
+  /* F-9l (AU-07): every writer of fin_allocations (receipt or payment allocation, cash discount, payment batch, netting)
+     locks the invoices it settles, in id order, before it reads what is open, so two writers never both take the same
+     open amount */
+  async lockInvoices(trx: Kysely<any>, ids: readonly (string | Buffer)[]): Promise<void> {
+    const bins = [...new Map(ids.map((i) => { const b = typeof i === 'string' ? toBin(i) : i; return [b.toString('hex'), b] as const; })).entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, b]) => b);
+    if (bins.length) await trx.selectFrom('fin_invoices').select('id').where('id', 'in', bins).orderBy('id').forUpdate().execute();
+  }
   /* the detail of a bank or box (type "bank"), created when missing */
   async ensureDetail(trx: Kysely<any>, le: string, me: string, code: string, name: string): Promise<void> {
     const cur = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', code).executeTakeFirst();

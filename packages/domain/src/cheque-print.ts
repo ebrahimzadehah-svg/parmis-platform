@@ -102,7 +102,8 @@ export function frWords(whole: string): string {
 
 /* an amount in words with its currency: Iranian rial in Persian; euros and centimes in French */
 export function amountInWords(amount: string, currency: string, lang: 'fa' | 'fr' | 'en'): string {
-  const a = new Decimal(amount);
+  /* rounded to the cent first, so 0.999 reads one, not zero and a hundred centimes (AU-18) */
+  const a = new Decimal(amount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
   const whole = a.trunc().toFixed(0); const cents = a.minus(a.trunc()).times(100).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
   if (lang === 'fa') return `${faWords(whole)} ${currency === 'IRR' ? 'ریال' : currency}`;
   const unit = currency === 'EUR' ? (BigInt(whole) > 1n ? 'euros' : 'euro') : currency;

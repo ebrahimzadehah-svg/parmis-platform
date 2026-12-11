@@ -58,3 +58,15 @@ describe('the printed cheque (F-9j, TR-14)', () => {
     expect(layoutIssue({ ...CHEQUE_LAYOUTS.sayad, fields: { ...CHEQUE_LAYOUTS.sayad.fields, amount: { top: 40, start: 150, width: 40 } } })).toBe('amount');
   });
 });
+
+describe('internal audit of F-9j (F-9l)', () => {
+  it('AU-18: an amount is rounded to the cent before it is read: 0.999 euro is one euro, not zero and a hundred centimes', () => {
+    expect(amountInWords('0.999', 'EUR', 'fr')).toBe('un euro');
+    expect(amountInWords('2.995', 'EUR', 'fr')).toBe('trois euros');
+  });
+  it('AU-03: the French chart has the cash-discount accounts its defaults name', async () => {
+    const { FR_CHART } = await import('../src/finance-chart-fr');
+    const codes = new Set(FR_CHART.map(([c]) => c));
+    for (const c of ['665', '665000', '765', '765000']) expect(codes.has(c)).toBe(true);
+  });
+});

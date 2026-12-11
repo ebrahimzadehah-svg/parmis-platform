@@ -96,7 +96,7 @@ export class PaymentService {
     const rows = await q.orderBy('p.number', 'desc').limit(500).execute();
     const reserved = await this.reservedOf(r.db, (rows as Row[]).map((p) => p.id));
     /* F-9k: each bank's balance and what the batches not yet paid will take from it */
-    const banks = await this.bankFunds(ctx, r.db, le);
+    const banks = await this.bankFunds(ctx, r.db, le, true);
     return {
       banks,
       me: r.me, can: { request: r.request, approve: r.approve, batch: r.treasury },
@@ -112,8 +112,9 @@ export class PaymentService {
     return new Map(rows.map((x: Row) => [fromBin(x.request_id), new Decimal(x.a ?? 0)]));
   }
   /* each active bank: its balance (as the treasury shows it) and what the batches not yet paid will take */
-  private async bankFunds(ctx: RequestContext, db: Kysely<any>, le: string) {
-    const ov = await this.treasury.overview(ctx, le).catch(() => null);
+  private async bankFunds(ctx: RequestContext, db: Kysely<any>, le: string, failOpen = false) {
+    /* F-9l (AU-04): a batch is never checked against nothing: an error here stops the batch (only the list shows none) */
+    const ov = failOpen ? await this.treasury.overview(ctx, le).catch(() => null) : await this.treasury.overview(ctx, le);
     const res = await db.selectFrom('fin_payment_batch_lines as l').innerJoin('fin_payment_batches as b', 'b.id', 'l.batch_id').select(['b.treasury_id', (eb) => eb.fn.sum<string>('l.amount').as('a')]).where('b.legal_entity_id', '=', toBin(le)).where('b.state', '!=', 'paid').groupBy('b.treasury_id').execute();
     return (ov?.accounts ?? []).filter((a) => a.kind === 'bank' && a.active).map((a) => {
       const reserved = new Decimal(res.find((x: Row) => fromBin(x.treasury_id) === a.id)?.a ?? 0);
@@ -132,6 +133,8 @@ export class PaymentService {
     if (!wanted.length || new Set(wanted.map((w) => w.requestId)).size !== wanted.length) throw new ProblemException(400, 'validation', 'Each request once', {}, [{ path: 'lines', message: 'required' }]);
     const id = uuidv7();
     return r.db.transaction().execute(async (trx) => {
+      /* F-9l (AU-04): the bank first, so two batches on one bank are checked one after the other */
+      await trx.selectFrom('fin_treasury_accounts').select('id').where('id', '=', bank.id).forUpdate().executeTakeFirst();
       /* the requests are locked while what is left of them is read, so two batches cannot take the same stage */
       const rows = await trx.selectFrom('fin_payment_requests').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', 'in', wanted.map((w) => toBin(w.requestId))).forUpdate().execute() as Row[];
       if (rows.length !== wanted.length) throw new ProblemException(400, 'validation', 'Requests of this company', {}, [{ path: 'requestIds', message: 'unknown' }]);
@@ -147,6 +150,13 @@ export class PaymentService {
         const amount = w.amount ? new Decimal(w.amount).toString() : remaining;
         const st = stageIssue({ held: !!p.held }, amount, remaining, r.book.decimals);
         if (st) { problems.push({ path: `request ${p.number}`, message: st }); continue; }
+        /* F-9l (AU-06): a request naming invoices never pays more than they still owe (a discount may have lowered them) */
+        const invIds = json<string[]>(p.invoice_ids, []);
+        if (invIds.length) {
+          await this.finance.lockInvoices(trx, invIds);
+          const owed = (await this.openInvoices(trx, le, p.party_code, invIds)).reduce((a, i) => a.plus(i.open), new Decimal(0)).minus(reserved.get(w.requestId) ?? 0);
+          if (new Decimal(amount).gt(owed)) { problems.push({ path: `request ${p.number}`, message: 'invoice' }); continue; }
+        }
         lines.push({ p, amount: new Decimal(amount).toFixed(r.book.decimals), remaining });
       }
       if (problems.length) throw new ProblemException(409, 'batch-refused', 'Some requests cannot be paid yet', {}, problems);
@@ -175,13 +185,18 @@ export class PaymentService {
     const { p, le } = await this.requestRow(ctx, id);
     const r = await this.rights(ctx, le);
     if (!r.approve) throw denied('Holding a payment needs the approval right');
+    /* F-9l (AU-14): as an approval, never by the requester; whoever releases it may not pay it */
+    if (!mayApprovePayment(fromBin(p.created_by), r.me)) throw denied('Someone other than the requester holds or releases a payment');
     if (p.state !== 'approved' && p.state !== 'batched') throw new ProblemException(409, 'invalid-state', 'An approved request not yet paid');
     if (b.hold && !b.reason?.trim()) throw new ProblemException(400, 'validation', 'The reason of the hold', {}, [{ path: 'reason', message: 'required' }]);
     if (!!p.held === b.hold) throw new ProblemException(409, 'invalid-state', b.hold ? 'Held already' : 'Not held');
-    const u = await r.db.updateTable('fin_payment_requests').set((eb) => ({ held: b.hold, hold_reason: b.hold ? b.reason!.trim().slice(0, 500) : null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', p.id).where('version', '=', b.expectedVersion).executeTakeFirst();
-    if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
-    await this.audit.record(r.db, ctx, { action: b.hold ? 'finance.payment.held' : 'finance.payment.released', objectModule: 'finance', objectType: 'payment-request', objectId: id, changes: { number: Number(p.number), reason: b.reason ?? null } });
+    await r.db.transaction().execute(async (trx) => {
+      const u = await trx.updateTable('fin_payment_requests').set((eb) => ({ held: b.hold, hold_reason: b.hold ? b.reason!.trim().slice(0, 500) : null, ...(b.hold ? {} : { released_by: toBin(r.me) }), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', p.id).where('version', '=', b.expectedVersion).executeTakeFirst();
+      if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+      await this.audit.record(trx, ctx, { action: b.hold ? 'finance.payment.held' : 'finance.payment.released', objectModule: 'finance', objectType: 'payment-request', objectId: id, changes: { number: Number(p.number), reason: b.reason ?? null } });
+    });
   }
+
 
   private async batchRow(ctx: RequestContext, id: string) {
     const db = this.finance.tenantDb(ctx);
@@ -191,7 +206,7 @@ export class PaymentService {
   }
   private async batchLines(db: Kysely<any>, le: string, batchId: Buffer) {
     const rows = await db.selectFrom('fin_payment_batch_lines as l').innerJoin('fin_payment_requests as p', 'p.id', 'l.request_id').innerJoin('fin_parties as y', (j) => j.onRef('y.code', '=', 'p.party_code').onRef('y.legal_entity_id', '=', 'p.legal_entity_id'))
-      .select(['l.id as line_id', 'l.amount', 'p.id', 'p.number', 'p.amount as request_amount', 'p.paid_amount', 'p.party_code', 'p.party_account', 'p.invoice_ids', 'p.decided_by', 'y.name', 'y.iban', 'y.pending_iban'])
+      .select(['l.id as line_id', 'l.amount', 'l.txn_id as line_txn', 'p.id', 'p.number', 'p.amount as request_amount', 'p.paid_amount', 'p.held', 'p.released_by', 'p.party_code', 'p.party_account', 'p.invoice_ids', 'p.decided_by', 'y.name', 'y.iban', 'y.pending_iban'])
       .where('l.batch_id', '=', batchId).where('p.legal_entity_id', '=', toBin(le)).orderBy('p.number').execute();
     return rows as Row[];
   }
@@ -203,6 +218,9 @@ export class PaymentService {
     if (!r.treasury) throw denied('The bank file needs the treasury right');
     if (bt.state === 'paid') throw new ProblemException(409, 'invalid-state', 'This batch is already paid');
     const lines = await this.batchLines(r.db, le, bt.id);
+    /* F-9l (AU-05): a request held since it was batched is not sent to the bank while its batch is still open */
+    const heldNow = bt.state === 'open' ? lines.filter((l) => !!l.held) : [];
+    if (heldNow.length) throw new ProblemException(409, 'batch-refused', 'A request of this batch is held', {}, heldNow.map((l) => ({ path: `request ${l.number}`, message: 'held' })));
     for (const l of lines) if (!l.iban || (l.pending_iban !== null && l.pending_iban !== undefined)) throw new ProblemException(409, 'batch-refused', 'A payee has no approved IBAN or a bank change waiting', {}, [{ path: `request ${l.number}`, message: 'bank' }]);
     const csv = bankFile(lines.map((l) => ({ payee: l.name, iban: l.iban, amount: String(l.amount), reference: `PR-${l.number}` })), r.book.decimals);
     const hash = createHash('sha256').update(csv).digest('hex');
@@ -220,19 +238,31 @@ export class PaymentService {
     if (!r.treasury) throw denied('Recording payments needs the treasury right');
     if (bt.state !== 'exported') throw new ProblemException(409, 'invalid-state', 'Take the bank file first; a paid batch is not paid twice');
     if (Number(bt.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
-    const lines = await this.batchLines(r.db, le, bt.id);
-    if (!mayPayBatch(lines.map((l) => fromBin(l.decided_by)), r.me)) throw denied('Someone other than the approvers of these payments records them as paid');
+    const lines0 = await this.batchLines(r.db, le, bt.id);
+    /* F-9l (AU-14): neither its approvers nor whoever released a hold on one of its requests records it paid */
+    if (!mayPayBatch([...lines0.map((l) => fromBin(l.decided_by)), ...lines0.filter((l) => l.released_by).map((l) => fromBin(l.released_by))], r.me)) throw denied('Someone other than the approvers of these payments records them as paid');
+    let lines = lines0;
     await r.db.transaction().execute(async (trx) => {
+      /* F-9l (AU-01): the batch, then its requests (in id order) and their invoices are locked, and everything is read
+         again inside the transaction, so two batches holding stages of one request are recorded one after the other */
+      const locked = await trx.selectFrom('fin_payment_batches').select(['state', 'version']).where('id', '=', bt.id).forUpdate().executeTakeFirst() as Row | undefined;
+      if (!locked || locked.state !== 'exported' || Number(locked.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+      lines = await this.batchLines(trx, le, bt.id);
+      const reqIds = [...new Set(lines.map((l) => fromBin(l.id)))].sort();
+      if (reqIds.length) await trx.selectFrom('fin_payment_requests').select('id').where('id', 'in', reqIds.map(toBin)).orderBy('id').forUpdate().execute();
+      await this.finance.lockInvoices(trx, lines.flatMap((l) => json<string[]>(l.invoice_ids, [])));
       for (const l of lines) {
-        const txn = await this.treasury.recordIn(trx, ctx, le, r.me, r.book.decimals, { kind: 'payment', date: b.date, treasuryId: fromBin(bt.treasury_id), counterAccount: l.party_account, counterDetails: [l.party_code], amount: String(new Decimal(l.amount).toFixed(r.book.decimals)), method: 'transfer', reference: `PR-${l.number}`, description: `PR-${l.number} · ${l.name}` });
+        if (l.line_txn) continue;
+        const txn = await this.treasury.recordIn(trx, ctx, le, r.me, r.book.decimals, { kind: 'payment', date: b.date, treasuryId: fromBin(bt.treasury_id), counterAccount: l.party_account, counterDetails: [l.party_code], amount: String(new Decimal(l.amount).toFixed(r.book.decimals)), method: 'transfer', reference: `PR-${l.number}`, description: `PR-${l.number} · ${l.name}`.slice(0, 500) });
         const open = await this.openInvoices(trx, le, l.party_code, json<string[]>(l.invoice_ids, []));
-        for (const s of splitOverInvoices(String(l.amount), open)) await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), txn_id: toBin(txn.id), invoice_id: toBin(s.id), amount: s.amount, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-        /* F-9k: this stage is paid; the request is paid once its stages add up to it */
+        for (const x of splitOverInvoices(String(l.amount), open)) await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), txn_id: toBin(txn.id), invoice_id: toBin(x.id), amount: x.amount, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
         await trx.updateTable('fin_payment_batch_lines').set({ txn_id: toBin(txn.id), updated_by: toBin(r.me) }).where('id', '=', l.line_id).execute();
-        const paidNow = new Decimal(l.paid_amount ?? 0).plus(l.amount);
-        const left = (await this.reservedOf(trx, [l.id])).get(fromBin(l.id)) ?? new Decimal(0);
-        const still = left.minus(l.amount);
-        const state = paidNow.gte(l.request_amount) ? 'paid' : still.gt(0) && paidNow.plus(still).gte(l.request_amount) ? 'batched' : 'approved';
+        /* what is paid is the sum of the paid stages, read now; the state from what still waits now */
+        const req = await trx.selectFrom('fin_payment_requests').select(['amount']).where('id', '=', l.id).executeTakeFirst() as Row;
+        const paidNow = new Decimal((await trx.selectFrom('fin_payment_batch_lines').select((eb) => eb.fn.sum<string>('amount').as('a')).where('request_id', '=', l.id).where('txn_id', 'is not', null).executeTakeFirst())?.a ?? 0);
+        const waiting = (await this.reservedOf(trx, [l.id])).get(fromBin(l.id)) ?? new Decimal(0);
+        const still = waiting.minus(l.amount);
+        const state = paidNow.gte(req.amount) ? 'paid' : still.gt(0) && paidNow.plus(still).gte(req.amount) ? 'batched' : 'approved';
         await trx.updateTable('fin_payment_requests').set((eb) => ({ state, paid_amount: paidNow.toString(), txn_id: toBin(txn.id), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', l.id).execute();
       }
       const u = await trx.updateTable('fin_payment_batches').set((eb) => ({ state: 'paid', paid_on: b.date, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', bt.id).where('state', '=', 'exported').where('version', '=', b.expectedVersion).executeTakeFirst();

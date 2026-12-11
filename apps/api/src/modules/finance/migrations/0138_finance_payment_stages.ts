@@ -22,11 +22,13 @@ export const financePaymentStages: Migration = {
         .addColumn('txn_id', UUID)
         .addUniqueConstraint('uq_fin_payment_batch_line', ['tenant_id', 'batch_id', 'request_id'])).execute();
       await db.schema.createIndex('ix_fin_payment_batch_lines_req').on('fin_payment_batch_lines').columns(['tenant_id', 'request_id']).execute();
-      /* the batches made so far: one line per request, its whole amount, its payment when paid */
-      await sql`INSERT INTO fin_payment_batch_lines (tenant_id, id, batch_id, request_id, amount, txn_id, created_at, created_by, updated_at, updated_by, version)
-        SELECT tenant_id, UNHEX(REPLACE(UUID(), '-', '')), batch_id, id, amount, txn_id, created_at, created_by, updated_at, updated_by, 1 FROM fin_payment_requests WHERE batch_id IS NOT NULL`.execute(db);
-      await sql`UPDATE fin_payment_requests SET paid_amount = amount WHERE state = 'paid'`.execute(db);
     }
+    /* the batches made so far: one line per request, its whole amount, its payment when paid. Each step does only what is
+       missing, so a run stopped half way is completed by the next (F-9l, AU-13) */
+    await sql`INSERT INTO fin_payment_batch_lines (tenant_id, id, batch_id, request_id, amount, txn_id, created_at, created_by, updated_at, updated_by, version)
+      SELECT p.tenant_id, UNHEX(REPLACE(UUID(), '-', '')), p.batch_id, p.id, p.amount, p.txn_id, p.created_at, p.created_by, p.updated_at, p.updated_by, 1 FROM fin_payment_requests p
+      WHERE p.batch_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fin_payment_batch_lines l WHERE l.tenant_id = p.tenant_id AND l.batch_id = p.batch_id AND l.request_id = p.id)`.execute(db);
+    await sql`UPDATE fin_payment_requests SET paid_amount = amount WHERE state = 'paid' AND paid_amount = 0`.execute(db);
   },
   async down(db) {
     if (await hasTable(db, 'fin_payment_batch_lines')) await db.schema.dropTable('fin_payment_batch_lines').execute();

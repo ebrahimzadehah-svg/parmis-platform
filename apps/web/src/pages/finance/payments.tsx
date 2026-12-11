@@ -154,7 +154,7 @@ function BatchDialog({ le, requests, funds, override, decimals, onClose }: { le:
         const i = chosen.indexOf(x);
         return (
           <li key={x.id} className={cn('flex flex-wrap items-center gap-2', off && 'text-fg-3')} data-batch-request={x.number}>
-            <label className="flex flex-1 items-center gap-2"><input type="checkbox" disabled={off} checked={x.id in picked} onChange={(z) => setPicked((p) => { const n = { ...p }; if (z.target.checked) n[x.id] = ''; else delete n[x.id]; return n; })} />#{x.number} · {x.partyName ?? x.partyCode} · <span className="num">{fmt.dec(x.remaining ?? x.amount)}</span>{x.held && <Badge tone="danger">{S.held}</Badge>}</label>
+            <label className="flex flex-1 items-center gap-2"><input type="checkbox" disabled={off} checked={x.id in picked} onChange={(z) => setPicked((p) => { const n = { ...p }; if (z.target.checked) n[x.id] = ''; else delete n[x.id]; return n; })} />#{x.number} · {x.partyName ?? x.partyCode} · <span className="num">{fmt.dec(x.remaining ?? x.amount)}</span>{x.held && <Badge tone="danger">{S.held}</Badge>}{x.bankChangePending && <span className="text-2xs text-warning">{Y.bankPending}</span>}{!x.iban && <span className="text-2xs text-danger">{Y.noIban}</span>}</label>
             {x.id in picked && <input aria-label={fill(S.stageOf, { n: String(x.number) })} className={cn(field, 'w-36 num')} placeholder={x.remaining ?? x.amount} value={picked[x.id]} onChange={(z) => setPicked((p) => ({ ...p, [x.id]: z.target.value }))} dir="ltr" inputMode="numeric" />}
             {i >= 0 && issues[i] && <span className="text-2xs text-danger" data-stage-issue>{S.issues[issues[i]!]}</span>}
           </li>);
