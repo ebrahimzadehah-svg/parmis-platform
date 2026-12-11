@@ -70,7 +70,10 @@ cmd_deploy() {
   npm run build -w @pax/api >/dev/null
   remote "mkdir -p ~/$APP/releases/$id"
   # Source maps stay local (the upload link is slow); JS is compressed in transit
-  rsync -az --delete --exclude '*.map' -e "ssh $SSH_OPTS" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
+  # Unchanged files (the 28 MB PDF engine, the fonts) are hard-linked from the current release, not uploaded again (ADR-091)
+  local prev; prev="$(remote "readlink ~/$APP/dist 2>/dev/null | sed -n 's|.*releases/\\([^/]*\\)/dist.*|\\1|p'" || true)"
+  local link=(); [[ -n "$prev" ]] && link=(--link-dest="../../$prev/dist")
+  rsync -az --delete --exclude '*.map' ${link[@]+"${link[@]}"} -e "ssh $SSH_OPTS" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
   remote bash -s -- "$APP" "$id" "$NODE_BIN" "$KEEP" <<'REMOTE'
 set -euo pipefail
 APP="$1"; ID="$2"; NODE="$3"; KEEP="$4"

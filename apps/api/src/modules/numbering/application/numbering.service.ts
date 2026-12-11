@@ -103,6 +103,22 @@ export class NumberingService {
     await db.updateTable('num_issued_numbers').set({ voided_at: instant(new Date()) }).where('owner_module', '=', ownerModule).where('owner_id', '=', toBin(ownerId)).execute();
   }
 
+  /* the series of a document type at one scope, or null (settings screens) */
+  async seriesAt(db: Kysely<any>, documentType: string, scope: SeriesInput['scope']) {
+    const r = await db.selectFrom('num_series').select(['id', 'pattern', 'reset', 'calendar']).where('document_type', '=', documentType).where('scope_type', '=', scope.type).where('scope_id', '=', toBin(scope.id ?? ZERO)).where('status', '=', 'active').executeTakeFirst();
+    return r ? { id: fromBin(r.id), pattern: r.pattern as string, reset: r.reset as SeriesInput['reset'], calendar: r.calendar as SeriesInput['calendar'] } : null;
+  }
+  /* sets the pattern of a series (created when missing), in the caller's transaction. Counters are kept per period, so
+     numbers already given are never given again; the caller checks the pattern keeps numbers unique (year in a yearly
+     reset). */
+  async setSeries(db: Kysely<any>, s: SeriesInput): Promise<void> {
+    formatNumber(s.pattern, 1, { year: 2026, month: 1 }, new Proxy({}, { get: () => 'X' }) as Record<string, string>);
+    if (!s.pattern.includes('{SEQ')) throw new ProblemException(400, 'validation', 'A numbering pattern needs {SEQ}');
+    const have = await this.seriesAt(db, s.documentType, s.scope);
+    if (have) await db.updateTable('num_series').set({ pattern: s.pattern, reset: s.reset, calendar: s.calendar }).where('id', '=', toBin(have.id)).execute();
+    else await db.insertInto('num_series').values({ id: toBin(uuidv7()), document_type: s.documentType, scope_type: s.scope.type, scope_id: toBin(s.scope.id ?? ZERO), pattern: s.pattern, reset: s.reset, calendar: s.calendar, assign_on: s.assignOn ?? 'submit' }).execute();
+  }
+
   async seriesFor(ctx: RequestContext) {
     const rows = await this.database.tenant(ctx).selectFrom('num_series').select(['id', 'document_type', 'scope_type', 'scope_id', 'pattern', 'reset', 'calendar']).execute();
     return rows.map((r) => ({ id: fromBin(r.id), documentType: r.document_type, scope: { type: r.scope_type, id: fromBin(r.scope_id) === ZERO ? null : fromBin(r.scope_id) }, pattern: r.pattern, reset: r.reset, calendar: r.calendar }));

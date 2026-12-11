@@ -1212,7 +1212,7 @@ async function formsSelftest(database: Database, emails: string[], tenants: stri
       if (pl.id) {
         await forms.sendToClient(ctxOf(pm), pl.id, { on: '2026-12-04' });
         const gpl = await forms.get(ctxOf(pm), pl.id);
-        record('register: sending without a reference gives the next outgoing letter number', gpl.client.sentRef === 'FP-OUT-0001' && gpl.client.status === 'sent', gpl.client.sentRef ?? '');
+        record('register: sending without a reference gives the next outgoing letter number', /^FP-OUT-(\d{4}-)?0001$/.test(gpl.client.sentRef ?? '') && gpl.client.status === 'sent', gpl.client.sentRef ?? '');
         record('actions: the items of a punch list are followed like decisions', gpl.actions.some((a) => a.what === 'Touch up the paint' && a.owner.userId === dcc));
       } else record('register: sending without a reference gives the next outgoing letter number', false, pl.status);
       const png = await docs.upload(ctxOf(admin), 'logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]));

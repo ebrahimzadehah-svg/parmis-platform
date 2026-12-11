@@ -14,6 +14,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
   CLIENT_RESULTS, FORM_TEMPLATES, canonicalJson, checkFormDefinition, formTemplate, fileIdsOf, formAmount, formRequestType, isCustomForm, prepareForm,
   type FieldError, type FormDefinition, type FormTemplate, type FormValues,
+  DIR_CODE, SERIES, defaultSeries,
 } from '@pax/domain';
 import type { ClientAnswerBody, ClientSentBody, CreateSubmissionBody, FormStatus, RequestContext, SubmissionQuery } from '@pax/shared';
 import { Database } from '../../../kernel/db';
@@ -585,11 +586,14 @@ export class FormsService implements OnModuleInit {
         const scope = this.scopeOf(r);
         const project = scope.projectId ? await this.company.getProject(ctx, scope.projectId) : null;
         const unit = !project && scope.operationalUnitId ? await this.structure.unitRecord(ctx, scope.operationalUnitId, 'forms.client.respond') : null;
+        /* ADR-091: the secretariat's one register of outgoing numbers, shared with the correspondence module (a series
+           set up before keeps its pattern; a new one starts with the standard pattern, year in the number) */
+        const def = defaultSeries(project || unit ? 'project' : 'company');
         ref = await this.numbering.next(trx, {
-          documentType: 'forms.letter-out', scope, date: b.on, vars: { PRJ: project?.code ?? unit?.code ?? '' }, owner: { module: 'forms', type: 'letter-out', id },
-          fallback: project ? { scope: { type: 'project', id: project.id }, pattern: '{PRJ}-OUT-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' }
-            : unit ? { scope: { type: 'operational-unit', id: unit.id }, pattern: '{PRJ}-OUT-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' }
-            : { scope: { type: 'company', id: null }, pattern: 'OUT-{YYYY}-{SEQ:4}', reset: 'year', calendar: 'persian', assignOn: 'submit' },
+          documentType: SERIES.out, scope, date: b.on, vars: { PRJ: project?.code ?? unit?.code ?? '', DIR: DIR_CODE.out }, owner: { module: 'forms', type: 'letter-out', id },
+          fallback: project ? { scope: { type: 'project', id: project.id }, ...def, calendar: 'persian', assignOn: 'submit' }
+            : unit ? { scope: { type: 'operational-unit', id: unit.id }, ...def, calendar: 'persian', assignOn: 'submit' }
+            : { scope: { type: 'company', id: null }, ...def, calendar: 'persian', assignOn: 'submit' },
         });
       }
       await trx.updateTable('frm_submissions').set((eb) => ({ client_status: 'sent', client_sent_on: b.on, client_sent_ref: ref, client_due_on: due, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();

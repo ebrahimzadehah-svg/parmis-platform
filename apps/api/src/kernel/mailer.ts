@@ -3,21 +3,24 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { envHome } from './env';
-import type { Mailer, MailMessage } from './tokens';
+import type { Mailer, MailMessage, MailResult } from './tokens';
 
 export class LogMailer implements Mailer {
   constructor(private readonly file = process.env.PAX_MAIL_LOG || resolve(envHome(), 'logs/mail.log')) {}
-  async send(m: MailMessage): Promise<void> {
+  async send(m: MailMessage): Promise<MailResult> {
     if (!existsSync(dirname(this.file))) mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-    appendFileSync(this.file, `${JSON.stringify({ at: new Date().toISOString(), ...m })}\n`, { mode: 0o600 });
+    /* attachments are logged by name and size, never their bytes */
+    const { attachments, ...rest } = m;
+    appendFileSync(this.file, `${JSON.stringify({ at: new Date().toISOString(), ...rest, ...(attachments ? { attachments: attachments.map((a) => ({ filename: a.filename, bytes: a.content.length })) } : {}) })}\n`, { mode: 0o600 });
     chmodSync(this.file, 0o600);
+    return { delivered: false, messageId: null };
   }
 }
 
 /* For tests */
 export class MemoryMailer implements Mailer {
   readonly sent: MailMessage[] = [];
-  async send(m: MailMessage): Promise<void> { this.sent.push(m); }
+  async send(m: MailMessage): Promise<MailResult> { this.sent.push(m); return { delivered: true, messageId: `<memory-${this.sent.length}@pax>` }; }
 }
 
 /* SMTP delivery (ADR-024): authenticated TLS to the domain's own mail server, sender notifications@pax-parmis.fr.
@@ -41,7 +44,7 @@ export const allowedRecipient = (to: string, s: Pick<SmtpSettings, 'allowlist' |
   return s.allowlist.some((a) => (a.startsWith('@') ? addr.endsWith(a) : addr === a));
 };
 
-type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string; response?: string; accepted?: unknown[]; rejected?: unknown[] }>; verify?(): Promise<unknown> };
+type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string; cc?: string[]; replyTo?: string; attachments?: { filename: string; content: Buffer; contentType: string }[] }): Promise<{ messageId?: string; response?: string; accepted?: unknown[]; rejected?: unknown[] }>; verify?(): Promise<unknown> };
 
 export class SmtpMailer implements Mailer {
   private transport?: Transport;
@@ -58,12 +61,16 @@ export class SmtpMailer implements Mailer {
   /* Connection and login check without sending anything (operations: after an upgrade or a password change) */
   async verify(): Promise<void> { await (await this.connect()).verify?.(); }
 
-  async send(m: MailMessage): Promise<void> {
-    if (!allowedRecipient(m.to, this.s)) return this.fallback.send(m);
-    const r = await (await this.connect()).sendMail({ from: this.s.from, to: m.to, subject: m.subject, text: m.text });
+  async send(m: MailMessage): Promise<MailResult> {
+    /* every recipient must be allowed, or nothing leaves the server */
+    if (![m.to, ...(m.cc ?? [])].every((x) => allowedRecipient(x, this.s))) { await this.fallback.send(m); return { delivered: false, messageId: null }; }
+    const from = m.fromName ? `"${m.fromName.replace(/["\\\r\n<>]/g, ' ').trim()}" <${this.s.from}>` : this.s.from;
+    const r = await (await this.connect()).sendMail({ from, to: m.to, subject: m.subject, text: m.text, ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.replyTo ? { replyTo: m.replyTo } : {}),
+      ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content), contentType: a.contentType })) } : {}) });
     /* the server's answer (queue id, accepted or rejected) makes a lost message traceable; never the body */
     const answer = `${String(r.response ?? '').slice(0, 160)}${r.rejected?.length ? ' (rejected)' : ''}`;
     await this.fallback.send({ ...m, text: `[sent by SMTP; body not logged] id=${r.messageId ?? '-'} answer=${answer}` });
+    return { delivered: true, messageId: r.messageId ?? null };
   }
 }
 

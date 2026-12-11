@@ -109,6 +109,18 @@ export class DocumentsService {
     if (add.length || drop.length) await this.audit.record(trx, ctx, { action: 'documents.links.changed', objectModule: owner.module, objectType: owner.type, objectId: owner.id, changes: { role, added: add, removed: drop } });
   }
 
+  /* the bytes of a file the person has just uploaded and not yet linked (a module turns it into something else first,
+     e.g. scanned pages into a PDF: COR-1); only the uploader, only while pending; checked against its SHA-256 */
+  async readPending(ctx: RequestContext, fileId: string): Promise<{ name: string; mime: string; kind: string; bytes: Uint8Array }> {
+    const me = ctx.actor.kind === 'user' ? ctx.actor.userId : null;
+    const f = await this.db(ctx).selectFrom('doc_files').select(['name', 'mime', 'kind', 'storage_key', 'sha256', 'uploaded_by', 'created_at']).where('id', '=', toBin(fileId)).where('status', '=', 'pending').executeTakeFirst();
+    const fresh = f && me && f.uploaded_by && fromBin(f.uploaded_by) === me && Date.now() - Date.parse(`${String(f.created_at).replace(' ', 'T')}Z`) < PENDING_MS;
+    if (!f || !fresh) throw new ProblemException(400, 'validation', 'A file is not yours to use or has expired; upload it again', {}, [{ path: 'files', message: fileId }]);
+    const bytes = await this.storage.get(f.storage_key);
+    if (f.sha256 && createHash('sha256').update(bytes).digest('hex') !== f.sha256) throw new ProblemException(409, 'integrity-failed', 'This file no longer matches what was uploaded');
+    return { name: f.name, mime: f.mime, kind: f.kind, bytes };
+  }
+
   /* the files linked to a record, in their order (the owner module has checked it may be read) */
   async list(db: Kysely<any>, owner: Owner, role?: LinkRole): Promise<(FileInfo & { role: LinkRole })[]> {
     let q = db.selectFrom('doc_links as l').innerJoin('doc_files as f', 'f.id', 'l.file_id')

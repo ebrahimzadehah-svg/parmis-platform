@@ -174,7 +174,7 @@ export interface LetterPrint {
   cc: readonly PartyPrint[];
   attachmentList: readonly string[];
   classification: string | null; urgency: string | null;
-  labels: { number: string; date: string; attachments: string; subject: string; cc: string; attachmentList: string; draft: string; page: string; of: string; seal: string };
+  labels: { number: string; date: string; attachments: string; subject: string; cc: string; attachmentList: string; draft: string; page: string; of: string; seal: string; signature: string; stamp: string };
   layout: LetterLayout;
   letterhead: LetterheadPrint;
 }
@@ -271,7 +271,7 @@ export function letterTypst(p: LetterPrint): string {
   if (lh.mode === 'generated') {
     const head: string[] = [];
     if (lh.name) head.push(`text(size: 15pt, weight: "bold", ${tstr(lh.name)})`);
-    if (lh.nameLatin) head.push(`text(size: 9pt, ${tstr(lh.nameLatin)})`);
+    if (lh.nameLatin) head.push(`text(size: 9pt, dir: ltr, ${tstr(lh.nameLatin)})`);
     if (lh.registration) head.push(`text(size: 8pt, fill: luma(80), ${tstr(lh.registration)})`);
     const logo = lh.logo ? `box(height: 18mm, image(${tstr(lh.logo)}, height: 18mm))` : null;
     const name = `stack(dir: ttb, spacing: 1.5mm, ${head.join(', ') || '[]'})`;
@@ -309,8 +309,12 @@ export function letterTypst(p: LetterPrint): string {
   for (const b of p.body.content ?? []) out.push(`#${blockExpr(b, L, rtl)}`);
   /* the signature block: the space of the signature is kept on the draft too, so the issued letter has the same pages */
   const S = L.signature;
-  const sig = p.issued && p.signer?.signature ? `image(${tstr(p.signer.signature)}, height: ${mm(S.height)}, fit: "contain")` : null;
-  const stamp = p.issued && p.stamp && L.stamp ? `place(center + horizon, dx: ${mm(L.stamp.dx)}, dy: ${mm(L.stamp.dy)}, image(${tstr(p.stamp)}, width: ${mm(L.stamp.size)}))` : null;
+  /* on a draft, dashed outlines show where the signature and the stamp will sit (to place them), never the pictures */
+  const dashed = '(paint: luma(150), thickness: 0.6pt, dash: "dashed")';
+  const sig = p.issued ? (p.signer?.signature ? `image(${tstr(p.signer.signature)}, height: ${mm(S.height)}, fit: "contain")` : null)
+    : p.signer ? `rect(width: 80%, height: 100%, stroke: ${dashed}, align(center + horizon, text(size: 8pt, fill: luma(120), ${tstr(p.labels.signature)})))` : null;
+  const stamp = !L.stamp ? null : p.issued ? (p.stamp ? `place(center + horizon, dx: ${mm(L.stamp.dx)}, dy: ${mm(L.stamp.dy)}, image(${tstr(p.stamp)}, width: ${mm(L.stamp.size)}))` : null)
+    : p.signer ? `place(center + horizon, dx: ${mm(L.stamp.dx)}, dy: ${mm(L.stamp.dy)}, circle(radius: ${mm(L.stamp.size / 2)}, stroke: ${dashed}, align(center + horizon, text(size: 8pt, fill: luma(120), ${tstr(p.labels.stamp)}))))` : null;
   const layers = L.stamp?.layer === 'back' ? [stamp, sig && `align(center + horizon, ${sig})`] : [sig && `align(center + horizon, ${sig})`, stamp];
   const area = `box(width: 100%, height: ${mm(S.height)}, { ${layers.filter(Boolean).join('; ') || '[]'} })`;
   const lines: string[] = [];
