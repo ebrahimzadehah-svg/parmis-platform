@@ -2072,7 +2072,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     /* ---------- S-3b (ADR-091): the site day in day mode, on a project of its own ---------- */
     {
       const pD = await company.createProject(ctxOf(admin), { code: 'SD', name: 'Site day project', legalEntityId: le }, admin);
-      await grant(pm, 'site-manager', pD); await grant(rep, 'project-member', pD); await grant(sup, 'project-member', pD);
+      await grant(pm, 'project-manager', pD); await grant(rep, 'project-member', pD); await grant(sup, 'site-supervisor', pD);
       const uD = (await site.saveUnit(ctxOf(pm), pD, { key: 'C.DY', name: 'Day works', phase: 'C' })).id;
       const uE = (await site.saveUnit(ctxOf(pm), pD, { key: 'C.EX', name: 'Second unit', phase: 'C' })).id;
       await site.setMembers(ctxOf(pm), pD, uD, [{ userId: rep, role: 'reporter' }, { userId: sup, role: 'approver' }]);
