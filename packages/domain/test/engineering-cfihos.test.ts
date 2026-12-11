@@ -165,6 +165,14 @@ describe('the handover book\'s ZIP plan (E-2d; DEF-092, DEF-093)', () => {
     expect(csvCell('=HYPERLINK("http://x","y")')).toBe('"\'=HYPERLINK(""http://x"",""y"")"');
     expect(csvCell(null)).toBe('');
     expect(csvCell(3)).toBe('3');
+    /* the browser's rules (packages/ui csvCell): a negative number stays a number; ";" and edge spaces are quoted */
+    expect(csvCell('-1500')).toBe('-1500');
+    expect(csvCell('-12.5')).toBe('-12.5');
+    expect(csvCell(-3)).toBe('-3');
+    expect(csvCell('-x')).toBe("'-x");
+    expect(csvCell('a;b')).toBe('"a;b"');
+    expect(csvCell(' lead')).toBe('" lead"');
+    expect(csvCell(new Date('2026-12-11T00:00:00Z'))).toBe('2026-12-11T00:00:00.000Z');
     const p = bookZipPlan([F({ title: '=HYPERLINK("http://x")', clientNumber: '+CL-1' })]);
     const row = p.index.split('\r\n')[1]!;
     expect(row).toContain('"\'=HYPERLINK(""http://x"")"');
