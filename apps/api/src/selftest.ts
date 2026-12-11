@@ -18,6 +18,7 @@
     11. project controls: role templates follow the catalogue (edited roles only get a proposal), the schedule is
         calculated on the server, invalid schedules (cycle, zero duration) are refused, project scope, concurrent saves
    Exit code 0 only if every check passes. */
+import { publicOrigin } from './kernel/env';
 import { resolve } from 'node:path';
 import { sql, type Kysely } from 'kysely';
 import { createTenantTable, fromBin as fromBinId, tenantForeignKey, toBin, uuidv7, withStd } from '@pax/db';
@@ -317,6 +318,14 @@ async function identitySelftest(database: Database, emails: string[]) {
     const redeemed = await call('POST', '/v1/identity/password-resets/redeem', { body: { token: resetToken, newPassword, recoveryCode: recovery[1] } });
     record('identity: reset with the second factor succeeds', redeemed.statusCode === 204);
     record('identity: a reset link works only once', typeOf(await call('POST', '/v1/identity/password-resets/redeem', { body: { token: resetToken, newPassword, recoveryCode: recovery[2] } })) === 'invalid-or-expired-token');
+    /* internal audit L-01: a forged Host or X-Forwarded-Host never reaches the link in the e-mail */
+    {
+      const before = mailer.sent.length;
+      await http.inject({ method: 'POST', url: '/v1/identity/password-resets', payload: { email } as never, headers: { host: 'evil.example', 'x-forwarded-host': 'evil.example', origin: 'https://evil.example' } });
+      const forged = mailer.sent.slice(before).find((m) => m.kind === 'password-reset')?.text ?? '';
+      record('identity: a reset e-mail asked for with a forged host still links to the public origin, never to the forged one (internal audit L-01)',
+        !forged.includes('evil.example') && forged.includes(`${publicOrigin()}/app/#/reset-password?token=`), forged.replace(/token=[A-Za-z0-9_-]+/, 'token=…').slice(0, 160));
+    }
     record('identity: a reset signs out every session', (await call('GET', '/v1/identity/sessions/current', { token: full })).statusCode === 401);
     record('identity: the old password no longer works', (await call('POST', '/v1/identity/sessions', { body: { email, password } })).statusCode === 401);
 

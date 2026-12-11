@@ -29,9 +29,28 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = { auth: 30, general: 1200 };
 /* The steps a stranger can call to try passwords, codes or tokens */
 const AUTH_STEP = /^\/v1\/(identity\/(sessions(\/current\/(mfa|reauthenticate))?|password-resets(\/redeem)?|invitations\/accept|mfa\/totp\/confirm)|console\/auth\/(sessions(\/current\/mfa)?|setup|mfa\/totp\/confirm))\/?$/;
 
+/* internal audit L-04: the path is decoded and normalised before it is matched (/session%73 is /sessions, //v1 is /v1,
+   case is ignored as the router ignores it), so an encoded path never escapes the strict limit; anything that cannot
+   be decoded counts as an auth step */
 export function ruleOf(method: string, url: string): 'auth' | 'general' {
-  const path = (url.split('?')[0] ?? '/').replace(/^\/api(?=\/|$)/, '') || '/';
-  return method !== 'GET' && method !== 'HEAD' && AUTH_STEP.test(path) ? 'auth' : 'general';
+  if (method === 'GET' || method === 'HEAD') return 'general';
+  let raw = url.split('?')[0] ?? '/';
+  try { for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(raw); i++) raw = decodeURIComponent(raw); } catch { return 'auth'; }
+  if (raw.includes('%')) return 'auth';
+  const path = raw.toLowerCase().replace(/\/{2,}/g, '/').replace(/^\/api(?=\/|$)/, '') || '/';
+  return AUTH_STEP.test(path) ? 'auth' : 'general';
+}
+
+/* internal audit L-04: an IPv6 client usually holds a whole /64; it is counted as one address */
+export function addressKey(ip: string | undefined): string {
+  if (!ip) return 'unknown';
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1]!;
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.toLowerCase().split('::');
+  const h = head ? head.split(':') : []; const t = tail !== undefined ? (tail ? tail.split(':') : []) : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 interface Window { count: number; resetAt: number }
@@ -102,7 +121,7 @@ export function rateLimitHook(config: RateLimitConfig, onLimited?: (rule: 'auth'
   const warned = new Set<string>();
   return async (req: Req, reply: Reply) => {
     const rule = ruleOf(req.method, req.url);
-    const address = req.ip || 'unknown';
+    const address = addressKey(req.ip);
     let wait: number | null;
     if (rule === 'auth' && shared) {
       try { wait = await shared.hit(address, rule); }
