@@ -265,8 +265,13 @@ export class TagService {
     return { available: !!info, key: REF_KEY, versionNo: info?.versionNo ?? null, edition: (info?.manifest.edition as string | undefined) ?? null, publisher: (info?.manifest.publisher as string | undefined) ?? null,
       /* E-2m */ dexpi: { available: !!dx, versionNo: dx?.versionNo ?? null, edition: (dx?.manifest.edition as string | undefined) ?? null } };
   }
-  async referenceFind(ctx: RequestContext, projectId: string, tbl: 'tag-class' | 'document-type' | 'dexpi-class', q: string) {
+  async referenceFind(ctx: RequestContext, projectId: string, tbl: 'tag-class' | 'document-type' | 'dexpi-class' | 'unit', q: string) {
     await this.eng.access(ctx, projectId);
+    /* E-2p: units of measure from the CFIHOS library, each with its UNECE Rec 20 code (short) and its symbol */
+    if (tbl === 'unit') {
+      const u = await this.library.refFind(ctx, REF_KEY, 'unit', q, 30);
+      return { items: (u?.items ?? []).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: null, definition: x.data['unit of measure symbol'] ?? null })) };
+    }
     if (tbl === 'dexpi-class') {
       const d = await this.library.refFind(ctx, DEXPI_KEY, 'class', q, 30);
       return { items: (d?.items ?? []).map((x) => ({ code: `${DEXPI_PREFIX}${x.code}`, short: x.data.package ?? null, name: x.name, parent: x.parent, definition: x.data.description ?? null })) };

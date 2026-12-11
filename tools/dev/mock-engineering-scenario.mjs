@@ -520,6 +520,11 @@ const REF = {
     { code: 'RC-301|RP-1', parent: 'RC-301', name: 'rated flow', data: { 'property CFIHOS unique code': 'RP-1', 'SI unit of measure name': 'cubic metre per hour' } },
     { code: 'RC-301|RP-2', parent: 'RC-301', name: 'design pressure', data: { 'property CFIHOS unique code': 'RP-2', 'SI unit of measure name': 'bar' } },
   ],
+  unit: [
+    { code: 'RU-1', short: 'BAR', name: 'bar', parent: null, data: { 'unit of measure symbol': 'bar' } },
+    { code: 'RU-2', short: 'KPA', name: 'kilopascal', parent: null, data: { 'unit of measure symbol': 'kPa' } },
+    { code: 'RU-3', short: 'MQH', name: 'cubic metre per hour', parent: null, data: { 'unit of measure symbol': 'm3/h' } },
+  ],
   'class-document': [
     { code: 'RQ-1', parent: 'RC-301', name: 'data sheet', data: { 'document type CFIHOS unique code': 'RD-1' } },
     { code: 'RQ-2', parent: 'RC-301', name: 'general arrangement drawing', data: { 'document type CFIHOS unique code': 'RD-2' } },
@@ -540,8 +545,8 @@ export const tagRoutes = [
   ['GET', /^\/engineering\/projects\/[^/]+\/reference$/, () => [200, { available: S.refOn, key: 'ref.cfihos-rdl', versionNo: S.refOn ? 1 : null, edition: S.refOn ? 'test' : null, publisher: S.refOn ? 'Synthetic' : null, dexpi: { available: S.refOn, versionNo: S.refOn ? 1 : null, edition: S.refOn ? 'test' : null } }]],
   ['GET', /^\/engineering\/projects\/[^/]+\/reference\/dexpi-class/, (u) => { const q = new URLSearchParams(u.split('?')[1] ?? '').get('q') ?? '';
     return [200, { items: S.refOn ? dom.refSearch(DEXPI.class, q, 30).map((x) => ({ code: `dexpi:${x.code}`, short: x.data.package, name: x.name, parent: x.parent, definition: x.data.description ?? null })) : [] }]; }],
-  ['GET', /^\/engineering\/projects\/[^/]+\/reference\/(tag-class|document-type)/, (u) => { const [path, qs] = u.split('?'); const tbl = path.split('/').pop(); const q = new URLSearchParams(qs ?? '').get('q') ?? '';
-    return [200, { items: S.refOn ? dom.refSearch(REF[tbl], q, 30).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: x.parent, definition: x.data['tag class definition'] ?? x.data['document type description'] ?? null })) : [] }]; }],
+  ['GET', /^\/engineering\/projects\/[^/]+\/reference\/(tag-class|document-type|unit)/, (u) => { const [path, qs] = u.split('?'); const tbl = path.split('/').pop(); const q = new URLSearchParams(qs ?? '').get('q') ?? '';
+    return [200, { items: S.refOn ? dom.refSearch(REF[tbl], q, 30).map((x) => ({ code: x.code, short: x.short, name: x.name, parent: x.parent, definition: x.data['tag class definition'] ?? x.data['document type description'] ?? x.data['unit of measure symbol'] ?? null })) : [] }]; }],
   ['GET', /^\/engineering\/tags\/[^/]+\/class$/, (u) => { const t = S.tags.find((x) => x.id === u.split('/')[3]); const c = t?.classCode ? refClass(t.classCode) : null;
     if (!c) return [200, { class: null, properties: [], documents: [] }];
     if (c.code.startsWith('dexpi:')) return [200, { source: 'dexpi', class: { code: c.code, name: c.name, parent: c.parent, definition: c.data.description ?? null }, properties: DEXPI['class-property'].filter((p) => `dexpi:${p.parent}` === c.code).map((p) => ({ code: p.code, name: p.name, unit: null })), documents: [] }];

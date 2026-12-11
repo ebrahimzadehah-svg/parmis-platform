@@ -4740,6 +4740,15 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
         JSON.stringify({ props: v0.properties.length, first: first.code, notOfClass, saved, outsiderValues, gap: gaps.tagsWithoutValues }));
     }
 
+    /* ---------- E-2p: units of measure with their UNECE Rec 20 codes, from the CFIHOS library of this server ---------- */
+    {
+      const units = await tg.referenceFind(ctxOf(dcc), pA, 'unit', 'bar per hour');
+      const bah = units.items.find((u) => u.short === 'BAH');
+      const outsiderUnits = await slug(tg.referenceFind(ctxOf(outsider), pA, 'unit', 'bar'));
+      record('engineering E-2p: a unit of measure is found in the reference library with its UNECE Rec 20 code and its symbol (bar per hour: BAH, bar/h); someone outside the project finds nothing (ADR-089)',
+        !!bah && bah.name === 'bar per hour' && bah.definition === 'bar/h' && ['not-found', 'permission-denied'].includes(outsiderUnits), JSON.stringify({ bah, outsiderUnits, n: units.items.length }));
+    }
+
     /* ---------- E-2l: reference data in the PAX library (made-up tables, a temporary item removed at the end) ---------- */
     {
       const { GlobalLibraryService } = await import('./modules/platform/public-api');

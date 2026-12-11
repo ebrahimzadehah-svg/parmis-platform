@@ -304,7 +304,14 @@ test('E-2o: a tag\'s property values: the class\'s properties filled, a number c
   await expect(dlg.locator('[data-value-error="RP-1"]')).toHaveText('This property takes a number.');
   await expect(dlg.locator('[data-value-error="RP-2"]')).toHaveCount(0);
   await dlg.locator('#v-RP-1').fill('۱۲۰٫۵');
-  await dlg.getByLabel('Unit design pressure').fill('barg');
+  /* E-2p: a unit of the reference library, by its name or UNECE code; the symbol is written */
+  await dlg.locator('[data-find-unit="RP-2"]').click();
+  await dlg.locator('[data-ref-picker="unit"] input').fill('kpa');
+  await expect(dlg.locator('[data-ref-hit="RU-2"]')).toContainText('KPA');
+  await dlg.locator('[data-ref-hit="RU-2"]').click();
+  await expect(dlg.getByLabel('Unit design pressure', { exact: true })).toHaveValue('kPa');
+  await expect(dlg.locator('[data-ref-picker="unit"]')).toHaveCount(0);
+  await dlg.getByLabel('Unit design pressure', { exact: true }).fill('barg');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(dlg).toHaveCount(0);
   await expect(page.locator('[data-tag-values="P-101A"]')).toHaveText('2');

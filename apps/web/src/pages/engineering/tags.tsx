@@ -71,7 +71,7 @@ export function TagsView({ projectId }: { projectId: string }) {
           {voiding && <VoidDialog tag={voiding} onClose={() => setVoiding(null)} />}
           {showing && <ClassDialog tag={showing} onClose={() => setShowing(null)} />}
           {importing && <ImportTags projectId={projectId} onClose={() => setImporting(false)} />}
-          {valuing && <ValuesDialog tag={valuing} onClose={() => setValuing(null)} />}
+          {valuing && <ValuesDialog projectId={projectId} tag={valuing} onClose={() => setValuing(null)} />}
         </div>
       );
     }}</Loaded>
@@ -132,7 +132,7 @@ export function useReference(projectId: string): RefState | null {
 }
 interface RefHit { code: string; short: string | null; name: string; parent: string | null; definition: string | null }
 /* a search in one table of the reference library: what is typed, after a pause, the best matches to choose from */
-export function RefPicker({ projectId, tbl, label, onPick }: { projectId: string; tbl: 'tag-class' | 'document-type' | 'dexpi-class'; label: string; onPick: (x: RefHit) => void }) {
+export function RefPicker({ projectId, tbl, label, onPick }: { projectId: string; tbl: 'tag-class' | 'document-type' | 'dexpi-class' | 'unit'; label: string; onPick: (x: RefHit) => void }) {
   const { t } = useT();
   const G = t.eng.tg;
   const [q, setQ] = useState(''); const [d, setD] = useState('');
@@ -200,13 +200,14 @@ function VoidDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
 
 /* ---------------------------------------------------------------- property values (E-2o) */
 interface ValuesInfo { tag: { id: string; number: string }; class: { code: string; name: string } | null; properties: { code: string; name: string; unit: string | null; type?: string | null; value: string; unitWritten: string | null }[]; can: { manage: boolean } }
-function ValuesDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
+function ValuesDialog({ projectId, tag, onClose }: { projectId: string; tag: TagRow; onClose: () => void }) {
   const { t } = useT();
   const G = t.eng.tg;
   const r = useResource((signal) => api<ValuesInfo>('GET', `/engineering/tags/${tag.id}/values`, { signal }), [tag.id], ['engineering']);
   const [v, setV] = useState<Record<string, { value: string; unit: string }> | null>(null);
   const [bad, setBad] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
+  const [finding, setFinding] = useState<string | null>(null);
   const d = r.data;
   const cur = v ?? Object.fromEntries((d?.properties ?? []).map((p) => [p.code, { value: p.value, unit: p.unitWritten ?? p.unit ?? '' }]));
   const set = (code: string, k: 'value' | 'unit', x: string) => setV({ ...cur, [code]: { ...cur[code]!, [k]: x } });
@@ -230,7 +231,12 @@ function ValuesDialog({ tag, onClose }: { tag: TagRow; onClose: () => void }) {
               <label htmlFor={`v-${p.code}`} className="text-sm" dir="ltr">{p.name}{p.type && <span className="ms-1 text-2xs text-fg-3">({p.type})</span>}</label>
               <input id={`v-${p.code}`} value={cur[p.code]?.value ?? ''} onChange={(e) => set(p.code, 'value', e.target.value)} disabled={!x.can.manage} maxLength={200}
                 className={cn('h-8 rounded-lg border bg-surface px-2 text-sm', bad[p.code] ? 'border-danger' : 'border-line-input')} aria-invalid={!!bad[p.code]} dir="ltr" />
-              <input aria-label={`${G.unit} ${p.name}`} value={cur[p.code]?.unit ?? ''} onChange={(e) => set(p.code, 'unit', e.target.value)} disabled={!x.can.manage} maxLength={40} placeholder={G.unit} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs" dir="ltr" />
+              <div className="flex gap-1">
+                <input aria-label={`${G.unit} ${p.name}`} value={cur[p.code]?.unit ?? ''} onChange={(e) => set(p.code, 'unit', e.target.value)} disabled={!x.can.manage} maxLength={40} placeholder={G.unit} className="h-8 min-w-0 flex-1 rounded-lg border border-line-input bg-surface px-2 text-xs" dir="ltr" />
+                {/* E-2p: a unit of the reference library (its UNECE Rec 20 code beside it) */}
+                {x.can.manage && <button type="button" className="h-8 rounded-lg border border-line px-1.5 text-xs text-fg-2 hover:bg-surface-2" onClick={() => setFinding(finding === p.code ? null : p.code)} aria-label={`${G.findUnit} ${p.name}`} data-find-unit={p.code}>⌕</button>}
+              </div>
+              {finding === p.code && <div className="col-span-3"><RefPicker projectId={projectId} tbl="unit" label={G.findUnit} onPick={(u) => { set(p.code, 'unit', u.definition || u.name); setFinding(null); }} /></div>}
               {bad[p.code] && <p className="col-span-3 text-xs text-danger" role="alert" data-value-error={p.code}>{bad[p.code]}</p>}
             </div>
           ))}
