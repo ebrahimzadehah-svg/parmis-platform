@@ -4218,9 +4218,9 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     const le = (await company.listLegalEntities(sys))[0]!.id;
     const pA = await company.createProject(ctxOf(admin), { code: 'CP', name: 'Contract project', legalEntityId: le }, admin);
     const pB = await company.createProject(ctxOf(admin), { code: 'CQ', name: 'Other', legalEntityId: le }, admin);
-    const grant = (u: string, role: string, scope: { type: 'project' | 'company'; id?: string }) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: scope as never, reason: 'selftest' }, admin);
+    const grant = (u: string, role: string, scope: { type: 'project' | 'company'; id: string | null }) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: scope as never, reason: 'selftest' }, admin);
     await grant(eng, 'contracts-engineer', { type: 'project', id: pA }); await grant(mgr, 'contracts-manager', { type: 'project', id: pA });
-    await grant(acc, 'chief-accountant', { type: 'company' }); await grant(outsider, 'contracts-engineer', { type: 'project', id: pB });
+    await grant(acc, 'chief-accountant', { type: 'company', id: null }); await grant(outsider, 'contracts-engineer', { type: 'project', id: pB });
     await fin.setup(ctxOf(acc), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
     await fin.saveDetail(ctxOf(acc), le, { code: 'EMP-1', name: 'Client', type: 'party' });
     await fin.saveDetail(ctxOf(acc), le, { code: 'SUB-1', name: 'Subcontractor', type: 'party' });
@@ -4296,6 +4296,18 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     const rulesLocked = await slug(con.setRules(ctxOf(eng), cb, { rules: [], expectedVersion: await cv(cb) }));
     /* the subcontract's unit prices are hidden from whoever lacks contracts.rates.view */
     const asAcc = await slug(con.get(ctxOf(acc), cb));
+    /* F-11a2 (internal audit CT-01, CT-03, CT-04, CT-05) */
+    const eurContract = await slug(con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'client', kind: 'unit-price', code: 'C-EUR', title: 'In euros', partyCode: 'EMP-1', currency: 'EUR', initialAmount: '1000' }));
+    const rulesSigned = await slug(con.setRules(ctxOf(eng), ca, { rules: [], expectedVersion: await cv(ca) }));
+    /* the approver edits a draft prepared by another, then may not approve it */
+    await grant(mgr, 'contracts-engineer', { type: 'project', id: pA });
+    const cE = await con.createCertificate(ctxOf(eng), cb, { periodEnd: '2026-09-30', lines: [{ code: 'P', done: '95' }] });
+    const cEv = async () => (await con.get(ctxOf(eng), cb)).certificates.find((x) => x.id === cE.id)!.version;
+    await con.updateCertificate(ctxOf(mgr), cE.id, { periodEnd: '2026-09-30', lines: [{ code: 'P', done: '96' }], expectedVersion: await cEv() });
+    await con.submit(ctxOf(eng), cE.id, { expectedVersion: await cEv() });
+    const editorApproves = await slug(con.decideCertificate(ctxOf(mgr), cE.id, { approve: true, expectedVersion: await cEv() }));
+    record('contracts: a contract in another currency than the books is refused; the deductions of a signed contract are fixed; whoever edited a certificate does not approve it (F-11a2, internal audit CT-01, CT-03, CT-05)',
+      eurContract === 'validation' && rulesSigned === 'invalid-state' && editorApproves === 'permission-denied', JSON.stringify({ eurContract, rulesSigned, editorApproves }));
     record('contracts: a subcontractor\'s certificate of 600 books Dr cost 600 / Cr payable 570, insurance deposit 30; then only the 400 difference (380, 20); a correction down to 900 books the difference back (payable 95, deposit 5 debited, cost 100 credited); the rules are fixed once a certificate is approved (F-11a scenario B)',
       lineSet(vb1) === '211001:0:570,211109:0:30,511103:600:0' && lineSet(vb2) === '211001:0:380,211109:0:20,511103:400:0' && lineSet(vb3) === '211001:95:0,211109:5:0,511103:0:100' && rulesLocked === 'invalid-state',
       JSON.stringify({ b1: lineSet(vb1), b2: lineSet(vb2), b3: lineSet(vb3), rulesLocked, asAcc }));
