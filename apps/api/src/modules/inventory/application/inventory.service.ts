@@ -403,10 +403,14 @@ export class InventoryService {
     const [dr, cr]: [PostingRole, PostingRole] = kind === 'receipt' ? ['inventory', 'grni-clearing'] : kind === 'issue' ? ['inventory-consumption', 'inventory'] : kind === 'return-in' ? ['inventory', 'inventory-consumption']
       : kind === 'return-supplier' ? ['grni-clearing', 'inventory'] : ['inventory-adjustment', 'inventory'];
     const [a, b] = reversal ? [cr, dr] : [dr, cr];
-    const amt = total.toFixed(4);
+    /* in the book's decimals (the contract of requestPosting); the item group picks the company's most specific rule when
+       every line of the document is of one group */
+    const book = await this.finance.bookOf(trx, le);
+    const amt = roundTo(total, book.decimals).toFixed(book.decimals);
+    const groups = [...new Set((await trx.selectFrom('inv_document_lines as l').innerJoin('inv_items as i', 'i.id', 'l.item_id').select('i.item_group').where('l.document_id', '=', d.id).execute() as Row[]).map((x) => (x.item_group ?? null) as string | null))];
     const dims = { project: projectDim };
     return this.finance.requestPosting(trx, ctx, le, me, { sourceModule: 'inventory', sourceType: reversal ? 'reversal' : kind, sourceKey: fromBin(d.id), date: day(d.doc_date)!,
-      description: `${number}${d.party_name ? ` · ${d.party_name}` : ''}`.slice(0, 500), reference: number,
+      description: `${number}${d.party_name ? ` · ${d.party_name}` : ''}`.slice(0, 500), reference: number, qualifiers: { itemGroup: groups.length === 1 ? groups[0] : null },
       lines: [{ role: a, debit: amt, credit: '0', dims }, { role: b, debit: '0', credit: amt, dims }] });
   }
 
