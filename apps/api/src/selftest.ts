@@ -3630,14 +3630,14 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         await iv.issue(ctxOf(pm), sinv.id, (await iv.get(ctxOf(pm), sinv.id)).version);
         const cq = await tr.addCheque(ctxOf(rep2), le, { direction: 'received', number: 'CH-AU-E1', bankName: 'Mellat', dueDate: '2026-08-02', date: '2026-06-03', amount: '500000', partyAccount: '111201', partyDetails: ['C-010'] });
         const byAccountant = await slug(iv.allocate(ctxOf(planner), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]));
-        await iv.allocate(ctxOf(rep2), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]);
+        await iv.allocate(ctxOf(pm), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]);
         const settled = await iv.get(ctxOf(pm), sinv.id);
-        const twice = await slug(iv.allocate(ctxOf(rep2), le, cq.id, [{ invoiceId: sinv.id, amount: '1' }]));
+        const twice = await slug(iv.allocate(ctxOf(pm), le, cq.id, [{ invoiceId: sinv.id, amount: '1' }]));
         const cqv = (await tr.cheques(ctxOf(rep2), le, { direction: 'received' })).items.find((x) => x.id === cq.id)!.version;
         await tr.chequeStep(ctxOf(rep2), cq.id, { step: 'return', date: '2026-06-05', expectedVersion: cqv });
         const reopened = await iv.get(ctxOf(pm), sinv.id);
-        const afterReturn = await slug(iv.allocate(ctxOf(rep2), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]));
-        record('internal audit of F-9e: a received cheque settles the sales invoice it pays (open 0, so neither aging nor the forecast counts it twice); not by someone without the treasury right; given back, the invoice is open again and the cheque settles nothing (F-9n AU-E1)',
+        const afterReturn = await slug(iv.allocate(ctxOf(pm), le, cq.id, [{ invoiceId: sinv.id, amount: '500000' }]));
+        record('internal audit of F-9e: a received cheque settles the sales invoice it pays (open 0, so neither aging nor the forecast counts it twice); not by someone without the treasury right (the chief accountant, who has both, settles it); given back, the invoice is open again and the cheque settles nothing (F-9n AU-E1)',
           byAccountant === 'permission-denied' && settled.open === '0' && ['over-allocation', 'over-invoice'].includes(twice) && reopened.open === '500000' && afterReturn === 'invalid-state',
           JSON.stringify({ byAccountant, open: settled.open, twice, reopened: reopened.open, afterReturn }));
       }
