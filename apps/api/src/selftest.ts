@@ -2091,19 +2091,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await act(sup, rd);
       const afterUnit = Number((await tdb.selectFrom('sys_outbox').select((eb) => eb.fn.countAll().as('n')).where('event_type', '=', 'site.progress.reported').executeTakeFirst())?.n ?? 0);
       const attBefore = await site.approvedAttendance(tdb, rd);
+      await site.addDiary(ctxOf(rep), pD, '2026-01-12', { at: '2026-01-12T09:30:00+03:30', kind: 'oral-instruction', text: 'Client asked to stop pouring at axis 4', party: 'Client engineer' });
+      const futureEntry = await slug(site.addDiary(ctxOf(rep), pD, '2026-01-12', { at: '2099-01-01T09:00:00Z', kind: 'event', text: 'later' }));
       const dv = (await site.day(ctxOf(pm), pD, '2026-01-12')).day;
       const byRep = await slug(site.approveDay(ctxOf(rep), pD, '2026-01-12', { note: null, expectedVersion: dv.version }));
       const noNote = await slug(site.approveDay(ctxOf(pm), pD, '2026-01-12', { note: null, expectedVersion: dv.version }));
       const ok = await site.approveDay(ctxOf(pm), pD, '2026-01-12', { note: 'Second unit idle today', expectedVersion: dv.version });
       const late = await slug(site.create(ctxOf(rep), pD, { unitId: uE, date: '2026-01-12' }));
       const attAfter = await site.approvedAttendance(tdb, rd);
+      const diaryClosed = await slug(site.addDiary(ctxOf(rep), pD, '2026-01-12', { at: '2026-01-12T17:00:00+03:30', kind: 'event', text: 'too late' }));
+      const diaryList = await site.diary(ctxOf(pm), pD, '2026-01-12');
       const dayEv = await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'site.day.approved').orderBy('occurred_at', 'desc').executeTakeFirst();
       const reopenRep = await slug(site.reopenDay(ctxOf(rep), pD, '2026-01-12', { reason: 'wrong count' }));
       await site.reopenDay(ctxOf(pm), pD, '2026-01-12', { reason: 'recount the second unit' });
       const reopened = (await site.day(ctxOf(pm), pD, '2026-01-12')).day.state;
       record('site S-3b (ADR-091): a new project takes progress from the approved site day: a unit report approved alone publishes nothing; the day is approved only with no contribution waiting, not by someone without the approval right, with a note when a unit sent nothing; then no new report that day; the settings manager reopens it with a reason',
-        modeNew === 'day' && pendingTry === 'day-pending' && afterUnit === before && attBefore === null && attAfter !== null && byRep === 'permission-denied' && noNote === 'validation' && ok.state === 'approved' && ok.missing === 1 && late === 'day-approved' && !!dayEv && reopenRep === 'permission-denied' && reopened === 'open',
-        JSON.stringify({ modeNew, pendingTry, before, afterUnit, att: [attBefore === null, attAfter !== null], byRep, noNote, ok, late, dayEv: !!dayEv, reopenRep, reopened }));
+        modeNew === 'day' && pendingTry === 'day-pending' && afterUnit === before && attBefore === null && attAfter !== null && futureEntry === 'validation' && diaryClosed === 'day-approved' && diaryList.items.length === 1 && !diaryList.can.write && byRep === 'permission-denied' && noNote === 'validation' && ok.state === 'approved' && ok.missing === 1 && late === 'day-approved' && !!dayEv && reopenRep === 'permission-denied' && reopened === 'open',
+        JSON.stringify({ modeNew, pendingTry, before, afterUnit, att: [attBefore === null, attAfter !== null], diary: [futureEntry, diaryClosed, diaryList.items.length], byRep, noNote, ok, late, dayEv: !!dayEv, reopenRep, reopened }));
     }
     /* ---------- hse-quality: the professional incident case (ADR-046 phase B), observations, actions, statistics ---------- */
     const { HseService } = await import('./modules/hse-quality/application/hse.service');

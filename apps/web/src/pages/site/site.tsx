@@ -77,6 +77,49 @@ export function SitePage({ projectId }: { projectId: string }) {
 
 /* ---------------------------------------------------------------- the day */
 
+/* S-3b: the site diary, timed entries of the day, closed when the day is approved (a contemporaneous record) */
+interface DiaryEntry { id: string; at: string; kind: string; text: string; party: string | null; reference: string | null; author: string | null; mine: boolean; recordedAt: string }
+const DIARY_KINDS = ['instruction', 'oral-instruction', 'visitor', 'inspection', 'weather-loss', 'handover', 'event'] as const;
+function DiaryPanel({ projectId, date }: { projectId: string; date: string }) {
+  const { t, fmt } = useT();
+  const toast = useToast();
+  const r = useResource((signal) => api<{ open: boolean; can: { write: boolean }; items: DiaryEntry[] }>('GET', `/site/projects/${projectId}/days/${date}/diary`, { signal }), [projectId, date], ['site']);
+  const now = () => new Date().toTimeString().slice(0, 5);
+  const [time, setTime] = useState(now()); const [kind, setKind] = useState<string>('event'); const [text, setText] = useState(''); const [party, setParty] = useState('');
+  const add = async () => {
+    const off = -new Date().getTimezoneOffset(); const sign = off >= 0 ? '+' : '-'; const hh = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0'); const mm = String(Math.abs(off) % 60).padStart(2, '0');
+    try { await api('POST', `/site/projects/${projectId}/days/${date}/diary`, { body: { at: `${date}T${time}:00${sign}${hh}:${mm}`, kind, text: text.trim(), party: party.trim() || null } }); setText(''); setParty(''); invalidate('site'); toast(t.site.diary.added); }
+    catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
+  };
+  const remove = async (id: string) => { try { await api('DELETE', `/site/projects/${projectId}/diary/${id}`); invalidate('site'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
+  return (
+    <Panel title={t.site.diary.title} data-diary>
+      <Loaded r={r}>{(d) => (
+        <div className="flex flex-col gap-3">
+          {d.items.length === 0 ? <p className="text-sm text-fg-2">{t.site.diary.none}</p> : (
+            <ol className="flex flex-col gap-2" data-diary-list>{d.items.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-baseline gap-2 border-s-2 border-line ps-3 text-sm" data-diary-entry={x.kind}>
+                <span className="num font-medium" dir="ltr">{x.at ? fmt.dateTime(x.at).split(' ').pop() : '—'}</span>
+                <Badge tone={x.kind === 'oral-instruction' || x.kind === 'instruction' ? 'warning' : 'neutral'}>{(t.site.diary.kinds as Record<string, string>)[x.kind] ?? x.kind}</Badge>
+                <span className="min-w-0 flex-1">{x.text}{x.party && <span className="text-fg-2"> · {x.party}</span>}</span>
+                <span className="text-2xs text-fg-3">{x.author ?? '—'}</span>
+                {x.mine && d.can.write && <button type="button" className="text-2xs text-danger hover:underline" onClick={() => void remove(x.id)} data-diary-remove>{t.site.diary.remove}</button>}
+              </li>))}</ol>)}
+          {d.can.write ? (
+            <div className="grid gap-2 sm:grid-cols-[6rem_12rem_1fr_10rem_auto] sm:items-end" data-diary-form>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.time}<input type="time" dir="ltr" value={time} onChange={(e) => setTime(e.target.value)} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.time} /></label>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.kind}<select value={kind} onChange={(e) => setKind(e.target.value)} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.kind}>{DIARY_KINDS.map((k) => <option key={k} value={k}>{(t.site.diary.kinds as Record<string, string>)[k]}</option>)}</select></label>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.text}<input value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.text} /></label>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.party}<input value={party} onChange={(e) => setParty(e.target.value)} maxLength={200} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.party} /></label>
+              <Button size="sm" disabled={!text.trim() || !time} onClick={() => void add()} data-diary-add>{t.site.diary.add}</Button>
+            </div>
+          ) : !d.open && <p className="text-xs text-fg-2" data-diary-closed>{t.site.diary.closed}</p>}
+        </div>
+      )}</Loaded>
+    </Panel>
+  );
+}
+
 /* S-3b (ADR-091): the site day, approved by the site manager once every contribution is decided; then progress, attendance
    and machine hours go on from the day. Reopened only by whoever keeps the site settings, with a reason. */
 function DayBar({ projectId, date, day, missing, names }: { projectId: string; date: string; day: DayState; missing: number; names: Record<string, string | null> }) {
@@ -182,6 +225,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
               );
             })}
           </div>
+          <DiaryPanel projectId={projectId} date={date} />
         </>
       )}</Loaded>
     </div>

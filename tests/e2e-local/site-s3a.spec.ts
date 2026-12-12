@@ -77,3 +77,24 @@ test('S-3b: the site day bar; approving with a unit that sent nothing needs a no
   await expect(bar).toHaveAttribute('data-day-state', 'approved');
   await expect(bar.locator('[data-reopen-day]')).toBeVisible();
 });
+
+test('S-3b: the site diary records an oral instruction at its time; once the day is approved the diary is closed', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=day&date=2026-06-10');
+  const form = page.locator('[data-diary-form]');
+  await form.getByRole('textbox', { name: 'Time' }).fill('09:30');
+  await form.getByRole('combobox', { name: 'Kind' }).selectOption('oral-instruction');
+  await form.getByRole('textbox', { name: 'What happened' }).fill('Stop pouring at axis 4');
+  await form.getByRole('textbox', { name: 'Who (optional)' }).fill('Client engineer');
+  const req = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/2026-06-10/diary'));
+  await form.locator('[data-diary-add]').click();
+  const body = (await req).postDataJSON();
+  expect(body).toMatchObject({ kind: 'oral-instruction', text: 'Stop pouring at axis 4', party: 'Client engineer' });
+  expect(body.at).toMatch(/^2026-06-10T09:30:00[+-]\d{2}:\d{2}$/);
+  await expect(page.locator('[data-diary-entry="oral-instruction"]')).toContainText('Stop pouring at axis 4');
+  /* approve the day: the diary closes */
+  await page.locator('[data-approve-day]').click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Why some units sent nothing' }).fill('Second unit idle');
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve the day' }).click();
+  await expect(page.locator('[data-diary-closed]')).toBeVisible();
+  await expect(page.locator('[data-diary-form]')).toHaveCount(0);
+});

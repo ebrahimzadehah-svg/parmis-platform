@@ -264,6 +264,7 @@ const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اص
 const SITE_U = 'su000000-0000-7000-8000-0000000000u1';
 let siteCrews = null;
 let siteDayState = 'open';
+let siteDiary = [];
 const siteOverview = () => ({ project: { id: P1, code: 'A', name: project.name }, units: [{ id: SITE_U, key: 'C.MAIN', name: 'اجرای سازه', phase: 'C', discipline: null, active: true, sections: ['work', 'attendance', 'equipment', 'notes'], reporters: [U1], approvers: [U2] }],
   items: [{ id: 'wi-1', number: 'W-01', title: 'قالب‌بندی ستون', unit: 'm²', quantity: 500, activityId: 'act-120', weight: 1, unitId: SITE_U, active: true }, { id: 'wi-2', number: 'W-02', title: 'بتن‌ریزی دال', unit: 'm³', quantity: 300, activityId: null, weight: 1, unitId: SITE_U, active: true }],
   materials: [], remaining: { 'wi-1': 340, 'wi-2': 300 }, mine: { report: [SITE_U], approve: [] }, can: { manage: false, view: true, create: true }, schedule: true, lock: null, names: { [U1]: names[U1], [U2]: names[U2] } });
@@ -281,13 +282,15 @@ const routes = [
   ['GET', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}$/, () => [200, { date: '2026-06-10', day: { mode: 'day', state: siteDayState, approvedBy: siteDayState === 'approved' ? U2 : null, approvedAt: siteDayState === 'approved' ? '2026-06-11T07:00:00Z' : null, note: null, version: 1, pending: 0, approvedContributions: 1, can: { approve: siteDayState === 'open', unapprove: siteDayState === 'approved' }, why: null },
     units: [{ ...siteOverview().units[0], reports: [{ ...siteReport(), status: 'approved', number: 'A-DR-C-MAIN-0001' }] }, { ...siteOverview().units[0], id: 'su-2', key: 'C.EX', name: 'واحد دوم', reports: [] }],
     totals: { units: 2, approved: 1, waiting: 0, missing: 1, people: 8, manHours: 64, stoppageHours: 0, equipment: 1, incidents: 0, nearMiss: 0, weather: 'clear' }, names: { [U1]: names[U1], [U2]: names[U2] } }]],
+  ['GET', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/diary$/, () => [200, { open: siteDayState !== 'approved', can: { write: siteDayState !== 'approved' }, items: siteDiary }]],
+  ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/diary$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); siteDiary.push({ id: `de-${siteDiary.length + 1}`, at: b.at, kind: b.kind, text: b.text, party: b.party ?? null, reference: null, author: names[U1], mine: true, recordedAt: b.at }); return [201, { id: `de-${siteDiary.length}` }]; }],
   ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/approve$/, () => { siteDayState = 'approved'; return [200, { state: 'approved', missing: 1 }]; }],
   ['GET', /^\/site\/projects\/[^/]+$/, () => [200, siteOverview()]],
   ['GET', /^\/site\/reports\/dr-1$/, () => [200, siteReport()]],
   ['PUT', /^\/site\/reports\/dr-1$/, () => [200, { version: 4 }]],
   ['GET', /^\/company-core\/me\/settings\/site\.crews\./, () => [200, { value: siteCrews, version: 1 }]],
   ['PUT', /^\/company-core\/me\/settings\/site\.crews\./, (_u, raw) => { siteCrews = JSON.parse(raw || '{}').value ?? null; return [204, null]; }],
-  ['POST', /^\/__e2e\/site-reset$/, () => { siteCrews = null; siteDayState = 'open'; return [204, null]; }],
+  ['POST', /^\/__e2e\/site-reset$/, () => { siteCrews = null; siteDayState = 'open'; siteDiary = []; return [204, null]; }],
 
   ['GET', /^\/contracts\/places$/, () => [200, { entities: [{ id: 'le1', name: 'پارس سازه', currency: 'IRR', country: 'IR', companyWide: true }], projects: [{ id: P1, code: 'A', name: project.name, legalEntityId: 'le1' }] }]],
   ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],

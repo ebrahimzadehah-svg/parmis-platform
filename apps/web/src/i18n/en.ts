@@ -916,6 +916,8 @@ export const en = {
     },
   },
   site: {
+    diary: { title: 'Site diary', none: 'Nothing recorded today yet.', time: 'Time', kind: 'Kind', text: 'What happened', party: 'Who (optional)', add: 'Record', added: 'Recorded in the diary', remove: 'Remove', closed: 'The day is approved: its diary is closed.',
+      kinds: { instruction: 'Written instruction', 'oral-instruction': 'Oral instruction', visitor: 'Visitor', inspection: 'Client inspection', 'weather-loss': 'Weather loss', handover: 'Work front handed over', event: 'Event' } },
     day: { open: 'Site day open', approvedBy: 'Day approved by {n} · {d}', approve: 'Approve the day', approveHelp: 'Progress, attendance and machine hours then go on from this day. Every contribution must be decided first.', note: 'Note (optional)', noteRequired: 'Why some units sent nothing', missingN: '{n} unit(s) sent nothing today.', approvedToast: 'Site day approved', reopen: 'Reopen the day', reopenedToast: 'Site day reopened',
       why: { pending: 'A contribution still waits for its decision', 'nothing-approved': 'No approved contribution yet', 'only-mine': 'Another person approves a day you alone wrote', 'unit-mode': 'This project takes progress from each unit report' } },
     todayActs: 'Today\'s activities (tap to add)', blocked: 'blocked', blockedWarn: '{a} is waiting for {b}: check it can start', crews: 'My crews:', saveCrew: 'Keep this crew', crewSaved: 'Crew "{n}" kept for next time', repeatWarn: 'Same as the last two days: measured again?', less: 'One less', more: 'One more',

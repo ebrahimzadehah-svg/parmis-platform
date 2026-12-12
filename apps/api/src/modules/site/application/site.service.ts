@@ -699,6 +699,59 @@ export class SiteService {
       await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim(), reports: rows.map((r) => fromBin(r.id)) } });
     });
   }
+  /* ---------------------------------------------------------------- the site diary (S-3b) */
+  static readonly DIARY_KINDS = ['instruction', 'oral-instruction', 'visitor', 'inspection', 'weather-loss', 'handover', 'event'] as const;
+  private async diaryAccess(ctx: RequestContext, projectId: string) {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    const db = this.db(ctx);
+    const write = (await this.can(ctx, 'site.report.create', scope)) || (await this.can(ctx, 'site.report.approve', scope)) || (await this.can(ctx, 'site.settings.manage', scope));
+    const view = write || (await this.can(ctx, 'site.report.view', scope));
+    if (!view) throw new ProblemException(403, 'permission-denied', 'Not on this project\'s site diary');
+    return { me, db, write };
+  }
+  async diary(ctx: RequestContext, projectId: string, date: string) {
+    const { me, db, write } = await this.diaryAccess(ctx, projectId);
+    const d = await db.selectFrom('site_days').selectAll().where('project_id', '=', toBin(projectId)).where('day_date', '=', date).where('shift', '=', 'day').executeTakeFirst() as Row | undefined;
+    const rows = d ? await db.selectFrom('site_diary_entries').selectAll().where('day_id', '=', d.id).orderBy('at').execute() as Row[] : [];
+    const names = await this.identity.namesOf([...new Set(rows.map((r) => fromBin(r.author)))]);
+    const open = (d?.state ?? 'open') !== 'approved';
+    return { open, can: { write: write && open }, items: rows.map((r) => ({ id: fromBin(r.id), at: iso(r.at), kind: r.kind, text: r.text, party: r.party ?? null, reference: r.reference ?? null, author: names.get(fromBin(r.author))?.displayName ?? null, mine: fromBin(r.author) === me, recordedAt: iso(r.created_at) })) };
+  }
+  /* an entry at its time of the day; never after the day is approved, never in the future, never in the closed period */
+  async addDiary(ctx: RequestContext, projectId: string, date: string, b: { at: string; kind: string; text: string; party?: string | null; reference?: string | null }) {
+    const { me, db, write } = await this.diaryAccess(ctx, projectId);
+    if (!write) throw new ProblemException(403, 'permission-denied', 'Writing the site diary needs a site right');
+    if (!(SiteService.DIARY_KINDS as readonly string[]).includes(b.kind)) throw new ProblemException(400, 'validation', 'A kind of entry', {}, [{ path: 'kind', message: 'unknown' }]);
+    if (!b.text?.trim()) throw new ProblemException(400, 'validation', 'The entry', {}, [{ path: 'text', message: 'required' }]);
+    const at = new Date(b.at);
+    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 5 * 60_000) throw new ProblemException(400, 'validation', 'A time of the day, not in the future', {}, [{ path: 'at', message: 'time' }]);
+    const lock = await this.lock(ctx, projectId);
+    if (lock && date <= lock) throw new ProblemException(409, 'period-locked', 'This day is inside the closed period');
+    const id = uuidv7();
+    await db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const d = await this.ensureDay(trx, projectId, date);
+      const locked = await trx.selectFrom('site_days').select('state').where('id', '=', d.id).forUpdate().executeTakeFirst() as Row;
+      if (locked.state === 'approved') throw new ProblemException(409, 'day-approved', 'This site day is approved: its diary is closed');
+      await trx.insertInto('site_diary_entries').values({ id: toBin(id), project_id: toBin(projectId), day_id: d.id, at: instant(at), kind: b.kind, text: b.text.trim().slice(0, 4000), party: b.party?.trim() || null, reference: b.reference?.trim() || null, author: toBin(me), created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'site.diary.added', objectModule: 'site', objectType: 'site-day', objectId: fromBin(d.id), changes: { at: b.at, kind: b.kind } });
+    });
+    return { id };
+  }
+  /* its author removes an entry while the day is open (a correction is a new entry; the removal is audited) */
+  async removeDiary(ctx: RequestContext, projectId: string, entryId: string) {
+    const { me, db } = await this.diaryAccess(ctx, projectId);
+    await db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const e = await trx.selectFrom('site_diary_entries').selectAll().where('id', '=', toBin(entryId)).where('project_id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+      if (!e) throw notFound();
+      if (fromBin(e.author) !== me) throw new ProblemException(403, 'permission-denied', 'Only its author removes an entry');
+      const d = await trx.selectFrom('site_days').select('state').where('id', '=', e.day_id).forUpdate().executeTakeFirst() as Row;
+      if (d.state === 'approved') throw new ProblemException(409, 'day-approved', 'This site day is approved: its diary is closed');
+      await trx.deleteFrom('site_diary_entries').where('id', '=', e.id).execute();
+      await this.audit.record(trx, ctx, { action: 'site.diary.removed', objectModule: 'site', objectType: 'site-day', objectId: fromBin(e.day_id), changes: { at: iso(e.at), kind: e.kind, text: e.text } });
+    });
+  }
+
   /* the project's mode (ADR-091), by whoever keeps the site settings */
   async setDayMode(ctx: RequestContext, projectId: string, mode: 'unit' | 'day') {
     const me = this.me(ctx);
