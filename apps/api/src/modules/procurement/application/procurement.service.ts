@@ -219,6 +219,8 @@ export class ProcurementService {
     const items = [...new Set(b.lines.map((l) => l.itemId).filter((x): x is string => !!x))];
     if (items.length && (await db.selectFrom('inv_items').select('id').where('id', 'in', items.map(toBin)).execute()).length !== items.length) throw invalid('lines', 'unknown-item', 'Unknown item');
   }
+  private hands(o: Row): string[] { return typeof o.hands === 'string' ? JSON.parse(o.hands) as string[] : (o.hands as string[] | null) ?? (o.created_by ? [fromBin(o.created_by)] : []); }
+  private withHand(o: Row, me: string): string { return JSON.stringify([...new Set([...this.hands(o), me])]); }
   private total(lines: OrderLine[], currency: string) { return roundTo(lines.reduce((s, l) => s + l.qty * l.unitPrice, 0), dpOf(currency)); }
   async createOrder(ctx: RequestContext, b: OrderBody) {
     const p = await this.place(ctx, b.legalEntityId, b.projectId ?? null, ['manage']);
@@ -226,7 +228,7 @@ export class ProcurementService {
     const id = uuidv7();
     await p.db.transaction().execute(async (trx) => {
       await trx.insertInto('prc_orders').values({ id: toBin(id), legal_entity_id: toBin(b.legalEntityId), project_id: b.projectId ? toBin(b.projectId) : null, number: null, revision: 0, state: 'draft', supplier_code: b.supplierCode.trim(), supplier_name: b.supplierName?.trim() || null,
-        currency: b.currency, delivery_on: b.deliveryOn || null, terms: b.terms?.trim() || null, note: b.note?.trim() || null, total: String(this.total(b.lines, b.currency)), created_by: toBin(p.me), updated_by: toBin(p.me) }).execute();
+        currency: b.currency, delivery_on: b.deliveryOn || null, terms: b.terms?.trim() || null, note: b.note?.trim() || null, total: String(this.total(b.lines, b.currency)), hands: JSON.stringify([p.me]), created_by: toBin(p.me), updated_by: toBin(p.me) }).execute();
       await this.writeOrderLines(trx, id, b.lines, [], p.me);
       await this.audit.record(trx, ctx, { action: 'procurement.order.created', objectModule: 'procurement', objectType: 'order', objectId: id, projectId: b.projectId ?? null, changes: { supplier: b.supplierCode, lines: b.lines.length } });
     });
@@ -239,6 +241,8 @@ export class ProcurementService {
       const cur = l.id ? existing.find((x) => fromBin(x.id) === l.id) : undefined;
       if (cur) {
         if (l.qty < n(cur.received_qty)) throw invalid(`lines.${i}.qty`, 'below-received', 'A line never goes below what was received');
+        /* PRC-05: a line with receipts keeps its item, unit and price */
+        if (n(cur.received_qty) > 0 && ((cur.item_id ? fromBin(cur.item_id) : null) !== (l.itemId ?? null) || cur.unit !== l.unit.trim() || n(cur.unit_price) !== l.unitPrice)) throw invalid(`lines.${i}`, 'received-line-fixed', 'A line already received keeps its item, unit and price');
         await trx.updateTable('prc_order_lines').set({ seq: i + 1, item_id: l.itemId ? toBin(l.itemId) : null, description: l.description.trim(), unit: l.unit.trim(), qty: String(l.qty), unit_price: String(l.unitPrice), updated_by: toBin(me) }).where('id', '=', cur.id).execute();
         keep.add(fromBin(cur.id));
       } else {
@@ -256,6 +260,8 @@ export class ProcurementService {
     const o = await db0.selectFrom('prc_orders').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
     if (!o) throw notFound();
     if (fromBin(o.legal_entity_id) !== b.legalEntityId) throw invalid('legalEntityId', 'fixed', 'An order stays in its legal entity');
+    /* PRC-04: the right at the order's present place, and at the new one when it moves */
+    await this.place(ctx, b.legalEntityId, o.project_id ? fromBin(o.project_id) : null, ['manage']);
     const p = await this.place(ctx, b.legalEntityId, b.projectId ?? null, ['manage']);
     await this.checkOrder(p.db, b);
     await p.db.transaction().execute(async (trx) => {
@@ -264,7 +270,7 @@ export class ProcurementService {
       const existing = await trx.selectFrom('prc_order_lines').selectAll().where('order_id', '=', o.id).forUpdate().execute() as Row[];
       await this.writeOrderLines(trx, id, b.lines, existing, p.me);
       await trx.updateTable('prc_orders').set((eb) => ({ project_id: b.projectId ? toBin(b.projectId) : null, supplier_code: b.supplierCode.trim(), supplier_name: b.supplierName?.trim() || null, delivery_on: b.deliveryOn || null, terms: b.terms?.trim() || null, note: b.note?.trim() || null,
-        total: String(this.total(b.lines, b.currency)), state: 'draft', updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
+        total: String(this.total(b.lines, b.currency)), state: 'draft', hands: this.withHand(cur, p.me), updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
       await this.audit.record(trx, ctx, { action: 'procurement.order.updated', objectModule: 'procurement', objectType: 'order', objectId: id, projectId: b.projectId ?? null, changes: { lines: b.lines.length } });
     });
     return { id };
@@ -282,12 +288,13 @@ export class ProcurementService {
       if (!['draft', 'returned'].includes(cur.state) || Number(cur.version) !== expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
       const number = cur.number ?? await this.numbering.next(trx, { documentType: 'prc.order', scope: { projectId, operationalUnitId: null, legalEntityId: le, orgUnitId: null }, date: new Date().toISOString().slice(0, 10), vars: {},
         owner: { module: 'procurement', type: 'order', id }, fallback: { scope: { type: 'legal-entity', id: le }, pattern: 'PO-{SEQ:5}', reset: 'never', calendar: 'persian', assignOn: 'submit' } });
+      const subjectId = uuidv7();
       const started = await this.workflow.startRequest(trx, ctx, {
-        requestType: ORDER_REQUEST, subject: { module: 'procurement', type: 'order', id, title: `${number}${Number(cur.revision) ? ` rev ${cur.revision}` : ''} · ${cur.supplier_name ?? cur.supplier_code}`.slice(0, 300) },
+        requestType: ORDER_REQUEST, subject: { module: 'procurement', type: 'order', id: subjectId, title: `${number}${Number(cur.revision) ? ` rev ${cur.revision}` : ''} · ${cur.supplier_name ?? cur.supplier_code}`.slice(0, 300) },
         context: { projectId, legalEntityId: le, orgUnitId, operationalUnitId: null, amount: n(cur.total), currency: cur.currency as string, fields: {} },
       });
       const state = started.state.status === 'approved' ? 'approved' : 'in-approval';
-      await trx.updateTable('prc_orders').set((eb) => ({ state, number, request_id: toBin(started.requestId), approved_at: state === 'approved' ? new Date() : null, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
+      await trx.updateTable('prc_orders').set((eb) => ({ state, number, request_id: toBin(started.requestId), approval_subject: toBin(subjectId), hands: this.withHand(cur, p.me), approved_at: state === 'approved' ? new Date() : null, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
       await this.audit.record(trx, ctx, { action: 'procurement.order.submitted', objectModule: 'procurement', objectType: 'order', objectId: id, projectId, changes: { number, revision: Number(cur.revision), total: n(cur.total) } });
       return { number, state };
     });
@@ -296,14 +303,17 @@ export class ProcurementService {
   async onRequestClosed(ctx: RequestContext, subject: { module: string; type: string; id: string }): Promise<void> {
     if (subject.module !== 'procurement' || subject.type !== 'order') return;
     const db = this.database.tenant(ctx);
-    const o = await db.selectFrom('prc_orders').selectAll().where('id', '=', toBin(subject.id)).executeTakeFirst() as Row | undefined;
+    const o = await db.selectFrom('prc_orders').selectAll().where('approval_subject', '=', toBin(subject.id)).executeTakeFirst() as Row | undefined;
     if (!o || o.state !== 'in-approval' || !o.request_id) return;
     const st = (await this.workflow.statuses(db, [fromBin(o.request_id)])).get(fromBin(o.request_id));
     if (!st || st.status === 'in_progress') return;
-    const approved = st.status === 'approved';
+    /* PRC-03: an approval given by anyone who created, edited or submitted the order does not count: it goes back */
+    const trail = await this.workflow.trail(db, fromBin(o.request_id)) as { history?: { action: string; actor: string }[] } | null;
+    const selfApproved = st.status === 'approved' && (trail?.history ?? []).some((h) => h.action === 'approve' && this.hands(o).includes(h.actor));
+    const approved = st.status === 'approved' && !selfApproved;
     const u = await db.updateTable('prc_orders').set((eb) => ({ state: approved ? 'approved' : 'returned', approved_at: approved ? new Date() : null, version: eb('version', '+', 1) })).where('id', '=', o.id).where('state', '=', 'in-approval').executeTakeFirst();
     if (Number(u.numUpdatedRows) !== 1) return;
-    await this.audit.record(db, ctx, { action: approved ? 'procurement.order.approved' : 'procurement.order.returned', objectModule: 'procurement', objectType: 'order', objectId: subject.id, projectId: o.project_id ? fromBin(o.project_id) : null, changes: { status: st.status } });
+    await this.audit.record(db, ctx, { action: approved ? 'procurement.order.approved' : 'procurement.order.returned', objectModule: 'procurement', objectType: 'order', objectId: fromBin(o.id), projectId: o.project_id ? fromBin(o.project_id) : null, changes: { status: st.status, selfApproved } });
   }
   /* a change to an approved order: the approved revision is kept, the next one opens as a draft, approved again */
   async reviseOrder(ctx: RequestContext, id: string, b: { reason: string; expectedVersion: number }) {
@@ -318,7 +328,7 @@ export class ProcurementService {
       const lines = await trx.selectFrom('prc_order_lines').selectAll().where('order_id', '=', o.id).orderBy('seq').execute() as Row[];
       await trx.insertInto('prc_order_revisions').values({ id: toBin(uuidv7()), order_id: o.id, revision: Number(cur.revision), snapshot: JSON.stringify({ head: this.orderHead(cur), lines: lines.map((l) => ({ id: fromBin(l.id), description: l.description, unit: l.unit, qty: n(l.qty), unitPrice: n(l.unit_price) })) }),
         reason: b.reason.trim().slice(0, 1000), created_by: toBin(p.me) }).execute();
-      await trx.updateTable('prc_orders').set((eb) => ({ state: 'draft', revision: Number(cur.revision) + 1, revision_reason: b.reason.trim().slice(0, 1000), request_id: null, approved_at: null, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
+      await trx.updateTable('prc_orders').set((eb) => ({ state: 'draft', revision: Number(cur.revision) + 1, revision_reason: b.reason.trim().slice(0, 1000), request_id: null, approval_subject: null, hands: this.withHand(cur, p.me), approved_at: null, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
       await this.audit.record(trx, ctx, { action: 'procurement.order.revised', objectModule: 'procurement', objectType: 'order', objectId: id, changes: { from: Number(cur.revision), reason: b.reason.trim() } });
     });
   }
@@ -334,12 +344,12 @@ export class ProcurementService {
 
   /* ---------------------------------------------------------------- for inventory's receipts against an order */
   /* the approved order and its lines, locked in the receipt's transaction: the price and what is left to receive */
-  async lockForReceipt(trx: Kysely<any>, orderId: Buffer, lineIds: Buffer[]): Promise<{ order: { legalEntityId: string; projectId: string | null; supplierCode: string; supplierName: string | null; currency: string; buyer: string | null; number: string | null; state: string }; lines: Map<string, { itemId: string | null; unitPrice: number; left: number }> }> {
+  async lockForReceipt(trx: Kysely<any>, orderId: Buffer, lineIds: Buffer[]): Promise<{ order: { legalEntityId: string; projectId: string | null; supplierCode: string; supplierName: string | null; currency: string; buyer: string | null; hands: string[]; number: string | null; state: string }; lines: Map<string, { itemId: string | null; unitPrice: number; left: number }> }> {
     const o = await trx.selectFrom('prc_orders').selectAll().where('id', '=', orderId).forUpdate().executeTakeFirst() as Row | undefined;
     if (!o) throw invalid('orderId', 'unknown', 'Unknown order');
     const ls = lineIds.length ? await trx.selectFrom('prc_order_lines').selectAll().where('order_id', '=', orderId).where('id', 'in', lineIds).orderBy('id').forUpdate().execute() as Row[] : [];
     return {
-      order: { legalEntityId: fromBin(o.legal_entity_id), projectId: o.project_id ? fromBin(o.project_id) : null, supplierCode: o.supplier_code, supplierName: o.supplier_name ?? null, currency: o.currency, buyer: o.created_by ? fromBin(o.created_by) : null, number: o.number ?? null, state: o.state },
+      order: { legalEntityId: fromBin(o.legal_entity_id), projectId: o.project_id ? fromBin(o.project_id) : null, supplierCode: o.supplier_code, supplierName: o.supplier_name ?? null, currency: o.currency, buyer: o.created_by ? fromBin(o.created_by) : null, hands: this.hands(o), number: o.number ?? null, state: o.state },
       lines: new Map(ls.map((l) => [fromBin(l.id), { itemId: l.item_id ? fromBin(l.item_id) : null, unitPrice: n(l.unit_price), left: n(l.qty) - n(l.received_qty) }])),
     };
   }

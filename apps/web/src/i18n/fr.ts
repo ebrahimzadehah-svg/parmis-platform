@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    'over-return': 'Plus que ce qui reste à retourner sur cette ligne.', 'future-date': 'Un bon de stock n’est pas daté dans le futur.', 'backdated': 'Daté avant le dernier mouvement de ses articles : datez-le ce jour-là ou après.', 'returned': 'Une partie a été retournée : contre-passez d’abord le retour.', 'stock-held': 'Un entrepôt qui détient du stock reste dans son projet : transférez d’abord le stock.', 'over-order': 'Plus que ce qui reste à recevoir sur la commande.',
     'negative-stock': 'Stock insuffisant pour ce bon : l’entrepôt détient moins que ce qu’il fait sortir.', 'duplicate-code': 'Ce code est déjà utilisé.',
     'pos-open-receipts': "Le code et le compte d'attente ne peuvent changer tant que ce terminal a des encaissements non remis.", 'pos-reversed': "Cette remise est déjà contre-passée.", 'pos-reconciled': "La ligne bancaire de cette remise est rapprochée : annulez d'abord le rapprochement.", 'pos-settled': 'Un encaissement n’est plus un encaissement ouvert de ce terminal (peut-être remis entre-temps). Actualisez la page.', 'netting-over-receivable': 'Le montant dépasse ce que le tiers nous doit.', 'netting-over-payable': 'Le montant dépasse ce que nous devons au tiers.', 'netting-over-invoice': 'Le montant d’une facture dépasse son reste dû.', 'netting-over-amount': 'Les factures d’un côté dépassent le montant.', 'netting-amount': 'Le montant doit être positif.',
     'cheque-leaf': 'Ce numéro n’est pas une formule libre d’un chéquier ouvert de cette banque.', 'duplicate-sayad': 'Un chèque avec cet identifiant Sayad est déjà enregistré.', 'book-overlap': 'Ces formules chevauchent un autre chéquier de cette banque.',
@@ -615,6 +616,7 @@ export const fr: Dict = {
     aging: 'Balance âgée', receivables: 'Clients', payables: 'Fournisseurs', at: 'Au', nothingOpen: 'Rien d’ouvert.', buckets: { current: 'Non échu', '1-30': '1–30 jours', '31-60': '31–60', '61-90': '61–90', '90+': '90+' }, total: 'Total',
   },
   inv: {
+    returnHelp: 'Retourne des lignes de {n} à leur propre coût ; seule la quantité se choisit.', returnable: '{n} {u} retournables', returnReason: 'Pourquoi ce retour ?', 
     title: 'Entrepôts et stocks', sub: 'Entrepôts, articles, entrées et sorties, le stock et sa fiche, valorisés au coût moyen pondéré.',
     warehouses: 'Entrepôts', items: 'Articles', newWarehouse: 'Nouvel entrepôt', newItem: 'Nouvel article', editItem: 'Modifier l’article', create: 'Créer', search: 'Rechercher un article',
     noWarehouse: 'Aucun entrepôt', noWarehouseHelp: 'Créez le premier entrepôt d’une entité juridique ou d’un projet.', noRight: 'Vous n’avez pas le droit de le paramétrer ; demandez au responsable des stocks.',

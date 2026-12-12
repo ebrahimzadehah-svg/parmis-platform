@@ -5140,6 +5140,7 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const stamp = Date.now();
     const tid = await platform.createTenant({ slug: `selftest-inv-${stamp}`, displayName: 'Selftest inventory', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
     tenants.push(tid);
+    const tdbI = database.tenant(systemContext('selftest', 'inventory', tid));
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
     const user = async (label: string) => { const email = `selftest+inv${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `INV ${label}`, `${randomToken(18)} long enough`); };
     const [admin, keeper, mgr, acc, outsider] = [await user('admin'), await user('keeper'), await user('mgr'), await user('acc'), await user('out')];
@@ -5236,7 +5237,7 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     await company.activate(tid, buyer, []); await company.activate(tid, pmgr, []);
     const members3 = await company.listMembers(sys);
     const mid3 = (u: string) => members3.find((m) => m.userId === u)!.id;
-    for (const [u, r] of [[buyer, 'buyer'], [pmgr, 'procurement-manager'], [pmgr, 'project-manager']] as const) await company.assignRole(sys, { membershipId: mid3(u), roleKey: r, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    for (const [u, r] of [[buyer, 'buyer'], [pmgr, 'procurement-manager']] as const) await company.assignRole(sys, { membershipId: mid3(u), roleKey: r, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
     await app.get(RoleTemplateService).sync(tid);
     const rq = await prc.createRequisition(ctxOf(keeper), { legalEntityId: le, projectId: pA, neededOn: '2026-07-01', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 50 }] });
     const rqv = async () => (await prc.requisition(ctxOf(keeper), rq.id)).requisition.version;
@@ -5249,8 +5250,10 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const sub = await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
     const rid = (await ov()).requestId!;
     const buyerDecides = await slug((async () => { const st = await wf.get(ctxOf(buyer), rid, buyer); await wf.act(ctxOf(buyer), { requestId: rid, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); })());
-    for (let k2 = 0; k2 < 3; k2++) { const st = await wf.get(ctxOf(pmgr), rid, pmgr); if (st.status !== 'in_progress') break; await wf.act(ctxOf(pmgr), { requestId: rid, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); }
-    await prc.onRequestClosed(sys, { module: 'procurement', type: 'order', id: po.id });
+    const approveAs = async (u: string, requestId: string) => { for (let k2 = 0; k2 < 3; k2++) { const st = await wf.get(ctxOf(u), requestId, u); if (st.status !== 'in_progress') break; await wf.act(ctxOf(u), { requestId, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); } };
+    const closeOf = async () => { const o = await tdbI.selectFrom('prc_orders').select('approval_subject').where('id', '=', toBin(po.id)).executeTakeFirstOrThrow(); await prc.onRequestClosed(sys, { module: 'procurement', type: 'order', id: fromBinId(o.approval_subject as Buffer) }); };
+    await approveAs(pmgr, rid);
+    await closeOf();
     const appr = await ov();
     const lockedEdit = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 60, unitPrice: 20 }], expectedVersion: appr.version }));
     record('procurement: a requisition is approved by someone other than who asked; an order of 1,000 goes through its approval route, never decided by its buyer, and is locked once approved (INVENTORY-PURCHASING P-02, P-04)',
@@ -5268,6 +5271,26 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     record('procurement: 30 of 50 received against the order at its price of 20 (600); 25 more is beyond what is left; a revision opens as rev 1, the approved one kept, and a line never goes below the 30 received',
       g1doc.lines[0]?.unitCost === 20 && g1doc.lines[0]?.value === 600 && over === 'over-order' && after.lines[0]?.receivedQty === 30 && rev.revision === 1 && rev.state === 'draft' && rev.revisions.length === 1 && below === 'validation',
       JSON.stringify({ price: g1doc.lines[0]?.unitCost, value: g1doc.lines[0]?.value, over, received: after.lines[0]?.receivedQty, rev: [rev.revision, rev.state, rev.revisions.length], below }));
+    /* internal audit PRC-01, PRC-03, PRC-05: the revision is approved again; a received line keeps its price; a manager who edited the order is no approver; who edited it does not receive it */
+    const priceChange = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ id: line.id, itemId: cem, description: 'Cement', unit: 'bag', qty: 40, unitPrice: 25 }], expectedVersion: rev.version }));
+    await prc.updateOrder(ctxOf(pmgr), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ id: line.id, itemId: cem, description: 'Cement', unit: 'bag', qty: 40, unitPrice: 20 }], expectedVersion: rev.version });
+    await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    await approveAs(pmgr, (await ov()).requestId!);
+    await closeOf();
+    const editorApproved = (await ov()).state;
+    await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    const [mgr2] = [await user('mgr2')];
+    await company.activate(tid, mgr2, []);
+    const m4 = await company.listMembers(sys);
+    await company.assignRole(sys, { membershipId: m4.find((m) => m.userId === mgr2)!.id, roleKey: 'procurement-manager', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await approveAs(mgr2, (await ov()).requestId!);
+    await closeOf();
+    const rev1 = await ov();
+    await company.assignRole(sys, { membershipId: m4.find((m) => m.userId === pmgr)!.id, roleKey: 'storekeeper', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    const editorReceives = await slug(post(pmgr, { warehouseId: w2, kind: 'receipt', docDate: '2026-07-04', orderId: po.id, lines: [{ itemId: cem, qty: 5, orderLineId: line.id }] }));
+    record('procurement (internal audit PRC-01, PRC-03, PRC-05): a received line keeps its price; a revision edited by a procurement manager is not approved by him (it goes back); approved by another, rev 1 is approved with 40 bags; who edited the order does not receive it',
+      priceChange === 'validation' && editorApproved === 'returned' && rev1.state === 'approved' && rev1.revision === 1 && rev1.lines[0]?.qty === 40 && editorReceives === 'permission-denied',
+      JSON.stringify({ priceChange, editorApproved, rev1: [rev1.state, rev1.revision, rev1.lines[0]?.qty], editorReceives }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

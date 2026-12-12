@@ -39,6 +39,11 @@ function post(d) {
     if (d.kind === 'receipt' || d.kind === 'return-in') {
       const r = dom.stockIn(b, l.qty, l.unitCost ?? (b.qty > 0 ? b.value / b.qty : 0), 0);
       next.set(key(d.warehouseId, l.itemId), r.balance); moves.push({ w: d.warehouseId, l, kind: d.kind, value: r.value, balance: r.balance });
+    } else if (d.kind === 'return-supplier') {
+      const out = Math.abs(b.qty - l.qty) < 1e-9 ? b.value : Math.round(l.qty * l.unitCost);
+      if (l.qty > b.qty || out > b.value) { short.push(`negative-stock:${l.itemId}`); continue; }
+      const nb = { qty: b.qty - l.qty, value: b.qty - l.qty === 0 ? 0 : b.value - out };
+      next.set(key(d.warehouseId, l.itemId), nb); moves.push({ w: d.warehouseId, l, kind: 'return-supplier', value: out, balance: nb });
     } else {
       const r = dom.stockOut(b, l.qty, 0);
       if (r.problem) { short.push(`negative-stock:${l.itemId}`); continue; }
@@ -91,10 +96,13 @@ export function inventoryRoutes() {
       const b = body(raw);
       if (b.kind === 'receipt' && !b.reason?.trim()) return problem(400, 'validation', 'A receipt without an order says why');
       if ((b.kind === 'issue' || b.kind === 'return-in') && !b.projectId) return problem(400, 'validation', 'An issue goes to a project');
+      /* INV-05, INV-06: a return names its source line */
+      if ((b.kind === 'return-in' || b.kind === 'return-supplier') && b.lines.some((l) => !S.lines.find((x) => x.id === l.sourceLineId))) return problem(400, 'validation', 'A return names the line it returns');
+      if (b.kind === 'scrap' && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.stock.adjust');
       const d = { id: nid('d'), legalEntityId: LE, warehouseId: b.warehouseId, toWarehouseId: b.toWarehouseId ?? null, kind: b.kind, number: null, docDate: b.docDate, projectId: b.projectId ?? null, activityId: null, partyCode: null, partyName: b.partyName ?? null,
         orderId: null, deliveryRef: null, reason: b.reason ?? null, note: null, state: 'draft', postedAt: null, reversesId: null, reversedById: null, voucherId: null, version: 1 };
       S.docs.push(d);
-      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, unitCost: l.unitCost ?? null, value: null, note: null });
+      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, unitCost: b.kind === 'receipt' ? l.unitCost ?? null : null, value: null, note: null, sourceLineId: l.sourceLineId ?? null, returnedQty: 0 });
       return [201, { id: d.id }];
     }],
     ['GET', /^\/inventory\/documents\/[^/]+$/, (u) => { const d = S.docs.find((x) => x.id === u.split('/')[3]); if (!d) return problem(404, 'not-found', 'Not found'); return [200, { document: docView(d), warehouse: { ...S.whs.find((w) => w.id === d.warehouseId), can: can() }, currency: 'IRR' }]; }],
@@ -102,7 +110,11 @@ export function inventoryRoutes() {
       const d = S.docs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       if (d.state !== 'draft') return problem(409, 'invalid-state', 'Already posted or cancelled');
       if (b.expectedVersion !== d.version) return problem(409, 'version-conflict', 'Changed meanwhile');
+      /* INV-10: in the mock one person drafts and posts; the storekeeper may not post his own receipt without an order */
+      if (d.kind === 'receipt' && !d.orderId && S.role !== 'manager') return problem(403, 'permission-denied', 'A receipt without an order is posted by someone other than who drafted it');
+      for (const l of S.lines.filter((x) => x.documentId === d.id && x.sourceLineId)) { const src = S.lines.find((x) => x.id === l.sourceLineId); if (l.qty > src.qty - (src.returnedQty ?? 0)) return problem(409, 'over-return', 'More than is left to return on that line', [`over-return:${src.id}`]); l.unitCost = src.value / src.qty; }
       const short = post(d);
+      if (!short) for (const l of S.lines.filter((x) => x.documentId === d.id && x.sourceLineId)) { const src = S.lines.find((x) => x.id === l.sourceLineId); src.returnedQty = (src.returnedQty ?? 0) + l.qty; }
       if (short) return problem(409, 'negative-stock', 'Not enough stock for this document', short);
       return [200, { number: d.number, voucherId: d.voucherId }];
     }],

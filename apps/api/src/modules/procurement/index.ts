@@ -15,13 +15,12 @@ export const procurementModule: PaxModule = {
   controllers: [ProcurementController],
   providers: [ProcurementService],
   migrations: { '0154_procurement_core': procurementCore },
-  /* the procurement manager approves; above the company's threshold "order-large" the project manager too (a threshold
-     not set makes the stage run: the safe direction); the company may change the route */
+  /* PRC-02: the procurement manager approves; the company adds stages and amount thresholds in its route (a stage with a
+     threshold not set would always run, and a stage of a role without procurement.order.approve would stall) */
   requestTypes: [{
     key: ORDER_REQUEST, money: true, approvePermission: 'procurement.order.approve',
     template: { name: 'Purchase order', version: { thresholds: {}, options: { merge: true, same: true, allowSelfWhenNoOther: false }, stages: [
       { key: 'procurement', name: 'Procurement manager', kind: 'approve', completion: 'one', groups: [{ label: 'Procurement manager', resolver: 'role:procurement-manager' }], slaDays: 2 },
-      { key: 'pm', name: 'Project manager (large orders)', kind: 'approve', completion: 'one', groups: [{ label: 'Project manager', resolver: 'role:project-manager' }], slaDays: 2, condition: { field: 'amount', op: 'gt', threshold: 'order-large' } },
     ] } },
   }],
   eventHandlers: {

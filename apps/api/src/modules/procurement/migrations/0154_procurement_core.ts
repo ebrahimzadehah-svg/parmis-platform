@@ -51,6 +51,10 @@ export const procurementCore: Migration = {
         .addColumn('note', 'text')
         .addColumn('total', amount, (c) => c.notNull().defaultTo(0))
         .addColumn('request_id', UUID)
+        /* PRC-01: each submission is its own approval subject (a revision is approved again) */
+        .addColumn('approval_subject', UUID)
+        /* PRC-03: who created, edited or submitted it: none of them approves or receives it */
+        .addColumn('hands', 'json')
         .addColumn('approved_at', INSTANT)
         .addColumn('revision_reason', 'varchar(1000)')
         .addUniqueConstraint('uq_prc_order_number', ['tenant_id', 'legal_entity_id', 'number'])).execute();

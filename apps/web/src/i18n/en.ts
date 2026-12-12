@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    'over-return': 'More than is left to return on that line.', 'future-date': 'A stock document is not dated in the future.', 'backdated': 'Dated before the last move of its items: date it on or after that day.', 'returned': 'Part of it was returned: reverse the return first.', 'stock-held': 'A warehouse that holds stock stays in its project: transfer the stock first.', 'over-order': 'More than is left to receive on the order.',
     'negative-stock': 'Not enough stock for this document: the warehouse holds less than it takes out.', 'duplicate-code': 'This code is already used.',
     'pos-open-receipts': "The code and the clearing account cannot change while this terminal has unsettled receipts.", 'pos-reversed': "This settlement is reversed already.", 'pos-reconciled': "The bank line of this settlement is reconciled: undo the match first.", 'pos-settled': 'A receipt is no longer an open receipt of this terminal (perhaps settled meanwhile). Refresh the page.', 'netting-over-receivable': 'The amount is more than the party owes us.', 'netting-over-payable': 'The amount is more than we owe the party.', 'netting-over-invoice': 'An invoice amount is more than what it still owes.', 'netting-over-amount': 'The invoices of one side add up to more than the amount.', 'netting-amount': 'The amount must be positive.',
     'cheque-leaf': 'This number is not a free leaf of an open cheque book of this bank.', 'duplicate-sayad': 'A cheque with this Sayad ID is already recorded.', 'book-overlap': 'These leaves overlap another cheque book of this bank.',
@@ -613,6 +614,7 @@ export const en = {
     aging: 'Aging', receivables: 'Receivables', payables: 'Payables', at: 'At', nothingOpen: 'Nothing open.', buckets: { current: 'Not due', '1-30': '1–30 days', '31-60': '31–60', '61-90': '61–90', '90+': '90+' }, total: 'Total',
   },
   inv: {
+    returnHelp: 'Returns lines of {n} at their own cost; only the quantity is chosen.', returnable: '{n} {u} can be returned', returnReason: 'Why is it returned?', 
     title: 'Warehouse and inventory', sub: 'Warehouses, items, receipts and issues, the stock and its card, valued at the moving average.',
     warehouses: 'Warehouses', items: 'Items', newWarehouse: 'New warehouse', newItem: 'New item', editItem: 'Edit the item', create: 'Create', search: 'Search items',
     noWarehouse: 'No warehouse yet', noWarehouseHelp: 'Create the first warehouse of a legal entity or a project.', noRight: 'You have no right to set this up; ask the inventory manager.',
