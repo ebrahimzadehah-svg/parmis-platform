@@ -433,7 +433,7 @@ export class FinanceService {
       if (v && v.state !== 'draft' && v.state !== 'note' && v.state !== 'void') throw new ProblemException(409, 'opening-locked', 'The opening voucher is checked or posted; reverse it to change it');
       if (v && v.state !== 'void') {
         const hist = JSON.stringify([...json<unknown[]>(v.history, []), { at: new Date().toISOString(), by: r.me, step: 'draft', note: 'opening balances replaced' }].slice(-60));
-        await trx.updateTable('fin_vouchers').set((eb) => ({ total: check.debit, history: hist, editors: JSON.stringify([...new Set([...json<string[]>(v.editors, []), r.me])].slice(-20)), updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+        await trx.updateTable('fin_vouchers').set((eb) => ({ total: check.debit, history: hist, editors: JSON.stringify([...new Set([...json<string[]>(v.editors, []), r.me])]), updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
         await this.insertLines(trx, fromBin(v.id), le, lines);
         await this.audit.record(trx, ctx, { action: 'finance.opening.changed', objectModule: 'finance', objectType: 'voucher', objectId: fromBin(v.id), changes: { entity: le, total: check.debit, lines: lines.length } });
         return { id: fromBin(v.id) };
@@ -484,7 +484,7 @@ export class FinanceService {
       const cur = await trx.selectFrom('fin_vouchers').select(['state', 'version', 'editors']).where('id', '=', v.id).forUpdate().executeTakeFirst();
       if (!cur || Number(cur.version) !== Number(v.version) || (cur.state !== 'note' && cur.state !== 'draft')) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       /* A-03: who changed the lines counts as their author for the self-posting rule */
-      const editors = [...new Set([...json<string[]>(cur.editors, []), r.me])].slice(-20);
+      const editors = [...new Set([...json<string[]>(cur.editors, []), r.me])];
       const u = await trx.updateTable('fin_vouchers').set((eb) => ({ date: b.date, description: b.description ?? null, reference: b.reference ?? null, total: check.debit, editors: JSON.stringify(editors), updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', v.id).where('version', '=', Number(v.version)).executeTakeFirst();
       if (Number(u.numUpdatedRows) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       await this.insertLines(trx, id, le, lines);
