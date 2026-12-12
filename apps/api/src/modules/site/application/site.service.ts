@@ -166,8 +166,13 @@ export class SiteService {
      office lists), with their hours; for the attendance of the HR module. Only members and employees on record
      (user ids or "emp:…"); names typed freely are counted apart. Never shown to a person. */
   async approvedAttendance(db: Kysely<any>, reportId: string): Promise<{ date: string; projectId: string; people: { ref: string; hours: number | null }[]; unnamed: number } | null> {
-    const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id', 'status', 'content']).where('id', '=', toBin(reportId)).executeTakeFirst();
+    const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id', 'status', 'content', 'day_id']).where('id', '=', toBin(reportId)).executeTakeFirst();
     if (!r || r.status !== 'approved') return null;
+    /* ADR-091: in day mode a report counts for attendance only once its site day is approved */
+    if ((await this.dayMode(db, fromBin(r.project_id))) === 'day') {
+      const d = r.day_id ? await db.selectFrom('site_days').select('state').where('id', '=', r.day_id).executeTakeFirst() : null;
+      if (d?.state !== 'approved') return null;
+    }
     const c = json<DailyReportContent>(r.content);
     const REF = /^(emp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const hours = new Map<string, number>(); let unnamed = 0;
@@ -691,7 +696,7 @@ export class SiteService {
       await trx.updateTable('site_days').set((eb) => ({ state: 'open', approved_by: null, approved_at: null, note: `${d.note ? `${d.note} · ` : ''}reopened: ${b.reason.trim()}`.slice(0, 2000), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', d.id).execute();
       const rows = await trx.selectFrom('site_daily_reports').selectAll().where('day_id', '=', d.id).where('status', '=', 'approved').execute() as Row[];
       for (const r of rows) await this.publishProgress(ctx, trx, r, me);
-      await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim() } });
+      await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim(), reports: rows.map((r) => fromBin(r.id)) } });
     });
   }
   /* the project's mode (ADR-091), by whoever keeps the site settings */
