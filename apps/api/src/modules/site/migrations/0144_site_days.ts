@@ -29,11 +29,13 @@ export const siteDays: Migration = {
         /* 'unit': each approved unit report feeds progress (S-1/S-2); 'day': only the approved site day does (ADR-091) */
         .addColumn('day_mode', 'varchar(8)', (c) => c.notNull())
         .addUniqueConstraint('uq_site_project_settings', ['tenant_id', 'project_id'])).execute();
-      /* the projects that already report keep today's behaviour until someone changes it */
-      await sql`INSERT INTO site_project_settings (tenant_id, id, project_id, day_mode, created_at, updated_at, version)
-        SELECT u.tenant_id, UNHEX(REPLACE(UUID(), '-', '')), u.project_id, 'unit', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), 1
-        FROM (SELECT DISTINCT tenant_id, project_id FROM site_report_units) u`.execute(db);
     }
+    /* the projects that already report keep today's behaviour until someone changes it (audit SD-07: re-entrant, only the
+       projects without a setting) */
+    await sql`INSERT INTO site_project_settings (tenant_id, id, project_id, day_mode, created_at, updated_at, version)
+      SELECT u.tenant_id, UNHEX(REPLACE(UUID(), '-', '')), u.project_id, 'unit', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), 1
+      FROM (SELECT DISTINCT tenant_id, project_id FROM site_report_units) u
+      WHERE NOT EXISTS (SELECT 1 FROM site_project_settings s WHERE s.tenant_id = u.tenant_id AND s.project_id = u.project_id)`.execute(db);
   },
   async down(db) {
     if (await hasTable(db, 'site_project_settings')) await db.schema.dropTable('site_project_settings').execute();
