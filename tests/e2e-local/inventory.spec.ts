@@ -92,10 +92,25 @@ test('the inventory manager reverses a posted document at the same values; a sto
   await page.goto('/?lang=en#/inventory/w/w1');
   await expect(page.locator('[data-stock-row="CEM"]')).toHaveCount(0);
   await expect(page.locator('[data-documents]')).toContainText('Reversed');
-  /* a storekeeper: no reverse, no new warehouse */
-  await request.post(api(baseURL, '/__e2e/inv/role'), { data: { role: 'keeper' } });
+  /* a storekeeper: no reverse, no new warehouse, and his own receipt without an order is posted by someone else (INV-10) */
   await receive(page, '10', '10');
+  const posted = page.url();
+  await request.post(api(baseURL, '/__e2e/inv/role'), { data: { role: 'keeper' } });
+  await page.goto(posted);
+  await page.reload();
+  await expect(page.locator('[data-doc-state="posted"]')).toBeVisible();
   await expect(page.locator('[data-reverse]')).toHaveCount(0);
+  await page.goto('/?lang=en#/inventory/w/w1');
+  await page.locator('[data-new-receipt]').click();
+  const r = page.getByRole('dialog');
+  await r.getByLabel('Why without an order?').fill('Local purchase');
+  await r.getByLabel('Item 1').selectOption({ label: 'CEM · سیمان تیپ ۲ (کیسه)' });
+  await r.getByLabel('Quantity').fill('5');
+  await r.getByLabel('Unit price').fill('10');
+  await r.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('[data-post]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Post' }).click();
+  await expect(page.getByRole('dialog').getByText(/someone other than|not allowed|permission/i).first()).toBeVisible();
   await page.goto('/?lang=en#/inventory');
   await expect(page.locator('[data-new-warehouse]')).toHaveCount(0);
   void url;
@@ -113,4 +128,39 @@ test('in Persian on a phone: the stock and the document read right to left and s
     const box = await page.locator(sel).boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390).toBeTruthy();
   }
+});
+
+/* INV-04 (internal audit): a storekeeper, who may not set up warehouses, still chooses the project an issue goes to */
+test('a storekeeper issues to a project from the central warehouse', async ({ page, request, baseURL }) => {
+  await receive(page, '100', '10');
+  await request.post(api(baseURL, '/__e2e/inv/role'), { data: { role: 'keeper' } });
+  await page.goto('/?lang=en#/inventory/w/w1');
+  await page.locator('[data-new-issue]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Project').selectOption({ label: 'A · برج مسکونی الف' });
+  await dlg.getByLabel('Item 1').selectOption({ label: 'CEM · سیمان تیپ ۲ (کیسه)' });
+  await dlg.getByLabel('Quantity').fill('10');
+  await expect(dlg.getByRole('button', { name: 'Save as draft' })).toBeEnabled();
+  await dlg.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('[data-post]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Post' }).click();
+  await expect(page.locator('[data-doc-state="posted"]')).toBeVisible();
+});
+
+/* INV-05 (internal audit): a return to the supplier starts from its receipt, leaves at that receipt's price, and never beyond it */
+test('a return to the supplier from its receipt, at its price, capped at what was received', async ({ page }) => {
+  await receive(page, '10', '100');
+  await receive(page, '10', '200');
+  await page.locator('[data-return-supplier]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Quantity CEM').fill('11');
+  await expect(dlg.getByRole('button', { name: 'Save as draft' })).toBeDisabled();
+  await dlg.getByLabel('Quantity CEM').fill('10');
+  await dlg.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('[data-post]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Post' }).click();
+  await expect(page.locator('[data-doc-state="posted"]')).toBeVisible();
+  await expect(page.locator('[data-line="CEM"]')).toContainText('2,000');
+  await page.goto('/?lang=en#/inventory/w/w1');
+  await expect(page.locator('[data-stock-row="CEM"]')).toContainText('1,000');
 });

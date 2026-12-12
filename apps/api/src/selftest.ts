@@ -5253,7 +5253,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
    goes below zero, also for two issues posted at once; a transfer moves the value whole; a reversal puts back the same
    values (approved by the inventory manager, not the storekeeper); the balance is always the sum of its moves */
 async function inventorySelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['inventory', 'finance'];
+  const keys = ['inventory', 'finance', 'procurement'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -5264,11 +5264,14 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
     const { FinanceService } = await import('./modules/finance/public-api');
     const { InventoryService } = await import('./modules/inventory/public-api');
+    const { ProcurementService } = await import('./modules/procurement/public-api');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
     const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
-    const fin = app.get(FinanceService); const inv = app.get(InventoryService);
+    const fin = app.get(FinanceService); const inv = app.get(InventoryService); const prc = app.get(ProcurementService); const wf = app.get(WorkflowService);
     const stamp = Date.now();
     const tid = await platform.createTenant({ slug: `selftest-inv-${stamp}`, displayName: 'Selftest inventory', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
     tenants.push(tid);
+    const tdbI = database.tenant(systemContext('selftest', 'inventory', tid));
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
     const user = async (label: string) => { const email = `selftest+inv${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `INV ${label}`, `${randomToken(18)} long enough`); };
     const [admin, keeper, mgr, acc, outsider] = [await user('admin'), await user('keeper'), await user('mgr'), await user('acc'), await user('out')];
@@ -5292,12 +5295,17 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const { id: w2 } = await inv.saveWarehouse(ctxOf(mgr), null, { legalEntityId: le, projectId: pA, code: 'wh2', name: 'Site store', kind: 'site' });
     const outsiderSees = await slug(inv.stock(ctxOf(outsider), w1));
     const dv = async (id: string) => (await inv.document(ctxOf(mgr), id)).document.version;
-    const post = async (u: string, b: Parameters<typeof inv.createDocument>[1]) => { const { id } = await inv.createDocument(ctxOf(u), b); return { id, ...(await inv.post(ctxOf(u), id, await dv(id))) }; };
+    /* DEF-145 (INV-10): a receipt without an order is drafted by the storekeeper and posted by someone else (the inventory manager here) */
+    const post = async (u: string, b: Parameters<typeof inv.createDocument>[1]) => { const { id } = await inv.createDocument(ctxOf(u), b); const poster = b.kind === 'receipt' && !b.orderId && u === keeper ? mgr : u; return { id, ...(await inv.post(ctxOf(poster), id, await dv(id))) }; };
     const lineSet = (v: { lines: { account: string; debit: string; credit: string }[] } | null) => (v?.lines ?? []).map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join();
     const noReason = await slug(inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-06-01', lines: [{ itemId: cem, qty: 100, unitCost: 10 }] }));
     const r1 = await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-01', partyName: 'Supplier A', reason: 'Opening purchase before procurement', lines: [{ itemId: cem, qty: 100, unitCost: 10 }] });
     await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-02', reason: 'Second purchase', lines: [{ itemId: cem, qty: 100, unitCost: 14 }] });
     const vr1 = r1.voucherId ? await fin.voucher(ctxOf(acc), r1.voucherId) : null;
+    const own = await inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-06-02', reason: 'Local purchase', lines: [{ itemId: cem, qty: 1, unitCost: 10 }] });
+    const ownPost = await slug(inv.post(ctxOf(keeper), own.id, await dv(own.id)));
+    await inv.cancelDraft(ctxOf(keeper), own.id, await dv(own.id));
+    record('inventory (internal audit INV-10, DEF-145): the storekeeper may not post his own receipt without an order; the inventory manager posts it', ownPost === 'permission-denied', ownPost);
     const i1 = await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-06-03', projectId: pA, lines: [{ itemId: cem, qty: 50 }] });
     const vi1 = i1.voucherId ? await fin.voucher(ctxOf(acc), i1.voucherId) : null;
     const s1 = await inv.stock(ctxOf(keeper), w1);
@@ -5336,6 +5344,90 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
       keeperReverses === 'permission-denied' && again === 'invalid-state' && lineSet(vrv) === '111401:1200:0,511102:0:1200' && s3.items[0]?.qty === 130 && s3.items[0]?.value === 1560
         && check.fromMoves.qty === check.balance.qty && check.fromMoves.value === check.balance.value,
       JSON.stringify({ keeperReverses, again, v: lineSet(vrv), stock: s3.items, check }));
+    /* internal audit INV-01: a receipt reversed after the average moved would leave a negative value: refused */
+    const { id: itm } = await inv.saveItem(ctxOf(mgr), null, { code: 'pipe', name: 'Pipe', unit: 'm' });
+    await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-10', reason: 'probe', lines: [{ itemId: itm, qty: 10, unitCost: 100 }] });
+    const big = await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-10', reason: 'probe', lines: [{ itemId: itm, qty: 10, unitCost: 1000 }] });
+    await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-06-11', projectId: pA, lines: [{ itemId: itm, qty: 5 }] });
+    const bigDoc = (await inv.documents(ctxOf(mgr), { warehouseId: w1 })).items.find((x) => x.id === big.id)!;
+    const revNegative = await slug(inv.reverse(ctxOf(mgr), big.id, { reason: 'Probe of INV-01', expectedVersion: bigDoc.version }));
+    const pipe = (await inv.stock(ctxOf(mgr), w1)).items.find((x) => x.itemId === itm);
+    /* INV-02: a storekeeper of the project only may not move the central warehouse's stock, even naming his project */
+    const [pk, ps] = [await user('pk'), await user('ps')];
+    await company.activate(tid, pk, []); await company.activate(tid, ps, []);
+    const members2 = await company.listMembers(sys);
+    const mid2 = (u: string) => members2.find((m) => m.userId === u)!.id;
+    await company.assignRole(sys, { membershipId: mid2(pk), roleKey: 'storekeeper', scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    await company.assignRole(sys, { membershipId: mid2(ps), roleKey: 'inventory-manager', scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    const projKeeperCentral = await slug(inv.createDocument(ctxOf(pk), { warehouseId: w1, kind: 'issue', docDate: '2026-06-12', projectId: pA, lines: [{ itemId: cem, qty: 1 }] }));
+    const projKeeperSite = await slug(inv.createDocument(ctxOf(pk), { warehouseId: w2, kind: 'issue', docDate: '2026-06-12', projectId: pA, lines: [{ itemId: cem, qty: 1 }] }));
+    /* INV-03: a project's inventory manager may not take the central warehouse into his project; a warehouse holding stock stays where it is */
+    const w1row = (await inv.warehouses(ctxOf(mgr))).items.find((x) => x.id === w1)!;
+    const rehome = await slug(inv.saveWarehouse(ctxOf(ps), w1, { legalEntityId: le, projectId: pA, code: 'WH1', name: 'Central', kind: 'central', expectedVersion: w1row.version }));
+    const moveHeld = await slug(inv.saveWarehouse(ctxOf(mgr), w1, { legalEntityId: le, projectId: pA, code: 'WH1', name: 'Central', kind: 'central', expectedVersion: w1row.version }));
+    record('inventory (internal audit INV-01..03): a receipt reversed after the average moved is refused rather than leave a negative value; a project storekeeper moves no stock of the central warehouse but does in his site store; a project manager of inventory cannot take the central warehouse, and a warehouse holding stock keeps its project',
+      revNegative === 'negative-stock' && pipe?.qty === 15 && pipe?.value === 8250 && projKeeperCentral === 'permission-denied' && projKeeperSite === 'ok' && rehome === 'permission-denied' && moveHeld === 'stock-held',
+      JSON.stringify({ revNegative, pipe, projKeeperCentral, projKeeperSite, rehome, moveHeld }));
+    /* ---------- procurement P0: requisition, order on its approval route, receipts against it (INVENTORY-PURCHASING.md P-02, P-04) ---------- */
+    const [buyer, pmgr] = [await user('buyer'), await user('pmgr')];
+    await company.activate(tid, buyer, []); await company.activate(tid, pmgr, []);
+    const members3 = await company.listMembers(sys);
+    const mid3 = (u: string) => members3.find((m) => m.userId === u)!.id;
+    for (const [u, r] of [[buyer, 'buyer'], [pmgr, 'procurement-manager']] as const) await company.assignRole(sys, { membershipId: mid3(u), roleKey: r, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await app.get(RoleTemplateService).sync(tid);
+    const rq = await prc.createRequisition(ctxOf(keeper), { legalEntityId: le, projectId: pA, neededOn: '2026-07-01', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 50 }] });
+    const rqv = async () => (await prc.requisition(ctxOf(keeper), rq.id)).requisition.version;
+    await prc.submitRequisition(ctxOf(keeper), rq.id, await rqv());
+    const keeperDecides = await slug(prc.decideRequisition(ctxOf(keeper), rq.id, { approve: true, expectedVersion: await rqv() }));
+    await prc.decideRequisition(ctxOf(pmgr), rq.id, { approve: true, expectedVersion: await rqv() });
+    const rqDone = (await prc.requisition(ctxOf(pmgr), rq.id)).requisition;
+    const po = await prc.createOrder(ctxOf(buyer), { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', supplierName: 'Cement Co', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 50, unitPrice: 20 }] });
+    const ov = async () => (await prc.order(ctxOf(buyer), po.id)).order;
+    const sub = await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    const rid = (await ov()).requestId!;
+    const buyerDecides = await slug((async () => { const st = await wf.get(ctxOf(buyer), rid, buyer); await wf.act(ctxOf(buyer), { requestId: rid, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); })());
+    const approveAs = async (u: string, requestId: string) => { for (let k2 = 0; k2 < 3; k2++) { const st = await wf.get(ctxOf(u), requestId, u); if (st.status !== 'in_progress') break; await wf.act(ctxOf(u), { requestId, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); } };
+    const closeOf = async () => { const o = await tdbI.selectFrom('prc_orders').select('approval_subject').where('id', '=', toBin(po.id)).executeTakeFirstOrThrow(); await prc.onRequestClosed(sys, { module: 'procurement', type: 'order', id: fromBinId(o.approval_subject as Buffer) }); };
+    await approveAs(pmgr, rid);
+    await closeOf();
+    const appr = await ov();
+    const lockedEdit = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 60, unitPrice: 20 }], expectedVersion: appr.version }));
+    record('procurement: a requisition is approved by someone other than who asked; an order of 1,000 goes through its approval route, never decided by its buyer, and is locked once approved (INVENTORY-PURCHASING P-02, P-04)',
+      keeperDecides === 'permission-denied' && rqDone.state === 'approved' && !!sub.number && buyerDecides !== 'ok' && appr.state === 'approved' && appr.total === 1000 && lockedEdit === 'version-conflict',
+      JSON.stringify({ keeperDecides, rq: rqDone.state, n: sub.number, buyerDecides, st: appr.state, total: appr.total, lockedEdit }));
+    /* receipts against the order: at its price, never beyond it, not by its buyer; a revision never below what came */
+    const line = appr.lines[0]!;
+    const g1 = await post(keeper, { warehouseId: w2, kind: 'receipt', docDate: '2026-07-02', orderId: po.id, lines: [{ itemId: cem, qty: 30, orderLineId: line.id }] });
+    const g1doc = (await inv.document(ctxOf(keeper), g1.id)).document;
+    const over = await slug(post(keeper, { warehouseId: w2, kind: 'receipt', docDate: '2026-07-03', orderId: po.id, lines: [{ itemId: cem, qty: 25, orderLineId: line.id }] }));
+    const after = await ov();
+    await prc.reviseOrder(ctxOf(buyer), po.id, { reason: 'Supplier can deliver only part', expectedVersion: after.version });
+    const rev = await ov();
+    const below = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ id: line.id, itemId: cem, description: 'Cement', unit: 'bag', qty: 20, unitPrice: 20 }], expectedVersion: rev.version }));
+    record('procurement: 30 of 50 received against the order at its price of 20 (600); 25 more is beyond what is left; a revision opens as rev 1, the approved one kept, and a line never goes below the 30 received',
+      g1doc.lines[0]?.unitCost === 20 && g1doc.lines[0]?.value === 600 && over === 'over-order' && after.lines[0]?.receivedQty === 30 && rev.revision === 1 && rev.state === 'draft' && rev.revisions.length === 1 && below === 'validation',
+      JSON.stringify({ price: g1doc.lines[0]?.unitCost, value: g1doc.lines[0]?.value, over, received: after.lines[0]?.receivedQty, rev: [rev.revision, rev.state, rev.revisions.length], below }));
+    /* internal audit PRC-01, PRC-03, PRC-05: the revision is approved again; a received line keeps its price; a manager who edited the order is no approver; who edited it does not receive it */
+    const priceChange = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ id: line.id, itemId: cem, description: 'Cement', unit: 'bag', qty: 40, unitPrice: 25 }], expectedVersion: rev.version }));
+    await prc.updateOrder(ctxOf(pmgr), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ id: line.id, itemId: cem, description: 'Cement', unit: 'bag', qty: 40, unitPrice: 20 }], expectedVersion: rev.version });
+    await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    await approveAs(pmgr, (await ov()).requestId!);
+    await closeOf();
+    const editorApproved = (await ov()).state;
+    /* the second manager holds the role before the order is submitted (the route is fixed at submission) */
+    const [mgr2] = [await user('mgr2')];
+    await company.activate(tid, mgr2, []);
+    const m4 = await company.listMembers(sys);
+    await company.assignRole(sys, { membershipId: m4.find((m) => m.userId === mgr2)!.id, roleKey: 'procurement-manager', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    await approveAs(mgr2, (await ov()).requestId!);
+    await closeOf();
+    const rev1 = await ov();
+    await company.assignRole(sys, { membershipId: m4.find((m) => m.userId === pmgr)!.id, roleKey: 'storekeeper', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    const editorReceives = await slug(post(pmgr, { warehouseId: w2, kind: 'receipt', docDate: '2026-07-04', orderId: po.id, lines: [{ itemId: cem, qty: 5, orderLineId: line.id }] }));
+    record('procurement (internal audit PRC-01, PRC-03, PRC-05): a received line keeps its price; a revision edited by a procurement manager is not approved by him (it goes back); approved by another, rev 1 is approved with 40 bags; who edited the order does not receive it',
+      priceChange === 'validation' && editorApproved === 'returned' && rev1.state === 'approved' && rev1.revision === 1 && rev1.lines[0]?.qty === 40 && editorReceives === 'permission-denied',
+      JSON.stringify({ priceChange, editorApproved, rev1: [rev1.state, rev1.revision, rev1.lines[0]?.qty], editorReceives }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

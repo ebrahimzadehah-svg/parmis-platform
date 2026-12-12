@@ -19,14 +19,15 @@ type WKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
 interface Can { view: boolean; receive: boolean; issue: boolean; count: boolean; adjust: boolean; settings: boolean }
 interface Wh { id: string; legalEntityId: string; projectId: string | null; code: string; name: string; kind: WKind; status: string; version: number; can: Can }
 interface Item { id: string; code: string; name: string; unit: string; group: string | null; stocked: boolean; status: string; version: number }
-interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean }
+interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean; targets?: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface StockRow { itemId: string; code: string; name: string; unit: string; qty: number; value: number; average: number | null }
 interface DocHead { id: string; kind: Kind; number: string | null; docDate: string; state: 'draft' | 'posted' | 'cancelled'; warehouseId: string; toWarehouseId: string | null; projectId: string | null; partyName: string | null; reason: string | null; reversesId: string | null; reversedById: string | null; voucherId: string | null; version: number }
-interface DocLine { id: string; itemId: string; code: string; name: string; unit: string; qty: number; unitCost: number | null; value: number | null }
+interface DocLine { id: string; itemId: string; code: string; name: string; unit: string; qty: number; unitCost: number | null; value: number | null; returnedQty?: number; sourceLineId?: string | null }
 
 const IN: ReadonlySet<Kind> = new Set(['receipt', 'return-in']);
 const STATE_TONE: Record<string, Tone> = { draft: 'neutral', posted: 'success', cancelled: 'danger' };
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* INV-08: the reader's own day */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫', '.');
 const numOk = (v: string) => /^\d{1,12}(\.\d{1,6})?$/.test(clean(v)) && Number(clean(v)) > 0;
 
@@ -198,8 +199,10 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
   const [party, setParty] = useState(''); const [reason, setReason] = useState('');
   const [lines, setLines] = useState([{ itemId: '', qty: '', unitCost: '' }]);
   const [err, setErr] = useState<string | null>(null);
-  const allowed = KINDS.filter((x) => (IN.has(x) ? warehouse.can.receive : warehouse.can.issue));
-  const projects = (places.data?.projects ?? []).filter((p) => p.legalEntityId === warehouse.legalEntityId);
+  /* returns start from the receipt or issue they return (INV-05, INV-06); scrap needs the inventory manager (INV-10) */
+  const allowed = KINDS.filter((x) => x !== 'return-in' && x !== 'return-supplier' && (x === 'scrap' ? warehouse.can.adjust : IN.has(x) ? warehouse.can.receive : warehouse.can.issue));
+  /* INV-04: the projects one may issue to, not the warehouse set-up places */
+  const projects = (places.data?.targets ?? []).filter((p) => p.legalEntityId === warehouse.legalEntityId);
   const needsProject = kind === 'issue' || kind === 'return-in';
   const linesOk = lines.every((l) => l.itemId && numOk(l.qty) && (kind !== 'receipt' || /^\d{1,15}(\.\d{1,4})?$/.test(clean(l.unitCost))));
   const ok = linesOk && (!needsProject || !!projectId) && (kind !== 'transfer' || !!toWh) && (kind !== 'receipt' || !!reason.trim());
@@ -282,6 +285,7 @@ export function InventoryDocumentPage({ id }: { id: string }) {
   const r = useResource((signal) => api<{ document: DocHead & { lines: DocLine[] }; warehouse: Wh; currency: string }>('GET', `/inventory/documents/${id}`, { signal }), [id], ['inventory']);
   const [confirm, setConfirm] = useState<'post' | 'cancel' | null>(null);
   const [reversing, setReversing] = useState(false);
+  const [returning, setReturning] = useState<'return-in' | 'return-supplier' | null>(null);
   const d = r.data?.document; const w = r.data?.warehouse;
   const may = d && w ? (IN.has(d.kind) ? w.can.receive : w.can.issue) : false;
   const total = d?.lines.reduce((s, l) => s + (l.value ?? (l.unitCost ?? 0) * l.qty), 0) ?? 0;
@@ -295,6 +299,8 @@ export function InventoryDocumentPage({ id }: { id: string }) {
             actions={<div className="flex flex-wrap gap-2">
               {x.state === 'draft' && may && <Button size="sm" onClick={() => setConfirm('post')} data-post><CheckCircle2 className="size-3.5" />{I.post}</Button>}
               {x.state === 'draft' && may && <Button size="sm" variant="ghost" onClick={() => setConfirm('cancel')} data-cancel-draft>{I.cancelDraft}</Button>}
+              {x.state === 'posted' && !x.reversedById && !x.reversesId && x.kind === 'receipt' && warehouse.can.issue && x.lines.some((l) => l.qty > (l.returnedQty ?? 0)) && <Button size="sm" variant="secondary" onClick={() => setReturning('return-supplier')} data-return-supplier><Undo2 className="size-3.5" />{I.docKinds['return-supplier']}</Button>}
+              {x.state === 'posted' && !x.reversedById && !x.reversesId && x.kind === 'issue' && warehouse.can.receive && x.lines.some((l) => l.qty > (l.returnedQty ?? 0)) && <Button size="sm" variant="secondary" onClick={() => setReturning('return-in')} data-return-in><Undo2 className="size-3.5" />{I.docKinds['return-in']}</Button>}
               {x.state === 'posted' && !x.reversedById && !x.reversesId && warehouse.can.adjust && <Button size="sm" variant="ghost" onClick={() => setReversing(true)} data-reverse><Undo2 className="size-3.5" />{I.reverse}</Button>}
             </div>} />
           {(x.reason || x.partyName) && <Panel className="mt-4"><dl className="grid gap-2 text-sm sm:grid-cols-2">{x.partyName && <div><dt className="text-2xs text-fg-2">{I.supplier}</dt><dd>{x.partyName}</dd></div>}{x.reason && <div><dt className="text-2xs text-fg-2">{x.reversesId ? I.reverseReason : I.reasonNoOrder}</dt><dd>{x.reason}</dd></div>}</dl></Panel>}
@@ -315,7 +321,39 @@ export function InventoryDocumentPage({ id }: { id: string }) {
       {d && <ConfirmDialog open={confirm === 'cancel'} onOpenChange={(o) => !o && setConfirm(null)} title={I.cancelDraft} body={I.cancelBody} confirmLabel={I.cancelDraft} danger
         onConfirm={async () => { await api('POST', `/inventory/documents/${id}/cancel`, { body: { expectedVersion: d.version } }); invalidate('inventory'); }} />}
       {d && reversing && <ReverseDialog id={id} version={d.version} onClose={() => setReversing(false)} />}
+      {d && returning && <ReturnDialog source={d} kind={returning} onClose={() => setReturning(null)} />}
     </Shell>
+  );
+}
+
+/* a return names the lines it returns and comes at their cost (INV-05, INV-06): only the quantity is chosen */
+function ReturnDialog({ source, kind, onClose }: { source: DocHead & { lines: DocLine[] }; kind: 'return-in' | 'return-supplier'; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const I = t.inv;
+  const open = source.lines.filter((l) => l.qty > (l.returnedQty ?? 0));
+  const [qty, setQty] = useState<Record<string, string>>(Object.fromEntries(open.map((l) => [l.id, ''])));
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const chosen = open.filter((l) => numOk(qty[l.id] ?? ''));
+  const ok = chosen.length > 0 && chosen.every((l) => Number(clean(qty[l.id]!)) <= l.qty - (l.returnedQty ?? 0) + 1e-9);
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={I.docKinds[kind]} description={fill(I.returnHelp, { n: source.number ?? '' })} submitLabel={I.saveDraft} canSubmit={ok}
+      onSubmit={async () => {
+        setErr(null);
+        try {
+          const res = await api<{ id: string }>('POST', '/inventory/documents', { body: { warehouseId: source.warehouseId, kind, docDate: today(), projectId: kind === 'return-in' ? source.projectId : null, partyName: source.partyName, reason: reason.trim() || null,
+            lines: chosen.map((l) => ({ itemId: l.itemId, qty: Number(clean(qty[l.id]!)), sourceLineId: l.id })) } });
+          invalidate('inventory'); onClose(); navigate(`/inventory/d/${res.id}`);
+        } catch (e) { setErr(errorText(t, e)); throw e; }
+      }}>
+      <div className="grid gap-2" data-return-lines>{open.map((l) => (
+        <div key={l.id} className="grid grid-cols-[1fr_7rem] items-end gap-2" data-return-line={l.code}>
+          <p className="text-sm"><span className="num font-medium" dir="ltr">{l.code}</span> · {l.name}<span className="block text-2xs text-fg-2">{fill(I.returnable, { n: fmt.qty(l.qty - (l.returnedQty ?? 0)), u: l.unit })}</span></p>
+          <TextField label={`${I.qty} ${l.code}`} value={qty[l.id] ?? ''} onChange={(v) => setQty((q) => ({ ...q, [l.id]: v }))} inputMode="numeric" dir="ltr" />
+        </div>))}</div>
+      <TextField label={I.returnReason} value={reason} onChange={setReason} optional maxLength={1000} />
+      {err && <p className="text-sm text-danger" role="alert">{err}</p>}
+    </FormDialog>
   );
 }
 
