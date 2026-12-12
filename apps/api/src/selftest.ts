@@ -881,9 +881,9 @@ async function consoleSelftest(database: Database, mig: Kysely<any>, staffIds: s
     const tid = run.tenantId as string;
     const cat = (await call('GET', '/v1/console/catalogue', { token: ok })).json();
     record('catalogue: product families, planned modules and draft example bundles are listed',
-      cat.families?.length >= 14 && cat.modules?.some((m: { key: string; availability: string; hasCode: boolean }) => m.key === 'inventory' && m.availability === 'planned' && !m.hasCode)
+      cat.families?.length >= 14 && cat.modules?.some((m: { key: string; availability: string; hasCode: boolean }) => m.key === 'manufacturing' && m.availability === 'planned' && !m.hasCode)
       && cat.items?.filter((i: { code: string; status: string }) => i.code.startsWith('pax-') && i.status === 'draft').length >= 12);
-    record('catalogue: a module without code cannot be released', (await call('PUT', '/v1/console/catalogue/modules/inventory', { token: ok, body: { availability: 'ga', reason: 'selftest' } })).statusCode === 409);
+    record('catalogue: a module without code cannot be released', (await call('PUT', '/v1/console/catalogue/modules/manufacturing', { token: ok, body: { availability: 'ga', reason: 'selftest' } })).statusCode === 409);
     record('catalogue: a public bundle naming unreleased modules cannot be sold', (await call('PUT', '/v1/console/catalogue/items/pax-epc/status', { token: ok, body: { status: 'active', reason: 'selftest' } })).statusCode === 409);
     record('catalogue: an item naming an unknown module is refused', (await call('POST', '/v1/console/catalogue/items', { token: ok, body: { code: `selftest-bad-${Date.now()}`, kind: 'bundle', name: { en: 'Bad' }, content: { modules: ['no-such-module'] } } })).statusCode === 400);
     const plan = `selftest-plan-${Date.now()}`; made.items.push(plan);
@@ -4484,7 +4484,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
     const reg1 = await eng.register(ctxOf(dcc), pA);
     record('engineering: sending gives the transmittal its number, issues the revision for approval and sets the answer date (14 days); it is not yet usable for construction (ADR-089)',
       s1.number === 'EP-TR-0001' && t1v.state === 'sent' && t1v.dueOn === '2026-03-15' && reg1.items.find((x) => x.id === doc.id)!.current?.purpose === 'IFA' && ['with-client', 'client-overdue'].includes(String(reg1.items.find((x) => x.id === doc.id)!.latest?.status))
-      && reg1.items.find((x) => x.id === doc.id)!.construction.usable === false && Math.abs(reg1.items.find((x) => x.id === doc.id)!.progress - 0.8) < 1e-9, JSON.stringify({ n: s1.number, due: t1v.dueOn, cur: reg1.items.find((x) => x.id === doc.id)!.current, st: reg1.items.find((x) => x.id === doc.id)!.latest?.status, use: reg1.items.find((x) => x.id === doc.id)!.construction, p: reg1.items.find((x) => x.id === doc.id)!.progress }));
+      && reg1.items.find((x) => x.id === doc.id)!.construction.usable === false && Math.abs(reg1.items.find((x) => x.id === doc.id)!.progress - 0.7) < 1e-9, JSON.stringify({ n: s1.number, due: t1v.dueOn, cur: reg1.items.find((x) => x.id === doc.id)!.current, st: reg1.items.find((x) => x.id === doc.id)!.latest?.status, use: reg1.items.find((x) => x.id === doc.id)!.construction, p: reg1.items.find((x) => x.id === doc.id)!.progress }));
     record('engineering: a revision already sent cannot go on a second transmittal', (await issuesOf((async () => { const t = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'X', via: 'hand', purpose: 'IFI', lines: [{ revisionId: rA.id }] }); await eng.send(ctxOf(dcc), t.id, { sentOn: '2026-03-02', expectedVersion: (await tv(t.id)).version }); })())).includes('not-approved'));
 
     /* the client: code 3 with a comment, which goes to the comment resolution sheet */
@@ -4805,6 +4805,26 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
       && l5.clientCode === '2' && l5.deemed === true && l5.answeredOn === '2026-04-25' && l5.answerRef === 'GC 5.3' && t5a.state === 'answered' && d5v.revisions[0]!.clientCode === '2'
       && d5v.signatures.some((x) => x.type === 'client-answer' && x.signer === dcc && x.method === 'recorded' && x.statement.includes('deemed (GC 5.3)')) && dmLate === 'invalid-state' && dmTwice === 'invalid-state',
       JSON.stringify({ dmOff, dmNoted, dmNoClause, rule: t5o.deemed, deemable: t5o.transmittal.lines[0]?.deemable, dmSup, line: l5, st: t5a.state, sig: d5v.signatures.map((x) => [x.type, x.method, x.statement]), dmLate, dmTwice }));
+    /* DEF-131 recheck (internal audit E2-02): with deemed approval on, a transmittal registered more than three days after
+       it was sent needs the reason and the sending evidence; then it is signed and flagged */
+    const r6 = await eng.createRevision(ctxOf(dcc), d5.id, {});
+    const up6 = await files.upload(ctxOf(dcc), 'EP-CV-SPC-005-B.pdf', pdf);
+    const v6 = async () => (await eng.document(ctxOf(dcc), d5.id)).revisions.find((x) => x.id === r6.id)!.version;
+    await eng.updateRevision(ctxOf(dcc), r6.id, { fileIds: [up6.id], expectedVersion: await v6() });
+    await eng.submit(ctxOf(dcc), r6.id, await v6());
+    await approveAll((await eng.document(ctxOf(dcc), d5.id)).revisions.find((x) => x.id === r6.id)!.requestId!);
+    await eng.onRequestClosed(sys, { module: 'engineering', type: 'revision', id: r6.id });
+    const t6 = await eng.createTransmittal(ctxOf(dcc), pA, { recipient: 'Client engineering department', via: 'email', purpose: 'IFA', lines: [{ revisionId: r6.id }] });
+    const back30 = new Date(Date.now() + 14 * 3600_000 - 30 * 86_400_000).toISOString().slice(0, 10);
+    const lateBare = await issuesOf(eng.send(ctxOf(dcc), t6.id, { sentOn: back30, expectedVersion: (await tv(t6.id)).version }));
+    const ev6 = await files.upload(ctxOf(dcc), 'sent-mail.pdf', pdf);
+    await eng.send(ctxOf(dcc), t6.id, { sentOn: back30, late: { reason: 'E-mailed a month ago, registered late', fileIds: [ev6.id] }, expectedVersion: (await tv(t6.id)).version });
+    const t6v = await tv(t6.id);
+    const sig6 = (await tdbE.selectFrom('eng_signatures').select(['object_type', 'statement']).where('object_id', '=', toBin(t6.id)).execute()).map((x) => String(x.object_type));
+    record('engineering DEF-131: with deemed approval on, a transmittal registered 30 days after it was sent is refused without the reason and the evidence; with them it is sent, signed and flagged (internal audit E2-02 recheck)',
+      lateBare.includes('send:sent-late:reason') && lateBare.includes('send:sent-late:evidence') && t6v.state === 'sent' && !!t6v.lateSend && sig6.includes('late-send'), JSON.stringify({ lateBare, st: t6v.state, late: t6v.lateSend, sig6 }));
+    /* the rest of the scenario runs without deemed approval */
+    await eng.saveSettings(ctxOf(dcc), pA, { ...(await eng.getSettings(ctxOf(dcc), pA)).settings, deemed: null });
     /* ---------- E-2g: a vendor document on to the client, and the client's answer back to the vendor (ADR-089) ---------- */
     const pkg7 = await ven.createPackage(ctxOf(dcc), pA, { number: 'PO-700', supplier: 'Valve Co', title: 'Control valves', discipline: 'IC', resubmitDays: 7 });
     const vd7 = await eng.createDocument(ctxOf(dcc), pA, { number: 'EP-IC-VD-007', title: 'Valve datasheet', discipline: 'IC', docType: 'vendor-document', originator: 'vendor', packageId: pkg7.id, clientApproval: true });
