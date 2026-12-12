@@ -29,4 +29,9 @@ describe('opening balances pasted from a sheet (GL-20)', () => {
     expect(r.issues).toEqual([{ row: 1, issue: 'amount' }]);
     expect(r.lines.map((l) => l.credit)).toEqual(['1234567']);
   });
+  it('reads Persian separators in an Iranian book: ۱٬۲۳۴٫۵ is 1234.5', () => {
+    const r = parseOpeningPaste('411000\t۱٬۲۳۴٫۵\t0', 'ir');
+    expect(r.issues).toEqual([]);
+    expect(r.lines[0]!.debit).toBe('1234.5');
+  });
 });
