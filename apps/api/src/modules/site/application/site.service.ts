@@ -16,6 +16,7 @@ import { hasEntitlement, type CreateReportBody, type ReportQuery, type ReportSta
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
+import { NotificationService } from '../../notification/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { IdentityService } from '../../identity/public-api';
@@ -44,6 +45,7 @@ export class SiteService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
@@ -699,6 +701,30 @@ export class SiteService {
       await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim(), reports: rows.map((r) => fromBin(r.id)) } });
     });
   }
+  /* S-3b: the site manager reminds the reporters of the units that sent nothing for the day (a notification each; the
+     page sends it once per visit) */
+  async remindMissing(ctx: RequestContext, projectId: string, date: string): Promise<{ units: number; people: number }> {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    if (!(await this.can(ctx, 'site.report.approve', scope)) && !(await this.can(ctx, 'site.settings.manage', scope))) throw new ProblemException(403, 'permission-denied', 'Reminding the reporters needs the approval or settings right');
+    const db = this.db(ctx);
+    const units = await db.selectFrom('site_report_units').selectAll().where('project_id', '=', toBin(projectId)).where('active', '=', true).execute() as Row[];
+    const sent = await db.selectFrom('site_daily_reports').select('unit_id').where('project_id', '=', toBin(projectId)).where('report_date', '=', date).where('status', 'in', ['submitted', 'approved']).execute() as Row[];
+    const missing = units.filter((u) => !sent.some((s) => fromBin(s.unit_id) === fromBin(u.id)));
+    const members = missing.length ? await db.selectFrom('site_unit_members').selectAll().where('unit_id', 'in', missing.map((u) => u.id)).where('role', '=', 'reporter').execute() as Row[] : [];
+    let people = 0; let reminded = 0;
+    await db.transaction().execute(async (trx) => {
+      for (const u of missing) {
+        reminded++;
+        for (const m of members.filter((x) => fromBin(x.unit_id) === fromBin(u.id))) {
+          if (await this.notifications.notify(trx, { recipientUserId: fromBin(m.user_id), kind: 'site.reminder', title: `${u.unit_key} · ${date}: daily report not sent yet`, body: `${u.name}`, link: `/p/${projectId}` })) people++;
+        }
+      }
+      await this.audit.record(trx, ctx, { action: 'site.day.reminded', objectModule: 'site', objectType: 'project', objectId: projectId, changes: { date, units: reminded, people, by: me } });
+    });
+    return { units: reminded, people };
+  }
+
   /* ---------------------------------------------------------------- the site diary (S-3b) */
   static readonly DIARY_KINDS = ['instruction', 'oral-instruction', 'visitor', 'inspection', 'weather-loss', 'handover', 'event'] as const;
   private async diaryAccess(ctx: RequestContext, projectId: string) {

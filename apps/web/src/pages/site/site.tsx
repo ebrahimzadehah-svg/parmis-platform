@@ -128,13 +128,19 @@ function DayBar({ projectId, date, day, missing, names }: { projectId: string; d
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
   const [open, setOpen] = useState<null | 'approve' | 'reopen'>(null);
+  const [reminded, setReminded] = useState(false);
   const approved = day.state === 'approved';
+  const remind = async () => {
+    try { const x = await api<{ units: number; people: number }>('POST', `/site/projects/${projectId}/days/${date}/remind`, { body: {} }); setReminded(true); toast(fill(t.site.day.remindedToast, { n: fmt.num(x.people) })); }
+    catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
+  };
   return (
     <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3', approved ? 'border-success/40 bg-success/5' : 'border-line bg-surface')} data-day-bar data-day-state={day.state}>
       <span className="text-sm font-medium">{approved ? fill(t.site.day.approvedBy, { n: (day.approvedBy && names[day.approvedBy]) || '—', d: day.approvedAt ? fmt.dateTime(day.approvedAt) : '' }) : t.site.day.open}</span>
       {!approved && day.why && <span className="text-xs text-fg-2" data-day-why={day.why}>{(t.site.day.why as Record<string, string>)[day.why] ?? day.why}</span>}
       {day.note && <span className="text-xs text-fg-2">{day.note}</span>}
       <span className="ms-auto flex gap-2">
+        {!approved && missing > 0 && (day.can.approve || day.why === 'pending' || day.why === 'nothing-approved') && <Button size="sm" variant="secondary" disabled={reminded} onClick={() => void remind()} data-remind>{t.site.day.remind}</Button>}
         {day.can.approve && <Button size="sm" variant="primary" onClick={() => setOpen('approve')} data-approve-day><CheckCircle2 className="size-4" />{t.site.day.approve}</Button>}
         {day.can.unapprove && <Button size="sm" variant="ghost" onClick={() => setOpen('reopen')} data-reopen-day>{t.site.day.reopen}</Button>}
       </span>

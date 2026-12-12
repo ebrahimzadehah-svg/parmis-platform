@@ -98,3 +98,12 @@ test('S-3b: the site diary records an oral instruction at its time; once the day
   await expect(page.locator('[data-diary-closed]')).toBeVisible();
   await expect(page.locator('[data-diary-form]')).toHaveCount(0);
 });
+
+test('S-3b: the site manager reminds the units that sent nothing, once per visit', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=day&date=2026-06-10');
+  const req = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/2026-06-10/remind'));
+  await page.locator('[data-remind]').click();
+  await req;
+  await expect(page.getByText('1 reporter(s) reminded')).toBeVisible();
+  await expect(page.locator('[data-remind]')).toBeDisabled();
+});

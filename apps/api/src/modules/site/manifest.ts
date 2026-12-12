@@ -9,7 +9,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'site_',
   entitlement: 'site',
-  dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs', 'documents', 'platform'], optional: ['project-controls'] },
+  dependsOn: { required: ['company-core', 'identity', 'workflow', 'numbering', 'audit', 'jobs', 'documents', 'platform', 'notification'], optional: ['project-controls'] },
   permissions: [
     /* write and send daily reports of the units one reports for */
     'site.report.create',

@@ -45,6 +45,8 @@ export class SiteController {
   approveDay(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ note: z.string().trim().max(2000).nullable().optional(), expectedVersion: z.number().int() }))) b: { note?: string | null; expectedVersion: number }) { return this.site.approveDay(ctx, pid, date, b); }
   @Post('projects/:projectId/days/:date/reopen') @Authenticated() @HttpCode(204)
   async reopenDay(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(5).max(1000) }))) b: { reason: string }) { await this.site.reopenDay(ctx, pid, date, b); }
+  @Post('projects/:projectId/days/:date/remind') @Authenticated()
+  remind(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string) { return this.site.remindMissing(ctx, pid, date); }
   @Get('projects/:projectId/days/:date/diary') @Authenticated()
   diary(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string) { return this.site.diary(ctx, pid, date); }
   @Post('projects/:projectId/days/:date/diary') @Authenticated() @HttpCode(201)
