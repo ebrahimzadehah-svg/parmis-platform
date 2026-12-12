@@ -57,6 +57,7 @@ import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((m) => ({ default: m.ComposerPage })));
 import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
 import { OrderPage, ProcurementPage, RequisitionPage } from './pages/procurement/procurement';
+import { EquipmentPage, MachinePage } from './pages/equipment/equipment';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -165,6 +166,8 @@ function Router() {
             if (second === 'new' || route.segments[2] === 'edit') return <Suspense fallback={null}><ComposerPage key={route.path + route.query.toString()} id={second === 'new' ? null : second} replyTo={route.query.get('reply')} /></Suspense>;
             return <LetterPage key={second} id={second} />;
           }
+          /* equipment P0: machines and a machine's card */
+          case 'equipment': return second ? <MachinePage key={second} id={second} /> : <EquipmentPage />;
           /* procurement P0: requisitions and orders */
           case 'procurement': {
             const rid = route.segments[2];

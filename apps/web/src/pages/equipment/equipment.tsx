@@ -1,0 +1,306 @@
+/* Equipment P0 (docs/research/rnd/EQUIPMENT.md): the machines of the places one works in, with the state of their
+   certificates; a machine's card: its assignments, usage, meter, certificates, maintenance plans with their state, work
+   orders and the HSE officer's safety permission. The rules (one place at a time, one day, meters never back, expired
+   certificates blocking) are the server's; the page shows what they decided. */
+import { useState } from 'react';
+import { CalendarClock, Gauge, Plus, ShieldAlert, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, type Tone } from '@pax/ui';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { navigate } from '@/lib/router';
+import { FormDialog, SelectField, TextField } from '@/lib/ui';
+import { Shell } from '@/shell/shell';
+import { Loaded } from '../common';
+
+type CertState = 'valid' | 'warn-30' | 'warn-7' | 'expired';
+interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean }
+interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
+interface Places { entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
+interface Card {
+  machine: Machine; can: Can;
+  assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null }[];
+  certificates: { id: string; kind: string; reference: string | null; validUntil: string; state: CertState }[];
+  plans: { id: string; name: string; everyHours: number | null; everyDays: number | null; lastHours: number; lastDay: string; state: 'ok' | 'due-soon' | 'due'; hoursLeft: number | null; daysLeft: number | null }[];
+  usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null }[];
+  workOrders: { id: string; number: string | null; kind: string; title: string; state: string; openedOn: string; closedOn: string | null; cost: number | null; version: number }[];
+  readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
+}
+
+const CERT_TONE: Record<CertState, Tone> = { valid: 'success', 'warn-30': 'warning', 'warn-7': 'warning', expired: 'danger' };
+const STATUS_TONE: Record<string, Tone> = { available: 'neutral', assigned: 'accent', down: 'danger' };
+const PM_TONE: Record<string, Tone> = { ok: 'success', 'due-soon': 'warning', due: 'danger' };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫', '.');
+const num = (v: string) => /^\d{1,9}(\.\d{1,2})?$/.test(clean(v));
+const val = (v: string) => Number(clean(v));
+
+/* ---------------------------------------------------------------- the list */
+export function EquipmentPage() {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
+  const r = useResource((signal) => api<{ items: Machine[] }>('GET', '/equipment/machines', { signal }), [], ['equipment']);
+  const [adding, setAdding] = useState(false);
+  const canAdd = (places.data?.entities.length ?? 0) > 0;
+  return (
+    <Shell crumbs={[{ label: E.title }]}>
+      <section className="mx-auto w-full max-w-6xl px-4 pb-10">
+        <header className="relative mb-4 mt-5 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 pb-4 pt-5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm"><Truck className="size-5" /></span>
+          <div className="min-w-[min(100%,14rem)] flex-1"><h1 className="text-2xl font-bold tracking-[-0.02em] text-fg">{E.title}</h1><p className="mt-1 text-sm text-fg-2">{E.sub}</p></div>
+          {canAdd && <Button onClick={() => setAdding(true)} data-new-machine><Plus className="size-4" />{E.newMachine}</Button>}
+        </header>
+        <Panel flush title={E.machines}>
+          <Loaded r={r}>{(d) => d.items.length === 0 ? <EmptyState icon={<Truck className="size-5" />} title={E.noMachine} hint={canAdd ? E.noMachineHelp : E.noRight} /> : (
+            <div className="overflow-x-auto"><table className="w-full min-w-[40rem] text-sm" data-machines>
+              <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.code}</th><th>{E.name}</th><th>{E.machineClass}</th><th>{E.status}</th><th>{E.certificate}</th><th className="!text-end">{E.meter}</th></tr></thead>
+              <tbody>{d.items.map((m) => (
+                <tr key={m.id} className="cursor-pointer border-t border-line hover:bg-surface-2 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/equipment/${m.id}`)} data-machine={m.code}>
+                  <td className="num whitespace-nowrap font-medium" dir="ltr"><a href={`#/equipment/${m.id}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{m.code}</a></td>
+                  <td>{m.name}</td><td className="text-fg-2">{m.machineClass}</td>
+                  <td><Badge tone={STATUS_TONE[m.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[m.status] ?? m.status}</Badge></td>
+                  <td>{m.certificate ? <span data-cert={m.certificate}><Badge tone={CERT_TONE[m.certificate]}>{E.certStates[m.certificate]}</Badge></span> : <span className="text-fg-2">—</span>}</td>
+                  <td className="num whitespace-nowrap text-end">{fmt.qty(m.meter)} <span className="text-2xs text-fg-2">{(E.units as Record<string, string>)[m.meterUnit] ?? m.meterUnit}</span></td>
+                </tr>))}</tbody>
+            </table></div>
+          )}</Loaded>
+        </Panel>
+      </section>
+      {adding && places.data && <MachineDialog places={places.data} onClose={() => setAdding(false)} />}
+    </Shell>
+  );
+}
+
+function MachineDialog({ places, onClose }: { places: Places; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [le, setLe] = useState(places.entities[0]?.id ?? '');
+  const [code, setCode] = useState(''); const [name, setName] = useState(''); const [cls, setCls] = useState(''); const [maker, setMaker] = useState(''); const [plate, setPlate] = useState('');
+  const [ownership, setOwnership] = useState<'own' | 'hired' | 'leased'>('own'); const [unit, setUnit] = useState<'hour' | 'km'>('hour');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.newMachine} submitLabel={E.create} canSubmit={!!le && !!code.trim() && !!name.trim() && !!cls.trim()}
+      onSubmit={async () => { const res = await api<{ id: string }>('POST', '/equipment/machines', { body: { legalEntityId: le, code: code.trim(), name: name.trim(), machineClass: cls.trim(), maker: maker.trim() || null, plate: plate.trim() || null, ownership, meterUnit: unit } }); invalidate('equipment'); onClose(); navigate(`/equipment/${res.id}`); }}>
+      {places.entities.length > 1 && <SelectField label={E.entity} value={le} onChange={setLe} options={places.entities.map((e) => ({ value: e.id, label: e.name }))} />}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <TextField label={E.code} value={code} onChange={setCode} dir="ltr" maxLength={40} />
+        <TextField label={E.name} value={name} onChange={setName} maxLength={200} />
+        <TextField label={E.machineClass} value={cls} onChange={setCls} maxLength={40} hint={E.classHint} />
+        <TextField label={E.maker} value={maker} onChange={setMaker} optional maxLength={100} />
+        <TextField label={E.plate} value={plate} onChange={setPlate} optional maxLength={40} dir="ltr" />
+        <SelectField label={E.ownership} value={ownership} onChange={(v) => setOwnership(v as typeof ownership)} options={(['own', 'hired', 'leased'] as const).map((k) => ({ value: k, label: E.ownerships[k] }))} />
+        <SelectField label={E.meterUnit} value={unit} onChange={(v) => setUnit(v as typeof unit)} options={(['hour', 'km'] as const).map((k) => ({ value: k, label: E.units[k] }))} />
+      </div>
+    </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- a machine's card */
+export function MachinePage({ id }: { id: string }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const r = useResource((signal) => api<Card>('GET', `/equipment/machines/${id}`, { signal }), [id], ['equipment']);
+  const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
+  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | { close: Card['workOrders'][number] }>(null);
+  const m = r.data?.machine;
+  return (
+    <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
+      <section className="mx-auto w-full max-w-6xl px-4 pb-10">
+        <Loaded r={r}>{(c) => {
+          const active = c.assignments.find((a) => a.state === 'active');
+          const expired = c.certificates.some((x) => x.state === 'expired');
+          return (<>
+            <CaseHero reference={<bdi dir="ltr">{c.machine.code}</bdi>} kicker={c.machine.machineClass} title={c.machine.name}
+              chips={<><span data-machine-status={c.machine.status}><Badge tone={STATUS_TONE[c.machine.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[c.machine.status] ?? c.machine.status}</Badge></span>{expired && <span className="ms-1" data-cert-expired><Badge tone="danger">{E.certStates.expired}</Badge></span>}</>}
+              facts={<><HeroFact label={E.meter}>{fmt.qty(c.machine.meter)} {(E.units as Record<string, string>)[c.machine.meterUnit] ?? ''}</HeroFact><HeroFact label={E.assignedTo}>{active?.project ?? '—'}</HeroFact><HeroFact label={E.ownership}>{(E.ownerships as Record<string, string>)[c.machine.ownership] ?? c.machine.ownership}</HeroFact></>}
+              actions={<div className="flex flex-wrap gap-2">
+                {c.can.manage && !active && <Button size="sm" onClick={() => setDlg('assign')} data-assign><Truck className="size-3.5" />{E.assign}</Button>}
+                {c.can.usage && active && <Button size="sm" onClick={() => setDlg('usage')} data-record-usage><CalendarClock className="size-3.5" />{E.recordUsage}</Button>}
+                {c.can.usage && <Button size="sm" variant="secondary" onClick={() => setDlg('meter')} data-read-meter><Gauge className="size-3.5" />{E.readMeter}</Button>}
+                {c.can.maint && <Button size="sm" variant="ghost" onClick={() => setDlg('wo')} data-open-wo><Wrench className="size-3.5" />{E.openWo}</Button>}
+                {c.can.permit && expired && <Button size="sm" variant="ghost" onClick={() => setDlg('permit')} data-permit><ShieldCheck className="size-3.5" />{E.permit}</Button>}
+              </div>} />
+            {expired && <p className="mt-3 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-sm" data-expired-help><ShieldAlert className="me-1 inline size-4 text-danger" />{c.machine.permit ? fill(E.permitted, { r: c.machine.permit.reason ?? '', d: fmt.date(c.machine.permit.until) }) : E.expiredHelp}</p>}
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              <Panel flush title={E.certificates} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => setDlg('cert')} data-add-cert><Plus className="size-3.5" />{E.addCert}</Button> : undefined}>
+                {c.certificates.length === 0 ? <EmptyState icon={<ShieldCheck className="size-5" />} title={E.noCert} /> : (
+                  <ul className="divide-y divide-line text-sm" data-certificates>{c.certificates.map((x) => (
+                    <li key={x.id} className="flex items-center justify-between gap-2 px-4 py-2" data-certificate={x.kind}><span>{x.kind}{x.reference && <span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.reference}</span>}</span><span className="flex items-center gap-2"><span className="num text-xs">{fmt.date(x.validUntil)}</span><Badge tone={CERT_TONE[x.state]}>{E.certStates[x.state]}</Badge></span></li>))}</ul>
+                )}
+              </Panel>
+              <Panel flush title={E.plans} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => setDlg('plan')} data-add-plan><Plus className="size-3.5" />{E.addPlan}</Button> : undefined}>
+                {c.plans.length === 0 ? <EmptyState icon={<Wrench className="size-5" />} title={E.noPlan} /> : (
+                  <ul className="divide-y divide-line text-sm" data-plans>{c.plans.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-2 px-4 py-2" data-plan={p.name}>
+                      <span>{p.name}<span className="block text-2xs text-fg-2">{[p.hoursLeft !== null ? fill(E.hoursLeft, { n: fmt.qty(p.hoursLeft) }) : null, p.daysLeft !== null ? fill(E.daysLeft, { n: fmt.num(p.daysLeft) }) : null].filter(Boolean).join(' · ')}</span></span>
+                      <span data-pm-state={p.state}><Badge tone={PM_TONE[p.state]}>{E.pmStates[p.state]}</Badge></span>
+                    </li>))}</ul>
+                )}
+              </Panel>
+            </div>
+            <Panel flush title={E.usage} className="mt-4">
+              {c.usage.length === 0 ? <EmptyState icon={<CalendarClock className="size-5" />} title={E.noUsage} /> : (
+                <div className="overflow-x-auto"><table className="w-full min-w-[36rem] text-sm" data-usage>
+                  <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.day}</th><th>{E.project}</th><th className="!text-end">{E.work}</th><th className="!text-end">{E.idle}</th><th className="!text-end">{E.down}</th><th>{E.state}</th></tr></thead>
+                  <tbody>{c.usage.map((u) => (
+                    <tr key={u.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-usage-row={u.day}><td className="num whitespace-nowrap">{fmt.date(u.day)}</td><td>{u.project ?? '—'}</td><td className="num text-end">{fmt.qty(u.work)}</td><td className="num text-end">{fmt.qty(u.idle)}</td><td className="num text-end">{fmt.qty(u.down)}</td><td><Badge tone={u.state === 'accepted' ? 'success' : u.state === 'refused' ? 'danger' : 'warning'}>{(E.usageStates as Record<string, string>)[u.state] ?? u.state}</Badge></td></tr>))}</tbody>
+                </table></div>
+              )}
+            </Panel>
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              <Panel flush title={E.workOrders}>
+                {c.workOrders.length === 0 ? <EmptyState icon={<Wrench className="size-5" />} title={E.noWo} /> : (
+                  <ul className="divide-y divide-line text-sm" data-work-orders>{c.workOrders.map((w) => (
+                    <li key={w.id} className="flex items-center justify-between gap-2 px-4 py-2" data-work-order={w.number ?? ''}>
+                      <span><span className="num font-medium" dir="ltr">{w.number}</span> · {w.title}<span className="block text-2xs text-fg-2">{(E.woKinds as Record<string, string>)[w.kind] ?? w.kind} · {fmt.date(w.openedOn)}</span></span>
+                      {w.state === 'open' && c.can.maint ? <Button size="sm" variant="ghost" onClick={() => setDlg({ close: w })} data-close-wo>{E.closeWo}</Button> : <Badge tone={w.state === 'open' ? 'warning' : 'neutral'}>{(E.woStates as Record<string, string>)[w.state] ?? w.state}</Badge>}
+                    </li>))}</ul>
+                )}
+              </Panel>
+              <Panel flush title={E.assignments}>
+                {c.assignments.length === 0 ? <EmptyState icon={<Truck className="size-5" />} title={E.noAssignment} /> : (
+                  <ul className="divide-y divide-line text-sm" data-assignments>{c.assignments.map((a) => (
+                    <li key={a.id} className="px-4 py-2" data-assignment={a.state}><span className="font-medium">{a.project}</span> · <span className="num">{fmt.date(a.from)}</span>{a.to ? <> – <span className="num">{fmt.date(a.to)}</span></> : ''}{a.safetyPermission && <span className="mt-1 block text-2xs text-warning" data-assignment-permit>{fill(E.withPermit, { r: a.safetyPermission })}</span>}</li>))}</ul>
+                )}
+              </Panel>
+            </div>
+            {dlg === 'assign' && places.data && <AssignDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
+            {dlg === 'usage' && active && <UsageDialog machineId={id} projectId={active.projectId} onClose={() => setDlg(null)} />}
+            {dlg === 'meter' && <MeterDialog machine={c.machine} onClose={() => setDlg(null)} />}
+            {dlg === 'cert' && <CertDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
+            {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
+            {dlg === 'permit' && <PermitDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg && typeof dlg === 'object' && <CloseWoDialog wo={dlg.close} onClose={() => setDlg(null)} />}
+          </>);
+        }}</Loaded>
+      </section>
+    </Shell>
+  );
+}
+
+/* the dialog shows the server's refusal itself; a success refreshes the card */
+function useSubmit() {
+  const run = async (f: () => Promise<unknown>) => { await f(); invalidate('equipment'); };
+  return { run };
+}
+
+function AssignDialog({ machine, places, onClose }: { machine: Machine; places: Places; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const projects = places.projects.filter((p) => p.legalEntityId === machine.legalEntityId);
+  const [projectId, setProject] = useState(projects[0]?.id ?? ''); const [from, setFrom] = useState(today()); const [to, setTo] = useState('');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.assign} submitLabel={E.assign} canSubmit={!!projectId && !!from}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machine.id}/assign`, { body: { projectId, from, to: to || null } }); onClose(); })}>
+      <SelectField label={E.project} value={projectId} onChange={setProject} options={projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))} />
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.from} type="date" value={from} onChange={setFrom} dir="ltr" /><TextField label={E.to} type="date" value={to} onChange={setTo} dir="ltr" optional /></div>
+    </FormDialog>
+  );
+}
+
+function UsageDialog({ machineId, projectId, onClose }: { machineId: string; projectId: string; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [d, setD] = useState(today()); const [work, setWork] = useState(''); const [idle, setIdle] = useState(''); const [down, setDown] = useState(''); const [split, setSplit] = useState('');
+  const s = useSubmit();
+  const ok = num(work) && (!idle || num(idle)) && (!down || num(down)) && val(work) + (idle ? val(idle) : 0) + (down ? val(down) : 0) > 0 && val(work) + (idle ? val(idle) : 0) + (down ? val(down) : 0) <= 24;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.recordUsage} submitLabel={t.common.save} canSubmit={ok}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/usage`, { body: { projectId, day: d, work: val(work), idle: idle ? val(idle) : 0, down: down ? val(down) : 0, splitReason: split.trim() || null } }); onClose(); })}>
+      <TextField label={E.day} type="date" value={d} onChange={setD} dir="ltr" />
+      <div className="grid grid-cols-3 gap-2"><TextField label={E.work} value={work} onChange={setWork} inputMode="numeric" dir="ltr" /><TextField label={E.idle} value={idle} onChange={setIdle} inputMode="numeric" dir="ltr" optional /><TextField label={E.down} value={down} onChange={setDown} inputMode="numeric" dir="ltr" optional /></div>
+      <TextField label={E.splitReason} value={split} onChange={setSplit} optional maxLength={500} hint={E.splitHint} />
+    </FormDialog>
+  );
+}
+
+function MeterDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const [d, setD] = useState(today()); const [v, setV] = useState(''); const [replaced, setReplaced] = useState(false); const [reason, setReason] = useState('');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.readMeter} description={fill(E.meterNow, { n: fmt.qty(machine.meter) })} submitLabel={t.common.save} canSubmit={num(v) && (!replaced || reason.trim().length >= 5)}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machine.id}/meter`, { body: { day: d, value: val(v), replaced, reason: reason.trim() || null } }); onClose(); })}>
+      <TextField label={E.day} type="date" value={d} onChange={setD} dir="ltr" />
+      <TextField label={E.reading} value={v} onChange={setV} inputMode="numeric" dir="ltr" />
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replaced} onChange={(e) => setReplaced(e.target.checked)} data-meter-replaced />{E.meterReplaced}</label>
+      {replaced && <TextField label={E.replaceReason} value={reason} onChange={setReason} maxLength={500} />}
+    </FormDialog>
+  );
+}
+
+function CertDialog({ machineId, onClose }: { machineId: string; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [kind, setKind] = useState(''); const [ref, setRef] = useState(''); const [until, setUntil] = useState('');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.addCert} submitLabel={t.common.save} canSubmit={!!kind.trim() && !!until}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/certificates`, { body: { kind: kind.trim(), reference: ref.trim() || null, validUntil: until } }); onClose(); })}>
+      <TextField label={E.certKind} value={kind} onChange={setKind} maxLength={40} hint={E.certKindHint} />
+      <TextField label={E.reference} value={ref} onChange={setRef} optional maxLength={100} dir="ltr" />
+      <TextField label={E.validUntil} type="date" value={until} onChange={setUntil} dir="ltr" />
+    </FormDialog>
+  );
+}
+
+function PlanDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [name, setName] = useState(''); const [hours, setHours] = useState(''); const [days, setDays] = useState(''); const [lastH, setLastH] = useState(String(machine.meter)); const [lastD, setLastD] = useState(today());
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.addPlan} submitLabel={t.common.save} canSubmit={!!name.trim() && (num(hours) || /^\d{1,4}$/.test(clean(days))) && num(lastH) && !!lastD}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machine.id}/plans`, { body: { name: name.trim(), everyHours: num(hours) ? val(hours) : null, everyDays: /^\d{1,4}$/.test(clean(days)) ? val(days) : null, lastHours: val(lastH), lastDay: lastD } }); onClose(); })}>
+      <TextField label={E.planName} value={name} onChange={setName} maxLength={200} />
+      <div className="grid grid-cols-2 gap-2"><TextField label={E.everyHours} value={hours} onChange={setHours} inputMode="numeric" dir="ltr" optional /><TextField label={E.everyDays} value={days} onChange={setDays} inputMode="numeric" dir="ltr" optional /></div>
+      <div className="grid grid-cols-2 gap-2"><TextField label={E.lastHours} value={lastH} onChange={setLastH} inputMode="numeric" dir="ltr" /><TextField label={E.lastDay} type="date" value={lastD} onChange={setLastD} dir="ltr" /></div>
+    </FormDialog>
+  );
+}
+
+function WoDialog({ machineId, plans, onClose }: { machineId: string; plans: Card['plans']; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [kind, setKind] = useState<'preventive' | 'corrective' | 'inspection'>('corrective'); const [title, setTitle] = useState(''); const [planId, setPlan] = useState(plans[0]?.id ?? '');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.openWo} submitLabel={E.openWo} canSubmit={!!title.trim() && (kind !== 'preventive' || !!planId)}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/work-orders`, { body: { kind, title: title.trim(), planId: kind === 'preventive' ? planId : null } }); onClose(); })}>
+      <SelectField label={E.woKind} value={kind} onChange={(v) => setKind(v as typeof kind)} options={(['corrective', 'preventive', 'inspection'] as const).filter((k) => k !== 'preventive' || plans.length).map((k) => ({ value: k, label: E.woKinds[k] }))} />
+      {kind === 'preventive' && <SelectField label={E.plan} value={planId} onChange={setPlan} options={plans.map((p) => ({ value: p.id, label: p.name }))} />}
+      <TextField label={E.woTitle} value={title} onChange={setTitle} maxLength={300} />
+    </FormDialog>
+  );
+}
+
+function CloseWoDialog({ wo, onClose }: { wo: Card['workOrders'][number]; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [cost, setCost] = useState(''); const [labour, setLabour] = useState(''); const [cause, setCause] = useState('');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(E.closeWoTitle, { n: wo.number ?? '' })} submitLabel={E.closeWo} canSubmit={(wo.kind !== 'corrective' || !!cause.trim()) && (!cost || /^\d{1,15}$/.test(clean(cost)))}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/work-orders/${wo.id}/close`, { body: { cost: cost ? val(cost) : null, labourHours: num(labour) ? val(labour) : null, cause: cause.trim() || null, expectedVersion: wo.version } }); onClose(); })}>
+      {wo.kind === 'corrective' && <TextField label={E.cause} value={cause} onChange={setCause} maxLength={500} />}
+      <div className="grid grid-cols-2 gap-2"><TextField label={E.cost} value={cost} onChange={setCost} inputMode="numeric" dir="ltr" optional /><TextField label={E.labourHours} value={labour} onChange={setLabour} inputMode="numeric" dir="ltr" optional /></div>
+    </FormDialog>
+  );
+}
+
+function PermitDialog({ machineId, onClose }: { machineId: string; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [reason, setReason] = useState(''); const [until, setUntil] = useState('');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.permit} description={E.permitHelp} submitLabel={E.permit} canSubmit={reason.trim().length >= 10 && !!until}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/permit`, { body: { reason: reason.trim(), until } }); onClose(); })}>
+      <TextField label={E.permitReason} value={reason} onChange={setReason} maxLength={500} />
+      <TextField label={E.permitUntil} type="date" value={until} onChange={setUntil} dir="ltr" />
+    </FormDialog>
+  );
+}

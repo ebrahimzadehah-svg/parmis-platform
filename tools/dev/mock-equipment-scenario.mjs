@@ -1,0 +1,96 @@
+/* Equipment P0, development only, synthetic data only: machines, assignments, usage, meter, certificates, maintenance
+   plans and work orders, with the real domain rules (@pax/domain equipment.ts). The role is switched with
+   POST /__e2e/eqp/role {role: 'manager' | 'recorder' | 'hse'}. Reset: POST /__e2e/eqp/reset. */
+import { dom } from './mock-incident-scenario.mjs';
+
+const LE = '0193aaaa-0000-7000-8000-0000000000e1';
+const P1 = '0193aaaa-0000-7000-8000-000000000101';
+let S; let seq;
+const nid = (p) => `${p}-${(++seq).toString().padStart(4, '0')}`;
+const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
+const problem = (status, slug, title, issues = []) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, errors: issues.map((m) => ({ path: 'equipment', message: m })) }];
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function fresh() {
+  seq = 0;
+  S = { role: 'manager', woNo: 0,
+    machines: [
+      { id: 'm-ex', legalEntityId: LE, code: 'EX-01', name: 'بیل مکانیکی کوماتسو', machineClass: 'excavator', maker: 'Komatsu', model: 'PC200', plate: null, ownership: 'own', meterUnit: 'hour', meter: 1240, status: 'available', permit: null, version: 1 },
+      { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
+    ],
+    assignments: [], usage: [], readings: [], wos: [],
+    certs: [{ id: 'c1', machineId: 'm-cr', kind: 'بازرسی فنی بالابر', reference: 'INS-0042', validUntil: '2026-01-15' }, { id: 'c2', machineId: 'm-ex', kind: 'بیمه', reference: null, validUntil: '2027-06-30' }],
+    plans: [{ id: 'pl1', machineId: 'm-ex', name: 'سرویس ۲۵۰ ساعته', everyHours: 250, everyDays: 90, lastHours: 1000, lastDay: today() }],
+  };
+}
+fresh();
+const can = () => ({ view: true, manage: S.role === 'manager', usage: S.role !== 'hse', maint: S.role === 'manager', rate: S.role === 'manager', permit: S.role === 'hse' });
+const pname = (pid) => (pid === P1 ? 'A · برج مسکونی الف' : null);
+const card = (m) => ({
+  machine: m, can: can(),
+  assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ ...a, project: pname(a.projectId) })),
+  certificates: S.certs.filter((c) => c.machineId === m.id).map((c) => ({ ...c, state: dom.certState(c.validUntil, today()) })),
+  plans: S.plans.filter((p) => p.machineId === m.id).map((p) => ({ ...p, ...dom.pmState({ ...p, nowHours: m.meter, today: today() }) })),
+  usage: S.usage.filter((u) => u.machineId === m.id).map((u) => ({ ...u, project: pname(u.projectId) })),
+  workOrders: S.wos.filter((w) => w.machineId === m.id), readings: S.readings.filter((r) => r.machineId === m.id),
+});
+
+export function equipmentRoutes() {
+  return [
+    ['POST', /^\/__e2e\/eqp\/reset$/, () => { fresh(); return [204, null]; }],
+    ['POST', /^\/__e2e\/eqp\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
+    ['GET', /^\/equipment\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
+    ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = S.certs.filter((c) => c.machineId === m.id).map((c) => dom.certState(c.validUntil, today())); return { ...m, certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
+    ['POST', /^\/equipment\/machines$/, (u, raw) => {
+      if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
+      const b = body(raw); const code = b.code.trim().toUpperCase();
+      if (S.machines.some((m) => m.code === code)) return problem(409, 'duplicate-code', 'A machine with this code exists');
+      const m = { id: nid('m'), legalEntityId: b.legalEntityId, code, name: b.name, machineClass: b.machineClass, maker: b.maker ?? null, model: null, plate: b.plate ?? null, ownership: b.ownership, meterUnit: b.meterUnit ?? 'hour', meter: 0, status: 'available', permit: null, version: 1 };
+      S.machines.push(m); return [201, { id: m.id }];
+    }],
+    ['GET', /^\/equipment\/machines\/[^/]+$/, (u) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); return m ? [200, card(m)] : problem(404, 'not-found', 'Not found'); }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/assign$/, (u, raw) => {
+      if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
+      const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      const permit = m.permit && m.permit.until >= b.from ? m.permit.reason : null;
+      if (dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), b.from, !!permit)) return problem(409, 'certificate-expired', 'Certificate expired', ['certificate-expired']);
+      if (S.assignments.some((a) => a.machineId === m.id && a.state === 'active')) return problem(409, 'assigned', 'Assigned elsewhere', ['assigned']);
+      const a = { id: nid('a'), machineId: m.id, projectId: b.projectId, from: b.from, to: b.to ?? null, state: 'active', safetyPermission: permit };
+      S.assignments.push(a); m.status = 'assigned'; return [201, { id: a.id }];
+    }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/permit$/, (u, raw) => {
+      if (S.role !== 'hse') return problem(403, 'permission-denied', 'Needs equipment.safety.permit');
+      const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw); m.permit = { reason: b.reason, until: b.until }; return [204, null];
+    }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/usage$/, (u, raw) => {
+      const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      const total = b.work + (b.idle ?? 0) + (b.down ?? 0);
+      if (!S.assignments.some((a) => a.machineId === m.id && a.projectId === b.projectId && a.from <= b.day && (a.to ?? '9999') >= b.day)) return problem(409, 'not-assigned', 'Not assigned', ['not-assigned']);
+      const same = S.usage.filter((x) => x.machineId === m.id && x.day === b.day).map((x) => ({ day: x.day, hours: x.work + x.idle + x.down }));
+      const d = dom.doubleBooking(same, { day: b.day, hours: total }, !!b.splitReason);
+      if (d) return problem(409, d, d, [d]);
+      const x = { id: nid('u'), machineId: m.id, projectId: b.projectId, day: b.day, work: b.work, idle: b.idle ?? 0, down: b.down ?? 0, state: 'accepted', source: 'entered', splitReason: b.splitReason ?? null };
+      S.usage.unshift(x); return [201, { id: x.id, state: 'accepted' }];
+    }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/meter$/, (u, raw) => {
+      const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      const i = dom.meterIssue(m.meter, b.value, !!b.replaced);
+      if (i) return problem(409, i === 'backwards' ? 'meter-backwards' : 'validation', i, [i]);
+      m.meter = b.value; S.readings.unshift({ machineId: m.id, day: b.day, value: b.value, replaced: !!b.replaced, reason: b.reason ?? null }); return [200, { meter: b.value }];
+    }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw); S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); return [201, { id: 'c' }]; }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/plans$/, (u, raw) => { const b = body(raw); S.plans.push({ id: nid('pl'), machineId: u.split('/')[3], ...b }); return [201, { id: 'p' }]; }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/work-orders$/, (u, raw) => {
+      const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      const w = { id: nid('w'), machineId: m.id, number: `WO-${String(++S.woNo).padStart(5, '0')}`, kind: b.kind, planId: b.planId ?? null, title: b.title, state: 'open', openedOn: today(), closedOn: null, cost: null, version: 1 };
+      S.wos.unshift(w); if (b.kind === 'corrective') m.status = 'down'; return [201, { id: w.id, number: w.number }];
+    }],
+    ['POST', /^\/equipment\/work-orders\/[^/]+\/close$/, (u, raw) => {
+      const w = S.wos.find((x) => x.id === u.split('/')[3]); const b = body(raw); const m = S.machines.find((x) => x.id === w.machineId);
+      if (w.kind === 'corrective' && !b.cause) return problem(400, 'validation', 'A corrective work order says its cause');
+      Object.assign(w, { state: 'closed', closedOn: today(), cost: b.cost ?? null }); w.version++;
+      if (w.planId) Object.assign(S.plans.find((p) => p.id === w.planId), { lastHours: m.meter, lastDay: today() });
+      if (m.status === 'down' && !S.wos.some((x) => x.machineId === m.id && x.kind === 'corrective' && x.state === 'open')) m.status = S.assignments.some((a) => a.machineId === m.id && a.state === 'active') ? 'assigned' : 'available';
+      return [204, null];
+    }],
+  ];
+}
