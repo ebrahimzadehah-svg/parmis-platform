@@ -66,7 +66,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.view', 'site.report.approve', 'site.report.create', 'hse-quality.record.view', 'quality.record.view', 'quality.record.request', 'engineering.document.view']],
     ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view', 'staff.leave.view', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.manage', 'staff.position.view', 'staff.position.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.month.lock', 'hr.clock.import']],
     ['finance-officer', { fa: 'مالی و حسابداری', en: 'Finance officer', fr: 'Comptable' }, ['forms.submission.view', 'project-controls.cost.view']],
-    ['storekeeper', { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' }, []],
+    /* v6: keeps the warehouses of inventory where entitled (ADR-092): receives, issues, transfers, counts */
+    ['storekeeper', { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' }, ['inventory.stock.view', 'inventory.stock.receive', 'inventory.stock.issue', 'inventory.stock.count']],
     ['qc-engineer', { fa: 'کنترل کیفیت', en: 'Quality control engineer', fr: 'Ingénieur qualité' }, ['project-controls.schedule.view', 'forms.submission.view', 'forms.client.respond', 'site.report.create', 'site.report.view', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'library.template.view', 'engineering.document.view']],
     ['document-controller', { fa: 'کنترل مدارک', en: 'Document controller', fr: 'Gestionnaire documentaire' }, ['forms.submission.view', 'forms.client.respond', 'engineering.document.view', 'engineering.document.manage', 'engineering.transmittal.send']],
     ['engineering-lead', { fa: 'سرپرست مهندسی', en: 'Engineering lead', fr: "Responsable d'ingénierie" }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.create', 'site.report.view', 'site.report.approve', 'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve']],
@@ -76,7 +77,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
        project manager v6, site roles v5, the others v4: report incidents and observations; the project manager and the site supervisor see the safety records (6.3a);
        one more version each: the reporting permission renamed (hse-quality.report.create);
        project manager v8, site supervisor and quality control v7: quality (Q-1); one more each: quality is its own module (ADR-049); hr officer v6: the leave register (ADR-056); v7: the employee records (ADR-057); v8: the leave rules and balances (ADR-057 H-1); v9: daily attendance (ADR-058); v10: the month lock and payroll export (ADR-059); v11: the clock import (ADR-060); v12: jobs, positions and assignments (ADR-087); one more for the project manager, quality control, the site supervisor, the engineering lead and the document controller: engineering and document control (ADR-089) */
-    key, version: key === 'project-manager' ? 10 : key === 'qc-engineer' ? 10 : key === 'site-supervisor' ? 9 : key === 'engineering-lead' ? 7 : key === 'document-controller' ? 6 : key === 'hr-officer' ? 12 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
+    key, version: key === 'project-manager' ? 10 : key === 'qc-engineer' ? 10 : key === 'site-supervisor' ? 9 : key === 'engineering-lead' ? 7 : key === 'document-controller' ? 6 : key === 'hr-officer' ? 12 : key === 'storekeeper' ? 6 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
     permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', 'hse-quality.report.create', ...extra].filter((p) => all.includes(p)),
   })),
   {
@@ -131,13 +132,6 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: 'contracts-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'contracts',
     name: { fa: 'مدیر پیمان', en: 'Contracts manager', fr: 'Responsable contrats' },
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'contracts')],
-  },
-  {
-    /* Inventory (INVENTORY-PURCHASING.md): keeps a warehouse: receives, issues, transfers and counts; never approves a
-       count's adjustment nor reverses a posted document */
-    key: 'storekeeper', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'inventory',
-    name: { fa: 'انباردار', en: 'Storekeeper', fr: 'Magasinier' },
-    permissions: (all) => ['company-core.project.view', 'inventory.stock.view', 'inventory.stock.receive', 'inventory.stock.issue', 'inventory.stock.count'].filter((p) => all.includes(p)),
   },
   {
     /* Inventory: the warehouses, items and keepers; approves count adjustments (never its own count) and reversals */
