@@ -671,6 +671,7 @@ export const fr: Dict = {
       pattern: 'Modèle', sample: 'Exemple :', reset: 'Repart', resets: { year: 'chaque année', never: 'jamais', month: 'chaque mois' }, standard: 'Standard', tokens: 'Éléments :', custom: 'défini par l\'entreprise', default: 'standard PAX (pas encore enregistré)',
       projectSeries: '{n} registre(s) de projet ont leur propre modèle.', issues: { 'no-seq': 'Le modèle doit contenir {SEQ}.', 'unknown-token': 'Élément inconnu entre accolades.', 'year-missing': 'Repartir chaque année demande {YYYY} ou {YY}.', 'month-missing': 'Repartir chaque mois demande {MM}.', 'too-long': 'Trop long.', 'bad-char': 'Caractère interdit.' },
     },
+  },
   prc: {
     title: 'Achats', sub: 'Demandes et commandes d’achat : demandées, validées par un autre, commandées, approuvées sur le circuit de l’entreprise, puis reçues en entrepôt.',
     requisitions: 'Demandes d’achat', orders: 'Commandes d’achat', newRequisition: 'Nouvelle demande', newOrder: 'Nouvelle commande', saveDraft: 'Enregistrer le brouillon', draft: 'brouillon',

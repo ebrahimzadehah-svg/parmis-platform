@@ -669,6 +669,7 @@ export const en = {
       pattern: 'Pattern', sample: 'Sample:', reset: 'Starts again', resets: { year: 'every year', never: 'never', month: 'every month' }, standard: 'Standard', tokens: 'Parts:', custom: 'set by the company', default: 'standard of PAX (not saved yet)',
       projectSeries: '{n} project register(s) keep their own pattern.', issues: { 'no-seq': 'A pattern needs {SEQ}.', 'unknown-token': 'Unknown part in braces.', 'year-missing': 'Starting again each year needs {YYYY} or {YY}.', 'month-missing': 'Starting again each month needs {MM}.', 'too-long': 'Too long.', 'bad-char': 'Character not allowed.' },
     },
+  },
   prc: {
     title: 'Procurement', sub: 'Purchase requisitions and purchase orders: asked, approved by another, ordered, approved on the company route, then received in the warehouse.',
     requisitions: 'Requisitions', orders: 'Purchase orders', newRequisition: 'New requisition', newOrder: 'New purchase order', saveDraft: 'Save as draft', draft: 'draft',
