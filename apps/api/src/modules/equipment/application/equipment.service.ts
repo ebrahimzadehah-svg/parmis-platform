@@ -231,7 +231,9 @@ export class EquipmentService {
     const r = await this.needRight(ctx, fromBin(m.legal_entity_id), fromBin(a.project_id), 'manage');
     if (b.to < day(a.from_day)!) throw invalid('to', 'order', 'The end comes after the start');
     /* EQP-03 note: an assignment given under a safety permission never runs past the permission */
-    if (a.safety_permission && b.to > (a.to_day ? day(a.to_day)! : '9999-12-31') && (!m.permit_until || b.to > day(m.permit_until)!)) throw invalid('to', 'past-permit', 'Under a safety permission the assignment ends when the permission does');
+    const certsE = a.safety_permission ? await db0.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[] : [];
+    const stillExpired = assignBlocked(certsE.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), b.to, false);
+    if (a.safety_permission && stillExpired && b.to > (a.to_day ? day(a.to_day)! : '9999-12-31') && (!m.permit_until || b.to > day(m.permit_until)!)) throw invalid('to', 'past-permit', 'Under a safety permission the assignment ends when the permission does');
     await r.db.transaction().execute(async (trx) => {
       /* EQP-05: the machine locked; an end in the future keeps the assignment until that day (by its dates) */
       await this.machineRow(trx, fromBin(m.id), true);
