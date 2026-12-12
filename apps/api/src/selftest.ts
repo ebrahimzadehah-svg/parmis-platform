@@ -4432,8 +4432,8 @@ async function correspondenceSelftest(database: Database, mig: Kysely<any>, emai
     const { createHash } = await import('node:crypto');
     const h = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
     const latin = (b: Uint8Array) => Buffer.from(b).toString('latin1');
-    record('correspondence: a draft is typeset with its draft mark and no picture; an expired signatory cannot be chosen; the signer signs only after the review; signing gives the number on the shared register (LP-OUT-<year>-0001) and a frozen PDF with fonts, signature and stamp whose SHA-256 is kept and served the same every time; a signed letter is not edited; unknown content in the text is refused (COR-1 scenarios A, C)',
-      injected === 'validation' && latin(draftPdf.bytes).startsWith('%PDF-') && !/\/Subtype\s*\/Image/.test(latin(draftPdf.bytes)) && expiredSigner === 'validation' && signEarly === 'permission-denied'
+    record('correspondence: a draft is typeset with its draft mark and no picture; an expired signatory cannot be chosen; the signer cannot sign while the letter is in review (invalid-state); signing gives the number on the shared register (LP-OUT-<year>-0001) and a frozen PDF with fonts, signature and stamp whose SHA-256 is kept and served the same every time; a signed letter is not edited; unknown content in the text is refused (COR-1 scenarios A, C)',
+      injected === 'validation' && latin(draftPdf.bytes).startsWith('%PDF-') && !/\/Subtype\s*\/Image/.test(latin(draftPdf.bytes)) && expiredSigner === 'validation' && signEarly === 'invalid-state'
         && /^LP-OUT-\d{4}-0001$/.test(signed.number) && h(p1.bytes) === signed.sha256 && h(p2.bytes) === signed.sha256 && /\/FontFile/.test(latin(p1.bytes)) && /\/Subtype\s*\/Image/.test(latin(p1.bytes)) && editAfter === 'invalid-state',
       JSON.stringify({ injected, expiredSigner, signEarly, number: signed.number, same: h(p1.bytes) === signed.sha256, editAfter, editSigned }));
 
