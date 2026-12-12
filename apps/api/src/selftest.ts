@@ -5205,6 +5205,30 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
       keeperReverses === 'permission-denied' && again === 'invalid-state' && lineSet(vrv) === '111401:1200:0,511102:0:1200' && s3.items[0]?.qty === 130 && s3.items[0]?.value === 1560
         && check.fromMoves.qty === check.balance.qty && check.fromMoves.value === check.balance.value,
       JSON.stringify({ keeperReverses, again, v: lineSet(vrv), stock: s3.items, check }));
+    /* internal audit INV-01: a receipt reversed after the average moved would leave a negative value: refused */
+    const { id: itm } = await inv.saveItem(ctxOf(mgr), null, { code: 'pipe', name: 'Pipe', unit: 'm' });
+    await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-10', reason: 'probe', lines: [{ itemId: itm, qty: 10, unitCost: 100 }] });
+    const big = await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-10', reason: 'probe', lines: [{ itemId: itm, qty: 10, unitCost: 1000 }] });
+    await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-06-11', projectId: pA, lines: [{ itemId: itm, qty: 5 }] });
+    const bigDoc = (await inv.documents(ctxOf(mgr), { warehouseId: w1 })).items.find((x) => x.id === big.id)!;
+    const revNegative = await slug(inv.reverse(ctxOf(mgr), big.id, { reason: 'Probe of INV-01', expectedVersion: bigDoc.version }));
+    const pipe = (await inv.stock(ctxOf(mgr), w1)).items.find((x) => x.itemId === itm);
+    /* INV-02: a storekeeper of the project only may not move the central warehouse's stock, even naming his project */
+    const [pk, ps] = [await user('pk'), await user('ps')];
+    await company.activate(tid, pk, []); await company.activate(tid, ps, []);
+    const members2 = await company.listMembers(sys);
+    const mid2 = (u: string) => members2.find((m) => m.userId === u)!.id;
+    await company.assignRole(sys, { membershipId: mid2(pk), roleKey: 'storekeeper', scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    await company.assignRole(sys, { membershipId: mid2(ps), roleKey: 'inventory-manager', scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    const projKeeperCentral = await slug(inv.createDocument(ctxOf(pk), { warehouseId: w1, kind: 'issue', docDate: '2026-06-12', projectId: pA, lines: [{ itemId: cem, qty: 1 }] }));
+    const projKeeperSite = await slug(inv.createDocument(ctxOf(pk), { warehouseId: w2, kind: 'issue', docDate: '2026-06-12', projectId: pA, lines: [{ itemId: cem, qty: 1 }] }));
+    /* INV-03: a project's inventory manager may not take the central warehouse into his project; a warehouse holding stock stays where it is */
+    const w1row = (await inv.warehouses(ctxOf(mgr))).items.find((x) => x.id === w1)!;
+    const rehome = await slug(inv.saveWarehouse(ctxOf(ps), w1, { legalEntityId: le, projectId: pA, code: 'WH1', name: 'Central', kind: 'central', expectedVersion: w1row.version }));
+    const moveHeld = await slug(inv.saveWarehouse(ctxOf(mgr), w1, { legalEntityId: le, projectId: pA, code: 'WH1', name: 'Central', kind: 'central', expectedVersion: w1row.version }));
+    record('inventory (internal audit INV-01..03): a receipt reversed after the average moved is refused rather than leave a negative value; a project storekeeper moves no stock of the central warehouse but does in his site store; a project manager of inventory cannot take the central warehouse, and a warehouse holding stock keeps its project',
+      revNegative === 'negative-stock' && pipe?.qty === 15 && pipe?.value === 8250 && projKeeperCentral === 'permission-denied' && projKeeperSite === 'ok' && rehome === 'permission-denied' && moveHeld === 'stock-held',
+      JSON.stringify({ revNegative, pipe, projKeeperCentral, projKeeperSite, rehome, moveHeld }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

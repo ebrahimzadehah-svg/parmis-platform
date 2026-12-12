@@ -19,14 +19,15 @@ type WKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
 interface Can { view: boolean; receive: boolean; issue: boolean; count: boolean; adjust: boolean; settings: boolean }
 interface Wh { id: string; legalEntityId: string; projectId: string | null; code: string; name: string; kind: WKind; status: string; version: number; can: Can }
 interface Item { id: string; code: string; name: string; unit: string; group: string | null; stocked: boolean; status: string; version: number }
-interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean }
+interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean; targets?: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface StockRow { itemId: string; code: string; name: string; unit: string; qty: number; value: number; average: number | null }
 interface DocHead { id: string; kind: Kind; number: string | null; docDate: string; state: 'draft' | 'posted' | 'cancelled'; warehouseId: string; toWarehouseId: string | null; projectId: string | null; partyName: string | null; reason: string | null; reversesId: string | null; reversedById: string | null; voucherId: string | null; version: number }
 interface DocLine { id: string; itemId: string; code: string; name: string; unit: string; qty: number; unitCost: number | null; value: number | null }
 
 const IN: ReadonlySet<Kind> = new Set(['receipt', 'return-in']);
 const STATE_TONE: Record<string, Tone> = { draft: 'neutral', posted: 'success', cancelled: 'danger' };
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* INV-08: the reader's own day */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const clean = (v: string) => v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫', '.');
 const numOk = (v: string) => /^\d{1,12}(\.\d{1,6})?$/.test(clean(v)) && Number(clean(v)) > 0;
 
@@ -199,7 +200,8 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
   const [lines, setLines] = useState([{ itemId: '', qty: '', unitCost: '' }]);
   const [err, setErr] = useState<string | null>(null);
   const allowed = KINDS.filter((x) => (IN.has(x) ? warehouse.can.receive : warehouse.can.issue));
-  const projects = (places.data?.projects ?? []).filter((p) => p.legalEntityId === warehouse.legalEntityId);
+  /* INV-04: the projects one may issue to, not the warehouse set-up places */
+  const projects = (places.data?.targets ?? []).filter((p) => p.legalEntityId === warehouse.legalEntityId);
   const needsProject = kind === 'issue' || kind === 'return-in';
   const linesOk = lines.every((l) => l.itemId && numOk(l.qty) && (kind !== 'receipt' || /^\d{1,15}(\.\d{1,4})?$/.test(clean(l.unitCost))));
   const ok = linesOk && (!needsProject || !!projectId) && (kind !== 'transfer' || !!toWh) && (kind !== 'receipt' || !!reason.trim());

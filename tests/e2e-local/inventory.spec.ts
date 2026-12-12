@@ -114,3 +114,20 @@ test('in Persian on a phone: the stock and the document read right to left and s
     expect(box && box.x >= 0 && box.x + box.width <= 390).toBeTruthy();
   }
 });
+
+/* INV-04 (internal audit): a storekeeper, who may not set up warehouses, still chooses the project an issue goes to */
+test('a storekeeper issues to a project from the central warehouse', async ({ page, request, baseURL }) => {
+  await receive(page, '100', '10');
+  await request.post(api(baseURL, '/__e2e/inv/role'), { data: { role: 'keeper' } });
+  await page.goto('/?lang=en#/inventory/w/w1');
+  await page.locator('[data-new-issue]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Project').selectOption({ label: 'A · برج مسکونی الف' });
+  await dlg.getByLabel('Item 1').selectOption({ label: 'CEM · سیمان تیپ ۲ (کیسه)' });
+  await dlg.getByLabel('Quantity').fill('10');
+  await expect(dlg.getByRole('button', { name: 'Save as draft' })).toBeEnabled();
+  await dlg.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('[data-post]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Post' }).click();
+  await expect(page.locator('[data-doc-state="posted"]')).toBeVisible();
+});

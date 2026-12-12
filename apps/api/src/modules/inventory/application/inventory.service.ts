@@ -29,7 +29,8 @@ const conflict = (slug: string, title: string, issues: string[] = []) => new Pro
 const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : typeof v === 'string' ? JSON.parse(v) as T : v as T);
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* INV-08: the server's day; the 'latest time zone' day is only a bound for refusing future dates, never a document's date */
+const today = () => new Date().toISOString().slice(0, 10);
 /* the currency's minor unit: the rial and the toman keep none */
 const dpOf = (currency: string) => (['IRR', 'IRT'].includes(currency) ? 0 : 2);
 
@@ -76,6 +77,14 @@ export class InventoryService {
     for (const k of need) if (!can[k]) throw denied(k === 'view' ? 'Not on the stock of this place' : `Needs ${P[k]}`);
     return { db, me, can };
   }
+  /* the project an issue goes to (or a return comes from): of the warehouse's legal entity and one the user may see */
+  private async targetProject(ctx: RequestContext, db: Kysely<any>, le: string, projectId: string | null) {
+    if (!projectId) return;
+    const pr = await db.selectFrom('core_projects').select(['legal_entity_id', 'responsible_org_unit_id']).where('id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+    if (!pr || fromBin(pr.legal_entity_id) !== le) throw invalid('projectId', 'unknown', 'A project of the warehouse\'s legal entity');
+    const scope = { projectId, legalEntityId: le, orgUnitId: pr.responsible_org_unit_id ? fromBin(pr.responsible_org_unit_id) : null } as never;
+    if (!(await this.authz.check(ctx, 'company-core.project.view', scope)).allowed && !(await this.authz.check(ctx, P.issue, scope)).allowed) throw denied('Not on the project it goes to');
+  }
   private async withFinance(db: Kysely<any>, ctx: RequestContext, le: string) {
     const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
     return !!snap && hasEntitlement(snap, 'finance') && (await this.finance.hasBooks(db, le));
@@ -94,7 +103,14 @@ export class InventoryService {
     const ents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name', 'e.currency']), f, { legalEntity: 'e.id' }).orderBy('e.name').execute() as Row[];
     const projs = await applyScope(db.selectFrom('core_projects as p').select(['p.id', 'p.code', 'p.name', 'p.legal_entity_id']).where('p.status', '!=', 'archived'), f, { legalEntity: 'p.legal_entity_id', project: 'p.id' }).orderBy('p.code').limit(1000).execute() as Row[];
     const items = (await this.authz.check(ctx, P.settings, { projectId: null, legalEntityId: null, orgUnitId: null } as never)).allowed;
-    return { entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string, currency: e.currency as string })), projects: projs.map((x) => ({ id: fromBin(x.id), code: x.code as string, name: x.name as string, legalEntityId: fromBin(x.legal_entity_id) })), canItems: items };
+    /* INV-04: the projects one may issue to or take back from (for the document window), apart from the warehouse set-up places */
+    const tg = new Map<string, Row>();
+    for (const perm of [P.issue, P.receive]) {
+      const ft = await this.authz.scopeFilter(ctx, perm);
+      for (const x of await applyScope(db.selectFrom('core_projects as p').select(['p.id', 'p.code', 'p.name', 'p.legal_entity_id']).where('p.status', '!=', 'archived'), ft, { legalEntity: 'p.legal_entity_id', project: 'p.id' }).orderBy('p.code').limit(1000).execute() as Row[]) tg.set(fromBin(x.id), x);
+    }
+    return { entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string, currency: e.currency as string })), projects: projs.map((x) => ({ id: fromBin(x.id), code: x.code as string, name: x.name as string, legalEntityId: fromBin(x.legal_entity_id) })), canItems: items,
+      targets: [...tg.values()].map((x) => ({ id: fromBin(x.id), code: x.code as string, name: x.name as string, legalEntityId: fromBin(x.legal_entity_id) })) };
   }
 
   /* ---------------------------------------------------------------- items (the company's catalogue) */
@@ -173,6 +189,10 @@ export class InventoryService {
     const cur = await this.warehouseRow(p.db, id);
     /* a warehouse stays in its legal entity: its stock is that entity's */
     if (fromBin(cur.legal_entity_id) !== b.legalEntityId) throw invalid('legalEntityId', 'fixed', 'A warehouse stays in its legal entity');
+    /* INV-03: the right at its present place too, and it changes project only while it holds nothing */
+    await this.place(ctx, b.legalEntityId, cur.project_id ? fromBin(cur.project_id) : null, ['settings']);
+    const moving = (cur.project_id ? fromBin(cur.project_id) : null) !== (b.projectId ?? null);
+    if (moving && (await p.db.selectFrom('inv_balances').select('id').where('warehouse_id', '=', cur.id).where((eb) => eb.or([eb('qty', '!=', 0), eb('value', '!=', 0)])).executeTakeFirst())) throw conflict('stock-held', 'A warehouse that holds stock stays in its project: transfer the stock first');
     const u = await p.db.updateTable('inv_warehouses').set((eb) => ({ ...cols, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', toBin(id)).where('version', '=', b.expectedVersion ?? -1).executeTakeFirst();
     if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     await this.audit.record(p.db, ctx, { action: 'inventory.warehouse.updated', objectModule: 'inventory', objectType: 'warehouse', objectId: id, projectId: b.projectId ?? null, changes: { ...b } });
@@ -263,7 +283,9 @@ export class InventoryService {
   async createDocument(ctx: RequestContext, b: DocBody) {
     const db0 = this.database.tenant(ctx);
     const w = await this.warehouseRow(db0, b.warehouseId);
-    const p = await this.place(ctx, fromBin(w.legal_entity_id), b.projectId ?? (w.project_id ? fromBin(w.project_id) : null), [NEEDS[b.kind]]);
+    /* INV-02: the right is the warehouse's place; the project an issue goes to is checked apart */
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), (w.project_id ? fromBin(w.project_id) : null), [NEEDS[b.kind]]);
+    await this.targetProject(ctx, p.db, fromBin(w.legal_entity_id), b.projectId ?? null);
     if (w.status !== 'active') throw conflict('invalid-state', 'The warehouse is closed');
     await this.checkDraft(p.db, w, b);
     const id = uuidv7();
@@ -289,7 +311,8 @@ export class InventoryService {
     if (d0.kind !== b.kind || fromBin(d0.warehouse_id) !== b.warehouseId) throw invalid('kind', 'fixed', 'The kind and the warehouse of a document stay');
     if ((d0.order_id ? fromBin(d0.order_id) : null) !== (b.orderId ?? null)) throw invalid('orderId', 'fixed', 'The order of a receipt stays');
     const w = await this.warehouseRow(db0, b.warehouseId);
-    const p = await this.place(ctx, fromBin(w.legal_entity_id), b.projectId ?? (w.project_id ? fromBin(w.project_id) : null), [NEEDS[b.kind]]);
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), (w.project_id ? fromBin(w.project_id) : null), [NEEDS[b.kind]]);
+    await this.targetProject(ctx, p.db, fromBin(w.legal_entity_id), b.projectId ?? null);
     await this.checkDraft(p.db, w, b);
     await p.db.transaction().execute(async (trx) => {
       const u = await trx.updateTable('inv_documents').set((eb) => ({ to_warehouse_id: b.toWarehouseId ? toBin(b.toWarehouseId) : null, doc_date: b.docDate, project_id: b.projectId ? toBin(b.projectId) : null, activity_id: b.activityId ? toBin(b.activityId) : null,
@@ -307,7 +330,7 @@ export class InventoryService {
     const d0 = await db0.selectFrom('inv_documents').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
     if (!d0) throw notFound();
     const w = await this.warehouseRow(db0, fromBin(d0.warehouse_id));
-    const p = await this.place(ctx, fromBin(w.legal_entity_id), d0.project_id ? fromBin(d0.project_id) : (w.project_id ? fromBin(w.project_id) : null), [NEEDS[d0.kind as DocKind]]);
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), (w.project_id ? fromBin(w.project_id) : null), [NEEDS[d0.kind as DocKind]]);
     const u = await p.db.updateTable('inv_documents').set((eb) => ({ state: 'cancelled', updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', d0.id).where('state', '=', 'draft').where('version', '=', expectedVersion).executeTakeFirst();
     if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or no longer a draft; reload');
     await this.audit.record(p.db, ctx, { action: 'inventory.document.cancelled', objectModule: 'inventory', objectType: 'document', objectId: id, changes: {} });
@@ -339,7 +362,7 @@ export class InventoryService {
     const kind = d0.kind as DocKind;
     const w = await this.warehouseRow(db0, fromBin(d0.warehouse_id));
     const le = fromBin(w.legal_entity_id);
-    const p = await this.place(ctx, le, d0.project_id ? fromBin(d0.project_id) : (w.project_id ? fromBin(w.project_id) : null), [NEEDS[kind]]);
+    const p = await this.place(ctx, le, (w.project_id ? fromBin(w.project_id) : null), [NEEDS[kind]]);
     const currency = await this.currencyOf(p.db, le);
     const dp = dpOf(currency);
     const finance = await this.withFinance(p.db, ctx, le);
@@ -416,7 +439,9 @@ export class InventoryService {
      return from a project comes back; a return to the supplier takes the clearing account back; scrap is a stock loss.
      A transfer inside one legal entity moves no account. A reversal swaps the sides. */
   private async voucher(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, d: Row, kind: DocKind, number: string, total: number, reversal: boolean): Promise<string | null> {
-    if (kind === 'transfer' || !(total > 0)) return null;
+    if (kind === 'transfer' || total === 0) return null;
+    /* INV-01: a negative total (a value that moved down) swaps the sides; no non-zero change goes without its voucher */
+    if (total < 0) { reversal = !reversal; total = -total; }
     let projectDim: string | null = null;
     if (d.project_id) {
       const pr = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', d.project_id).executeTakeFirst() as Row | undefined;
@@ -448,7 +473,7 @@ export class InventoryService {
     if (!d0) throw notFound();
     const w = await this.warehouseRow(db0, fromBin(d0.warehouse_id));
     const le = fromBin(w.legal_entity_id);
-    const p = await this.place(ctx, le, d0.project_id ? fromBin(d0.project_id) : (w.project_id ? fromBin(w.project_id) : null), ['adjust']);
+    const p = await this.place(ctx, le, (w.project_id ? fromBin(w.project_id) : null), ['adjust']);
     if ((b.reason?.trim().length ?? 0) < 5) throw invalid('reason', 'required', 'Say why it is reversed');
     const currency = await this.currencyOf(p.db, le);
     const dp = dpOf(currency);
@@ -470,7 +495,8 @@ export class InventoryService {
         const cur = bal.get(k)!;
         const sign = -moveSign(m.kind as MoveKind);
         const nb = { qty: cur.qty + sign * n(m.qty), value: roundTo(cur.value + sign * n(m.value), dp) };
-        if (nb.qty < -1e-9) { short.push(`negative-stock:${fromBin(m.item_id)}`); continue; }
+        /* INV-01: never below zero in quantity or value, never value without quantity (the stock moved on since: refuse) */
+        if (nb.qty < -1e-9 || nb.value < -1e-9 || (Math.abs(nb.qty) < 1e-9 && Math.abs(nb.value) > 1e-9)) { short.push(`negative-stock:${fromBin(m.item_id)}`); continue; }
         bal.set(k, { ...cur, ...nb });
         out.push({ m, kind: REVERSE[m.kind as MoveKind], balance: nb });
       }

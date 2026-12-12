@@ -61,7 +61,7 @@ export function inventoryRoutes() {
   return [
     ['POST', /^\/__e2e\/inv\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/inv\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
-    ['GET', /^\/inventory\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه', currency: 'IRR' }] : [], projects: S.role === 'manager' ? [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] : [], canItems: S.role === 'manager' }]],
+    ['GET', /^\/inventory\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه', currency: 'IRR' }] : [], projects: S.role === 'manager' ? [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] : [], canItems: S.role === 'manager', targets: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
     ['GET', /^\/inventory\/items/, (u) => { const q = new URL(`http://x${u}`).searchParams.get('search')?.trim(); return [200, { items: S.items.filter((x) => !q || x.code.includes(q.toUpperCase()) || x.name.includes(q)) }]; }],
     ['POST', /^\/inventory\/items$/, (u, raw) => {
       if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.settings.manage');
