@@ -5283,11 +5283,12 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     await approveAs(pmgr, (await ov()).requestId!);
     await closeOf();
     const editorApproved = (await ov()).state;
-    await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    /* the second manager holds the role before the order is submitted (the route is fixed at submission) */
     const [mgr2] = [await user('mgr2')];
     await company.activate(tid, mgr2, []);
     const m4 = await company.listMembers(sys);
     await company.assignRole(sys, { membershipId: m4.find((m) => m.userId === mgr2)!.id, roleKey: 'procurement-manager', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
     await approveAs(mgr2, (await ov()).requestId!);
     await closeOf();
     const rev1 = await ov();
