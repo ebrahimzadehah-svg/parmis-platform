@@ -117,3 +117,18 @@ test('an assignment is ended from the card; the machine is assignable again', as
   await expect(page.locator('[data-machine-status="available"]')).toBeVisible();
   await expect(page.locator('[data-assign]')).toBeVisible();
 });
+
+/* EQP-R1 (audit recheck): an assignment whose end date has passed no longer holds the machine, without anyone ending it */
+test('an assignment past its end date frees the machine on its own', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-assign]').click();
+  const dlg = page.getByRole('dialog');
+  const d = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  await dlg.getByLabel('From').fill(d(-10));
+  await dlg.getByLabel('To').fill(d(-2));
+  await dlg.getByRole('button', { name: 'Assign to a project' }).click();
+  await expect(page.locator('[data-machine-status="available"]')).toBeVisible();
+  await expect(page.locator('[data-assign]')).toBeVisible();
+  await expect(page.locator('[data-record-usage]')).toHaveCount(0);
+  await expect(page.locator('[data-end-assignment]')).toHaveCount(0);
+});

@@ -5666,6 +5666,14 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment: a crane whose certificate expired is not assigned; the equipment manager may not permit it; a permission is at most 30 days; once the HSE officer records it, the manager assigns it, the assignment keeps it and ends with it (EQUIPMENT scenario E, internal audit EQP-03)',
       blocked === 'certificate-expired' && mgrPermits === 'permission-denied' && tooLong === 'validation' && hseAssign === 'permission-denied' && !!permitted.id && crCard.assignments[0]?.safetyPermission === 'Inspection booked, crane under supervision' && crCard.assignments[0]?.to === in20,
       JSON.stringify({ blocked, mgrPermits, tooLong, hseAssign, perm: crCard.assignments[0]?.safetyPermission, to: crCard.assignments[0]?.to }));
+    /* EQP-R2, R3 (audit recheck): valid insurance does not end the permission while the lifting inspection is expired;
+       hours before the permission was granted are refused */
+    await eq.saveCertificate(ctxOf(mgr), cr, { kind: 'Insurance', validUntil: '2027-12-31' });
+    const permitKept = (await eq.machine(ctxOf(mgr), cr)).machine.permit?.until === in20;
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const beforePermit = await slug(eq.recordUsage(ctxOf(mgr), cr, { projectId: pA, day: yesterday, work: 4, idle: 0 }));
+    record('equipment (internal audit EQP-R2, EQP-R3): a valid certificate of another kind keeps the safety permission; hours before the permission was granted are refused',
+      permitKept && beforePermit === 'certificate-expired', JSON.stringify({ permitKept, beforePermit }));
     /* EQP-01: a renewed certificate of the same kind lifts the block, and ends the permission */
     const { id: cr3 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-03', name: 'Crane 3', machineClass: 'crane', ownership: 'own' });
     await eq.saveCertificate(ctxOf(mgr), cr3, { kind: 'Lifting inspection', validUntil: '2026-01-15' });

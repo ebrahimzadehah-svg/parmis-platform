@@ -76,7 +76,8 @@ export class EquipmentService {
   /* EQP-01, 02, 03: on a day, is the machine blocked by an expired certificate (each kind by its latest), unless a
      permission covers that day */
   private blockedOn(m: Row, certs: Row[], d: string) {
-    const permit = m.permit_until && day(m.permit_until)! >= d ? String(m.permit_reason) : null;
+    /* EQP-R3: a permission covers the days from its grant to its end */
+    const permit = m.permit_until && day(m.permit_until)! >= d && (!m.permit_from || day(m.permit_from)! <= d) ? String(m.permit_reason) : null;
     return { blocked: assignBlocked(certs.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), d, !!permit), permit, permitUntil: m.permit_until ? day(m.permit_until) : null };
   }
 
@@ -102,11 +103,15 @@ export class EquipmentService {
     for (const r of fa) rows.set(fromBin(r.id), r);
     const list = [...rows.values()];
     const certs = list.length ? await db.selectFrom('eqp_certificates').select(['machine_id', 'kind', 'valid_until']).where('machine_id', 'in', list.map((m) => m.id)).execute() as Row[] : [];
+    /* EQP-R1: the status as of today, from the facts */
+    const asgAll = list.length ? await db.selectFrom('eqp_assignments').select(['machine_id', 'from_day', 'to_day', 'state']).where('machine_id', 'in', list.map((m) => m.id)).execute() as Row[] : [];
+    const downs = list.length ? await db.selectFrom('eqp_work_orders').select('machine_id').where('machine_id', 'in', list.map((m) => m.id)).where('kind', '=', 'corrective').where('state', '=', 'open').execute() as Row[] : [];
     const t = today();
     return { items: list.sort((a, b) => String(a.code).localeCompare(String(b.code))).map((m) => {
       const mine = currentCerts(certs.filter((c) => Buffer.compare(c.machine_id, m.id) === 0).map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! }))).map((c) => certState(c.validUntil, t));
       const worst = mine.includes('expired') ? 'expired' : mine.includes('warn-7') ? 'warn-7' : mine.includes('warn-30') ? 'warn-30' : mine.length ? 'valid' : null;
-      return { ...this.machineView(m), certificate: worst };
+      const status = machineStatus({ openCorrective: downs.some((d) => Buffer.compare(d.machine_id, m.id) === 0), assignments: asgAll.filter((a) => Buffer.compare(a.machine_id, m.id) === 0).map((a) => ({ from: day(a.from_day)!, to: day(a.to_day), cancelled: a.state === 'cancelled' })), today: t });
+      return { ...this.machineView(m), status, certificate: worst };
     }) };
   }
   private machineView(m: Row) {
@@ -154,9 +159,14 @@ export class EquipmentService {
     const readings = await r.db.selectFrom('eqp_meter_readings').selectAll().where('machine_id', '=', m.id).orderBy('read_on', 'desc').orderBy('created_at', 'desc').limit(50).execute() as Row[];
     const projects = asg.length ? await r.db.selectFrom('core_projects').select(['id', 'code', 'name']).where('id', 'in', [...new Set(asg.map((a) => (a.project_id as Buffer).toString('hex')))].map((h) => Buffer.from(h, 'hex'))).execute() as Row[] : [];
     const pname = (pid: Buffer) => { const p = projects.find((x) => Buffer.compare(x.id, pid) === 0); return p ? `${p.code} · ${p.name}` : null; };
+    /* EQP-R1: the status as of today, from the facts (a stored status may be a day old) */
+    const openCorr = wos.some((w) => w.kind === 'corrective' && w.state === 'open');
+    const status = machineStatus({ openCorrective: openCorr, assignments: asg.map((a) => ({ from: day(a.from_day)!, to: day(a.to_day), cancelled: a.state === 'cancelled' })), today: t });
     return {
-      machine: this.machineView(m), can: r.can,
-      assignments: asg.map((a) => ({ id: fromBin(a.id), projectId: fromBin(a.project_id), project: pname(a.project_id), from: day(a.from_day)!, to: day(a.to_day), state: a.state as string, safetyPermission: (a.safety_permission ?? null) as string | null })),
+      machine: { ...this.machineView(m), status }, can: r.can,
+      assignments: asg.map((a) => ({ id: fromBin(a.id), projectId: fromBin(a.project_id), project: pname(a.project_id), from: day(a.from_day)!, to: day(a.to_day), state: a.state as string, safetyPermission: (a.safety_permission ?? null) as string | null,
+        /* EQP-R1: covering today, by its dates */
+        current: a.state !== 'cancelled' && day(a.from_day)! <= t && (day(a.to_day) ?? '9999-12-31') >= t })),
       certificates: (() => { const cur = new Set(currentCerts(certs.map((c) => ({ id: fromBin(c.id), kind: String(c.kind), validUntil: day(c.valid_until)! }))).map((c) => c.id));
         return certs.map((c) => ({ id: fromBin(c.id), kind: c.kind as string, reference: (c.reference ?? null) as string | null, validUntil: day(c.valid_until)!, state: cur.has(fromBin(c.id)) ? certState(day(c.valid_until)!, t) : 'superseded', version: Number(c.version) })); })(),
       plans: plans.map((p) => ({ id: fromBin(p.id), name: p.name as string, everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!,
@@ -178,7 +188,7 @@ export class EquipmentService {
     /* EQP-03: never longer than the company's limit */
     const max = new Date(Date.parse(`${today()}T00:00:00Z`) + PERMIT_MAX_DAYS * 86_400_000).toISOString().slice(0, 10);
     if (b.until > max) throw invalid('until', 'too-long', `A permission lasts at most ${PERMIT_MAX_DAYS} days`);
-    await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: b.reason.trim(), permit_by: toBin(r.me), permit_until: b.until, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+    await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: b.reason.trim(), permit_by: toBin(r.me), permit_from: today(), permit_until: b.until, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
     await this.audit.record(r.db, ctx, { action: 'equipment.machine.safety-permitted', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { reason: b.reason.trim(), until: b.until } });
   }
   async assign(ctx: RequestContext, machineId: string, b: { projectId: string; from: string; to?: string | null }) {
@@ -221,7 +231,8 @@ export class EquipmentService {
     await r.db.transaction().execute(async (trx) => {
       /* EQP-05: the machine locked; an end in the future keeps the assignment until that day (by its dates) */
       await this.machineRow(trx, fromBin(m.id), true);
-      const u = await trx.updateTable('eqp_assignments').set((eb) => ({ to_day: b.to, state: b.to < today() ? 'ended' : 'active', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', a.id).where('state', '=', 'active').executeTakeFirst();
+      /* EQP-R1: the dates decide where the machine is; the state only says the assignment was ended */
+      const u = await trx.updateTable('eqp_assignments').set((eb) => ({ to_day: b.to, state: 'ended', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', a.id).where('state', '=', 'active').executeTakeFirst();
       if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Ended meanwhile; reload');
       await this.refreshStatus(trx, m.id);
       await this.audit.record(trx, ctx, { action: 'equipment.assignment.ended', objectModule: 'equipment', objectType: 'machine', objectId: fromBin(m.id), projectId: fromBin(a.project_id), changes: { to: b.to } });
@@ -298,7 +309,9 @@ export class EquipmentService {
     const id = uuidv7();
     await r.db.insertInto('eqp_certificates').values({ id: toBin(id), machine_id: m.id, kind: b.kind.trim(), reference: b.reference?.trim() || null, issued_on: b.issuedOn || null, valid_until: b.validUntil, issuer: b.issuer?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
     /* EQP-03: a valid certificate ends the safety permission */
-    if (b.validUntil >= today()) await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: null, permit_by: null, permit_until: null, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+    /* EQP-R2: ...only when, with it, no current certificate of the machine is expired */
+    const allCerts = await r.db.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
+    if (!assignBlocked(allCerts.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), today(), false)) await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: null, permit_by: null, permit_from: null, permit_until: null, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
     await this.audit.record(r.db, ctx, { action: 'equipment.certificate.recorded', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { kind: b.kind, validUntil: b.validUntil } });
     return { id };
   }

@@ -19,7 +19,7 @@ interface Machine { id: string; legalEntityId: string; code: string; name: strin
 interface Places { entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface Card {
   machine: Machine; can: Can;
-  assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null }[];
+  assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null; current?: boolean }[];
   certificates: { id: string; kind: string; reference: string | null; validUntil: string; state: CertState }[];
   plans: { id: string; name: string; everyHours: number | null; everyDays: number | null; lastHours: number; lastDay: string; state: 'ok' | 'due-soon' | 'due'; hoursLeft: number | null; daysLeft: number | null }[];
   usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null }[];
@@ -107,7 +107,8 @@ export function MachinePage({ id }: { id: string }) {
     <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
       <section className="mx-auto w-full max-w-6xl px-4 pb-10">
         <Loaded r={r}>{(c) => {
-          const active = c.assignments.find((a) => a.state === 'active');
+          /* EQP-R1: the assignment covering today, by its dates */
+          const active = c.assignments.find((a) => a.current);
           const expired = c.certificates.some((x) => x.state === 'expired');
           return (<>
             <CaseHero reference={<bdi dir="ltr">{c.machine.code}</bdi>} kicker={c.machine.machineClass} title={c.machine.name}

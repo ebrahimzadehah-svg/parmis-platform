@@ -25,9 +25,12 @@ function fresh() {
 fresh();
 const can = () => ({ view: true, manage: S.role === 'manager', usage: S.role !== 'hse', maint: S.role === 'manager', rate: S.role === 'manager', permit: S.role === 'hse' });
 const pname = (pid) => (pid === P1 ? 'A · برج مسکونی الف' : null);
+/* EQP-R1: status and the current assignment from the dates, on every read */
+const statusOf = (m) => dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ from: a.from, to: a.to, cancelled: a.state === 'cancelled' })), today: today() });
+const isCurrent = (a) => a.state !== 'cancelled' && a.from <= today() && (a.to ?? '9999-12-31') >= today();
 const card = (m) => ({
-  machine: m, can: can(),
-  assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ ...a, project: pname(a.projectId) })),
+  machine: { ...m, status: statusOf(m) }, can: can(),
+  assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ ...a, project: pname(a.projectId), current: isCurrent(a) })),
   certificates: (() => { const mine = S.certs.filter((c) => c.machineId === m.id); const cur = new Set(dom.currentCerts(mine).map((c) => c.id)); return mine.map((c) => ({ ...c, state: cur.has(c.id) ? dom.certState(c.validUntil, today()) : 'superseded' })); })(),
   plans: S.plans.filter((p) => p.machineId === m.id).map((p) => ({ ...p, ...dom.pmState({ ...p, nowHours: m.meter, today: today() }) })),
   usage: S.usage.filter((u) => u.machineId === m.id).map((u) => ({ ...u, project: pname(u.projectId) })),
@@ -39,7 +42,7 @@ export function equipmentRoutes() {
     ['POST', /^\/__e2e\/eqp\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/eqp\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
     ['GET', /^\/equipment\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
-    ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = dom.currentCerts(S.certs.filter((c) => c.machineId === m.id)).map((c) => dom.certState(c.validUntil, today())); return { ...m, certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
+    ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = dom.currentCerts(S.certs.filter((c) => c.machineId === m.id)).map((c) => dom.certState(c.validUntil, today())); return { ...m, status: statusOf(m), certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
     ['POST', /^\/equipment\/machines$/, (u, raw) => {
       if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
       const b = body(raw); const code = b.code.trim().toUpperCase();
@@ -53,9 +56,9 @@ export function equipmentRoutes() {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       if (S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open')) return problem(409, 'machine-down', 'Down', ['machine-down']);
       const judged = b.from > today() ? b.from : today();
-      const permit = m.permit && m.permit.until >= judged ? m.permit.reason : null;
+      const permit = m.permit && m.permit.until >= judged && m.permit.from <= judged ? m.permit.reason : null;
       if (dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), judged, !!permit)) return problem(409, 'certificate-expired', 'Certificate expired', ['certificate-expired']);
-      if (S.assignments.some((a) => a.machineId === m.id && a.state === 'active')) return problem(409, 'assigned', 'Assigned elsewhere', ['assigned']);
+      if (S.assignments.some((a) => a.machineId === m.id && a.state !== 'cancelled' && dom.assignmentsOverlap(a, { from: b.from, to: b.to ?? null }))) return problem(409, 'assigned', 'Assigned elsewhere', ['assigned']);
       const a = { id: nid('a'), machineId: m.id, projectId: b.projectId, from: b.from, to: b.to ?? null, state: 'active', safetyPermission: permit };
       S.assignments.push(a); m.status = 'assigned'; return [201, { id: a.id }];
     }],
@@ -64,7 +67,7 @@ export function equipmentRoutes() {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       const max = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
       if (b.until > max) return problem(400, 'validation', 'A permission lasts at most 30 days');
-      m.permit = { reason: b.reason, until: b.until }; return [204, null];
+      m.permit = { reason: b.reason, from: today(), until: b.until }; return [204, null];
     }],
     ['POST', /^\/equipment\/machines\/[^/]+\/usage$/, (u, raw) => {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
@@ -82,8 +85,8 @@ export function equipmentRoutes() {
       if (i) return problem(409, i === 'backwards' ? 'meter-backwards' : 'validation', i, [i]);
       m.meter = b.value; S.readings.unshift({ machineId: m.id, day: b.day, value: b.value, replaced: !!b.replaced, reason: b.reason ?? null }); return [200, { meter: b.value }];
     }],
-    ['POST', /^\/equipment\/assignments\/[^/]+\/end$/, (u, raw) => { const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw); a.to = b.to; if (b.to < today()) a.state = 'ended'; const m = S.machines.find((x) => x.id === a.machineId); m.status = dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((x) => x.machineId === m.id), today: today() }); return [204, null]; }],
-    ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw); if (b.validUntil >= today()) { const m = S.machines.find((x) => x.id === u.split('/')[3]); m.permit = null; } S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); return [201, { id: 'c' }]; }],
+    ['POST', /^\/equipment\/assignments\/[^/]+\/end$/, (u, raw) => { const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw); a.to = b.to; a.state = 'ended'; const m = S.machines.find((x) => x.id === a.machineId); m.status = dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((x) => x.machineId === m.id), today: today() }); return [204, null]; }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw); S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); { const m = S.machines.find((x) => x.id === u.split('/')[3]); if (!dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), today(), false)) m.permit = null; } return [201, { id: 'c' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/plans$/, (u, raw) => { const b = body(raw); S.plans.push({ id: nid('pl'), machineId: u.split('/')[3], ...b }); return [201, { id: 'p' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/work-orders$/, (u, raw) => {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
