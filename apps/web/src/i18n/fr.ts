@@ -983,6 +983,16 @@ export const fr: Dict = {
       why: { pending: 'Une contribution attend encore sa décision', 'nothing-approved': 'Aucune contribution approuvée', 'only-mine': 'Une autre personne approuve une journée que vous seul avez écrite', 'unit-mode': 'Ce projet prend l’avancement de chaque rapport d’unité' } },
     todayActs: 'Activités du jour (touchez pour ajouter)', blocked: 'bloquée', blockedWarn: '{a} attend {b} : vérifiez qu’elle peut commencer', crews: 'Mes équipes :', saveCrew: 'Garder cette équipe', crewSaved: 'Équipe « {n} » gardée pour la prochaine fois', repeatWarn: 'Identique aux deux derniers jours : remesuré ?', less: 'Un de moins', more: 'Un de plus',
     part: 'Partie réalisée', pickPart: 'Choisir la partie', tagsDone: 'Repères réalisés (une plage comme PT-101..PT-112, ou une liste)', tagsCount: '{n} repères', tagsUnknown: 'absents du registre : {list}', placesDone: 'Où cela a été fait', placesCount: '{n} emplacements', wholeGroup: 'Tout {g}', holdPoint: 'point d’arrêt',
+    m: {
+      places: 'Emplacements du projet', makePlaces: 'Créer des emplacements', placesHelp: 'Aucun emplacement. Créez une rangée et ses tables, ou un étage et ses pièces, en une fois.', removeGroup: 'Supprimer ce groupe',
+      makeHelp: 'Un groupe (rangée, étage) et ses emplacements numérotés en une fois.', groupCode: 'Code du groupe', groupName: 'Nom du groupe', groupKind: 'Type de groupe', childKind: 'Type de ses emplacements', childPrefix: 'Préfixe des codes', from: 'De', to: 'À',
+      preview: '{n} emplacements : {first} … {last}', clash: 'Déjà utilisés : {list}',
+      kinds: { zone: 'Zone', block: 'Bloc', row: 'Rangée', table: 'Table', floor: 'Étage', room: 'Pièce', chainage: 'PK', other: 'Autre' },
+      tracking: 'Mesure de chaque ouvrage', partsN: '{n} parties', tagsN: '{n} repères', trackedBy: 'Mesuré par',
+      by: { quantity: 'Quantité', location: 'Emplacement', tag: 'Repère', 'tag+location': 'Repère et emplacement' },
+      byHelp: { quantity: 'Le rapport donne une quantité, comme avant.', location: 'Le rapport choisit les emplacements faits pour une partie ; le nombre vient des emplacements.', tag: 'Le rapport liste les repères faits pour une partie ; seuls ceux du registre comptent.', 'tag+location': 'Des repères, chacun avec son emplacement.' },
+      trackHelp: 'Quantités seulement : les poids d’avancement sont réglés au contrôle de projet.', parts: 'Parties de l’ouvrage, dans l’ordre', partCode: 'Code', partName: 'Nom', addPart: 'Ajouter une partie', addTags: 'Ajouter des repères (plage ou liste)', tagPreview: '{n} listés · {fresh} nouveaux · {have} au registre', tagsAdded: '{n} repères ajoutés, {e} existaient',
+    },
     x: {
       materials: 'Matériaux du projet', addMaterial: 'Ajouter un matériau', materialsHelp: 'Les matériaux reçus et utilisés sur le chantier : la quantité nécessaire pour tout le projet et, pour chaque ouvrage, ce qu\'en consomme une unité.',
       noMaterials: 'Aucun matériau pour l\'instant.', noMaterialsManager: 'Aucun matériau : ajoutez-les dans les réglages, puis liez-les aux ouvrages.', code: 'Code', materialName: 'Matériau', required: 'Nécessaire (tout le projet)', group: 'Groupe',

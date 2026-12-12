@@ -981,6 +981,16 @@ export const en = {
       why: { pending: 'A contribution still waits for its decision', 'nothing-approved': 'No approved contribution yet', 'only-mine': 'Another person approves a day you alone wrote', 'unit-mode': 'This project takes progress from each unit report' } },
     todayActs: 'Today\'s activities (tap to add)', blocked: 'blocked', blockedWarn: '{a} is waiting for {b}: check it can start', crews: 'My crews:', saveCrew: 'Keep this crew', crewSaved: 'Crew "{n}" kept for next time', repeatWarn: 'Same as the last two days: measured again?', less: 'One less', more: 'One more',
     part: 'Part done', pickPart: 'Pick the part', tagsDone: 'Tags done (a range like PT-101..PT-112, or a list)', tagsCount: '{n} tags', tagsUnknown: 'not in the register: {list}', placesDone: 'Where it was done', placesCount: '{n} places', wholeGroup: 'All of {g}', holdPoint: 'hold point',
+    m: {
+      places: 'Places of the project', makePlaces: 'Make places', placesHelp: 'No places yet. Make a row and its tables, or a floor and its rooms, in one step.', removeGroup: 'Remove this group',
+      makeHelp: 'A group (a row, a floor) and its places numbered in one go.', groupCode: 'Group code', groupName: 'Group name', groupKind: 'Group kind', childKind: 'Kind of its places', childPrefix: 'Place code prefix', from: 'From', to: 'To',
+      preview: '{n} places: {first} … {last}', clash: 'Already used: {list}',
+      kinds: { zone: 'Zone', block: 'Block', row: 'Row', table: 'Table', floor: 'Floor', room: 'Room', chainage: 'Chainage', other: 'Other' },
+      tracking: 'How each work is measured', partsN: '{n} parts', tagsN: '{n} tags', trackedBy: 'Measured by',
+      by: { quantity: 'Quantity', location: 'Place', tag: 'Tag', 'tag+location': 'Tag and place' },
+      byHelp: { quantity: 'The report gives a quantity, as before.', location: 'The report picks the places done for a part (a table, a room); the count comes from the places.', tag: 'The report lists the tags done for a part; only tags of the register count.', 'tag+location': 'Tags, each with its place.' },
+      trackHelp: 'Quantities only: weights for progress are set in project controls.', parts: 'Parts of the work, in order', partCode: 'Code', partName: 'Name', addPart: 'Add a part', addTags: 'Add tags (a range or a list)', tagPreview: '{n} listed · {fresh} new · {have} in the register', tagsAdded: '{n} tags added, {e} were there',
+    },
     x: {
       materials: 'Materials of the project', addMaterial: 'Add a material', materialsHelp: 'The materials the site receives and uses: the quantity required for the whole project, and per work below how much of each a unit of the work uses.',
       noMaterials: 'No material yet.', noMaterialsManager: 'No material yet: add them in Settings, then link them to the works.', code: 'Code', materialName: 'Material', required: 'Required (whole project)', group: 'Group',

@@ -143,3 +143,53 @@ test('a tag range counts only the tags of the register; picking places of a row 
   expect(new Set(sent[1]!.locationIds as string[])).toEqual(new Set(['loc-t1', 'loc-t3', 'loc-t4']));
   for (const w of sent) { expect(w).not.toHaveProperty('weight'); expect(w).not.toHaveProperty('percent'); }
 });
+
+/* S-3d-1 set-up: a row and its tables in one step (a clash with codes in use refused before saving); a work moved to
+   tag tracking with its parts in order and a hold point, and its tags from a range (only the new ones added) */
+test('the site manager makes a row of tables in one step and sets a work to tags with parts and a tag range', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/site-manage`);
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=settings');
+  const panel = page.locator('[data-places-panel]');
+  await expect(panel.locator('[data-place-row="R-A"]')).toBeVisible();
+  await page.locator('[data-make-places]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-make-clash]')).toContainText('R-A');
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dlg.getByLabel('Group code').fill('R-C');
+  await dlg.getByLabel('Place code prefix').fill('C-');
+  await dlg.getByLabel('To', { exact: true }).fill('6');
+  await expect(dlg.locator('[data-make-preview]')).toHaveText('6 places: C-1 … C-6');
+  await expect(dlg.locator('[data-make-clash]')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(panel.locator('[data-place-row="R-C"] >> text=C-6')).toBeVisible();
+  await expect(panel.locator('[data-place-row="R-C"] >> text=C-1')).toBeVisible();
+
+  await page.locator('[data-track-edit="W-02"]').click();
+  const td = page.getByRole('dialog');
+  await td.getByRole('radio', { name: 'Tag', exact: true }).click();
+  await td.locator('[data-add-part]').click();
+  await td.locator('[data-part="0"]').getByLabel('Code').fill('MNT');
+  await td.locator('[data-part="0"]').getByLabel('Name').fill('Mounting');
+  await td.locator('[data-add-part]').click();
+  await td.locator('[data-part="1"]').getByLabel('Code').fill('TRM');
+  await td.locator('[data-part="1"]').getByLabel('Name').fill('Termination');
+  await td.locator('[data-part="1"]').getByRole('checkbox').click();
+  await td.locator('[data-tag-range]').fill('FT-201..FT-215, FT-210');
+  await expect(td.locator('[data-tag-preview]')).toHaveText('15 listed · 15 new · 0 in the register');
+  await td.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('15 tags added, 0 were there')).toBeVisible();
+  const row = page.locator('[data-track-row="W-02"]');
+  await expect(row).toContainText('Tag');
+  await expect(row).toContainText('2 parts');
+  await expect(row).toContainText('15 tags');
+  await page.locator('[data-track-edit="W-02"]').click();
+  const again = page.getByRole('dialog');
+  await expect(again.locator('[data-part="0"]').getByLabel('Code')).toHaveValue('MNT');
+  await expect(again.locator('[data-part="1"]').getByRole('checkbox')).toBeChecked();
+  await expect(again.locator('[data-part="0"]').getByRole('checkbox')).not.toBeChecked();
+  await again.locator('[data-tag-range]').fill('FT-214..FT-220');
+  await expect(again.locator('[data-tag-preview]')).toHaveText('7 listed · 5 new · 15 in the register');
+  await again.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('5 tags added, 2 were there')).toBeVisible();
+  await expect(row).toContainText('20 tags');
+});

@@ -15,6 +15,7 @@ import { Alert, errorText, Field, FormDialog, SelectField, TextField, useToast }
 import { Loaded } from '../common';
 import { usePeopleList } from '../forms/fields';
 import { Balance, Dashboard, Discrepancies, MaterialsPanel, Stoppages, WorkMaterialsDialog, type Material } from './extras';
+import { MeasurementPanel } from './measure';
 
 export type ReportStatus = 'draft' | 'submitted' | 'approved' | 'returned' | 'cancelled';
 export const REPORT_TONE: Record<ReportStatus, Tone> = { draft: 'neutral', submitted: 'info', approved: 'success', returned: 'warning', cancelled: 'neutral' };
@@ -312,6 +313,7 @@ function Settings({ projectId, o }: { projectId: string; o: SiteOverview }) {
       </Panel>
       <MaterialsPanel key={JSON.stringify(o.materials)} projectId={projectId} o={o} />
       <WorkItems key={JSON.stringify(o.items)} projectId={projectId} o={o} />
+      <MeasurementPanel projectId={projectId} o={o} />
       {unit && <UnitDialog projectId={projectId} unit={unit === 'new' ? null : unit} onClose={() => setUnit(null)} />}
       {members && <MembersDialog projectId={projectId} unit={members} onClose={() => setMembers(null)} />}
     </div>
