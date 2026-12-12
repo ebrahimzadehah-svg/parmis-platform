@@ -1,0 +1,357 @@
+/* Equipment P0 (docs/research/rnd/EQUIPMENT.md): machines, assignments, usage, meter readings, certificates, preventive
+   maintenance, work orders and internal hire rates. Rights by place (the machine's legal entity; an assignment or usage
+   also at its project). The rules are pure, in @pax/domain equipment.ts. */
+import { Inject, Injectable } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import { fromBin, toBin, uuidv7 } from '@pax/db';
+import { assignBlocked, certState, doubleBooking, hireCharge, meterIssue, pmState, type RateBand } from '@pax/domain';
+import type { RequestContext } from '@pax/shared';
+import { Database } from '../../../kernel/db';
+import { ProblemException } from '../../../kernel/problem';
+import { AuditService } from '../../audit/public-api';
+import { AuthzService, applyScope } from '../../company-core/public-api';
+import { NumberingService } from '../../numbering/public-api';
+
+type Row = Record<string, any>;
+const P = { view: 'equipment.machine.view', manage: 'equipment.machine.manage', usage: 'equipment.usage.record', maint: 'equipment.maintenance.manage', rate: 'equipment.rate.manage', permit: 'equipment.safety.permit' } as const;
+const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
+const notFound = () => new ProblemException(404, 'not-found', 'Not found');
+const invalid = (path: string, message: string, title: string) => new ProblemException(400, 'validation', title, {}, [{ path, message }]);
+const conflict = (slug: string, title: string, issues: string[] = []) => new ProblemException(409, slug, title, {}, issues.map((m) => ({ path: 'equipment', message: m })));
+const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : typeof v === 'string' ? JSON.parse(v) as T : v as T);
+const today = () => new Date().toISOString().slice(0, 10);
+const latestDay = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+type Can = Record<keyof typeof P, boolean>;
+
+export interface MachineBody { legalEntityId: string; code: string; name: string; machineClass: string; maker?: string | null; model?: string | null; serial?: string | null; plate?: string | null; year?: number | null; ownership: 'own' | 'hired' | 'leased'; meterUnit?: 'hour' | 'km'; fuelNorm?: number | null }
+
+@Injectable()
+export class EquipmentService {
+  constructor(
+    @Inject(Database) private readonly database: Database,
+    @Inject(AuthzService) private readonly authz: AuthzService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NumberingService) private readonly numbering: NumberingService,
+  ) {}
+
+  private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Machines are kept by people'); return ctx.actor.userId; }
+  private async can(ctx: RequestContext, le: string, projectId: string | null): Promise<{ db: Kysely<any>; me: string; can: Can }> {
+    const me = this.me(ctx);
+    const db = this.database.tenant(ctx);
+    let orgUnitId: string | null = null;
+    if (projectId) {
+      const p = await db.selectFrom('core_projects').select(['legal_entity_id', 'responsible_org_unit_id']).where('id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+      if (!p || fromBin(p.legal_entity_id) !== le) throw invalid('projectId', 'unknown', 'A project of the machine\'s legal entity');
+      orgUnitId = p.responsible_org_unit_id ? fromBin(p.responsible_org_unit_id) : null;
+    }
+    const scope = { projectId, legalEntityId: le, orgUnitId } as never;
+    const keys = Object.keys(P) as (keyof typeof P)[];
+    const got = await Promise.all(keys.map(async (k) => (await this.authz.check(ctx, P[k], scope)).allowed));
+    const can = Object.fromEntries(keys.map((k, i) => [k, got[i]!])) as Can;
+    can.view = can.view || can.manage || can.usage || can.maint || can.rate;
+    return { db, me, can };
+  }
+  private async needRight(ctx: RequestContext, le: string, projectId: string | null, k: keyof typeof P) {
+    const r = await this.can(ctx, le, projectId);
+    if (!r.can[k]) throw denied(k === 'view' ? 'Not on the machines of this place' : `Needs ${P[k]}`);
+    return r;
+  }
+  private async machineRow(db: Kysely<any>, id: string, lock = false): Promise<Row> {
+    let q = db.selectFrom('eqp_machines').selectAll().where('id', '=', toBin(id));
+    if (lock) q = q.forUpdate();
+    const r = await q.executeTakeFirst() as Row | undefined;
+    if (!r) throw notFound();
+    return r;
+  }
+
+  /* ---------------------------------------------------------------- the register */
+  async places(ctx: RequestContext) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const f = await this.authz.scopeFilter(ctx, P.manage);
+    const ents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name']), f, { legalEntity: 'e.id' }).execute() as Row[];
+    const fu = await this.authz.scopeFilter(ctx, P.view);
+    const projs = await applyScope(db.selectFrom('core_projects as p').select(['p.id', 'p.code', 'p.name', 'p.legal_entity_id']).where('p.status', '!=', 'archived'), fu, { legalEntity: 'p.legal_entity_id', project: 'p.id' }).limit(1000).execute() as Row[];
+    return { entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string })), projects: projs.map((p) => ({ id: fromBin(p.id), code: p.code as string, name: p.name as string, legalEntityId: fromBin(p.legal_entity_id) })) };
+  }
+  async machines(ctx: RequestContext) {
+    this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const f = await this.authz.scopeFilter(ctx, P.view);
+    const fm = await this.authz.scopeFilter(ctx, P.manage);
+    const rows = new Map<string, Row>();
+    for (const ff of [f, fm]) for (const r of await applyScope(db.selectFrom('eqp_machines as m').selectAll('m'), ff, { legalEntity: 'm.legal_entity_id' }).orderBy('m.code').limit(2000).execute() as Row[]) rows.set(fromBin(r.id), r);
+    /* machines assigned to a project one may see, too */
+    const fa = await applyScope(db.selectFrom('eqp_assignments as a').innerJoin('eqp_machines as m', 'm.id', 'a.machine_id').selectAll('m').where('a.state', '=', 'active'), f, { project: 'a.project_id' }).limit(2000).execute() as Row[];
+    for (const r of fa) rows.set(fromBin(r.id), r);
+    const list = [...rows.values()];
+    const certs = list.length ? await db.selectFrom('eqp_certificates').select(['machine_id', 'valid_until']).where('machine_id', 'in', list.map((m) => m.id)).execute() as Row[] : [];
+    const t = today();
+    return { items: list.sort((a, b) => String(a.code).localeCompare(String(b.code))).map((m) => {
+      const mine = certs.filter((c) => Buffer.compare(c.machine_id, m.id) === 0).map((c) => certState(day(c.valid_until)!, t));
+      const worst = mine.includes('expired') ? 'expired' : mine.includes('warn-7') ? 'warn-7' : mine.includes('warn-30') ? 'warn-30' : mine.length ? 'valid' : null;
+      return { ...this.machineView(m), certificate: worst };
+    }) };
+  }
+  private machineView(m: Row) {
+    return { id: fromBin(m.id), legalEntityId: fromBin(m.legal_entity_id), code: m.code as string, name: m.name as string, machineClass: m.machine_class as string, maker: (m.maker ?? null) as string | null, model: (m.model ?? null) as string | null,
+      serial: (m.serial ?? null) as string | null, plate: (m.plate ?? null) as string | null, year: m.year === null ? null : Number(m.year), ownership: m.ownership as string, meterUnit: m.meter_unit as string, meter: n(m.meter_value),
+      fuelNorm: m.fuel_norm === null ? null : n(m.fuel_norm), status: m.status as string, version: Number(m.version) };
+  }
+  async saveMachine(ctx: RequestContext, id: string | null, b: MachineBody & { expectedVersion?: number }) {
+    const r = await this.needRight(ctx, b.legalEntityId, null, 'manage');
+    const cols = { legal_entity_id: toBin(b.legalEntityId), code: b.code.trim().toUpperCase(), name: b.name.trim(), machine_class: b.machineClass.trim(), maker: b.maker?.trim() || null, model: b.model?.trim() || null, serial: b.serial?.trim() || null,
+      plate: b.plate?.trim() || null, year: b.year ?? null, ownership: b.ownership, meter_unit: b.meterUnit ?? 'hour', fuel_norm: b.fuelNorm === null || b.fuelNorm === undefined ? null : String(b.fuelNorm) };
+    const dup = await r.db.selectFrom('eqp_machines').select('id').where('legal_entity_id', '=', cols.legal_entity_id).where('code', '=', cols.code).executeTakeFirst() as Row | undefined;
+    if (dup && (!id || fromBin(dup.id) !== id)) throw conflict('duplicate-code', 'A machine with this code exists');
+    if (!id) {
+      const nid = uuidv7();
+      await r.db.insertInto('eqp_machines').values({ id: toBin(nid), ...cols, meter_value: '0', status: 'available', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(r.db, ctx, { action: 'equipment.machine.created', objectModule: 'equipment', objectType: 'machine', objectId: nid, changes: { code: cols.code } });
+      return { id: nid };
+    }
+    const cur = await this.machineRow(r.db, id);
+    if (fromBin(cur.legal_entity_id) !== b.legalEntityId) throw invalid('legalEntityId', 'fixed', 'A machine stays in its legal entity');
+    const u = await r.db.updateTable('eqp_machines').set((eb) => ({ ...cols, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion ?? -1).executeTakeFirst();
+    if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
+    return { id };
+  }
+
+  /* the card of a machine: its assignments, recent usage, certificates, maintenance with its state, work orders, rates */
+  async machine(ctx: RequestContext, id: string) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, id);
+    const le = fromBin(m.legal_entity_id);
+    const r = await this.can(ctx, le, null);
+    const asg = await r.db.selectFrom('eqp_assignments').selectAll().where('machine_id', '=', m.id).orderBy('from_day', 'desc').execute() as Row[];
+    /* a project-scoped viewer sees the machine while it is assigned to his project */
+    if (!r.can.view) {
+      let ok = false;
+      for (const a of asg.filter((x) => x.state === 'active')) if ((await this.can(ctx, le, fromBin(a.project_id))).can.view) { ok = true; break; }
+      if (!ok) throw denied('Not on the machines of this place');
+    }
+    const t = today();
+    const certs = await r.db.selectFrom('eqp_certificates').selectAll().where('machine_id', '=', m.id).orderBy('valid_until').execute() as Row[];
+    const plans = await r.db.selectFrom('eqp_pm_plans').selectAll().where('machine_id', '=', m.id).execute() as Row[];
+    const usage = await r.db.selectFrom('eqp_usage').selectAll().where('machine_id', '=', m.id).orderBy('day', 'desc').limit(200).execute() as Row[];
+    const wos = await r.db.selectFrom('eqp_work_orders').selectAll().where('machine_id', '=', m.id).orderBy('opened_on', 'desc').limit(200).execute() as Row[];
+    const readings = await r.db.selectFrom('eqp_meter_readings').selectAll().where('machine_id', '=', m.id).orderBy('read_on', 'desc').orderBy('created_at', 'desc').limit(50).execute() as Row[];
+    const projects = asg.length ? await r.db.selectFrom('core_projects').select(['id', 'code', 'name']).where('id', 'in', [...new Set(asg.map((a) => (a.project_id as Buffer).toString('hex')))].map((h) => Buffer.from(h, 'hex'))).execute() as Row[] : [];
+    const pname = (pid: Buffer) => { const p = projects.find((x) => Buffer.compare(x.id, pid) === 0); return p ? `${p.code} · ${p.name}` : null; };
+    return {
+      machine: this.machineView(m), can: r.can,
+      assignments: asg.map((a) => ({ id: fromBin(a.id), projectId: fromBin(a.project_id), project: pname(a.project_id), from: day(a.from_day)!, to: day(a.to_day), state: a.state as string, safetyPermission: (a.safety_permission ?? null) as string | null })),
+      certificates: certs.map((c) => ({ id: fromBin(c.id), kind: c.kind as string, reference: (c.reference ?? null) as string | null, validUntil: day(c.valid_until)!, state: certState(day(c.valid_until)!, t), version: Number(c.version) })),
+      plans: plans.map((p) => ({ id: fromBin(p.id), name: p.name as string, everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!,
+        ...pmState({ everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!, nowHours: n(m.meter_value), today: t }) })),
+      usage: usage.map((u) => ({ id: fromBin(u.id), projectId: fromBin(u.project_id), project: pname(u.project_id), day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours), down: n(u.down_hours), state: u.state as string, source: u.source as string, splitReason: (u.split_reason ?? null) as string | null })),
+      workOrders: wos.map((w) => ({ id: fromBin(w.id), number: (w.number ?? null) as string | null, kind: w.kind as string, title: w.title as string, state: w.state as string, openedOn: day(w.opened_on)!, closedOn: day(w.closed_on), cost: w.cost === null ? null : n(w.cost), downHours: w.down_hours === null ? null : n(w.down_hours), version: Number(w.version) })),
+      readings: readings.map((x) => ({ day: day(x.read_on)!, value: n(x.value), replaced: Boolean(x.replaced), reason: (x.reason ?? null) as string | null })),
+    };
+  }
+
+  /* ---------------------------------------------------------------- assignments (an expired certificate blocks, E-08) */
+  async assign(ctx: RequestContext, machineId: string, b: { projectId: string; from: string; to?: string | null; safetyPermission?: string | null }) {
+    const db0 = this.database.tenant(ctx);
+    const m0 = await this.machineRow(db0, machineId);
+    const le = fromBin(m0.legal_entity_id);
+    const r = await this.needRight(ctx, le, b.projectId, 'manage');
+    if (b.to && b.to < b.from) throw invalid('to', 'order', 'The end comes after the start');
+    const permit = b.safetyPermission?.trim() || null;
+    if (permit && !r.can.permit) throw denied(`Needs ${P.permit}`);
+    if (permit && permit.length < 10) throw invalid('safetyPermission', 'reason', 'Say why the machine may work with an expired certificate (at least 10 characters)');
+    return r.db.transaction().execute(async (trx) => {
+      const m = await this.machineRow(trx, machineId, true);
+      const certs = await trx.selectFrom('eqp_certificates').select('valid_until').where('machine_id', '=', m.id).execute() as Row[];
+      if (assignBlocked(certs.map((c) => ({ validUntil: day(c.valid_until)! })), b.from, !!permit)) throw conflict('certificate-expired', 'A certificate of this machine has expired: renew it, or record a safety permission with its reason', ['certificate-expired']);
+      /* one place at a time: an assignment overlapping another active one is refused */
+      const overlap = await trx.selectFrom('eqp_assignments').select(['id', 'from_day', 'to_day']).where('machine_id', '=', m.id).where('state', '=', 'active').execute() as Row[];
+      if (overlap.some((a) => day(a.from_day)! <= (b.to ?? '9999-12-31') && (day(a.to_day) ?? '9999-12-31') >= b.from)) throw conflict('assigned', 'The machine is assigned elsewhere over these dates: end that assignment first', ['assigned']);
+      const id = uuidv7();
+      await trx.insertInto('eqp_assignments').values({ id: toBin(id), machine_id: m.id, project_id: toBin(b.projectId), from_day: b.from, to_day: b.to || null, safety_permission: permit, permitted_by: permit ? toBin(r.me) : null, state: 'active', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.updateTable('eqp_machines').set((eb) => ({ status: 'assigned', version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+      await this.audit.record(trx, ctx, { action: permit ? 'equipment.machine.assigned-with-safety-permission' : 'equipment.machine.assigned', objectModule: 'equipment', objectType: 'machine', objectId: machineId, projectId: b.projectId, changes: { from: b.from, to: b.to ?? null, permit } });
+      return { id };
+    });
+  }
+  async endAssignment(ctx: RequestContext, assignmentId: string, b: { to: string }) {
+    const db0 = this.database.tenant(ctx);
+    const a = await db0.selectFrom('eqp_assignments').selectAll().where('id', '=', toBin(assignmentId)).executeTakeFirst() as Row | undefined;
+    if (!a) throw notFound();
+    const m = await this.machineRow(db0, fromBin(a.machine_id));
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), fromBin(a.project_id), 'manage');
+    if (b.to < day(a.from_day)!) throw invalid('to', 'order', 'The end comes after the start');
+    await r.db.transaction().execute(async (trx) => {
+      await trx.updateTable('eqp_assignments').set((eb) => ({ to_day: b.to, state: 'ended', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', a.id).where('state', '=', 'active').execute();
+      const still = await trx.selectFrom('eqp_assignments').select('id').where('machine_id', '=', m.id).where('state', '=', 'active').executeTakeFirst();
+      if (!still) await trx.updateTable('eqp_machines').set((eb) => ({ status: 'available', version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+      await this.audit.record(trx, ctx, { action: 'equipment.assignment.ended', objectModule: 'equipment', objectType: 'machine', objectId: fromBin(m.id), projectId: fromBin(a.project_id), changes: { to: b.to } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- usage (G: one machine, one day; proposals accepted) */
+  async recordUsage(ctx: RequestContext, machineId: string, b: { projectId: string; day: string; work: number; idle?: number; down?: number; splitReason?: string | null; note?: string | null; source?: 'entered' | 'daily-report'; sourceRef?: string | null }) {
+    const db0 = this.database.tenant(ctx);
+    const m0 = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m0.legal_entity_id), b.projectId, 'usage');
+    if (b.day > latestDay()) throw invalid('day', 'future', 'Usage is not recorded for a future day');
+    const total = b.work + (b.idle ?? 0) + (b.down ?? 0);
+    if (!(b.work >= 0) || !(total > 0) || total > 24) throw invalid('work', 'hours', 'Hours between 0 and 24 in a day');
+    return r.db.transaction().execute(async (trx) => {
+      const m = await this.machineRow(trx, machineId, true);
+      /* the machine is assigned to that project that day */
+      const asg = await trx.selectFrom('eqp_assignments').select(['from_day', 'to_day']).where('machine_id', '=', m.id).where('project_id', '=', toBin(b.projectId)).execute() as Row[];
+      if (!asg.some((a) => day(a.from_day)! <= b.day && (day(a.to_day) ?? '9999-12-31') >= b.day)) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
+      const same = await trx.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', b.day).where('state', '!=', 'refused').execute() as Row[];
+      const db = doubleBooking(same.map((u) => ({ day: day(u.day)!, hours: n(u.work_hours) + n(u.idle_hours) + n(u.down_hours) })), { day: b.day, hours: total }, !!b.splitReason?.trim());
+      if (db) throw conflict(db, db === 'double-booked' ? 'This machine already has usage that day: split the hours with a reason' : 'More than 24 hours in a day', [db]);
+      const id = uuidv7();
+      const accept = b.source !== 'daily-report';
+      await trx.insertInto('eqp_usage').values({ id: toBin(id), machine_id: m.id, project_id: toBin(b.projectId), day: b.day, work_hours: String(b.work), idle_hours: String(b.idle ?? 0), down_hours: String(b.down ?? 0), state: accept ? 'accepted' : 'proposed',
+        source: b.source ?? 'entered', source_ref: b.sourceRef ?? null, split_reason: b.splitReason?.trim() || null, note: b.note?.trim() || null, decided_by: accept ? toBin(r.me) : null, decided_at: accept ? new Date() : null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'equipment.usage.recorded', objectModule: 'equipment', objectType: 'machine', objectId: machineId, projectId: b.projectId, changes: { day: b.day, work: b.work, idle: b.idle ?? 0, down: b.down ?? 0 } });
+      return { id, state: accept ? 'accepted' : 'proposed' };
+    });
+  }
+  async decideUsage(ctx: RequestContext, usageId: string, b: { accept: boolean; expectedVersion: number }) {
+    const db0 = this.database.tenant(ctx);
+    const u = await db0.selectFrom('eqp_usage').selectAll().where('id', '=', toBin(usageId)).executeTakeFirst() as Row | undefined;
+    if (!u) throw notFound();
+    const m = await this.machineRow(db0, fromBin(u.machine_id));
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), fromBin(u.project_id), 'usage');
+    const x = await r.db.updateTable('eqp_usage').set((eb) => ({ state: b.accept ? 'accepted' : 'refused', decided_by: toBin(r.me), decided_at: new Date(), version: eb('version', '+', 1) })).where('id', '=', u.id).where('state', '=', 'proposed').where('version', '=', b.expectedVersion).executeTakeFirst();
+    if (!Number(x.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or decided already; reload');
+  }
+
+  /* ---------------------------------------------------------------- meter (C: never back unless replaced, with its reason) */
+  async readMeter(ctx: RequestContext, machineId: string, b: { day: string; value: number; replaced?: boolean; reason?: string | null }) {
+    const db0 = this.database.tenant(ctx);
+    const m0 = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m0.legal_entity_id), null, 'usage').catch(async () => {
+      /* a project's recorder reads the meter of a machine assigned to his project */
+      const a = await db0.selectFrom('eqp_assignments').select('project_id').where('machine_id', '=', m0.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+      if (!a) throw denied(`Needs ${P.usage}`);
+      return this.needRight(ctx, fromBin(m0.legal_entity_id), fromBin(a.project_id), 'usage');
+    });
+    if (b.day > latestDay()) throw invalid('day', 'future', 'A reading is not dated in the future');
+    if (b.replaced && (b.reason?.trim().length ?? 0) < 5) throw invalid('reason', 'required', 'Say why the meter was replaced');
+    return r.db.transaction().execute(async (trx) => {
+      const m = await this.machineRow(trx, machineId, true);
+      const issue = meterIssue(n(m.meter_value), b.value, !!b.replaced);
+      if (issue) throw conflict(issue === 'backwards' ? 'meter-backwards' : 'validation', issue === 'backwards' ? 'A meter never goes back, unless it was replaced' : 'A reading is not negative', [issue]);
+      await trx.insertInto('eqp_meter_readings').values({ id: toBin(uuidv7()), machine_id: m.id, read_on: b.day, value: String(b.value), replaced: !!b.replaced, reason: b.reason?.trim() || null, created_by: toBin(r.me) }).execute();
+      await trx.updateTable('eqp_machines').set((eb) => ({ meter_value: String(b.value), version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+      return { meter: b.value };
+    });
+  }
+
+  /* ---------------------------------------------------------------- certificates and maintenance plans */
+  async saveCertificate(ctx: RequestContext, machineId: string, b: { kind: string; reference?: string | null; issuedOn?: string | null; validUntil: string; issuer?: string | null }) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'manage');
+    if (b.issuedOn && b.issuedOn > b.validUntil) throw invalid('validUntil', 'order', 'Valid until comes after the issue');
+    const id = uuidv7();
+    await r.db.insertInto('eqp_certificates').values({ id: toBin(id), machine_id: m.id, kind: b.kind.trim(), reference: b.reference?.trim() || null, issued_on: b.issuedOn || null, valid_until: b.validUntil, issuer: b.issuer?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+    await this.audit.record(r.db, ctx, { action: 'equipment.certificate.recorded', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { kind: b.kind, validUntil: b.validUntil } });
+    return { id };
+  }
+  async savePlan(ctx: RequestContext, machineId: string, b: { name: string; everyHours?: number | null; everyDays?: number | null; lastHours: number; lastDay: string }) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'manage');
+    if (!(b.everyHours && b.everyHours > 0) && !(b.everyDays && b.everyDays > 0)) throw invalid('everyHours', 'required', 'Every N hours, every N days, or both');
+    const id = uuidv7();
+    await r.db.insertInto('eqp_pm_plans').values({ id: toBin(id), machine_id: m.id, name: b.name.trim(), every_hours: b.everyHours ? String(b.everyHours) : null, every_days: b.everyDays ?? null, last_hours: String(b.lastHours), last_day: b.lastDay, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+    return { id };
+  }
+
+  /* ---------------------------------------------------------------- work orders (a preventive one closes its plan's period) */
+  async openWorkOrder(ctx: RequestContext, machineId: string, b: { kind: 'preventive' | 'corrective' | 'inspection'; title: string; planId?: string | null }) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const le = fromBin(m.legal_entity_id);
+    const r = await this.needRight(ctx, le, null, 'maint');
+    if (b.kind === 'preventive' && !b.planId) throw invalid('planId', 'required', 'A preventive work order follows its plan');
+    const asg = await r.db.selectFrom('eqp_assignments').select('project_id').where('machine_id', '=', m.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+    return r.db.transaction().execute(async (trx) => {
+      const id = uuidv7();
+      const number = await this.numbering.next(trx, { documentType: 'eqp.work-order', scope: { projectId: null, operationalUnitId: null, legalEntityId: le, orgUnitId: null }, date: today(), vars: {}, owner: { module: 'equipment', type: 'work-order', id },
+        fallback: { scope: { type: 'legal-entity', id: le }, pattern: 'WO-{SEQ:5}', reset: 'never', calendar: 'persian', assignOn: 'submit' } });
+      await trx.insertInto('eqp_work_orders').values({ id: toBin(id), machine_id: m.id, number, kind: b.kind, plan_id: b.planId ? toBin(b.planId) : null, project_id: asg?.project_id ?? null, title: b.title.trim(), state: 'open', opened_on: today(), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      if (b.kind === 'corrective') await trx.updateTable('eqp_machines').set((eb) => ({ status: 'down', version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+      return { id, number };
+    });
+  }
+  async closeWorkOrder(ctx: RequestContext, woId: string, b: { cost?: number | null; labourHours?: number | null; downHours?: number | null; cause?: string | null; expectedVersion: number }) {
+    const db0 = this.database.tenant(ctx);
+    const w = await db0.selectFrom('eqp_work_orders').selectAll().where('id', '=', toBin(woId)).executeTakeFirst() as Row | undefined;
+    if (!w) throw notFound();
+    const m = await this.machineRow(db0, fromBin(w.machine_id));
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'maint');
+    if (w.kind === 'corrective' && !b.cause?.trim()) throw invalid('cause', 'required', 'A corrective work order says its cause');
+    await r.db.transaction().execute(async (trx) => {
+      const mm = await this.machineRow(trx, fromBin(w.machine_id), true);
+      const u = await trx.updateTable('eqp_work_orders').set((eb) => ({ state: 'closed', closed_on: today(), meter_at_close: String(n(mm.meter_value)), cost: b.cost === null || b.cost === undefined ? null : String(b.cost), labour_hours: b.labourHours === null || b.labourHours === undefined ? null : String(b.labourHours),
+        down_hours: b.downHours === null || b.downHours === undefined ? null : String(b.downHours), cause: b.cause?.trim() || null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', w.id).where('state', '=', 'open').where('version', '=', b.expectedVersion).executeTakeFirst();
+      if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or closed already; reload');
+      /* a preventive order resets its plan at the meter and day it was closed */
+      if (w.plan_id) await trx.updateTable('eqp_pm_plans').set((eb) => ({ last_hours: String(n(mm.meter_value)), last_day: today(), version: eb('version', '+', 1) })).where('id', '=', w.plan_id).execute();
+      if (mm.status === 'down') {
+        const open = await trx.selectFrom('eqp_work_orders').select('id').where('machine_id', '=', mm.id).where('kind', '=', 'corrective').where('state', '=', 'open').executeTakeFirst();
+        if (!open) { const asg = await trx.selectFrom('eqp_assignments').select('id').where('machine_id', '=', mm.id).where('state', '=', 'active').executeTakeFirst(); await trx.updateTable('eqp_machines').set((eb) => ({ status: asg ? 'assigned' : 'available', version: eb('version', '+', 1) })).where('id', '=', mm.id).execute(); }
+      }
+      await this.audit.record(trx, ctx, { action: 'equipment.work-order.closed', objectModule: 'equipment', objectType: 'work-order', objectId: woId, changes: { cost: b.cost ?? null, cause: b.cause ?? null } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- internal hire rates (A: locked once approved, amended by a band) */
+  async saveRate(ctx: RequestContext, b: { legalEntityId: string; machineId?: string | null; machineClass?: string | null; projectId: string; unit: 'hour' | 'day' | 'month'; bands: RateBand[]; minimumUnits?: number | null }) {
+    const r = await this.needRight(ctx, b.legalEntityId, b.projectId, 'rate');
+    if (!b.machineId === !b.machineClass) throw invalid('machineId', 'one', 'A rate is for a machine or for a class');
+    if (!b.bands.length || b.bands.some((x) => !(x.rate >= 0) || !(x.idlePct >= 0 && x.idlePct <= 100))) throw invalid('bands', 'invalid', 'Rates at or above zero, idle between 0 and 100%');
+    const id = uuidv7();
+    await r.db.insertInto('eqp_rates').values({ id: toBin(id), legal_entity_id: toBin(b.legalEntityId), machine_id: b.machineId ? toBin(b.machineId) : null, machine_class: b.machineClass?.trim() || null, project_id: toBin(b.projectId), unit: b.unit,
+      bands: JSON.stringify(b.bands), minimum_units: b.minimumUnits ?? null, state: 'draft', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+    return { id };
+  }
+  async approveRate(ctx: RequestContext, rateId: string, expectedVersion: number) {
+    const db0 = this.database.tenant(ctx);
+    const x = await db0.selectFrom('eqp_rates').selectAll().where('id', '=', toBin(rateId)).executeTakeFirst() as Row | undefined;
+    if (!x) throw notFound();
+    const r = await this.needRight(ctx, fromBin(x.legal_entity_id), fromBin(x.project_id), 'rate');
+    if (x.created_by && fromBin(x.created_by) === r.me) throw denied('Who wrote the rate does not approve it');
+    const u = await r.db.updateTable('eqp_rates').set((eb) => ({ state: 'approved', approved_by: toBin(r.me), approved_at: new Date(), version: eb('version', '+', 1) })).where('id', '=', x.id).where('state', '=', 'draft').where('version', '=', expectedVersion).executeTakeFirst();
+    if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or approved already; reload');
+  }
+  /* an approved rate is never edited: an amendment adds a band from its day (A) */
+  async amendRate(ctx: RequestContext, rateId: string, b: { band: RateBand; reason: string; expectedVersion: number }) {
+    const db0 = this.database.tenant(ctx);
+    const x = await db0.selectFrom('eqp_rates').selectAll().where('id', '=', toBin(rateId)).executeTakeFirst() as Row | undefined;
+    if (!x) throw notFound();
+    const r = await this.needRight(ctx, fromBin(x.legal_entity_id), fromBin(x.project_id), 'rate');
+    if ((b.reason?.trim().length ?? 0) < 5) throw invalid('reason', 'required', 'Say why the rate changes');
+    const bands = json<RateBand[]>(x.bands, []);
+    if (x.state !== 'approved') throw conflict('invalid-state', 'Only an approved rate is amended; a draft is edited');
+    if (bands.some((y) => y.from >= b.band.from)) throw invalid('band.from', 'order', 'An amendment starts after the last band');
+    const u = await r.db.updateTable('eqp_rates').set((eb) => ({ bands: JSON.stringify([...bands, b.band]), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).executeTakeFirst();
+    if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
+    await this.audit.record(r.db, ctx, { action: 'equipment.rate.amended', objectModule: 'equipment', objectType: 'rate', objectId: rateId, changes: { band: b.band, reason: b.reason.trim() } });
+  }
+  /* the internal hire of a machine to a project over a period, from the accepted usage and the approved rate */
+  async hire(ctx: RequestContext, machineId: string, q: { projectId: string; from: string; to: string }) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), q.projectId, 'view');
+    const rate = (await r.db.selectFrom('eqp_rates').selectAll().where('project_id', '=', toBin(q.projectId)).where('state', '=', 'approved')
+      .where((eb) => eb.or([eb('machine_id', '=', m.id), eb('machine_class', '=', m.machine_class)])).orderBy('machine_id', 'desc').execute() as Row[])[0];
+    const usage = await r.db.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours']).where('machine_id', '=', m.id).where('project_id', '=', toBin(q.projectId)).where('state', '=', 'accepted').where('day', '>=', q.from).where('day', '<=', q.to).execute() as Row[];
+    if (!rate) return { rate: null, amount: null, lines: [] };
+    /* by the hour: the hours; by the day: a day worked counts one unit (idle days at the idle share) */
+    const days = usage.map((u) => (rate.unit === 'hour' ? { day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours) } : { day: day(u.day)!, work: n(u.work_hours) > 0 ? 1 : 0, idle: n(u.work_hours) > 0 ? 0 : n(u.idle_hours) > 0 ? 1 : 0 }));
+    const res = hireCharge(days, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp: 2 });
+    return { rate: { id: fromBin(rate.id), unit: rate.unit as string, bands: json<RateBand[]>(rate.bands, []) }, ...res };
+  }
+}

@@ -89,9 +89,10 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* Health and safety (docs/modules/hse-quality.md 5): classifies and investigates incidents, assigns and verifies actions, sees private cases */
     /* v3: quality was the quality control role's (Q-1); v4: quality is a module of its own (ADR-049) */
-    key: 'hse-officer', version: 5, maxScope: 'company', locked: false, assignableToExternal: false, module: 'hse-quality',
+    /* v6: permits, with its reason, a machine whose certificate expired (equipment, ⚖️ the company's default: blocked) */
+    key: 'hse-officer', version: 6, maxScope: 'company', locked: false, assignableToExternal: false, module: 'hse-quality',
     name: { fa: 'مسئول ایمنی (HSE)', en: 'HSE officer', fr: 'Responsable HSE' },
-    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'hse-quality'), 'library.template.view'].filter((p) => all.includes(p)),
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'hse-quality'), 'library.template.view', 'equipment.machine.view', 'equipment.safety.permit'].filter((p) => all.includes(p)),
   },
   {
     /* Finance (ADR-050): writes vouchers and reads the books of the companies of its scope */
@@ -162,6 +163,19 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: 'procurement-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'procurement',
     name: { fa: 'مدیر خرید', en: 'Procurement manager', fr: 'Responsable achats' },
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'procurement')],
+  },
+  {
+    /* Equipment (EQUIPMENT.md): the register, assignments, certificates, maintenance, work orders and internal hire rates
+       (a rate is approved by another manager); never the safety permission, which is the HSE officer's */
+    key: 'equipment-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'equipment',
+    name: { fa: 'مدیر ماشین‌آلات', en: 'Equipment manager', fr: 'Responsable matériel' },
+    permissions: (all) => ['company-core.project.view', ...ofModule(all, 'equipment').filter((p) => p !== 'equipment.safety.permit')],
+  },
+  {
+    /* Equipment: on site, records the hours and the meter readings of the machines assigned to its project */
+    key: 'equipment-recorder', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'equipment',
+    name: { fa: 'ثبت‌کننده‌ی کارکرد ماشین', en: 'Equipment recorder', fr: 'Pointeur matériel' },
+    permissions: (all) => ['company-core.project.view', 'equipment.machine.view', 'equipment.usage.record'].filter((p) => all.includes(p)),
   },
   {
     /* Inventory: the warehouses, items and keepers; approves count adjustments (never its own count) and reversals */
