@@ -686,6 +686,7 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   eqp: {
+    classNames: { excavator: 'Excavator', crane: 'Crane', loader: 'Loader', bulldozer: 'Bulldozer', grader: 'Grader', roller: 'Roller', truck: 'Truck', 'dump-truck': 'Dump truck', 'mixer-truck': 'Mixer truck', 'concrete-pump': 'Concrete pump', forklift: 'Forklift', 'tower-crane': 'Tower crane', generator: 'Generator', compressor: 'Compressor', manlift: 'Man lift', welder: 'Welding machine' }, 
     endAssignment: 'End the assignment', endOn: 'Ends on', endHint: 'Until that day the machine stays on this project.', 
     title: 'Equipment', sub: 'Machines, their assignment to projects, hours worked, meters, certificates and maintenance.', machines: 'Machines', newMachine: 'New machine', create: 'Create',
     noMachine: 'No machine yet', noMachineHelp: 'Add the machines of the company: excavators, cranes, vehicles, generators…', noRight: 'You have no right here; ask the equipment manager.',

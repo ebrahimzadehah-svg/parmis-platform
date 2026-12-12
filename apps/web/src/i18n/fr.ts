@@ -688,6 +688,7 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   eqp: {
+    classNames: { excavator: 'Pelle', crane: 'Grue', loader: 'Chargeuse', bulldozer: 'Bouteur', grader: 'Niveleuse', roller: 'Compacteur', truck: 'Camion', 'dump-truck': 'Benne', 'mixer-truck': 'Toupie', 'concrete-pump': 'Pompe à béton', forklift: 'Chariot élévateur', 'tower-crane': 'Grue à tour', generator: 'Groupe électrogène', compressor: 'Compresseur', manlift: 'Nacelle', welder: 'Poste à souder' }, 
     endAssignment: 'Terminer l’affectation', endOn: 'Fin le', endHint: 'Jusqu’à ce jour l’engin reste sur ce projet.', 
     title: 'Matériel', sub: 'Engins, affectation aux projets, heures, compteurs, certificats et maintenance.', machines: 'Engins', newMachine: 'Nouvel engin', create: 'Créer',
     noMachine: 'Aucun engin', noMachineHelp: 'Ajoutez les engins de l’entreprise : pelles, grues, véhicules, groupes…', noRight: 'Vous n’avez pas ce droit ; demandez au responsable matériel.',

@@ -132,3 +132,10 @@ test('an assignment past its end date frees the machine on its own', async ({ pa
   await expect(page.locator('[data-record-usage]')).toHaveCount(0);
   await expect(page.locator('[data-end-assignment]')).toHaveCount(0);
 });
+
+/* EQP low: a known class shows translated in Persian */
+test('the machine class shows translated in Persian', async ({ page }) => {
+  await page.goto('/?lang=fa#/equipment');
+  await expect(page.getByRole('cell', { name: 'بیل مکانیکی', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'excavator', exact: true })).toHaveCount(0);
+});

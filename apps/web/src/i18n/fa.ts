@@ -688,6 +688,7 @@ export const fa: Dict = {
     states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   eqp: {
+    classNames: { excavator: 'بیل مکانیکی', crane: 'جرثقیل', loader: 'لودر', bulldozer: 'بولدوزر', grader: 'گریدر', roller: 'غلتک', truck: 'کامیون', 'dump-truck': 'کمپرسی', 'mixer-truck': 'میکسر', 'concrete-pump': 'پمپ بتن', forklift: 'لیفتراک', 'tower-crane': 'تاور کرین', generator: 'دیزل ژنراتور', compressor: 'کمپرسور', manlift: 'بالابر نفر', welder: 'دستگاه جوش' }, 
     endAssignment: 'پایان تخصیص', endOn: 'پایان در', endHint: 'تا آن روز دستگاه در همین پروژه می‌ماند.', 
     title: 'ماشین‌آلات', sub: 'دستگاه‌ها، تخصیص به پروژه، ساعت کار، ساعت‌شمار، گواهی‌ها و نگهداری.', machines: 'دستگاه‌ها', newMachine: 'دستگاه تازه', create: 'ساختن',
     noMachine: 'هنوز دستگاهی نیست', noMachineHelp: 'دستگاه‌های شرکت را بیفزایید: بیل، جرثقیل، خودرو، مولد…', noRight: 'اجازه‌ی این کار را ندارید؛ از مدیر ماشین‌آلات بخواهید.',

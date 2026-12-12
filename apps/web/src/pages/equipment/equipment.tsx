@@ -58,7 +58,7 @@ export function EquipmentPage() {
               <tbody>{d.items.map((m) => (
                 <tr key={m.id} className="cursor-pointer border-t border-line hover:bg-surface-2 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/equipment/${m.id}`)} data-machine={m.code}>
                   <td className="num whitespace-nowrap font-medium" dir="ltr"><a href={`#/equipment/${m.id}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{m.code}</a></td>
-                  <td>{m.name}</td><td className="text-fg-2">{m.machineClass}</td>
+                  <td>{m.name}</td><td className="text-fg-2">{clsLabel(E, m.machineClass)}</td>
                   <td><Badge tone={STATUS_TONE[m.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[m.status] ?? m.status}</Badge></td>
                   <td>{m.certificate ? <span data-cert={m.certificate}><Badge tone={CERT_TONE[m.certificate]}>{E.certStates[m.certificate]}</Badge></span> : <span className="text-fg-2">—</span>}</td>
                   <td className="num whitespace-nowrap text-end">{fmt.qty(m.meter)} <span className="text-2xs text-fg-2">{(E.units as Record<string, string>)[m.meterUnit] ?? m.meterUnit}</span></td>
@@ -111,7 +111,7 @@ export function MachinePage({ id }: { id: string }) {
           const active = c.assignments.find((a) => a.current);
           const expired = c.certificates.some((x) => x.state === 'expired');
           return (<>
-            <CaseHero reference={<bdi dir="ltr">{c.machine.code}</bdi>} kicker={c.machine.machineClass} title={c.machine.name}
+            <CaseHero reference={<bdi dir="ltr">{c.machine.code}</bdi>} kicker={clsLabel(E, c.machine.machineClass)} title={c.machine.name}
               chips={<><span data-machine-status={c.machine.status}><Badge tone={STATUS_TONE[c.machine.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[c.machine.status] ?? c.machine.status}</Badge></span>{expired && <span className="ms-1" data-cert-expired><Badge tone="danger">{E.certStates.expired}</Badge></span>}</>}
               facts={<><HeroFact label={E.meter}>{fmt.qty(c.machine.meter)} {(E.units as Record<string, string>)[c.machine.meterUnit] ?? ''}</HeroFact><HeroFact label={E.assignedTo}>{active?.project ?? '—'}</HeroFact><HeroFact label={E.ownership}>{(E.ownerships as Record<string, string>)[c.machine.ownership] ?? c.machine.ownership}</HeroFact></>}
               actions={<div className="flex flex-wrap gap-2">
@@ -127,7 +127,7 @@ export function MachinePage({ id }: { id: string }) {
               <Panel flush title={E.certificates} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => setDlg('cert')} data-add-cert><Plus className="size-3.5" />{E.addCert}</Button> : undefined}>
                 {c.certificates.length === 0 ? <EmptyState icon={<ShieldCheck className="size-5" />} title={E.noCert} /> : (
                   <ul className="divide-y divide-line text-sm" data-certificates>{c.certificates.map((x) => (
-                    <li key={x.id} className="flex items-center justify-between gap-2 px-4 py-2" data-certificate={x.kind}><span>{x.kind}{x.reference && <span className="ms-1 text-2xs text-fg-2" dir="ltr">{x.reference}</span>}</span><span className="flex items-center gap-2"><span className="num text-xs">{fmt.date(x.validUntil)}</span><Badge tone={CERT_TONE[x.state]}>{E.certStates[x.state]}</Badge></span></li>))}</ul>
+                    <li key={x.id} className="flex items-center justify-between gap-2 px-4 py-2" data-certificate={x.kind}><span>{x.kind}{x.reference && <span className="ms-2 text-2xs text-fg-2"> · <bdi dir="ltr">{x.reference}</bdi></span>}</span><span className="flex items-center gap-2"><span className="num text-xs">{fmt.date(x.validUntil)}</span><Badge tone={CERT_TONE[x.state]}>{E.certStates[x.state]}</Badge></span></li>))}</ul>
                 )}
               </Panel>
               <Panel flush title={E.plans} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => setDlg('plan')} data-add-plan><Plus className="size-3.5" />{E.addPlan}</Button> : undefined}>
@@ -321,3 +321,6 @@ function EndDialog({ assignmentId, from, onClose }: { assignmentId: string; from
     </FormDialog>
   );
 }
+
+/* EQP low: a known machine class shows translated; anything else as typed */
+function clsLabel(E: { classNames: Record<string, string> }, c: string) { return E.classNames[c.trim().toLowerCase()] ?? c; }
