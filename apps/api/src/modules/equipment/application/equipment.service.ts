@@ -99,7 +99,7 @@ export class EquipmentService {
     const rows = new Map<string, Row>();
     for (const ff of [f, fm]) for (const r of await applyScope(db.selectFrom('eqp_machines as m').selectAll('m'), ff, { legalEntity: 'm.legal_entity_id' }).orderBy('m.code').limit(2000).execute() as Row[]) rows.set(fromBin(r.id), r);
     /* machines assigned to a project one may see, too */
-    const fa = await applyScope(db.selectFrom('eqp_assignments as a').innerJoin('eqp_machines as m', 'm.id', 'a.machine_id').selectAll('m').where('a.state', '=', 'active'), f, { project: 'a.project_id' }).limit(2000).execute() as Row[];
+    const fa = await applyScope(db.selectFrom('eqp_assignments as a').innerJoin('eqp_machines as m', 'm.id', 'a.machine_id').selectAll('m')/* EQP-R4: at the project now, by the dates */ .where('a.state', '!=', 'cancelled').where('a.from_day', '<=', today()).where((eb) => eb.or([eb('a.to_day', 'is', null), eb('a.to_day', '>=', today())])), f, { project: 'a.project_id' }).limit(2000).execute() as Row[];
     for (const r of fa) rows.set(fromBin(r.id), r);
     const list = [...rows.values()];
     const certs = list.length ? await db.selectFrom('eqp_certificates').select(['machine_id', 'kind', 'valid_until']).where('machine_id', 'in', list.map((m) => m.id)).execute() as Row[] : [];
@@ -148,7 +148,9 @@ export class EquipmentService {
     /* a project-scoped viewer sees the machine while it is assigned to his project */
     if (!r.can.view) {
       let ok = false;
-      for (const a of asg.filter((x) => x.state === 'active')) if ((await this.can(ctx, le, fromBin(a.project_id))).can.view) { ok = true; break; }
+      /* EQP-R4: the assignments covering today, by their dates */
+      const t0 = today();
+      for (const a of asg.filter((x) => x.state !== 'cancelled' && day(x.from_day)! <= t0 && (day(x.to_day) ?? '9999-12-31') >= t0)) if ((await this.can(ctx, le, fromBin(a.project_id))).can.view) { ok = true; break; }
       if (!ok) throw denied('Not on the machines of this place');
     }
     const t = today();
@@ -172,7 +174,7 @@ export class EquipmentService {
       plans: plans.map((p) => ({ id: fromBin(p.id), name: p.name as string, everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!,
         ...pmState({ everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!, nowHours: n(m.meter_value), today: t }) })),
       usage: usage.map((u) => ({ id: fromBin(u.id), projectId: fromBin(u.project_id), project: pname(u.project_id), day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours), down: n(u.down_hours), state: u.state as string, source: u.source as string, splitReason: (u.split_reason ?? null) as string | null })),
-      workOrders: wos.map((w) => ({ id: fromBin(w.id), number: (w.number ?? null) as string | null, kind: w.kind as string, title: w.title as string, state: w.state as string, openedOn: day(w.opened_on)!, closedOn: day(w.closed_on), cost: w.cost === null ? null : n(w.cost), downHours: w.down_hours === null ? null : n(w.down_hours), version: Number(w.version) })),
+      workOrders: wos.map((w) => ({ id: fromBin(w.id), projectId: w.project_id ? fromBin(w.project_id) : null, number: (w.number ?? null) as string | null, kind: w.kind as string, title: w.title as string, state: w.state as string, openedOn: day(w.opened_on)!, closedOn: day(w.closed_on), cost: w.cost === null ? null : n(w.cost), downHours: w.down_hours === null ? null : n(w.down_hours), version: Number(w.version) })),
       readings: readings.map((x) => ({ day: day(x.read_on)!, value: n(x.value), replaced: Boolean(x.replaced), reason: (x.reason ?? null) as string | null })),
     };
   }
@@ -231,9 +233,12 @@ export class EquipmentService {
     await r.db.transaction().execute(async (trx) => {
       /* EQP-05: the machine locked; an end in the future keeps the assignment until that day (by its dates) */
       await this.machineRow(trx, fromBin(m.id), true);
+      /* EQP-R4: an ended assignment's end may be corrected; a later end never overlaps another assignment */
+      const others = await trx.selectFrom('eqp_assignments').select(['from_day', 'to_day']).where('machine_id', '=', m.id).where('state', '!=', 'cancelled').where('id', '!=', a.id).execute() as Row[];
+      if (others.some((o) => assignmentsOverlap({ from: day(o.from_day)!, to: day(o.to_day) }, { from: day(a.from_day)!, to: b.to }))) throw conflict('assigned', 'The machine is assigned elsewhere over these dates', ['assigned']);
       /* EQP-R1: the dates decide where the machine is; the state only says the assignment was ended */
-      const u = await trx.updateTable('eqp_assignments').set((eb) => ({ to_day: b.to, state: 'ended', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', a.id).where('state', '=', 'active').executeTakeFirst();
-      if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Ended meanwhile; reload');
+      const u = await trx.updateTable('eqp_assignments').set((eb) => ({ to_day: b.to, state: 'ended', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', a.id).where('state', '!=', 'cancelled').executeTakeFirst();
+      if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
       await this.refreshStatus(trx, m.id);
       await this.audit.record(trx, ctx, { action: 'equipment.assignment.ended', objectModule: 'equipment', objectType: 'machine', objectId: fromBin(m.id), projectId: fromBin(a.project_id), changes: { to: b.to } });
     });
@@ -282,7 +287,7 @@ export class EquipmentService {
     const m0 = await this.machineRow(db0, machineId);
     const r = await this.needRight(ctx, fromBin(m0.legal_entity_id), null, 'usage').catch(async () => {
       /* a project's recorder reads the meter of a machine assigned to his project */
-      const a = await db0.selectFrom('eqp_assignments').select('project_id').where('machine_id', '=', m0.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+      const a = await db0.selectFrom('eqp_assignments').select('project_id').where('machine_id', '=', m0.id)/* EQP-R4: at the project now, by the dates */ .where('state', '!=', 'cancelled').where('from_day', '<=', today()).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', today())])).executeTakeFirst() as Row | undefined;
       if (!a) throw denied(`Needs ${P.usage}`);
       return this.needRight(ctx, fromBin(m0.legal_entity_id), fromBin(a.project_id), 'usage');
     });
@@ -334,7 +339,7 @@ export class EquipmentService {
     if (b.kind === 'preventive' && !b.planId) throw invalid('planId', 'required', 'A preventive work order follows its plan');
     /* EQP-07: its own plan, and only a preventive order has one */
     if (b.planId && (b.kind !== 'preventive' || !(await r.db.selectFrom('eqp_pm_plans').select('id').where('id', '=', toBin(b.planId)).where('machine_id', '=', m.id).executeTakeFirst()))) throw invalid('planId', 'mismatch', 'A plan of this machine, for a preventive order');
-    const asg = await r.db.selectFrom('eqp_assignments').select('project_id').where('machine_id', '=', m.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+    const asg = await r.db.selectFrom('eqp_assignments').select('project_id').where('machine_id', '=', m.id)/* EQP-R4: at the project now, by the dates */ .where('state', '!=', 'cancelled').where('from_day', '<=', today()).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', today())])).executeTakeFirst() as Row | undefined;
     return r.db.transaction().execute(async (trx) => {
       const id = uuidv7();
       const number = await this.numbering.next(trx, { documentType: 'eqp.work-order', scope: { projectId: null, operationalUnitId: null, legalEntityId: le, orgUnitId: null }, date: today(), vars: {}, owner: { module: 'equipment', type: 'work-order', id },

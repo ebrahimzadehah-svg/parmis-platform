@@ -5672,6 +5672,13 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const permitKept = (await eq.machine(ctxOf(mgr), cr)).machine.permit?.until === in20;
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     const beforePermit = await slug(eq.recordUsage(ctxOf(mgr), cr, { projectId: pA, day: yesterday, work: 4, idle: 0 }));
+    /* EQP-R4: an assignment ended with a future date keeps the work order's project link until that day */
+    const crAsg = (await eq.machine(ctxOf(mgr), cr)).assignments.find((x) => x.current)!;
+    await eq.endAssignment(ctxOf(mgr), crAsg.id, { to: new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10) });
+    const woCr = await eq.openWorkOrder(ctxOf(mgr), cr, { kind: 'corrective', title: 'Hook check' });
+    const woProject = (await eq.machine(ctxOf(mgr), cr)).workOrders.find((w) => w.id === woCr.id)?.projectId === pA;
+    record('equipment (internal audit EQP-R4): an assignment ended on a future day still links a new work order to its project',
+      woProject, JSON.stringify({ woProject }));
     record('equipment (internal audit EQP-R2, EQP-R3): a valid certificate of another kind keeps the safety permission; hours before the permission was granted are refused',
       permitKept && beforePermit === 'certificate-expired', JSON.stringify({ permitKept, beforePermit }));
     /* EQP-01: a renewed certificate of the same kind lifts the block, and ends the permission */
