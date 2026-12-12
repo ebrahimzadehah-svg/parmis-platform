@@ -1,6 +1,6 @@
 /* Root: preferences, session and routing. Before a company is chosen only the account and sign-in screens exist; inside
    a company the shell pages are shown according to the route. */
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { DirectionProvider } from '@radix-ui/react-direction';
 import { TooltipProvider } from '@pax/ui';
 import { PrefsProvider, usePrefs } from '@/lib/prefs';
@@ -51,6 +51,10 @@ import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
 import { EngineeringPage } from './pages/engineering/engineering';
 import { ContractPage, ContractsPage } from './pages/contracts/contracts';
+import { CorrespondencePage as LettersPage, LetterPage } from './pages/correspondence/letters';
+import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
+/* the composer carries the word processor: loaded only when a letter is written */
+const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((m) => ({ default: m.ComposerPage })));
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -152,6 +156,13 @@ function Router() {
           case 'calendars': return <CalendarsPage />;
           /* ADR-090: contracts and progress certificates */
           case 'contracts': return second ? <ContractPage key={second} id={second} /> : <ContractsPage />;
+          /* ADR-091: correspondence and secretariat */
+          case 'correspondence': {
+            if (!second) return <LettersPage />;
+            if (second === 'settings') return <CorrespondenceSettingsPage />;
+            if (second === 'new' || route.segments[2] === 'edit') return <Suspense fallback={null}><ComposerPage key={route.path + route.query.toString()} id={second === 'new' ? null : second} replyTo={route.query.get('reply')} /></Suspense>;
+            return <LetterPage key={second} id={second} />;
+          }
           case 'finance': return second === 'voucher' && route.segments[2] ? <VoucherPage key={route.segments[2]} id={route.segments[2] === 'new' ? null : route.segments[2]} /> : <FinancePage />;
           case 'quality': {
             const qid = route.segments[2];

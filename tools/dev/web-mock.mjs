@@ -6,6 +6,7 @@ import { dom, scenarioRoutes } from './mock-incident-scenario.mjs';
 import { ncrRoutes } from './mock-ncr-scenario.mjs';
 import { blobOf, compareRoutes, distributionRoutes, engineeringRoutes, handoverRoutes, queryRoutes, tagRoutes, vendorRoutes } from './mock-engineering-scenario.mjs';
 import { progressRoutes } from './mock-progress-scenario.mjs';
+import { corBinary, corPerms, corRoutes } from './mock-correspondence-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
   { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
@@ -17,7 +18,7 @@ const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
 const perms = ['hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view',
   'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send', 'engineering.external.review',
-  'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.certificate.approve', 'contracts.revision.approve', 'contracts.rates.view'];
+  'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.certificate.approve', 'contracts.revision.approve', 'contracts.rates.view', ...corPerms];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
 const Lz = (fa, en, fr) => ({ fa, en, fr });
@@ -260,6 +261,7 @@ const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اص
   can: { manage: false, revise: true, approveRevision: true, prepare: true, approve: true, rules: false } });
 
 const routes = [
+  ...corRoutes,
   ['GET', /^\/contracts\/places$/, () => [200, { entities: [{ id: 'le1', name: 'پارس سازه', currency: 'IRR', country: 'IR', companyWide: true }], projects: [{ id: P1, code: 'A', name: project.name, legalEntityId: 'le1' }] }]],
   ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],
   ['GET', /^\/contracts\/certificates\/cert-1\/preview$/, () => [200, { result: CON_RES1, issue: null }]],
@@ -638,6 +640,8 @@ http.createServer((req, res) => {
     const path = req.url.replace(/^\/v1/, '');
     const fm = req.method === 'GET' && path.match(/^\/engineering\/(?:review\/transmittals\/[^/]+\/)?revisions\/[^/]+\/files\/([^/?]+)/);
     if (fm && blobOf(fm[1])) { const b = blobOf(fm[1]); res.writeHead(200, { 'content-type': b.startsWith('%PDF') ? 'application/pdf' : 'image/svg+xml' }); res.end(b); return; }
+    const cb = corBinary(req.method, path.split('?')[0]);
+    if (cb) { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end(cb); return; }
     const r = routes.find(([m, re]) => m === req.method && re.test(path));
     const [status, body] = r ? r[2](path, raw) : [204, null];
     res.writeHead(status, { 'content-type': 'application/json' });
