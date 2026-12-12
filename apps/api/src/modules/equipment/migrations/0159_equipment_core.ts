@@ -28,6 +28,10 @@ export const equipmentCore: Migration = {
         .addColumn('meter_value', qty, (c) => c.notNull().defaultTo(0))
         .addColumn('fuel_norm', qty)
         .addColumn('status', 'varchar(12)', (c) => c.notNull().defaultTo('available'))
+        /* the HSE officer's permission for a machine whose certificate expired: its reason, by whom, until when */
+        .addColumn('permit_reason', 'varchar(500)')
+        .addColumn('permit_by', UUID)
+        .addColumn('permit_until', 'date')
         .addUniqueConstraint('uq_eqp_machine_code', ['tenant_id', 'legal_entity_id', 'code'])).execute();
     }
     if (!(await hasTable(db, 'eqp_assignments'))) {

@@ -98,7 +98,7 @@ export class EquipmentService {
   private machineView(m: Row) {
     return { id: fromBin(m.id), legalEntityId: fromBin(m.legal_entity_id), code: m.code as string, name: m.name as string, machineClass: m.machine_class as string, maker: (m.maker ?? null) as string | null, model: (m.model ?? null) as string | null,
       serial: (m.serial ?? null) as string | null, plate: (m.plate ?? null) as string | null, year: m.year === null ? null : Number(m.year), ownership: m.ownership as string, meterUnit: m.meter_unit as string, meter: n(m.meter_value),
-      fuelNorm: m.fuel_norm === null ? null : n(m.fuel_norm), status: m.status as string, version: Number(m.version) };
+      fuelNorm: m.fuel_norm === null ? null : n(m.fuel_norm), status: m.status as string, permit: m.permit_until ? { reason: (m.permit_reason ?? null) as string | null, until: day(m.permit_until)! } : null, version: Number(m.version) };
   }
   async saveMachine(ctx: RequestContext, id: string | null, b: MachineBody & { expectedVersion?: number }) {
     const r = await this.needRight(ctx, b.legalEntityId, null, 'manage');
@@ -153,24 +153,33 @@ export class EquipmentService {
   }
 
   /* ---------------------------------------------------------------- assignments (an expired certificate blocks, E-08) */
-  async assign(ctx: RequestContext, machineId: string, b: { projectId: string; from: string; to?: string | null; safetyPermission?: string | null }) {
+  /* the HSE officer permits, with its reason and until a day, a machine whose certificate expired (scenario E) */
+  async permit(ctx: RequestContext, machineId: string, b: { reason: string; until: string }) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'permit');
+    if ((b.reason?.trim().length ?? 0) < 10) throw invalid('reason', 'reason', 'Say why the machine may work with an expired certificate (at least 10 characters)');
+    if (b.until < today()) throw invalid('until', 'past', 'A permission ends today or later');
+    await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: b.reason.trim(), permit_by: toBin(r.me), permit_until: b.until, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
+    await this.audit.record(r.db, ctx, { action: 'equipment.machine.safety-permitted', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { reason: b.reason.trim(), until: b.until } });
+  }
+  async assign(ctx: RequestContext, machineId: string, b: { projectId: string; from: string; to?: string | null }) {
     const db0 = this.database.tenant(ctx);
     const m0 = await this.machineRow(db0, machineId);
     const le = fromBin(m0.legal_entity_id);
     const r = await this.needRight(ctx, le, b.projectId, 'manage');
     if (b.to && b.to < b.from) throw invalid('to', 'order', 'The end comes after the start');
-    const permit = b.safetyPermission?.trim() || null;
-    if (permit && !r.can.permit) throw denied(`Needs ${P.permit}`);
-    if (permit && permit.length < 10) throw invalid('safetyPermission', 'reason', 'Say why the machine may work with an expired certificate (at least 10 characters)');
     return r.db.transaction().execute(async (trx) => {
       const m = await this.machineRow(trx, machineId, true);
+      /* the HSE officer's permission, if one covers the start (recorded on the assignment) */
+      const permit = m.permit_until && day(m.permit_until)! >= b.from ? String(m.permit_reason) : null;
       const certs = await trx.selectFrom('eqp_certificates').select('valid_until').where('machine_id', '=', m.id).execute() as Row[];
-      if (assignBlocked(certs.map((c) => ({ validUntil: day(c.valid_until)! })), b.from, !!permit)) throw conflict('certificate-expired', 'A certificate of this machine has expired: renew it, or record a safety permission with its reason', ['certificate-expired']);
+      if (assignBlocked(certs.map((c) => ({ validUntil: day(c.valid_until)! })), b.from, !!permit)) throw conflict('certificate-expired', 'A certificate of this machine has expired: renew it, or the HSE officer records a safety permission', ['certificate-expired']);
       /* one place at a time: an assignment overlapping another active one is refused */
       const overlap = await trx.selectFrom('eqp_assignments').select(['id', 'from_day', 'to_day']).where('machine_id', '=', m.id).where('state', '=', 'active').execute() as Row[];
       if (overlap.some((a) => day(a.from_day)! <= (b.to ?? '9999-12-31') && (day(a.to_day) ?? '9999-12-31') >= b.from)) throw conflict('assigned', 'The machine is assigned elsewhere over these dates: end that assignment first', ['assigned']);
       const id = uuidv7();
-      await trx.insertInto('eqp_assignments').values({ id: toBin(id), machine_id: m.id, project_id: toBin(b.projectId), from_day: b.from, to_day: b.to || null, safety_permission: permit, permitted_by: permit ? toBin(r.me) : null, state: 'active', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('eqp_assignments').values({ id: toBin(id), machine_id: m.id, project_id: toBin(b.projectId), from_day: b.from, to_day: b.to || null, safety_permission: permit, permitted_by: permit ? m.permit_by : null, state: 'active', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await trx.updateTable('eqp_machines').set((eb) => ({ status: 'assigned', version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
       await this.audit.record(trx, ctx, { action: permit ? 'equipment.machine.assigned-with-safety-permission' : 'equipment.machine.assigned', objectModule: 'equipment', objectType: 'machine', objectId: machineId, projectId: b.projectId, changes: { from: b.from, to: b.to ?? null, permit } });
       return { id };
