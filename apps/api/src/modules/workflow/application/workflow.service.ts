@@ -32,7 +32,10 @@ const FALLBACK_ROLE = 'company-admin';
 export interface StartInput {
   requestType: string;
   subject: { module: string; type: string; id: string; title: string };
-  context: { amount?: number | null; currency?: string | null; legalEntityId?: string | null; orgUnitId?: string | null; projectId?: string | null; operationalUnitId?: string | null; fields?: Record<string, string | number | boolean | null> };
+  context: { amount?: number | null; currency?: string | null; legalEntityId?: string | null; orgUnitId?: string | null; projectId?: string | null; operationalUnitId?: string | null; fields?: Record<string, string | number | boolean | null>;
+    /* users who may not decide this request (e.g. everyone who created, edited or submitted its subject): checked at every
+       decision like the requester rule (SOD), kept with the request */
+    excludeDeciders?: string[] };
 }
 
 export interface ActInput { requestId: string; expectedRound: number; stage: string; action: Extract<ActionKind, 'approve' | 'review' | 'return' | 'reject' | 'override' | 'comment'>; comment?: string; reason?: string }
@@ -275,9 +278,12 @@ export class WorkflowService {
         if (!participant) await this.authz.assert(ctx, 'workflow.request.view', record);
       } else {
         if (actor === requester) throw problem(403, 'sod-violation', 'No one approves their own request (SOD-01)');
+        if ((json<{ excludeDeciders?: string[] }>(r.context).excludeDeciders ?? []).includes(actor)) throw problem(403, 'sod-violation', 'You took part in what is decided here, so someone else decides (SOD-01)');
         const m = stage.groups.map((g) => mayAct(actor, g, requester, r.request_type, delegations, now)).find(Boolean);
         if (!m) throw problem(403, 'not-a-participant', 'You are not a participant of this stage');
         onBehalfOf = m.onBehalfOf;
+        /* nor on behalf of someone excluded (a delegate acts on the principal's standing) */
+        if (onBehalfOf && (json<{ excludeDeciders?: string[] }>(r.context).excludeDeciders ?? []).includes(onBehalfOf)) throw problem(403, 'sod-violation', 'The person you act for took part in what is decided here (SOD-01)');
         if (onBehalfOf) delegationId = delegations.find((d) => d.principal === onBehalfOf && d.delegate === actor && d.from <= now && now < d.to)?.id ?? null;
         /* permission on the subject: the principal's when acting as a delegate (2-6). ADR-056: a line manager decides on
            the personal request of the person who reports to them by that relation, checked again now (DEF-036), not by

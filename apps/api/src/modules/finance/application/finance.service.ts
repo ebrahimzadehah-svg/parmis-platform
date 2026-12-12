@@ -308,17 +308,39 @@ export class FinanceService {
   async requestPosting(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, e: {
     sourceModule: string; sourceType: string; sourceKey: string; date: string; description: string | null; reference: string | null; qualifiers?: PostingQualifiers;
     /* currency and fxAmount (internal audit X-07): a line in a foreign currency on a currency account keeps its amount */
-    lines: { role: PostingRole; debit: string; credit: string; dims?: PostingDims; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null }[];
+    lines: { role: PostingRole; debit: string; credit: string; dims?: PostingDims; currency?: string | null; fxAmount?: string | null; rate?: string | null; description?: string | null; qualifiers?: PostingQualifiers }[];
   }): Promise<string | null> {
     if (!(await this.hasBooks(trx, le))) return null;
     const done = await trx.selectFrom('fin_vouchers').select('id').where('legal_entity_id', '=', toBin(le)).where('source_module', '=', e.sourceModule).where('source_type', '=', e.sourceType).where('source_key', '=', e.sourceKey).executeTakeFirst();
     if (done) return fromBin(done.id);
     const lines: LineInput[] = [];
     for (const l of e.lines) {
-      const account = await this.roleAccount(trx, le, l.role, { ...e.qualifiers, currency: l.currency ?? e.qualifiers?.currency });
+      /* a line's own qualifiers (e.g. its item group) override the request's */
+      const account = await this.roleAccount(trx, le, l.role, { ...e.qualifiers, ...l.qualifiers, currency: l.currency ?? l.qualifiers?.currency ?? e.qualifiers?.currency });
       lines.push({ account, details: await this.placeDims(trx, le, account, l.dims), debit: l.debit, credit: l.credit, currency: l.currency ?? null, fxAmount: l.fxAmount ?? null, rate: l.rate ?? null, description: l.description ?? e.description });
     }
     return this.systemVoucher(trx, ctx, le, me, { date: e.date, description: e.description, reference: e.reference, sourceModule: e.sourceModule, sourceType: e.sourceType, sourceKey: e.sourceKey, lines });
+  }
+
+  /* the exact mirror of a system voucher (accounts, details, currency and amounts, debit and credit swapped), for the
+     module that asked for it to undo it even if the posting rules changed since; once per new source; a voucher still a
+     draft is voided instead (nothing to mirror), one reversed already is refused */
+  async reverseVoucher(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, voucherId: string, e: { sourceModule: string; sourceType: string; sourceKey: string; date: string; description?: string | null }): Promise<{ voucherId: string | null; voided: boolean }> {
+    const done = await trx.selectFrom('fin_vouchers').select('id').where('legal_entity_id', '=', toBin(le)).where('source_module', '=', e.sourceModule).where('source_type', '=', e.sourceType).where('source_key', '=', e.sourceKey).executeTakeFirst();
+    if (done) return { voucherId: fromBin(done.id), voided: false };
+    const v = await trx.selectFrom('fin_vouchers').selectAll().where('id', '=', toBin(voucherId)).where('legal_entity_id', '=', toBin(le)).forUpdate().executeTakeFirst() as Row | undefined;
+    if (!v) throw new ProblemException(404, 'not-found', 'Not a voucher of this legal entity');
+    if (v.state === 'void') return { voucherId: null, voided: true };
+    if (v.state !== 'posted') {
+      await trx.updateTable('fin_vouchers').set((eb) => ({ state: 'void', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.voucher.voided', objectModule: 'finance', objectType: 'voucher', objectId: voucherId, changes: { source: `${e.sourceModule}:${e.sourceType}:${e.sourceKey}` } });
+      return { voucherId: null, voided: true };
+    }
+    if (v.reversed_by_id) throw new ProblemException(409, 'invalid-state', 'This voucher is reversed already');
+    const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', v.id).orderBy('seq').execute() as Row[];
+    const id = await this.systemVoucher(trx, ctx, le, me, { date: e.date, description: e.description ?? `↺ ${v.description ?? ''}`.slice(0, 1000), reference: v.reference ?? null, sourceModule: e.sourceModule, sourceType: e.sourceType, sourceKey: e.sourceKey,
+      lines: lines.map((l) => ({ account: l.account as string, details: [l.d1 ?? null, l.d2 ?? null, l.d3 ?? null, l.d4 ?? null], debit: String(l.credit), credit: String(l.debit), currency: l.currency ?? null, fxAmount: l.fx_amount === null || l.fx_amount === undefined ? null : String(l.fx_amount), rate: l.rate === null || l.rate === undefined ? null : String(l.rate), description: l.description ?? null })) });
+    return { voucherId: id, voided: false };
   }
 
   /* F-9l (AU-07): every writer of fin_allocations (receipt or payment allocation, cash discount, payment batch, netting)

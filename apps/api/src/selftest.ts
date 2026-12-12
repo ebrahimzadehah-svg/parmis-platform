@@ -687,6 +687,16 @@ async function workflowSelftest(database: Database, emails: string[], tenants: s
     record('workflow: the action chain verifies', await wf.verifyChain(ctxOf(req), r1.requestId));
     record('workflow: observers of the notify stage are informed', (await notifications.unreadCount(ctxOf(obs), obs)) >= 1);
 
+    /* ADR-068 follow-up (procurement PRC-03): who took part in the subject is excluded from deciding, also through a delegate */
+    {
+      const rx = await database.tenant(ctxOf(req)).transaction().execute((trx) => wf.startRequest(trx, ctxOf(req), {
+        requestType: 'reporting.selftest', subject: { module: 'reporting', type: 'selftest', id: uuidv7(), title: 'Selftest excluded' }, context: { amount: 100, currency: 'EUR', excludeDeciders: [p1] },
+      }));
+      const byExcluded = await slug(act(p1, rx.requestId, 's1', 'approve'));
+      const byDelegate = await slug(act(del, rx.requestId, 's1', 'approve'));
+      record('workflow: a decider excluded by the request (someone who prepared its subject) cannot approve it, nor their delegate on their behalf',
+        byExcluded === 'sod-violation' && byDelegate === 'sod-violation', JSON.stringify({ byExcluded, byDelegate }));
+    }
     /* Request 2: 8000 EUR, above the L2 authority */
     const r2 = await start(8000);
     await act(p1, r2.requestId, 's1', 'approve');
@@ -3450,6 +3460,19 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const bookedTwice = await slug(br.bookLine(ctxOf(rep2), le, b01.id, feeLine.id, { account: '621002' }));
       const feeV = await fin.voucher(ctxOf(pm), booked.voucherId);
       await fin.step(ctxOf(planner), booked.voucherId, 'check', null, await vv(booked.voucherId)); await fin.step(ctxOf(pm), booked.voucherId, 'post', null, await vv(booked.voucherId));
+      {
+        /* finance.reverseVoucher (for modules undoing what they asked for): the exact mirror of a posted voucher, once per
+           source; a voucher reversed already is refused */
+        const tdbR = database.tenant(ctxOf(rep2));
+        const rv = await fin.reverseVoucher(tdbR, ctxOf(rep2), le, rep2, booked.voucherId, { sourceModule: 'selftest', sourceType: 'reversal', sourceKey: `fee-${booked.voucherId}`, date: '2026-05-31' });
+        const again = await fin.reverseVoucher(tdbR, ctxOf(rep2), le, rep2, booked.voucherId, { sourceModule: 'selftest', sourceType: 'reversal', sourceKey: `fee-${booked.voucherId}`, date: '2026-05-31' });
+        const rvV = rv.voucherId ? await fin.voucher(ctxOf(pm), rv.voucherId) : null;
+        record('finance: reverseVoucher mirrors a posted voucher exactly (fee Cr 50,000, bank Dr 50,000), once per source',
+          !!rv.voucherId && again.voucherId === rv.voucherId && rvV?.lines.map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join() === '111001:50000:0,621002:0:50000',
+          JSON.stringify({ rv, again: again.voucherId, lines: rvV?.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
+        /* the mirror is left as a draft and voided at once, so the bank statement checks below see the fee as before */
+        if (rv.voucherId) await fin.reverseVoucher(tdbR, ctxOf(rep2), le, rep2, rv.voucherId, { sourceModule: 'selftest', sourceType: 'reversal-void', sourceKey: `void-${rv.voucherId}`, date: '2026-05-31' });
+      }
       await br.autoMatchNow(ctxOf(rep2), le, b01.id);
       const rec4 = await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-05-31', null);
       record('bank reconciliation: a cheque of 400,000 the bank paid in two parts is matched as one group, not with lines of another total nor a line already in a group; the bank fee is booked from its statement line once (fee debited, bank credited) and, posted, matches it; the interest stays open as credited by the bank and not in the books (F-9i TR-15)',
