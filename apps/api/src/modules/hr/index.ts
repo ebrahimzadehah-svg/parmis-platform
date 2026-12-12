@@ -1,3 +1,4 @@
+import type { RequestContext } from '@pax/shared';
 import type { PaxModule } from '../../kernel/module';
 import { AttendanceService } from './application/attendance.service';
 import { MonthService } from './application/month.service';
@@ -21,11 +22,9 @@ export const hrModule: PaxModule = {
   manifest, controllers: [AttendanceController, MonthController, ClockController, ExceptionController, ShiftController], providers: [AttendanceService, MonthService, ClockService, ExceptionService, ShiftService],
   migrations: { '0073_hr_attendance': hrAttendance, '0074_hr_months': hrMonths, '0075_hr_clock': hrClock, '0076_hr_exceptions': hrExceptions, '0077_hr_payroll_close': hrPayrollClose, '0078_hr_shifts': hrShifts },
   eventHandlers: {
-    /* ADR-058: an approved daily report gives the presence of its people; a returned one withdraws it */
-    'site.report.approved': { attendance: async (e, c) => { if (e.aggregateId) await c.get<AttendanceService>(AttendanceService).onReportApproved(c.ctx, e.aggregateId); } },
-    'site.report.returned': { attendance: async (e, c) => { if (e.aggregateId) await c.get<AttendanceService>(AttendanceService).onReportReturned(c.ctx, e.aggregateId); } },
-    /* ADR-091: in day mode the presence comes with the approved site day, and goes when the day is reopened */
-    'site.day.approved': { attendance: async (e, c) => { for (const r of ((e.payload as { reports?: string[] } | null)?.reports ?? [])) await c.get<AttendanceService>(AttendanceService).onReportApproved(c.ctx, r); } },
-    'site.day.reopened': { attendance: async (e, c) => { for (const r of ((e.payload as { reports?: string[] } | null)?.reports ?? [])) await c.get<AttendanceService>(AttendanceService).onReportReturned(c.ctx, r); } },
+    /* ADR-058, ADR-091 and internal audit SD2-05: every site event that can change what a report gives runs one state-based
+       sync (idempotent, order-independent; a locked month gets day notes instead of a change) */
+    ...Object.fromEntries((['site.report.approved', 'site.report.returned', 'site.report.unapproved', 'site.report.cancelled'] as const).map((t) => [t, { attendance: async (e: { aggregateId?: string | null }, c: { ctx: RequestContext; get: <T>(x: unknown) => T }) => { if (e.aggregateId) await c.get<AttendanceService>(AttendanceService).syncReport(c.ctx, e.aggregateId); } }])),
+    ...Object.fromEntries((['site.day.approved', 'site.day.reopened'] as const).map((t) => [t, { attendance: async (e: { payload: unknown }, c: { ctx: RequestContext; get: <T>(x: unknown) => T }) => { for (const r of ((e.payload as { reports?: string[] } | null)?.reports ?? [])) await c.get<AttendanceService>(AttendanceService).syncReport(c.ctx, r); } }])),
   },
 };

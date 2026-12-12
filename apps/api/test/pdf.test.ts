@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultLayout, letterTypst, textDoc, type LetterPrint } from '@pax/domain';
 import { joinPdfs, pdfPages, picturesToPdf, typesetPdf } from '../src/kernel/pdf';
 
-/* COR-1 (ADR-093): the letter becomes a vector PDF with embedded fonts (text, not a picture); scans become a PDF;
+/* COR-1 (ADR-094): the letter becomes a vector PDF with embedded fonts (text, not a picture); scans become a PDF;
    PDFs join page by page. */
 const fx = (n: string) => new Uint8Array(readFileSync(join(__dirname, 'fixtures', n)));
 const ascii = (b: Uint8Array) => Buffer.from(b).toString('latin1');

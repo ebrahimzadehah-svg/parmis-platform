@@ -1,4 +1,4 @@
-/* Correspondence and secretariat (COR-1, ADR-093; research docs/research/rnd/CORRESPONDENCE.md). Pure rules: the life of
+/* Correspondence and secretariat (COR-1, ADR-094; research docs/research/rnd/CORRESPONDENCE.md). Pure rules: the life of
    a letter, who may see it, the ball in court of a letter that needs an answer, and the numbering patterns of the
    secretariat. No I/O; the server and the browser use the same functions. */
 import { dn2j, iso2dn, toFa } from './legacy/dates.js';

@@ -68,20 +68,21 @@ cmd_deploy() {
   if [[ -n "$(git status --porcelain)" ]]; then echo "working tree not clean: commit first" >&2; exit 1; fi
   local id; id="$(date -u +%Y%m%d-%H%M%S)-$(git rev-parse --short HEAD)"
   echo "release $id"
-  # The migrator refuses a migration whose name sorts before one already applied (DEF-109): every migration that the
-  # release on the server does not have must sort after the newest one it has. Checked before anything is built or sent.
-  local remote_names local_names newest bad
-  remote_names="$(remote "grep -o '\"[0-9]\{4\}_[a-z0-9_-]*\"' ~/$APP/dist/migrate.js 2>/dev/null | tr -d '\"' | sort -u" || true)"
-  if [[ -n "$remote_names" ]]; then
-    local_names="$(ls apps/api/src/modules/*/migrations/ 2>/dev/null | grep -o '^[0-9]\{4\}_[a-z0-9_-]*' | sort -u)"
-    newest="$(echo "$remote_names" | tail -n 1)"
-    bad="$(comm -23 <(echo "$local_names") <(echo "$remote_names") | awk -v n="$newest" '$0 < n')"
-    if [[ -n "$bad" ]]; then echo "migration order: these new migrations sort before $newest, already on the server; renumber them: $bad" >&2; exit 1; fi
+  # The migrator refuses a migration whose name sorts before one already applied (DEF-109): every migration number that
+  # the release on the server does not have must come after the newest it has (numbers, as module keys differ from file
+  # names). Checked before anything is built or sent.
+  local remote_nums local_nums newest bad
+  remote_nums="$(remote "grep -o '\"[0-9]\{4\}_[a-z0-9_-]*\"' ~/$APP/dist/migrate.js 2>/dev/null | tr -d '\"' | cut -c1-4 | sort -u" || true)"
+  if [[ -n "$remote_nums" ]]; then
+    local_nums="$(ls apps/api/src/modules/*/migrations/ 2>/dev/null | grep -o '^[0-9]\{4\}' | sort -u)"
+    newest="$(echo "$remote_nums" | tail -n 1)"
+    bad="$(comm -23 <(echo "$local_nums") <(echo "$remote_nums") | awk -v n="$newest" '$0 < n')"
+    if [[ -n "$bad" ]]; then echo "migration order: new migration numbers sort before $newest, already on the server; renumber: $bad" >&2; exit 1; fi
   fi
   npm run build -w @pax/api >/dev/null
   remote "mkdir -p ~/$APP/releases/$id"
   # Source maps stay local (the upload link is slow); JS is compressed in transit
-  # Unchanged files (the 28 MB PDF engine, the fonts) are hard-linked from the current release, not uploaded again (ADR-093)
+  # Unchanged files (the 28 MB PDF engine, the fonts) are hard-linked from the current release, not uploaded again (ADR-094)
   local prev; prev="$(remote "readlink ~/$APP/dist 2>/dev/null | sed -n 's|.*releases/\\([^/]*\\)/dist.*|\\1|p'" || true)"
   local link=(); [[ -n "$prev" ]] && link=(--link-dest="../../$prev/dist")
   rsync -az --delete --exclude '*.map' ${link[@]+"${link[@]}"} -e "ssh $SSH_OPTS" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"

@@ -1,4 +1,4 @@
-/* The printed letter (COR-1, ADR-093): the text written in the editor (a ProseMirror document, the subset below) and the
+/* The printed letter (COR-1, ADR-094): the text written in the editor (a ProseMirror document, the subset below) and the
    letter's frame (letterhead, number and date box, recipients, subject, signature and stamp, copies) become the source
    of a Typst document, which the server's typesetter turns into a vector PDF: real text with Persian shaping, not a
    picture. Every piece of user text enters the source as an escaped string literal in code mode, never as markup, so

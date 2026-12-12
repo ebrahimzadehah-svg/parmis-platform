@@ -23,5 +23,5 @@ export const manifest = defineManifest({
     'hr.clock.import',
   ],
   sensitivePermissions: ['hr.attendance.manage', 'hr.month.lock', 'hr.clock.import'],
-  events: { emits: [], consumes: ['site.report.approved', 'site.report.returned', 'site.day.approved', 'site.day.reopened'] },
+  events: { emits: [], consumes: ['site.report.approved', 'site.report.returned', 'site.day.approved', 'site.day.reopened', 'site.report.unapproved', 'site.report.cancelled'] },
 });

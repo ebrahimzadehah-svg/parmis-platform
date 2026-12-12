@@ -14,7 +14,7 @@ await build({
     'class-transformer', 'class-transformer/*', 'class-validator', '@nestjs/platform-express', '@fastify/static', '@fastify/view', 'cache-manager'],
 });
 
-/* COR-1 (ADR-093): the PDF engine's WebAssembly and the letter fonts travel with the bundle (dist/assets) */
+/* COR-1 (ADR-094): the PDF engine's WebAssembly and the letter fonts travel with the bundle (dist/assets) */
 const require = createRequire(import.meta.url);
 mkdirSync('dist/assets/typst', { recursive: true });
 cpSync(join(dirname(require.resolve('@myriaddreamin/typst-ts-web-compiler/wasm')), 'typst_ts_web_compiler_bg.wasm'), 'dist/assets/typst/typst_ts_web_compiler_bg.wasm');

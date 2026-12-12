@@ -1,4 +1,4 @@
-/* The server's PDF engine (COR-1, ADR-093). Letters are typeset by Typst (0.14, WebAssembly build of typst.ts, Apache
+/* The server's PDF engine (COR-1, ADR-094). Letters are typeset by Typst (0.14, WebAssembly build of typst.ts, Apache
    2.0) into vector PDFs with real, shaped Persian text; PDFs are joined by pdf-lib (MIT) page by page, so vector pages
    stay vector. The typesetter is loaded on first use only (about 200 MB of memory) and kept: one compiler, used
    synchronously, its files mapped for one compilation and unmapped after, so two letters never see each other's files.

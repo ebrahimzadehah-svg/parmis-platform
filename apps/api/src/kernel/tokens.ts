@@ -23,7 +23,7 @@ export const SESSION_RESOLVER = Symbol('SESSION_RESOLVER');
 
 /* Outgoing mail (notification service later; a log-only mailer until the owner decides OA-1) */
 export interface MailAttachment { filename: string; content: Uint8Array; contentType: string }
-/* cc, replyTo, fromName and attachments: letters sent by the secretariat (COR-1, ADR-093) */
+/* cc, replyTo, fromName and attachments: letters sent by the secretariat (COR-1, ADR-094) */
 export interface MailMessage { to: string; subject: string; text: string; kind: string; cc?: string[]; replyTo?: string; fromName?: string; attachments?: MailAttachment[] }
 /* delivered: handed to the mail server; false when only written to the mail log (no SMTP, or a recipient off the
    allowlist outside production) */

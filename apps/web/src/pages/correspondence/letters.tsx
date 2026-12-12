@@ -1,4 +1,4 @@
-/* Correspondence and secretariat (COR-1, ADR-093): the kartable and register, one letter, and the secretariat's
+/* Correspondence and secretariat (COR-1, ADR-094): the kartable and register, one letter, and the secretariat's
    dialogs (registering an incoming letter, referring, dispatching, voiding). The server decides every right and keeps
    the PDF; the page shows what it answers. */
 import { useEffect, useMemo, useState } from 'react';

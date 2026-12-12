@@ -45,6 +45,41 @@ export class AttendanceService {
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { return ctx.actor.kind === 'user' ? ctx.actor.userId : ''; }
 
+  /* internal audit SD2-05: one state-based sync for every site event. What the report should give now (approved and, in day
+     mode, its day approved) is compared with what HR holds; nothing changes when they agree (idempotent, any order); inside
+     a locked month nothing changes either: each person concerned gets a day note for the HR officer (ADR-059) */
+  async syncReport(ctx: RequestContext, reportId: string): Promise<'same' | 'changed' | 'locked' | 'none'> {
+    const db = this.db(ctx);
+    const want = await this.site.approvedAttendance(db, reportId);
+    const at = want ? { date: want.date } : await this.site.reportDay(db, reportId);
+    const have = await db.selectFrom('hr_attendance_facts').select(['person_ref', 'on_date', 'hours']).where('source', '=', 'site-report').where('source_ref', '=', reportId).execute() as { person_ref: string; on_date: unknown; hours: unknown }[];
+    const key = (p: string, h: unknown) => `${p}:${h === null || h === undefined ? '' : Number(h)}`;
+    const wantKeys = (want?.people ?? []).map((p) => key(p.ref, p.hours)).sort().join('|');
+    const haveKeys = have.map((h) => key(h.person_ref, h.hours)).sort().join('|');
+    if (!at && !have.length) return 'none';
+    if (wantKeys === haveKeys) return 'same';
+    const months = new Set<string>([...(at ? [at.date.slice(0, 7)] : []), ...have.map((h) => String(h.on_date instanceof Date ? h.on_date.toISOString() : h.on_date).slice(0, 7))]);
+    const locked = (await db.selectFrom('hr_month_locks').select(['month', 'state']).where('month', 'in', [...months]).execute() as { month: string; state: string }[]).some((m) => m.state === 'locked');
+    if (locked) {
+      const people = new Set([...(want?.people ?? []).map((p) => p.ref), ...have.map((h) => h.person_ref)]);
+      const date = at?.date ?? String(have[0]?.on_date).slice(0, 10);
+      for (const p of people) {
+        const note = `Site report changed after the month was locked (${reportId.slice(0, 8)}): review`;
+        const cur = await db.selectFrom('hr_day_notes').select(['id', 'note']).where('person_ref', '=', p).where('on_date', '=', date).executeTakeFirst() as { id: Buffer; note: string } | undefined;
+        if (!cur) await db.insertInto('hr_day_notes').values({ id: toBin(uuidv7()), person_ref: p, on_date: date, note }).execute();
+        else if (!cur.note.includes(reportId.slice(0, 8))) await db.updateTable('hr_day_notes').set({ note: `${cur.note} · ${note}`.slice(0, 1000) }).where('id', '=', cur.id).execute();
+      }
+      return 'locked';
+    }
+    await db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('hr_attendance_facts').where('source', '=', 'site-report').where('source_ref', '=', reportId).execute();
+      for (const p of want?.people ?? []) {
+        await trx.insertInto('hr_attendance_facts').values({ id: toBin(uuidv7()), person_ref: p.ref, on_date: want!.date, kind: 'present', hours: p.hours, source: 'site-report', source_ref: reportId, project_id: toBin(want!.projectId) } as never).execute();
+      }
+    });
+    return 'changed';
+  }
+
   /* an approved daily report: its people are present that day (its own facts replaced, so an approval after a return
      does not count twice) */
   async onReportApproved(ctx: RequestContext, reportId: string): Promise<number> {

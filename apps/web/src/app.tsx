@@ -157,7 +157,7 @@ function Router() {
           case 'calendars': return <CalendarsPage />;
           /* ADR-090: contracts and progress certificates */
           case 'contracts': return second ? <ContractPage key={second} id={second} /> : <ContractsPage />;
-          /* ADR-093: correspondence and secretariat */
+          /* ADR-094: correspondence and secretariat */
           case 'correspondence': {
             if (!second) return <LettersPage />;
             if (second === 'settings') return <CorrespondenceSettingsPage />;

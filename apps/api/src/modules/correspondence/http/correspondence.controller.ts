@@ -61,7 +61,7 @@ const send = (reply: Reply, f: { name: string; mime?: string; bytes: Uint8Array 
   return reply.send(Buffer.from(f.bytes));
 };
 
-/* Correspondence and secretariat (ADR-093): the service checks the rights at the letter's place and its sight */
+/* Correspondence and secretariat (ADR-094): the service checks the rights at the letter's place and its sight */
 @Controller('v1/correspondence')
 export class CorrespondenceController {
   constructor(@Inject(CorrespondenceService) private readonly cor: CorrespondenceService) {}

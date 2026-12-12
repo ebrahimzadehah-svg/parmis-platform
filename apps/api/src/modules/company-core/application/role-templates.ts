@@ -134,19 +134,19 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'contracts')],
   },
   {
-    /* Correspondence (ADR-093): the secretariat registers incoming letters, refers, dispatches and keeps the register */
+    /* Correspondence (ADR-094): the secretariat registers incoming letters, refers, dispatches and keeps the register */
     key: 'secretariat', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'correspondence',
     name: { fa: 'دبیرخانه', en: 'Secretariat', fr: 'Secrétariat' },
     permissions: (all) => ['company-core.project.view', 'correspondence.letter.view', 'correspondence.letter.write', 'correspondence.letter.register'].filter((p) => all.includes(p)),
   },
   {
-    /* Correspondence (ADR-093): writes letters of its places and sends them for signature */
+    /* Correspondence (ADR-094): writes letters of its places and sends them for signature */
     key: 'letter-writer', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'correspondence',
     name: { fa: 'نویسنده‌ی نامه', en: 'Letter writer', fr: 'Rédacteur de courrier' },
     permissions: (all) => ['company-core.project.view', 'correspondence.letter.view', 'correspondence.letter.write'].filter((p) => all.includes(p)),
   },
   {
-    /* Correspondence (ADR-093): signs letters (must also be a signatory of the legal entity, valid that day) and keeps the settings */
+    /* Correspondence (ADR-094): signs letters (must also be a signatory of the legal entity, valid that day) and keeps the settings */
     key: 'correspondence-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'correspondence',
     name: { fa: 'مدیر مکاتبات', en: 'Correspondence manager', fr: 'Responsable du courrier' },
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'correspondence')],

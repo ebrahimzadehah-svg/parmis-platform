@@ -167,6 +167,11 @@ export class SiteService {
   /* ADR-058: the people an approved daily report names as at work that day (crews' foremen and workers, the people and
      office lists), with their hours; for the attendance of the HR module. Only members and employees on record
      (user ids or "emp:…"); names typed freely are counted apart. Never shown to a person. */
+  /* the day a report is for (HR checks its month's lock even when the report now gives nothing) */
+  async reportDay(db: Kysely<any>, reportId: string): Promise<{ date: string; projectId: string } | null> {
+    const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id']).where('id', '=', toBin(reportId)).executeTakeFirst() as Row | undefined;
+    return r ? { date: day(r.report_date)!, projectId: fromBin(r.project_id) } : null;
+  }
   async approvedAttendance(db: Kysely<any>, reportId: string): Promise<{ date: string; projectId: string; people: { ref: string; hours: number | null }[]; unnamed: number } | null> {
     const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id', 'status', 'content', 'day_id']).where('id', '=', toBin(reportId)).executeTakeFirst();
     if (!r || r.status !== 'approved') return null;
@@ -560,6 +565,8 @@ export class SiteService {
       if (lock && day(r.report_date)! <= lock) throw periodClosed(lock);
       await trx.updateTable('site_daily_reports').set((eb) => ({ status: 'returned', approved_at: null, return_reason: reason, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await trx.updateTable('site_report_quantities').set({ status: 'returned' }).where('report_id', '=', r.id).execute();
+      /* audit SD2-02: the modules fed by an approved report hear that it no longer is */
+      await this.outbox.publish(trx, ctx, { type: 'site.report.unapproved', aggregateType: 'daily-report', aggregateId: id, payload: { projectId: fromBin(r.project_id), reason } });
       await this.audit.record(trx, ctx, { action: 'site.report.unapproved', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { reason } });
       await this.publishProgress(ctx, trx, { ...r, status: 'returned' }, me);
     });
@@ -581,6 +588,7 @@ export class SiteService {
       await trx.updateTable('site_daily_reports').set((eb) => ({ status: 'cancelled', cancel_reason: reason, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await trx.updateTable('site_report_quantities').set({ status: 'cancelled' }).where('report_id', '=', r.id).execute();
       await this.numbering.void(trx, 'site', id);
+      await this.outbox.publish(trx, ctx, { type: 'site.report.cancelled', aggregateType: 'daily-report', aggregateId: id, payload: { projectId: fromBin(r.project_id), reason } });
       await this.audit.record(trx, ctx, { action: 'site.report.cancelled', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { reason, number: r.number } });
     });
   }
@@ -712,9 +720,10 @@ export class SiteService {
       if (!d || d.state !== 'approved') throw new ProblemException(409, 'invalid-state', 'This day is not approved');
       await trx.updateTable('site_days').set((eb) => ({ state: 'open', approved_by: null, approved_at: null, note: `${d.note ? `${d.note} · ` : ''}reopened: ${b.reason.trim()}`.slice(0, 2000), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', d.id).execute();
       const rows = await trx.selectFrom('site_daily_reports').selectAll().where('day_id', '=', d.id).where('status', '=', 'approved').execute() as Row[];
+      const allOfDay = await trx.selectFrom('site_daily_reports').select('id').where('project_id', '=', toBin(projectId)).where('report_date', '=', date).execute() as Row[];
       for (const r of rows) await this.publishProgress(ctx, trx, r, me);
       await this.audit.record(trx, ctx, { action: 'site.day.reopened', objectModule: 'site', objectType: 'site-day', objectId: fromBin(d.id), projectId, changes: { date, reason: b.reason.trim(), reports: rows.length } });
-      await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim(), reports: rows.map((r) => fromBin(r.id)) } });
+      await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim(), reports: allOfDay.map((r) => fromBin(r.id)) } });
     });
   }
   /* S-3b: the site manager reminds the reporters of the units that sent nothing for the day (a notification each; the

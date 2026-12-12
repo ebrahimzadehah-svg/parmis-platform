@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-/* COR-1 (ADR-093): correspondence and secretariat, against tools/dev/web-mock.mjs (mock-correspondence-scenario.mjs):
+/* COR-1 (ADR-094): correspondence and secretariat, against tools/dev/web-mock.mjs (mock-correspondence-scenario.mjs):
    an outgoing letter sent, partly answered and overdue; an incoming letter referred to the signed-in person; their
    draft; a letter waiting for their signature; a secret letter seen as a header only. */
 const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}`;

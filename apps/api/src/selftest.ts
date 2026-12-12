@@ -185,7 +185,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 17. Inventory P0 (INVENTORY-PURCHASING.md) */
     await inventorySelftest(app, mig, selftestEmails, selftestTenants);
-    /* 18. Correspondence and secretariat (ADR-093, COR-1) */
+    /* 18. Correspondence and secretariat (ADR-094, COR-1) */
     await correspondenceSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);

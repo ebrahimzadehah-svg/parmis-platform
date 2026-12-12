@@ -1,4 +1,4 @@
-/* Correspondence (COR-1, ADR-093) for the mock API: fake letters only. An outgoing letter sent and partly answered and
+/* Correspondence (COR-1, ADR-094) for the mock API: fake letters only. An outgoing letter sent and partly answered and
    overdue, an incoming letter referred to the signed-in person, a draft of theirs, a letter waiting for their
    signature, and a secret letter seen only as a header. PDFs are made with pdf-lib (Latin text: the mock only checks
    that the viewer draws pages). */
