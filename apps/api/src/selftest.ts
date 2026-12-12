@@ -5122,7 +5122,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
    goes below zero, also for two issues posted at once; a transfer moves the value whole; a reversal puts back the same
    values (approved by the inventory manager, not the storekeeper); the balance is always the sum of its moves */
 async function inventorySelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['inventory', 'finance'];
+  const keys = ['inventory', 'finance', 'procurement'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -5133,8 +5133,10 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
     const { FinanceService } = await import('./modules/finance/public-api');
     const { InventoryService } = await import('./modules/inventory/public-api');
+    const { ProcurementService } = await import('./modules/procurement/public-api');
+    const { WorkflowService } = await import('./modules/workflow/public-api');
     const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
-    const fin = app.get(FinanceService); const inv = app.get(InventoryService);
+    const fin = app.get(FinanceService); const inv = app.get(InventoryService); const prc = app.get(ProcurementService); const wf = app.get(WorkflowService);
     const stamp = Date.now();
     const tid = await platform.createTenant({ slug: `selftest-inv-${stamp}`, displayName: 'Selftest inventory', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
     tenants.push(tid);
@@ -5229,6 +5231,43 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     record('inventory (internal audit INV-01..03): a receipt reversed after the average moved is refused rather than leave a negative value; a project storekeeper moves no stock of the central warehouse but does in his site store; a project manager of inventory cannot take the central warehouse, and a warehouse holding stock keeps its project',
       revNegative === 'negative-stock' && pipe?.qty === 15 && pipe?.value === 8250 && projKeeperCentral === 'permission-denied' && projKeeperSite === 'ok' && rehome === 'permission-denied' && moveHeld === 'stock-held',
       JSON.stringify({ revNegative, pipe, projKeeperCentral, projKeeperSite, rehome, moveHeld }));
+    /* ---------- procurement P0: requisition, order on its approval route, receipts against it (INVENTORY-PURCHASING.md P-02, P-04) ---------- */
+    const [buyer, pmgr] = [await user('buyer'), await user('pmgr')];
+    await company.activate(tid, buyer, []); await company.activate(tid, pmgr, []);
+    const members3 = await company.listMembers(sys);
+    const mid3 = (u: string) => members3.find((m) => m.userId === u)!.id;
+    for (const [u, r] of [[buyer, 'buyer'], [pmgr, 'procurement-manager'], [pmgr, 'project-manager']] as const) await company.assignRole(sys, { membershipId: mid3(u), roleKey: r, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await app.get(RoleTemplateService).sync(tid);
+    const rq = await prc.createRequisition(ctxOf(keeper), { legalEntityId: le, projectId: pA, neededOn: '2026-07-01', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 50 }] });
+    const rqv = async () => (await prc.requisition(ctxOf(keeper), rq.id)).requisition.version;
+    await prc.submitRequisition(ctxOf(keeper), rq.id, await rqv());
+    const keeperDecides = await slug(prc.decideRequisition(ctxOf(keeper), rq.id, { approve: true, expectedVersion: await rqv() }));
+    await prc.decideRequisition(ctxOf(pmgr), rq.id, { approve: true, expectedVersion: await rqv() });
+    const rqDone = (await prc.requisition(ctxOf(pmgr), rq.id)).requisition;
+    const po = await prc.createOrder(ctxOf(buyer), { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', supplierName: 'Cement Co', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 50, unitPrice: 20 }] });
+    const ov = async () => (await prc.order(ctxOf(buyer), po.id)).order;
+    const sub = await prc.submitOrder(ctxOf(buyer), po.id, (await ov()).version);
+    const rid = (await ov()).requestId!;
+    const buyerDecides = await slug((async () => { const st = await wf.get(ctxOf(buyer), rid, buyer); await wf.act(ctxOf(buyer), { requestId: rid, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); })());
+    for (let k2 = 0; k2 < 3; k2++) { const st = await wf.get(ctxOf(pmgr), rid, pmgr); if (st.status !== 'in_progress') break; await wf.act(ctxOf(pmgr), { requestId: rid, expectedRound: st.round, stage: st.currentStage!, action: 'approve' }); }
+    await prc.onRequestClosed(sys, { module: 'procurement', type: 'order', id: po.id });
+    const appr = await ov();
+    const lockedEdit = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 60, unitPrice: 20 }], expectedVersion: appr.version }));
+    record('procurement: a requisition is approved by someone other than who asked; an order of 1,000 goes through its approval route, never decided by its buyer, and is locked once approved (INVENTORY-PURCHASING P-02, P-04)',
+      keeperDecides === 'permission-denied' && rqDone.state === 'approved' && !!sub.number && buyerDecides !== 'ok' && appr.state === 'approved' && appr.total === 1000 && lockedEdit === 'version-conflict',
+      JSON.stringify({ keeperDecides, rq: rqDone.state, n: sub.number, buyerDecides, st: appr.state, total: appr.total, lockedEdit }));
+    /* receipts against the order: at its price, never beyond it, not by its buyer; a revision never below what came */
+    const line = appr.lines[0]!;
+    const g1 = await post(keeper, { warehouseId: w2, kind: 'receipt', docDate: '2026-07-02', orderId: po.id, lines: [{ itemId: cem, qty: 30, orderLineId: line.id }] });
+    const g1doc = (await inv.document(ctxOf(keeper), g1.id)).document;
+    const over = await slug(post(keeper, { warehouseId: w2, kind: 'receipt', docDate: '2026-07-03', orderId: po.id, lines: [{ itemId: cem, qty: 25, orderLineId: line.id }] }));
+    const after = await ov();
+    await prc.reviseOrder(ctxOf(buyer), po.id, { reason: 'Supplier can deliver only part', expectedVersion: after.version });
+    const rev = await ov();
+    const below = await slug(prc.updateOrder(ctxOf(buyer), po.id, { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ id: line.id, itemId: cem, description: 'Cement', unit: 'bag', qty: 20, unitPrice: 20 }], expectedVersion: rev.version }));
+    record('procurement: 30 of 50 received against the order at its price of 20 (600); 25 more is beyond what is left; a revision opens as rev 1, the approved one kept, and a line never goes below the 30 received',
+      g1doc.lines[0]?.unitCost === 20 && g1doc.lines[0]?.value === 600 && over === 'over-order' && after.lines[0]?.receivedQty === 30 && rev.revision === 1 && rev.state === 'draft' && rev.revisions.length === 1 && below === 'validation',
+      JSON.stringify({ price: g1doc.lines[0]?.unitCost, value: g1doc.lines[0]?.value, over, received: after.lines[0]?.receivedQty, rev: [rev.revision, rev.state, rev.revisions.length], below }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
