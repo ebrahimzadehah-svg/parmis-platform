@@ -104,7 +104,7 @@ function ItemsPane({ canEdit }: { canEdit: boolean }) {
           <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{I.code}</th><th>{I.name}</th><th>{I.unit}</th><th>{I.group}</th></tr></thead>
           <tbody>{d.items.map((x) => (
             <tr key={x.id} className={`border-t border-line [&>td]:px-3 [&>td]:py-2 ${canEdit ? 'cursor-pointer hover:bg-surface-2' : ''}`} onClick={() => canEdit && setEdit(x)} data-item={x.code}>
-              <td className="num font-medium" dir="ltr">{x.code}</td><td>{x.name}</td><td>{x.unit}</td><td className="text-fg-2">{x.group ?? '—'}</td>
+              <td className="num whitespace-nowrap font-medium" dir="ltr">{x.code}</td><td>{x.name}</td><td>{x.unit}</td><td className="text-fg-2">{x.group ?? '—'}</td>
             </tr>))}</tbody>
         </table></div>
       )}</Loaded>
@@ -154,11 +154,11 @@ export function WarehousePage({ id }: { id: string }) {
             </div>} />
           <Panel flush title={I.stock} className="mt-4">
             {s.items.length === 0 ? <EmptyState icon={<Boxes className="size-5" />} title={I.emptyStock} hint={canIn ? I.emptyStockHelp : undefined} /> : (
-              <div className="overflow-x-auto"><table className="w-full text-sm" data-stock>
+              <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-sm" data-stock>
                 <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{I.code}</th><th>{I.name}</th><th className="!text-end">{I.qty}</th><th className="!text-end">{I.average}</th><th className="!text-end">{I.value}</th></tr></thead>
                 <tbody>{s.items.map((x) => (
                   <tr key={x.itemId} className="cursor-pointer border-t border-line hover:bg-surface-2 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/inventory/w/${id}/card/${x.itemId}`)} data-stock-row={x.code}>
-                    <td className="num font-medium" dir="ltr"><a href={`#/inventory/w/${id}/card/${x.itemId}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{x.code}</a></td>
+                    <td className="num whitespace-nowrap font-medium" dir="ltr"><a href={`#/inventory/w/${id}/card/${x.itemId}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{x.code}</a></td>
                     <td>{x.name}</td><td className="num text-end">{fmt.qty(x.qty)} <span className="text-2xs text-fg-2">{x.unit}</span></td>
                     <td className="num text-end">{x.average === null ? '—' : fmt.qty(x.average)}</td><td className="num text-end">{fmt.num(x.value)}</td>
                   </tr>))}</tbody>
@@ -168,13 +168,13 @@ export function WarehousePage({ id }: { id: string }) {
         </>)}</Loaded>
         <Panel flush title={I.documents} className="mt-4">
           <Loaded r={docs}>{(d) => d.items.length === 0 ? <EmptyState icon={<Boxes className="size-5" />} title={I.noDocument} /> : (
-            <div className="overflow-x-auto"><table className="w-full text-sm" data-documents>
+            <div className="overflow-x-auto"><table className="w-full min-w-[30rem] text-sm" data-documents>
               <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{I.number}</th><th>{I.kind}</th><th>{I.date}</th><th>{I.state}</th></tr></thead>
               <tbody>{d.items.map((x) => (
                 <tr key={x.id} className="cursor-pointer border-t border-line hover:bg-surface-2 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/inventory/d/${x.id}`)} data-document={x.number ?? 'draft'}>
-                  <td className="num font-medium" dir="ltr"><a href={`#/inventory/d/${x.id}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{x.number ?? `(${I.draft})`}</a></td>
-                  <td>{x.reversesId ? I.reversal : I.docKinds[x.kind]}{x.toWarehouseId === id && x.kind === 'transfer' ? ` · ${I.incoming}` : ''}</td>
-                  <td className="num">{fmt.date(x.docDate)}</td>
+                  <td className="num whitespace-nowrap font-medium" dir="ltr"><a href={`#/inventory/d/${x.id}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{x.number ?? `(${I.draft})`}</a></td>
+                  <td className="whitespace-nowrap">{x.reversesId ? I.reversal : I.docKinds[x.kind]}{x.toWarehouseId === id && x.kind === 'transfer' ? ` · ${I.incoming}` : ''}</td>
+                  <td className="num whitespace-nowrap">{fmt.date(x.docDate)}</td>
                   <td><Badge tone={x.reversedById ? 'warning' : STATE_TONE[x.state] ?? 'neutral'}>{x.reversedById ? I.reversed : I.states[x.state]}</Badge></td>
                 </tr>))}</tbody>
             </table></div>
@@ -251,14 +251,14 @@ export function StockCardPage({ warehouseId, itemId }: { warehouseId: string; it
           <Hero icon={<Boxes className="size-5" />} title={`${d.item.code} · ${d.item.name}`} sub={fill(I.cardSub, { wh: `${d.warehouse.code} · ${d.warehouse.name}` })} />
           <Panel flush title={I.card}>
             {d.moves.length === 0 ? <EmptyState icon={<Boxes className="size-5" />} title={I.noMoves} /> : (
-              <div className="overflow-x-auto"><table className="w-full text-sm" data-card>
+              <div className="overflow-x-auto"><table className="w-full min-w-[44rem] text-sm" data-card>
                 <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{I.date}</th><th>{I.number}</th><th>{I.move}</th><th className="!text-end">{I.in}</th><th className="!text-end">{I.out}</th><th className="!text-end">{I.value}</th><th className="!text-end">{I.balance}</th><th className="!text-end">{I.balanceValue}</th></tr></thead>
                 <tbody>{d.moves.map((m) => {
                   const isIn = ['receipt', 'transfer-in', 'return-in', 'adjust-in', 'opening'].includes(m.kind);
                   return (
                     <tr key={m.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-move={m.kind}>
-                      <td className="num">{fmt.date(m.movedOn)}</td>
-                      <td className="num" dir="ltr"><a href={`#/inventory/d/${m.documentId}`} className="hover:underline">{m.number ?? '—'}</a></td>
+                      <td className="num whitespace-nowrap">{fmt.date(m.movedOn)}</td>
+                      <td className="num whitespace-nowrap" dir="ltr"><a href={`#/inventory/d/${m.documentId}`} className="hover:underline">{m.number ?? '—'}</a></td>
                       <td>{(I.moves as Record<string, string>)[m.kind] ?? m.kind}</td>
                       <td className="num text-end text-success">{isIn ? fmt.qty(m.qty) : ''}</td><td className="num text-end text-danger">{isIn ? '' : fmt.qty(m.qty)}</td>
                       <td className="num text-end">{fmt.num(m.value)}</td><td className="num text-end font-medium">{fmt.qty(m.balance.qty)}</td><td className="num text-end">{fmt.num(m.balance.value)}</td>
@@ -299,11 +299,11 @@ export function InventoryDocumentPage({ id }: { id: string }) {
             </div>} />
           {(x.reason || x.partyName) && <Panel className="mt-4"><dl className="grid gap-2 text-sm sm:grid-cols-2">{x.partyName && <div><dt className="text-2xs text-fg-2">{I.supplier}</dt><dd>{x.partyName}</dd></div>}{x.reason && <div><dt className="text-2xs text-fg-2">{x.reversesId ? I.reverseReason : I.reasonNoOrder}</dt><dd>{x.reason}</dd></div>}</dl></Panel>}
           <Panel flush title={I.lines} className="mt-4">
-            <div className="overflow-x-auto"><table className="w-full text-sm" data-lines>
+            <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-sm" data-lines>
               <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{I.code}</th><th>{I.name}</th><th className="!text-end">{I.qty}</th><th className="!text-end">{I.unitCost}</th><th className="!text-end">{I.value}</th></tr></thead>
               <tbody>{x.lines.map((l) => (
                 <tr key={l.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-line={l.code}>
-                  <td className="num font-medium" dir="ltr">{l.code}</td><td>{l.name}</td><td className="num text-end">{fmt.qty(l.qty)} <span className="text-2xs text-fg-2">{l.unit}</span></td>
+                  <td className="num whitespace-nowrap font-medium" dir="ltr">{l.code}</td><td>{l.name}</td><td className="num text-end">{fmt.qty(l.qty)} <span className="text-2xs text-fg-2">{l.unit}</span></td>
                   <td className="num text-end">{l.unitCost === null ? (l.value !== null ? fmt.qty(l.value / l.qty) : '—') : fmt.qty(l.unitCost)}</td><td className="num text-end">{l.value === null ? (x.state === 'draft' && !IN.has(x.kind) ? <span className="text-2xs text-fg-2">{I.valuedOnPost}</span> : '—') : fmt.num(l.value)}</td>
                 </tr>))}</tbody>
             </table></div>
