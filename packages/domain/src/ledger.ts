@@ -82,10 +82,13 @@ export interface VoucherLine {
   /* GL-05: a tracking number and date (a cheque, a bill of lading, an instalment) to follow one matter across vouchers */
   followNo?: string | null; followDate?: string | null;
 }
-export type LineIssue = 'account' | 'not-postable' | 'inactive' | 'detail-required' | 'detail-forbidden' | 'both-sides' | 'empty' | 'negative' | 'precision' | 'rate' | 'fx-amount';
+export type LineIssue = 'account' | 'not-postable' | 'inactive' | 'detail-required' | 'detail-forbidden' | 'both-sides' | 'empty' | 'negative' | 'precision' | 'rate' | 'fx-amount' | 'currency';
 export interface VoucherCheck { lines: { index: number; issue: LineIssue; level?: number }[]; balanced: boolean; debit: string; credit: string; difference: string; enough: boolean }
 
-export function checkVoucher(lines: readonly VoucherLine[], ctx: { accounts: ReadonlyMap<string, Account>; standard: ChartStandard; bookCurrency: string; decimals?: number }): VoucherCheck {
+/* A-09: `currencies` (vouchers keyed by hand) asks every line on an account the chart keeps in a foreign currency to be in
+   that currency, with its amount and rate, so the revaluation reads its true position; system vouchers (the
+   revaluation's own adjustment, in book currency only) leave it off */
+export function checkVoucher(lines: readonly VoucherLine[], ctx: { accounts: ReadonlyMap<string, Account>; standard: ChartStandard; bookCurrency: string; decimals?: number; currencies?: boolean }): VoucherCheck {
   const places = ctx.decimals ?? decimalsOf(ctx.bookCurrency);
   const out: VoucherCheck['lines'] = [];
   let dr = new D(0); let cr = new D(0);
@@ -100,6 +103,7 @@ export function checkVoucher(lines: readonly VoucherLine[], ctx: { accounts: Rea
         if (use === 'required' && !v) out.push({ index, issue: 'detail-required', level: i + 1 });
         if (use === 'none' && v) out.push({ index, issue: 'detail-forbidden', level: i + 1 });
       });
+      if (ctx.currencies && a.currency && a.currency !== ctx.bookCurrency && (l.currency ?? ctx.bookCurrency) !== a.currency) out.push({ index, issue: 'currency' });
     }
     const d = dec(l.debit); const c = dec(l.credit);
     if (d.isNeg() || c.isNeg()) out.push({ index, issue: 'negative' });
@@ -173,7 +177,7 @@ export function trialBalance(lines: readonly PostedLine[], standard: ChartStanda
    since the beginning; the year's result joins equity so that the sheet balances */
 export function statements(lines: readonly PostedLine[], standard: ChartStandard, yearStart: string, at: string, decimals: number) {
   let assets = new D(0); let liabilitiesEquity = new D(0); let income = new D(0); let expense = new D(0); let priorResult = new D(0);
-  const byClass = new Map<string, Dec>();
+  const byClass = new Map<string, Dec>(); const byAccount = new Map<string, Dec>();
   for (const l of lines) {
     if (l.date > at) continue;
     const kind = kindOf(l.account, standard);
@@ -186,11 +190,16 @@ export function statements(lines: readonly PostedLine[], standard: ChartStandard
     }
     const cls = l.account.slice(0, LEVEL_LENGTHS[standard][0]);
     byClass.set(cls, (byClass.get(cls) ?? new D(0)).plus(v));
+    if (standard === 'fr' && (cls === '4' || cls === '5')) byAccount.set(l.account, (byAccount.get(l.account) ?? new D(0)).plus(v));
   }
+  /* A-12 (PCG, no netting): French classes 4 and 5 are placed account by account, a debit balance among the assets and a
+     credit one among the liabilities, so customers are not netted against suppliers nor a bank overdraft against cash */
   for (const [cls, v] of byClass) {
-    if (natureOf(cls, standard) === 'debit' || (standard === 'fr' && cls === '4' && v.gt(0))) assets = assets.plus(v);
+    if (standard === 'fr' && (cls === '4' || cls === '5')) continue;
+    if (natureOf(cls, standard) === 'debit') assets = assets.plus(v);
     else liabilitiesEquity = liabilitiesEquity.minus(v);
   }
+  for (const v of byAccount.values()) { if (v.gt(0)) assets = assets.plus(v); else liabilitiesEquity = liabilitiesEquity.minus(v); }
   const result = income.minus(expense);
   const equityResult = result.minus(priorResult);
   const f = (x: Dec) => x.toFixed(decimals);

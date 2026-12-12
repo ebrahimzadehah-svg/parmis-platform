@@ -40,6 +40,16 @@ describe('vouchers', () => {
     expect(bad.balanced).toBe(false);
     expect(bad.lines.map((x) => x.issue)).toEqual(['not-postable', 'precision', 'detail-required']);
   });
+  it('A-09: a hand-keyed line on an account kept in a foreign currency is in that currency', () => {
+    const acc = new Map(accounts); acc.set('111002', { code: '111002', name: 'USD bank', active: true, currency: 'USD' });
+    const c = { ...ctx, accounts: acc, currencies: true };
+    const other = { account: '211001', details: ['x'], debit: '0', credit: '1000000' };
+    expect(checkVoucher([{ account: '111002', details: [], debit: '1000000', credit: '0' }, other], c).lines.map((x) => x.issue)).toEqual(['currency']);
+    expect(checkVoucher([{ account: '111002', details: [], debit: '1000000', credit: '0', currency: 'EUR', fxAmount: '1', rate: '1000000' }, other], c).lines.map((x) => x.issue)).toEqual(['currency']);
+    expect(checkVoucher([{ account: '111002', details: [], debit: '1000000', credit: '0', currency: 'USD', fxAmount: '1', rate: '1000000' }, other], c).lines).toEqual([]);
+    /* a system voucher (the revaluation's book-only adjustment) is not asked */
+    expect(checkVoucher([{ account: '111002', details: [], debit: '1000000', credit: '0' }, other], { ...ctx, accounts: acc }).lines).toEqual([]);
+  });
   it('a foreign-currency line keeps its amount and the rate of its date', () => {
     const l = { account: '111001', details: [], debit: '1300000000', credit: '0', currency: 'EUR', fxAmount: '1000', rate: '1300000' };
     expect(checkVoucher([l, { account: '211001', details: ['x'], debit: '0', credit: '1300000000' }], ctx).lines).toEqual([]);
@@ -75,6 +85,16 @@ describe('balances and statements', () => {
   it('the balance sheet balances with the result of the year', () => {
     const s = statements(L, 'ir', '2026-03-21', '2026-06-01', 0);
     expect(s).toMatchObject({ income: '3000000', expense: '1200000', result: '1800000', assets: '8000000', liabilitiesAndEquity: '8000000', balanced: true });
+  });
+  it('A-12: a French balance sheet does not net customers against suppliers, nor an overdraft against cash', () => {
+    const F: PostedLine[] = [
+      { account: '411000', date: '2026-02-01', debit: '500', credit: '0' }, { account: '101000', date: '2026-02-01', debit: '0', credit: '500' },
+      { account: '601000', date: '2026-02-02', debit: '400', credit: '0' }, { account: '401000', date: '2026-02-02', debit: '0', credit: '400' },
+      { account: '531000', date: '2026-02-03', debit: '300', credit: '0' }, { account: '101000', date: '2026-02-03', debit: '0', credit: '300' },
+      { account: '601000', date: '2026-02-04', debit: '200', credit: '0' }, { account: '512000', date: '2026-02-04', debit: '0', credit: '200' },
+    ];
+    const s = statements(F, 'fr', '2026-01-01', '2026-12-31', 0);
+    expect(s).toMatchObject({ assets: '800', liabilitiesAndEquity: '800', balanced: true });
   });
   it('the closing voucher brings every result account to zero against retained earnings', () => {
     const c = closingLines([{ account: '411001', balance: '-3000000' }, { account: '511101', balance: '1200000' }, { account: '111001', balance: '8000000' }], 'ir', '311301');

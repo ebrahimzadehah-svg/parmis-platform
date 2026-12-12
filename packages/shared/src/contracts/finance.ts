@@ -1,7 +1,9 @@
 /* Finance contracts, step F-1 (ADR-050; FINANCE_DESIGN.md) */
 import { z } from 'zod';
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/* A-18: a real calendar day (no 2026-02-30 nor month 13), refused with a 400 rather than a database error */
+const realDay = (x: string) => { const d = new Date(`${x}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x; };
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay, 'not a calendar day');
 const text = (n: number) => z.string().trim().max(n).nullable().optional();
 const amount = z.string().regex(/^\d{1,20}(\.\d{1,4})?$/);
 const code = z.string().regex(/^\d{1,20}$/);

@@ -3269,12 +3269,21 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('finance: a voucher saved as a recurring template; a due template moves one period per voucher made from it, the last voucher is remembered, a name is used once (GL-16)',
         dup === 'name-taken' && fresh.lines.length === 2 && fresh.nextOn !== null && fresh.nextOn >= '2026-12-01' && dueList.due >= 1 && after1 === e1 && after2 === nextDue(e1, { everyMonths: 1, day: 1 }, 'persian') && (await tps.get(ctxOf(planner), tp.id)).lastVoucherId === m2.id,
         JSON.stringify({ dup, fresh: fresh.nextOn, due: dueList.due, after1, after2, e1 }));
+      /* A-14: renaming a due template (the page sends its recurrence again) keeps the due month; changing the day does
+         not pass a month whose voucher is not made yet */
+      await mig.updateTable('fin_voucher_templates').set({ next_on: '2026-04-01' }).where('id', '=', toBin(tp.id)).execute();
+      await tps.update(ctxOf(planner), tp.id, { name: 'Selftest rent (renamed)', recurrence: { everyMonths: 1, day: 1 } });
+      const renamed = (await tps.get(ctxOf(planner), tp.id)).nextOn;
+      await tps.update(ctxOf(planner), tp.id, { recurrence: { everyMonths: 1, day: 5 } });
+      const reDay = (await tps.get(ctxOf(planner), tp.id)).nextOn;
+      record('ledger audit A-14: renaming a due recurring template keeps its due month; a new day does not skip an unmade voucher', renamed === '2026-04-01' && reDay === '2026-04-01', JSON.stringify({ renamed, reDay }));
       await tps.update(ctxOf(planner), tp.id, { active: false });
     }
     {
       /* GL-20 (F-8): the opening balances of the first year: one opening voucher, dated the year's first day, replaced
          while a draft, locked once checked, posted only by someone else; a draft can be discarded and made again */
       const O = (account: string, debit: string, credit: string) => ({ account, debit, credit, details: [] });
+      let o5id: string | null = null;
       const o1 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '9', '0'), O('311001', '0', '9')]);
       const o2 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '8', '0'), O('311001', '0', '8')]);
       const unbalanced = await slug(fin.saveOpening(ctxOf(planner), le, [O('511101', '8', '0'), O('311001', '0', '7')]));
@@ -3287,6 +3296,16 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await fin.step(ctxOf(planner), o1.id, 'void', null, await vv(o1.id));
       const o3 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '2', '0'), O('311001', '0', '2')]);
       await fin.step(ctxOf(planner), o3.id, 'void', null, await vv(o3.id));
+      /* A-11: a posted opening that is reversed frees the page: a corrected opening can be written */
+      const o4 = await fin.saveOpening(ctxOf(planner), le, [O('511101', '3', '0'), O('311001', '0', '3')]);
+      await fin.step(ctxOf(planner), o4.id, 'check', null, await vv(o4.id)); await fin.step(ctxOf(pm), o4.id, 'post', null, await vv(o4.id));
+      const lockedPosted = (await fin.opening(ctxOf(planner), le)).blocked;
+      await fin.step(ctxOf(pm), o4.id, 'reverse', null, await vv(o4.id));
+      const afterRev = await fin.opening(ctxOf(planner), le);
+      const o5 = await slug(fin.saveOpening(ctxOf(planner), le, [O('511101', '4', '0'), O('311001', '0', '4')]).then((x) => { o5id = x.id; return x; }));
+      if (o5id) await fin.step(ctxOf(planner), o5id, 'void', null, await vv(o5id));
+      record('ledger audit A-11: a posted opening is locked; once reversed, the opening page is free again and a corrected opening is written',
+        lockedPosted === 'opening-locked' && afterRev.blocked === null && afterRev.voucher === null && o5 === 'ok' && o5id !== o4.id, JSON.stringify({ lockedPosted, after: afterRev.blocked, o5 }));
       record('finance: the opening balances of the first year make one opening voucher on its first day, replaced while a draft, locked once checked, never posted by its author; a draft is discarded and made again (GL-20)',
         o1.id === o2.id && ov.kind === 'opening' && ov.date === '2026-03-21' && ov.lines[0]?.debit === '8' && unbalanced === 'voucher-invalid' && locked === 'opening-locked' && selfPost === 'permission-denied' && st.blocked === 'opening-locked' && o3.id !== o1.id,
         JSON.stringify({ same: o1.id === o2.id, kind: ov.kind, date: ov.date, unbalanced, locked, selfPost, blocked: st.blocked }));
@@ -4062,6 +4081,32 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         record('ledger audit A-02: a post racing an uncheck: exactly one wins, and the voucher is posted with its number or back in draft without one',
           race.filter((x) => x === 'ok').length === 1 && ((a2v.state === 'posted' && a2v.number !== null) || (a2v.state === 'draft' && a2v.number === null)), JSON.stringify({ race, state: a2v.state, number: a2v.number }));
         await slug(a2v.state === 'posted' ? fin.step(ctxOf(pm), a2.id, 'reverse', null, a2v.version) : fin.step(ctxOf(pm), a2.id, 'void', null, a2v.version));
+        /* A-09: a hand-keyed line on an account kept in US dollars must be in dollars, with its amount and rate */
+        await fin.saveAccount(ctxOf(pm), leY, { code: '111009', name: 'Selftest USD bank', currency: 'USD' });
+        const noCur = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'draft', lines: [L('111009', '1000', '0'), L('311001', '0', '1000')] }));
+        const eurOnUsd = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'draft', lines: [{ ...L('111009', '1000', '0'), currency: 'EUR', fxAmount: '1', rate: '1000' }, L('311001', '0', '1000')] }));
+        const usd = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'note', lines: [{ ...L('111009', '1000', '0'), currency: 'USD', fxAmount: '1', rate: '1000' }, L('311001', '0', '1000')] }));
+        record('ledger audit A-09: a line on a USD account without a currency, or in euros, is refused; in dollars with its rate it is kept', noCur === 'voucher-invalid' && eurOnUsd === 'voucher-invalid' && usd === 'ok', JSON.stringify({ noCur, eurOnUsd, usd }));
+        /* A-18: a day that is not in the calendar is refused by the contract (400), not by the database */
+        const { voucherBody } = await import('@pax/shared');
+        const badDays = ['2026-02-30', '2026-13-01'].map((d) => voucherBody.safeParse({ date: d, lines: [L('111001', '1', '0'), L('311001', '0', '1')] }).success);
+        record('ledger audit A-18: 2026-02-30 and month 13 are not dates', badDays.every((x) => !x) && voucherBody.safeParse({ date: '2028-02-29', lines: [L('111001', '1', '0'), L('311001', '0', '1')] }).success, JSON.stringify(badDays));
+        /* A-17 and A-10: nothing is written into a closed period, and a draft racing the close of its period never stays in a closed period */
+        const y1406 = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1406)!;
+        const p12 = y1406.periods[11]!; const p11 = y1406.periods[10]!;
+        await fin.setPeriod(ctxOf(pm), leY, p12.id, true, null);
+        const intoClosed = await slug(fin.createVoucher(ctxOf(planner), leY, { date: p12.from, description: 'A-17', state: 'draft', lines: [L('111001', '1', '0'), L('411001', '0', '1')] }));
+        await fin.setPeriod(ctxOf(pm), leY, p12.id, false, 'selftest A-17');
+        const raced = await Promise.all([slug(fin.createVoucher(ctxOf(planner), leY, { date: p11.from, description: 'A-10', state: 'draft', lines: [L('111001', '1', '0'), L('411001', '0', '1')] })), slug(fin.setPeriod(ctxOf(pm), leY, p11.id, true, null))]);
+        const p11State = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1406)!.periods[10]!.state;
+        const left = await database.tenant(ctxOf(pm)).selectFrom('fin_vouchers').select(['id', 'version']).where('legal_entity_id', '=', toBin(leY)).where('description', '=', 'A-10').where('state', '=', 'draft').execute();
+        record('ledger audit A-17/A-10: a draft into a closed period is refused; a draft racing the close of its period never ends up inside the closed period',
+          intoClosed === 'period-closed' && !(p11State === 'closed' && left.length > 0), JSON.stringify({ intoClosed, raced, p11State, left: left.length }));
+        if (p11State === 'closed') await fin.setPeriod(ctxOf(pm), leY, p11.id, false, 'selftest A-10');
+        for (const x of left) await slug(fin.step(ctxOf(planner), fromBinId(x.id), 'void', null, Number(x.version)));
+        /* A-13: reading vouchers is reading the books */
+        const listAll = await slug(fin.vouchers(ctxOf(pm), leY, {}));
+        record('ledger audit A-13: the voucher list, a voucher and its files need the right to read the books (a reader with it lists them)', listAll === 'ok', JSON.stringify({ listAll }));
       }
       /* ---------- F-6b: revaluation of foreign-currency accounts (ADR-072), in the next year of the same company ---------- */
       const { FxRevaluationService } = await import('./modules/finance/application/fx-revaluation.service');

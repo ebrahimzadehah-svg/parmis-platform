@@ -42,6 +42,7 @@ export * from './library';
 export * from './leave';
 export * from './attendance';
 export * from './clock';
+export * from './local-day';
 export * from './shifts';
 export * from './treasury';
 export * from './bank-reconciliation';
