@@ -194,7 +194,7 @@ function DiscountDialog({ id, decimals, onClose }: { id: string; decimals: numbe
           </div>
           {suggested !== null && <p className="text-xs text-fg-2" data-suggested>{Number(suggested) > 0 ? fill(D.suggested, { a: fmt.dec(suggested) }) : D.late}</p>}
           {issue === 'open' && <p className="text-xs text-danger" data-over>{D.over}</p>}
-          {(d.discounts ?? []).length > 0 && <ul className="text-xs text-fg-2" data-discounts>{d.discounts!.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2">{fmt.date(x.date)} · {fmt.dec(x.amount)} · {x.account}
+          {(d.discounts ?? []).length > 0 && <ul className="text-xs text-fg-2" data-discounts>{d.discounts!.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2">{fmt.date(x.date)}{fmt.sep}{fmt.dec(x.amount)}{fmt.sep}{x.account}
             {cancelling === x.id ? <><input aria-label={D.cancelReason} className={cn(field, 'h-7 w-48')} value={cReason} onChange={(z) => setCReason(z.target.value)} /><Button size="sm" variant="ghost" disabled={cReason.trim().length < 3} onClick={() => void cancel(x.id)} data-confirm-cancel>{D.cancel}</Button></>
               : <button type="button" className="text-danger hover:underline" onClick={() => { setCancelling(x.id); setCReason(''); }} data-cancel-discount>{D.cancel}</button>}</li>)}</ul>}
         </FormDialog>
@@ -220,9 +220,9 @@ function AllocateDialog({ e, kind, invoices, onClose }: { e: Entity; kind: 'sale
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={I.allocate} description={I.allocateHelp} submitLabel={I.allocate} canSubmit={!!txn && parts.length > 0}
       onSubmit={async () => { await api('POST', `/finance/entities/${e.id}/allocations`, { body: { txnId: txn, parts } }); invalidate('finance'); onClose(); }}>
-      <SelectField label={kind === 'sales' ? I.receiptOrCheque : I.paymentOrCheque} value={txn} onChange={setTxn} options={[{ value: '', label: '—' }, ...list.map((x) => ({ value: x.id, label: `${fmt.date(x.date)} · ${x.counterDetails[0] ?? ''} · ${fmt.num(Number(x.amount))}${x.reference ? ` · ${x.reference}` : ''}` }))]} />
+      <SelectField label={kind === 'sales' ? I.receiptOrCheque : I.paymentOrCheque} value={txn} onChange={setTxn} options={[{ value: '', label: '—' }, ...list.map((x) => ({ value: x.id, label: `${fmt.date(x.date)}${fmt.sep}${x.counterDetails[0] ?? ''}${fmt.sep}${fmt.num(Number(x.amount))}${x.reference ? `${fmt.sep}${x.reference}` : ''}` }))]} />
       {tx && (mine.length === 0 ? <p className="text-sm text-fg-2">{I.noOpen}</p> : <ul className="space-y-1 text-sm">{mine.map((x) => (
-        <li key={x.id} className="flex items-center gap-2"><span className="flex-1">{x.reference ?? `#${x.number}`} · {I.open} {fmt.num(Number(x.open))}</span>
+        <li key={x.id} className="flex items-center gap-2"><span className="flex-1">{x.reference ?? `#${x.number}`}{fmt.sep}{I.open} {fmt.num(Number(x.open))}</span>
           <input aria-label={`${I.amount} ${x.reference ?? x.number}`} className={cn(field, 'num w-32')} value={amounts[x.id] ?? ''} onChange={(z) => setAmounts({ ...amounts, [x.id]: z.target.value })} dir="ltr" /></li>))}</ul>)}
     </FormDialog>
   );

@@ -51,7 +51,7 @@ function RequestView({ d, reload }: { d: RequestDetail; reload: () => void }) {
       return {
         title: names.stage(d.requestType, s.key, s.name), state,
         actor: s.groups.map((g) => `${names.group(d.requestType, g.label, g.fallback)}: ${g.members.map(person).join(lang === 'fa' ? '، ' : ', ') || '—'}${g.fallback ? ` (${t.request.fallback})` : ''}`).join(' · '),
-        when: s.skipped ? t.request.skipped : acts.length ? fmt.dateTime(acts[acts.length - 1]!.at) : state === 'current' ? `${t.request.current}${d.due ? ` · ${fmt.date(d.due)}` : ''}` : t.request.waiting,
+        when: s.skipped ? t.request.skipped : acts.length ? fmt.dateTime(acts[acts.length - 1]!.at) : state === 'current' ? `${t.request.current}${d.due ? `${fmt.sep}${fmt.date(d.due)}` : ''}` : t.request.waiting,
         badges: acts.length ? <>{acts.map((a) => <Badge key={a.seq} tone={a.action === 'approve' || a.action === 'review' ? 'success' : a.action === 'reject' ? 'danger' : 'warning'}>{actionLabel(a.action)}</Badge>)}</> : undefined,
       };
     });
@@ -59,7 +59,7 @@ function RequestView({ d, reload }: { d: RequestDetail; reload: () => void }) {
 
   return (
     <>
-      <PageHeader title={d.title} sub={<span className="inline-flex items-center gap-2">{names.type(d.requestType)} · {t.request.requester}: {person(d.requester)} · {fmt.date(d.submittedAt)}{d.round > 1 && <span>· {fill(t.inbox.round, { n: fmt.num(d.round) })}</span>}</span>}>
+      <PageHeader title={d.title} sub={<span className="inline-flex items-center gap-2">{names.type(d.requestType)}{fmt.sep}{t.request.requester}: {person(d.requester)}{fmt.sep}{fmt.date(d.submittedAt)}{d.round > 1 && <span>· {fill(t.inbox.round, { n: fmt.num(d.round) })}</span>}</span>}>
         <StatusBadge status={d.status} />
       </PageHeader>
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">

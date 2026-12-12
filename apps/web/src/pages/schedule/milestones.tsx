@@ -73,7 +73,7 @@ function Milestones({ projectId, d }: { projectId: string; d: ScheduleData }) {
   const tile = (label: string, l: Ms[]) => {
     const late = l.filter((x) => x.status === 'late').length; const dl = l.filter((x) => x.status === 'doneLate').length;
     return <KpiTile label={label} value={<>{fmt.num(l.filter(done).length)} <span className="text-sm font-normal text-fg-2">{fill(ms.ofN, { n: fmt.num(l.length) })}</span></>}
-      tone={late ? 'danger' : dl ? 'warning' : 'success'} sub={late || dl ? [late ? fill(ms.lateN, { n: fmt.num(late) }) : '', dl ? fill(ms.doneLateN, { n: fmt.num(dl) }) : ''].filter(Boolean).join(' · ') : ms.noLate} />;
+      tone={late ? 'danger' : dl ? 'warning' : 'success'} sub={late || dl ? [late ? fill(ms.lateN, { n: fmt.num(late) }) : '', dl ? fill(ms.doneLateN, { n: fmt.num(dl) }) : ''].filter(Boolean).join(fmt.sep) : ms.noLate} />;
   };
   const setResponsible = async (a: Act, v: Responsible | null) => {
     try {
@@ -86,7 +86,7 @@ function Milestones({ projectId, d }: { projectId: string; d: ScheduleData }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1"><p className="max-w-3xl text-sm text-fg-2">{ms.sub}</p>
-          <p className="mt-1 text-xs text-fg-3">{d.currentBaseline ? fill(ms.refBaseline, { n: String(d.currentBaseline.number) }) : ms.refPlan}{d.schedule.dataDate && ` · ${t.schedule.pg.dataDate}: ${fmt.date(d.schedule.dataDate)}`}</p></div>
+          <p className="mt-1 text-xs text-fg-3">{d.currentBaseline ? fill(ms.refBaseline, { n: String(d.currentBaseline.number) }) : ms.refPlan}{d.schedule.dataDate && `${fmt.sep}${t.schedule.pg.dataDate}: ${fmt.date(d.schedule.dataDate)}`}</p></div>
         {d.canManage && <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" />{ms.add}</Button>}
       </div>
       <div className="grid gap-3 sm:grid-cols-3">

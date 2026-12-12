@@ -50,7 +50,7 @@ export function PortfoliosPage() {
             <button key={x.id} type="button" onClick={() => navigate(`/portfolios/${x.id}`)} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-start hover:border-accent">
               <span className="flex items-center gap-2"><Briefcase className="size-4 text-accent-text" /><Code className="text-xs">{x.code}</Code>{x.status !== 'active' && <StatusBadge status={x.status} />}</span>
               <span className="text-base font-semibold">{x.name}</span>
-              <span className="text-xs text-fg-2">{portfolioTypeName(x.type, lang)} · {fill(p.membersN, { n: fmt.num(x.members) })}{x.managerUserId ? ` · ${people(x.managerUserId) ?? ''}` : ''}</span>
+              <span className="text-xs text-fg-2">{portfolioTypeName(x.type, lang)}{fmt.sep}{fill(p.membersN, { n: fmt.num(x.members) })}{x.managerUserId ? `${fmt.sep}${people(x.managerUserId) ?? ''}` : ''}</span>
             </button>
           ))}
         </div>
@@ -112,8 +112,8 @@ export function PortfolioPage({ id }: { id: string }) {
             </PageHeader>
             <div className="flex flex-col gap-4">
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <KpiTile label={p.kinds.project} value={fmt.num(d.totals.projects)} sub={Object.entries(d.totals.byProjectStatus).map(([s, n]) => `${(t.status as Record<string, string>)[s] ?? s} ${fmt.num(n)}`).join(' · ') || undefined} />
-                <KpiTile label={p.kinds['operational-unit']} value={fmt.num(d.totals.units)} sub={Object.entries(d.totals.byUnitType).map(([k, n]) => `${unitTypeName(k, lang)} ${fmt.num(n)}`).join(' · ') || undefined} />
+                <KpiTile label={p.kinds.project} value={fmt.num(d.totals.projects)} sub={Object.entries(d.totals.byProjectStatus).map(([s, n]) => `${(t.status as Record<string, string>)[s] ?? s} ${fmt.num(n)}`).join(fmt.sep) || undefined} />
+                <KpiTile label={p.kinds['operational-unit']} value={fmt.num(d.totals.units)} sub={Object.entries(d.totals.byUnitType).map(([k, n]) => `${unitTypeName(k, lang)} ${fmt.num(n)}`).join(fmt.sep) || undefined} />
                 <KpiTile label={p.kinds['legal-entity']} value={fmt.num(d.totals.legalEntities)} />
                 <KpiTile label={p.hidden} value={fmt.num(d.totals.hidden)} sub={d.totals.hidden ? p.hiddenHint : undefined} />
               </div>

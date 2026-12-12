@@ -294,7 +294,7 @@ export function RouteEditor({ requestType, title, personFields = [], embedded }:
                 <li key={h.version} className="flex items-center gap-3 px-3 py-2">
                   <span className="num font-medium">v{h.version}</span>
                   <Badge tone={h.status === 'published' ? 'success' : 'neutral'}>{h.status === 'published' ? t.routes.current : t.routes.retired}</Badge>
-                  <span className="ms-auto text-xs text-fg-2">{fmt.dateTime(h.at)}{h.by && ` · ${personName(h.by)}`}</span>
+                  <span className="ms-auto text-xs text-fg-2">{fmt.dateTime(h.at)}{h.by && `${fmt.sep}${personName(h.by)}`}</span>
                 </li>
               ))}
             </ul>

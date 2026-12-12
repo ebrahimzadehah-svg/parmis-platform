@@ -43,7 +43,7 @@ export function HomePage() {
   return (
     <Shell crumbs={[{ label: t.home.today }]}>
       <PageHero kicker={<NowLine />} icon={<CalendarRange />} title={<>{t.home.greeting.split('{name}')[0]}<bdi data-greeting-name>{ready.user.displayName}</bdi>{t.home.greeting.split('{name}')[1] ?? ''}</>}
-        sub={<><span className="font-medium">{fmt.date(today)}</span> · {counts.inbox ? fill(t.home.summary, { n: fmt.num(counts.inbox), o: fmt.num(overdue) }) : t.home.summaryNone}</>}>
+        sub={<><span className="font-medium">{fmt.date(today)}</span>{fmt.sep}{counts.inbox ? fill(t.home.summary, { n: fmt.num(counts.inbox), o: fmt.num(overdue) }) : t.home.summaryNone}</>}>
         <div className="flex flex-wrap gap-2">
           {can('workflow.general.submit') && <Button size="sm" variant="secondary" onClick={() => navigate('/inbox', { new: '1' })}><FilePlus2 className="size-3.5" />{t.inbox.newRequest}</Button>}
           {can('company-core.project.create') && <Button size="sm" variant="primary" onClick={() => navigate('/projects', { new: '1' })}><Plus className="size-3.5" />{t.home.newProject}</Button>}

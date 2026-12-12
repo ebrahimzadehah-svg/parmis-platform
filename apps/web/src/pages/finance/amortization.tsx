@@ -45,7 +45,7 @@ export function AmortizationView({ e }: { e: { id: string; book: { standard: 'ir
               <td className="num">{fmt.num(Number(x.total))}</td><td className="num" data-progress>{fmt.num(x.bookedPeriods)} / {fmt.num(x.periods)}</td><td className="num">{fmt.num(Number(x.remaining))}</td>
               <td className="num text-xs">{x.balanceAccount} → {x.resultAccount}</td>
             </tr>
-            {open === x.id && <tr><td colSpan={6} className="bg-surface-2 px-3 py-2"><ul className="space-y-0.5 text-xs">{x.lines.length === 0 ? <li className="text-fg-3">{A.nothingBooked}</li> : x.lines.map((l) => <li key={l.idx}>{fmt.num(l.idx + 1)} · {fmt.date(l.periodEnd)} · {fmt.num(Number(l.amount))} · <button type="button" className="text-accent-text hover:underline" onClick={(z) => { z.stopPropagation(); navigate(`/finance/voucher/${l.voucherId}`); }}>{A.voucher}</button></li>)}</ul></td></tr>}
+            {open === x.id && <tr><td colSpan={6} className="bg-surface-2 px-3 py-2"><ul className="space-y-0.5 text-xs">{x.lines.length === 0 ? <li className="text-fg-3">{A.nothingBooked}</li> : x.lines.map((l) => <li key={l.idx}>{fmt.num(l.idx + 1)}{fmt.sep}{fmt.date(l.periodEnd)}{fmt.sep}{fmt.num(Number(l.amount))}{fmt.sep}<button type="button" className="text-accent-text hover:underline" onClick={(z) => { z.stopPropagation(); navigate(`/finance/voucher/${l.voucherId}`); }}>{A.voucher}</button></li>)}</ul></td></tr>}
           </Fragment>))}</tbody>
         </table>
       )}</Loaded>

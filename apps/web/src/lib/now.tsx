@@ -5,7 +5,7 @@
    its label for screen readers. Updated every half minute. */
 import { useEffect, useState } from 'react';
 import { MoonGlyph, moonPhase, SunGlyph } from '@pax/ui';
-import { useT } from '@/lib/i18n';
+import { sepOf, useT } from '@/lib/i18n';
 
 export interface Place { tz: string; name: string }
 /** the main time zone of a country PAX has rules for (ADR-079); others are not guessed */
@@ -30,16 +30,19 @@ export function NowLine({ name, zones = [] }: { name?: string; zones?: string[] 
   const others = [...new Set(zones)].filter((z) => z !== here && CITY[z]);
   const h = now.getHours();
   const moon = moonPhase(now);
-  const moonLabel = `${(S.moonPhases as Record<string, string>)[moon.name]} · ${new Intl.NumberFormat(loc, { style: 'percent' }).format(moon.illumination)}`;
+  const moonLabel = `${(S.moonPhases as Record<string, string>)[moon.name]}${sepOf(lang)}${new Intl.NumberFormat(loc, { style: 'percent' }).format(moon.illumination)}`;
   const sky = h >= 6 && h < 17 ? <SunGlyph size={20} label={S.day} /> : h >= 17 && h < 20 ? <SunGlyph size={20} setting label={S.dusk} /> : <span title={moonLabel} className="inline-flex"><MoonGlyph size={18} at={now} label={moonLabel} /></span>;
+  /* the separator between the time, the date and the other cities: Persian takes its comma, set against the item before
+     it, since « · » between Persian digits reads as the zero «۰» (DEF-141) */
+  const dot = lang === 'fa' ? <span className="-ms-2 text-fg-3" data-sep>،</span> : <span className="text-fg-3" data-sep>·</span>;
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-2" data-now-line>
       {sky}
       {name !== undefined && <span>{S[greetingOf(h)]}{name ? `${lang === 'fa' ? '،' : ','} ${name}` : ''}</span>}
-      {name !== undefined && <span className="text-fg-3">·</span>}
+      {name !== undefined && dot}
       <span>{CITY[here] ? `${CITY[here]} ` : ''}<span className="num font-[510] text-fg">{time()}</span></span>
-      <span className="text-fg-3">·</span><span>{date}</span>
-      {others.map((z) => <span key={z} className="contents"><span className="text-fg-3">·</span><span>{CITY[z]} <span className="num font-[510] text-fg">{time(z)}</span></span></span>)}
+      {dot}<span>{date}</span>
+      {others.map((z) => <span key={z} className="contents">{dot}<span>{CITY[z]} <span className="num font-[510] text-fg">{time(z)}</span></span></span>)}
     </div>
   );
 }

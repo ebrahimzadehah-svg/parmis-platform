@@ -51,7 +51,7 @@ export function ProjectCostsView({ e }: { e: { id: string; book: { standard: 'ir
           <p className="border-b border-line bg-info-soft px-4 py-1.5 text-xs text-info">{K.hint}</p>
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2" data-cost-counts>
             <Segmented ariaLabel={K.state} value={filter} onChange={(v) => setFilter(v as typeof filter)} options={[{ value: 'attention', label: K.attention }, { value: 'all', label: K.all }]} />
-            {(Object.keys(K.states) as State[]).filter((s) => d.counts[s]).map((s) => <span key={s} data-count={s}><Badge tone={tone(s)}>{K.states[s]} · {fmt.num(d.counts[s] ?? 0)}</Badge></span>)}
+            {(Object.keys(K.states) as State[]).filter((s) => d.counts[s]).map((s) => <span key={s} data-count={s}><Badge tone={tone(s)}>{K.states[s]}{fmt.sep}{fmt.num(d.counts[s] ?? 0)}</Badge></span>)}
           </div>
           {failed.length > 0 && <div className="border-b border-line bg-danger-soft px-4 py-2 text-xs text-danger" data-cost-failed><b>{K.failedTitle}</b><ul className="mt-1 list-disc ps-5">{failed.map((f) => { const it = d.items.find((x) => x.id === f.id); return <li key={f.id}>{it ? `${it.projectCode} · ${it.description}` : f.id.slice(0, 8)} — {(K.reasons as Record<string, string>)[f.reason] ?? f.reason}</li>; })}</ul></div>}
           {(() => {

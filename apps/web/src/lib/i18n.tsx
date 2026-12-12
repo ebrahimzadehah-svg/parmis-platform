@@ -4,6 +4,7 @@ import { en, type Dict } from '@/i18n/en';
 import { fa } from '@/i18n/fa';
 import { fr } from '@/i18n/fr';
 import { makeFmt } from './format';
+export { sepOf } from './format';
 import { usePrefs, type Lang } from './prefs';
 
 export const DICTS: Record<Lang, Dict> = { fa, en, fr };

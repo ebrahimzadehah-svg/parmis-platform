@@ -134,7 +134,7 @@ export function AllocationPanel({ month, onMonth }: { month: string; onMonth: (m
               <tr key={x.ref} className="[&>td]:px-3 [&>td]:py-1.5 align-top" data-allocation-row={x.name}>
                 <td>{x.name}</td><td className="num">{fmt.qty(x.planned)}</td><td className="num">{fmt.qty(x.actual)}</td>
                 <td className={cn('num', diff > 0 && 'text-warning', diff < 0 && 'text-fg-2')}>{x.planned ? `${diff > 0 ? '+' : ''}${fmt.qty(diff)}` : '—'}</td>
-                <td>{x.lines.length === 0 ? '—' : <ul className="flex flex-wrap gap-1.5">{x.lines.map((l) => <li key={l.key} className="rounded-lg border border-line px-1.5 py-0.5 text-xs" data-line={l.key}>{l.key === 'unassigned' ? S.unassigned : l.label} · <b className="num">{fmt.qty(l.hours)}</b></li>)}</ul>}</td>
+                <td>{x.lines.length === 0 ? '—' : <ul className="flex flex-wrap gap-1.5">{x.lines.map((l) => <li key={l.key} className="rounded-lg border border-line px-1.5 py-0.5 text-xs" data-line={l.key}>{l.key === 'unassigned' ? S.unassigned : l.label}{fmt.sep}<b className="num">{fmt.qty(l.hours)}</b></li>)}</ul>}</td>
               </tr>);
           })}</tbody>
         </table>

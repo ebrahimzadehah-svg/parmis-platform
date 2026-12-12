@@ -281,7 +281,7 @@ function ImportTags({ projectId, onClose }: { projectId: string; onClose: () => 
       {err && <Alert>{err}</Alert>}
       {preview && (
         <div className="grid gap-2 text-sm" data-tag-import-preview>
-          <p><span className="num font-semibold" data-will-create>{fmt.num(preview.willCreate.length)}</span> {E.importNew} · <span className="num" data-links>{fmt.num(preview.links)}</span> {G.links} · <span className="num" data-exists>{fmt.num(preview.exists.length)}</span> {E.importExists} · <span className={cn('num', issues.length && 'text-danger')} data-issues>{fmt.num(issues.length)}</span> {E.importIssues}</p>
+          <p><span className="num font-semibold" data-will-create>{fmt.num(preview.willCreate.length)}</span> {E.importNew}{fmt.sep}<span className="num" data-links>{fmt.num(preview.links)}</span> {G.links}{fmt.sep}<span className="num" data-exists>{fmt.num(preview.exists.length)}</span> {E.importExists}{fmt.sep}<span className={cn('num', issues.length && 'text-danger')} data-issues>{fmt.num(issues.length)}</span> {E.importIssues}</p>
           {issues.length > 0 && <ul className="max-h-48 overflow-auto rounded-lg border border-line text-xs" data-issue-list>{issues.map((i, k) => <li key={k} className="border-b border-line px-2 py-1 last:border-0" data-issue={`${i.row}:${i.code}`}>{fill(E.importRow, { n: fmt.num(i.row) })}: {(G.importCodes as Record<string, string>)[i.code] ?? i.code}</li>)}</ul>}
         </div>
       )}

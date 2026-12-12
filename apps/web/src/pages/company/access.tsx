@@ -120,7 +120,7 @@ function Exceptions({ membershipId, e }: { membershipId: string; e: EffectiveAcc
                 <Badge tone={o.effect === 'deny' ? 'danger' : 'success'}>{o.effect === 'deny' ? t.access.deny : t.access.allow}</Badge>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{permissionLabel(t, o.permissionKey)}</div>
-                  <div className="text-xs text-fg-2">{scopeLabel(t, o.scope, e.names)} · {o.validTo ? `${t.members.validTo} ${fmt.date(o.validTo)}` : t.members.permanent}{o.revokedAt ? ` · ${t.access.revoked}` : ''}</div>
+                  <div className="text-xs text-fg-2">{scopeLabel(t, o.scope, e.names)}{fmt.sep}{o.validTo ? `${t.members.validTo} ${fmt.date(o.validTo)}` : t.members.permanent}{o.revokedAt ? `${fmt.sep}${t.access.revoked}` : ''}</div>
                   <div className="text-xs text-fg-3">{o.reason}</div>
                 </div>
                 {o.active && can('company-core.role.assign') && <Button size="xs" variant="ghost" onClick={() => { setWhy(''); setRevoking(o); }}>{t.members.revoke}</Button>}

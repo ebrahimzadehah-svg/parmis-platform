@@ -68,7 +68,7 @@ export function FxView({ e }: { e: { id: string } }) {
           </table>
         )}</Loaded>
         {r.data && r.data.runs.length > 0 && <ul className="grid gap-1 border-t border-line px-4 py-2 text-xs" data-fx-runs>{r.data.runs.map((x) => (
-          <li key={x.id} className="flex items-center gap-2">{fmt.date(x.date)} · {Object.entries(x.rates).map(([c, v]) => `${c} ${v.split('@')[0]}`).join('، ')} · {fmt.num(Number(x.total))}
+          <li key={x.id} className="flex items-center gap-2">{fmt.date(x.date)}{fmt.sep}{Object.entries(x.rates).map(([c, v]) => `${c} ${v.split('@')[0]}`).join('، ')}{fmt.sep}{fmt.num(Number(x.total))}
             <Badge tone={x.state === 'posted' ? 'success' : 'info'}>{(t.finance.states as Record<string, string>)[x.state] ?? x.state}</Badge>
             <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${x.voucherId}`)}>{X.voucher}</button></li>))}</ul>}
       </Panel>

@@ -138,7 +138,7 @@ export function HandoverBookPage({ id }: { id: string }) {
                 <HeroFact label={H.compiledOn}><span className="num">{fmt.date(b.compiledOn)}</span></HeroFact>
                 <HeroFact label={H.documents}><span className="num" data-ho-count>{fmt.num(b.lines.length)}</span></HeroFact>
                 <HeroFact label={H.files}><span className="num">{fill(H.filesSize, { n: fmt.num(b.files), kb: fmt.num(Math.ceil(b.bytes / 1024)) })}</span></HeroFact>
-                <HeroFact label={H.issuedTo}>{b.recipient ? <>{b.recipient} · <span className="num">{b.issuedOn ? fmt.date(b.issuedOn) : ''}</span></> : '—'}</HeroFact>
+                <HeroFact label={H.issuedTo}>{b.recipient ? <>{b.recipient}{fmt.sep}<span className="num">{b.issuedOn ? fmt.date(b.issuedOn) : ''}</span></> : '—'}</HeroFact>
               </>} />
             {b.missing.length > 0 && <Alert tone="warning"><span data-ho-book-missing>{fill(H.bookMissing, { n: fmt.num(b.missing.length) })}</span></Alert>}
             <Panel flush title={H.index} icon={<BookCheck className="size-4" />}>

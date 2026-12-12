@@ -117,7 +117,7 @@ function CaseView({ d }: { d: Case }) {
     <>
       {/* ADR-051: hero header, stage rail and the one next required action, all read from the real state of the case */}
       <CaseHero reference={d.number} title={d.title} tone={heroTone}
-        kicker={<>{d.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join(' · ')}<span className="text-fg-3"> · </span>{fmt.date(d.occurredOn)}{d.occurredTime && ` ${d.occurredTime}`}<span className="text-fg-3"> · </span>{h.reportedBy}: {name(d.reportedBy)}</>}
+        kicker={<>{d.eventTypes.map((e) => (h.eventTypes as Record<string, string>)[e] ?? e).join(' · ')}<span className="text-fg-3">{fmt.sep}</span>{fmt.date(d.occurredOn)}{d.occurredTime && ` ${d.occurredTime}`}<span className="text-fg-3">{fmt.sep}</span>{h.reportedBy}: {name(d.reportedBy)}</>}
         chips={<><Badge tone={INC_TONE[d.status]}>{h.statuses[d.status]}</Badge>{d.verified ? <CategoryBadge c={d.category} /> : <Badge tone="warning" variant="outline">{nx.pending}</Badge>}
           {d.highPotential && <Badge tone="danger" icon={<Flame className="size-3" />}>{d.sifPotential ? c.sif : d.facts.reviewRequired ? nx.hipoReview : h.hipoShort}</Badge>}
           {d.location && <span className="inline-flex items-center gap-1 text-xs text-fg-2"><MapPin className="size-3.5" />{d.location}</span>}</>}
@@ -158,8 +158,8 @@ function CaseView({ d }: { d: Case }) {
         <Panel title={h.summary}>
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-sm">
             <dt className="text-fg-2">{h.reportedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.reportedAt)}</dd>
-            <dt className="text-fg-2">{c.assessedAt}</dt><dd className="num text-xs">{d.assessedAt ? `${fmt.dateTime(d.assessedAt)} · ${name(d.assessedBy)}` : '—'}</dd>
-            {d.reviewedAt && <><dt className="text-fg-2">{c.reviewedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.reviewedAt)} · {name(d.reviewedBy)}</dd></>}
+            <dt className="text-fg-2">{c.assessedAt}</dt><dd className="num text-xs">{d.assessedAt ? `${fmt.dateTime(d.assessedAt)}${fmt.sep}${name(d.assessedBy)}` : '—'}</dd>
+            {d.reviewedAt && <><dt className="text-fg-2">{c.reviewedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.reviewedAt)}{fmt.sep}{name(d.reviewedBy)}</dd></>}
             {d.closedAt && <><dt className="text-fg-2">{h.closedAt}</dt><dd className="num text-xs">{fmt.dateTime(d.closedAt)}</dd></>}
             {d.reopened > 0 && <><dt className="text-fg-2">{c.reopened}</dt><dd className="num">{fmt.num(d.reopened)}</dd></>}
           </dl>
@@ -224,7 +224,7 @@ function CaseView({ d }: { d: Case }) {
             <dt className="text-fg-2">{c.reportableQ}</dt><dd>{(h.reportable as Record<string, string>)[d.regulatory.reportable]}{d.regulatoryOverdue && <Badge className="ms-2" tone="danger">{h.regOverdue}</Badge>}</dd>
             <dt className="text-fg-2">{c.authority}</dt><dd>{[d.regulatory.jurisdiction, d.regulatory.authority].filter(Boolean).join(' · ') || '—'}</dd>
             <dt className="text-fg-2">{c.deadline}</dt><dd>{d.regulatory.deadline ? fmt.date(d.regulatory.deadline) : '—'}</dd>
-            <dt className="text-fg-2">{c.notifiedOn}</dt><dd>{d.regulatory.notifiedOn ? `${fmt.date(d.regulatory.notifiedOn)}${d.regulatory.reference ? ` · ${d.regulatory.reference}` : ''}` : '—'}</dd>
+            <dt className="text-fg-2">{c.notifiedOn}</dt><dd>{d.regulatory.notifiedOn ? `${fmt.date(d.regulatory.notifiedOn)}${d.regulatory.reference ? `${fmt.sep}${d.regulatory.reference}` : ''}` : '—'}</dd>
             <dt className="text-fg-2">{c.client}</dt><dd>{d.regulatory.clientRequired ? `${d.regulatory.clientNotifiedOn ? fmt.date(d.regulatory.clientNotifiedOn) : c.notYet}${d.regulatory.clientReference ? ` · ${d.regulatory.clientReference}` : ''}` : '—'}</dd>
             <dt className="text-fg-2">{c.insurance}</dt><dd>{d.regulatory.insuranceReference ?? '—'}</dd>
           </dl>)}
@@ -233,7 +233,7 @@ function CaseView({ d }: { d: Case }) {
 
       {tab === 'history' && <Panel title={c.tabs.history} icon={<History className="size-4" />}>
         <ol className="flex flex-col gap-1.5 text-xs">{[...d.history].reverse().map((x, i) => (
-          <li key={i} className="rounded-md bg-surface-2 px-2 py-1.5"><span className="num text-fg-2">{fmt.dateTime(x.at)}</span> · {name(x.by)} · <b>{(c.historyKinds as Record<string, string>)[x.kind] ?? x.kind}</b>
+          <li key={i} className="rounded-md bg-surface-2 px-2 py-1.5"><span className="num text-fg-2">{fmt.dateTime(x.at)}</span>{fmt.sep}{name(x.by)}{fmt.sep}<b>{(c.historyKinds as Record<string, string>)[x.kind] ?? x.kind}</b>
             {x.kind === 'status' && <span>: {x.from ? (h.statuses as Record<string, string>)[String(x.from)] ?? String(x.from) : '—'} → {(h.statuses as Record<string, string>)[String(x.to)] ?? String(x.to)}</span>}
             {x.note && <p className="mt-0.5">{x.note}</p>}</li>))}</ol>
       </Panel>}

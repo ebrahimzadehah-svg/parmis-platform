@@ -337,7 +337,7 @@ export function Discrepancies({ projectId, o }: { projectId: string; o: SiteOver
                       <td className="text-xs">{i.subject}{i.note && <p className="text-2xs text-fg-2">{i.note}</p>}</td>
                       <td className="num text-xs">{i.ours === null ? '—' : fmt.qty(i.ours)}</td>
                       <td className="num text-xs">{i.theirs === null ? '—' : fmt.qty(i.theirs)}</td>
-                      <td className="text-xs">{x.decisions[i.decision]}{i.decision === 'agreed' && i.agreed !== null && <span className="num"> · {fmt.qty(i.agreed)}</span>}</td>
+                      <td className="text-xs">{x.decisions[i.decision]}{i.decision === 'agreed' && i.agreed !== null && <span className="num">{fmt.sep}{fmt.qty(i.agreed)}</span>}</td>
                       <td><Badge tone={FOLLOW_TONE[i.follow]}>{x.follows[i.follow]}</Badge>{i.owner && <p className="text-2xs text-fg-2">{i.owner}</p>}</td>
                       <td className={cn('num whitespace-nowrap text-xs', i.overdue && 'font-medium text-danger')}>{i.nextAction ? fmt.date(i.nextAction) : '—'}{i.overdue && <p className="text-2xs">{x.overdue}</p>}</td>
                       <td>{(d.canFollow || i.log.length > 0) && <Button size="sm" variant="ghost" onClick={() => setDlg(i)}>{d.canFollow ? x.followUp : x.history}</Button>}</td>
@@ -365,7 +365,7 @@ function FollowDialog({ i, edit, names, onClose }: { i: Discrepancy; edit: boole
   const log = (
     <ol className="flex max-h-48 flex-col gap-1.5 overflow-y-auto text-xs">
       {i.log.length === 0 ? <li className="text-fg-3">{x.noHistory}</li> : [...i.log].reverse().map((l, k) => (
-        <li key={k} className="rounded-md bg-surface-2 px-2 py-1"><span className="num text-fg-2">{fmt.dateTime(l.at)}</span> · {names[l.by] ?? '—'} · <b>{x.follows[l.follow as Follow] ?? l.follow}</b>{l.note && <p>{l.note}</p>}</li>
+        <li key={k} className="rounded-md bg-surface-2 px-2 py-1"><span className="num text-fg-2">{fmt.dateTime(l.at)}</span>{fmt.sep}{names[l.by] ?? '—'}{fmt.sep}<b>{x.follows[l.follow as Follow] ?? l.follow}</b>{l.note && <p>{l.note}</p>}</li>
       ))}
     </ol>
   );
@@ -465,7 +465,7 @@ export function ReportExtras({ reportId, content, lineLabel, extras }: { reportI
         {!cert ? <p className="text-sm text-fg-2">{x.noCertificate}</p> : (
           <div className="flex flex-col gap-2 text-sm">
             <div className="flex flex-wrap items-center gap-2"><Badge tone={CERT_TONE[cert.status]}>{x.certStatuses[cert.status]}</Badge>{cert.ref && <span className="num text-xs" dir="ltr">{cert.ref}</span>}</div>
-            <p className="text-xs text-fg-2">{x.sentOn}: {cert.sentOn ? fmt.date(cert.sentOn) : '—'} · {x.answeredOn}: {cert.answeredOn ? fmt.date(cert.answeredOn) : '—'}</p>
+            <p className="text-xs text-fg-2">{x.sentOn}: {cert.sentOn ? fmt.date(cert.sentOn) : '—'}{fmt.sep}{x.answeredOn}: {cert.answeredOn ? fmt.date(cert.answeredOn) : '—'}</p>
             {cert.changes.length > 0 && <ul className="flex flex-col divide-y divide-line rounded-md border border-line text-xs">
               {cert.changes.map((c) => <li key={c.id} className="px-2 py-1.5"><p className="font-medium">{c.subject}</p>
                 <p className="text-fg-2"><span className="num">{c.ours ?? '—'}</span> → <span className="num">{c.theirs ?? '—'}</span> · {x.decisions[c.decision]}{c.decision === 'agreed' && <span className="num"> ({c.agreed})</span>}</p></li>)}
@@ -480,7 +480,7 @@ export function ReportExtras({ reportId, content, lineLabel, extras }: { reportI
           <ol className="flex flex-col gap-2">
             {extras.addenda.map((a) => (
               <li key={a.id} className="rounded-md border border-line p-2 text-sm">
-                <p className="text-2xs text-fg-2">{extras.names[a.author] ?? '—'} · {fmt.dateTime(a.at)}</p>
+                <p className="text-2xs text-fg-2">{extras.names[a.author] ?? '—'}{fmt.sep}{fmt.dateTime(a.at)}</p>
                 <p className="whitespace-pre-wrap">{a.note}</p>
                 {a.photos.length > 0 && <div className="mt-1"><FileChips ids={a.photos.map((p) => p.id)} meta={Object.fromEntries(a.photos.map((p) => [p.id, p]))} href={(f) => `/api/v1/site/reports/${reportId}/addenda/${a.id}/photos/${f}`} /></div>}
               </li>

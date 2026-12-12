@@ -166,7 +166,7 @@ function Sessions() {
             <Monitor className="size-4 shrink-0 text-fg-2" />
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium" dir="ltr">{describeAgent(s.userAgent)}</div>
-              <div className="text-xs text-fg-2">{fill(t.account.lastSeen, { when: fmt.ago(s.lastSeenAt) })} · {fill(t.account.signedInAt, { when: fmt.date(s.createdAt) })} · {s.aal >= 2 ? t.account.aal2 : t.account.aal1}</div>
+              <div className="text-xs text-fg-2">{fill(t.account.lastSeen, { when: fmt.ago(s.lastSeenAt) })}{fmt.sep}{fill(t.account.signedInAt, { when: fmt.date(s.createdAt) })}{fmt.sep}{s.aal >= 2 ? t.account.aal2 : t.account.aal1}</div>
             </div>
             {s.current ? <Badge tone="accent">{t.account.thisDevice}</Badge>
               : <Button size="icon-sm" variant="ghost" aria-label={t.account.revokeSession} onClick={() => setRevoking(s)}><LogOut className="size-4" /></Button>}

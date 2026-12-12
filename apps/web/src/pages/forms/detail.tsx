@@ -63,7 +63,7 @@ function useSteps(c: CatalogueForm, d: SubmissionDetail) {
     return {
       key: s.key, label: loc(s.label, lang), last, state, skipped: !!r?.skipped, fallback: !!r?.groups.some((g) => g.fallback),
       who: last ? name(last.actor) : members.map(name).join(lang === 'fa' ? '، ' : ', ') + (r?.groups.some((g) => g.fallback) ? ` (${t.forms.fallback})` : ''),
-      when: last ? fmt.dateTime(last.at) : state === 'current' ? `${t.request.current}${req?.due ? ` · ${fmt.date(req.due)}` : ''}` : r?.skipped ? t.forms.skipped : t.request.waiting,
+      when: last ? fmt.dateTime(last.at) : state === 'current' ? `${t.request.current}${req?.due ? `${fmt.sep}${fmt.date(req.due)}` : ''}` : r?.skipped ? t.forms.skipped : t.request.waiting,
     };
   });
 }
@@ -146,7 +146,7 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
           <Panel title={t.forms.route}>
             {!c.approval ? <p className="text-sm text-fg-2">{t.forms.routeNone}</p> : (
               <div className="flex flex-col gap-3">
-                <div className="text-xs text-fg-2">{t.forms.requester}: <span className="text-fg">{d.names[d.createdBy] ?? '—'}</span>{d.submittedAt && <> · {fmt.dateTime(d.submittedAt)}</>}</div>
+                <div className="text-xs text-fg-2">{t.forms.requester}: <span className="text-fg">{d.names[d.createdBy] ?? '—'}</span>{d.submittedAt && <>{fmt.sep}{fmt.dateTime(d.submittedAt)}</>}</div>
                 <ApprovalTimeline steps={timeline} />
               </div>
             )}
@@ -156,13 +156,13 @@ function FormDetail({ c, d, reload }: { c: CatalogueForm; d: SubmissionDetail; r
               <div className="flex flex-col gap-2 text-sm">
                 {d.client.sentOn && (
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                    <dt className="text-fg-2">{t.forms.client.on}</dt><dd className="num">{fmt.date(d.client.sentOn)}{d.client.sentRef && <> · <bdi dir="ltr">{d.client.sentRef}</bdi></>}</dd>
-                    <dt className="text-fg-2">{t.forms.client.dueOn}</dt><dd className={d.client.overdue ? 'num font-medium text-danger' : 'num'}>{fmt.date(d.client.dueOn)}{d.client.overdue && <> · {t.forms.overdue}</>}</dd>
+                    <dt className="text-fg-2">{t.forms.client.on}</dt><dd className="num">{fmt.date(d.client.sentOn)}{d.client.sentRef && <>{fmt.sep}<bdi dir="ltr">{d.client.sentRef}</bdi></>}</dd>
+                    <dt className="text-fg-2">{t.forms.client.dueOn}</dt><dd className={d.client.overdue ? 'num font-medium text-danger' : 'num'}>{fmt.date(d.client.dueOn)}{d.client.overdue && <>{fmt.sep}{t.forms.overdue}</>}</dd>
                   </dl>
                 )}
                 {d.client.result && <div className="rounded-md bg-surface-2 p-2">
                   <div className="font-medium">{resultLabel(d.client.result)}</div>
-                  <div className="num text-xs text-fg-2">{fmt.date(d.client.answeredOn)}{d.client.answerRef && <> · <bdi dir="ltr">{d.client.answerRef}</bdi></>}</div>
+                  <div className="num text-xs text-fg-2">{fmt.date(d.client.answeredOn)}{d.client.answerRef && <>{fmt.sep}<bdi dir="ltr">{d.client.answerRef}</bdi></>}</div>
                   {d.client.answer && <p className="mt-1 whitespace-pre-wrap">{d.client.answer}</p>}
                 </div>}
                 <div className="flex flex-wrap gap-2 pt-1">

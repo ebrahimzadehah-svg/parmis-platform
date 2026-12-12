@@ -71,15 +71,15 @@ function Card({ x }: { x: Item }) {
         </span>
       </div>
       <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-5" data-sources>
-        <div><dt className="text-fg-3">{E.src.entry}</dt><dd>{s.groupEntry ? `${kind(s.groupEntry.kind)}${s.groupEntry.kind === 'present' ? ` · ${h(s.groupEntry.hours)}` : ''}` : '—'}</dd></div>
-        <div><dt className="text-fg-3">{E.src.reports}</dt><dd>{s.reports.count ? `${fmt.qty(s.reports.count)} · ${h(s.reports.hours)}` : '—'}</dd></div>
-        <div><dt className="text-fg-3">{E.src.device}</dt><dd>{s.device ? (s.device.incomplete ? `${E.incomplete}${s.device.hours !== null ? ` · ${h(s.device.hours)}` : ''}` : h(s.device.hours)) : '—'}</dd></div>
+        <div><dt className="text-fg-3">{E.src.entry}</dt><dd>{s.groupEntry ? `${kind(s.groupEntry.kind)}${s.groupEntry.kind === 'present' ? `${fmt.sep}${h(s.groupEntry.hours)}` : ''}` : '—'}</dd></div>
+        <div><dt className="text-fg-3">{E.src.reports}</dt><dd>{s.reports.count ? `${fmt.qty(s.reports.count)}${fmt.sep}${h(s.reports.hours)}` : '—'}</dd></div>
+        <div><dt className="text-fg-3">{E.src.device}</dt><dd>{s.device ? (s.device.incomplete ? `${E.incomplete}${s.device.hours !== null ? `${fmt.sep}${h(s.device.hours)}` : ''}` : h(s.device.hours)) : '—'}</dd></div>
         <div><dt className="text-fg-3">{E.src.registers}</dt><dd>{[s.leave && A.statuses.leave, s.mission && A.statuses.mission].filter(Boolean).join(' · ') || '—'}</dd></div>
-        <div><dt className="text-fg-3">{E.src.now}</dt><dd>{kind(x.status)}{x.status === 'present' ? ` · ${h(x.hours)}` : ''}</dd></div>
+        <div><dt className="text-fg-3">{E.src.now}</dt><dd>{kind(x.status)}{x.status === 'present' ? `${fmt.sep}${h(x.hours)}` : ''}</dd></div>
       </dl>
       {x.explanation && <p className="mt-2 rounded-lg bg-surface-2 px-2 py-1.5 text-xs" data-explanation><b>{E.explanation}:</b> {x.explanation.text}</p>}
       {x.decision && <p className={cn('mt-2 rounded-lg px-2 py-1.5 text-xs', x.stale ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success')} data-decision>
-        <b>{x.stale ? E.staleDecision : E.decision}:</b> {kind(x.decision.status)}{x.decision.status === 'present' ? ` · ${h(x.decision.hours)}` : ''} — {x.decision.reason} <span className="text-fg-3">({fmt.dateTime(x.decision.at)})</span>
+        <b>{x.stale ? E.staleDecision : E.decision}:</b> {kind(x.decision.status)}{x.decision.status === 'present' ? `${fmt.sep}${h(x.decision.hours)}` : ''} — {x.decision.reason} <span className="text-fg-3">({fmt.dateTime(x.decision.at)})</span>
       </p>}
       {explaining && <ExplainDialog x={x} onClose={() => setExplaining(false)} />}
       {deciding && <DecideDialog x={x} onClose={() => setDeciding(false)} />}
@@ -93,7 +93,7 @@ function ExplainDialog({ x, onClose }: { x: Item; onClose: () => void }) {
   const toast = useToast();
   const [text, setText] = useState(x.explanation?.text ?? '');
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${E.explain} · ${x.name} · ${fmt.date(x.date)}`} description={E.explainHint} submitLabel={E.save} canSubmit={text.trim().length >= 3}
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${E.explain}${fmt.sep}${x.name}${fmt.sep}${fmt.date(x.date)}`} description={E.explainHint} submitLabel={E.save} canSubmit={text.trim().length >= 3}
       onSubmit={async () => { await api('PUT', '/hr/exceptions/explanation', { body: { ref: x.ref, date: x.date, text: text.trim() } }); invalidate('attendance'); toast(t.common.saved); onClose(); }}>
       <TextField label={E.explanation} value={text} onChange={setText} />
     </FormDialog>
@@ -111,7 +111,7 @@ function DecideDialog({ x, onClose }: { x: Item; onClose: () => void }) {
   const [reason, setReason] = useState('');
   const hoursOk = status !== 'present' || Number(hours) > 0;
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${E.decide} · ${x.name} · ${fmt.date(x.date)}`} description={E.decideHint} submitLabel={E.decide} canSubmit={reason.trim().length >= 5 && hoursOk}
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${E.decide}${fmt.sep}${x.name}${fmt.sep}${fmt.date(x.date)}`} description={E.decideHint} submitLabel={E.decide} canSubmit={reason.trim().length >= 5 && hoursOk}
       onSubmit={async () => { await api('POST', '/hr/exceptions/decision', { body: { ref: x.ref, date: x.date, status, hours: status === 'present' ? Number(hours) : null, reason: reason.trim() } }); invalidate('attendance'); toast(t.common.saved); onClose(); }}>
       <label className="grid gap-1 text-sm">{A.status}
         <select className={field} value={status} onChange={(e) => setStatus(e.target.value as Status)} aria-label={A.status}>

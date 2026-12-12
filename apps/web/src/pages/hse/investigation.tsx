@@ -172,7 +172,7 @@ function Editor({ incidentId, title, d, actions, canAddAction, focus }: { incide
 
       {section === 'interviews' && <Panel title={v.sections.interviews} actions={!ro && <AddBtn onClick={() => upd((y) => { y.interviews.push({ id: newId(), person: '', role: null, date: new Date().toISOString().slice(0, 10), interviewer: null, summary: '', fileIds: [], confidential: false }); })} />}>
         {w.interviews.length === 0 ? <Empty>{v.noInterviews}</Empty> : <div className="flex flex-col gap-3">{w.interviews.map((x, i) => x.hidden ? (
-          <p key={x.id} className="rounded-md bg-surface-2 px-3 py-2 text-xs text-fg-2">🔒 {v.hiddenInterview} · {fmt.date(x.date)}</p>
+          <p key={x.id} className="rounded-md bg-surface-2 px-3 py-2 text-xs text-fg-2">🔒 {v.hiddenInterview}{fmt.sep}{fmt.date(x.date)}</p>
         ) : (
           <div key={x.id} className="flex flex-col gap-2 rounded-lg border border-line p-3">
             <div className="grid gap-2 sm:grid-cols-4">
@@ -230,14 +230,14 @@ function Editor({ incidentId, title, d, actions, canAddAction, focus }: { incide
       </div>}
 
       {section === 'report' && <Panel title={v.sections.report}>
-        <div className="mb-3"><Area label={v.preliminary} hint={`${v.preliminaryHelp}${w.report.preliminaryAt ? ` · ${fmt.dateTime(w.report.preliminaryAt)}` : ''}`} value={w.report.preliminary} onChange={(x) => upd((y) => { y.report.preliminary = x; })} ro={ro} max={5000} rows={3} /></div>
+        <div className="mb-3"><Area label={v.preliminary} hint={`${v.preliminaryHelp}${w.report.preliminaryAt ? `${fmt.sep}${fmt.dateTime(w.report.preliminaryAt)}` : ''}`} value={w.report.preliminary} onChange={(x) => upd((y) => { y.report.preliminary = x; })} ro={ro} max={5000} rows={3} /></div>
         <div className="grid gap-3 lg:grid-cols-2">
           <Area label={v.reportSummary} value={w.report.summary} onChange={(x) => upd((y) => { y.report.summary = x; })} ro={ro} max={5000} rows={6} />
           <Area label={v.conclusions} value={w.report.conclusions} onChange={(x) => upd((y) => { y.report.conclusions = x; })} ro={ro} max={5000} rows={6} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-fg-2">
           {w.report.submittedAt && <span>{fill(v.submittedBy, { n: name(w.report.submittedBy), d: fmt.dateTime(w.report.submittedAt) })}</span>}
-          {w.report.approvedAt && <span>· {fill(v.approvedBy, { n: name(w.report.approvedBy), d: fmt.dateTime(w.report.approvedAt) })}</span>}
+          {w.report.approvedAt && <span>{fmt.sep.trimStart()}{fill(v.approvedBy, { n: name(w.report.approvedBy), d: fmt.dateTime(w.report.approvedAt) })}</span>}
           <span className="ms-auto flex gap-2">
             {d.can.submit && <Button size="sm" disabled={dirty || busy} title={dirty ? v.saveFirst : undefined} onClick={() => reportStep('submit')}><Send className="size-3.5" />{v.submit}</Button>}
             {d.can.withdraw && <Button size="sm" variant="secondary" disabled={busy} onClick={() => reportStep('withdraw')}><Undo2 className="size-3.5" />{v.withdraw}</Button>}
@@ -452,7 +452,7 @@ function Custody({ e, ro, onAdd }: { e: Evidence; ro: boolean; onAdd: (c: { at: 
   return (
     <div className="rounded-md bg-surface-2 p-2">
       <p className="text-2xs font-medium">{v.custody} <span className="font-normal text-fg-2">— {v.custodyHelp}</span></p>
-      {e.custody.length > 0 && <ol className="mt-1 flex flex-col gap-0.5 text-2xs">{e.custody.map((c, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(c.at)}</span> · {c.by} · {c.action}</li>)}</ol>}
+      {e.custody.length > 0 && <ol className="mt-1 flex flex-col gap-0.5 text-2xs">{e.custody.map((c, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(c.at)}</span>{fmt.sep}{c.by}{fmt.sep}{c.action}</li>)}</ol>}
       {!ro && <div className="mt-1.5 flex gap-1"><input className={cn(inp, 'h-7')} aria-label={v.custodyAction} placeholder={v.custodyAction} maxLength={300} value={action} onChange={(x) => setAction(x.target.value)} />
         <Button size="sm" variant="secondary" disabled={!action.trim()} onClick={() => { onAdd({ at: new Date().toISOString(), by: me.displayName || me.email, action: action.trim() }); setAction(''); }}>{v.addCustody}</Button></div>}
     </div>
@@ -505,7 +505,7 @@ function Notes({ e, ro, onAdd }: { e: Evidence; ro: boolean; onAdd: (n: { id: st
   return (
     <div className="rounded-md bg-surface-2 p-2">
       <p className="text-2xs font-medium">{v.annotations} <span className="font-normal text-fg-2">— {v.annotationsHelp}</span></p>
-      {(e.annotations ?? []).length > 0 && <ol className="mt-1 flex flex-col gap-0.5 text-2xs">{(e.annotations ?? []).map((n) => <li key={n.id}><span className="num text-fg-2">{fmt.dateTime(n.at)}</span> · {n.by} · {n.text}</li>)}</ol>}
+      {(e.annotations ?? []).length > 0 && <ol className="mt-1 flex flex-col gap-0.5 text-2xs">{(e.annotations ?? []).map((n) => <li key={n.id}><span className="num text-fg-2">{fmt.dateTime(n.at)}</span>{fmt.sep}{n.by}{fmt.sep}{n.text}</li>)}</ol>}
       {!ro && <div className="mt-1.5 flex gap-1"><input className={cn(inp, 'h-7')} aria-label={v.addNote} placeholder={v.addNote} maxLength={1000} value={text} onChange={(x) => setText(x.target.value)} />
         <Button size="sm" variant="secondary" disabled={!text.trim()} onClick={() => { onAdd({ id: newId(), fileId: e.fileIds[0] ?? null, at: new Date().toISOString(), by: me.displayName || me.email, text: text.trim() }); setText(''); }}>{v.addNote}</Button></div>}
     </div>
@@ -533,7 +533,7 @@ function AccessDialog({ incidentId, meta, onClose }: { incidentId: string; meta:
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={v.accessLog} submitLabel={t.common.close ?? 'OK'} onSubmit={async () => undefined}>
       <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="text-sm text-fg-2">—</p> : (
         <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto text-xs">{d.items.map((x, i) => (
-          <li key={i} className={cn('rounded px-2 py-1', x.integrity === 'ok' ? 'bg-surface-2' : 'bg-danger-soft')}><span className="num text-fg-2">{fmt.dateTime(x.at)}</span> · {d.names[x.userId] ?? '—'} · {meta[x.fileId]?.name ?? x.fileId.slice(0, 8)} · {x.integrity === 'ok' ? v.integrityOk : v.integrityBad}</li>))}</ul>)}</Loaded>
+          <li key={i} className={cn('rounded px-2 py-1', x.integrity === 'ok' ? 'bg-surface-2' : 'bg-danger-soft')}><span className="num text-fg-2">{fmt.dateTime(x.at)}</span>{fmt.sep}{d.names[x.userId] ?? '—'}{fmt.sep}{meta[x.fileId]?.name ?? x.fileId.slice(0, 8)}{fmt.sep}{x.integrity === 'ok' ? v.integrityOk : v.integrityBad}</li>))}</ul>)}</Loaded>
     </FormDialog>
   );
 }

@@ -43,7 +43,7 @@ export function BudgetView({ e }: { e: { id: string } }) {
             {items.length === 0 ? <EmptyState title={B.none} /> : (
               <ul className="divide-y divide-line" data-budgets>{items.map((x) => (
                 <li key={x.id}><button type="button" className={`flex w-full items-center gap-2 px-4 py-2 text-start text-sm hover:bg-surface-2 ${current?.id === x.id ? 'bg-surface-2' : ''}`} onClick={() => setPicked(x.id)} data-budget={`${x.name}|${x.versionNo}`}>
-                  <span className="flex-1">{x.name} · {fill(B.versionN, { n: fmt.num(x.versionNo) })}{x.reason && <span className="block text-2xs text-fg-3">{x.reason}</span>}</span>
+                  <span className="flex-1">{x.name}{fmt.sep}{fill(B.versionN, { n: fmt.num(x.versionNo) })}{x.reason && <span className="block text-2xs text-fg-3">{x.reason}</span>}</span>
                   <Badge tone={tone(x.state)}>{B.states[x.state]}</Badge>
                 </button></li>))}</ul>
             )}
@@ -68,7 +68,7 @@ function BudgetDetail({ id, canWrite, canApprove, act }: { id: string; canWrite:
   const n = (v: string) => fmt.num(Number(v));
   return (
     <Loaded r={r}>{(b) => (
-      <Panel flush title={`${b.name} · ${fill(B.versionN, { n: fmt.num(b.versionNo) })}`} actions={<div className="flex items-center gap-2">
+      <Panel flush title={`${b.name}${fmt.sep}${fill(B.versionN, { n: fmt.num(b.versionNo) })}`} actions={<div className="flex items-center gap-2">
         <Segmented ariaLabel={B.title} value={view} onChange={(v) => setView(v as typeof view)} options={[{ value: 'compare', label: B.compare }, { value: 'lines', label: B.lines }]} />
         {canWrite && b.state === 'draft' && <Button size="sm" variant="secondary" onClick={() => setEditing(true)} data-edit-budget>{B.edit}</Button>}
         {canApprove && b.state === 'draft' && b.lines.length > 0 && <Button size="sm" variant="primary" onClick={() => void act(() => api('POST', `/finance/budgets/${id}/approve`, { body: { expectedVersion: b.version } }), B.approved)} data-approve-budget>{B.approve}</Button>}
@@ -93,7 +93,7 @@ function BudgetDetail({ id, canWrite, canApprove, act }: { id: string; canWrite:
                   <td className="num" data-used>{x.used === null ? '—' : fill(B.pct, { n: fmt.qty(x.used) })}</td>
                 </tr>))}</tbody>
             </table>
-            {d.outside.length > 0 && <div className="border-t border-line px-4 py-2 text-xs" data-budget-outside><b>{B.outside}</b><ul className="mt-1 space-y-0.5">{d.outside.map((x) => <li key={`${x.account}|${x.project ?? ''}`}><span className="num">{x.account}</span>{x.name ? ` · ${x.name}` : ''}{x.project ? ` · ${x.project}` : ''} · {n(x.actual)}</li>)}</ul></div>}
+            {d.outside.length > 0 && <div className="border-t border-line px-4 py-2 text-xs" data-budget-outside><b>{B.outside}</b><ul className="mt-1 space-y-0.5">{d.outside.map((x) => <li key={`${x.account}|${x.project ?? ''}`}><span className="num">{x.account}</span>{x.name ? `${fmt.sep}${x.name}` : ''}{x.project ? `${fmt.sep}${x.project}` : ''}{fmt.sep}{n(x.actual)}</li>)}</ul></div>}
           </>)}</Loaded>
         </>)}
         {editing && <LinesDialog b={b} onClose={() => setEditing(false)} />}

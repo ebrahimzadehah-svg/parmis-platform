@@ -35,14 +35,14 @@ export function Obligations({ incidentId }: { incidentId: string }) {
                   : <Badge tone={x.review === 'specialist-reviewed' ? 'success' : 'warning'}>{o.review[x.review]}</Badge>}
               </div>
               <p className="mt-1 text-xs text-fg-2">{x.note[lang]} · {x.how[lang]}</p>
-              <p className="mt-0.5 text-2xs text-fg-3"><a className="inline-flex items-center gap-1 text-accent hover:underline" href={x.url} target="_blank" rel="noreferrer noopener">{x.reference}<ExternalLink className="size-3" /></a> · {fill(o.readOn, { d: fmt.date(x.readOn) })}</p>
+              <p className="mt-0.5 text-2xs text-fg-3"><a className="inline-flex items-center gap-1 text-accent hover:underline" href={x.url} target="_blank" rel="noreferrer noopener">{x.reference}<ExternalLink className="size-3" /></a>{fmt.sep}{fill(o.readOn, { d: fmt.date(x.readOn) })}</p>
               {x.decision ? (
                 <div className="mt-2 rounded-md bg-surface-2 px-2 py-1.5 text-xs">
                   {x.decision.applies ? <>
-                    <b>{o.applies}</b> · {o.due}: <span className="num">{fmt.dateTime(x.decision.due)}</span>
-                    {x.decision.submittedAt ? <> · <Badge tone="success">{fill(o.submittedOn, { d: fmt.dateTime(x.decision.submittedAt) })}</Badge>{x.decision.reference && ` · ${x.decision.reference}`}</> : d.can.manage && <Button size="sm" variant="secondary" className="ms-2" onClick={() => setDlg({ submit: x })}>{o.recordSubmission}</Button>}
+                    <b>{o.applies}</b>{fmt.sep}{o.due}: <span className="num">{fmt.dateTime(x.decision.due)}</span>
+                    {x.decision.submittedAt ? <>{fmt.sep}<Badge tone="success">{fill(o.submittedOn, { d: fmt.dateTime(x.decision.submittedAt) })}</Badge>{x.decision.reference && `${fmt.sep}${x.decision.reference}`}</> : d.can.manage && <Button size="sm" variant="secondary" className="ms-2" onClick={() => setDlg({ submit: x })}>{o.recordSubmission}</Button>}
                   </> : <><b>{o.notApplicable}</b>: {x.decision.reason}</>}
-                  <span className="ms-2 text-2xs text-fg-2">{d.names[x.decision.decidedBy] ?? '—'} · {fmt.dateTime(x.decision.decidedAt)}</span>
+                  <span className="ms-2 text-2xs text-fg-2">{d.names[x.decision.decidedBy] ?? '—'}{fmt.sep}{fmt.dateTime(x.decision.decidedAt)}</span>
                 </div>
               ) : d.can.manage && <div className="mt-2 flex gap-2">
                 <Button size="sm" onClick={() => setDlg({ decide: x, applies: true })}>{o.itApplies}</Button>

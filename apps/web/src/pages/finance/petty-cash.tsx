@@ -67,7 +67,7 @@ function Claims({ fund }: { fund: Fund }) {
               <tbody className="divide-y divide-line">{d.items.map((c) => (
                 <tr key={c.id} className="[&>td]:px-3 [&>td]:py-1.5 align-top" data-claim-row={c.number}>
                   <td className="num">{fmt.num(c.number)}</td>
-                  <td className="text-xs">{c.lines.map((l, i) => <div key={i} className={cn(l.decision === 'rejected' && 'text-danger line-through')}>{l.description} · {fmt.num(Number(l.amount))}{l.decision === 'rejected' && l.reason ? <span className="no-underline"> ({l.reason})</span> : null}</div>)}{c.note && <p className="mt-1 text-warning" data-claim-note>{c.note}</p>}</td>
+                  <td className="text-xs">{c.lines.map((l, i) => <div key={i} className={cn(l.decision === 'rejected' && 'text-danger line-through')}>{l.description}{fmt.sep}{fmt.num(Number(l.amount))}{l.decision === 'rejected' && l.reason ? <span className="no-underline"> ({l.reason})</span> : null}</div>)}{c.note && <p className="mt-1 text-warning" data-claim-note>{c.note}</p>}</td>
                   <td className="num">{fmt.num(Number(c.total))}</td><td className="num">{c.accepted === null ? '—' : fmt.num(Number(c.accepted))}</td>
                   <td><Badge tone={TONE[c.state]}>{P.states[c.state]}</Badge></td>
                   <td className="whitespace-nowrap text-end">
@@ -135,7 +135,7 @@ function ReviewDialog({ c, onClose }: { c: Claim; onClose: () => void }) {
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={`${P.review} · #${c.number}`} description={P.reviewHelp} submitLabel={P.approve} canSubmit={okApprove} onSubmit={() => send('approve')}>
       <ul className="space-y-1.5 text-sm" data-review-lines>{c.lines.map((l, i) => (
         <li key={i} className="flex flex-wrap items-center gap-2">
-          <span className="min-w-40 flex-1">{fmt.date(l.date)} · {l.description} · <b className="num">{fmt.num(Number(l.amount))}</b> <span className="text-xs text-fg-3">{l.account}{l.receipt ? ` · ${l.receipt}` : ''}</span></span>
+          <span className="min-w-40 flex-1">{fmt.date(l.date)}{fmt.sep}{l.description}{fmt.sep}<b className="num">{fmt.num(Number(l.amount))}</b> <span className="text-xs text-fg-3">{l.account}{l.receipt ? ` · ${l.receipt}` : ''}</span></span>
           <select aria-label={`${P.decision} ${i + 1}`} className={field} value={dec[i]!.decision} onChange={(x) => set(i, { decision: x.target.value as 'accepted' | 'rejected' })}><option value="accepted">{P.accept}</option><option value="rejected">{P.reject}</option></select>
           {dec[i]!.decision === 'rejected' && <input aria-label={`${P.reason} ${i + 1}`} placeholder={P.reason} className={cn(field, 'w-48')} value={dec[i]!.reason} onChange={(x) => set(i, { reason: x.target.value })} />}
         </li>))}</ul>

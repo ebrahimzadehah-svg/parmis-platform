@@ -167,7 +167,7 @@ function RecStatement({ d }: { d: Rec }) {
   /* every amount without its sign, the sign of the step in front: book − in transit + not yet paid + credited − debited */
   const abs = (v: string) => v.replace(/^-/, '');
   const part = (title: string, x: RGroup, sign: '−' | '+', key: string) => (
-    <tr className="[&>td]:py-1 align-top" data-rec-part={key}><td>{sign} {title}<ul className="mt-0.5 text-xs">{x.items.map((i) => <li key={i.id}>{fmt.date(i.date)} · {fmt.dec(abs(i.amount))}</li>)}</ul></td><td className="text-end">{sign} {fmt.dec(abs(x.total))}</td></tr>);
+    <tr className="[&>td]:py-1 align-top" data-rec-part={key}><td>{sign} {title}<ul className="mt-0.5 text-xs">{x.items.map((i) => <li key={i.id}>{fmt.date(i.date)}{fmt.sep}{fmt.dec(abs(i.amount))}</li>)}</ul></td><td className="text-end">{sign} {fmt.dec(abs(x.total))}</td></tr>);
   return (
     <PrintDocument title={R.g.statementTitle} subtitle={`${d.bank.code} · ${d.bank.name}`} meta={[{ label: R.at, value: fmt.date(d.at) }]}>
       <PrintSection>
@@ -244,8 +244,8 @@ function StatementImport({ le, bank, decimals }: { le: string; bank: string; dec
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={m.decimalComma} onChange={(x) => set({ decimalComma: x.target.checked })} />{R.decimalComma}</label>
       </div>
       {res && <div className="mt-3 rounded-lg border border-line p-2 text-xs" data-statement-result={res.imported ? 'imported' : 'preview'}>
-        <b>{res.imported ? R.imported : R.previewed}</b> · {R.sum.lines}: {fmt.num(res.summary.lines)} · {R.sum.newLines}: {fmt.num(res.summary.newLines)} · {R.sum.duplicates}: {fmt.num(res.summary.duplicates)} · <span className={cn(res.summary.rejected > 0 && 'text-danger')}>{R.sum.rejected}: {fmt.num(res.summary.rejected)}</span>{res.summary.matched !== undefined && res.imported ? ` · ${R.sum.matched}: ${fmt.num(res.summary.matched)}` : ''}
-        {res.rejects && res.rejects.length > 0 && <ul className="mt-1 text-danger" data-statement-rejects>{res.rejects.slice(0, 20).map((x) => <li key={x.line}>{R.line} {fmt.num(x.line)} · {(R.reasons as Record<string, string>)[x.reason] ?? x.reason} · <span dir="ltr" className="font-mono">{x.raw}</span></li>)}</ul>}
+        <b>{res.imported ? R.imported : R.previewed}</b>{fmt.sep}{R.sum.lines}: {fmt.num(res.summary.lines)}{fmt.sep}{R.sum.newLines}: {fmt.num(res.summary.newLines)}{fmt.sep}{R.sum.duplicates}: {fmt.num(res.summary.duplicates)}{fmt.sep}<span className={cn(res.summary.rejected > 0 && 'text-danger')}>{R.sum.rejected}: {fmt.num(res.summary.rejected)}</span>{res.summary.matched !== undefined && res.imported ? `${fmt.sep}${R.sum.matched}: ${fmt.num(res.summary.matched)}` : ''}
+        {res.rejects && res.rejects.length > 0 && <ul className="mt-1 text-danger" data-statement-rejects>{res.rejects.slice(0, 20).map((x) => <li key={x.line}>{R.line} {fmt.num(x.line)}{fmt.sep}{(R.reasons as Record<string, string>)[x.reason] ?? x.reason}{fmt.sep}<span dir="ltr" className="font-mono">{x.raw}</span></li>)}</ul>}
       </div>}
       <p className="mt-2 text-2xs text-fg-3">{decimals === 0 ? R.decimalsNone : ''}</p>
     </Panel>

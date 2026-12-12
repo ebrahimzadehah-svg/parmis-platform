@@ -74,7 +74,7 @@ function MonthGrid({ d }: { d: Month }) {
               <td className="sticky start-0 whitespace-nowrap bg-surface px-2 py-1 text-xs">{p.name}</td>
               {d.dates.map((x) => {
                 const v = p.days[x]!;
-                const label = `${p.name} · ${fmt.date(x)} · ${A.statuses[v.status]}${v.hours ? ` · ${fmt.qty(v.hours)} h` : ''}${v.conflict ? ` · ${(A.conflictKinds as Record<string, string>)[v.conflict] ?? v.conflict}` : ''}`;
+                const label = `${p.name}${fmt.sep}${fmt.date(x)}${fmt.sep}${A.statuses[v.status]}${v.hours ? `${fmt.sep}${fmt.qty(v.hours)} h` : ''}${v.conflict ? `${fmt.sep}${(A.conflictKinds as Record<string, string>)[v.conflict] ?? v.conflict}` : ''}`;
                 return (
                   <td key={x} title={label} aria-label={label} data-day={x} data-status={v.status} data-conflict={v.conflict ?? undefined}
                     className={cn('num min-w-7 px-1 py-1 text-center', TONE[v.status], v.conflict && 'outline outline-2 -outline-offset-2 outline-danger', v.restDay && 'font-bold')}>
@@ -213,7 +213,7 @@ function Exports({ month }: { month: string }) {
     <div className="border-t border-line px-4 py-2" data-exports>
       <h3 className="mb-1 text-xs font-semibold">{A.exports}</h3>
       <Loaded r={r}>{(d) => d.items.length === 0 ? <p className="text-xs text-fg-3">{A.noExports}</p> : (
-        <ul className="space-y-0.5 text-xs">{d.items.map((x) => <li key={x.no} data-export-no={x.no}>{A.exportNo} <b className="num">{fmt.qty(x.no)}</b> · {fmt.dateTime(x.at)} · {fmt.qty(x.people)} {A.exportPeople}</li>)}</ul>
+        <ul className="space-y-0.5 text-xs">{d.items.map((x) => <li key={x.no} data-export-no={x.no}>{A.exportNo} <b className="num">{fmt.qty(x.no)}</b>{fmt.sep}{fmt.dateTime(x.at)}{fmt.sep}{fmt.qty(x.people)} {A.exportPeople}</li>)}</ul>
       )}</Loaded>
     </div>
   );

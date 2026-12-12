@@ -161,7 +161,7 @@ function PickDialog({ forms, projectId, unitId, onClose }: { forms: CatalogueFor
                         <span className="block text-sm font-medium">{loc(f.name, lang)}</span>
                         <span className="mt-0.5 block text-2xs text-fg-2">
                           {f.approval ? (f.stages.length ? f.stages.map((s) => loc(s.label, lang)).join(lang === 'fa' ? ' ← ' : ' → ') : t.builder.ownRoute) : t.forms.routeNone}
-                          {f.client ? ` · ${fill(t.forms.client.dueHint, { n: fmt.num(f.client.dueDays) })}` : ''}
+                          {f.client ? `${fmt.sep}${fill(t.forms.client.dueHint, { n: fmt.num(f.client.dueDays) })}` : ''}
                         </span>
                         {f.personnel && <span className="mt-1 inline-flex items-center gap-1 text-2xs text-fg-3" title={t.forms.personnel}><Lock className="size-3" />{t.forms.personnelShort}</span>}
                       </span>

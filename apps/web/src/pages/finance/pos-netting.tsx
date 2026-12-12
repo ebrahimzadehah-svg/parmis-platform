@@ -163,7 +163,7 @@ function SettlementActions({ s, write, onReverse }: { s: Settlement; write: bool
   return (
     <span className="flex flex-wrap items-center gap-2 no-underline">
       <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${s.voucher.id}`)}>{t.treasury.voucher}</button>
-      {s.state === 'reversed' ? <span className="text-2xs" data-reversed>{fill(P.reversedOn, { d: fmt.date(s.reversedOn!) })}{s.reversal && <> · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${s.reversal!.id}`)}>{P.reversal}</button></>}</span>
+      {s.state === 'reversed' ? <span className="text-2xs" data-reversed>{fill(P.reversedOn, { d: fmt.date(s.reversedOn!) })}{s.reversal && <>{fmt.sep}<button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${s.reversal!.id}`)}>{P.reversal}</button></>}</span>
         : write && <button type="button" className="text-danger hover:underline" onClick={() => onReverse(s)} data-pos-reverse>{P.reverse}</button>}
     </span>
   );

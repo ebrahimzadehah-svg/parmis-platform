@@ -60,7 +60,7 @@ export function QualityPage({ kind, id }: { kind: 'projects' | 'units'; id: stri
             <KpiTile label={q.ftp} value={i.firstTimePass === null ? '—' : `${fmt.num(i.firstTimePass)}%`} sub={fill(q.ofInspections, { n: fmt.num(i.inspections) })} tone={i.firstTimePass !== null && i.firstTimePass < 80 ? 'warning' : undefined} />
             <KpiTile label={q.awaiting} value={fmt.num(i.awaiting)} />
             <KpiTile label={q.ncrOpen} value={fmt.num(i.ncrOpen)} sub={i.ncrMedianDaysOpen === null ? undefined : fill(q.medianOpen, { n: fmt.num(i.ncrMedianDaysOpen) })} tone={i.ncrBySeverity.critical ? 'danger' : i.ncrOpen ? 'warning' : undefined} />
-            <KpiTile label={q.punchOpen} value={fmt.num(i.punchOpen.A + i.punchOpen.B + i.punchOpen.C)} sub={`A ${fmt.num(i.punchOpen.A)} · B ${fmt.num(i.punchOpen.B)} · C ${fmt.num(i.punchOpen.C)}`} tone={i.punchOpen.A ? 'warning' : undefined} />
+            <KpiTile label={q.punchOpen} value={fmt.num(i.punchOpen.A + i.punchOpen.B + i.punchOpen.C)} sub={`A ${fmt.num(i.punchOpen.A)}${fmt.sep}B ${fmt.num(i.punchOpen.B)}${fmt.sep}C ${fmt.num(i.punchOpen.C)}`} tone={i.punchOpen.A ? 'warning' : undefined} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Segmented ariaLabel={q.title} value={view} onChange={(v) => setView(v as typeof view)} options={(['works', 'inspections', 'checklists', 'ncrs', 'punch', 'audits', 'receiving'] as const).map((k) => ({ value: k, label: q.views[k] }))} />
@@ -130,7 +130,7 @@ function InspectionRow({ base, x, d, workName }: { base: string; x: Inspection; 
       {d.staleInspections?.includes(x.id) && <span data-stale-reference><Badge tone="warning">{q.staleReference}</Badge></span>}
       <span className="flex-1">{workName} · {pts.map((p) => `${p.type} ${p.title}`).join('، ')}{x.round > 1 && <Badge tone="neutral" className="ms-1">{fill(q.round, { n: fmt.num(x.round) })}</Badge>}</span>
       {x.holdOverride && <Badge tone="warning" icon={<Lock className="size-3" />}>{q.override}</Badge>}
-      <span className="text-2xs text-fg-2">{d.names[x.requestedBy] ?? ''} · {fmt.dateTime(x.requestedAt)}</span>
+      <span className="text-2xs text-fg-2">{d.names[x.requestedBy] ?? ''}{fmt.sep}{fmt.dateTime(x.requestedAt)}</span>
       {x.state === 'requested' ? <Badge tone="warning">{q.waiting}</Badge> : x.state === 'cancelled' ? <Badge tone="neutral">{q.cancelled}</Badge> : <Badge tone={RESULT_TONE[x.result!]}>{q.results[x.result!]}</Badge>}
       {x.state === 'requested' && d.can.manage && !(d.can.independent && mine) && <Button size="sm" onClick={() => setDlg('result')}>{q.recordResult}</Button>}
       {x.state === 'inspected' && x.result === 'rejected' && d.can.request && !d.inspections.some((y) => y.previousId === x.id) && <Button size="sm" variant="secondary" onClick={() => setDlg('again')}>{q.again}</Button>}
@@ -510,7 +510,7 @@ export function NcrPage({ id }: { id: string }) {
                 {d.state === 'verified' && d.blockers.openActions > 0 && <p className="border-t border-line px-3 py-2 text-2xs text-warning">{fill(q.openActions, { n: fmt.num(d.blockers.openActions) })}</p>}
               </Panel>
             </div>
-            <Panel title={q.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {(q.ncrSteps as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? '—'}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>
+            <Panel title={q.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span>{fmt.sep}{(q.ncrSteps as Record<string, string>)[h.step] ?? h.step}{fmt.sep}{d.names[h.by] ?? '—'}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>
           </div>
           {dlg === 'edit' && <NcrEdit d={d} onClose={() => setDlg(null)} />}
           {dlg === 'action' && <NewActionDialog path={`/quality/ncrs/${d.id}/actions`} onClose={() => { setDlg(null); invalidate('quality'); }} />}
@@ -598,7 +598,7 @@ function NcrHeader({ d, onStep, onEdit }: { d: NcrDetail; onStep: (s: string) =>
         actions={d.can.edit && <Button variant="secondary" onClick={onEdit}><Pencil className="size-3.5" />{t.common.edit}</Button>}
         facts={<>
           <HeroFact label={nx.place}>{d.place.code} {d.place.name}</HeroFact>
-          <HeroFact label={nx.raised}><span className="text-sm">{d.names[d.raisedBy] ?? '—'} · {fmt.date(d.raisedAt)}</span></HeroFact>
+          <HeroFact label={nx.raised}><span className="text-sm">{d.names[d.raisedBy] ?? '—'}{fmt.sep}{fmt.date(d.raisedAt)}</span></HeroFact>
           <HeroFact label={nx.disposition} pending={!d.disposition && d.state !== 'void' ? nx.pending : undefined}>{d.disposition ? q.dispositions[d.disposition as keyof typeof q.dispositions] : '—'}</HeroFact>
           <HeroFact label={nx.actionsOpen} tone={d.blockers.openActions ? 'warning' : undefined}>{fmt.num(d.blockers.openActions)}</HeroFact>
           {d.cost !== null && <HeroFact label={nx.cost}>{fmt.num(d.cost)} {d.currency}</HeroFact>}

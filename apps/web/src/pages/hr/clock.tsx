@@ -196,7 +196,7 @@ function Imports({ items }: { items: ImportRow[] }) {
             <td className="text-end">{x.summary.rejected > 0 && <Button size="sm" variant="ghost" onClick={() => setOpen(open === x.id ? null : x.id)}>{open === x.id ? C.hide : C.showRejects}</Button>}</td>
           </tr>
           {open === x.id && <tr><td colSpan={7} className="bg-surface-2 px-3 py-2">
-            <Loaded r={rej}>{(d) => <ul className="space-y-0.5 text-xs" data-import-rejects>{(d?.items ?? []).map((y) => <li key={y.line}><b className="num">{fmt.qty(y.line)}</b> · {(C.reasons as Record<string, string>)[y.reason] ?? y.reason} · <span dir="ltr" className="font-mono">{y.raw}</span></li>)}</ul>}</Loaded>
+            <Loaded r={rej}>{(d) => <ul className="space-y-0.5 text-xs" data-import-rejects>{(d?.items ?? []).map((y) => <li key={y.line}><b className="num">{fmt.qty(y.line)}</b>{fmt.sep}{(C.reasons as Record<string, string>)[y.reason] ?? y.reason}{fmt.sep}<span dir="ltr" className="font-mono">{y.raw}</span></li>)}</ul>}</Loaded>
           </td></tr>}
         </Fragment>))}
       </tbody>

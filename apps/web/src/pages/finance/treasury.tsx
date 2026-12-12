@@ -74,7 +74,7 @@ export function TreasuryView({ e }: { e: Entity }) {
                   <td className="num">{fmt.date(v.date)}</td><td>{T.kindsTxn[v.kind]}{v.pos && <span className="ms-1" data-pos-txn={v.pos.code}><Badge tone={v.pos.settled ? 'success' : 'warning'}>{v.pos.code} · {v.pos.settled ? t.pos.settled : t.pos.pending}</Badge></span>}</td><td className="font-mono text-xs">{v.treasury.code}</td>
                   <td className="num text-xs">{v.kind === 'transfer' ? <span className="font-mono">{v.toTreasury}</span> : `${v.counterAccount ?? ''} ${v.counterDetails.filter(Boolean).join(' · ')}`}</td>
                   <td className="num">{fmt.num(Number(v.amount))}</td><td className="text-xs">{v.description ?? v.reference ?? '—'}</td>
-                  <td><button type="button" className="text-xs text-accent-text underline-offset-2 hover:underline" onClick={() => navigate(`/finance/voucher/${v.voucher.id}`)}>{v.voucher.number ? `#${fmt.num(v.voucher.number)}` : `(${fmt.num(v.voucher.draftNo)})`} · {(t.finance.states as Record<string, string>)[v.voucher.state] ?? v.voucher.state}</button></td>
+                  <td><button type="button" className="text-xs text-accent-text underline-offset-2 hover:underline" onClick={() => navigate(`/finance/voucher/${v.voucher.id}`)}>{v.voucher.number ? `#${fmt.num(v.voucher.number)}` : `(${fmt.num(v.voucher.draftNo)})`}{fmt.sep}{(t.finance.states as Record<string, string>)[v.voucher.state] ?? v.voucher.state}</button></td>
                 </tr>))}</tbody>
             </table>
           )}</Loaded>
@@ -217,7 +217,7 @@ export function ChequesView({ e }: { e: Entity }) {
                   {d.can.write && c.direction === 'issued' && c.state === 'issued' && <Button size="sm" variant="ghost" onClick={() => setPrinting(c)} data-print-cheque>{T.pr.print}{(c.printCount ?? 0) > 0 && <span className="ms-1 text-2xs text-fg-3" data-print-count>×{c.printCount}</span>}</Button>}</td>
               </tr>
               {open === c.id && <tr><td colSpan={8} className="bg-surface-2 px-3 py-2">
-                <ol className="space-y-0.5 text-xs" data-cheque-history>{c.history.map((h, i) => <li key={i}><b>{(T.events as Record<string, string>)[h.step] ?? h.step}</b> · {fmt.date(h.date)} · {T.states[h.to as CState]}{h.note ? ` — ${h.note}` : ''} · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{T.voucher}</button></li>)}</ol>
+                <ol className="space-y-0.5 text-xs" data-cheque-history>{c.history.map((h, i) => <li key={i}><b>{(T.events as Record<string, string>)[h.step] ?? h.step}</b>{fmt.sep}{fmt.date(h.date)}{fmt.sep}{T.states[h.to as CState]}{h.note ? ` — ${h.note}` : ''}{fmt.sep}<button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{T.voucher}</button></li>)}</ol>
               </td></tr>}
             </Fragment>))}</tbody>
         </table></div>
@@ -613,7 +613,7 @@ export function GuaranteesView({ e }: { e: Entity }) {
                     <td className="whitespace-nowrap text-end">{d.can.write && g.state === 'active' && (['demand', 'settle', 'extend', 'reduce', 'release', 'forfeit'] as GStep[]).map((s) => <Button key={s} size="sm" variant="ghost" onClick={() => setStepOf({ g, step: s })} data-gstep={s}>{G.steps[s]}</Button>)}</td>
                   </tr>
                   {open === g.id && <tr><td colSpan={7} className="bg-surface-2 px-3 py-2">
-                    <ol className="space-y-0.5 text-xs" data-guarantee-history>{g.history.map((h, i) => <li key={i}><b>{(G.events as Record<string, string>)[h.step] ?? h.step}</b> · {fmt.date(h.date)}{h.amount ? ` · ${fmt.num(Number(h.amount))}` : ''}{h.expiresOn ? ` · ${fmt.date(h.expiresOn)}` : ''}{h.note ? ` — ${h.note}` : ''}{h.voucherId && <> · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{t.treasury.voucher}</button></>}</li>)}</ol>
+                    <ol className="space-y-0.5 text-xs" data-guarantee-history>{g.history.map((h, i) => <li key={i}><b>{(G.events as Record<string, string>)[h.step] ?? h.step}</b>{fmt.sep}{fmt.date(h.date)}{h.amount ? `${fmt.sep}${fmt.num(Number(h.amount))}` : ''}{h.expiresOn ? `${fmt.sep}${fmt.date(h.expiresOn)}` : ''}{h.note ? ` — ${h.note}` : ''}{h.voucherId && <>{fmt.sep}<button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${h.voucherId}`)}>{t.treasury.voucher}</button></>}</li>)}</ol>
                   </td></tr>}
                 </Fragment>))}</tbody>
             </table>)}

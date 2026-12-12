@@ -79,7 +79,7 @@ export function BaselinesDialog({ open, onOpenChange, projectId, baselines, canM
                   <td className="p-2 font-semibold" dir="ltr">Rev.{b.number}{b.isCurrent && <span className="ms-2 rounded-full bg-accent px-1.5 text-2xs font-medium text-on-accent">{bl.isCurrent}</span>}</td>
                   <td className="p-2">{(bl.reasons as Record<string, string>)[b.reason] ?? b.reason}{b.note && <span className="block truncate text-2xs text-fg-2">{b.note}</span>}</td>
                   <td className="p-2"><span className={cn('rounded-full px-2 py-0.5 text-2xs font-medium', b.status === 'approved' || b.status === 'deemed' ? 'bg-success-soft text-success' : b.status === 'revise' ? 'bg-danger-soft text-danger' : b.status === 'submitted' ? 'bg-info-soft text-info' : 'bg-neutral-soft text-fg-2')}>{(bl.statuses as Record<string, string>)[b.status] ?? b.status}</span>
-                    {b.responseRef && <span className="block text-2xs text-fg-2" dir="ltr">{b.responseRef} · {fmt.date(b.responseDate)}</span>}</td>
+                    {b.responseRef && <span className="block text-2xs text-fg-2" dir="ltr">{b.responseRef}{fmt.sep}{fmt.date(b.responseDate)}</span>}</td>
                   <td className="num p-2">{fmt.date(b.finish)}</td><td className="num p-2 text-fg-2">{fmt.date(b.createdAt)}</td>
                   <td className="p-2"><div className="flex justify-end gap-1">
                     <Button size="sm" variant="ghost" onClick={() => setCompare({ a: b.id, b: 'plan' })}>{bl.compare}</Button>

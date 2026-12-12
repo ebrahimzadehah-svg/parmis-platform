@@ -109,7 +109,7 @@ function RequestDialog({ le, std, onClose }: { le: string; std: 'ir' | 'fr'; onC
       onSubmit={async () => { await api('POST', `/finance/entities/${le}/payment-requests`, { body: { partyCode: party, partyAccount: std === 'ir' ? '211001' : '401000', amount: clean(amount), dueDate: due, reason: reason.trim(), invoiceIds: ids } }); invalidate('finance'); onClose(); }}>
       <SelectField label={Y.payee} value={party} onChange={(v) => { setParty(v); setIds([]); }} options={[{ value: '', label: '—' }, ...(parties.data?.items ?? []).filter((p) => p.active && p.role !== 'customer').map((p) => ({ value: p.code, label: `${p.code} · ${p.name}` }))]} />
       {party && <div className="text-sm" data-open-invoices>{open.length === 0 ? <p className="text-xs text-fg-3">{Y.noOpenInvoice}</p> : open.map((i) => (
-        <label key={i.id} className="flex items-center gap-2"><input type="checkbox" checked={ids.includes(i.id)} onChange={(x) => toggle(i.id, x.target.checked)} />{i.reference ?? `#${i.number}`} · {Y.open} {fmt.num(Number(i.open))}</label>))}</div>}
+        <label key={i.id} className="flex items-center gap-2"><input type="checkbox" checked={ids.includes(i.id)} onChange={(x) => toggle(i.id, x.target.checked)} />{i.reference ?? `#${i.number}`}{fmt.sep}{Y.open} {fmt.num(Number(i.open))}</label>))}</div>}
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={Y.amount} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" />
         <label className="grid gap-1 text-sm">{Y.due}<input type="date" className={field} value={due} onChange={(x) => setDue(x.target.value)} aria-label={Y.due} dir="ltr" /></label>
@@ -154,7 +154,7 @@ function BatchDialog({ le, requests, funds, override, decimals, onClose }: { le:
         const i = chosen.indexOf(x);
         return (
           <li key={x.id} className={cn('flex flex-wrap items-center gap-2', off && 'text-fg-3')} data-batch-request={x.number}>
-            <label className="flex flex-1 items-center gap-2"><input type="checkbox" disabled={off} checked={x.id in picked} onChange={(z) => setPicked((p) => { const n = { ...p }; if (z.target.checked) n[x.id] = ''; else delete n[x.id]; return n; })} />#{x.number} · {x.partyName ?? x.partyCode} · <span className="num">{fmt.dec(x.remaining ?? x.amount)}</span>{x.held && <Badge tone="danger">{S.held}</Badge>}{x.bankChangePending && <span className="text-2xs text-warning">{Y.bankPending}</span>}{!x.iban && <span className="text-2xs text-danger">{Y.noIban}</span>}</label>
+            <label className="flex flex-1 items-center gap-2"><input type="checkbox" disabled={off} checked={x.id in picked} onChange={(z) => setPicked((p) => { const n = { ...p }; if (z.target.checked) n[x.id] = ''; else delete n[x.id]; return n; })} />#{x.number}{fmt.sep}{x.partyName ?? x.partyCode}{fmt.sep}<span className="num">{fmt.dec(x.remaining ?? x.amount)}</span>{x.held && <Badge tone="danger">{S.held}</Badge>}{x.bankChangePending && <span className="text-2xs text-warning">{Y.bankPending}</span>}{!x.iban && <span className="text-2xs text-danger">{Y.noIban}</span>}</label>
             {x.id in picked && <input aria-label={fill(S.stageOf, { n: String(x.number) })} className={cn(field, 'w-36 num')} placeholder={x.remaining ?? x.amount} value={picked[x.id]} onChange={(z) => setPicked((p) => ({ ...p, [x.id]: z.target.value }))} dir="ltr" inputMode="numeric" />}
             {i >= 0 && issues[i] && <span className="text-2xs text-danger" data-stage-issue>{S.issues[issues[i]!]}</span>}
           </li>);
@@ -183,7 +183,7 @@ function PaidDialog({ b, onClose }: { b: Batch; onClose: () => void }) {
   const Y = t.payments;
   const [date, setDate] = useState(today());
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${Y.markPaid} · #${b.number}`} description={`${Y.paidHelp} ${fmt.num(b.count)} · ${fmt.num(Number(b.total))}`} submitLabel={Y.markPaid} canSubmit
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`${Y.markPaid}${fmt.sep}#${b.number}`} description={`${Y.paidHelp} ${fmt.num(b.count)}${fmt.sep}${fmt.num(Number(b.total))}`} submitLabel={Y.markPaid} canSubmit
       onSubmit={async () => { await api('POST', `/finance/payment-batches/${b.id}/paid`, { body: { date, expectedVersion: b.version } }); invalidate('finance'); onClose(); }}>
       <label className="grid gap-1 text-sm">{Y.paidOn}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={Y.paidOn} dir="ltr" /></label>
     </FormDialog>

@@ -96,7 +96,7 @@ export function EngDocumentPage({ id }: { id: string }) {
                 {doc.clientNumber && <div><dt className="text-fg-3">{E.clientNumber}</dt><dd className="num" dir="ltr">{doc.clientNumber}</dd></div>}
                 {vendorPkg && <div data-doc-package><dt className="text-fg-3">{E.v.package}</dt><dd><a className="hover:underline" href={`#/eng/pkg/${vendorPkg.id}`}><bdi className="num" dir="ltr">{vendorPkg.number}</bdi> · {vendorPkg.supplier}</a></dd></div>}
                 {doc.vendorNumber && <div><dt className="text-fg-3">{E.v.vendorNumber}</dt><dd className="num" dir="ltr">{doc.vendorNumber}</dd></div>}
-                <div data-doc-activity><dt className="text-fg-3">{E.activity}</dt><dd>{doc.activity ? <a className="hover:underline" href={`#/p/${d.project.id}?tab=schedule`}><span className="num" dir="ltr">{doc.activity.code}</span> {doc.activity.name} · <span className="num">{fmt.pct(doc.activity.progress / 100)}</span></a> : '—'}{doc.activity?.proposed != null && <span className="ms-2 text-2xs text-warning" data-activity-proposed>{fill(E.proposedWaiting, { p: fmt.pct(doc.activity.proposed / 100) })}</span>}</dd></div>
+                <div data-doc-activity><dt className="text-fg-3">{E.activity}</dt><dd>{doc.activity ? <a className="hover:underline" href={`#/p/${d.project.id}?tab=schedule`}><span className="num" dir="ltr">{doc.activity.code}</span> {doc.activity.name}{fmt.sep}<span className="num">{fmt.pct(doc.activity.progress / 100)}</span></a> : '—'}{doc.activity?.proposed != null && <span className="ms-2 text-2xs text-warning" data-activity-proposed>{fill(E.proposedWaiting, { p: fmt.pct(doc.activity.proposed / 100) })}</span>}</dd></div>
               </dl>} />
             {doc.status === 'cancelled' && <Alert tone="warning">{E.cancelled}: {doc.cancelReason}</Alert>}
             {latest && <StageRail label={latest ? fill(E.rev, { c: latest.code }) : ''} stages={stages.map((s, i) => ({ key: s.key, label: s.label, state: i < at ? 'done' : i === at ? 'current' : 'todo' }))} />}
@@ -155,7 +155,7 @@ export function EngDocumentPage({ id }: { id: string }) {
               <Panel title={E.signatures} flush>
                 <ul className="divide-y divide-line text-xs" data-signatures>{d.signatures.map((x, i) => (
                   <li key={i} className="grid gap-0.5 px-4 py-2" data-signature={x.type}>
-                    <span><span className="font-medium">{(E.signatureTypes as Record<string, string>)[x.type]}</span> · {d.names[x.signer] ?? ''} · <span className="num">{fmt.dateTime(x.at)}</span> · {(E.signatureMethods as Record<string, string>)[x.method]}</span>
+                    <span><span className="font-medium">{(E.signatureTypes as Record<string, string>)[x.type]}</span>{fmt.sep}{d.names[x.signer] ?? ''}{fmt.sep}<span className="num">{fmt.dateTime(x.at)}</span>{fmt.sep}{(E.signatureMethods as Record<string, string>)[x.method]}</span>
                     <span className="text-fg-3">{x.statement}</span>
                     {x.files.map((f) => <span key={f.name} className="num truncate text-2xs text-fg-3" dir="ltr" title={f.sha256 ?? ''}>{f.name} · SHA-256 {f.sha256 ? `${f.sha256.slice(0, 16)}…` : '—'}</span>)}
                   </li>))}</ul>
@@ -163,7 +163,7 @@ export function EngDocumentPage({ id }: { id: string }) {
             )}
             <Panel title={E.history}>
               <ol className="flex flex-col gap-1 text-xs" data-history>{[...doc.history.map((h) => ({ ...h, rev: null as string | null })), ...d.revisions.flatMap((v) => v.history.map((h) => ({ ...h, rev: v.code })))].sort((a, b) => a.at.localeCompare(b.at)).map((h, i) => (
-                <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {h.rev ? `${fill(E.rev, { c: h.rev })} · ` : ''}{(E.histSteps as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? ''}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>))}</ol>
+                <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span>{fmt.sep}{h.rev ? `${fill(E.rev, { c: h.rev })}${fmt.sep}` : ''}{(E.histSteps as Record<string, string>)[h.step] ?? h.step}{fmt.sep}{d.names[h.by] ?? ''}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>))}</ol>
             </Panel>
             {editing && <DocumentDialog projectId={d.project.id} register={{ disciplines: [...new Set(['GN', 'CV', 'ST', 'AR', 'ME', 'EL', 'IC', 'HS', 'QC', 'CM', doc.discipline])], docTypes: Object.keys(E.types), settings: d.settings }} doc={doc} onClose={() => setEditing(false)} />}
             {newRev && <NewRevisionDialog documentId={doc.id} suggested={d.nextCode} onClose={() => setNewRev(false)} />}

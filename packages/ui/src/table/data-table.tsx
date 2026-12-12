@@ -257,7 +257,7 @@ function TotalsLine({ totals, format, order, className }: { totals: Totals; form
 function groupSummary(totals: Totals, format: TableFormat, order: string[]): string {
   const cur = orderCurrencies(totals.sums, order);
   const list = cur.length ? cur : [];
-  return list.map((c, i) => (i === 0 || totals.sums[c] ? `${format.amount(totals.sums[c], c)} ${format.currency(c)}` : '')).filter(Boolean).join(' · ');
+  return list.map((c, i) => (i === 0 || totals.sums[c] ? `${format.amount(totals.sums[c], c)} ${format.currency(c)}` : '')).filter(Boolean).join(format.sep ?? ' · ');
 }
 
 /* ---------------------------------------------------------------- component */

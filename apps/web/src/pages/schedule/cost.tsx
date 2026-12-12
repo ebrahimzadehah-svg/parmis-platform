@@ -78,7 +78,7 @@ function Cost({ projectId, d, c }: { projectId: string; d: ScheduleData; c: Cost
             <KpiTile label={ct.k.vac} value={fmt.compact(e.VAC)} tone={e.VAC < 0 ? 'danger' : 'success'} sub={e.VAC < 0 ? ct.k.overrun : ct.k.saving} />
             <KpiTile label={ct.k.tcpi} value={e.TCPI === null ? '—' : fmt.qty(e.TCPI)} tone={e.TCPI !== null && e.TCPI > 1.1 ? 'danger' : undefined} sub={ct.k.toStay} />
             <div className="col-span-2"><KpiTile label={ct.k.es} value={fmt.date(e.forecastFinish)} tone={e.finishDelay !== null && e.finishDelay > 0 ? 'danger' : 'success'}
-              sub={`${e.finishDelay === null ? '' : e.finishDelay > 0 ? fill(ct.k.late, { n: fmt.num(e.finishDelay) }) : e.finishDelay < 0 ? fill(ct.k.early, { n: fmt.num(-e.finishDelay) }) : ct.k.onPlan} · ${fill(ct.k.plannedFinish, { d: fmt.date(e.plannedFinish) })}`} /></div>
+              sub={`${e.finishDelay === null ? '' : e.finishDelay > 0 ? fill(ct.k.late, { n: fmt.num(e.finishDelay) }) : e.finishDelay < 0 ? fill(ct.k.early, { n: fmt.num(-e.finishDelay) }) : ct.k.onPlan}${fmt.sep}${fill(ct.k.plannedFinish, { d: fmt.date(e.plannedFinish) })}`} /></div>
           </div>
           <Panel title={ct.analysis}><Analysis p={p} base={base} /></Panel>
           <div className="grid gap-4 xl:grid-cols-2">
@@ -248,7 +248,7 @@ function Cbs({ projectId, d, c, p }: { projectId: string; d: ScheduleData; c: Co
           </table>
         </div>
       )}
-      <p className="px-4 py-2 text-2xs text-fg-3">{ct.linkHint}{p.cbs.unallocated ? ` · ${fill(ct.unallocated, { v: m(p.cbs.unallocated) })}` : ''}</p>
+      <p className="px-4 py-2 text-2xs text-fg-3">{ct.linkHint}{p.cbs.unallocated ? `${fmt.sep}${fill(ct.unallocated, { v: m(p.cbs.unallocated) })}` : ''}</p>
     </Panel>
   );
 }
@@ -361,7 +361,7 @@ function Costs({ projectId, c }: { projectId: string; c: CostData }) {
         </div>
       )}
       {edit && <CostDialog projectId={projectId} c={c} x={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
-      <ConfirmDialog open={del !== null} onOpenChange={(o) => { if (!o) setDel(null); }} title={ct.deleteCost} body={del ? `${fmt.date(del.date)} · ${del.description} · ${fmt.money(del.amount, del.currency)}` : ''} confirmLabel={t.res.remove} danger
+      <ConfirmDialog open={del !== null} onOpenChange={(o) => { if (!o) setDel(null); }} title={ct.deleteCost} body={del ? `${fmt.date(del.date)}${fmt.sep}${del.description}${fmt.sep}${fmt.money(del.amount, del.currency)}` : ''} confirmLabel={t.res.remove} danger
         onConfirm={async () => { try { await api('DELETE', `/project-controls/projects/${projectId}/cost/entries/${del!.id}`); toast(ct.deleted); invalidate('cost'); } catch (e) { toast(errorText(t, e), 'danger'); } setDel(null); }} />
     </Panel>
   );

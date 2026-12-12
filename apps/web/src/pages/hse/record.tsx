@@ -54,7 +54,7 @@ export function ObservationPage({ id }: { id: string }) {
               </Panel>
               {d.status === 'closed' && d.closeNote && <Panel title={h.closeOut}>
                 <p className="whitespace-pre-wrap text-sm">{d.closeNote}</p>
-                <p className="mt-1 text-xs text-fg-2">{d.closedBy ? d.names[d.closedBy] ?? '—' : '—'} · {fmt.dateTime(d.closedAt)}</p>
+                <p className="mt-1 text-xs text-fg-2">{d.closedBy ? d.names[d.closedBy] ?? '—' : '—'}{fmt.sep}{fmt.dateTime(d.closedAt)}</p>
                 {d.closePhotos.length > 0 && <div className="mt-2"><FileChips ids={d.closePhotos.map((p) => p.id)} meta={Object.fromEntries(d.closePhotos.map((p) => [p.id, p]))} href={(f) => `/api/v1/hse/observations/${d.id}/files/${f}`} /></div>}
               </Panel>}
               {d.kind !== 'positive' && <Panel title={h.actions} flush actions={d.can.manage && d.status === 'open' && <Button size="sm" variant="secondary" onClick={() => setDlg('action')}><Plus className="size-3.5" />{h.addAction}</Button>}>

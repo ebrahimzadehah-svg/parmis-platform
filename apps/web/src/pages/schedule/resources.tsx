@@ -425,7 +425,7 @@ function ActivityCosts({ projectId, d, L, defs, canCost }: { projectId: string; 
                   <tr key={a.id} className="[&>td]:px-3 [&>td]:py-1.5">
                     <td className="text-2xs text-fg-2" dir="ltr">{a.code}</td>
                     <td>{a.name}</td>
-                    <td className="text-xs text-fg-2">{(a.resources ?? []).map((x) => { const r = byId.get(x.resourceId); return r ? `${r.code}: ${x.unitsPerDay ? `${fmt.qty(x.unitsPerDay)} ${rs.perDayShort}` : `${fmt.qty(x.quantity ?? 0)} ${r.unit}`}` : ''; }).join(' · ')}</td>
+                    <td className="text-xs text-fg-2">{(a.resources ?? []).map((x) => { const r = byId.get(x.resourceId); return r ? `${r.code}: ${x.unitsPerDay ? `${fmt.qty(x.unitsPerDay)} ${rs.perDayShort}` : `${fmt.qty(x.quantity ?? 0)} ${r.unit}`}` : ''; }).join(fmt.sep)}</td>
                     {canCost && <td className="num whitespace-nowrap text-end">{c && Object.keys(c.byCurrency).length ? Object.entries(c.byCurrency).map(([k, v]) => fmt.money(v, k)).join(' + ') : '—'}</td>}
                     <td className="text-end"><Button size="icon-sm" variant="ghost" aria-label={rs.openInSchedule} title={rs.openInSchedule} onClick={() => navigate(`/p/${projectId}`, { tab: 'schedule', sel: a.id })}><ExternalLink className="size-3.5" /></Button></td>
                   </tr>

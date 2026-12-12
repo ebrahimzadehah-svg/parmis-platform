@@ -72,7 +72,7 @@ function Body({ d }: { d: Detail }) {
         <Row k={c.owner}>{name(d.owner)}{d.responsibleOrg && <span className="text-fg-2"> · {d.responsibleOrg}</span>}</Row>
         <Row k={c.due}><span className={cn('num', d.overdue && 'font-medium text-danger')}>{fmt.date(d.dueOn)}</span>{d.originalDue !== d.dueOn && <span className="text-2xs text-fg-2"> ({c.originalDue}: {fmt.date(d.originalDue)})</span>}</Row>
         {d.riskObjective && <Row k={c.riskObjective}>{d.riskObjective}</Row>}
-        <Row k={c.criteria}>{d.effectivenessCriteria ?? '—'}{d.effectivenessDue && <span className="text-2xs text-fg-2"> · {c.effectivenessDue} {fmt.date(d.effectivenessDue)}</span>}</Row>
+        <Row k={c.criteria}>{d.effectivenessCriteria ?? '—'}{d.effectivenessDue && <span className="text-2xs text-fg-2">{fmt.sep}{c.effectivenessDue} {fmt.date(d.effectivenessDue)}</span>}</Row>
         {d.mocRequired && <Row k={h.moc.label}>{d.mocReason ? h.moc.reasons[d.mocReason] : '—'} · {d.mocReference ? <span className="num" dir="ltr">{d.mocReference}</span> : <Badge tone="warning">{h.moc.missing}</Badge>}</Row>}
         <Row k={c.estimatedCost}>{money(d.estimatedCost)}</Row>
         <Row k={c.actualCost}>{money(d.actualCost)}</Row>
@@ -83,9 +83,9 @@ function Body({ d }: { d: Detail }) {
           {live && (d.state ? ['assigned', 'in-progress'].includes(d.state) : d.status === 'open') && !pending && (d.can.owner || d.can.manage) && <Button size="sm" variant="secondary" className="ms-auto" onClick={() => setDlg('extend')}>{c.askMore}</Button>}</div>
         {d.extensions.length === 0 ? <p className="text-xs text-fg-2">{c.noExtensions}</p> : <ol className="flex flex-col gap-1.5 text-xs">{[...d.extensions].reverse().map((e) => (
           <li key={e.id} className="rounded-md bg-surface-2 px-2 py-1.5">
-            <p className="flex flex-wrap items-center gap-1.5"><span className="num">{fmt.date(e.from)} → {fmt.date(e.to)}</span><Badge tone={EXT_TONE[e.status]}>{c.extStates[e.status]}</Badge><span className="text-fg-2">{name(e.by)} · {fmt.dateTime(e.at)}</span></p>
+            <p className="flex flex-wrap items-center gap-1.5"><span className="num">{fmt.date(e.from)} → {fmt.date(e.to)}</span><Badge tone={EXT_TONE[e.status]}>{c.extStates[e.status]}</Badge><span className="text-fg-2">{name(e.by)}{fmt.sep}{fmt.dateTime(e.at)}</span></p>
             <p className="mt-0.5">{e.reason}</p>
-            {e.decidedBy && e.status !== 'pending' && <p className="text-2xs text-fg-2">{name(e.decidedBy)} · {fmt.dateTime(e.decidedAt ?? null)}{e.note && ` · ${e.note}`}</p>}
+            {e.decidedBy && e.status !== 'pending' && <p className="text-2xs text-fg-2">{name(e.decidedBy)}{fmt.sep}{fmt.dateTime(e.decidedAt ?? null)}{e.note && `${fmt.sep}${e.note}`}</p>}
             {e.status === 'pending' && d.can.manage && <div className="mt-1 flex gap-1.5"><Button size="sm" onClick={() => setDlg({ decide: true })}>{c.approve}</Button><Button size="sm" variant="ghost" onClick={() => setDlg({ decide: false })}>{c.rejectExt}</Button></div>}
           </li>))}</ol>}
         <p className="mt-2 text-2xs text-fg-2">{c.extHelp}</p>
@@ -102,7 +102,7 @@ function Body({ d }: { d: Detail }) {
       <section>
         <h3 className="mb-1 text-sm font-medium">{c.history}</h3>
         {d.history.length === 0 ? <p className="text-xs text-fg-2">—</p> : <ol className="flex flex-col gap-1 text-xs">{[...d.history].reverse().map((x, i) => (
-          <li key={i} className="rounded-md bg-surface-2 px-2 py-1"><span className="num text-fg-2">{fmt.dateTime(x.at)}</span> · {name(x.by)} · <b>{h.steps[x.step as keyof typeof h.steps] ?? x.step}</b>{x.note && `: ${x.note}`}</li>))}</ol>}
+          <li key={i} className="rounded-md bg-surface-2 px-2 py-1"><span className="num text-fg-2">{fmt.dateTime(x.at)}</span>{fmt.sep}{name(x.by)}{fmt.sep}<b>{h.steps[x.step as keyof typeof h.steps] ?? x.step}</b>{x.note && `: ${x.note}`}</li>))}</ol>}
       </section>
 
       {dlg === 'edit' && <EditDialog d={d} onClose={() => setDlg(null)} />}

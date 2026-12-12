@@ -437,7 +437,7 @@ export function ScheduleWorkspace({ projectId, data, project }: { projectId: str
         ) : m.settings.dataDate && <Stat label={pg.dataDate} value={fmt.date(m.settings.dataDate)} />}
         <Stat label={s.calendar} value={m.settings.workdays ? t.cal.customWeek : s.calendars[m.settings.calendar]} />
         {m.rows.length > 0 && (
-          <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)} · ${w.noSucc} ${fmt.num(health.noSucc)} · ${w.negFloat} ${fmt.num(health.neg)} · ${w.hardC} ${fmt.num(health.hard)} · ${t.schedule.pg.noFinish} ${fmt.num(health.noFinish)}`}>
+          <Tooltip content={`${w.noPred} ${fmt.num(health.noPred)}${fmt.sep}${w.noSucc} ${fmt.num(health.noSucc)}${fmt.sep}${w.negFloat} ${fmt.num(health.neg)}${fmt.sep}${w.hardC} ${fmt.num(health.hard)}${fmt.sep}${t.schedule.pg.noFinish} ${fmt.num(health.noFinish)}`}>
             <span role="button" tabIndex={0} onClick={() => setDcmaOpen(true)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDcmaOpen(true); } }} aria-label={t.dcma.open} className={cn('inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium hover:ring-1 hover:ring-current', health.n === 0 ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
               {health.n === 0 ? <ShieldCheck className="size-3.5" /> : <AlertTriangle className="size-3.5" />}{w.health}: {health.n === 0 ? w.healthGood : fill(w.issuesN, { n: fmt.num(health.n) })}
             </span>
@@ -798,11 +798,11 @@ function Gantt({ rows, rowH, cur, W, t0, t1, ppd, X, zoom, rtl, show, kids, sel,
               {show.baseline && r.milestone && res.baselineFinish && <span className="absolute size-2 rotate-45 border border-fg-3" style={{ left: X(dn(res.baselineFinish)) - 4, top: rowH - 9 }} title={`${t.schedule.bl.bFinish}: ${fmt.date(res.baselineFinish)}`} />}
               {dataDate && !sum && !r.milestone && (res.forecastStart !== res.earlyStart || res.forecastFinish !== res.earlyFinish) && (() => { const fs = dn(res.forecastStart); const ff = dn(res.forecastFinish); const fw = Math.max(ppd, (ff - fs + 1) * ppd); return <span className="absolute h-[3px] rounded-full bg-warning" style={{ left: X(fs, fw), width: fw, top: 2 }} title={`${t.schedule.pg.forecastFinish}: ${fmt.date(res.forecastFinish)}`} />; })()}
               {r.milestone && !sum ? (
-                <span className="absolute size-3 rotate-45 border border-surface" style={{ left: X(es) - 6, top: rowH / 2 - 7, background: crit ? 'var(--danger)' : 'var(--fg)' }} title={`${r.name} · ${fmt.date(res.earlyFinish)}`} />
+                <span className="absolute size-3 rotate-45 border border-surface" style={{ left: X(es) - 6, top: rowH / 2 - 7, background: crit ? 'var(--danger)' : 'var(--fg)' }} title={`${r.name}${fmt.sep}${fmt.date(res.earlyFinish)}`} />
               ) : sum ? (
-                <span className="absolute h-2 rounded-sm bg-fg/80" style={{ left: x, width: wid, top: rowH / 2 - 5 }} title={`${r.name} · ${fmt.date(res.earlyStart)} → ${fmt.date(res.earlyFinish)}`} />
+                <span className="absolute h-2 rounded-sm bg-fg/80" style={{ left: x, width: wid, top: rowH / 2 - 5 }} title={`${r.name}${fmt.sep}${fmt.date(res.earlyStart)} → ${fmt.date(res.earlyFinish)}`} />
               ) : (
-                <span {...pointer(r.id, 'move')} title={`${r.code} · ${r.name} · ${fmt.date(iso(es))} → ${fmt.date(iso(ef))}${byId.get(r.id)?.constraint ? ` · ${byId.get(r.id)!.constraint!.type}` : ''}`}
+                <span {...pointer(r.id, 'move')} title={`${r.code}${fmt.sep}${r.name}${fmt.sep}${fmt.date(iso(es))} → ${fmt.date(iso(ef))}${byId.get(r.id)?.constraint ? `${fmt.sep}${byId.get(r.id)!.constraint!.type}` : ''}`}
                   className={cn('group absolute touch-none overflow-hidden rounded-[4px] shadow-sm', edit ? 'cursor-grab active:cursor-grabbing' : 'cursor-default', r.id === sel && 'ring-2 ring-accent ring-offset-1 ring-offset-surface')}
                   style={{ left: x, width: wid, top: rowH / 2 - 7, height: 14, background: crit ? 'color-mix(in oklab, var(--danger) 35%, var(--surface))' : 'color-mix(in oklab, var(--accent) 35%, var(--surface))' }}>
                   <span className="absolute inset-y-0 start-0" style={{ width: `${(res.actualPct ?? 0) * 100}%`, background: crit ? 'var(--danger)' : 'var(--accent)' }} />
@@ -1003,7 +1003,7 @@ function AssignPanel({ a, r, edit, resources, canCost, calendar, onChange }: { a
         <label className="text-2xs text-fg-2">{rs.internalDays}
           {edit ? <input type="number" min={1} value={a.internalDays ?? ''} placeholder={String(a.dur)} onChange={(e) => onChange({ internalDays: Number(e.target.value) > 0 ? Math.round(Number(e.target.value)) : null })} className={cn(inp, 'mt-0.5 block')} />
             : <span className="num block text-sm text-fg">{a.internalDays ?? a.dur}</span>}</label>
-        <p className="max-w-md text-2xs text-fg-3">{rs.internalHint}{win && ` · ${fill(rs.windowDays, { n: fmt.num(win.days) })}`}</p>
+        <p className="max-w-md text-2xs text-fg-3">{rs.internalHint}{win && `${fmt.sep}${fill(rs.windowDays, { n: fmt.num(win.days) })}`}</p>
       </div>
       {resources.length === 0 ? <p className="text-sm text-fg-2">{rs.noProjectResources}</p> : (
         <table className="w-full max-w-3xl text-sm">

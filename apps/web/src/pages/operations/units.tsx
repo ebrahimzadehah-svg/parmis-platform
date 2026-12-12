@@ -62,9 +62,9 @@ export function OperationsPage() {
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setType('')} className={cn('rounded-full border px-3 py-1 text-xs', !type ? 'border-accent bg-accent-soft text-accent-text' : 'border-line hover:bg-surface-2')}>{o.all} · {fmt.num(d.items.length)}</button>
+              <button type="button" onClick={() => setType('')} className={cn('rounded-full border px-3 py-1 text-xs', !type ? 'border-accent bg-accent-soft text-accent-text' : 'border-line hover:bg-surface-2')}>{o.all}{fmt.sep}{fmt.num(d.items.length)}</button>
               {byType.map(([k, n]) => { const I = unitIcon(k); return (
-                <button key={k} type="button" onClick={() => setType(type === k ? '' : k)} className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs', type === k ? 'border-accent bg-accent-soft text-accent-text' : 'border-line hover:bg-surface-2')}><I className="size-3.5" />{unitTypeName(k, lang)} · {fmt.num(n)}</button>
+                <button key={k} type="button" onClick={() => setType(type === k ? '' : k)} className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs', type === k ? 'border-accent bg-accent-soft text-accent-text' : 'border-line hover:bg-surface-2')}><I className="size-3.5" />{unitTypeName(k, lang)}{fmt.sep}{fmt.num(n)}</button>
               ); })}
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={o.search} className="ms-auto h-8 w-60 rounded-lg border border-line-input bg-surface px-2 text-sm" />
             </div>
@@ -96,7 +96,7 @@ function UnitRows({ units, all, parentId, depth, onAdd }: { units: OperationalUn
               <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-3"><I className="size-4" /></span>
               <button type="button" onClick={() => navigate(`/u/${u.id}`)} className="min-w-0 flex-1 text-start">
                 <span className="flex items-center gap-2"><Code className="text-xs">{u.code}</Code><span className="truncate text-sm font-medium">{u.name}</span></span>
-                <span className="text-2xs text-fg-2">{unitTypeName(u.type, lang)}{u.projects ? ` · ${fill(t.ops.projectsN, { n: fmt.num(u.projects) })}` : ''}</span>
+                <span className="text-2xs text-fg-2">{unitTypeName(u.type, lang)}{u.projects ? `${fmt.sep}${fill(t.ops.projectsN, { n: fmt.num(u.projects) })}` : ''}</span>
               </button>
               <Badge tone={stageTone(u.lifecycleStage)}>{stageName(u.lifecycleStage, lang)}</Badge>
               {u.status !== 'active' && <StatusBadge status={u.status} />}

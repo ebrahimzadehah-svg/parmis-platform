@@ -125,7 +125,7 @@ function ActionRows({ items, names, showSource, reload }: { items: ActionItem[];
               <p className={cn('text-sm', i.status !== 'open' && 'text-fg-2 line-through decoration-fg-3/60')}><bdi>{i.what}</bdi></p>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-2">
                 <span className="inline-flex items-center gap-1"><UserRound className="size-3" />{ownerOf(i)}</span>
-                {i.due && <span className={cn('num inline-flex items-center gap-1', i.overdue && 'font-medium text-danger')}><CalendarClock className="size-3" />{fmt.date(i.due)}{i.overdue && ` · ${t.actions.late}`}</span>}
+                {i.due && <span className={cn('num inline-flex items-center gap-1', i.overdue && 'font-medium text-danger')}><CalendarClock className="size-3" />{fmt.date(i.due)}{i.overdue && `${fmt.sep}${t.actions.late}`}</span>}
                 {showSource && <a href={`#/forms/${i.submission.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
                   <span dir="ltr" className="num">{numberOf(i.submission) ?? i.submission.code}</span> · <bdi>{i.submission.title}</bdi>{where(i) && <> · <span dir="ltr">{where(i)}</span></>}
                 </a>}

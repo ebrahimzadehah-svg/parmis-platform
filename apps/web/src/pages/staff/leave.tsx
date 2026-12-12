@@ -90,7 +90,7 @@ function MyBalance() {
       {r.data.items.map((b) => (
         <Panel key={b.type} title={(L.types as Record<string, string>)[b.type] ?? b.type} icon={<Scale className="size-4" />}>
           <p className="text-2xl font-semibold num" data-balance={b.type}>{fmt.qty(r1(b.balance))} <span className="text-sm font-normal text-fg-2">{L.daysLeft}</span></p>
-          <p className="text-xs text-fg-2">{L.earned}: {fmt.qty(r1(b.earned))} · {L.ledgerSum}: {fmt.qty(r1(b.ledger))}</p>
+          <p className="text-xs text-fg-2">{L.earned}: {fmt.qty(r1(b.earned))}{fmt.sep}{L.ledgerSum}: {fmt.qty(r1(b.ledger))}</p>
           {b.draft && <p className="mt-1 text-xs text-warning">{L.draftRule}</p>}
         </Panel>
       ))}

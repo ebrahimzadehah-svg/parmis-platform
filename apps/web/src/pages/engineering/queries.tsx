@@ -198,7 +198,7 @@ export function QueryPage({ id }: { id: string }) {
               <Panel title={Q.answer} icon={<CheckCheck className="size-4" />}>
                 {x.answer ? <div data-q-answer-text>
                   <p className="whitespace-pre-wrap text-sm">{x.answer}</p>
-                  <p className="mt-2 text-2xs text-fg-3">{x.answeredOn && fmt.date(x.answeredOn)}{x.answeredBy && <> · {d.names[x.answeredBy] ?? ''}</>}{x.answerRef && <> · <bdi dir="ltr">{x.answerRef}</bdi></>}</p>
+                  <p className="mt-2 text-2xs text-fg-3">{x.answeredOn && fmt.date(x.answeredOn)}{x.answeredBy && <>{fmt.sep}{d.names[x.answeredBy] ?? ''}</>}{x.answerRef && <>{fmt.sep}<bdi dir="ltr">{x.answerRef}</bdi></>}</p>
                   {x.revisionNeeded && <p className="mt-2" data-revision-needed><Badge tone="warning">{Q.revisionNeeded}</Badge></p>}
                   {d.answerFiles.length > 0 && <div className="mt-3"><FileChips ids={d.answerFiles.map((f) => f.id)} meta={Object.fromEntries(d.answerFiles.map((f) => [f.id, f]))} href={(f) => `/api/v1/engineering/queries/${x.id}/answer-files/${f}`} /></div>}
                 </div> : <p className="text-sm text-fg-2">{x.state === 'draft' ? Q.notSent : Q.noAnswer}</p>}
@@ -222,7 +222,7 @@ export function QueryPage({ id }: { id: string }) {
               </Panel>
             </div>
             <Panel title={E.history}>
-              <ol className="flex flex-col gap-1 text-xs" data-q-history>{x.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {(Q.steps as Record<string, string>)[h.step] ?? h.step} · {d.names[h.by] ?? ''}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol>
+              <ol className="flex flex-col gap-1 text-xs" data-q-history>{x.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span>{fmt.sep}{(Q.steps as Record<string, string>)[h.step] ?? h.step}{fmt.sep}{d.names[h.by] ?? ''}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol>
             </Panel>
             {x.direction === 'outgoing' && x.number && <PrintDocument title={Q.printTitle} subtitle={`${d.project.code} — ${d.project.name}`} entityId={d.project.legalEntityId} reference={x.number}
               meta={[{ label: Q.cols.number, value: x.number, ltr: true }, { label: Q.toParty, value: x.party ?? '' }, { label: Q.subject, value: x.subject }, { label: E.discipline, value: x.discipline }, { label: Q.raisedOn, value: x.raisedOn ? fmt.date(x.raisedOn) : null }, { label: Q.requiredBy, value: x.dueOn ? fmt.date(x.dueOn) : null }]}>

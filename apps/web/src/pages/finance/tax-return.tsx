@@ -62,7 +62,7 @@ function ReturnOf({ le, yearId, years, onYear }: { le: string; yearId: string; y
         </div>}>
           <p className="text-xs text-fg-2">{X.hint}</p>
           {d.warnings.length > 0 && <ul className="mt-2 list-disc space-y-0.5 rounded-lg bg-warning-soft px-6 py-2 text-xs text-warning" data-warnings>{d.warnings.map((w, i) => <li key={i} data-warning={w.code}>{(X.warnings as Record<string, string>)[w.code] ?? w.code}: <span dir="ltr">{w.detail}</span></li>)}</ul>}
-          {d.adjustments.length > 0 && <div className="mt-2 text-xs" data-adjustments><b>{X.adjustments}</b><ul className="mt-1 space-y-0.5">{d.adjustments.map((a) => <li key={a.key}><span dir="ltr">{a.key}</span> → {n(a.value)} · {a.reason}</li>)}</ul></div>}
+          {d.adjustments.length > 0 && <div className="mt-2 text-xs" data-adjustments><b>{X.adjustments}</b><ul className="mt-1 space-y-0.5">{d.adjustments.map((a) => <li key={a.key}><span dir="ltr">{a.key}</span> → {n(a.value)}{fmt.sep}{a.reason}</li>)}</ul></div>}
         </Panel>
         <Panel flush title={X.banks}>
           {d.banks.length === 0 ? <EmptyState title={X.noBanks} /> : (

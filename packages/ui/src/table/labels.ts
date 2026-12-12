@@ -101,6 +101,8 @@ export interface TableFormat {
   amount: (n: number, currency: string) => string;
   currency: (code: string) => string;
   date: (iso: string) => string;
+  /** separator between numbers in one line (DEF-141): « · » reads as the Persian zero next to Persian digits, so fa uses «، » */
+  sep?: string;
 }
 
 const LOCALE: Record<TableLang, string> = { fa: 'fa-IR', en: 'en-GB', fr: 'fr-FR' };
@@ -117,5 +119,6 @@ export function defaultTableFormat(lang: TableLang): TableFormat {
     amount: (n, c) => ((MINOR_UNITS[c] ?? 2) === 0 ? n0.format(n) : n2.format(n)),
     currency: (c) => c,
     date: (iso) => (iso ? d.format(new Date(iso.length === 10 ? `${iso}T12:00:00` : iso)) : ''),
+    sep: lang === 'fa' ? '، ' : ' · ',
   };
 }

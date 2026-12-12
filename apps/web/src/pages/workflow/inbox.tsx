@@ -56,7 +56,7 @@ function Waiting() {
               <button type="button" onClick={() => navigate(`/requests/${i.requestId}`)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-start hover:bg-surface-2">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{i.title}</span>
-                  <span className="block truncate text-xs text-fg-2">{names.type(i.requestType)} · {t.inbox.stage}: {names.stage(i.requestType, i.stage, i.stage)}{i.round > 1 ? ` · ${fill(t.inbox.round, { n: fmt.num(i.round) })}` : ''}</span>
+                  <span className="block truncate text-xs text-fg-2">{names.type(i.requestType)}{fmt.sep}{t.inbox.stage}: {names.stage(i.requestType, i.stage, i.stage)}{i.round > 1 ? `${fmt.sep}${fill(t.inbox.round, { n: fmt.num(i.round) })}` : ''}</span>
                 </span>
                 {i.onBehalfOf && <Badge tone="purple">{fill(t.inbox.onBehalfOf, { name: name(i.onBehalfOf) ?? t.common.unknownPerson })}</Badge>}
                 <span className={overdue ? 'text-xs font-medium text-danger' : 'text-xs text-fg-2'}>{t.inbox.due}: {fmt.date(i.due)}</span>
@@ -81,7 +81,7 @@ function Mine() {
             <button type="button" onClick={() => navigate(`/requests/${i.id}`)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-start hover:bg-surface-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{i.title}</span>
-                <span className="block truncate text-xs text-fg-2">{names.type(i.requestType)} · {t.inbox.submittedAt}: {fmt.date(i.submittedAt)}{i.currentStage ? ` · ${t.inbox.stage}: ${names.stage(i.requestType, i.currentStage, i.currentStage)}` : ''}</span>
+                <span className="block truncate text-xs text-fg-2">{names.type(i.requestType)}{fmt.sep}{t.inbox.submittedAt}: {fmt.date(i.submittedAt)}{i.currentStage ? `${fmt.sep}${t.inbox.stage}: ${names.stage(i.requestType, i.currentStage, i.currentStage)}` : ''}</span>
               </span>
               <StatusBadge status={i.status} />
             </button>

@@ -139,7 +139,7 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction, stageBody, 
   const nodeName = (id: string | null) => (id ? tl.nodes.find((n) => n.id === id)?.name[lang] ?? id : '');
   const human = tl.nodes.filter((n) => n.human);
   return (
-    <Panel title={`${t.proc.procedure}: ${tl.procedure.name[lang]}`} icon={<ListChecks className="size-4" />} actions={<span className="text-2xs text-fg-2">{fill(t.proc.version, { n: fmt.num(tl.procedure.version) })} · {fill(t.proc.timeZone, { tz: tl.timeZone })}</span>}>
+    <Panel title={`${t.proc.procedure}: ${tl.procedure.name[lang]}`} icon={<ListChecks className="size-4" />} actions={<span className="text-2xs text-fg-2">{fill(t.proc.version, { n: fmt.num(tl.procedure.version) })}{fmt.sep}{fill(t.proc.timeZone, { tz: tl.timeZone })}</span>}>
       <LifecycleBar tl={tl} selected={selected} onSelect={(id) => { setSelected(id); setView('stages'); }} />
       <div className="my-3"><Segmented ariaLabel={t.proc.procedure} value={view} onChange={(v) => setView(v as typeof view)} options={(['stages', 'deadlines', 'history'] as const).map((k) => ({ value: k, label: t.proc.views[k] }))} /></div>
 
@@ -158,8 +158,8 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction, stageBody, 
             </div>
             {n.status !== 'waiting' && n.status !== 'skipped' && <dl className="mt-2 grid grid-cols-[minmax(120px,auto)_1fr] gap-x-3 gap-y-0.5 text-xs">
               <dt className="text-fg-2">{t.proc.responsible}</dt><dd>{n.people.map(name).join('، ') || '—'}</dd>
-              <dt className="text-fg-2">{t.proc.started}</dt><dd className="num">{at(n.activatedAt)}{n.status === 'active' && n.activatedAt && <span className="text-fg-2"> · {fill(t.proc.since, { t: span(now - Date.parse(n.activatedAt)) })}</span>}</dd>
-              {n.doneAt && <><dt className="text-fg-2">{t.proc.finished}</dt><dd className="num">{at(n.doneAt)} · {name(n.doneBy)}</dd></>}
+              <dt className="text-fg-2">{t.proc.started}</dt><dd className="num">{at(n.activatedAt)}{n.status === 'active' && n.activatedAt && <span className="text-fg-2">{fmt.sep}{fill(t.proc.since, { t: span(now - Date.parse(n.activatedAt)) })}</span>}</dd>
+              {n.doneAt && <><dt className="text-fg-2">{t.proc.finished}</dt><dd className="num">{at(n.doneAt)}{fmt.sep}{name(n.doneBy)}</dd></>}
               {d && <><dt className="text-fg-2">{d.extended ? t.proc.originalDue : t.proc.due}</dt><dd className="num">{at(d.originalDue)}{d.breachedAt && <Badge className="ms-1" tone="danger">{t.proc.breached}</Badge>}</dd></>}
               {d?.extended && <><dt className="text-fg-2">{t.proc.revisedDue}</dt><dd className="num">{at(d.due)} <Badge tone="warning">{t.proc.extended}</Badge></dd></>}
               {n.deliverables.length > 0 && <><dt className="text-fg-2">{t.proc.deliverables}</dt><dd>{n.deliverables.join('، ')}</dd></>}
@@ -172,14 +172,14 @@ export function ProcedureTimeline({ tl, stageAction, deadlineAction, stageBody, 
         <li key={d.id} className="rounded-lg border border-line p-3 text-xs">
           <div className="flex flex-wrap items-center gap-2"><Badge tone={d.kind === 'statutory' || d.kind === 'contractual' ? 'warning' : 'neutral'}>{t.proc.kinds[d.kind]}</Badge><span className="text-sm font-medium">{d.nodeId ? nodeName(d.nodeId) : d.label}</span>
             <span className="ms-auto flex items-center gap-2"><ClockBadge c={liveClock(d, now)} />{deadlineAction?.(d)}</span></div>
-          <p className="mt-1 text-fg-2">{t.proc.trigger}: {(t.proc.triggers as Record<string, string>)[d.trigger] ?? d.trigger} ({at(d.triggerAt)}) · {t.proc.originalDue}: <span className="num">{at(d.originalDue)}</span>{d.extended && <> · {t.proc.revisedDue}: <span className="num">{at(d.due)}</span></>}</p>
+          <p className="mt-1 text-fg-2">{t.proc.trigger}: {(t.proc.triggers as Record<string, string>)[d.trigger] ?? d.trigger} ({at(d.triggerAt)}){fmt.sep}{t.proc.originalDue}: <span className="num">{at(d.originalDue)}</span>{d.extended && <>{fmt.sep}{t.proc.revisedDue}: <span className="num">{at(d.due)}</span></>}</p>
           <p className="text-2xs text-fg-3">{t.proc.source}: {d.source}</p>
-          {d.extensions.map((x) => <p key={x.id} className="mt-1 rounded bg-surface-2 px-2 py-1">{at(x.at)} · {name(x.by)}: {at(x.from)} → {at(x.to)} — {x.reason} · <b>{(t.hse.capa.extStates as Record<string, string>)[x.status]}</b>{x.decidedBy && ` (${name(x.decidedBy)})`}</p>)}
+          {d.extensions.map((x) => <p key={x.id} className="mt-1 rounded bg-surface-2 px-2 py-1">{at(x.at)}{fmt.sep}{name(x.by)}: {at(x.from)} → {at(x.to)} — {x.reason}{fmt.sep}<b>{(t.hse.capa.extStates as Record<string, string>)[x.status]}</b>{x.decidedBy && ` (${name(x.decidedBy)})`}</p>)}
         </li>))}</ul>}
 
       {view === 'history' && <ol className="flex flex-col gap-1 text-xs">{[...tl.events].reverse().map((e) => (
         <li key={e.seq} className={cn('rounded-md px-2 py-1.5', e.kind === 'breach' || e.kind === 'escalation' ? 'bg-danger-soft' : 'bg-surface-2')}>
-          <span className="num text-fg-2">{at(e.at)}</span> · <b>{(t.proc.events as Record<string, string>)[e.kind] ?? e.kind}</b>{e.nodeId && ` — ${nodeName(e.nodeId)}`}{e.actor && ` · ${name(e.actor)}`}
+          <span className="num text-fg-2">{at(e.at)}</span>{fmt.sep}<b>{(t.proc.events as Record<string, string>)[e.kind] ?? e.kind}</b>{e.nodeId && ` — ${nodeName(e.nodeId)}`}{e.actor && `${fmt.sep}${name(e.actor)}`}
           {e.kind === 'context-changed' && Array.isArray(e.data?.nowRequired) && (e.data!.nowRequired as string[]).length > 0 && <p className="mt-0.5 text-warning">{fill(t.proc.nowRequired, { s: (e.data!.nowRequired as string[]).map(nodeName).join('، ') })}</p>}
           {typeof e.data?.note === 'string' && <p className="mt-0.5">{e.data.note}</p>}
           {typeof e.data?.reason === 'string' && <p className="mt-0.5">{e.data.reason}</p>}
@@ -221,7 +221,7 @@ export function TaskRows({ items, now, limit }: { items: MyTask[]; now: string; 
       <li key={x.stageId} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-surface-2">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-text"><ListChecks className="size-4" /></span>
         <button type="button" onClick={() => go(x)} className="min-w-0 flex-1 text-start">
-          <span className="block truncate font-medium">{x.name[lang]}{x.round > 1 && <span className="text-fg-2"> · {fill(t.proc.round, { n: fmt.num(x.round) })}</span>}</span>
+          <span className="block truncate font-medium">{x.name[lang]}{x.round > 1 && <span className="text-fg-2">{fmt.sep}{fill(t.proc.round, { n: fmt.num(x.round) })}</span>}</span>
           <span className="block truncate text-xs text-fg-2">{x.subject.title}</span>
         </button>
         <ClockBadge c={liveClock({ due: x.due, metAt: null, status: 'open' }, at)} />

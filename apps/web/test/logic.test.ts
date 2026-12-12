@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makeFmt, toInstant } from '../src/lib/format';
+import { makeFmt, sepOf, toInstant } from '../src/lib/format';
 import { routeForLink } from '../src/lib/links';
 import { loadPrefs } from '../src/lib/prefs';
 import { href, parseHash } from '../src/lib/router';
@@ -48,6 +48,12 @@ describe('dates', () => {
     expect(fa.date('2026-03-21')).toMatch(/۱۴۰۵/);
     expect(makeFmt('en').date('2026-03-21')).toMatch(/2026/);
     expect(fa.date(null)).toBe('—');
+  });
+  it('DEF-141: the separator beside numbers is the Persian comma in fa, the middle dot elsewhere', () => {
+    expect(makeFmt('fa').sep).toBe('، ');
+    expect(sepOf('fa')).toBe('، ');
+    expect(makeFmt('en').sep).toBe(' · ');
+    expect(sepOf('fr')).toBe(' · ');
   });
   it('relative times', () => {
     const now = Date.parse('2026-11-26T10:00:00Z');

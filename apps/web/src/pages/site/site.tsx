@@ -216,7 +216,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
                       {u.reports.map((x) => (
                         <li key={x.id}><a href={`#/dr/${x.id}`} className="flex items-center gap-2 px-2 py-1.5 text-sm hover:bg-surface-2">
                           <span className="num text-xs" dir="ltr">{x.number ?? `#${x.seq}`}</span>
-                          <span className="flex-1 truncate text-xs text-fg-2">{d.names[x.author] ?? '—'} · {fill(t.site.peopleN, { n: fmt.num(x.people) })}</span>
+                          <span className="flex-1 truncate text-xs text-fg-2">{d.names[x.author] ?? '—'}{fmt.sep}{fill(t.site.peopleN, { n: fmt.num(x.people) })}</span>
                           <Badge tone={REPORT_TONE[x.status]}>{t.site.statuses[x.status]}</Badge>
                         </a></li>
                       ))}
@@ -272,7 +272,7 @@ function ReportList({ projectId, o }: { projectId: string; o: SiteOverview }) {
                   <td className="num text-xs" dir="ltr"><RowLink to={`/dr/${x.id}`}>{x.number ?? '—'}</RowLink></td>
                   <td className="text-xs">{x.unitName}</td>
                   <td className="text-xs">{d.names[x.author] ?? '—'}</td>
-                  <td className="num text-xs">{fmt.num(x.people)} · {fmt.num(x.manHours)}</td>
+                  <td className="num text-xs">{fmt.num(x.people)}{fmt.sep}{fmt.num(x.manHours)}</td>
                   <td className="num text-xs">{x.stoppageHours ? fmt.num(x.stoppageHours) : '—'}</td>
                   <td><Badge tone={REPORT_TONE[x.status]}>{t.site.statuses[x.status]}</Badge></td>
                 </tr>

@@ -169,10 +169,10 @@ export function PackagePage({ id }: { id: string }) {
             </Panel>
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title={V.incoming} icon={<Inbox className="size-4" />}>
-                {d.incoming.length === 0 ? <p className="text-sm text-fg-2">{V.noIncoming}</p> : <ul className="flex flex-col gap-1 text-sm">{d.incoming.map((x) => <li key={x.id}><RowLink to={`/eng/in/${x.id}`} className="num"><bdi dir="ltr">{x.number}</bdi></RowLink> · <span className="num text-fg-2">{fmt.date(x.receivedOn)}</span>{x.theirNumber && <span className="ms-1 text-fg-3" dir="ltr">{x.theirNumber}</span>}</li>)}</ul>}
+                {d.incoming.length === 0 ? <p className="text-sm text-fg-2">{V.noIncoming}</p> : <ul className="flex flex-col gap-1 text-sm">{d.incoming.map((x) => <li key={x.id}><RowLink to={`/eng/in/${x.id}`} className="num"><bdi dir="ltr">{x.number}</bdi></RowLink>{fmt.sep}<span className="num text-fg-2">{fmt.date(x.receivedOn)}</span>{x.theirNumber && <span className="ms-1 text-fg-3" dir="ltr">{x.theirNumber}</span>}</li>)}</ul>}
               </Panel>
               <Panel title={V.returns} icon={<Send className="size-4" />}>
-                {d.returns.length === 0 ? <p className="text-sm text-fg-2">{V.noReturns}</p> : <ul className="flex flex-col gap-1 text-sm" data-returns>{d.returns.map((x) => <li key={x.id}><RowLink to={`/eng/tr/${x.id}`} className="num"><bdi dir="ltr">{x.number}</bdi></RowLink> · <span className="num text-fg-2">{fmt.date(x.sentOn)}</span>{x.dueOn && <span className="ms-1 text-2xs text-fg-3">{fill(V.resubmitBy, { d: fmt.date(x.dueOn) })}</span>}</li>)}</ul>}
+                {d.returns.length === 0 ? <p className="text-sm text-fg-2">{V.noReturns}</p> : <ul className="flex flex-col gap-1 text-sm" data-returns>{d.returns.map((x) => <li key={x.id}><RowLink to={`/eng/tr/${x.id}`} className="num"><bdi dir="ltr">{x.number}</bdi></RowLink>{fmt.sep}<span className="num text-fg-2">{fmt.date(x.sentOn)}</span>{x.dueOn && <span className="ms-1 text-2xs text-fg-3">{fill(V.resubmitBy, { d: fmt.date(x.dueOn) })}</span>}</li>)}</ul>}
               </Panel>
             </div>
             {adding && <DocumentDialog projectId={d.project.id} register={{ disciplines: [...new Set([p.discipline, 'GN', 'CV', 'ST', 'ME', 'EL', 'IC'])], docTypes: ['vendor-document', 'drawing', 'datasheet', 'calculation', 'procedure', 'list', 'report', 'other'], settings: d.settings }} pkg={{ id: p.id, discipline: p.discipline }} onClose={() => setAdding(false)} />}
@@ -268,7 +268,7 @@ function HoldingList({ lines, canManage }: { lines: HoldLine[]; canManage: boole
       <ul className="divide-y divide-line" data-holding>{lines.map((l) => (
         <li key={l.lineId} className="flex flex-wrap items-center gap-2 py-2 text-sm" data-hold={`${l.number}:${l.code}`}>
           <bdi className="num" dir="ltr">{l.number}</bdi><span>{fill(E.rev, { c: l.code })}</span><span className="text-fg-2">{l.title}</span>
-          <span className="text-2xs text-fg-3"><RowLink to={`/eng/in/${l.incomingId}`}><bdi dir="ltr">{l.incomingNumber}</bdi></RowLink> · {l.sender} · <span className="num">{fmt.date(l.receivedOn)}</span>{!l.documentId && <> · <Badge tone="neutral">{V.newDocument}</Badge></>}</span>
+          <span className="text-2xs text-fg-3"><RowLink to={`/eng/in/${l.incomingId}`}><bdi dir="ltr">{l.incomingNumber}</bdi></RowLink>{fmt.sep}{l.sender}{fmt.sep}<span className="num">{fmt.date(l.receivedOn)}</span>{!l.documentId && <>{fmt.sep}<Badge tone="neutral">{V.newDocument}</Badge></>}</span>
           {canManage && <span className="ms-auto flex gap-2"><Button size="sm" onClick={() => void accept(l)} data-accept><Check className="size-3.5" />{V.accept}</Button><Button size="sm" variant="ghost" onClick={() => setRefusing(l)} data-refuse><X className="size-3.5" />{V.refuse}</Button></span>}
         </li>))}</ul>
       {refusing && <RefuseDialog line={refusing} onClose={() => setRefusing(null)} />}

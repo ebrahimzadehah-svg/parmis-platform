@@ -80,7 +80,7 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
                 {Array.from({ length: Number(weeks) }, (_, w) => w).map((w) => {
                   const list = rows.filter((r) => r.week === w); if (!list.length) return null;
                   return [
-                    <tr key={`w${w}`} className="bg-surface-2/60"><td colSpan={p.canEdit ? 7 : 6} className="px-3 py-1 text-xs font-semibold">{fill(la.week, { n: fmt.num(w + 1) })} · {fmt.date(add(from, w * 7))} – {fmt.date(add(from, w * 7 + 6))}</td></tr>,
+                    <tr key={`w${w}`} className="bg-surface-2/60"><td colSpan={p.canEdit ? 7 : 6} className="px-3 py-1 text-xs font-semibold">{fill(la.week, { n: fmt.num(w + 1) })}{fmt.sep}{fmt.date(add(from, w * 7))} – {fmt.date(add(from, w * 7 + 6))}</td></tr>,
                     ...list.map((r) => {
                       const a = byId.get(r.id)!; const committed = thisWeek?.items.some((i) => i.activityId === r.id);
                       return (

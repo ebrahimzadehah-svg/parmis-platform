@@ -272,7 +272,7 @@ function Editor({ doc, reload }: { doc: Doc; reload: () => void }) {
                     <li key={v.version} className="flex items-center gap-3 px-3 py-2">
                       <span className="num font-semibold">v{v.version}</span>
                       {v.version === doc.published?.version && <Badge tone="success">{t.builder.current}</Badge>}
-                      <span className="ms-auto text-xs text-fg-2">{fmt.dateTime(v.publishedAt)}{v.publishedBy && ` · ${v.publishedBy}`}</span>
+                      <span className="ms-auto text-xs text-fg-2">{fmt.dateTime(v.publishedAt)}{v.publishedBy && `${fmt.sep}${v.publishedBy}`}</span>
                     </li>
                   ))}
                 </ul>

@@ -42,7 +42,7 @@ export function ValidationPage() {
           <div className="flex flex-col gap-4">
             <Alert tone="info">{v.principle}</Alert>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <KpiTile label={v.validated} value={fmt.num(done)} sub={`${fill(v.groupCount, { a: fmt.num(done), n: fmt.num(all) })} · ${v.validatedSub}`} tone={done < all ? 'warning' : 'success'} />
+              <KpiTile label={v.validated} value={fmt.num(done)} sub={`${fill(v.groupCount, { a: fmt.num(done), n: fmt.num(all) })}${fmt.sep}${v.validatedSub}`} tone={done < all ? 'warning' : 'success'} />
               <KpiTile label={v.rejected} value={fmt.num(d.items.filter((i) => i.status === 'rejected').length)} tone={d.items.some((i) => i.status === 'rejected') ? 'danger' : undefined} />
               <KpiTile label={v.outOfDate} value={fmt.num(d.items.filter((i) => i.status === 'out-of-date').length)} sub={v.outOfDateSub} />
               <KpiTile label={v.notReviewed} value={fmt.num(d.items.filter((i) => i.status === 'not-reviewed').length)} />
@@ -56,7 +56,7 @@ export function ValidationPage() {
                     <button type="button" onClick={() => setOpen(i)} className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-start text-sm hover:bg-surface-2/60">
                       <span className="min-w-0 flex-1"><span className="font-medium">{i.title[lang]}</span><span className="ms-2 text-2xs text-fg-2" dir="ltr">{i.reference}</span></span>
                       <span className="num text-2xs text-fg-3" dir="ltr">{i.version}</span>
-                      {i.latest && i.status !== 'out-of-date' && <span className="text-2xs text-fg-2">{i.latest.reviewerName} · {fmt.date(i.latest.reviewedOn)}</span>}
+                      {i.latest && i.status !== 'out-of-date' && <span className="text-2xs text-fg-2">{i.latest.reviewerName}{fmt.sep}{fmt.date(i.latest.reviewedOn)}</span>}
                       <Badge tone={VALIDATION_TONE[i.status]}>{v.status[i.status]}</Badge>
                     </button>
                   </li>))}</ul>

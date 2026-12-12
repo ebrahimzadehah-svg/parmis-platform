@@ -118,7 +118,7 @@ export function LessonPage({ id }: { id: string }) {
       <Loaded r={r}>{(d) => (
         <div className="flex flex-col gap-4 pt-5">
           <CaseHero className="mb-0" reference={d.reference ?? l.draft} title={d.title} tone={d.state === 'withdrawn' ? 'neutral' : d.kind === 'alert' ? (d.urgency === 'routine' ? 'warning' : 'danger') : 'accent'}
-            kicker={<>{fill(l.byline, { a: name(d.author, d), o: d.origin ? placeName(d.origin, d) : l.company })}{d.publishedAt && ` · ${fill(l.publishedOn, { d: fmt.date(d.publishedAt.slice(0, 10)), p: name(d.publishedBy, d) })}`}</>}
+            kicker={<>{fill(l.byline, { a: name(d.author, d), o: d.origin ? placeName(d.origin, d) : l.company })}{d.publishedAt && `${fmt.sep}${fill(l.publishedOn, { d: fmt.date(d.publishedAt.slice(0, 10)), p: name(d.publishedBy, d) })}`}</>}
             chips={<><KindBadge kind={d.kind} urgency={d.urgency} /><Badge tone={STATE_TONE[d.state]}>{l.states[d.state]}</Badge></>}
             actions={d.can.edit && <Button variant="secondary" onClick={() => setDlg('edit')}><Pencil className="size-3.5" />{t.common.edit}</Button>} />
           {d.state !== 'withdrawn' && <StageRail className="mb-0" label={l.states[d.state]} tone="accent" stages={(['draft', 'review', 'published'] as const).map((s, i, all) => {
@@ -170,7 +170,7 @@ export function LessonPage({ id }: { id: string }) {
                     <li key={x.userId} className="flex items-center gap-2 py-1.5"><span className="flex-1">{name(x.userId, d)}</span>{x.acknowledgedAt ? <span className="num text-success">{fmt.dateTime(x.acknowledgedAt)}</span> : <span className="text-warning">{l.notYet}</span>}</li>))}</ul>}
                 </Panel>
               )}
-              {d.history.length > 0 && <Panel title={l.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span> · {(l.steps as Record<string, string>)[h.step] ?? h.step} · {name(h.by, d)}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>}
+              {d.history.length > 0 && <Panel title={l.history}><ol className="flex flex-col gap-1 text-xs">{d.history.map((h, i) => <li key={i}><span className="num text-fg-2">{fmt.dateTime(h.at)}</span>{fmt.sep}{(l.steps as Record<string, string>)[h.step] ?? h.step}{fmt.sep}{name(h.by, d)}{h.note && <span className="text-fg-2"> — {h.note}</span>}</li>)}</ol></Panel>}
             </div>
           </div>
           {dlg === 'edit' && <LessonDialog lesson={d} onClose={() => setDlg(null)} />}

@@ -108,7 +108,7 @@ function CalendarBody({ d, leId }: { d: Data; leId: string }) {
       </section>}
       {[...byDay.entries()].map(([date, xs]) => (
         <section key={date} data-cal-day={date}>
-          <h3 className={cn('mb-0.5 text-xs font-semibold', date === d.today ? 'text-accent-text' : 'text-fg-2')}>{fmt.date(date)}{date === d.today ? ` · ${F.today}` : ''}</h3>
+          <h3 className={cn('mb-0.5 text-xs font-semibold', date === d.today ? 'text-accent-text' : 'text-fg-2')}>{fmt.date(date)}{date === d.today ? `${fmt.sep}${F.today}` : ''}</h3>
           <ul className="divide-y divide-line rounded-lg border border-line px-3">{xs.map((x) => <Item key={`${x.kind}${x.id}`} x={x} />)}</ul>
         </section>))}
     </div>

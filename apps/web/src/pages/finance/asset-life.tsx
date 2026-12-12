@@ -57,9 +57,9 @@ export function AssetCard({ le, a }: { le: string; a: CardAsset }) {
           <ul className="mt-1 space-y-0.5 text-xs">{c.events.map((e) => <li key={e.id} data-event={e.kind}>
             <Badge tone={e.kind === 'idle' ? 'warning' : e.kind === 'change' ? 'info' : 'success'}>{C.kinds[e.kind]}</Badge>{' '}
             {fmt.date(e.date)}
-            {e.kind === 'improvement' && <> · <span className="num">{n(e.amount!)}</span>{e.lifeAdd ? ` · +${fmt.num(e.lifeAdd)} ${C.lifeAdd}` : ''} · {fill(C.from, { d: fmt.date(e.effectiveFrom) })}</>}
-            {e.kind === 'change' && <> · {methodText(e.method!)}{e.lifeMonths ? ` · ${fmt.num(e.lifeMonths)} ${C.monthsLeft}` : ''}{e.rate ? ` · ${fmt.num(Number(e.rate))}%` : ''}{e.units ? ` · ${n(e.units)} ${C.unitsLeftL}` : ''}</>}
-            {e.kind === 'idle' && <> · {e.idleTo ? fill(C.until, { d: fmt.date(e.idleTo) }) : C.stillIdle}</>}
+            {e.kind === 'improvement' && <>{fmt.sep}<span className="num">{n(e.amount!)}</span>{e.lifeAdd ? `${fmt.sep}+${fmt.num(e.lifeAdd)} ${C.lifeAdd}` : ''}{fmt.sep}{fill(C.from, { d: fmt.date(e.effectiveFrom) })}</>}
+            {e.kind === 'change' && <>{fmt.sep}{methodText(e.method!)}{e.lifeMonths ? `${fmt.sep}${fmt.num(e.lifeMonths)} ${C.monthsLeft}` : ''}{e.rate ? `${fmt.sep}${fmt.num(Number(e.rate))}%` : ''}{e.units ? `${fmt.sep}${n(e.units)} ${C.unitsLeftL}` : ''}</>}
+            {e.kind === 'idle' && <>{fmt.sep}{e.idleTo ? fill(C.until, { d: fmt.date(e.idleTo) }) : C.stillIdle}</>}
             {e.note && <span className="text-fg-3"> — {e.note}</span>}
             {e.voucherId && <> · <button type="button" className="text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${e.voucherId}`)}>{F.voucher}</button></>}
           </li>)}</ul></section>}

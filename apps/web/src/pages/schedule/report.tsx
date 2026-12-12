@@ -105,7 +105,7 @@ function ReportBody({ d, c, month }: { d: ScheduleData; c: CostData | null; mont
   );
   return (
     <article className="text-fg">
-      <p className="mb-3 text-xs text-fg-2">{fill(rp.period, { a: fmt.date(month.from), b: fmt.date(month.to) })} · {fill(rp.dataDate, { d: fmt.date(s.dataDate) })}</p>
+      <p className="mb-3 text-xs text-fg-2">{fill(rp.period, { a: fmt.date(month.from), b: fmt.date(month.to) })}{fmt.sep}{fill(rp.dataDate, { d: fmt.date(s.dataDate) })}</p>
 
       <H>{rp.s.summary}</H>
       <ul className="list-disc space-y-1 ps-5 text-sm">
@@ -186,7 +186,7 @@ function PeriodPanel({ projectId, d }: { projectId: string; d: ScheduleData & { 
     )}>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {p?.closedThrough ? <Badge tone="success">{fill(pr.closedThrough, { d: fmt.date(p.closedThrough) })}</Badge> : <span className="text-fg-2">{pr.open}</span>}
-        {(p?.history ?? []).length > 0 && <span className="text-2xs text-fg-3">{pr.history}: {p!.history.slice(0, 4).map((h) => `${fmt.date(h.closedThrough)} (${fill(pr.closedOn, { d: fmt.date(h.closedAt) })}${h.reopenedAt ? `، ${fill(pr.reopenedOn, { d: fmt.date(h.reopenedAt), r: h.reopenReason ?? '' })}` : ''})`).join(' · ')}</span>}
+        {(p?.history ?? []).length > 0 && <span className="text-2xs text-fg-3">{pr.history}: {p!.history.slice(0, 4).map((h) => `${fmt.date(h.closedThrough)} (${fill(pr.closedOn, { d: fmt.date(h.closedAt) })}${h.reopenedAt ? `، ${fill(pr.reopenedOn, { d: fmt.date(h.reopenedAt), r: h.reopenReason ?? '' })}` : ''})`).join(fmt.sep)}</span>}
       </div>
       <FormDialog open={closing} onOpenChange={setClosing} title={pr.close} description={pr.closeSub} submitLabel={pr.close} canSubmit={Boolean(through) && through <= (d.schedule?.dataDate ?? '')}
         onSubmit={async () => { await stepUp(() => api('POST', `/project-controls/projects/${projectId}/schedule/period/close`, { body: { through, ...(reason.trim() ? { reason: reason.trim() } : {}) } })); toast(fill(pr.closed, { d: fmt.date(through) })); invalidate('schedule'); }}>

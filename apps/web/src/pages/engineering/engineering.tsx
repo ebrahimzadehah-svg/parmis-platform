@@ -119,7 +119,7 @@ function HomeView({ projectId }: { projectId: string }) {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <KpiTile label={E.ind.inReview} value={<span data-figure="in-review">{fmt.num(i.inReview)}</span>} onClick={() => go('register')} />
             <KpiTile label={E.ind.ready} value={<span data-figure="ready">{fmt.num(i.ready)}</span>} onClick={() => go('transmittals')} />
-            <KpiTile label={E.ind.withClient} value={<span data-figure="with-client">{fmt.num(i.withClient)}</span>} sub={i.overdueAnswers ? `${fmt.num(i.overdueAnswers)} · ${E.ind.overdue}` : undefined} tone={i.overdueAnswers ? 'danger' : undefined} onClick={() => go('transmittals')} />
+            <KpiTile label={E.ind.withClient} value={<span data-figure="with-client">{fmt.num(i.withClient)}</span>} sub={i.overdueAnswers ? `${fmt.num(i.overdueAnswers)}${fmt.sep}${E.ind.overdue}` : undefined} tone={i.overdueAnswers ? 'danger' : undefined} onClick={() => go('transmittals')} />
             <KpiTile label={E.ind.openComments} value={<span data-figure="comments">{fmt.num(i.openComments)}</span>} sub={i.overdueComments ? fill(E.ind.overdueComments, { n: fmt.num(i.overdueComments) }) : undefined} tone={i.overdueComments ? 'warning' : undefined} onClick={() => go('comments')} />
           </div>
           {i.documents === 0 ? <Panel><EmptyState title={E.none}>{d.can.manage && <Button size="sm" onClick={() => go('register')}><Plus className="size-3.5" />{E.newDoc}</Button>}</EmptyState></Panel> : (
@@ -131,7 +131,7 @@ function HomeView({ projectId }: { projectId: string }) {
                 </div>
               </Panel>
               <section className={cn(card, 'flex flex-col gap-5 p-5')} data-eng-ring>
-                <RingGauge value={i.progress} ariaValue={i.progress === null ? '—' : fmt.pct(i.progress)} label={E.ind.progress} note={i.unweighted ? `${fill(E.ind.progressNote, { n: fmt.num(i.documents) })} · ${fill(E.unweighted, { n: fmt.num(i.unweighted) })}` : fill(E.ind.progressNote, { n: fmt.num(i.documents) })} />
+                <RingGauge value={i.progress} ariaValue={i.progress === null ? '—' : fmt.pct(i.progress)} label={E.ind.progress} note={i.unweighted ? `${fill(E.ind.progressNote, { n: fmt.num(i.documents) })}${fmt.sep}${fill(E.unweighted, { n: fmt.num(i.unweighted) })}` : fill(E.ind.progressNote, { n: fmt.num(i.documents) })} />
                 <dl className="mt-auto divide-y divide-line border-t border-line text-[13px]">
                   <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{E.ind.forConstruction}</dt><dd className="num font-[510] text-fg" data-figure="construction">{fmt.num(i.forConstruction)}</dd></div>
                   <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{E.ind.late}</dt><dd className={cn('num font-[510]', i.late ? 'text-warning' : 'text-fg')}>{fmt.num(i.late)}</dd></div>
@@ -308,7 +308,7 @@ function ImportDialog({ projectId, onClose }: { projectId: string; onClose: () =
       {err && <Alert>{err}</Alert>}
       {preview && (
         <div className="grid gap-2 text-sm" data-import-preview>
-          <p><span className="num font-semibold" data-will-create>{fmt.num(preview.willCreate.length)}</span> {E.importNew} · <span className="num" data-exists>{fmt.num(preview.exists.length)}</span> {E.importExists} · <span className={cn('num', issues.length && 'text-danger')} data-issues>{fmt.num(issues.length)}</span> {E.importIssues}</p>
+          <p><span className="num font-semibold" data-will-create>{fmt.num(preview.willCreate.length)}</span> {E.importNew}{fmt.sep}<span className="num" data-exists>{fmt.num(preview.exists.length)}</span> {E.importExists}{fmt.sep}<span className={cn('num', issues.length && 'text-danger')} data-issues>{fmt.num(issues.length)}</span> {E.importIssues}</p>
           {issues.length > 0 && <ul className="max-h-48 overflow-auto rounded-lg border border-line text-xs" data-issue-list>{issues.map((i, k) => <li key={k} className="border-b border-line px-2 py-1 last:border-0">{fill(E.importRow, { n: fmt.num(i.row) })}: {(E.importCodes as Record<string, string>)[i.code] ?? i.code}</li>)}</ul>}
         </div>
       )}

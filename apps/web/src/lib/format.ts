@@ -13,6 +13,11 @@ export function toInstant(v: string | Date | null | undefined): Date | null {
 
 const LOCALE: Record<Lang, string> = { fa: 'fa-IR', en: 'en-GB', fr: 'fr-FR' };
 
+/* The separator between items of a line that holds numbers, dates or sizes (DEF-141): in Persian the middle dot « · » next
+   to Persian digits reads as the Persian zero «۰» («۲ · روز» seen as «۲۰ روز»), so Persian takes its own comma «، ».
+   Between plain words the middle dot stays. */
+export const sepOf = (lang: Lang | string): string => (lang === 'fa' ? '، ' : ' · ');
+
 export function makeFmt(lang: Lang, now: () => number = Date.now) {
   const loc = LOCALE[lang];
   const cal = lang === 'fa' ? 'fa-IR-u-ca-persian' : loc;
@@ -35,6 +40,8 @@ export function makeFmt(lang: Lang, now: () => number = Date.now) {
   const dash = '—';
   return {
     lang,
+    /* list separator next to numbers and dates (DEF-141) */
+    sep: sepOf(lang),
     num: (v: number) => n0.format(v),
     /* an exact decimal string (an amount from the server or the domain rules), grouped in the reader's digits with its own
        decimals, never through a floating-point number (F-9f, AUD-008 POS-04) */

@@ -52,7 +52,7 @@ export function LoansView({ e }: { e: Entity }) {
                 <Fragment key={l.id}>
                   <tr className="[&>td]:px-3 [&>td]:py-1.5 align-top" data-loan={l.number}>
                     <td><button type="button" className="font-mono text-xs hover:underline" onClick={() => setOpen(open === l.id ? null : l.id)} aria-expanded={open === l.id}>{l.number}</button>
-                      <span className="block text-2xs text-fg-2">{L.kinds[l.kind]} · {l.lender ?? l.partyCode ?? l.bank.name} · {fmt.num(Number(l.ratePct))}% · {L.methods[l.method]}</span></td>
+                      <span className="block text-2xs text-fg-2">{L.kinds[l.kind]}{fmt.sep}{l.lender ?? l.partyCode ?? l.bank.name}{fmt.sep}{fmt.num(Number(l.ratePct))}%{fmt.sep}{L.methods[l.method]}</span></td>
                     <td className="num">{fmt.num(Number(l.principal))}<span className="block text-2xs text-fg-2">{fmt.num(l.count)} × {fmt.num(l.everyMonths)}</span></td>
                     <td className="num font-semibold" data-left>{fmt.num(Number(l.left))}</td>
                     <td className="num">{l.state === 'settled' ? <Badge tone="success">{L.settled}</Badge> : l.next ? <>{fmt.date(l.next.dueOn)}<span className="block text-2xs text-fg-2" data-next-total>{fmt.num(Number(l.next.total))}</span></> : '—'}

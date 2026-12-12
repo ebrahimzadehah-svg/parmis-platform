@@ -119,7 +119,7 @@ function MemberDetail({ member, roles, all }: { member: Member; roles: Role[]; a
               <li key={a.id} className="flex items-start gap-2 px-3 py-2 text-sm">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{role(a.roleKey) ? roleName(role(a.roleKey)!.name, lang, a.roleKey) : a.roleKey}</div>
-                  <div className="text-xs text-fg-2">{(t.members.scopes as Record<string, string>)[a.scope.type] ?? a.scope.type}{a.scope.includeDescendants ? ` · ${t.members.includeDescendants}` : ''}{a.binding === 'member-of' ? ` · ${t.members.bindingMemberOf}` : ''} · {a.validTo ? `${t.members.validTo} ${fmt.date(a.validTo)}` : t.members.permanent}</div>
+                  <div className="text-xs text-fg-2">{(t.members.scopes as Record<string, string>)[a.scope.type] ?? a.scope.type}{a.scope.includeDescendants ? `${fmt.sep}${t.members.includeDescendants}` : ''}{a.binding === 'member-of' ? `${fmt.sep}${t.members.bindingMemberOf}` : ''}{fmt.sep}{a.validTo ? `${t.members.validTo} ${fmt.date(a.validTo)}` : t.members.permanent}</div>
                   {a.reason && <div className="mt-0.5 text-xs text-fg-3">{a.reason}</div>}
                 </div>
                 {can('company-core.role.assign') && <Button size="icon-sm" variant="ghost" aria-label={t.members.revoke} onClick={() => setRevoking(a)}><Trash2 className="size-4" /></Button>}

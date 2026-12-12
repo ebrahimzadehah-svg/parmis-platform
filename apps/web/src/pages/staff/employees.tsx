@@ -47,7 +47,7 @@ export function EmployeesPage() {
                       <td className="num">{e.hireDate ? fmt.date(e.hireDate) : '—'}</td>
                       <td>{e.userId ? <Badge tone="info">{E.hasAccount}</Badge> : <Badge tone="neutral">{E.noAccount}</Badge>}</td>
                       <td>{nameOf(e.managerUserId)}</td>
-                      <td><Badge tone={e.status === 'active' ? 'success' : 'neutral'}>{E.statuses[e.status]}{e.endDate ? ` · ${fmt.date(e.endDate)}` : ''}</Badge></td>
+                      <td><Badge tone={e.status === 'active' ? 'success' : 'neutral'}>{E.statuses[e.status]}{e.endDate ? `${fmt.sep}${fmt.date(e.endDate)}` : ''}</Badge></td>
                       <td className="text-end">{d.canManage && e.status === 'active' && <span className="inline-flex gap-1">
                         <Button size="sm" variant="ghost" onClick={() => setEditing(e)}>{E.edit}</Button>
                         {!e.userId && <Button size="sm" variant="ghost" onClick={() => setEnding(e)}>{E.end}</Button>}

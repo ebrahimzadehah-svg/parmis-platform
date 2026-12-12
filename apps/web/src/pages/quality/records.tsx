@@ -54,8 +54,8 @@ export function ChecklistsView({ base }: { base: string }) {
           <ul className="divide-y divide-line">{d.checklists.map((c) => (
             <li key={c.id}><a href={`#/quality/checklist/${c.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-2/60">
               <span className="num text-xs text-fg-2" dir="ltr">{c.number ?? '—'}</span><span className="flex-1">{c.title}{c.workLabel && <span className="text-2xs text-fg-2"> · {c.workLabel}</span>}</span>
-              <span className="text-2xs text-fg-2">{d.names[c.createdBy] ?? ''}{c.createdAt && ` · ${fmt.date(c.createdAt.slice(0, 10))}`}</span>
-              {c.state === 'draft' ? <Badge tone="neutral">{q.draft}</Badge> : c.state === 'void' ? <Badge tone="neutral">{q.voidState}</Badge> : <Badge tone={c.result === 'pass' ? 'success' : 'danger'}>{q.checkResults[c.result!]}{c.score !== null && ` · ${fmt.num(c.score)}%`}</Badge>}
+              <span className="text-2xs text-fg-2">{d.names[c.createdBy] ?? ''}{c.createdAt && `${fmt.sep}${fmt.date(c.createdAt.slice(0, 10))}`}</span>
+              {c.state === 'draft' ? <Badge tone="neutral">{q.draft}</Badge> : c.state === 'void' ? <Badge tone="neutral">{q.voidState}</Badge> : <Badge tone={c.result === 'pass' ? 'success' : 'danger'}>{q.checkResults[c.result!]}{c.score !== null && `${fmt.sep}${fmt.num(c.score)}%`}</Badge>}
             </a></li>))}</ul>
         )}
         {open && <NewChecklistDialog base={base} templates={d.templates} onClose={() => setOpen(false)} />}
@@ -116,7 +116,7 @@ function ChecklistForm({ d }: { d: ChecklistDetail }) {
     <div className="flex flex-col gap-4 pt-5">
       <CaseHero className="mb-0" reference={d.number ?? `v${d.templateVersion}`} title={d.title} tone={ev.result === 'pass' ? 'success' : 'danger'}
         kicker={<>{[d.workLabel, d.location].filter(Boolean).join(' · ')}{d.number && <> · v{d.templateVersion}</>}</>}
-        chips={<Badge tone={ev.result === 'pass' ? 'success' : 'danger'}>{q.checkResults[ev.result]}{ev.score !== null && ` · ${fmt.num(ev.score)}%`}</Badge>} />
+        chips={<Badge tone={ev.result === 'pass' ? 'success' : 'danger'}>{q.checkResults[ev.result]}{ev.score !== null && `${fmt.sep}${fmt.num(ev.score)}%`}</Badge>} />
       {d.state === 'void' && <Alert tone="warning">{fill(q.voided, { r: d.voidReason ?? '' })}</Alert>}
       {d.state === 'submitted' && <Alert tone="info">{fill(q.submittedBy, { p: d.names[d.submittedBy ?? ''] ?? '—', d: d.submittedAt ? fmt.dateTime(d.submittedAt) : '' })}</Alert>}
       {d.sections.map((s, si) => (
@@ -175,7 +175,7 @@ export function AuditsView({ base, company }: { base: string; company?: boolean 
           <ul className="divide-y divide-line">{d.items.map((x) => (
             <li key={x.id}><a href={`#/quality/audit/${x.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-2/60">
               <span className="num text-xs text-fg-2" dir="ltr">{x.number}</span><span className="flex-1 font-medium">{x.title}{x.standard && <span className="ms-1 text-2xs font-normal text-fg-2">{x.standard}</span>}</span>
-              <span className="text-2xs text-fg-2">{fmt.date(x.plannedOn)} · {x.auditor ? d.names[x.auditor] : x.auditorName}</span>
+              <span className="text-2xs text-fg-2">{fmt.date(x.plannedOn)}{fmt.sep}{x.auditor ? d.names[x.auditor] : x.auditorName}</span>
               {(x.findings.major + x.findings.minor + x.findings.other) > 0 && <span className="text-2xs">{x.findings.major > 0 && <Badge tone="danger">{fmt.num(x.findings.major)}</Badge>} {x.findings.minor > 0 && <Badge tone="warning">{fmt.num(x.findings.minor)}</Badge>}</span>}
               <Badge tone={AUDIT_TONE[x.state]}>{q.auditStates[x.state]}</Badge>
             </a></li>))}</ul>
@@ -232,7 +232,7 @@ export function AuditPage({ id }: { id: string }) {
       <Loaded r={r}>{(d) => (
         <div className="flex flex-col gap-4 pt-5">
           <CaseHero className="mb-0" reference={d.number} title={d.title} tone={d.state === 'closed' ? 'success' : d.state === 'cancelled' ? 'neutral' : 'accent'}
-            kicker={<>{d.standard && `${d.standard} · `}{d.place.name || q.company} · {fmt.date(d.plannedOn)}</>}
+            kicker={<>{d.standard && `${d.standard}${fmt.sep}`}{d.place.name || q.company}{fmt.sep}{fmt.date(d.plannedOn)}</>}
             chips={<Badge tone={AUDIT_TONE[d.state]}>{q.auditStates[d.state]}</Badge>}
             facts={<>
               <HeroFact label={q.auditor}>{d.auditor ? d.names[d.auditor] : d.auditorName}</HeroFact>
@@ -330,7 +330,7 @@ export function ReceivingView({ base }: { base: string }) {
             <ul className="divide-y divide-line">{d.receiving.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                 <span className="num text-xs text-fg-2" dir="ltr">{x.number}</span>
-                <span className="flex-1"><span className="font-medium">{x.material}</span> · {x.supplier}{x.quantity !== null && <span className="text-2xs text-fg-2"> · {fmt.num(x.quantity)} {x.unit}</span>}{x.poRef && <span className="text-2xs text-fg-2" dir="ltr"> · {x.poRef}</span>}</span>
+                <span className="flex-1"><span className="font-medium">{x.material}</span>{fmt.sep}{x.supplier}{x.quantity !== null && <span className="text-2xs text-fg-2">{fmt.sep}{fmt.num(x.quantity)} {x.unit}</span>}{x.poRef && <span className="text-2xs text-fg-2" dir="ltr">{fmt.sep}{x.poRef}</span>}</span>
                 {x.certificateRequired && <Badge tone="neutral">{q.certificate}{x.certificateRef && `: ${x.certificateRef}`}</Badge>}
                 {x.result ? <Badge tone={RES_TONE[x.result]}>{(q.receivingResults as Record<string, string>)[x.result]}</Badge> : <Badge tone="warning">{q.waiting}</Badge>}
                 {x.ncrId && <a className="text-xs text-accent hover:underline" href={`#/quality/ncr/${x.ncrId}`}>NCR</a>}
@@ -401,7 +401,7 @@ export function CopqTile({ base }: { base: string }) {
   const { t, fmt } = useT();
   const r = useRecords(base);
   const entries = Object.entries(r.data?.copq ?? {});
-  return <KpiTile label={t.quality.copq} value={entries.length ? entries.map(([c, v]) => `${fmt.num(v)} ${c}`).join(' · ') : '—'} sub={t.quality.copqSub} />;
+  return <KpiTile label={t.quality.copq} value={entries.length ? entries.map(([c, v]) => `${fmt.num(v)} ${c}`).join(fmt.sep) : '—'} sub={t.quality.copqSub} />;
 }
 
 /* ---------------------------------------------------------------- the company: overview, template library, its audits */
@@ -458,7 +458,7 @@ function QualityOverview() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <KpiTile label={Q.ftp} value={<span data-figure="ftp">{ftp === null ? '—' : fmt.pct(ftp)}</span>} sub={fill(Q.ftpNote, { n: fmt.num(inspections) })} />
             <KpiTile label={Q.awaiting} value={<span data-figure="awaiting">{fmt.num(awaiting)}</span>} />
-            <KpiTile label={Q.ncrOpen} value={<span data-figure="ncr">{fmt.num(ncrOpen)}</span>} sub={critical ? `${fmt.num(critical)} · ${Q.critical}` : undefined} tone={critical ? 'danger' : undefined} />
+            <KpiTile label={Q.ncrOpen} value={<span data-figure="ncr">{fmt.num(ncrOpen)}</span>} sub={critical ? `${fmt.num(critical)}${fmt.sep}${Q.critical}` : undefined} tone={critical ? 'danger' : undefined} />
             <KpiTile label={Q.punchOpen} value={<span data-figure="punch">{punch.map((x) => fmt.num(x)).join(' / ')}</span>} />
           </div>
           {list.length === 0 ? <Panel><p className="text-sm text-fg-2" data-quality-empty>{Q.none}</p></Panel> : (
@@ -525,7 +525,7 @@ function TemplateLibrary() {
         {d.items.length === 0 ? <EmptyState title={q.noTemplates} hint={t.library.fromLibraryHint}><FromLibraryButton category="checklist" variant="primary" /></EmptyState> : (
           <ul className="divide-y divide-line">{d.items.map((x) => (
             <li key={x.id} className={cn('flex flex-wrap items-center gap-2 px-3 py-2 text-sm', x.status === 'retired' && 'opacity-60')}>
-              <span className="flex-1 font-medium">{x.name}<span className="ms-2 text-2xs font-normal text-fg-2">v{x.version}{x.updatedAt && ` · ${fmt.date(x.updatedAt.slice(0, 10))}`}</span></span>
+              <span className="flex-1 font-medium">{x.name}<span className="ms-2 text-2xs font-normal text-fg-2">v{x.version}{x.updatedAt && `${fmt.sep}${fmt.date(x.updatedAt.slice(0, 10))}`}</span></span>
               {x.tags.map((g) => <span key={g} className="rounded bg-surface-2 px-1.5 py-0.5 text-2xs text-fg-2">{g}</span>)}
               {x.status === 'retired' && <Badge tone="neutral">{q.retired}</Badge>}
               {d.can.manage && <Button size="icon-sm" variant="ghost" aria-label={t.common.edit} onClick={() => navigate(`/quality/template/${x.id}`)}><Pencil className="size-3.5" /></Button>}

@@ -46,7 +46,7 @@ export function ReportPage({ id }: { id: string }) {
   const { t, fmt } = useT();
   const r = useResource((signal) => api<Detail>('GET', `/site/reports/${id}`, { signal }), [id], ['site', 'inbox']);
   return (
-    <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, ...(r.data ? [{ label: t.site.tab, path: `/p/${r.data.projectId}?tab=daily` }] : []), { label: r.data ? (r.data.number ?? `${r.data.unitName} · ${fmt.date(r.data.date)}`) : '…' }]}>
+    <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, ...(r.data ? [{ label: t.site.tab, path: `/p/${r.data.projectId}?tab=daily` }] : []), { label: r.data ? (r.data.number ?? `${r.data.unitName}${fmt.sep}${fmt.date(r.data.date)}`) : '…' }]}>
       <Loaded r={r}>{(d) => <Report key={`${d.id}-${d.version}`} d={d} reload={r.reload} />}</Loaded>
     </Shell>
   );
@@ -125,7 +125,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
       <PageHeader title={`${d.unitName} — ${fmt.date(d.date)}`} sub={<span className="inline-flex flex-wrap items-center gap-2">
         {d.number && <span className="num font-medium text-fg" dir="ltr">{d.number}</span>}{d.seq > 1 && <span>{fill(t.site.seqN, { n: fmt.num(d.seq) })}</span>}
         <span>{t.site.author}: {d.names[d.author] ?? '—'}</span>
-        <span>{fill(t.site.peopleN, { n: fmt.num(summary.people) })} · {fill(t.site.kpi.manHours, { n: fmt.num(summary.manHours) })}</span>
+        <span>{fill(t.site.peopleN, { n: fmt.num(summary.people) })}{fmt.sep}{fill(t.site.kpi.manHours, { n: fmt.num(summary.manHours) })}</span>
         {edit && <span className="text-xs">{saving ? t.common.saving : dirty ? t.forms.notSaved : t.site.allSaved}</span>}
       </span>}>
         <Badge tone={REPORT_TONE[d.status]}>{t.site.statuses[d.status]}</Badge>
@@ -638,7 +638,7 @@ function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportCo
   return (
     <PrintDocument title={t.site.printTitle} subtitle={<>{o?.project.code} — {o?.project.name}<br />{d.unitName}</>} entityId={entityId} reference={d.number}
       meta={[{ label: t.site.number, value: d.number, ltr: true }, { label: t.site.date, value: fmt.date(d.date) }, { label: t.site.status, value: t.site.statuses[d.status] }]}>
-      <p className="py-1">{t.site.kpi.people}: {fmt.num(s.people)} · {t.site.manHoursLabel}: {fmt.num(s.manHours)} · {t.site.kpi.stoppage}: {fmt.num(s.stoppageHours)} · {t.site.weather}: {c.conditions.weather ? t.site.weathers[c.conditions.weather] : '—'}</p>
+      <p className="py-1">{t.site.kpi.people}: {fmt.num(s.people)}{fmt.sep}{t.site.manHoursLabel}: {fmt.num(s.manHours)}{fmt.sep}{t.site.kpi.stoppage}: {fmt.num(s.stoppageHours)}{fmt.sep}{t.site.weather}: {c.conditions.weather ? t.site.weathers[c.conditions.weather] : '—'}</p>
       {c.work.length > 0 && <><h3 className="mt-2 font-bold">{t.site.sec.work}</h3>
         <table className="w-full border-collapse"><thead><tr className={th}><th>#</th><th>{t.site.work}</th><th>{t.site.quantity}</th><th>{t.site.kind}</th><th>{t.site.foreman}</th><th>{t.site.hours}</th></tr></thead>
           <tbody>{c.work.map((w, i) => { const it = w.workItemId ? items.get(w.workItemId) : null; return (
@@ -675,7 +675,7 @@ export function DayPrintPage({ projectId, date }: { projectId: string; date: str
       <Loaded r={day}>{(d) => (
         <PrintDocument id="pax-print-day" onScreen title={t.site.dayTitle} subtitle={<>{o.data?.project.code} — {o.data?.project.name}</>} entityId={dayEntity}
           meta={[{ label: t.site.date, value: fmt.date(date) }]}>
-          <p className="py-2 text-sm">{t.site.kpi.people}: {fmt.num(Number(d.totals.people))} · {t.site.manHoursLabel}: {fmt.num(Number(d.totals.manHours))} · {t.site.kpi.equipment}: {fmt.num(Number(d.totals.equipment))} · {t.site.kpi.stoppage}: {fmt.num(Number(d.totals.stoppageHours))} · {t.site.incidents}: {fmt.num(Number(d.totals.incidents))}</p>
+          <p className="py-2 text-sm">{t.site.kpi.people}: {fmt.num(Number(d.totals.people))}{fmt.sep}{t.site.manHoursLabel}: {fmt.num(Number(d.totals.manHours))}{fmt.sep}{t.site.kpi.equipment}: {fmt.num(Number(d.totals.equipment))}{fmt.sep}{t.site.kpi.stoppage}: {fmt.num(Number(d.totals.stoppageHours))}{fmt.sep}{t.site.incidents}: {fmt.num(Number(d.totals.incidents))}</p>
           <table className="w-full border-collapse text-sm">
             <thead><tr className="[&>th]:border [&>th]:border-black [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>{t.site.unit}</th><th>{t.site.number}</th><th>{t.site.author}</th><th>{t.site.kpi.people}</th><th>{t.site.manHoursLabel}</th><th>{t.site.status}</th></tr></thead>
             <tbody>{d.units.flatMap((u) => (u.reports.length ? u.reports : [null]).map((x, i) => (

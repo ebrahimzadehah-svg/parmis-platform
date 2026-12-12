@@ -63,7 +63,7 @@ export function NetworkView({ rows, results, kids, sel, setSel, rtl }: { rows: N
           return (
             <g key={r.id} transform={`translate(${X(p.x, BW)} ${p.y})`} onClick={() => setSel(r.id)} className="cursor-pointer">
               <rect width={BW} height={BH} rx={r.milestone ? 18 : 6} fill="var(--surface)" stroke={sel === r.id ? 'var(--accent)' : crit ? 'var(--danger)' : 'var(--line-strong)'} strokeWidth={sel === r.id || crit ? 2 : 1} />
-              <text x={BW / 2} y={15} textAnchor="middle" fontSize="10" fill="var(--fg-2)" direction="ltr">{r.code}{res && !res.summary ? ` · ${r.milestone ? '◆' : `${fmt.num(res.durationDays)} ${t.report.days}`}` : ''}</text>
+              <text x={BW / 2} y={15} textAnchor="middle" fontSize="10" fill="var(--fg-2)" direction="ltr">{r.code}{res && !res.summary ? `${fmt.sep}${r.milestone ? '◆' : `${fmt.num(res.durationDays)} ${t.report.days}`}` : ''}</text>
               <text x={BW / 2} y={32} textAnchor="middle" fontSize="11.5" fontWeight={600} fill={crit ? 'var(--danger)' : 'var(--fg)'}>{r.name.length > 24 ? `${r.name.slice(0, 23)}…` : r.name}<title>{r.name}</title></text>
               <line x1={8} x2={BW - 8} y1={42} y2={42} stroke="var(--line)" />
               <text x={10} y={58} fontSize="10" fill="var(--fg-2)">{res ? fmt.date(res.earlyStart) : ''}</text>

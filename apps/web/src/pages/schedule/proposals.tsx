@@ -130,7 +130,7 @@ function Proposals({ projectId, d }: { projectId: string; d: Data }) {
                     <td className="text-xs"><Badge tone={x.source === 'site' ? 'info' : 'neutral'}>{P.sources[x.source]}</Badge> <span className="text-fg-2">{ref(x)}</span></td>
                     <td className="num text-end text-xs">{pct(x.previous)} → {pct(x.percent)}</td>
                     <td className="text-xs"><Badge tone={x.state === 'rejected' ? 'danger' : 'success'}>{P.states[x.state as 'approved' | 'rejected' | 'auto']}</Badge>{x.note && <span className="ms-2 text-fg-2">{x.note}</span>}</td>
-                    <td className="text-xs text-fg-2">{x.decidedBy ? d.names[x.decidedBy] ?? '' : ''}{x.decidedAt && <span className="num"> · {fmt.dateTime(x.decidedAt)}</span>}</td>
+                    <td className="text-xs text-fg-2">{x.decidedBy ? d.names[x.decidedBy] ?? '' : ''}{x.decidedAt && <span className="num">{fmt.sep}{fmt.dateTime(x.decidedAt)}</span>}</td>
                   </tr>
                 ))}
               </tbody>
