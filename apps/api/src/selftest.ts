@@ -5164,12 +5164,17 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const { id: w2 } = await inv.saveWarehouse(ctxOf(mgr), null, { legalEntityId: le, projectId: pA, code: 'wh2', name: 'Site store', kind: 'site' });
     const outsiderSees = await slug(inv.stock(ctxOf(outsider), w1));
     const dv = async (id: string) => (await inv.document(ctxOf(mgr), id)).document.version;
-    const post = async (u: string, b: Parameters<typeof inv.createDocument>[1]) => { const { id } = await inv.createDocument(ctxOf(u), b); return { id, ...(await inv.post(ctxOf(u), id, await dv(id))) }; };
+    /* DEF-145 (INV-10): a receipt without an order is drafted by the storekeeper and posted by someone else (the inventory manager here) */
+    const post = async (u: string, b: Parameters<typeof inv.createDocument>[1]) => { const { id } = await inv.createDocument(ctxOf(u), b); const poster = b.kind === 'receipt' && !b.orderId && u === keeper ? mgr : u; return { id, ...(await inv.post(ctxOf(poster), id, await dv(id))) }; };
     const lineSet = (v: { lines: { account: string; debit: string; credit: string }[] } | null) => (v?.lines ?? []).map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join();
     const noReason = await slug(inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-06-01', lines: [{ itemId: cem, qty: 100, unitCost: 10 }] }));
     const r1 = await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-01', partyName: 'Supplier A', reason: 'Opening purchase before procurement', lines: [{ itemId: cem, qty: 100, unitCost: 10 }] });
     await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-06-02', reason: 'Second purchase', lines: [{ itemId: cem, qty: 100, unitCost: 14 }] });
     const vr1 = r1.voucherId ? await fin.voucher(ctxOf(acc), r1.voucherId) : null;
+    const own = await inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-06-02', reason: 'Local purchase', lines: [{ itemId: cem, qty: 1, unitCost: 10 }] });
+    const ownPost = await slug(inv.post(ctxOf(keeper), own.id, await dv(own.id)));
+    await inv.cancelDraft(ctxOf(keeper), own.id, await dv(own.id));
+    record('inventory (internal audit INV-10, DEF-145): the storekeeper may not post his own receipt without an order; the inventory manager posts it', ownPost === 'permission-denied', ownPost);
     const i1 = await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-06-03', projectId: pA, lines: [{ itemId: cem, qty: 50 }] });
     const vi1 = i1.voucherId ? await fin.voucher(ctxOf(acc), i1.voucherId) : null;
     const s1 = await inv.stock(ctxOf(keeper), w1);
