@@ -13,7 +13,7 @@ import { FormDialog, SelectField, TextField } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 
-type CertState = 'valid' | 'warn-30' | 'warn-7' | 'expired';
+type CertState = 'valid' | 'warn-30' | 'warn-7' | 'expired' | 'superseded';
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean }
 interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
 interface Places { entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
@@ -27,7 +27,7 @@ interface Card {
   readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
 }
 
-const CERT_TONE: Record<CertState, Tone> = { valid: 'success', 'warn-30': 'warning', 'warn-7': 'warning', expired: 'danger' };
+const CERT_TONE: Record<CertState, Tone> = { valid: 'success', 'warn-30': 'warning', 'warn-7': 'warning', expired: 'danger', superseded: 'neutral' };
 const STATUS_TONE: Record<string, Tone> = { available: 'neutral', assigned: 'accent', down: 'danger' };
 const PM_TONE: Record<string, Tone> = { ok: 'success', 'due-soon': 'warning', due: 'danger' };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -101,7 +101,7 @@ export function MachinePage({ id }: { id: string }) {
   const E = t.eqp;
   const r = useResource((signal) => api<Card>('GET', `/equipment/machines/${id}`, { signal }), [id], ['equipment']);
   const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
-  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | { close: Card['workOrders'][number] }>(null);
+  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | { close: Card['workOrders'][number] }>(null);
   const m = r.data?.machine;
   return (
     <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
@@ -115,6 +115,7 @@ export function MachinePage({ id }: { id: string }) {
               facts={<><HeroFact label={E.meter}>{fmt.qty(c.machine.meter)} {(E.units as Record<string, string>)[c.machine.meterUnit] ?? ''}</HeroFact><HeroFact label={E.assignedTo}>{active?.project ?? '—'}</HeroFact><HeroFact label={E.ownership}>{(E.ownerships as Record<string, string>)[c.machine.ownership] ?? c.machine.ownership}</HeroFact></>}
               actions={<div className="flex flex-wrap gap-2">
                 {c.can.manage && !active && <Button size="sm" onClick={() => setDlg('assign')} data-assign><Truck className="size-3.5" />{E.assign}</Button>}
+                {c.can.manage && active && <Button size="sm" variant="ghost" onClick={() => setDlg('end')} data-end-assignment>{E.endAssignment}</Button>}
                 {c.can.usage && active && <Button size="sm" onClick={() => setDlg('usage')} data-record-usage><CalendarClock className="size-3.5" />{E.recordUsage}</Button>}
                 {c.can.usage && <Button size="sm" variant="secondary" onClick={() => setDlg('meter')} data-read-meter><Gauge className="size-3.5" />{E.readMeter}</Button>}
                 {c.can.maint && <Button size="sm" variant="ghost" onClick={() => setDlg('wo')} data-open-wo><Wrench className="size-3.5" />{E.openWo}</Button>}
@@ -171,6 +172,7 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
             {dlg === 'permit' && <PermitDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg === 'end' && active && <EndDialog assignmentId={active.id} from={active.from} onClose={() => setDlg(null)} />}
             {dlg && typeof dlg === 'object' && <CloseWoDialog wo={dlg.close} onClose={() => setDlg(null)} />}
           </>);
         }}</Loaded>
@@ -301,6 +303,20 @@ function PermitDialog({ machineId, onClose }: { machineId: string; onClose: () =
       onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/permit`, { body: { reason: reason.trim(), until } }); onClose(); })}>
       <TextField label={E.permitReason} value={reason} onChange={setReason} maxLength={500} />
       <TextField label={E.permitUntil} type="date" value={until} onChange={setUntil} dir="ltr" />
+    </FormDialog>
+  );
+}
+
+/* EQP-UI1: an assignment ends on a day; until then the machine stays there */
+function EndDialog({ assignmentId, from, onClose }: { assignmentId: string; from: string; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [to, setTo] = useState(today());
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.endAssignment} submitLabel={E.endAssignment} canSubmit={!!to && to >= from}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/assignments/${assignmentId}/end`, { body: { to } }); onClose(); })}>
+      <TextField label={E.endOn} type="date" value={to} onChange={setTo} dir="ltr" hint={E.endHint} />
     </FormDialog>
   );
 }

@@ -5,21 +5,24 @@
    hours; idle at the contract's share of the rate; a minimum of units per period where the contract sets one. */
 export interface RateBand { from: string; rate: number; idlePct: number }
 export interface UsageDay { day: string; work: number; idle: number }
-export function hireCharge(days: readonly UsageDay[], bands: readonly RateBand[], opts: { minimumUnits?: number; dp?: number } = {}): { amount: number; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[] } {
+export function hireCharge(days: readonly UsageDay[], bands: readonly RateBand[], opts: { minimumUnits?: number; dp?: number; unit?: 'hour' | 'day' } = {}): { amount: number; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[]; unrated: number } {
   const sorted = [...bands].sort((a, b) => a.from.localeCompare(b.from));
   const bandOf = (d: string) => [...sorted].reverse().find((b) => b.from <= d) ?? null;
   const dp = opts.dp ?? 0;
   const r = (x: number) => Math.round((x + Math.sign(x) * 1e-9) * 10 ** dp) / 10 ** dp;
   const by = new Map<string, { b: RateBand; work: number; idle: number }>();
-  for (const u of days) { const b = bandOf(u.day); if (!b) continue; const cur = by.get(b.from) ?? { b, work: 0, idle: 0 }; cur.work += u.work; cur.idle += u.idle; by.set(b.from, cur); }
+  let unrated = 0;
+  for (const u of days) { const b = bandOf(u.day); if (!b) { unrated += u.work + u.idle; continue; } const cur = by.get(b.from) ?? { b, work: 0, idle: 0 }; cur.work += u.work; cur.idle += u.idle; by.set(b.from, cur); }
   const lines = [...by.values()].map(({ b, work, idle }) => { const idleRate = (b.rate * b.idlePct) / 100; return { from: b.from, work, idle, rate: b.rate, idleRate, amount: r(work * b.rate + idle * idleRate) }; });
   let amount = r(lines.reduce((s, l) => s + l.amount, 0));
-  /* a minimum (scenario F, a hired machine): the units worked never count below it, at the latest rate */
+  /* a minimum (scenario F, a hired machine): never less than the minimum units at the latest rate (EQP-08: the larger
+     of the two, the units in the rate's own unit: hours worked for an hourly rate, days worked for a daily one) */
   if (opts.minimumUnits && sorted.length) {
-    const units = days.filter((d) => d.work > 0).length;
-    if (units < opts.minimumUnits) amount = r(opts.minimumUnits * sorted.at(-1)!.rate);
+    const units = (opts.unit ?? 'day') === 'hour' ? days.reduce((s, d) => s + d.work, 0) : days.filter((d) => d.work > 0).length;
+    if (units < opts.minimumUnits) amount = Math.max(amount, r(opts.minimumUnits * sorted.at(-1)!.rate));
   }
-  return { amount, lines };
+  /* EQP-09: usage before the first band is not dropped silently */
+  return { amount, lines, unrated };
 }
 
 /* ---------------------------------------------------------------- meter readings (scenario C) */
@@ -50,7 +53,23 @@ export function certState(validUntil: string, today: string): CertState {
   const days = Math.round((Date.parse(`${validUntil}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
   return days < 0 ? 'expired' : days <= 7 ? 'warn-7' : days <= 30 ? 'warn-30' : 'valid';
 }
-export const assignBlocked = (certs: readonly { validUntil: string }[], today: string, safetyPermission: boolean) => !safetyPermission && certs.some((c) => certState(c.validUntil, today) === 'expired');
+/* EQP-01: each kind is judged by its latest certificate (a renewal supersedes the expired one) */
+export function currentCerts<T extends { kind: string; validUntil: string }>(certs: readonly T[]): T[] {
+  const by = new Map<string, T>();
+  for (const c of certs) { const k = c.kind.trim().toLowerCase(); const cur = by.get(k); if (!cur || c.validUntil > cur.validUntil) by.set(k, c); }
+  return [...by.values()];
+}
+export const assignBlocked = (certs: readonly { kind: string; validUntil: string }[], day: string, safetyPermission: boolean) => !safetyPermission && currentCerts(certs).some((c) => certState(c.validUntil, day) === 'expired');
+/* EQP-03: a safety permission lasts at most this many days */
+export const PERMIT_MAX_DAYS = 30;
+/* EQP-04: a machine's status from the facts: down while a corrective order is open; assigned while an assignment covers
+   the day; else available */
+export function machineStatus(x: { openCorrective: boolean; assignments: readonly { from: string; to: string | null; cancelled?: boolean }[]; today: string }): 'down' | 'assigned' | 'available' {
+  if (x.openCorrective) return 'down';
+  return x.assignments.some((a) => !a.cancelled && a.from <= x.today && (a.to ?? '9999-12-31') >= x.today) ? 'assigned' : 'available';
+}
+/* EQP-05: two assignments of one machine never overlap in dates, whatever their state */
+export const assignmentsOverlap = (a: { from: string; to: string | null }, b: { from: string; to: string | null }) => a.from <= (b.to ?? '9999-12-31') && (a.to ?? '9999-12-31') >= b.from;
 
 /* ---------------------------------------------------------------- one machine, one place, one day (scenario G) */
 /* The same machine reported by two sites the same day: the second proposal is refused unless the hours are split

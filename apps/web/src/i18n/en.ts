@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    'machine-down': 'The machine is down for repair: close its work order first.',
     'certificate-expired': 'A certificate of this machine has expired: renew it, or the HSE officer records a safety permission.', 'assigned': 'The machine is assigned elsewhere over these dates.', 'double-booked': 'This machine already has hours that day: split them with a reason.', 'over-day': 'More than 24 hours in a day.', 'not-assigned': 'The machine was not assigned to this project that day.', 'meter-backwards': 'A meter never goes back, unless it was replaced.',
     'over-return': 'More than is left to return on that line.', 'future-date': 'A stock document is not dated in the future.', 'backdated': 'Dated before the last move of its items: date it on or after that day.', 'returned': 'Part of it was returned: reverse the return first.', 'stock-held': 'A warehouse that holds stock stays in its project: transfer the stock first.', 'over-order': 'More than is left to receive on the order.',
     'negative-stock': 'Not enough stock for this document: the warehouse holds less than it takes out.', 'duplicate-code': 'This code is already used.',
@@ -685,11 +686,12 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   eqp: {
+    endAssignment: 'End the assignment', endOn: 'Ends on', endHint: 'Until that day the machine stays on this project.', 
     title: 'Equipment', sub: 'Machines, their assignment to projects, hours worked, meters, certificates and maintenance.', machines: 'Machines', newMachine: 'New machine', create: 'Create',
     noMachine: 'No machine yet', noMachineHelp: 'Add the machines of the company: excavators, cranes, vehicles, generators…', noRight: 'You have no right here; ask the equipment manager.',
     code: 'Code', name: 'Name', machineClass: 'Class', classHint: 'Excavator, crane, vehicle, generator…', maker: 'Maker', plate: 'Plate', ownership: 'Ownership', entity: 'Legal entity', meterUnit: 'Meter in',
     ownerships: { own: 'Own', hired: 'Hired', leased: 'Leased' }, units: { hour: 'h', km: 'km' }, status: 'State', statuses: { available: 'Available', assigned: 'Assigned', down: 'Down' },
-    certificate: 'Certificate', certStates: { valid: 'Valid', 'warn-30': 'Ends within 30 days', 'warn-7': 'Ends within 7 days', expired: 'Expired' }, meter: 'Meter', assignedTo: 'Assigned to',
+    certificate: 'Certificate', certStates: { valid: 'Valid', 'warn-30': 'Ends within 30 days', 'warn-7': 'Ends within 7 days', expired: 'Expired', superseded: 'Superseded' }, meter: 'Meter', assignedTo: 'Assigned to',
     assign: 'Assign to a project', recordUsage: 'Record hours', readMeter: 'Read the meter', openWo: 'Work order', permit: 'Safety permission', permitHelp: 'A certificate of this machine has expired. Record why it may still work, and until when; the equipment manager can then assign it.',
     permitReason: 'Why may it work?', permitUntil: 'Until', permitted: 'Certificate expired; safety permission: {r} (until {d}).', expiredHelp: 'A certificate of this machine has expired: it is not assigned until it is renewed, or the HSE officer records a safety permission.',
     certificates: 'Certificates', addCert: 'Add a certificate', noCert: 'No certificate recorded', certKind: 'Kind', certKindHint: 'Lifting inspection, VGP, insurance…', reference: 'Reference', validUntil: 'Valid until',

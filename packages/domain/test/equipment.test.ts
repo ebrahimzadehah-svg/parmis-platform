@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignBlocked, certState, doubleBooking, fuelAnomaly, hireCharge, indicators, meterIssue, pmState } from '../src/equipment';
+import { assignBlocked, assignmentsOverlap, certState, currentCerts, doubleBooking, fuelAnomaly, hireCharge, indicators, machineStatus, meterIssue, pmState } from '../src/equipment';
 
 describe('equipment (EQUIPMENT.md scenarios)', () => {
   it('A: 70 + 10 idle at 2.0 then 80 + 10 idle at 2.4 (idle 50%) is 150 + 204 = 354', () => {
@@ -29,8 +29,8 @@ describe('equipment (EQUIPMENT.md scenarios)', () => {
     expect(certState('2027-01-05', '2026-12-30')).toBe('warn-7');
     expect(certState('2027-01-05', '2027-01-06')).toBe('expired');
     expect(certState('2027-03-05', '2026-12-06')).toBe('valid');
-    expect(assignBlocked([{ validUntil: '2027-01-05' }], '2027-01-06', false)).toBe(true);
-    expect(assignBlocked([{ validUntil: '2027-01-05' }], '2027-01-06', true)).toBe(false);
+    expect(assignBlocked([{ kind: 'lift', validUntil: '2027-01-05' }], '2027-01-06', false)).toBe(true);
+    expect(assignBlocked([{ kind: 'lift', validUntil: '2027-01-05' }], '2027-01-06', true)).toBe(false);
   });
   it('G: the same machine the same day on a second site is refused unless split; never more than 24 hours', () => {
     expect(doubleBooking([{ day: '2026-12-10', hours: 9 }], { day: '2026-12-10', hours: 4 }, false)).toBe('double-booked');
@@ -45,5 +45,27 @@ describe('equipment (EQUIPMENT.md scenarios)', () => {
     expect([k.mtbf, k.mttr]).toEqual([50, 10]);
     expect(fuelAnomaly(260, 10, 18)).toBe(true);
     expect(fuelAnomaly(220, 10, 18)).toBe(false);
+  });
+});
+
+describe('equipment: internal audit EQP-01, 04, 05, 08, 09', () => {
+  it('EQP-01: a renewed certificate of the same kind supersedes the expired one', () => {
+    const certs = [{ kind: 'Lift inspection', validUntil: '2026-01-15' }, { kind: 'lift inspection', validUntil: '2027-12-31' }, { kind: 'Insurance', validUntil: '2026-06-01' }];
+    expect(currentCerts(certs).map((c) => c.validUntil).sort()).toEqual(['2026-06-01', '2027-12-31']);
+    expect(assignBlocked(certs.slice(0, 2), '2026-12-12', false)).toBe(false);
+    expect(assignBlocked(certs, '2026-12-12', false)).toBe(true);
+  });
+  it('EQP-04, 05: the status from the facts; assignments never overlap in dates', () => {
+    expect(machineStatus({ openCorrective: true, assignments: [{ from: '2026-12-01', to: null }], today: '2026-12-12' })).toBe('down');
+    expect(machineStatus({ openCorrective: false, assignments: [{ from: '2026-12-01', to: '2026-12-31' }], today: '2026-12-12' })).toBe('assigned');
+    expect(machineStatus({ openCorrective: false, assignments: [{ from: '2026-12-01', to: '2026-12-10' }], today: '2026-12-12' })).toBe('available');
+    expect(assignmentsOverlap({ from: '2026-12-01', to: '2026-12-20' }, { from: '2026-12-15', to: null })).toBe(true);
+    expect(assignmentsOverlap({ from: '2026-12-01', to: '2026-12-10' }, { from: '2026-12-11', to: null })).toBe(false);
+  });
+  it('EQP-08, 09: a minimum is the larger of the two, in the rate\'s own unit; usage before the first band is counted apart', () => {
+    const days = [1, 2, 3].map((d) => ({ day: `2026-12-0${d}`, work: 10, idle: 0 }));
+    expect(hireCharge(days, [{ from: '2026-12-01', rate: 1000, idlePct: 0 }], { minimumUnits: 5, unit: 'hour' }).amount).toBe(30000);
+    expect(hireCharge(days, [{ from: '2026-12-01', rate: 1000, idlePct: 0 }], { minimumUnits: 50, unit: 'hour' }).amount).toBe(50000);
+    expect(hireCharge(days, [{ from: '2026-12-02', rate: 1000, idlePct: 0 }], { unit: 'hour' }).unrated).toBe(10);
   });
 });

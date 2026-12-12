@@ -15,7 +15,8 @@ export const machineBody = z.strictObject({ legalEntityId: uuid, code: text(40).
   plate: text(40).nullable().optional(), year: z.number().int().min(1950).max(2100).nullable().optional(), ownership: z.enum(['own', 'hired', 'leased']), meterUnit: z.enum(['hour', 'km']).optional(), fuelNorm: z.number().min(0).max(10000).nullable().optional() });
 export const assignBody = z.strictObject({ projectId: uuid, from: date, to: date.nullable().optional() });
 const permitBody = z.strictObject({ reason: text(500).min(10), until: date });
-export const usageBody = z.strictObject({ projectId: uuid, day: date, work: hours, idle: hours.optional(), down: hours.optional(), splitReason: text(500).nullable().optional(), note: text(500).nullable().optional(), source: z.enum(['entered', 'daily-report']).optional(), sourceRef: text(100).nullable().optional() });
+export const usageBody = z.strictObject({ projectId: uuid, day: date, work: hours, idle: hours.optional(), down: hours.optional(), splitReason: text(500).nullable().optional(), note: text(500).nullable().optional() });
+/* EQP low: the source 'daily-report' is set by site's proposal only, never by an API caller */
 const meterBody = z.strictObject({ day: date, value: z.number().min(0).max(1e9), replaced: z.boolean().optional(), reason: text(500).nullable().optional() });
 const certBody = z.strictObject({ kind: text(40).min(1), reference: text(100).nullable().optional(), issuedOn: date.nullable().optional(), validUntil: date, issuer: text(200).nullable().optional() });
 const planBody = z.strictObject({ name: text(200).min(1), everyHours: z.number().positive().max(1e6).nullable().optional(), everyDays: z.number().int().positive().max(3650).nullable().optional(), lastHours: z.number().min(0).max(1e9), lastDay: date });

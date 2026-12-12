@@ -25,7 +25,11 @@ test('an expired certificate blocks the crane until the HSE officer permits it; 
   await page.locator('[data-permit]').click();
   dlg = page.getByRole('dialog');
   await dlg.getByLabel('Why may it work?').fill('Inspection booked; operator certified');
+  /* EQP-03: at most 30 days */
   await dlg.getByLabel('Until').fill('2099-01-31');
+  await dlg.getByRole('button', { name: 'Safety permission' }).click();
+  await expect(dlg.getByRole('alert').first()).toBeVisible();
+  await dlg.getByLabel('Until').fill(new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10));
   await dlg.getByRole('button', { name: 'Safety permission' }).click();
   await expect(page.locator('[data-expired-help]')).toContainText('Inspection booked');
   /* the manager assigns it */
@@ -82,4 +86,34 @@ test('in Persian on a phone: the machine card reads right to left and stays on s
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('[data-plans]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+});
+
+/* EQP-01 (internal audit): a renewed certificate of the same kind supersedes the expired one and lifts the block */
+test('a renewed certificate lifts the block; the old one shows superseded', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-cr');
+  await expect(page.locator('[data-cert-expired]')).toBeVisible();
+  await page.locator('[data-add-cert]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Kind').fill('بازرسی فنی بالابر');
+  await dlg.getByLabel('Valid until').fill('2027-12-31');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-cert-expired]')).toHaveCount(0);
+  await expect(page.locator('[data-certificates]')).toContainText('Superseded');
+  await page.locator('[data-assign]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Assign to a project' }).click();
+  await expect(page.locator('[data-machine-status="assigned"]')).toBeVisible();
+});
+
+/* EQP-UI1: the assignment is ended from the card, and the machine can then be assigned again */
+test('an assignment is ended from the card; the machine is assignable again', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-assign]').click();
+  await page.getByRole('dialog').getByLabel('From').fill(new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10));
+  await page.getByRole('dialog').getByRole('button', { name: 'Assign to a project' }).click();
+  await page.locator('[data-end-assignment]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Ends on').fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+  await dlg.getByRole('button', { name: 'End the assignment' }).click();
+  await expect(page.locator('[data-machine-status="available"]')).toBeVisible();
+  await expect(page.locator('[data-assign]')).toBeVisible();
 });

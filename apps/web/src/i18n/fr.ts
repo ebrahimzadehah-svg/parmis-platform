@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    'machine-down': 'L’engin est en panne : clôturez d’abord son ordre de travail.',
     'certificate-expired': 'Un certificat de cet engin a expiré : renouvelez-le, ou le responsable HSE enregistre une autorisation.', 'assigned': 'L’engin est affecté ailleurs sur ces dates.', 'double-booked': 'Cet engin a déjà des heures ce jour : partagez-les avec un motif.', 'over-day': 'Plus de 24 heures dans une journée.', 'not-assigned': 'L’engin n’était pas affecté à ce projet ce jour-là.', 'meter-backwards': 'Un compteur ne recule jamais, sauf s’il a été remplacé.',
     'over-return': 'Plus que ce qui reste à retourner sur cette ligne.', 'future-date': 'Un bon de stock n’est pas daté dans le futur.', 'backdated': 'Daté avant le dernier mouvement de ses articles : datez-le ce jour-là ou après.', 'returned': 'Une partie a été retournée : contre-passez d’abord le retour.', 'stock-held': 'Un entrepôt qui détient du stock reste dans son projet : transférez d’abord le stock.', 'over-order': 'Plus que ce qui reste à recevoir sur la commande.',
     'negative-stock': 'Stock insuffisant pour ce bon : l’entrepôt détient moins que ce qu’il fait sortir.', 'duplicate-code': 'Ce code est déjà utilisé.',
@@ -687,11 +688,12 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   eqp: {
+    endAssignment: 'Terminer l’affectation', endOn: 'Fin le', endHint: 'Jusqu’à ce jour l’engin reste sur ce projet.', 
     title: 'Matériel', sub: 'Engins, affectation aux projets, heures, compteurs, certificats et maintenance.', machines: 'Engins', newMachine: 'Nouvel engin', create: 'Créer',
     noMachine: 'Aucun engin', noMachineHelp: 'Ajoutez les engins de l’entreprise : pelles, grues, véhicules, groupes…', noRight: 'Vous n’avez pas ce droit ; demandez au responsable matériel.',
     code: 'Code', name: 'Nom', machineClass: 'Famille', classHint: 'Pelle, grue, véhicule, groupe…', maker: 'Fabricant', plate: 'Immatriculation', ownership: 'Propriété', entity: 'Entité juridique', meterUnit: 'Compteur en',
     ownerships: { own: 'Propre', hired: 'Loué', leased: 'En crédit-bail' }, units: { hour: 'h', km: 'km' }, status: 'État', statuses: { available: 'Disponible', assigned: 'Affecté', down: 'En panne' },
-    certificate: 'Certificat', certStates: { valid: 'Valide', 'warn-30': 'Expire sous 30 jours', 'warn-7': 'Expire sous 7 jours', expired: 'Expiré' }, meter: 'Compteur', assignedTo: 'Affecté à',
+    certificate: 'Certificat', certStates: { valid: 'Valide', 'warn-30': 'Expire sous 30 jours', 'warn-7': 'Expire sous 7 jours', expired: 'Expiré', superseded: 'Remplacé' }, meter: 'Compteur', assignedTo: 'Affecté à',
     assign: 'Affecter à un projet', recordUsage: 'Saisir les heures', readMeter: 'Relever le compteur', openWo: 'Ordre de travail', permit: 'Autorisation sécurité', permitHelp: 'Un certificat de cet engin a expiré. Indiquez pourquoi il peut encore travailler, et jusqu’à quand ; le responsable matériel pourra alors l’affecter.',
     permitReason: 'Pourquoi peut-il travailler ?', permitUntil: 'Jusqu’au', permitted: 'Certificat expiré ; autorisation sécurité : {r} (jusqu’au {d}).', expiredHelp: 'Un certificat de cet engin a expiré : il n’est pas affecté avant son renouvellement, ou une autorisation du responsable HSE.',
     certificates: 'Certificats', addCert: 'Ajouter un certificat', noCert: 'Aucun certificat', certKind: 'Type', certKindHint: 'VGP, contrôle levage, assurance…', reference: 'Référence', validUntil: 'Valide jusqu’au',

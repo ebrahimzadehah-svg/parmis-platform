@@ -5655,14 +5655,30 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const { id: cr } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-02', name: 'Crane', machineClass: 'crane', ownership: 'own' });
     await eq.saveCertificate(ctxOf(mgr), cr, { kind: 'lifting-inspection', validUntil: '2026-01-15' });
     const blocked = await slug(eq.assign(ctxOf(mgr), cr, { projectId: pA, from: '2026-02-01' }));
-    const mgrPermits = await slug(eq.permit(ctxOf(mgr), cr, { reason: 'Inspection booked, crane under supervision', until: '2099-01-31' }));
-    await eq.permit(ctxOf(hse), cr, { reason: 'Inspection booked, crane under supervision', until: '2099-01-31' });
+    const in20 = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    const mgrPermits = await slug(eq.permit(ctxOf(mgr), cr, { reason: 'Inspection booked, crane under supervision', until: in20 }));
+    /* EQP-03: never longer than 30 days */
+    const tooLong = await slug(eq.permit(ctxOf(hse), cr, { reason: 'Inspection booked, crane under supervision', until: '2099-01-31' }));
+    await eq.permit(ctxOf(hse), cr, { reason: 'Inspection booked, crane under supervision', until: in20 });
     const hseAssign = await slug(eq.assign(ctxOf(hse), cr, { projectId: pA, from: '2026-02-01' }));
     const permitted = await eq.assign(ctxOf(mgr), cr, { projectId: pA, from: '2026-02-01' });
     const crCard = await eq.machine(ctxOf(mgr), cr);
-    record('equipment: a crane whose certificate expired is not assigned; the equipment manager may not permit it; once the HSE officer records the permission, the manager assigns it and the assignment keeps it (EQUIPMENT scenario E)',
-      blocked === 'certificate-expired' && mgrPermits === 'permission-denied' && hseAssign === 'permission-denied' && !!permitted.id && crCard.assignments[0]?.safetyPermission === 'Inspection booked, crane under supervision',
-      JSON.stringify({ blocked, mgrPermits, hseAssign, perm: crCard.assignments[0]?.safetyPermission }));
+    record('equipment: a crane whose certificate expired is not assigned; the equipment manager may not permit it; a permission is at most 30 days; once the HSE officer records it, the manager assigns it, the assignment keeps it and ends with it (EQUIPMENT scenario E, internal audit EQP-03)',
+      blocked === 'certificate-expired' && mgrPermits === 'permission-denied' && tooLong === 'validation' && hseAssign === 'permission-denied' && !!permitted.id && crCard.assignments[0]?.safetyPermission === 'Inspection booked, crane under supervision' && crCard.assignments[0]?.to === in20,
+      JSON.stringify({ blocked, mgrPermits, tooLong, hseAssign, perm: crCard.assignments[0]?.safetyPermission, to: crCard.assignments[0]?.to }));
+    /* EQP-01: a renewed certificate of the same kind lifts the block, and ends the permission */
+    const { id: cr3 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-03', name: 'Crane 3', machineClass: 'crane', ownership: 'own' });
+    await eq.saveCertificate(ctxOf(mgr), cr3, { kind: 'Lifting inspection', validUntil: '2026-01-15' });
+    const before = (await eq.machines(ctxOf(mgr))).items.find((x) => x.id === cr3)?.certificate;
+    await eq.saveCertificate(ctxOf(mgr), cr3, { kind: 'lifting inspection', validUntil: '2027-12-31' });
+    const after = (await eq.machines(ctxOf(mgr))).items.find((x) => x.id === cr3)?.certificate;
+    const renewedAssign = await slug(eq.assign(ctxOf(mgr), cr3, { projectId: pB, from: '2026-12-01' }));
+    /* EQP-04: a machine down for repair is not assigned */
+    const { id: ex9 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-09', name: 'Broken excavator', machineClass: 'excavator', ownership: 'own' });
+    await eq.openWorkOrder(ctxOf(mgr), ex9, { kind: 'corrective', title: 'Hydraulic leak' });
+    const downAssign = await slug(eq.assign(ctxOf(mgr), ex9, { projectId: pB, from: '2026-12-01' }));
+    record('equipment (internal audit EQP-01, EQP-04): a renewed certificate of the same kind supersedes the expired one and the crane is assigned; a machine down for repair is not',
+      before === 'expired' && after === 'valid' && renewedAssign === 'ok' && downAssign === 'machine-down', JSON.stringify({ before, after, renewedAssign, downAssign }));
     /* the excavator: assigned, usage, double booking, meter, maintenance, hire */
     const { id: ex } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-01', name: 'Excavator', machineClass: 'excavator', ownership: 'own' });
     await eq.assign(ctxOf(mgr), ex, { projectId: pA, from: '2026-11-22' });
