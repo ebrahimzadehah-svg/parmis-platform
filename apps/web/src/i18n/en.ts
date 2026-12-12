@@ -671,6 +671,7 @@ export const en = {
     },
   },
   inv: {
+    againstOrder: 'Against a purchase order', noOrder: 'No order (say why)', leftOnOrder: '{n} {u} left on the order, at {p}', 
     returnHelp: 'Returns lines of {n} at their own cost; only the quantity is chosen.', returnable: '{n} {u} can be returned', returnReason: 'Why is it returned?', 
     title: 'Warehouse and inventory', sub: 'Warehouses, items, receipts and issues, the stock and its card, valued at the moving average.',
     warehouses: 'Warehouses', items: 'Items', newWarehouse: 'New warehouse', newItem: 'New item', editItem: 'Edit the item', create: 'Create', search: 'Search items',

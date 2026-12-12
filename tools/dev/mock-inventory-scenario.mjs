@@ -20,6 +20,8 @@ function fresh() {
     whs: [{ id: 'w1', legalEntityId: LE, projectId: null, code: 'WH1', name: 'انبار مرکزی', kind: 'central', keepers: [], status: 'active', version: 1 },
       { id: 'w2', legalEntityId: LE, projectId: P1, code: 'WH2', name: 'انبار کارگاه برج الف', kind: 'site', keepers: [], status: 'active', version: 1 }],
     docs: [], lines: [], moves: [], bal: new Map(), nums: {},
+    /* an approved purchase order (procurement), 50 bags of cement at 20 */
+    orders: [{ id: 'po1', number: 'PO-00001', supplierName: 'سیمان تهران', projectId: null, lines: [{ id: 'pol1', itemId: 'i-cem', description: 'سیمان تیپ ۲', unit: 'کیسه', unitPrice: 20, qty: 50, received: 0 }] }],
   };
 }
 fresh();
@@ -91,18 +93,19 @@ export function inventoryRoutes() {
       const [, , , wid, , iid] = u.split('/'); const w = S.whs.find((x) => x.id === wid); const it = S.items.find((x) => x.id === iid);
       return [200, { warehouse: w, item: it, currency: 'IRR', moves: S.moves.filter((m) => m.warehouseId === wid && m.itemId === iid).map((m) => ({ ...m, number: S.docs.find((d) => d.id === m.documentId)?.number ?? null })) }];
     }],
+    ['GET', /^\/inventory\/warehouses\/[^/]+\/open-orders$/, () => [200, { items: S.orders.map((o) => ({ ...o, lines: o.lines.map((l) => ({ ...l, left: l.qty - l.received })).filter((l) => l.left > 0) })).filter((o) => o.lines.length) }]],
     ['GET', /^\/inventory\/warehouses\/[^/]+\/documents$/, (u) => { const wid = u.split('/')[3]; return [200, { warehouse: { ...S.whs.find((x) => x.id === wid), can: can() }, items: S.docs.filter((d) => d.warehouseId === wid || d.toWarehouseId === wid).slice().reverse() }]; }],
     ['POST', /^\/inventory\/documents$/, (u, raw) => {
       const b = body(raw);
-      if (b.kind === 'receipt' && !b.reason?.trim()) return problem(400, 'validation', 'A receipt without an order says why');
+      if (b.kind === 'receipt' && !b.orderId && !b.reason?.trim()) return problem(400, 'validation', 'A receipt without an order says why');
       if ((b.kind === 'issue' || b.kind === 'return-in') && !b.projectId) return problem(400, 'validation', 'An issue goes to a project');
       /* INV-05, INV-06: a return names its source line */
       if ((b.kind === 'return-in' || b.kind === 'return-supplier') && b.lines.some((l) => !S.lines.find((x) => x.id === l.sourceLineId))) return problem(400, 'validation', 'A return names the line it returns');
       if (b.kind === 'scrap' && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.stock.adjust');
       const d = { id: nid('d'), legalEntityId: LE, warehouseId: b.warehouseId, toWarehouseId: b.toWarehouseId ?? null, kind: b.kind, number: null, docDate: b.docDate, projectId: b.projectId ?? null, activityId: null, partyCode: null, partyName: b.partyName ?? null,
-        orderId: null, deliveryRef: null, reason: b.reason ?? null, note: null, state: 'draft', postedAt: null, reversesId: null, reversedById: null, voucherId: null, version: 1 };
+        orderId: b.orderId ?? null, deliveryRef: null, reason: b.reason ?? null, note: null, state: 'draft', postedAt: null, reversesId: null, reversedById: null, voucherId: null, version: 1 };
       S.docs.push(d);
-      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, unitCost: b.kind === 'receipt' ? l.unitCost ?? null : null, value: null, note: null, sourceLineId: l.sourceLineId ?? null, returnedQty: 0 });
+      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, orderLineId: l.orderLineId ?? null, unitCost: b.kind === 'receipt' ? (l.orderLineId ? S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId).unitPrice : l.unitCost ?? null) : null, value: null, note: null, sourceLineId: l.sourceLineId ?? null, returnedQty: 0 });
       return [201, { id: d.id }];
     }],
     ['GET', /^\/inventory\/documents\/[^/]+$/, (u) => { const d = S.docs.find((x) => x.id === u.split('/')[3]); if (!d) return problem(404, 'not-found', 'Not found'); return [200, { document: docView(d), warehouse: { ...S.whs.find((w) => w.id === d.warehouseId), can: can() }, currency: 'IRR' }]; }],
@@ -111,9 +114,12 @@ export function inventoryRoutes() {
       if (d.state !== 'draft') return problem(409, 'invalid-state', 'Already posted or cancelled');
       if (b.expectedVersion !== d.version) return problem(409, 'version-conflict', 'Changed meanwhile');
       /* INV-10: in the mock one person drafts and posts; the storekeeper may not post his own receipt without an order */
+      /* against an order: never beyond what is left */
+      for (const l of S.lines.filter((x) => x.documentId === d.id && x.orderLineId)) { const ol = S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId); if (l.qty > ol.qty - ol.received) return problem(409, 'over-order', 'More than is left to receive on the order', [`over-order:${ol.id}`]); }
       if (d.kind === 'receipt' && !d.orderId && S.role !== 'manager') return problem(403, 'permission-denied', 'A receipt without an order is posted by someone other than who drafted it');
       for (const l of S.lines.filter((x) => x.documentId === d.id && x.sourceLineId)) { const src = S.lines.find((x) => x.id === l.sourceLineId); if (l.qty > src.qty - (src.returnedQty ?? 0)) return problem(409, 'over-return', 'More than is left to return on that line', [`over-return:${src.id}`]); l.unitCost = src.value / src.qty; }
       const short = post(d);
+      if (!short) for (const l of S.lines.filter((x) => x.documentId === d.id && x.orderLineId)) S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId).received += l.qty;
       if (!short) for (const l of S.lines.filter((x) => x.documentId === d.id && x.sourceLineId)) { const src = S.lines.find((x) => x.id === l.sourceLineId); src.returnedQty = (src.returnedQty ?? 0) + l.qty; }
       if (short) return problem(409, 'negative-stock', 'Not enough stock for this document', short);
       return [200, { number: d.number, voucherId: d.voucherId }];

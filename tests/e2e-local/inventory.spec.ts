@@ -164,3 +164,26 @@ test('a return to the supplier from its receipt, at its price, capped at what wa
   await page.goto('/?lang=en#/inventory/w/w1');
   await expect(page.locator('[data-stock-row="CEM"]')).toContainText('1,000');
 });
+
+/* procurement P0: a receipt against an approved order, at the order's price, never beyond what is left (DEF-150 at the API) */
+test('a receipt against a purchase order takes its price and never more than is left', async ({ page }) => {
+  await page.goto('/?lang=en#/inventory/w/w1');
+  await page.locator('[data-new-receipt]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Against a purchase order').selectOption({ label: 'PO-00001 · سیمان تهران' });
+  await expect(dlg.getByLabel('Why without an order?')).toHaveCount(0);
+  await expect(dlg.locator('[data-order-lines]')).toContainText('50');
+  await dlg.getByLabel('Quantity سیمان تیپ ۲').fill('51');
+  await expect(dlg.getByRole('button', { name: 'Save as draft' })).toBeDisabled();
+  await dlg.getByLabel('Quantity سیمان تیپ ۲').fill('30');
+  await dlg.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('[data-post]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Post' }).click();
+  await expect(page.locator('[data-doc-state="posted"]')).toBeVisible();
+  await expect(page.locator('[data-line="CEM"]')).toContainText('600');
+  /* 20 left on the order now */
+  await page.goto('/?lang=en#/inventory/w/w1');
+  await page.locator('[data-new-receipt]').click();
+  await page.getByRole('dialog').getByLabel('Against a purchase order').selectOption({ label: 'PO-00001 · سیمان تهران' });
+  await expect(page.getByRole('dialog').locator('[data-order-lines]')).toContainText('20');
+});

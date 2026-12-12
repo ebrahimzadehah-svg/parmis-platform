@@ -22,6 +22,7 @@ interface Item { id: string; code: string; name: string; unit: string; group: st
 interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean; targets?: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface StockRow { itemId: string; code: string; name: string; unit: string; qty: number; value: number; average: number | null }
 interface DocHead { id: string; kind: Kind; number: string | null; docDate: string; state: 'draft' | 'posted' | 'cancelled'; warehouseId: string; toWarehouseId: string | null; projectId: string | null; partyName: string | null; reason: string | null; reversesId: string | null; reversedById: string | null; voucherId: string | null; version: number }
+interface OpenOrder { id: string; number: string; supplierName: string; projectId: string | null; lines: { id: string; itemId: string; description: string; unit: string; unitPrice: number; left: number }[] }
 interface DocLine { id: string; itemId: string; code: string; name: string; unit: string; qty: number; unitCost: number | null; value: number | null; returnedQty?: number; sourceLineId?: string | null }
 
 const IN: ReadonlySet<Kind> = new Set(['receipt', 'return-in']);
@@ -199,21 +200,32 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
   const [party, setParty] = useState(''); const [reason, setReason] = useState('');
   const [lines, setLines] = useState([{ itemId: '', qty: '', unitCost: '' }]);
   const [err, setErr] = useState<string | null>(null);
+  /* a receipt against an approved order: its lines with what is left, at the order's price; only the quantity is typed */
+  const open = useResource((signal) => (warehouse.can.receive ? api<{ items: OpenOrder[] }>('GET', `/inventory/warehouses/${warehouse.id}/open-orders`, { signal }) : Promise.resolve({ items: [] as OpenOrder[] })), [warehouse.id], ['inventory', 'procurement']);
+  const [orderId, setOrderId] = useState('');
+  const order = (open.data?.items ?? []).find((o) => o.id === orderId) ?? null;
+  const [oqty, setOqty] = useState<Record<string, string>>({});
   /* returns start from the receipt or issue they return (INV-05, INV-06); scrap needs the inventory manager (INV-10) */
   const allowed = KINDS.filter((x) => x !== 'return-in' && x !== 'return-supplier' && (x === 'scrap' ? warehouse.can.adjust : IN.has(x) ? warehouse.can.receive : warehouse.can.issue));
   /* INV-04: the projects one may issue to, not the warehouse set-up places */
   const projects = (places.data?.targets ?? []).filter((p) => p.legalEntityId === warehouse.legalEntityId);
   const needsProject = kind === 'issue' || kind === 'return-in';
   const linesOk = lines.every((l) => l.itemId && numOk(l.qty) && (kind !== 'receipt' || /^\d{1,15}(\.\d{1,4})?$/.test(clean(l.unitCost))));
-  const ok = linesOk && (!needsProject || !!projectId) && (kind !== 'transfer' || !!toWh) && (kind !== 'receipt' || !!reason.trim());
+  const fromOrder = kind === 'receipt' && !!order;
+  const orderLines = order ? order.lines.filter((l) => numOk(oqty[l.id] ?? '')) : [];
+  const orderOk = orderLines.length > 0 && orderLines.every((l) => Number(clean(oqty[l.id]!)) <= l.left + 1e-9);
+  const ok = fromOrder ? orderOk : linesOk && (!needsProject || !!projectId) && (kind !== 'transfer' || !!toWh) && (kind !== 'receipt' || !!reason.trim());
   const upd = (i: number, f: 'itemId' | 'qty' | 'unitCost', v: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [f]: v } : l)));
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={I.docKinds[kind]} submitLabel={I.saveDraft} canSubmit={ok}
       onSubmit={async () => {
         setErr(null);
         try {
-          const res = await api<{ id: string }>('POST', '/inventory/documents', { body: { warehouseId: warehouse.id, kind, docDate, projectId: projectId || null, toWarehouseId: kind === 'transfer' ? toWh : null, partyName: party.trim() || null,
-            reason: reason.trim() || null, lines: lines.map((l) => ({ itemId: l.itemId, qty: Number(clean(l.qty)), unitCost: kind === 'receipt' ? Number(clean(l.unitCost)) : null })) } });
+          const body = fromOrder
+            ? { warehouseId: warehouse.id, kind, docDate, orderId: order!.id, partyName: order!.supplierName, lines: orderLines.map((l) => ({ itemId: l.itemId, qty: Number(clean(oqty[l.id]!)), orderLineId: l.id })) }
+            : { warehouseId: warehouse.id, kind, docDate, projectId: projectId || null, toWarehouseId: kind === 'transfer' ? toWh : null, partyName: party.trim() || null,
+              reason: reason.trim() || null, lines: lines.map((l) => ({ itemId: l.itemId, qty: Number(clean(l.qty)), unitCost: kind === 'receipt' ? Number(clean(l.unitCost)) : null })) };
+          const res = await api<{ id: string }>('POST', '/inventory/documents', { body });
           invalidate('inventory'); onClose(); navigate(`/inventory/d/${res.id}`);
         } catch (e) { setErr(errorText(t, e)); throw e; }
       }}>
@@ -221,11 +233,17 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
       <TextField label={I.date} type="date" value={docDate} onChange={setDate} dir="ltr" />
       {needsProject && <SelectField label={I.project} value={projectId} onChange={setProject} options={[{ value: '', label: '—' }, ...projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))]} />}
       {kind === 'transfer' && <SelectField label={I.toWarehouse} value={toWh} onChange={setToWh} options={[{ value: '', label: '—' }, ...(whs.data?.items ?? []).filter((w) => w.id !== warehouse.id).map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))]} />}
-      {kind === 'receipt' && <>
+      {kind === 'receipt' && (open.data?.items.length ?? 0) > 0 && <SelectField label={I.againstOrder} value={orderId} onChange={(v) => { setOrderId(v); setOqty({}); }} options={[{ value: '', label: I.noOrder }, ...(open.data?.items ?? []).map((o) => ({ value: o.id, label: `${o.number} · ${o.supplierName}` }))]} />}
+      {fromOrder && <div className="grid gap-2" data-order-lines>{order!.lines.map((l) => (
+        <div key={l.id} className="grid grid-cols-[1fr_7rem] items-end gap-2" data-order-line={l.description}>
+          <p className="text-sm">{l.description}<span className="block text-2xs text-fg-2">{fill(I.leftOnOrder, { n: l.left.toLocaleString(), u: l.unit, p: l.unitPrice.toLocaleString() })}</span></p>
+          <TextField label={`${I.qty} ${l.description}`} value={oqty[l.id] ?? ''} onChange={(v) => setOqty((q) => ({ ...q, [l.id]: v }))} inputMode="numeric" dir="ltr" />
+        </div>))}</div>}
+      {kind === 'receipt' && !fromOrder && <>
         <TextField label={I.supplier} value={party} onChange={setParty} optional maxLength={200} />
         <TextField label={I.reasonNoOrder} value={reason} onChange={setReason} maxLength={1000} hint={I.reasonNoOrderHint} />
       </>}
-      <div className="grid gap-2" data-doc-lines>
+      {!fromOrder && <div className="grid gap-2" data-doc-lines>
         <p className="text-xs font-medium text-fg-2">{I.lines}</p>
         {lines.map((l, i) => (
           <div key={i} className="grid grid-cols-[1fr_6rem_auto] items-end gap-2 sm:grid-cols-[1fr_7rem_8rem_auto]" data-doc-line={i + 1}>
@@ -236,7 +254,7 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
           </div>
         ))}
         <div><Button size="sm" variant="ghost" onClick={() => setLines((ls) => [...ls, { itemId: '', qty: '', unitCost: '' }])} data-add-line><Plus className="size-3.5" />{I.addLine}</Button></div>
-      </div>
+      </div>}
       {err && <p className="text-sm text-danger" role="alert">{err}</p>}
     </FormDialog>
   );

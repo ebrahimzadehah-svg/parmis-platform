@@ -673,6 +673,7 @@ export const fr: Dict = {
     },
   },
   inv: {
+    againstOrder: 'Sur une commande d’achat', noOrder: 'Sans commande (dites pourquoi)', leftOnOrder: '{n} {u} restant sur la commande, à {p}', 
     returnHelp: 'Retourne des lignes de {n} à leur propre coût ; seule la quantité se choisit.', returnable: '{n} {u} retournables', returnReason: 'Pourquoi ce retour ?', 
     title: 'Entrepôts et stocks', sub: 'Entrepôts, articles, entrées et sorties, le stock et sa fiche, valorisés au coût moyen pondéré.',
     warehouses: 'Entrepôts', items: 'Articles', newWarehouse: 'Nouvel entrepôt', newItem: 'Nouvel article', editItem: 'Modifier l’article', create: 'Créer', search: 'Rechercher un article',
