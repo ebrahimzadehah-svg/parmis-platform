@@ -6,6 +6,7 @@ import {
   type CertificateBody, type CreateStoppageBody, type FollowBody, type MaterialsBody,
   cancelReportBody, createReportBody, idParam, redateReportBody, reportQuery, reportVersionBody, unitBody, unitMembersBody, updateReportBody, workItemsBody,
   type CreateReportBody, type ReportQuery, type RequestContext, type UnitBody, type WorkItemsBody,
+  componentsBody, locationsBody, tagsBody, type ComponentsBody, type LocationsBody, type TagsBody,
 } from '@pax/shared';
 import type { DailyReportContent } from '@pax/domain';
 import { z } from 'zod';
@@ -37,6 +38,16 @@ export class SiteController {
 
   @Put('projects/:projectId/items') @RequirePermission('site.settings.manage') @HttpCode(204)
   async items(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(workItemsBody)) b: WorkItemsBody) { await this.site.saveItems(ctx, pid, b); }
+
+  /* S-3d-1 (ADR-093): locations, the parts of a work and the tag register */
+  @Get('projects/:projectId/measurement') @Authenticated()
+  measurement(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.site.measurementSetup(ctx, pid); }
+  @Put('projects/:projectId/locations') @RequirePermission('site.settings.manage') @HttpCode(204)
+  async locations(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(locationsBody)) b: LocationsBody) { await this.site.saveLocations(ctx, pid, b); }
+  @Put('projects/:projectId/items/:itemId/components') @RequirePermission('site.settings.manage') @HttpCode(204)
+  async components(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('itemId', id) iid: string, @Body(new ZodPipe(componentsBody)) b: ComponentsBody) { await this.site.saveComponents(ctx, pid, iid, b); }
+  @Post('projects/:projectId/tags') @RequirePermission('site.settings.manage')
+  tags(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(tagsBody)) b: TagsBody) { return this.site.addTags(ctx, pid, b); }
 
   @Get('projects/:projectId/reports') @Authenticated()
   list(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(reportQuery)) q: ReportQuery) { return this.site.list(ctx, pid, q); }

@@ -29,6 +29,8 @@ export interface WorkLine {
   quantity?: number | null; done?: boolean;
   hours?: number | null; location?: string | null; note?: string | null;
   foreman?: PersonRef | null; helpers?: PersonRef[]; subcontractor?: string | null; people?: number | null;
+  /* S-3d-1 (ADR-093): the measurement keys (quantities only) */
+  componentId?: string | null; locationIds?: string[]; tags?: string[]; extra?: Record<string, string | number | boolean | null>;
 }
 export interface DailyReportContent {
   work: WorkLine[];

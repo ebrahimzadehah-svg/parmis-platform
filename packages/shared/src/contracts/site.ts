@@ -31,6 +31,10 @@ export const reportContent = z.strictObject({
     workItemId: uuid.nullable().optional(), free: z.strictObject({ title: z.string().trim().max(300), unit: z.string().trim().max(20), activityId: uuid.nullable().optional() }).nullable().optional(),
     quantity: num(0, 1e12), done: z.boolean().optional(), hours: num(0, 24), location: text(200), note: text(1000),
     foreman: person.nullable().optional(), helpers: z.array(person).max(60).optional(), subcontractor: text(200), people: num(0, 5000),
+    /* S-3d-1 (ADR-093): the measurement keys. Which part of the work (component), where (locations) and which items
+       (tags). Quantities only: no weight and no percent here; those belong to project controls (strict object). */
+    componentId: uuid.nullable().optional(), locationIds: z.array(uuid).max(500).optional(), tags: z.array(z.string().trim().min(1).max(80)).max(500).optional(),
+    extra: z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean(), z.null()])).optional(),
   })).max(200),
   completed: z.array(uuid).max(500),
   attendance: z.array(z.strictObject({ person, role: text(120), hours: num(0, 24) })).max(500),
@@ -46,6 +50,25 @@ export const reportContent = z.strictObject({
   notes: z.strictObject({ summary: text(5000), problems: text(5000), problemsOwner: text(200), tomorrow: text(5000) }),
   photos: z.array(uuid).max(12),
 });
+/* S-3d-1: locations, components and the tag register */
+export const locationsBody = z.strictObject({
+  locations: z.array(z.strictObject({
+    id: uuid, parentId: uuid.nullable(), code: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(200),
+    kind: z.enum(['zone', 'block', 'row', 'table', 'floor', 'room', 'chainage', 'other']), seq: z.number().int().min(0).max(1e6).optional(),
+    chainFrom: z.number().min(0).max(1e9).nullable().optional(), chainTo: z.number().min(0).max(1e9).nullable().optional(), active: z.boolean(),
+  })).max(20000),
+});
+export const componentsBody = z.strictObject({
+  trackedBy: z.enum(['quantity', 'location', 'tag', 'tag+location']),
+  extraFields: z.array(z.strictObject({ key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), label: z.string().trim().min(1).max(80), type: z.enum(['text', 'number', 'yesno']) })).max(10).optional(),
+  components: z.array(z.strictObject({ id: uuid, code: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(200), holdPoint: z.boolean(), seq: z.number().int().min(0).max(1000).optional(), active: z.boolean() })).max(30),
+});
+export const tagsBody = z.strictObject({
+  workItemId: uuid,
+  /* single tags, or a range "PT-101..PT-130" expanded on the server */
+  tags: z.array(z.string().trim().min(1).max(80)).max(2000).optional(), range: z.string().trim().max(200).optional(),
+  tagType: text(40), locationId: uuid.nullable().optional(), docRef: text(120),
+});
 export const createReportBody = z.strictObject({ unitId: uuid, date, copyPrevious: z.boolean().optional() });
 export const updateReportBody = z.strictObject({ content: reportContent, expectedVersion: z.number().int().min(1) });
 export const reportVersionBody = z.strictObject({ expectedVersion: z.number().int().min(1) });
@@ -57,6 +80,9 @@ export type UnitBody = z.infer<typeof unitBody>;
 export type WorkItemsBody = z.infer<typeof workItemsBody>;
 export type ReportContentBody = z.infer<typeof reportContent>;
 export type CreateReportBody = z.infer<typeof createReportBody>;
+export type LocationsBody = z.infer<typeof locationsBody>;
+export type ComponentsBody = z.infer<typeof componentsBody>;
+export type TagsBody = z.infer<typeof tagsBody>;
 export type ReportQuery = z.infer<typeof reportQuery>;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 

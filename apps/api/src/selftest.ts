@@ -1971,7 +1971,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await site.setMembers(ctxOf(pm), pA, unit, [{ userId: rep, role: 'reporter' }, { userId: sup, role: 'approver' }]);
     /* ADR-091: this project keeps the per-unit behaviour (as projects that reported before S-3b do); day mode is tested below */
     await site.setDayMode(ctxOf(pm), pA, 'unit');
-    const w1 = uuidv7(); const w2 = uuidv7();
+    const w1 = uuidv7(); const w2 = uuidv7(); const w3 = uuidv7(); const w4 = uuidv7();
     await site.saveItems(ctxOf(pm), pA, { items: [
       { id: w1, number: 'CW-01', title: 'Concrete C30', unit: 'm3', quantity: 100, activityId: a1, weight: 1, unitId: unit, active: true },
       { id: w2, number: 'CW-02', title: 'Mobilisation', unit: 'LS', quantity: null, activityId: a2, weight: 1, unitId: unit, active: true },
@@ -2048,7 +2048,56 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await site.saveItems(ctxOf(pm), pA, { items: [
       { id: w1, number: 'CW-01', title: 'Concrete C30', unit: 'm3', quantity: 100, activityId: a1, weight: 1, unitId: unit, active: true, materials: [{ materialId: m1, factor: 1.02 }] },
       { id: w2, number: 'CW-02', title: 'Mobilisation', unit: 'LS', quantity: null, activityId: a2, weight: 1, unitId: unit, active: true },
+      { id: w3, number: 'EI-01', title: 'Transmitter installation', unit: 'ea', quantity: 30, activityId: a2, weight: 1, unitId: unit, active: true },
+      { id: w4, number: 'PV-01', title: 'PV tables', unit: 'table', quantity: 4, activityId: a2, weight: 1, unitId: unit, active: true },
     ] });
+    /* ---------- S-3d-1 (ADR-093): locations, parts of a work, the tag register, keyed quantities ---------- */
+    {
+      const { reportContent } = await import('@pax/shared');
+      const line = { id: 'k1', kind: 'crew', workItemId: w3 };
+      record('site S-3d-1: the daily report takes no weight and no percent (the contract refuses them)',
+        !reportContent.shape.work.element.safeParse({ ...line, weight: 40 }).success && !reportContent.shape.work.element.safeParse({ ...line, percent: 50 }).success && reportContent.shape.work.element.safeParse({ ...line, tags: ['PT-101'] }).success);
+      const cMount = uuidv7(); const cTerm = uuidv7(); const cPurl = uuidv7(); const cPanel = uuidv7();
+      record('site S-3d-1: only the site manager sets the parts of a work (403)', (await slug(site.saveComponents(ctxOf(rep), pA, w3, { trackedBy: 'tag', components: [] }))) === 'permission-denied');
+      await site.saveComponents(ctxOf(pm), pA, w3, { trackedBy: 'tag', components: [
+        { id: cMount, code: 'MNT', name: 'Mounting', holdPoint: false, seq: 1, active: true }, { id: cTerm, code: 'TRM', name: 'Termination', holdPoint: true, seq: 2, active: true }] });
+      const tg = await site.addTags(ctxOf(pm), pA, { workItemId: w3, range: 'PT-101..PT-130', tagType: 'PT' });
+      const tg2 = await site.addTags(ctxOf(pm), pA, { workItemId: w3, range: 'PT-125..PT-131' });
+      record('site S-3d-1: a tag range fills the register (30), and a second range adds only the new ones', tg.added === 30 && tg2.added === 1 && tg2.existing === 6, JSON.stringify({ tg, tg2 }));
+      record('site S-3d-1: a tag of one work cannot be registered for another', (await slug(site.addTags(ctxOf(pm), pA, { workItemId: w4, tags: ['PT-101'] }))) === 'tag-taken');
+      const rowA = uuidv7(); const t1 = uuidv7(); const t2 = uuidv7(); const t3 = uuidv7();
+      await site.saveLocations(ctxOf(pm), pA, { locations: [
+        { id: rowA, parentId: null, code: 'R-A', name: 'Row A', kind: 'row', active: true },
+        { id: t1, parentId: rowA, code: 'T-1', name: 'Table 1', kind: 'table', seq: 1, active: true }, { id: t2, parentId: rowA, code: 'T-2', name: 'Table 2', kind: 'table', seq: 2, active: true },
+        { id: t3, parentId: rowA, code: 'T-3', name: 'Table 3', kind: 'table', seq: 3, active: true }] });
+      record('site S-3d-1: a location whose parent is not in the list is refused', (await slug(site.saveLocations(ctxOf(pm), pA, { locations: [{ id: uuidv7(), parentId: uuidv7(), code: 'X', name: 'X', kind: 'row', active: true }] }))) === 'invalid-parent');
+      await site.saveComponents(ctxOf(pm), pA, w4, { trackedBy: 'location', components: [
+        { id: cPurl, code: 'PRL', name: 'Purlins', holdPoint: false, seq: 1, active: true }, { id: cPanel, code: 'PNL', name: 'Panels', holdPoint: false, seq: 2, active: true }] });
+      const setup = await site.measurementSetup(ctxOf(rep), pA);
+      record('site S-3d-1: the reporter reads the set-up: locations, parts and tags', setup.locations.length === 4 && setup.items.find((i) => i.id === w3)?.components.length === 2 && setup.items.find((i) => i.id === w4)?.trackedBy === 'location' && setup.tags.filter((t) => t.workItemId === w3).length === 31);
+      const rk = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-20' })).id;
+      const gk = await site.get(ctxOf(rep), rk);
+      const base = { completed: [], attendance: [], office: [], equipment: [], conditions: {}, stoppages: [], notes: {}, photos: [] };
+      const bad = (work: unknown[]) => slug(site.update(ctxOf(rep), rk, { ...base, work } as never, gk.version));
+      record('site S-3d-1: a tag-tracked work needs the part done', (await bad([{ id: 'a', kind: 'crew', workItemId: w3, tags: ['PT-101'] }])) === 'component-required');
+      record('site S-3d-1: a tag outside the register is refused (no count typed by hand)', (await bad([{ id: 'a', kind: 'crew', workItemId: w3, componentId: cMount, tags: ['PT-101', 'PT-999'] }])) === 'unknown-tag');
+      record('site S-3d-1: a part of another work is refused', (await bad([{ id: 'a', kind: 'crew', workItemId: w3, componentId: cPurl, tags: ['PT-101'] }])) === 'unknown-component');
+      record('site S-3d-1: a work measured by quantity takes no locations or tags', (await bad([{ id: 'a', kind: 'crew', workItemId: w1, quantity: 1, tags: ['PT-101'] }])) === 'not-keyed');
+      record('site S-3d-1: a location-tracked work needs where it was done', (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl }])) === 'locations-required');
+      const uk = await site.update(ctxOf(rep), rk, { ...base, work: [
+        { id: 'a', kind: 'crew', workItemId: w3, componentId: cMount, tags: ['PT-101..PT-112', 'PT-105'] },
+        { id: 'b', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1, t2, t3] },
+        { id: 'c', kind: 'crew', workItemId: w4, componentId: cPanel, locationIds: [t1] }] } as never, gk.version);
+      const rows = await database.tenant(ctxOf(rep)).selectFrom('site_report_quantities').select(['work_item_id', 'component_id', 'location_id', 'tag_id', 'quantity', 'done']).where('report_id', '=', toBin(rk)).execute();
+      const n = (w: string, c: string) => rows.filter((x) => fromBinId(x.work_item_id) === w && x.component_id && fromBinId(x.component_id) === c).length;
+      record('site S-3d-1: the report keeps one done cell per key: 12 tags (a range, a repeat once), 3 tables of purlins, 1 of panels',
+        n(w3, cMount) === 12 && n(w4, cPurl) === 3 && n(w4, cPanel) === 1 && rows.every((x) => Number(x.quantity) === 1 && !!x.done) && rows.filter((x) => fromBinId(x.work_item_id) === w4).every((x) => !!x.location_id), JSON.stringify(rows.length));
+      record('site S-3d-1: how a work is tracked cannot change once it has reports', (await slug(site.saveComponents(ctxOf(pm), pA, w4, { trackedBy: 'quantity', components: [] }))) === 'mode-has-history');
+      record('site S-3d-1: a part already reported cannot be removed', (await slug(site.saveComponents(ctxOf(pm), pA, w4, { trackedBy: 'location', components: [{ id: cPanel, code: 'PNL', name: 'Panels', holdPoint: false, active: true }] }))) === 'in-use');
+      record('site S-3d-1: a location already reported cannot be removed', (await slug(site.saveLocations(ctxOf(pm), pA, { locations: [{ id: rowA, parentId: null, code: 'R-A', name: 'Row A', kind: 'row', active: true }] }))) === 'in-use');
+      void uk;
+      await site.remove(ctxOf(rep), rk);
+    }
     const r4 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-12' })).id;
     const g4 = await site.get(ctxOf(rep), r4);
     const u4 = await site.update(ctxOf(rep), r4, { ...content, work: [{ id: 'q1', kind: 'crew', workItemId: w1, quantity: 30, foreman: rep }, { id: 'q2', kind: 'crew', workItemId: w2, done: true, foreman: rep }], deliveries: [{ id: 'd1', materialId: m1, quantity: 20, supplier: 'Plant A', waybill: 'BL-7' }], stoppages: [] } as never, g4.version);

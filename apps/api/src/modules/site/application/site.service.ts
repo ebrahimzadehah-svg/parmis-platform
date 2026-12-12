@@ -9,10 +9,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  DEFAULT_SECTIONS, checkReport, emptyReport, progressFromReports, pruneReport, reportSummary,
+  DEFAULT_SECTIONS, checkReport, emptyReport, expandTagRange, progressFromReports, pruneReport, reportSummary,
   type DailyReportContent, type SitePhase, type SiteWorkItem,
 } from '@pax/domain';
-import { hasEntitlement, type CreateReportBody, type ReportQuery, type ReportStatus, type RequestContext, type UnitBody, type WorkItemsBody } from '@pax/shared';
+import { hasEntitlement, type ComponentsBody, type CreateReportBody, type LocationsBody, type ReportQuery, type TagsBody, type ReportStatus, type RequestContext, type UnitBody, type WorkItemsBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -250,10 +250,152 @@ export class SiteService {
     });
   }
 
+  /* ---------- S-3d-1: the measurement ledger's keys (ADR-093) ---------- */
+
+  /* each work line's cells: the component must be one of its work's; a location-tracked work names locations of the
+     project, a tag-tracked one tags of its register (unknown tags refused, listed); a work tracked by quantity takes no
+     keys. Returns line id → cells for keyed lines. */
+  private async measurementKeys(db: Kysely<any>, projectId: string, content: DailyReportContent): Promise<Map<string, { locationId: string | null; tagId: string | null }[]>> {
+    const out = new Map<string, { locationId: string | null; tagId: string | null }[]>();
+    const itemIds = [...new Set(content.work.filter((w) => w.workItemId).map((w) => w.workItemId!))];
+    if (!itemIds.length) return out;
+    const items = new Map((await db.selectFrom('site_work_items').select(['id', 'tracked_by', 'number']).where('project_id', '=', toBin(projectId)).where('id', 'in', itemIds.map(toBin)).execute()).map((i) => [fromBin(i.id), i]));
+    const comps = await db.selectFrom('site_work_components').select(['id', 'work_item_id', 'active']).where('work_item_id', 'in', itemIds.map(toBin)).execute();
+    const bad = (code: string, msg: string, path: string) => new ProblemException(422, code, msg, {}, [{ path, message: msg }]);
+    for (const w of content.work.filter((x) => x.workItemId)) {
+      const it = items.get(w.workItemId!);
+      if (!it) continue;
+      const mine = comps.filter((c) => fromBin(c.work_item_id) === w.workItemId && c.active);
+      const keyedItem = it.tracked_by !== 'quantity';
+      if (w.componentId && !mine.some((c) => fromBin(c.id) === w.componentId)) throw bad('unknown-component', `Not a part of work ${it.number}`, `work.${w.id}.componentId`);
+      if (keyedItem && mine.length && !w.componentId) throw bad('component-required', `Work ${it.number}: say which part was done`, `work.${w.id}.componentId`);
+      if (!keyedItem) { if (w.locationIds?.length || w.tags?.length) throw bad('not-keyed', `Work ${it.number} is measured by quantity`, `work.${w.id}`); continue; }
+      const cells: { locationId: string | null; tagId: string | null }[] = [];
+      if (it.tracked_by === 'location') {
+        const ids = [...new Set(w.locationIds ?? [])];
+        if (!ids.length) throw bad('locations-required', `Work ${it.number}: pick where it was done`, `work.${w.id}.locationIds`);
+        const found = await db.selectFrom('site_locations').select('id').where('project_id', '=', toBin(projectId)).where('active', '=', true).where('id', 'in', ids.map(toBin)).execute();
+        if (found.length !== ids.length) throw bad('unknown-location', `Work ${it.number}: a location is not of this project`, `work.${w.id}.locationIds`);
+        for (const l of ids) cells.push({ locationId: l, tagId: null });
+      } else {
+        const listed = [...new Set((w.tags ?? []).flatMap((t) => expandTagRange(t)))];
+        if (!listed.length) throw bad('tags-required', `Work ${it.number}: list the tags done`, `work.${w.id}.tags`);
+        const reg = await db.selectFrom('site_tags').select(['id', 'tag', 'location_id']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(w.workItemId!)).where('state', '!=', 'void').where('tag', 'in', listed).execute();
+        const known = new Map(reg.map((t) => [t.tag as string, t]));
+        const unknown = listed.filter((t) => !known.has(t));
+        if (unknown.length) throw new ProblemException(422, 'unknown-tag', `Work ${it.number}: ${unknown.length} tag(s) are not in the register`, {}, unknown.slice(0, 50).map((t) => ({ path: `work.${w.id}.tags`, message: t })));
+        for (const t of listed) { const x = known.get(t)!; cells.push({ tagId: fromBin(x.id), locationId: x.location_id ? fromBin(x.location_id) : (w.locationIds?.[0] ?? null) }); }
+        if (it.tracked_by === 'tag+location' && cells.some((c) => !c.locationId)) throw bad('locations-required', `Work ${it.number}: a tag has no location`, `work.${w.id}.locationIds`);
+      }
+      out.set(w.id, cells);
+    }
+    return out;
+  }
+
+  async measurementSetup(ctx: RequestContext, projectId: string) {
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.report.view', scope);
+    const db = this.db(ctx);
+    const locations = await db.selectFrom('site_locations').selectAll().where('project_id', '=', toBin(projectId)).orderBy('seq').orderBy('code').execute();
+    const items = await db.selectFrom('site_work_items').select(['id', 'number', 'title', 'measure_unit', 'tracked_by', 'extra_fields']).where('project_id', '=', toBin(projectId)).orderBy('number').execute();
+    const comps = items.length ? await db.selectFrom('site_work_components').selectAll().where('work_item_id', 'in', items.map((i) => i.id)).orderBy('seq').execute() : [];
+    const tags = await db.selectFrom('site_tags').select(['id', 'tag', 'work_item_id', 'tag_type', 'location_id', 'state']).where('project_id', '=', toBin(projectId)).where('state', '!=', 'void').orderBy('tag').execute();
+    return {
+      locations: locations.map((l) => ({ id: fromBin(l.id), parentId: l.parent_id ? fromBin(l.parent_id) : null, code: l.code, name: l.name, kind: l.kind, seq: Number(l.seq), chainFrom: l.chain_from === null ? null : Number(l.chain_from), chainTo: l.chain_to === null ? null : Number(l.chain_to), active: !!l.active })),
+      items: items.map((i) => ({ id: fromBin(i.id), number: i.number, title: i.title, unit: i.measure_unit, trackedBy: i.tracked_by, extraFields: i.extra_fields ? json<unknown[]>(i.extra_fields) : [],
+        components: comps.filter((c) => fromBin(c.work_item_id) === fromBin(i.id)).map((c) => ({ id: fromBin(c.id), code: c.code, name: c.name, holdPoint: !!c.hold_point, seq: Number(c.seq), active: !!c.active })) })),
+      tags: tags.map((t) => ({ id: fromBin(t.id), tag: t.tag, workItemId: fromBin(t.work_item_id), tagType: t.tag_type, locationId: t.location_id ? fromBin(t.location_id) : null, state: t.state })),
+    };
+  }
+
+  async saveLocations(ctx: RequestContext, projectId: string, b: LocationsBody): Promise<void> {
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.settings.manage', scope);
+    const codes = new Set<string>();
+    for (const l of b.locations) { const c = l.code.toLowerCase(); if (codes.has(c)) throw new ProblemException(422, 'duplicate-code', `The code ${l.code} is used twice`, {}, [{ path: 'locations', message: l.code }]); codes.add(c); }
+    const ids = new Set(b.locations.map((l) => l.id.toLowerCase()));
+    for (const l of b.locations) if (l.parentId && (!ids.has(l.parentId.toLowerCase()) || l.parentId.toLowerCase() === l.id.toLowerCase())) throw new ProblemException(422, 'invalid-parent', `${l.code}: the parent is not in the list`, {}, [{ path: 'locations', message: l.code }]);
+    for (const l of b.locations) if (l.chainFrom != null && l.chainTo != null && l.chainTo < l.chainFrom) throw new ProblemException(422, 'invalid-range', `${l.code}: the chainage ends before it starts`, {}, [{ path: 'locations', message: l.code }]);
+    const me = this.me(ctx);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const old = await trx.selectFrom('site_locations').select('id').where('project_id', '=', toBin(projectId)).execute();
+      const dropped = old.map((o) => fromBin(o.id)).filter((id) => !ids.has(id));
+      if (dropped.length) {
+        const used = await trx.selectFrom('site_report_quantities').select('location_id').where('location_id', 'in', dropped.map(toBin)).where('status', '!=', 'cancelled').limit(1).executeTakeFirst()
+          ?? await trx.selectFrom('site_tags').select('location_id').where('location_id', 'in', dropped.map(toBin)).where('state', '!=', 'void').limit(1).executeTakeFirst();
+        if (used) throw new ProblemException(409, 'in-use', 'A location already reported or holding tags cannot be removed; mark it inactive');
+        await trx.deleteFrom('site_locations').where('id', 'in', dropped.map(toBin)).execute();
+      }
+      for (const l of b.locations) {
+        const v = { project_id: toBin(projectId), parent_id: l.parentId ? toBin(l.parentId) : null, code: l.code, name: l.name, kind: l.kind, seq: l.seq ?? 0, chain_from: l.chainFrom ?? null, chain_to: l.chainTo ?? null, active: l.active, updated_by: toBin(me) };
+        const r = await trx.updateTable('site_locations').set(v).where('id', '=', toBin(l.id)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+        if (Number(r.numUpdatedRows) === 0) await trx.insertInto('site_locations').values({ id: toBin(l.id), ...v, created_by: toBin(me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'site.locations.saved', objectModule: 'site', objectType: 'locations', objectId: projectId, projectId, changes: { count: b.locations.length, removed: dropped.length } });
+    });
+  }
+
+  async saveComponents(ctx: RequestContext, projectId: string, workItemId: string, b: ComponentsBody): Promise<void> {
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.settings.manage', scope);
+    const me = this.me(ctx);
+    const codes = new Set<string>();
+    for (const c of b.components) { const k = c.code.toLowerCase(); if (codes.has(k)) throw new ProblemException(422, 'duplicate-code', `The code ${c.code} is used twice`, {}, [{ path: 'components', message: c.code }]); codes.add(k); }
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const it = await trx.selectFrom('site_work_items').select(['id', 'tracked_by']).where('id', '=', toBin(workItemId)).where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+      if (!it) throw new ProblemException(404, 'not-found', 'No such work in this project');
+      /* how a work is tracked changes only before anything is reported on it (its history would mean something else) */
+      if (it.tracked_by !== b.trackedBy) {
+        const used = await trx.selectFrom('site_report_quantities').select('id').where('work_item_id', '=', it.id).where('status', '!=', 'cancelled').limit(1).executeTakeFirst();
+        if (used) throw new ProblemException(409, 'mode-has-history', 'This work has reports: how it is tracked cannot change now');
+      }
+      const ids = new Set(b.components.map((c) => c.id.toLowerCase()));
+      const old = await trx.selectFrom('site_work_components').select('id').where('work_item_id', '=', it.id).execute();
+      const dropped = old.map((o) => fromBin(o.id)).filter((id) => !ids.has(id));
+      if (dropped.length) {
+        const used = await trx.selectFrom('site_report_quantities').select('id').where('component_id', 'in', dropped.map(toBin)).where('status', '!=', 'cancelled').limit(1).executeTakeFirst();
+        if (used) throw new ProblemException(409, 'in-use', 'A part already reported cannot be removed; mark it inactive');
+        await trx.deleteFrom('site_work_components').where('id', 'in', dropped.map(toBin)).execute();
+      }
+      await trx.updateTable('site_work_items').set({ tracked_by: b.trackedBy, extra_fields: b.extraFields ? JSON.stringify(b.extraFields) : null }).where('id', '=', it.id).execute();
+      for (const c of b.components) {
+        const v = { work_item_id: it.id, code: c.code, name: c.name, hold_point: c.holdPoint, seq: c.seq ?? 0, active: c.active, updated_by: toBin(me) };
+        const r = await trx.updateTable('site_work_components').set(v).where('id', '=', toBin(c.id)).where('work_item_id', '=', it.id).executeTakeFirst();
+        if (Number(r.numUpdatedRows) === 0) await trx.insertInto('site_work_components').values({ id: toBin(c.id), ...v, created_by: toBin(me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'site.components.saved', objectModule: 'site', objectType: 'work-item', objectId: workItemId, projectId, changes: { trackedBy: b.trackedBy, count: b.components.length, removed: dropped.length } });
+    });
+  }
+
+  /* the tag register: tags listed or a range; a tag already registered is kept as it is (counted as existing) */
+  async addTags(ctx: RequestContext, projectId: string, b: TagsBody): Promise<{ added: number; existing: number }> {
+    const { scope } = await this.project(ctx, projectId);
+    await this.authz.assert(ctx, 'site.settings.manage', scope);
+    const me = this.me(ctx);
+    const list = [...new Set([...(b.tags ?? []), ...(b.range ? expandTagRange(b.range) : [])].map((t) => t.trim()).filter(Boolean))];
+    if (!list.length) throw new ProblemException(422, 'validation-failed', 'No tags: list them or give a range like PT-101..PT-130', {}, [{ path: 'range', message: 'empty' }]);
+    if (list.length > 5000) throw new ProblemException(422, 'validation-failed', 'At most 5000 tags at a time', {}, [{ path: 'range', message: String(list.length) }]);
+    if (list.some((t) => t.length > 80)) throw new ProblemException(422, 'validation-failed', 'A tag is longer than 80 characters', {}, [{ path: 'tags', message: 'long' }]);
+    return this.db(ctx).transaction().execute(async (trx) => {
+      const it = await trx.selectFrom('site_work_items').select('id').where('id', '=', toBin(b.workItemId)).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+      if (!it) throw new ProblemException(404, 'not-found', 'No such work in this project');
+      if (b.locationId && !(await trx.selectFrom('site_locations').select('id').where('id', '=', toBin(b.locationId)).where('project_id', '=', toBin(projectId)).executeTakeFirst())) throw new ProblemException(422, 'unknown-location', 'The location is not of this project', {}, [{ path: 'locationId', message: b.locationId }]);
+      const have = new Map<string, Row>();
+      for (let i = 0; i < list.length; i += 500) for (const t of await trx.selectFrom('site_tags').select(['tag', 'work_item_id']).where('project_id', '=', toBin(projectId)).where('tag', 'in', list.slice(i, i + 500)).execute()) have.set(t.tag as string, t as Row);
+      const clash = [...have.values()].filter((t) => fromBin(t.work_item_id as Buffer) !== b.workItemId.toLowerCase()).map((t) => t.tag);
+      if (clash.length) throw new ProblemException(409, 'tag-taken', `${clash.length} tag(s) belong to another work`, {}, clash.slice(0, 50).map((t) => ({ path: "tags", message: String(t) })));
+      const fresh = list.filter((t) => !have.has(t));
+      for (const t of fresh) await trx.insertInto('site_tags').values({ id: toBin(uuidv7()), project_id: toBin(projectId), work_item_id: it.id, tag: t, tag_type: b.tagType ?? null, location_id: b.locationId ? toBin(b.locationId) : null, doc_ref: b.docRef ?? null, state: 'active', created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'site.tags.added', objectModule: 'site', objectType: 'work-item', objectId: b.workItemId, projectId, changes: { added: fresh.length, existing: list.length - fresh.length } });
+      return { added: fresh.length, existing: list.length - fresh.length };
+    });
+  }
+
   /* what is left of each measured work: total − approved − waiting for approval (optionally not counting one report) */
   private async remaining(db: Kysely<any>, projectId: string, exceptReport?: Buffer): Promise<Map<string, number>> {
     const items = await db.selectFrom('site_work_items').select(['id', 'quantity']).where('project_id', '=', toBin(projectId)).where('quantity', 'is not', null).execute();
-    let q = db.selectFrom('site_report_quantities').select(['work_item_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('status', 'in', ['submitted', 'approved']);
+    /* S-3d-1: keyed rows (a location or a tag) count by cells, not against the total quantity */
+    let q = db.selectFrom('site_report_quantities').select(['work_item_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('status', 'in', ['submitted', 'approved']).where('location_id', 'is', null).where('tag_id', 'is', null);
     if (exceptReport) q = q.where('report_id', '!=', exceptReport);
     const used = await q.groupBy('work_item_id').execute();
     const u = new Map(used.map((x) => [fromBin(x.work_item_id), Number(x.q)]));
@@ -487,9 +629,18 @@ export class SiteService {
     const s = reportSummary(content);
     await trx.updateTable('site_daily_reports').set((eb) => ({ content: JSON.stringify(content), people: s.people, man_hours: s.manHours, stoppage_hours: s.stoppageHours, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
     await trx.deleteFrom('site_report_quantities').where('report_id', '=', r.id).execute();
+    const keyed = await this.measurementKeys(trx, fromBin(r.project_id), content);
     for (const w of content.work) {
-      if (!w.workItemId || !(Number(w.quantity) > 0 || w.done)) continue;
-      await trx.insertInto('site_report_quantities').values({ id: toBin(uuidv7()), report_id: r.id, project_id: r.project_id, work_item_id: toBin(w.workItemId), quantity: Number(w.quantity) || 0, done: !!w.done, report_date: day(r.report_date), status }).execute();
+      if (!w.workItemId) continue;
+      const base = { report_id: r.id, project_id: r.project_id, work_item_id: toBin(w.workItemId), report_date: day(r.report_date), status, component_id: w.componentId ? toBin(w.componentId) : null, extra: w.extra ? JSON.stringify(w.extra) : null };
+      const cells = keyed.get(w.id);
+      if (cells) {
+        /* one done cell per key (location or tag): the count comes from the keys, never typed */
+        for (const c of cells) await trx.insertInto('site_report_quantities').values({ id: toBin(uuidv7()), ...base, quantity: 1, done: true, location_id: c.locationId ? toBin(c.locationId) : null, tag_id: c.tagId ? toBin(c.tagId) : null }).execute();
+        continue;
+      }
+      if (!(Number(w.quantity) > 0 || w.done)) continue;
+      await trx.insertInto('site_report_quantities').values({ id: toBin(uuidv7()), ...base, quantity: Number(w.quantity) || 0, done: !!w.done }).execute();
     }
     await this.documents.sync(trx, ctx, this.owner(fromBin(r.id)), 'photo', content.photos);
   }
