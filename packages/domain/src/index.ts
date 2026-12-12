@@ -92,3 +92,4 @@ export { DEFAULT_ROLE_ACCOUNTS } from './posting-roles';
 export * from './inventory';
 export * from './procurement';
 export * from './measurement';
+export * from './equipment';
