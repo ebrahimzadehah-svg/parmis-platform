@@ -301,14 +301,16 @@ export class CorrespondenceService {
     if (direction !== 'in' && !parties.some((p) => p.role === 'to')) throw invalid('parties', 'to', 'A letter needs a recipient');
     for (const [i, p] of parties.entries()) if (p.email && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(p.email)) throw invalid(`parties.${i}.email`, 'email', 'Not an e-mail address');
   }
-  private async writeChildren(trx: Kysely<any>, ctx: RequestContext, lid: string, me: string, b: { parties: PartyBody[]; links?: LinkBody[]; access?: string[] }) {
+  /* fresh: a letter just inserted has nothing to remove; deleting rows that do not exist takes gap locks in MariaDB, and
+     two letters written at once then deadlock on their inserts (DEF-151, seen on staging) */
+  private async writeChildren(trx: Kysely<any>, ctx: RequestContext, lid: string, me: string, b: { parties: PartyBody[]; links?: LinkBody[]; access?: string[] }, fresh = false) {
     const L = toBin(lid);
-    await trx.deleteFrom('cor_parties').where('letter_id', '=', L).execute();
+    if (!fresh) await trx.deleteFrom('cor_parties').where('letter_id', '=', L).execute();
     let sort = 0;
     for (const p of b.parties) {
       await trx.insertInto('cor_parties').values({ id: toBin(uuidv7()), letter_id: L, role: p.role, contact_id: p.contactId ? toBin(p.contactId) : null, user_id: p.userId ? toBin(p.userId) : null, name: p.name.trim(), title: p.title?.trim() || null, organization: p.organization?.trim() || null, email: p.email?.trim() || null, answer_required: p.role === 'to' && p.answerRequired !== false, sort: sort++, created_by: toBin(me), updated_by: toBin(me) }).execute();
     }
-    await trx.deleteFrom('cor_links').where('letter_id', '=', L).execute();
+    if (!fresh) await trx.deleteFrom('cor_links').where('letter_id', '=', L).execute();
     for (const k of b.links ?? []) {
       const t = await trx.selectFrom('cor_letters').select(['id', 'state']).where('id', '=', toBin(k.letterId)).executeTakeFirst() as Row | undefined;
       if (!t || t.state === 'discarded' || k.letterId === lid) throw invalid('links', k.letterId, 'A linked letter does not exist');
@@ -316,7 +318,7 @@ export class CorrespondenceService {
       if (sight !== 'full') throw invalid('links', k.letterId, 'A linked letter is not open to you');
       await trx.insertInto('cor_links').values({ id: toBin(uuidv7()), letter_id: L, kind: k.kind, target_letter_id: toBin(k.letterId), created_by: toBin(me), updated_by: toBin(me) }).execute();
     }
-    await trx.deleteFrom('cor_access').where('letter_id', '=', L).execute();
+    if (!fresh) await trx.deleteFrom('cor_access').where('letter_id', '=', L).execute();
     for (const u of [...new Set(b.access ?? [])]) await trx.insertInto('cor_access').values({ id: toBin(uuidv7()), letter_id: L, user_id: toBin(u), created_by: toBin(me), updated_by: toBin(me) }).execute();
   }
   private async due(db: Kysely<any>, le: string, projectId: string | null, from: string): Promise<string> {
@@ -338,22 +340,22 @@ export class CorrespondenceService {
     const doc = this.doc(b.body);
     const lid = uuidv7();
     const lang = b.lang ?? 'fa';
-    await this.db(ctx).transaction().execute(async (trx) => {
+    await retryDeadlock(() => this.db(ctx).transaction().execute(async (trx) => {
       await trx.insertInto('cor_letters').values({
         id: toBin(lid), legal_entity_id: toBin(b.legalEntityId), project_id: b.projectId ? toBin(b.projectId) : null, direction: b.direction, kind: b.kind, state: 'draft',
         subject: b.subject.trim(), body: JSON.stringify(doc), body_text: docText(doc).slice(0, 60000), layout: JSON.stringify(cleanLayout(b.layout ?? (await this.settingsRow(trx, b.legalEntityId)).layoutJson, lang === 'fa' ? 'rtl' : 'ltr')), lang, closing: b.closing?.trim() || null,
         classification: b.classification ?? 'normal', urgency: b.urgency ?? 'normal', binding: !!b.binding, reply_required: !!b.replyRequired, due_on: b.dueOn ?? null,
         author_id: toBin(me), signer_id: b.signerId ? toBin(b.signerId) : null, created_by: toBin(me), updated_by: toBin(me),
       }).execute();
-      await this.writeChildren(trx, ctx, lid, me, b);
-      await this.setSteps(trx, lid, me, b.reviewers ?? [], b.signerId ?? null);
+      await this.writeChildren(trx, ctx, lid, me, b, true);
+      await this.setSteps(trx, lid, me, b.reviewers ?? [], b.signerId ?? null, true);
       await this.docs.sync(trx, ctx, letterOwner(lid), 'attachment', b.attachments ?? []);
       await this.audit.record(trx, ctx, { action: 'correspondence.letter.drafted', objectModule: 'correspondence', objectType: 'letter', objectId: lid, changes: { direction: b.direction, kind: b.kind, classification: b.classification ?? 'normal' } });
-    });
+    }));
     return { id: lid };
   }
-  private async setSteps(trx: Kysely<any>, lid: string, me: string, reviewers: string[], signer: string | null) {
-    await trx.deleteFrom('cor_steps').where('letter_id', '=', toBin(lid)).execute();
+  private async setSteps(trx: Kysely<any>, lid: string, me: string, reviewers: string[], signer: string | null, fresh = false) {
+    if (!fresh) await trx.deleteFrom('cor_steps').where('letter_id', '=', toBin(lid)).execute();
     let n = 1;
     for (const u of [...new Set(reviewers)].filter((x) => x !== signer)) await trx.insertInto('cor_steps').values({ id: toBin(uuidv7()), letter_id: toBin(lid), step: n++, role: 'review', user_id: toBin(u), state: 'pending', created_by: toBin(me), updated_by: toBin(me) }).execute();
     if (signer) await trx.insertInto('cor_steps').values({ id: toBin(uuidv7()), letter_id: toBin(lid), step: n, role: 'sign', user_id: toBin(signer), state: 'pending', created_by: toBin(me), updated_by: toBin(me) }).execute();
@@ -396,7 +398,7 @@ export class CorrespondenceService {
   async submit(ctx: RequestContext, lid: string, expectedVersion: number) {
     const me = this.me(ctx);
     let notifyUser: string | null = null; let subject = '';
-    await this.db(ctx).transaction().execute(async (trx) => {
+    await retryDeadlock(() => this.db(ctx).transaction().execute(async (trx) => {
       const { l } = await this.load(ctx, lid, trx);
       if (!canAct(l.state, 'submit') || l.direction === 'in') throw state('Only a draft is sent for signature');
       if (!l.author_id || fromBin(l.author_id) !== me) throw denied('Only its writer sends a draft on');
@@ -411,7 +413,7 @@ export class CorrespondenceService {
       notifyUser = fromBin(first.user_id); subject = l.subject;
       await this.audit.record(trx, ctx, { action: 'correspondence.letter.submitted', objectModule: 'correspondence', objectType: 'letter', objectId: lid, changes: { to: first.role } });
       await this.notify.notify(trx, { recipientUserId: notifyUser, kind: 'correspondence.sign', title: first.role === 'review' ? `Letter to review: ${subject}`.slice(0, 200) : `Letter to sign: ${subject}`.slice(0, 200), link: `/correspondence/${lid}` });
-    });
+    }));
   }
 
   async review(ctx: RequestContext, lid: string, b: { approve: boolean; note?: string | null; expectedVersion: number }) {
@@ -500,7 +502,7 @@ export class CorrespondenceService {
       const row = await trx.selectFrom('cor_letters').selectAll().where('id', '=', toBin(lid)).executeTakeFirstOrThrow() as Row;
       const number = await this.nextNumber(trx, row, b.receivedOn);
       await trx.updateTable('cor_letters').set({ number, number_on: b.receivedOn }).where('id', '=', toBin(lid)).execute();
-      await this.writeChildren(trx, ctx, lid, me, { parties: [{ ...b.from, role: 'from' }, ...(b.to ?? []).map((p) => ({ ...p, role: 'to' as const, answerRequired: false }))], links: b.links, access: b.access });
+      await this.writeChildren(trx, ctx, lid, me, { parties: [{ ...b.from, role: 'from' }, ...(b.to ?? []).map((p) => ({ ...p, role: 'to' as const, answerRequired: false }))], links: b.links, access: b.access }, true);
       await this.docs.sync(trx, ctx, letterOwner(lid), 'signed_copy', b.scan);
       await this.docs.sync(trx, ctx, letterOwner(lid), 'attachment', b.attachments ?? []);
       await this.markAnswered(trx, b.links ?? [], b.from);

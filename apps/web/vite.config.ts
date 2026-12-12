@@ -16,5 +16,8 @@ export default defineConfig({
   /* pdf.js's worker is a .mjs file (ADR-089 E-2c): published as .js so that any web server sends it as JavaScript */
   build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 1200,
     rollupOptions: { output: { assetFileNames: (a) => (a.names?.[0] ?? a.name ?? '').endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]' } } },
+  /* the composer's word processor is loaded on its own (ADR-094): pre-bundled at start, so the first visit does not make
+     the dev server find new dependencies and reload the page mid-way (the browser tests on a fresh server saw that) */
+  optimizeDeps: { include: ['@tiptap/react', '@tiptap/core', '@tiptap/starter-kit', '@tiptap/extension-text-align', '@tiptap/extension-text-style', '@tiptap/extension-highlight', '@tiptap/extension-table', '@tiptap/extension-drag-handle-react', 'pdfjs-dist'] },
   server: { proxy: { '/api': { target: process.env.PAX_API_DEV ?? 'http://127.0.0.1:3000', changeOrigin: false, rewrite: (p) => p.replace(/^\/api/, '') } } },
 });
