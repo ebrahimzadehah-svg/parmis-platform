@@ -267,15 +267,29 @@ let siteCrews = null;
 let siteDayState = 'open';
 let siteDiary = [];
 const siteOverview = () => ({ project: { id: P1, code: 'A', name: project.name }, units: [{ id: SITE_U, key: 'C.MAIN', name: 'اجرای سازه', phase: 'C', discipline: null, active: true, sections: ['work', 'attendance', 'equipment', 'notes'], reporters: [U1], approvers: [U2] }],
-  items: [{ id: 'wi-1', number: 'W-01', title: 'قالب‌بندی ستون', unit: 'm²', quantity: 500, activityId: 'act-120', weight: 1, unitId: SITE_U, active: true }, { id: 'wi-2', number: 'W-02', title: 'بتن‌ریزی دال', unit: 'm³', quantity: 300, activityId: null, weight: 1, unitId: SITE_U, active: true }],
+  items: [{ id: 'wi-1', number: 'W-01', title: 'قالب‌بندی ستون', unit: 'm²', quantity: 500, activityId: 'act-120', weight: 1, unitId: SITE_U, active: true }, { id: 'wi-2', number: 'W-02', title: 'بتن‌ریزی دال', unit: 'm³', quantity: 300, activityId: null, weight: 1, unitId: SITE_U, active: true },
+    { id: 'wi-3', number: 'EI-01', title: 'نصب ترانسمیتر', unit: 'ea', quantity: 30, activityId: null, weight: 1, unitId: SITE_U, active: true },
+    { id: 'wi-4', number: 'PV-01', title: 'میز پنل خورشیدی', unit: 'table', quantity: 4, activityId: null, weight: 1, unitId: SITE_U, active: true }],
   materials: [], remaining: { 'wi-1': 340, 'wi-2': 300 }, mine: { report: [SITE_U], approve: [] }, can: { manage: false, view: true, create: true }, schedule: true, lock: null, names: { [U1]: names[U1], [U2]: names[U2] } });
 const siteReport = () => ({ id: 'dr-1', projectId: P1, unitId: SITE_U, unitKey: 'C.MAIN', unitName: 'اجرای سازه', date: '2026-06-10', seq: 1, number: null, status: 'draft', revision: 0, author: U1, people: 0, manHours: 0, stoppageHours: 0, submittedAt: null, approvedAt: null, returnReason: null, version: 3,
   phase: 'C', content: { work: [], completed: [], attendance: [], office: [], equipment: [{ name: 'Excavator', count: 1 }], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] }, photos: [], lock: null, cancelReason: null,
   remaining: { 'wi-1': 340, 'wi-2': 300 }, names: { [U1]: names[U1], [U2]: names[U2] }, recentQuantities: { 'wi-1': [12, 12] }, request: null,
   can: { edit: true, submit: true, withdraw: false, remove: true, cancel: false, unapprove: false, redate: true } });
 
+/* S-3d-1: transmitters by tag (PT-101..PT-130), PV tables by place (row A, tables T-1..T-3; row B, T-4) */
+const siteMeasure = () => ({
+  locations: [{ id: 'loc-ra', parentId: null, code: 'R-A', name: 'ردیف A', kind: 'row', seq: 1, active: true }, ...[1, 2, 3].map((n) => ({ id: `loc-t${n}`, parentId: 'loc-ra', code: `T-${n}`, name: `میز ${n}`, kind: 'table', seq: n, active: true })),
+    { id: 'loc-rb', parentId: null, code: 'R-B', name: 'ردیف B', kind: 'row', seq: 2, active: true }, { id: 'loc-t4', parentId: 'loc-rb', code: 'T-4', name: 'میز 4', kind: 'table', seq: 4, active: true }],
+  items: [{ id: 'wi-1', trackedBy: 'quantity', components: [] }, { id: 'wi-2', trackedBy: 'quantity', components: [] },
+    { id: 'wi-3', trackedBy: 'tag', components: [{ id: 'cp-m', code: 'MNT', name: 'نصب', holdPoint: false, active: true }, { id: 'cp-t', code: 'TRM', name: 'سربندی', holdPoint: true, active: true }] },
+    { id: 'wi-4', trackedBy: 'location', components: [{ id: 'cp-p', code: 'PRL', name: 'پرلین', holdPoint: false, active: true }, { id: 'cp-n', code: 'PNL', name: 'پنل', holdPoint: false, active: true }] }],
+  tags: Array.from({ length: 30 }, (_, i) => ({ id: `tg-${i}`, tag: `PT-${101 + i}`, workItemId: 'wi-3', locationId: null })),
+});
+let siteLastPut = null;
+
 const routes = [
   ...corRoutes,
+  ['GET', /^\/site\/projects\/[^/]+\/measurement$/, () => [200, siteMeasure()]],
   ['GET', /^\/site\/projects\/[^/]+\/activities$/, () => [200, { items: [
     { id: 'act-130', code: 'A-130', name: 'دال طبقه‌ی ۲', start: '2026-06-10', finish: '2026-06-20', progress: 0, ready: false, blockedBy: ['A-120'] },
     { id: 'act-120', code: 'A-120', name: 'ستون‌های طبقه‌ی ۲', start: '2026-06-08', finish: '2026-06-12', progress: 40, ready: true, blockedBy: [] },
@@ -290,10 +304,11 @@ const routes = [
   ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/approve$/, () => { siteDayState = 'approved'; return [200, { state: 'approved', missing: 1 }]; }],
   ['GET', /^\/site\/projects\/[^/]+$/, () => [200, siteOverview()]],
   ['GET', /^\/site\/reports\/dr-1$/, () => [200, siteReport()]],
-  ['PUT', /^\/site\/reports\/dr-1$/, () => [200, { version: 4 }]],
+  ['PUT', /^\/site\/reports\/dr-1$/, (_u, raw) => { siteLastPut = JSON.parse(raw || '{}'); return [200, { version: 4 }]; }],
+  ['GET', /^\/__mock\/site-last-put$/, () => [200, siteLastPut ?? {}]],
   ['GET', /^\/company-core\/me\/settings\/site\.crews\./, () => [200, { value: siteCrews, version: 1 }]],
   ['PUT', /^\/company-core\/me\/settings\/site\.crews\./, (_u, raw) => { siteCrews = JSON.parse(raw || '{}').value ?? null; return [204, null]; }],
-  ['POST', /^\/__e2e\/site-reset$/, () => { siteCrews = null; siteDayState = 'open'; siteDiary = []; return [204, null]; }],
+  ['POST', /^\/__e2e\/site-reset$/, () => { siteCrews = null; siteDayState = 'open'; siteDiary = []; siteLastPut = null; return [204, null]; }],
 
   ['GET', /^\/contracts\/places$/, () => [200, { entities: [{ id: 'le1', name: 'پارس سازه', currency: 'IRR', country: 'IR', companyWide: true }], projects: [{ id: P1, code: 'A', name: project.name, legalEntityId: 'le1' }] }]],
   ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],

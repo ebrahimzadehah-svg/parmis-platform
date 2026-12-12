@@ -107,3 +107,39 @@ test('S-3b: the site manager reminds the units that sent nothing, once per visit
   await expect(page.getByText('1 reporter(s) reminded')).toBeVisible();
   await expect(page.locator('[data-remind]')).toBeDisabled();
 });
+
+/* S-3d-1 (ADR-093): a work tracked by tag takes a part and a range of tags, the count comes from the register; a work
+   tracked by place takes a part and places picked one by one or a whole row; the report sends keys, never weights */
+test('a tag range counts only the tags of the register; picking places of a row by one tap; the report sends keys only', async ({ page, request }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  const addRow = async () => { await page.getByRole('button', { name: 'Add a work row' }).click(); };
+  await addRow();
+  const work = page.getByRole('combobox', { name: /Work/ });
+  await work.last().selectOption('wi-3');
+  const keys = page.locator('[data-measure-keys]').last();
+  await keys.locator('[data-component]').selectOption('cp-m');
+  await keys.locator('[data-tags]').fill('PT-101..PT-112, PT-105, PT-999');
+  await keys.locator('[data-tags]').blur();
+  await expect(keys.locator('[data-tag-count]')).toHaveText('12 tags · not in the register: PT-999');
+  await keys.locator('[data-tags]').fill('PT-101..PT-112, PT-105');
+  await keys.locator('[data-tags]').blur();
+  await expect(keys.locator('[data-tag-count]')).toHaveText('12 tags');
+
+  await addRow();
+  await work.last().selectOption('wi-4');
+  const places = page.locator('[data-measure-keys]').last();
+  await places.locator('[data-component]').selectOption('cp-p');
+  await places.locator('[data-place-group="R-A"]').click();
+  await expect(places.locator('[data-place-count]')).toHaveText('3 places');
+  await places.locator('[data-place="T-2"]').click();
+  await places.locator('[data-place="T-4"]').click();
+  await expect(places.locator('[data-place-count]')).toHaveText('3 places');
+  await expect(places.locator('[data-place="T-2"]')).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await expect.poll(async () => ((await (await request.get(`${MOCK}/v1/__mock/site-last-put`)).json()).content?.work ?? []).length).toBe(2);
+  const sent = (await (await request.get(`${MOCK}/v1/__mock/site-last-put`)).json()).content.work as Record<string, unknown>[];
+  expect(sent[0]).toMatchObject({ workItemId: 'wi-3', componentId: 'cp-m', tags: ['PT-101..PT-112', 'PT-105'] });
+  expect(new Set(sent[1]!.locationIds as string[])).toEqual(new Set(['loc-t1', 'loc-t3', 'loc-t4']));
+  for (const w of sent) { expect(w).not.toHaveProperty('weight'); expect(w).not.toHaveProperty('percent'); }
+});

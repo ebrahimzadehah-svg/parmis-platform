@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, Minus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase, PackageCheck, Bookmark, Lock, Zap } from 'lucide-react';
 import { ApprovalTimeline, Badge, Button, Checkbox, Panel, Segmented, cn, type TimelineStep } from '@pax/ui';
 import {
-  OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, pruneReport, repeatedQuantities, reportSummary, todaysActivities,
+  OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, expandTagRange, pruneReport, repeatedQuantities, reportSummary, todaysActivities,
   type DailyReportContent, type ReportIssue, type SiteWorkItem, type WorkLine,
 } from '@pax/domain';
 import { api, ApiError } from '@/lib/api';
@@ -269,6 +269,78 @@ function Stepper({ value, onChange, edit, max, label }: { value: number | null |
 
 /* site S-3a: a crew saved by the reporter (foreman, helpers, kind), per unit, in the member's own settings */
 interface Crew { name: string; kind: WorkLine['kind']; foreman: string | null; helpers: string[] }
+/* S-3d-1 (ADR-093): the project's locations, the parts of each work and the tag register */
+interface MeasureSetup {
+  locations: { id: string; parentId: string | null; code: string; name: string; kind: string; seq: number; active: boolean }[];
+  items: { id: string; trackedBy: 'quantity' | 'location' | 'tag' | 'tag+location'; components: { id: string; code: string; name: string; holdPoint: boolean; active: boolean }[] }[];
+  tags: { id: string; tag: string; workItemId: string; locationId: string | null }[];
+}
+function useMeasurement(projectId: string | null): MeasureSetup | null {
+  const r = useResource((signal) => projectId ? api<MeasureSetup>('GET', `/site/projects/${projectId}/measurement`, { signal, quiet: true }).catch(() => null) : Promise.resolve(null), [projectId]);
+  return r.data ?? null;
+}
+
+/* the keys of a keyed work line: which part, and the tags or places done. The count is never typed: it comes from the
+   tags listed (a range expands) or the places picked. */
+function MeasureKeys({ line, onChange, edit, setup, itemId }: { line: WorkLine; onChange: (w: WorkLine) => void; edit: boolean; setup: MeasureSetup; itemId: string }) {
+  const { t, fmt } = useT();
+  const item = setup.items.find((m) => m.id === itemId)!;
+  const parts = item.components.filter((c) => c.active || c.id === line.componentId);
+  const byTag = item.trackedBy === 'tag' || item.trackedBy === 'tag+location';
+  const [text, setText] = useState((line.tags ?? []).join(', '));
+  const register = useMemo(() => new Set(setup.tags.filter((x) => x.workItemId === itemId).map((x) => x.tag)), [setup.tags, itemId]);
+  const listed = useMemo(() => [...new Set((line.tags ?? []).flatMap((x) => expandTagRange(x)))], [line.tags]);
+  const unknown = listed.filter((x) => !register.has(x));
+  const places = setup.locations.filter((l) => l.active);
+  const leaves = places.filter((l) => !places.some((c) => c.parentId === l.id));
+  const groups = places.filter((l) => places.some((c) => c.parentId === l.id));
+  const picked = new Set(line.locationIds ?? []);
+  const toggle = (ids: string[], on: boolean) => { const n = new Set(picked); for (const x of ids) { if (on) n.add(x); else n.delete(x); } onChange({ ...line, locationIds: [...n] }); };
+  const part = parts.find((c) => c.id === line.componentId);
+  return (
+    <div className="flex flex-col gap-2 text-xs text-fg-2 sm:col-span-2 lg:col-span-4" data-measure-keys>
+      <label className="flex flex-col gap-1">{t.site.part}
+        {edit ? (
+          <select className={INPUT} value={line.componentId ?? ''} onChange={(e) => onChange({ ...line, componentId: e.target.value || null })} data-component>
+            <option value="">{t.site.pickPart}</option>
+            {parts.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}{c.holdPoint ? ` (${t.site.holdPoint})` : ''}</option>)}
+          </select>
+        ) : <span className="text-sm text-fg">{part ? `${part.code} — ${part.name}` : '—'}</span>}
+      </label>
+      {byTag ? (
+        <label className="flex flex-col gap-1">{t.site.tagsDone}
+          {edit ? <input className={INPUT} dir="ltr" value={text} maxLength={4000} data-tags
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => onChange({ ...line, tags: text.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 500) })} />
+            : <span className="text-sm text-fg" dir="ltr">{(line.tags ?? []).join(', ') || '—'}</span>}
+          <span className={cn('text-2xs', unknown.length ? 'text-danger' : 'text-fg-3')} data-tag-count>
+            {fill(t.site.tagsCount, { n: fmt.num(listed.length - unknown.length) })}{unknown.length > 0 && ` · ${fill(t.site.tagsUnknown, { list: unknown.slice(0, 8).join(', ') })}`}
+          </span>
+        </label>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <span>{t.site.placesDone} · <b className="text-fg" data-place-count>{fill(t.site.placesCount, { n: fmt.num(picked.size) })}</b></span>
+          {(groups.length ? groups : [null]).map((g) => {
+            const kids = leaves.filter((l) => (g ? l.parentId === g.id : true));
+            if (!kids.length) return null;
+            const all = kids.every((k) => picked.has(k.id));
+            return (
+              <div key={g?.id ?? 'all'} className="flex flex-wrap items-center gap-1">
+                {g && edit && <Button size="sm" variant={all ? 'primary' : 'secondary'} onClick={() => toggle(kids.map((k) => k.id), !all)} data-place-group={g.code}>{fill(t.site.wholeGroup, { g: g.name })}</Button>}
+                {g && !edit && <span className="text-fg-3">{g.name}:</span>}
+                {kids.map((k) => (
+                  <button key={k.id} type="button" disabled={!edit} aria-pressed={picked.has(k.id)} onClick={() => toggle([k.id], !picked.has(k.id))} data-place={k.code}
+                    className={cn('min-w-11 rounded-md border px-2 py-1.5 text-xs tabular-nums transition-colors sm:py-1', picked.has(k.id) ? 'border-accent bg-accent/20 font-medium text-fg' : 'border-line text-fg hover:border-fg-3', !edit && !picked.has(k.id) && 'hidden')}>{k.code}</button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useCrews(unitId: string) {
   const key = `site.crews.${unitId}`;
   const r = useResource((signal) => api<{ value: Crew[] | null }>('GET', `/company-core/me/settings/${key}`, { signal, quiet: true }).catch(() => ({ value: null })), [key]);
@@ -336,6 +408,7 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt,
   const { t, fmt } = useT();
   const toast = useToast();
   const { crews, save: saveCrews } = useCrews(unitId);
+  const measure = useMeasurement(o?.project.id ?? null);
   const repeated = new Set(repeatedQuantities(c.work, recent));
   const today = edit ? todaysActivities(acts, date).slice(0, 12) : [];
   /* a work row from one of today's activities: its work item if the list has one, else a work outside the list linked to it */
@@ -406,12 +479,14 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt,
                 <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.measure}<input className={INPUT} value={w.free.unit} maxLength={20} onChange={(e) => set(i, { ...w, free: { ...w.free!, unit: e.target.value } })} /></label>
                 {acts.length > 0 && <label className="flex flex-col gap-1 text-xs text-fg-2 sm:col-span-2">{t.site.activity}<ActivityField value={w.free.activityId ?? null} onChange={(activityId) => set(i, { ...w, free: { ...w.free!, activityId } })} edit acts={acts} /></label>}
               </>}
-              <label className="flex flex-col gap-1 text-xs text-fg-2">{lump ? t.site.doneToday : `${t.site.quantity}${it ? ` (${it.unit})` : w.free?.unit ? ` (${w.free.unit})` : ''}`}
+              {it && measure && (measure.items.find((m) => m.id === it.id)?.trackedBy ?? 'quantity') !== 'quantity'
+                ? <MeasureKeys line={w} onChange={(x) => set(i, x)} edit={edit} setup={measure} itemId={it.id} />
+                : <label className="flex flex-col gap-1 text-xs text-fg-2">{lump ? t.site.doneToday : `${t.site.quantity}${it ? ` (${it.unit})` : w.free?.unit ? ` (${w.free.unit})` : ''}`}
                 {lump ? (edit ? <span className="flex h-8 items-center"><Checkbox checked={!!w.done} onCheckedChange={(v) => set(i, { ...w, done: v === true })} /></span> : <span>{w.done ? '✓' : '—'}</span>)
                   : <Num value={w.quantity} onChange={(quantity) => set(i, { ...w, quantity })} edit={edit} max={1e12} />}
                 {left !== null && edit && <span className={cn('text-2xs', typeof w.quantity === 'number' && w.quantity > left ? 'text-danger' : 'text-fg-3')}>{fill(t.site.leftN, { n: fmt.num(left) })}</span>}
                 {edit && it && repeated.has(it.id) && <span className="text-2xs text-warning" data-repeat>{t.site.repeatWarn}</span>}
-              </label>
+              </label>}
               <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.hours}<Num value={w.hours} onChange={(hours) => set(i, { ...w, hours })} edit={edit} max={24} /></label>
               {w.kind === 'subcontract' ? <>
                 <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.subcontractor}{edit ? <input className={INPUT} value={w.subcontractor ?? ''} maxLength={200} onChange={(e) => set(i, { ...w, subcontractor: e.target.value || null })} /> : <span className="text-sm text-fg">{w.subcontractor ?? '—'}</span>}</label>
@@ -421,7 +496,7 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt,
                 {w.kind === 'crew' && <label className="flex flex-col gap-1 text-xs text-fg-2 sm:col-span-2">{t.site.helpers}
                   <Helpers value={w.helpers ?? []} onChange={(helpers) => set(i, { ...w, helpers })} edit={edit} names={names} /></label>}
               </>}
-              <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.location}{edit ? <input className={INPUT} value={w.location ?? ''} maxLength={200} onChange={(e) => set(i, { ...w, location: e.target.value || null })} /> : <span className="text-sm text-fg">{w.location ?? '—'}</span>}</label>
+              {!(it && ['location', 'tag+location'].includes(measure?.items.find((m) => m.id === it.id)?.trackedBy ?? '')) && <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.location}{edit ? <input className={INPUT} value={w.location ?? ''} maxLength={200} onChange={(e) => set(i, { ...w, location: e.target.value || null })} /> : <span className="text-sm text-fg">{w.location ?? '—'}</span>}</label>}
               <label className="flex flex-col gap-1 text-xs text-fg-2 sm:col-span-2 lg:col-span-3">{t.site.note}{edit ? <input className={INPUT} value={w.note ?? ''} maxLength={1000} onChange={(e) => set(i, { ...w, note: e.target.value || null })} /> : <span className="text-sm text-fg">{w.note ?? '—'}</span>}</label>
             </div>
             {bad.length > 0 && <p className="mt-2 text-xs text-danger">{bad.join(' · ')}</p>}
