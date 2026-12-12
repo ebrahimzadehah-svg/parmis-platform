@@ -19,7 +19,7 @@ function fresh() {
 fresh();
 const reqView = (r) => ({ ...r, version: r.version });
 const total = (lines) => lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
-const orderView = (o) => ({ ...o, total: total(o.lines), lines: o.lines.map((l) => ({ ...l, toReceive: l.qty - l.receivedQty, state: l.receivedQty <= 0 ? 'open' : l.receivedQty < l.qty ? 'partly-received' : 'received' })) });
+const orderView = (o) => ({ ...o, split: (() => { const xs = S.orders.filter((x) => x.id !== o.id && x.supplierCode === o.supplierCode && ['in-approval', 'approved'].includes(x.state)); return { count: xs.length, total: xs.reduce((s, x) => s + total(x.lines), 0), numbers: xs.map((x) => x.number).filter(Boolean) }; })(), total: total(o.lines), lines: o.lines.map((l) => ({ ...l, toReceive: l.qty - l.receivedQty, state: l.receivedQty <= 0 ? 'open' : l.receivedQty < l.qty ? 'partly-received' : 'received' })) });
 
 export function procurementRoutes() {
   return [

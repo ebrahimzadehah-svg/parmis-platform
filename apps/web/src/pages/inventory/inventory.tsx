@@ -190,7 +190,7 @@ export function WarehousePage({ id }: { id: string }) {
 
 /* a new stock document: its kind's fields and its lines */
 function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind: Kind; onClose: () => void }) {
-  const { t } = useT();
+  const { t, fmt } = useT();
   const I = t.inv;
   const items = useResource((signal) => api<{ items: Item[] }>('GET', '/inventory/items', { signal }), [], ['inventory']);
   const whs = useResource((signal) => api<{ items: Wh[] }>('GET', `/inventory/warehouses?legalEntityId=${warehouse.legalEntityId}`, { signal }), [warehouse.legalEntityId], ['inventory']);
@@ -236,7 +236,7 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
       {kind === 'receipt' && (open.data?.items.length ?? 0) > 0 && <SelectField label={I.againstOrder} value={orderId} onChange={(v) => { setOrderId(v); setOqty({}); }} options={[{ value: '', label: I.noOrder }, ...(open.data?.items ?? []).map((o) => ({ value: o.id, label: `${o.number} · ${o.supplierName}` }))]} />}
       {fromOrder && <div className="grid gap-2" data-order-lines>{order!.lines.map((l) => (
         <div key={l.id} className="grid grid-cols-[1fr_7rem] items-end gap-2" data-order-line={l.description}>
-          <p className="text-sm">{l.description}<span className="block text-2xs text-fg-2">{fill(I.leftOnOrder, { n: l.left.toLocaleString(), u: l.unit, p: l.unitPrice.toLocaleString() })}</span></p>
+          <p className="text-sm">{l.description}<span className="block text-2xs text-fg-2">{fill(I.leftOnOrder, { n: fmt.qty(l.left), u: l.unit, p: fmt.qty(l.unitPrice) })}</span></p>
           <TextField label={`${I.qty} ${l.description}`} value={oqty[l.id] ?? ''} onChange={(v) => setOqty((q) => ({ ...q, [l.id]: v }))} inputMode="numeric" dir="ltr" />
         </div>))}</div>}
       {kind === 'receipt' && !fromOrder && <>

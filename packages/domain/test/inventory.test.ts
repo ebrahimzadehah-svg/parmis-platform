@@ -91,3 +91,12 @@ describe('procurement (INVENTORY-PURCHASING.md scenarios)', () => {
     expect(lineProgress({ ordered: 100, received: 100, invoiced: 100 }).state).toBe('closed');
   });
 });
+
+describe('procurement: split orders (internal audit PRC-07)', () => {
+  it('counts the orders to the same supplier within 30 days before this one', async () => {
+    const { splitOrders } = await import('../src/procurement');
+    const others = [{ supplier: 'S1', day: '2026-12-01', total: 400 }, { supplier: 'S1', day: '2026-11-10', total: 300 }, { supplier: 'S1', day: '2026-11-01', total: 900 }, { supplier: 'S2', day: '2026-12-05', total: 700 }, { supplier: 'S1', day: '2026-12-20', total: 50 }];
+    expect(splitOrders({ supplier: 'S1', day: '2026-12-10' }, others)).toEqual({ count: 2, total: 700 });
+    expect(splitOrders({ supplier: 'S3', day: '2026-12-10' }, others)).toEqual({ count: 0, total: 0 });
+  });
+});

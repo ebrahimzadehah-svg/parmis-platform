@@ -671,6 +671,7 @@ export const en = {
     },
   },
   prc: {
+    splitWarning: '{n} other order(s) to this supplier in the last 30 days ({list}); together {t}. Check it is not split to stay under an approval threshold.', 
     title: 'Procurement', sub: 'Purchase requisitions and purchase orders: asked, approved by another, ordered, approved on the company route, then received in the warehouse.',
     requisitions: 'Requisitions', orders: 'Purchase orders', newRequisition: 'New requisition', newOrder: 'New purchase order', saveDraft: 'Save as draft', draft: 'draft',
     noRequisition: 'No requisition yet', noRequisitionHelp: 'Ask for the goods or services a site or a warehouse needs.', noOrder: 'No purchase order yet', noOrderHelp: 'Order from an approved requisition or directly.', noRight: 'You have no right here; ask the procurement manager.',

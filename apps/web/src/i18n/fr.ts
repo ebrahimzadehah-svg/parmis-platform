@@ -673,6 +673,7 @@ export const fr: Dict = {
     },
   },
   prc: {
+    splitWarning: '{n} autre(s) commande(s) à ce fournisseur sur 30 jours ({list}) ; ensemble {t}. Vérifiez qu’elle n’est pas fractionnée pour rester sous un seuil d’approbation.', 
     title: 'Achats', sub: 'Demandes et commandes d’achat : demandées, validées par un autre, commandées, approuvées sur le circuit de l’entreprise, puis reçues en entrepôt.',
     requisitions: 'Demandes d’achat', orders: 'Commandes d’achat', newRequisition: 'Nouvelle demande', newOrder: 'Nouvelle commande', saveDraft: 'Enregistrer le brouillon', draft: 'brouillon',
     noRequisition: 'Aucune demande', noRequisitionHelp: 'Demandez les fournitures ou services dont un chantier ou un entrepôt a besoin.', noOrder: 'Aucune commande', noOrderHelp: 'Commandez depuis une demande approuvée ou directement.', noRight: 'Vous n’avez pas ce droit ; demandez au responsable achats.',

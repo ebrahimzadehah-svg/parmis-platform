@@ -265,7 +265,7 @@ function DecideDialog({ id, version, approve, onClose }: { id: string; version: 
 export function OrderPage({ id }: { id: string }) {
   const { t, fmt } = useT();
   const P = t.prc;
-  const r = useResource((signal) => api<{ order: OrderHead & { lines: OrderLine[]; revisions: { revision: number; reason: string | null; at: string }[] }; can: { edit: boolean; submit: boolean; revise: boolean; cancel: boolean } }>('GET', `/procurement/orders/${id}`, { signal }), [id], ['procurement']);
+  const r = useResource((signal) => api<{ order: OrderHead & { lines: OrderLine[]; revisions: { revision: number; reason: string | null; at: string }[]; split?: { count: number; total: number; numbers: string[] } }; can: { edit: boolean; submit: boolean; revise: boolean; cancel: boolean } }>('GET', `/procurement/orders/${id}`, { signal }), [id], ['procurement']);
   const places = useResource((signal) => api<Places>('GET', '/procurement/places', { signal }), [], ['procurement']);
   const [editing, setEditing] = useState(false);
   const [revising, setRevising] = useState(false);
@@ -286,6 +286,7 @@ export function OrderPage({ id }: { id: string }) {
               {can.cancel && <Button size="sm" variant="ghost" onClick={() => act('cancel', x.version)} data-cancel-order>{P.cancel}</Button>}
             </div>} />
           {err && <p className="mt-3 text-sm text-danger" role="alert">{err}</p>}
+          {(x.split?.count ?? 0) > 0 && <p className="mt-3 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm" data-split-warning>{fill(P.splitWarning, { n: fmt.num(x.split!.count), list: x.split!.numbers.join('، '), t: fmt.money(x.split!.total + x.total, x.currency) })}</p>}
           {x.state === 'in-approval' && <p className="mt-3 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm" data-in-approval>{P.inApprovalHelp}</p>}
           {x.state === 'approved' && <p className="mt-3 rounded-lg border border-success/40 bg-success/5 px-3 py-2 text-sm" data-locked>{P.lockedHelp}</p>}
           <Panel flush title={P.lines} className="mt-4">

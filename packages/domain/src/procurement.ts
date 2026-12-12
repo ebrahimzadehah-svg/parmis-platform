@@ -41,3 +41,13 @@ export function lineProgress(x: { ordered: number; received: number; invoiced: n
   const state = x.received <= 0 ? 'open' : toReceive > 0 ? 'partly-received' : toInvoice > 0 ? 'received' : 'closed';
   return { toReceive, toInvoice, state };
 }
+
+/* Orders split to stay under an approval threshold (internal audit PRC-07): the other orders to the same supplier of the
+   same legal entity submitted or approved within the window before this one, their count and their total with it. The
+   route can then condition a stage on the combined total; the page warns. */
+export const SPLIT_WINDOW_DAYS = 30;
+export function splitOrders(current: { supplier: string; day: string }, others: readonly { supplier: string; day: string; total: number }[], windowDays = SPLIT_WINDOW_DAYS): { count: number; total: number } {
+  const from = new Date(Date.parse(`${current.day}T00:00:00Z`) - windowDays * 86_400_000).toISOString().slice(0, 10);
+  const near = others.filter((o) => o.supplier === current.supplier && o.day >= from && o.day <= current.day);
+  return { count: near.length, total: near.reduce((s, o) => s + o.total, 0) };
+}

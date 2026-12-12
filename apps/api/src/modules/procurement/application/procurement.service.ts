@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { dutyIssue, lineProgress, roundTo } from '@pax/domain';
+import { dutyIssue, lineProgress, roundTo, splitOrders, SPLIT_WINDOW_DAYS } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -218,7 +218,7 @@ export class ProcurementService {
     return {
       order: { ...this.orderHead(o), lines: lines.map((l) => ({ id: fromBin(l.id), itemId: l.item_id ? fromBin(l.item_id) : null, description: l.description as string, unit: l.unit as string, qty: n(l.qty), unitPrice: n(l.unit_price), receivedQty: n(l.received_qty), invoicedQty: n(l.invoiced_qty),
         requisitionLineId: l.requisition_line_id ? fromBin(l.requisition_line_id) : null, ...lineProgress({ ordered: n(l.qty), received: n(l.received_qty), invoiced: n(l.invoiced_qty) }) })),
-        revisions: revs.map((r) => ({ revision: Number(r.revision), reason: (r.reason ?? null) as string | null, at: new Date(r.created_at).toISOString() })) },
+        revisions: revs.map((r) => ({ revision: Number(r.revision), reason: (r.reason ?? null) as string | null, at: new Date(r.created_at).toISOString() })), split: await this.splitOf(p.db, o) },
       can: { edit: p.can.manage && (o.state === 'draft' || o.state === 'returned'), submit: p.can.manage && (o.state === 'draft' || o.state === 'returned'), revise: p.can.manage && o.state === 'approved', cancel: p.can.manage && ['draft', 'returned'].includes(o.state) && Number(o.revision) === 0 },
     };
   }
@@ -230,6 +230,15 @@ export class ProcurementService {
   }
   private hands(o: Row): string[] { return typeof o.hands === 'string' ? JSON.parse(o.hands) as string[] : (o.hands as string[] | null) ?? (o.created_by ? [fromBin(o.created_by)] : []); }
   private withHand(o: Row, me: string): string { return JSON.stringify([...new Set([...this.hands(o), me])]); }
+  /* PRC-07: the other orders to the same supplier of the legal entity, submitted or approved within the window */
+  private async splitOf(db: Kysely<any>, o: Row) {
+    const from = new Date(Date.now() - (SPLIT_WINDOW_DAYS + 1) * 86_400_000);
+    const others = await db.selectFrom('prc_orders').select(['id', 'supplier_code', 'total', 'updated_at', 'number']).where('legal_entity_id', '=', o.legal_entity_id).where('supplier_code', '=', o.supplier_code)
+      .where('state', 'in', ['in-approval', 'approved']).where('id', '!=', o.id).where('updated_at', '>=', from).execute() as Row[];
+    const today = new Date().toISOString().slice(0, 10);
+    const s = splitOrders({ supplier: String(o.supplier_code), day: today }, others.map((x) => ({ supplier: String(x.supplier_code), day: new Date(x.updated_at).toISOString().slice(0, 10), total: n(x.total) })));
+    return { ...s, numbers: others.map((x) => (x.number ?? null) as string | null).filter((x): x is string => !!x) };
+  }
   private total(lines: OrderLine[], currency: string) { return roundTo(lines.reduce((s, l) => s + l.qty * l.unitPrice, 0), dpOf(currency)); }
   async createOrder(ctx: RequestContext, b: OrderBody) {
     const p = await this.place(ctx, b.legalEntityId, b.projectId ?? null, ['manage']);
@@ -300,9 +309,12 @@ export class ProcurementService {
       const subjectId = uuidv7();
       /* PRC-03: nobody who created, edited or submitted the order decides it: refused by the engine at each decision */
       const hands = JSON.parse(this.withHand(cur, p.me)) as string[];
+      const split = await this.splitOf(trx, cur);
       const started = await this.workflow.startRequest(trx, ctx, {
         requestType: ORDER_REQUEST, subject: { module: 'procurement', type: 'order', id: subjectId, title: `${number}${Number(cur.revision) ? ` rev ${cur.revision}` : ''} · ${cur.supplier_name ?? cur.supplier_code}`.slice(0, 300) },
-        context: { projectId, legalEntityId: le, orgUnitId, operationalUnitId: null, amount: n(cur.total), currency: cur.currency as string, fields: {}, excludeDeciders: hands },
+        context: { projectId, legalEntityId: le, orgUnitId, operationalUnitId: null, amount: n(cur.total), currency: cur.currency as string,
+          /* PRC-07: a route conditions stages on the currency (one threshold per currency) and on orders split to the same supplier */
+          fields: { currency: cur.currency as string, supplier: String(cur.supplier_code), recentSameSupplierCount: split.count, combinedTotal: n(cur.total) + split.total }, excludeDeciders: hands },
       });
       const state = started.state.status === 'approved' ? 'approved' : 'in-approval';
       await trx.updateTable('prc_orders').set((eb) => ({ state, number, request_id: toBin(started.requestId), approval_subject: toBin(subjectId), hands: this.withHand(cur, p.me), approved_at: state === 'approved' ? new Date() : null, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();

@@ -5553,6 +5553,16 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     record('procurement (internal audit PRC-01, PRC-03, PRC-05): a received line keeps its price; a procurement manager who edited the revision is refused by the approval engine (sod-violation); approved by another, rev 1 is approved with 40 bags; who edited the order does not receive it',
       priceChange === 'validation' && editorApproved === 'sod-violation' && rev1.state === 'approved' && rev1.revision === 1 && rev1.lines[0]?.qty === 40 && editorReceives === 'permission-denied',
       JSON.stringify({ priceChange, editorApproved, rev1: [rev1.state, rev1.revision, rev1.lines[0]?.qty], editorReceives }));
+    /* PRC-07: a second order to the same supplier shows the first, and its approval route gets the currency and the combined total */
+    const po2 = await prc.createOrder(ctxOf(buyer), { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 10, unitPrice: 20 }] });
+    const po2v = (await prc.order(ctxOf(buyer), po2.id)).order;
+    await prc.submitOrder(ctxOf(buyer), po2.id, po2v.version);
+    const po2a = (await prc.order(ctxOf(buyer), po2.id)).order;
+    const req2 = await tdbI.selectFrom('wf_requests').select('context').where('id', '=', toBin(po2a.requestId!)).executeTakeFirst().catch(() => undefined) as { context?: unknown } | undefined;
+    const ctx2 = typeof req2?.context === 'string' ? JSON.parse(req2.context) : req2?.context as { fields?: Record<string, unknown> } | undefined;
+    record('procurement (internal audit PRC-07): a second order to the same supplier within 30 days shows the first; its route gets the currency and the combined total',
+      po2a.split.count === 1 && po2a.split.numbers.includes(String(appr.number)) && (!ctx2 || (ctx2.fields?.currency === 'IRR' && Number(ctx2.fields?.combinedTotal) === 200 + 800)),
+      JSON.stringify({ split: po2a.split, fields: ctx2?.fields }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

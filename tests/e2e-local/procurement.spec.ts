@@ -70,3 +70,14 @@ test('in Persian on a phone: the order page reads right to left and stays on scr
   const box = await page.locator('[data-submit-order]').boundingBox();
   expect(box && box.x >= 0 && box.x + box.width <= 390).toBeTruthy();
 });
+
+/* PRC-07 (internal audit): a second order to the same supplier warns of the first (split under a threshold) */
+test('a second order to the same supplier shows the first one', async ({ page, request, baseURL }) => {
+  const o = await (await request.post(api(baseURL, '/procurement/orders'), { data: { legalEntityId: '0193aaaa-0000-7000-8000-0000000000e1', supplierCode: 'SUP-1', supplierName: 'سیمان تهران', currency: 'IRR', lines: [{ description: 'Cement', unit: 'bag', qty: 10, unitPrice: 20 }] } })).json();
+  await page.goto(`/?lang=en#/procurement/o/${o.id}`);
+  await expect(page.locator('[data-split-warning]')).toContainText('PO-00001');
+  const other = await (await request.post(api(baseURL, '/procurement/orders'), { data: { legalEntityId: '0193aaaa-0000-7000-8000-0000000000e1', supplierCode: 'SUP-9', currency: 'IRR', lines: [{ description: 'Sand', unit: 'm3', qty: 1, unitPrice: 5 }] } })).json();
+  await page.goto(`/?lang=en#/procurement/o/${other.id}`);
+  await expect(page.locator('[data-order-state="draft"]')).toBeVisible();
+  await expect(page.locator('[data-split-warning]')).toHaveCount(0);
+});
