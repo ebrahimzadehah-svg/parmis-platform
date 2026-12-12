@@ -152,7 +152,8 @@ function LineEditor({ lines, items, onChange, onAdd, onRemove, price }: { lines:
             <TextField label={`${P.description} ${i + 1}`} value={l.description} onChange={(v) => onChange(i, 'description', v)} maxLength={500} />
           </div>
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 sm:grid-cols-[8rem_8rem_10rem_auto]">
-            <TextField label={`${P.unit} ${i + 1}`} value={l.unit} onChange={(v) => onChange(i, 'unit', v)} maxLength={20} />
+            {/* PRC-06: an item's line is in the item's unit */}
+            <TextField label={`${P.unit} ${i + 1}`} value={l.unit} onChange={(v) => onChange(i, 'unit', v)} maxLength={20} disabled={!!l.itemId} />
             <TextField label={`${P.qty} ${i + 1}`} value={l.qty} onChange={(v) => onChange(i, 'qty', v)} inputMode="numeric" dir="ltr" />
             {price && <TextField label={`${P.unitPrice} ${i + 1}`} value={l.unitPrice ?? ''} onChange={(v) => onChange(i, 'unitPrice', v)} inputMode="numeric" dir="ltr" />}
             <Button size="sm" variant="ghost" aria-label={P.removeLine} disabled={lines.length === 1} onClick={() => onRemove(i)}><Trash2 className="size-3.5" /></Button>

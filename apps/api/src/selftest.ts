@@ -5447,6 +5447,9 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const mid3 = (u: string) => members3.find((m) => m.userId === u)!.id;
     for (const [u, r] of [[buyer, 'buyer'], [pmgr, 'procurement-manager']] as const) await company.assignRole(sys, { membershipId: mid3(u), roleKey: r, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
     await app.get(RoleTemplateService).sync(tid);
+    /* PRC-06: a catalogue item is ordered in its own unit */
+    const wrongUnit = await slug(prc.createOrder(ctxOf(buyer), { legalEntityId: le, projectId: pA, supplierCode: 'SUP-1', currency: 'IRR', lines: [{ itemId: cem, description: 'Cement', unit: 'kg', qty: 50, unitPrice: 1 }] }));
+    record('procurement (internal audit PRC-06): a line of a catalogue item is refused in another unit than the item\'s', wrongUnit === 'validation', wrongUnit);
     const rq = await prc.createRequisition(ctxOf(keeper), { legalEntityId: le, projectId: pA, neededOn: '2026-07-01', lines: [{ itemId: cem, description: 'Cement', unit: 'bag', qty: 50 }] });
     const rqv = async () => (await prc.requisition(ctxOf(keeper), rq.id)).requisition.version;
     await prc.submitRequisition(ctxOf(keeper), rq.id, await rqv());

@@ -113,6 +113,15 @@ export class ProcurementService {
     return { requisition: { ...this.reqHead(r), lines: lines.map((l) => ({ id: fromBin(l.id), itemId: l.item_id ? fromBin(l.item_id) : null, description: l.description as string, unit: l.unit as string, qty: n(l.qty), orderedQty: n(l.ordered_qty) })) },
       can: { edit: mine && r.state === 'draft', decide: p.can.approveReq && !mine && r.state === 'submitted', order: p.can.manage && r.state === 'approved' } };
   }
+  /* PRC-06: a line of a catalogue item is in that item's stock unit, so what is ordered is what is received and counted */
+  private async checkUnits(db: Kysely<any>, lines: { itemId?: string | null; unit: string }[]) {
+    const ids = [...new Set(lines.map((l) => l.itemId).filter((x): x is string => !!x))];
+    if (!ids.length) return;
+    const rows = await db.selectFrom('inv_items').select(['id', 'unit']).where('id', 'in', ids.map(toBin)).execute() as Row[];
+    if (rows.length !== ids.length) throw invalid('lines', 'unknown-item', 'Unknown item');
+    const unit = new Map(rows.map((r) => [fromBin(r.id), String(r.unit)]));
+    for (const [i, l] of lines.entries()) if (l.itemId && unit.get(l.itemId) !== l.unit.trim()) throw invalid(`lines.${i}.unit`, 'item-unit', `A line of this item is in its unit (${unit.get(l.itemId)})`);
+  }
   private checkReqLines(lines: ReqLine[]) {
     if (!lines.length) throw invalid('lines', 'empty', 'At least one line');
     for (const [i, l] of lines.entries()) if (!(l.qty > 0) || !l.description.trim() || !l.unit.trim()) throw invalid(`lines.${i}`, 'incomplete', 'Each line has its description, unit and quantity');
@@ -120,6 +129,7 @@ export class ProcurementService {
   async createRequisition(ctx: RequestContext, b: ReqBody) {
     const p = await this.place(ctx, b.legalEntityId, b.projectId ?? null, ['request']);
     this.checkReqLines(b.lines);
+    await this.checkUnits(p.db, b.lines);
     const id = uuidv7();
     await p.db.transaction().execute(async (trx) => {
       await trx.insertInto('prc_requisitions').values({ id: toBin(id), legal_entity_id: toBin(b.legalEntityId), project_id: b.projectId ? toBin(b.projectId) : null, number: null, state: 'draft', needed_on: b.neededOn || null, note: b.note?.trim() || null,
@@ -216,8 +226,7 @@ export class ProcurementService {
     if (!b.lines.length) throw invalid('lines', 'empty', 'At least one line');
     if (b.currency !== (await this.currencyOf(db, b.legalEntityId))) throw invalid('currency', 'books', 'An order in the currency of its legal entity (other currencies come with the foreign-trade step)');
     for (const [i, l] of b.lines.entries()) if (!(l.qty > 0) || !(l.unitPrice >= 0) || !l.description.trim() || !l.unit.trim()) throw invalid(`lines.${i}`, 'incomplete', 'Each line has its description, unit, quantity and price');
-    const items = [...new Set(b.lines.map((l) => l.itemId).filter((x): x is string => !!x))];
-    if (items.length && (await db.selectFrom('inv_items').select('id').where('id', 'in', items.map(toBin)).execute()).length !== items.length) throw invalid('lines', 'unknown-item', 'Unknown item');
+    await this.checkUnits(db, b.lines);
   }
   private hands(o: Row): string[] { return typeof o.hands === 'string' ? JSON.parse(o.hands) as string[] : (o.hands as string[] | null) ?? (o.created_by ? [fromBin(o.created_by)] : []); }
   private withHand(o: Row, me: string): string { return JSON.stringify([...new Set([...this.hands(o), me])]); }
