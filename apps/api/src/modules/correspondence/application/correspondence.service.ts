@@ -36,6 +36,16 @@ const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof
 const iso = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString() : `${String(v).replace(' ', 'T')}Z`);
 const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : typeof v === 'string' ? JSON.parse(v) as T : v as T);
 const today = () => new Date().toISOString().slice(0, 10);
+/* a transaction MariaDB chose as a deadlock victim is run again, at most three times (DEF-151) */
+async function retryDeadlock<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await fn(); } catch (e) {
+      const code = (e as { code?: string; errno?: number }).code; const errno = (e as { errno?: number }).errno;
+      if (i >= 2 || !(code === 'ER_LOCK_DEADLOCK' || errno === 1213)) throw e;
+      await new Promise((ok) => setTimeout(ok, 50 + Math.random() * 150));
+    }
+  }
+}
 const id = (b: unknown) => (b ? fromBin(b as Buffer) : null);
 const letterOwner = (lid: string): Owner => ({ module: 'correspondence', type: 'letter', id: lid });
 const lhOwner = (le: string): Owner => ({ module: 'correspondence', type: 'letterhead', id: le });
@@ -431,7 +441,7 @@ export class CorrespondenceService {
   /* signature: the number and the date from the secretariat's register, the PDF typeset once and frozen */
   async sign(ctx: RequestContext, lid: string, expectedVersion: number) {
     const me = this.me(ctx);
-    return this.db(ctx).transaction().execute(async (trx) => {
+    return retryDeadlock(() => this.db(ctx).transaction().execute(async (trx) => {
       const { l, r } = await this.load(ctx, lid, trx);
       if (!canAct(l.state, 'sign')) throw state('The letter is not waiting for a signature');
       const steps = await trx.selectFrom('cor_steps').selectAll().where('letter_id', '=', l.id).orderBy('step').forUpdate().execute() as Row[];
@@ -457,7 +467,7 @@ export class CorrespondenceService {
       await this.audit.record(trx, ctx, { action: 'correspondence.letter.signed', objectModule: 'correspondence', objectType: 'letter', objectId: lid, changes: { number, sha256: sha } });
       if (l.author_id && fromBin(l.author_id) !== me) await this.notify.notify(trx, { recipientUserId: fromBin(l.author_id), kind: 'correspondence.signed', title: `Letter signed: ${number}`, link: `/correspondence/${lid}` });
       return { number, sha256: sha };
-    });
+    }));
   }
 
   private async nextNumber(trx: Kysely<any>, l: Row, date: string): Promise<string> {
@@ -479,7 +489,7 @@ export class CorrespondenceService {
     if (!r.register) throw denied('Registering letters needs the secretariat right');
     if (!b.scan.length) throw invalid('scan', 'required', 'The letter as received (its PDF scan) is needed');
     const lid = uuidv7();
-    return this.db(ctx).transaction().execute(async (trx) => {
+    return retryDeadlock(() => this.db(ctx).transaction().execute(async (trx) => {
       const due = b.replyRequired ? b.dueOn ?? await this.due(trx, b.legalEntityId, b.projectId ?? null, b.receivedOn) : null;
       await trx.insertInto('cor_letters').values({
         id: toBin(lid), legal_entity_id: toBin(b.legalEntityId), project_id: b.projectId ? toBin(b.projectId) : null, direction: 'in', kind: b.kind, state: 'registered',
@@ -497,7 +507,7 @@ export class CorrespondenceService {
       for (const ref of b.referrals ?? []) await this.addReferral(trx, ctx, row, me, ref);
       await this.audit.record(trx, ctx, { action: 'correspondence.letter.registered', objectModule: 'correspondence', objectType: 'letter', objectId: lid, changes: { number, senderRef: b.senderRef ?? null } });
       return { id: lid, number };
-    });
+    }));
   }
   /* an incoming letter answering ours: the matching recipient is answered (by name or organization; the only one when
      one alone was asked) */

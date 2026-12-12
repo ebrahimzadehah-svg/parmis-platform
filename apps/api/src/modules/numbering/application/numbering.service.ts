@@ -87,6 +87,10 @@ export class NumberingService {
         .where('scope_type', '=', f.scope.type).where('scope_id', '=', toBin(f.scope.id ?? ZERO)).where('status', '=', 'active').executeTakeFirst();
     }
     if (!series) throw new ProblemException(409, 'numbering-not-configured', `No numbering series for ${r.documentType}`);
+    /* the series row is locked first, so two documents numbered at once wait for each other in turn instead of meeting
+       in the counter's insert-or-update, where MariaDB can find a deadlock (seen on staging: two letters signed at once,
+       DEF-151) */
+    await db.selectFrom('num_series').select('id').where('id', '=', series.id).forUpdate().executeTakeFirst();
     const p = periodOf(r.date, series.calendar);
     const key = periodKey(series.reset, p);
     await db.insertInto('num_counters').values({ series_id: series.id, period_key: key, last_value: 1 })
