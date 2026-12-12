@@ -56,6 +56,7 @@ import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 /* the composer carries the word processor: loaded only when a letter is written */
 const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((m) => ({ default: m.ComposerPage })));
 import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
+import { OrderPage, ProcurementPage, RequisitionPage } from './pages/procurement/procurement';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -163,6 +164,13 @@ function Router() {
             if (second === 'settings') return <CorrespondenceSettingsPage />;
             if (second === 'new' || route.segments[2] === 'edit') return <Suspense fallback={null}><ComposerPage key={route.path + route.query.toString()} id={second === 'new' ? null : second} replyTo={route.query.get('reply')} /></Suspense>;
             return <LetterPage key={second} id={second} />;
+          }
+          /* procurement P0: requisitions and orders */
+          case 'procurement': {
+            const rid = route.segments[2];
+            if (second === 'r' && rid) return <RequisitionPage key={rid} id={rid} />;
+            if (second === 'o' && rid) return <OrderPage key={rid} id={rid} />;
+            return second ? <NotFound /> : <ProcurementPage />;
           }
           /* inventory P0 (INVENTORY-PURCHASING.md): warehouses and items, a warehouse, the stock card, a stock document */
           case 'inventory': {

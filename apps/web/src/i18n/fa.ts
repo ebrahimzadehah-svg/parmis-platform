@@ -671,6 +671,17 @@ export const fa: Dict = {
       pattern: 'الگو', sample: 'نمونه:', reset: 'شروع دوباره', resets: { year: 'هر سال', never: 'هرگز', month: 'هر ماه' }, standard: 'استاندارد', tokens: 'بخش‌ها:', custom: 'تعیین‌شده به دست شرکت', default: 'استاندارد PAX (هنوز ذخیره نشده)',
       projectSeries: '{n} دفتر پروژه الگوی خودشان را دارند.', issues: { 'no-seq': 'الگو باید {SEQ} داشته باشد.', 'unknown-token': 'بخش ناشناخته در آکولاد.', 'year-missing': 'شروع دوباره در هر سال {YYYY} یا {YY} لازم دارد.', 'month-missing': 'شروع دوباره در هر ماه {MM} لازم دارد.', 'too-long': 'خیلی بلند است.', 'bad-char': 'نویسه‌ی غیرمجاز.' },
     },
+  prc: {
+    title: 'خرید', sub: 'درخواست خرید و سفارش خرید: درخواست، تأیید کسی دیگر، سفارش، تأیید در مسیر شرکت، و رسید در انبار.',
+    requisitions: 'درخواست‌های خرید', orders: 'سفارش‌های خرید', newRequisition: 'درخواست خرید تازه', newOrder: 'سفارش خرید تازه', saveDraft: 'ذخیره‌ی پیش‌نویس', draft: 'پیش‌نویس',
+    noRequisition: 'هنوز درخواستی نیست', noRequisitionHelp: 'کالا یا خدمتی را که کارگاه یا انبار لازم دارد درخواست کنید.', noOrder: 'هنوز سفارشی نیست', noOrderHelp: 'از روی درخواست تأییدشده یا مستقیم سفارش بدهید.', noRight: 'اجازه‌ی این کار را ندارید؛ از مدیر خرید بخواهید.',
+    number: 'شماره', neededOn: 'تاریخ نیاز', state: 'وضعیت', supplier: 'تأمین‌کننده', supplierCode: 'کد تأمین‌کننده', supplierHint: 'کد طرف حساب در دفاتر (فاکتور به همین نام می‌آید).', total: 'جمع', deliveryOn: 'تاریخ تحویل',
+    project: 'پروژه', noProject: 'بی پروژه', entity: 'شخص حقوقی', note: 'یادداشت', lines: 'سطرها', item: 'کالا', description: 'شرح', unit: 'واحد', qty: 'مقدار', unitPrice: 'بهای واحد', serviceOrFree: 'خدمت یا کالای بیرون از فهرست',
+    removeLine: 'حذف سطر', addLine: 'افزودن سطر', requisition: 'درخواست خرید', requisitionTitle: 'آنچه درخواست شده', submit: 'ارسال', approve: 'تأیید', reject: 'رد', rejectReason: 'چرا رد می‌شود؟', decisionNote: 'تصمیم',
+    orderFromIt: 'سفارش از روی آن', ordered: 'سفارش‌شده', order: 'سفارش خرید', editOrder: 'ویرایش {n}', edit: 'ویرایش', submitForApproval: 'ارسال برای تأیید', revise: 'بازنگری', reviseReason: 'چرا سفارش تغییر می‌کند؟',
+    reviseHelp: 'سفارش تأییدشده همان‌طور نگه داشته می‌شود؛ بازنگری بعدی پیش‌نویس باز می‌شود و دوباره تأیید می‌شود. هیچ سطری کمتر از مقدار دریافت‌شده نمی‌شود.', cancel: 'لغو', approval: 'تأیید', openApproval: 'دیدن مسیر تأیید',
+    inApprovalHelp: 'در انتظار مسیر تأیید شرکت؛ هیچ‌کس از کسانی که سفارش را آماده کرده‌اند آن را تأیید نمی‌کند.', lockedHelp: 'تأییدشده و قفل: هر تغییر بازنگری تازه است. انبار از روی آن رسید می‌زند.', received: 'دریافت‌شده', left: 'باقی‌مانده برای دریافت', revisions: 'بازنگری‌های تأییدشده‌ی نگه‌داشته',
+    states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   inv: {
     againstOrder: 'از روی سفارش خرید', noOrder: 'بدون سفارش (دلیل بنویسید)', leftOnOrder: '{n} {u} باقی‌مانده‌ی سفارش، به بهای {p}', 

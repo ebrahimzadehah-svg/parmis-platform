@@ -669,6 +669,17 @@ export const en = {
       pattern: 'Pattern', sample: 'Sample:', reset: 'Starts again', resets: { year: 'every year', never: 'never', month: 'every month' }, standard: 'Standard', tokens: 'Parts:', custom: 'set by the company', default: 'standard of PAX (not saved yet)',
       projectSeries: '{n} project register(s) keep their own pattern.', issues: { 'no-seq': 'A pattern needs {SEQ}.', 'unknown-token': 'Unknown part in braces.', 'year-missing': 'Starting again each year needs {YYYY} or {YY}.', 'month-missing': 'Starting again each month needs {MM}.', 'too-long': 'Too long.', 'bad-char': 'Character not allowed.' },
     },
+  prc: {
+    title: 'Procurement', sub: 'Purchase requisitions and purchase orders: asked, approved by another, ordered, approved on the company route, then received in the warehouse.',
+    requisitions: 'Requisitions', orders: 'Purchase orders', newRequisition: 'New requisition', newOrder: 'New purchase order', saveDraft: 'Save as draft', draft: 'draft',
+    noRequisition: 'No requisition yet', noRequisitionHelp: 'Ask for the goods or services a site or a warehouse needs.', noOrder: 'No purchase order yet', noOrderHelp: 'Order from an approved requisition or directly.', noRight: 'You have no right here; ask the procurement manager.',
+    number: 'Number', neededOn: 'Needed on', state: 'State', supplier: 'Supplier', supplierCode: 'Supplier code', supplierHint: 'The party code in the books (the invoice will name it).', total: 'Total', deliveryOn: 'Delivery on',
+    project: 'Project', noProject: 'Not tied to a project', entity: 'Legal entity', note: 'Note', lines: 'Lines', item: 'Item', description: 'Description', unit: 'Unit', qty: 'Quantity', unitPrice: 'Unit price', serviceOrFree: 'A service or an item not in the catalogue',
+    removeLine: 'Remove the line', addLine: 'Add a line', requisition: 'Purchase requisition', requisitionTitle: 'What is asked', submit: 'Submit', approve: 'Approve', reject: 'Reject', rejectReason: 'Why is it rejected?', decisionNote: 'Decision',
+    orderFromIt: 'Order from it', ordered: 'Ordered', order: 'Purchase order', editOrder: 'Edit {n}', edit: 'Edit', submitForApproval: 'Submit for approval', revise: 'Revise', reviseReason: 'Why does the order change?',
+    reviseHelp: 'The approved order is kept as it is; the next revision opens as a draft and is approved again. A line never goes below what was received.', cancel: 'Cancel', approval: 'Approval', openApproval: 'Open the approval',
+    inApprovalHelp: 'Waiting for the company approval route; nobody who prepared the order decides it.', lockedHelp: 'Approved and locked: a change is a new revision. The warehouse receives against it.', received: 'Received', left: 'Left to receive', revisions: 'Approved revisions kept',
+    states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   inv: {
     againstOrder: 'Against a purchase order', noOrder: 'No order (say why)', leftOnOrder: '{n} {u} left on the order, at {p}', 

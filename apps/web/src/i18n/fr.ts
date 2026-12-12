@@ -671,6 +671,17 @@ export const fr: Dict = {
       pattern: 'Modèle', sample: 'Exemple :', reset: 'Repart', resets: { year: 'chaque année', never: 'jamais', month: 'chaque mois' }, standard: 'Standard', tokens: 'Éléments :', custom: 'défini par l\'entreprise', default: 'standard PAX (pas encore enregistré)',
       projectSeries: '{n} registre(s) de projet ont leur propre modèle.', issues: { 'no-seq': 'Le modèle doit contenir {SEQ}.', 'unknown-token': 'Élément inconnu entre accolades.', 'year-missing': 'Repartir chaque année demande {YYYY} ou {YY}.', 'month-missing': 'Repartir chaque mois demande {MM}.', 'too-long': 'Trop long.', 'bad-char': 'Caractère interdit.' },
     },
+  prc: {
+    title: 'Achats', sub: 'Demandes et commandes d’achat : demandées, validées par un autre, commandées, approuvées sur le circuit de l’entreprise, puis reçues en entrepôt.',
+    requisitions: 'Demandes d’achat', orders: 'Commandes d’achat', newRequisition: 'Nouvelle demande', newOrder: 'Nouvelle commande', saveDraft: 'Enregistrer le brouillon', draft: 'brouillon',
+    noRequisition: 'Aucune demande', noRequisitionHelp: 'Demandez les fournitures ou services dont un chantier ou un entrepôt a besoin.', noOrder: 'Aucune commande', noOrderHelp: 'Commandez depuis une demande approuvée ou directement.', noRight: 'Vous n’avez pas ce droit ; demandez au responsable achats.',
+    number: 'Numéro', neededOn: 'Besoin le', state: 'État', supplier: 'Fournisseur', supplierCode: 'Code fournisseur', supplierHint: 'Le code du tiers en comptabilité (la facture le portera).', total: 'Total', deliveryOn: 'Livraison le',
+    project: 'Projet', noProject: 'Sans projet', entity: 'Entité juridique', note: 'Note', lines: 'Lignes', item: 'Article', description: 'Désignation', unit: 'Unité', qty: 'Quantité', unitPrice: 'Prix unitaire', serviceOrFree: 'Un service ou un article hors catalogue',
+    removeLine: 'Retirer la ligne', addLine: 'Ajouter une ligne', requisition: 'Demande d’achat', requisitionTitle: 'Ce qui est demandé', submit: 'Soumettre', approve: 'Approuver', reject: 'Refuser', rejectReason: 'Pourquoi ce refus ?', decisionNote: 'Décision',
+    orderFromIt: 'Commander', ordered: 'Commandé', order: 'Commande d’achat', editOrder: 'Modifier {n}', edit: 'Modifier', submitForApproval: 'Soumettre à approbation', revise: 'Réviser', reviseReason: 'Pourquoi la commande change-t-elle ?',
+    reviseHelp: 'La commande approuvée est gardée telle quelle ; la révision suivante s’ouvre en brouillon et est approuvée à nouveau. Aucune ligne ne descend sous ce qui a été reçu.', cancel: 'Annuler', approval: 'Approbation', openApproval: 'Voir le circuit',
+    inApprovalHelp: 'En attente du circuit d’approbation ; personne ayant préparé la commande ne la décide.', lockedHelp: 'Approuvée et verrouillée : un changement est une nouvelle révision. L’entrepôt reçoit sur elle.', received: 'Reçu', left: 'Reste à recevoir', revisions: 'Révisions approuvées gardées',
+    states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   inv: {
     againstOrder: 'Sur une commande d’achat', noOrder: 'Sans commande (dites pourquoi)', leftOnOrder: '{n} {u} restant sur la commande, à {p}', 
