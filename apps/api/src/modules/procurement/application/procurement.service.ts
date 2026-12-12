@@ -298,9 +298,11 @@ export class ProcurementService {
       const number = cur.number ?? await this.numbering.next(trx, { documentType: 'prc.order', scope: { projectId, operationalUnitId: null, legalEntityId: le, orgUnitId: null }, date: new Date().toISOString().slice(0, 10), vars: {},
         owner: { module: 'procurement', type: 'order', id }, fallback: { scope: { type: 'legal-entity', id: le }, pattern: 'PO-{SEQ:5}', reset: 'never', calendar: 'persian', assignOn: 'submit' } });
       const subjectId = uuidv7();
+      /* PRC-03: nobody who created, edited or submitted the order decides it: refused by the engine at each decision */
+      const hands = JSON.parse(this.withHand(cur, p.me)) as string[];
       const started = await this.workflow.startRequest(trx, ctx, {
         requestType: ORDER_REQUEST, subject: { module: 'procurement', type: 'order', id: subjectId, title: `${number}${Number(cur.revision) ? ` rev ${cur.revision}` : ''} · ${cur.supplier_name ?? cur.supplier_code}`.slice(0, 300) },
-        context: { projectId, legalEntityId: le, orgUnitId, operationalUnitId: null, amount: n(cur.total), currency: cur.currency as string, fields: {} },
+        context: { projectId, legalEntityId: le, orgUnitId, operationalUnitId: null, amount: n(cur.total), currency: cur.currency as string, fields: {}, excludeDeciders: hands },
       });
       const state = started.state.status === 'approved' ? 'approved' : 'in-approval';
       await trx.updateTable('prc_orders').set((eb) => ({ state, number, request_id: toBin(started.requestId), approval_subject: toBin(subjectId), hands: this.withHand(cur, p.me), approved_at: state === 'approved' ? new Date() : null, updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', o.id).execute();
@@ -316,13 +318,10 @@ export class ProcurementService {
     if (!o || o.state !== 'in-approval' || !o.request_id) return;
     const st = (await this.workflow.statuses(db, [fromBin(o.request_id)])).get(fromBin(o.request_id));
     if (!st || st.status === 'in_progress') return;
-    /* PRC-03: an approval given by anyone who created, edited or submitted the order does not count: it goes back */
-    const trail = await this.workflow.trail(db, fromBin(o.request_id)) as { history?: { action: string; actor: string }[] } | null;
-    const selfApproved = st.status === 'approved' && (trail?.history ?? []).some((h) => h.action === 'approve' && this.hands(o).includes(h.actor));
-    const approved = st.status === 'approved' && !selfApproved;
+    const approved = st.status === 'approved';
     const u = await db.updateTable('prc_orders').set((eb) => ({ state: approved ? 'approved' : 'returned', approved_at: approved ? new Date() : null, version: eb('version', '+', 1) })).where('id', '=', o.id).where('state', '=', 'in-approval').executeTakeFirst();
     if (Number(u.numUpdatedRows) !== 1) return;
-    await this.audit.record(db, ctx, { action: approved ? 'procurement.order.approved' : 'procurement.order.returned', objectModule: 'procurement', objectType: 'order', objectId: fromBin(o.id), projectId: o.project_id ? fromBin(o.project_id) : null, changes: { status: st.status, selfApproved } });
+    await this.audit.record(db, ctx, { action: approved ? 'procurement.order.approved' : 'procurement.order.returned', objectModule: 'procurement', objectType: 'order', objectId: fromBin(o.id), projectId: o.project_id ? fromBin(o.project_id) : null, changes: { status: st.status } });
   }
   /* a change to an approved order: the approved revision is kept, the next one opens as a draft, approved again */
   async reviseOrder(ctx: RequestContext, id: string, b: { reason: string; expectedVersion: number }) {
