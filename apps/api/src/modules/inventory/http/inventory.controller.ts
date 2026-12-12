@@ -15,11 +15,11 @@ const money = z.number().min(0).max(1e15);
 const itemBody = z.strictObject({ code, name: z.string().trim().min(1).max(300), unit: z.string().trim().min(1).max(20), group: z.string().trim().max(60).nullable().optional(), stocked: z.boolean().optional(),
   taxCode: z.string().trim().max(20).nullable().optional(), reorder: z.strictObject({ dailyUse: z.number().min(0).max(1e9), leadDays: z.number().int().min(0).max(3650), safetyDays: z.number().int().min(0).max(3650) }).nullable().optional() });
 const whBody = z.strictObject({ legalEntityId: uuid, projectId: uuid.nullable().optional(), code, name: z.string().trim().min(1).max(200), kind: z.enum(['central', 'site', 'transit', 'quarantine', 'consigned']), keepers: z.array(uuid).max(50).optional() });
-const line = z.strictObject({ itemId: uuid, qty, unitCost: money.nullable().optional(), note: z.string().trim().max(500).nullable().optional() });
+const line = z.strictObject({ itemId: uuid, qty, unitCost: money.nullable().optional(), orderLineId: uuid.nullable().optional(), sourceLineId: uuid.nullable().optional(), note: z.string().trim().max(500).nullable().optional() });
 const docFields = { warehouseId: uuid, kind: z.enum(DOC_KINDS as unknown as [string, ...string[]]), docDate: date, toWarehouseId: uuid.nullable().optional(), projectId: uuid.nullable().optional(), activityId: uuid.nullable().optional(),
   partyCode: z.string().trim().max(40).nullable().optional(), partyName: z.string().trim().max(200).nullable().optional(), deliveryRef: z.string().trim().max(100).nullable().optional(), reason: z.string().trim().max(1000).nullable().optional(),
-  note: z.string().trim().max(4000).nullable().optional(), lines: z.array(line).min(1).max(500) };
-const docBody = z.strictObject(docFields);
+  note: z.string().trim().max(4000).nullable().optional(), orderId: uuid.nullable().optional(), lines: z.array(line).min(1).max(500) };
+export const docBody = z.strictObject(docFields);
 const docUpdate = z.strictObject({ ...docFields, expectedVersion: version });
 const versionBody = z.strictObject({ expectedVersion: version });
 const reverseBody = z.strictObject({ reason: z.string().trim().min(5).max(1000), expectedVersion: version });
@@ -48,6 +48,8 @@ export class InventoryController {
   stock(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.stock(ctx, id); }
   @Get('warehouses/:id/items/:item/card') @Authenticated()
   card(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Param('item', new ZodPipe(uuid)) item: string) { return this.inv.card(ctx, id, item); }
+  @Get('warehouses/:id/open-orders') @Authenticated()
+  openOrders(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.openOrders(ctx, id); }
   @Get('warehouses/:id/documents') @Authenticated()
   documents(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.documents(ctx, { warehouseId: id }); }
 

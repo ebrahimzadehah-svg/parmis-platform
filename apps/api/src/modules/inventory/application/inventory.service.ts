@@ -226,6 +226,18 @@ export class InventoryService {
     };
   }
 
+  /* the approved orders this warehouse may receive against, with what is left on each line (the receipt window) */
+  async openOrders(ctx: RequestContext, warehouseId: string) {
+    const db0 = this.database.tenant(ctx);
+    const w = await this.warehouseRow(db0, warehouseId);
+    await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['receive']);
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    if (!snap || !hasEntitlement(snap, 'procurement')) return { items: [] };
+    const all = await this.procurement.openForReceipt(ctx, fromBin(w.legal_entity_id));
+    /* a site store receives the orders of its project (or of no project); a central store any order of its legal entity */
+    return { items: all.filter((o) => !w.project_id || !o.projectId || o.projectId === fromBin(w.project_id)) };
+  }
+
   /* ---------------------------------------------------------------- stock documents */
   async documents(ctx: RequestContext, q: { warehouseId: string; kind?: DocKind }) {
     const db0 = this.database.tenant(ctx);
