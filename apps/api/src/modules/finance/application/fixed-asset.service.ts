@@ -14,7 +14,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { assetPlan, assetTag, detailsAt, depreciationLines, effectiveFrom, exitLines, idleIssue, openingIssue, postable, rollForward, type AssetLine, type DepreciationMethod, type ExitReason, type LifeBooked, type LifeEvent, type LifeIdle, type LifeMethod, type LifePlan, type PastedAsset } from '@pax/domain';
+import { assetPlan, assetTag, detailsAt, depreciationLines, effectiveFrom, exitLines, idleIssue, openingIssue, postable, rollForward, type AssetLine, type DepreciationMethod, type ExitReason, type LifeBooked, type LifeEvent, type LifeIdle, type LifeMethod, type LifePlan, type PastedAsset, localDay } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -25,7 +25,8 @@ const day = (v: unknown) => String(v).slice(0, 10);
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
 const invalid = (path: string, message: string, title: string) => new ProblemException(400, 'validation', title, {}, [{ path, message }]);
 export const ASSET_DEFAULTS = { ir: { gain: '621102', loss: '621102' }, fr: { gain: null, loss: null } } as const;
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* the day where the company is (ledger audit A-07b) */
+const today = (country: string) => localDay(country);
 
 export interface AssetInput {
   code: string; name: string; category: string | null; assetAccount: string; accumulatedAccount: string; expenseAccount: string; details: (string | null)[]; cost: string; residual: string; method: DepreciationMethod | 'units'; lifeMonths: number | null; rate: string | null; inService: string; startRule: 'same' | 'next';
@@ -438,7 +439,7 @@ export class FixedAssetService {
     if (!b.note?.trim()) throw invalid('note', 'required', "The expert's finding");
     if (b.from < day(a.in_service)) throw invalid('from', 'date', 'On or after the date in service');
     const others = (await r.db.selectFrom('fin_asset_events').select(['date', 'idle_to']).where('asset_id', '=', a.id).where('kind', '=', 'idle').execute()).map((e: Row) => ({ from: day(e.date), to: e.idle_to ? day(e.idle_to) : null }));
-    const issue = idleIssue({ from: b.from, to: null, today: today(), others });
+    const issue = idleIssue({ from: b.from, to: null, today: today(r.entity.country), others });
     if (issue) throw invalid('from', issue, issue === 'too-short' ? 'Idle for more than six months up to today' : 'Another time of idleness covers it');
     const eid = uuidv7();
     await r.db.transaction().execute(async (trx) => {
@@ -455,7 +456,7 @@ export class FixedAssetService {
     const open = all.find((e) => !e.idle_to);
     if (!open) throw new ProblemException(409, 'invalid-state', 'The asset is not idle');
     const others = all.filter((e) => e !== open).map((e) => ({ from: day(e.date), to: e.idle_to ? day(e.idle_to) : null }));
-    const issue = idleIssue({ from: day(open.date), to: b.date, today: today(), others });
+    const issue = idleIssue({ from: day(open.date), to: b.date, today: today(r.entity.country), others });
     if (issue) throw invalid('date', issue, issue === 'order' ? 'After the first idle day' : issue === 'too-short' ? 'More than six months after the first idle day' : 'Another time of idleness covers it');
     /* the periods booked inside the time keep their share; the end cannot come before what was booked as idle */
     const lastIdle = await r.db.selectFrom('fin_asset_depreciation').select('period_end').where('asset_id', '=', a.id).where('factor', '<', 1).orderBy('period_end', 'desc').executeTakeFirst() as Row | undefined;

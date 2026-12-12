@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { currentPortion, instalmentLines, loanAccounts, loanOpenLines, loanSchedule, postable, scheduleIssue, type LoanDirection, type LoanKind, type LoanMethod, type PostTo } from '@pax/domain';
+import { currentPortion, instalmentLines, loanAccounts, loanOpenLines, loanSchedule, postable, scheduleIssue, type LoanDirection, type LoanKind, type LoanMethod, type PostTo, localDay } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -17,7 +17,8 @@ import { FinanceService } from './finance.service';
 
 type Row = Record<string, any>;
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* the day where the company is (ledger audit A-07b) */
+const today = (country: string) => localDay(country);
 const bad = (path: string, message: string, text = 'Not valid') => new ProblemException(400, 'validation', text, {}, [{ path, message }]);
 
 export interface LoanInput {
@@ -126,7 +127,7 @@ export class LoanService {
     if (q.direction) s = s.where('l.direction', '=', q.direction);
     const loans = await s.orderBy('l.start_on', 'desc').limit(500).execute();
     const inst = loans.length ? await r.db.selectFrom('fin_loan_instalments').selectAll().where('loan_id', 'in', loans.map((l: Row) => l.id)).orderBy('seq').execute() : [];
-    const t = today();
+    const t = today(r.entity.country);
     const f = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(dec);
     const items = loans.map((l: Row) => {
       const mine = inst.filter((x: Row) => fromBin(x.loan_id) === fromBin(l.id)).map((x: Row) => ({ seq: Number(x.seq), dueOn: day(x.due_on)!, principal: f(x.principal), interest: f(x.interest), total: new Decimal(x.principal).plus(x.interest).toFixed(dec), state: x.state as 'open' | 'paid' | 'waived', paidOn: day(x.paid_on), paidInterest: x.paid_interest === null ? null : f(x.paid_interest), penalty: x.penalty === null ? null : f(x.penalty), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null }));

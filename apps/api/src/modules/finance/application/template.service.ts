@@ -76,6 +76,8 @@ export class VoucherTemplateService {
     if (!r.write) throw new ProblemException(403, 'permission-denied', 'Writing vouchers');
     if (b.recurrence !== undefined && !validRecurrence(b.recurrence)) throw new ProblemException(400, 'validation', 'The recurrence is not valid', {}, [{ path: 'recurrence', message: 'invalid' }]);
     const book = await this.fin.bookOf(r.db, le);
+    /* A-18: a name taken by another template is said as such (409), not as a database error */
+    if (b.name?.trim() && await r.db.selectFrom('fin_voucher_templates').select('id').where('legal_entity_id', '=', toBin(le)).where('name', '=', b.name.trim()).where('id', '!=', t.id).executeTakeFirst()) throw new ProblemException(409, 'name-taken', 'A template of this name exists');
     /* A-14: the due date is recomputed only when the recurrence itself changes, and never passes a due month whose voucher
        is not made yet (renaming a template does not lose this month's voucher) */
     const was = t.every_months ? { everyMonths: Number(t.every_months), day: Number(t.day) } : null;

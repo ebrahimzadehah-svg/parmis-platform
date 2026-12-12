@@ -590,7 +590,9 @@ export class FinanceService {
     const { open } = await this.yearAt(r.db, le, day(v.date)!).catch(() => ({ open: false }));
     const independent = await this.independent(r.db);
     const author = fromBin(v.author) === r.me || json<string[]>(v.editors, []).includes(r.me);
-    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open, valid: true, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' }) === null && !(s === 'reverse' && (v.reversed_by_id || v.source_type === 'year-end')));
+    /* A-21: a posted voucher of a closed period is still reversed, dated today, when today's period is open (as step() does) */
+    const todayOpen = !open && v.state === 'posted' ? (await this.yearAt(r.db, le, localDay(r.entity.country)).catch(() => ({ open: false }))).open : false;
+    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open || (s === 'reverse' && todayOpen), valid: true, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' }) === null && !(s === 'reverse' && (v.reversed_by_id || v.source_type === 'year-end')));
     return {
       id, entity: r.entity, book, number: v.number === null ? null : Number(v.number), draftNo: Number(v.draft_no), date: day(v.date)!, description: v.description ?? null, reference: v.reference ?? null, state: v.state as VoucherState, kind: v.kind as string,
       reversesId: v.reverses_id ? fromBin(v.reverses_id) : null, reversedById: v.reversed_by_id ? fromBin(v.reversed_by_id) : null, author: fromBin(v.author), checkedBy: v.checked_by ? fromBin(v.checked_by) : null, postedBy: v.posted_by ? fromBin(v.posted_by) : null, postedAt: iso(v.posted_at),

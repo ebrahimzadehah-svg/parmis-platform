@@ -9,6 +9,7 @@
      card receipts awaiting settlement (in, the next day).
    Guarantees expiring are listed for the calendar (no money). The bucketing is the shared rule (@pax/domain
    cash-forecast.ts), run by the page. Reading needs any finance right. */
+import { localDay } from '@pax/domain';
 import { Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { fromBin, toBin } from '@pax/db';
@@ -20,7 +21,8 @@ import { FinanceService } from './finance.service';
 type Row = Record<string, any>;
 const day = (v: unknown) => String(v).slice(0, 10);
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* the day where the company is (ledger audit A-07b) */
+const today = (country: string) => localDay(country);
 const plusDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 export interface ForecastEvent { date: string; kind: CashKind; amount: string; ref: string; party: string | null; bank: string | null; view: string; id: string }
@@ -34,7 +36,7 @@ export class ForecastService {
     if (!r.view && !r.treasury) throw new ProblemException(403, 'permission-denied', 'Reading the books');
     const book = await this.fin.bookOf(r.db, le);
     const dec = book.decimals;
-    const t = today();
+    const t = today(r.entity.country);
     const to = q.to && q.to > t ? q.to : plusDays(t, 90);
     if (to > plusDays(t, 731)) throw new ProblemException(400, 'validation', 'Two years at most', {}, [{ path: 'to', message: 'range' }]);
     const L = toBin(le);

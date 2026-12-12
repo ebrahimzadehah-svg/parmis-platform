@@ -3277,6 +3277,11 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await tps.update(ctxOf(planner), tp.id, { recurrence: { everyMonths: 1, day: 5 } });
       const reDay = (await tps.get(ctxOf(planner), tp.id)).nextOn;
       record('ledger audit A-14: renaming a due recurring template keeps its due month; a new day does not skip an unmade voucher', renamed === '2026-04-01' && reDay === '2026-04-01', JSON.stringify({ renamed, reDay }));
+      /* A-18: renaming onto another template's name is a 409, not a database error */
+      const tpB = await tps.create(ctxOf(planner), le, { name: 'Selftest rent B', fromVoucher: fv1.id });
+      const takenName = await slug(tps.update(ctxOf(planner), tpB.id, { name: 'Selftest rent (renamed)' }));
+      record('ledger audit A-18: a template is not renamed onto another template\'s name (name-taken)', takenName === 'name-taken', takenName);
+      await tps.update(ctxOf(planner), tpB.id, { active: false });
       await tps.update(ctxOf(planner), tp.id, { active: false });
     }
     {
@@ -3331,6 +3336,18 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const flate = await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-15', lines: [L('111001', '10', '0'), L('311001', '0', '10')] }));
     record('finance: a closed period takes nothing (not even a draft, A-17); it is reopened only with a reason', flate === 'period-closed'
       && (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, false, null))) === 'validation');
+    {
+      /* A-21: a posted voucher of the closed period is offered "reverse" when today's period is open (the reversal is dated today) */
+      const { localDay } = await import('@pax/domain');
+      const td = localDay('IR');
+      const todayOpenP = (await fin.years(ctxOf(pm), le)).items.some((y) => y.state === 'open' && y.periods.some((x) => x.from <= td && x.to >= td && x.state === 'open'));
+      const offered = (await fin.voucher(ctxOf(pm), ffx.id)).can.steps.includes('reverse');
+      record('ledger audit A-21: a posted voucher of a closed period offers "reverse" exactly when today\'s period is open', offered === todayOpenP, JSON.stringify({ td, todayOpenP, offered }));
+      /* A-18: a Persian book does not start in year 2026 (2647 AD), a Gregorian one not in 1405 */
+      const { financeSetupBody } = await import('@pax/shared');
+      const sb = (calendar: 'persian' | 'gregorian', firstYear: number) => financeSetupBody.safeParse({ standard: 'ir', calendar, currency: 'IRR', decimals: 0, firstYear, template: 'empty' }).success;
+      record('ledger audit A-18: the first fiscal year belongs to the calendar of the books', !sb('persian', 2026) && !sb('gregorian', 1405) && sb('persian', 1405) && sb('gregorian', 2026));
+    }
 
     /* ---------- finance F-2a: treasury (ADR-064) ---------- */
     {

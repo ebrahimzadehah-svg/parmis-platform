@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { guaranteeExpiring, guaranteeMemo, guaranteeOpenLines, guaranteeStepLines, type GuaranteeDirection, type GuaranteeKind, type GuaranteePurpose, type GuaranteeState, type GuaranteeStep, type PostTo } from '@pax/domain';
+import { guaranteeExpiring, guaranteeMemo, guaranteeOpenLines, guaranteeStepLines, type GuaranteeDirection, type GuaranteeKind, type GuaranteePurpose, type GuaranteeState, type GuaranteeStep, type PostTo, localDay } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -17,7 +17,8 @@ type Row = Record<string, any>;
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
 const details = (d: (string | null)[] | undefined | null) => [0, 1, 2, 3].map((i) => d?.[i]?.trim() || null);
-const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+/* the day where the company is (ledger audit A-07b) */
+const today = (country: string) => localDay(country);
 const COLLATERAL_IR = '111303';
 const FEE_IR = '621006';
 
@@ -123,7 +124,7 @@ export class GuaranteeService {
     const rows = await s.orderBy('expires_on').limit(1000).execute();
     const ids = rows.map((g) => g.id);
     const ev = ids.length ? await r.db.selectFrom('fin_guarantee_events').selectAll().where('guarantee_id', 'in', ids).orderBy('created_at').execute() : [];
-    const t = today();
+    const t = today(r.entity.country);
     const items = rows.map((g) => {
       const x = { state: g.state as GuaranteeState, expiresOn: day(g.expires_on) };
       return { id: fromBin(g.id), direction: g.direction as GuaranteeDirection, kind: g.kind as GuaranteeKind, purpose: g.purpose as GuaranteePurpose, number: g.number as string, issuer: g.issuer ?? null,

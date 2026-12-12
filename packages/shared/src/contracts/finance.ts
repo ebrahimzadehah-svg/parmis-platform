@@ -12,7 +12,7 @@ const detailCode = z.string().trim().regex(/^[A-Za-z0-9._-]{1,20}$/);
 export const financeSetupBody = z.strictObject({
   standard: z.enum(['ir', 'fr']), calendar: z.enum(['persian', 'gregorian']), currency: z.string().regex(/^[A-Z]{3}$/), decimals: z.number().int().min(0).max(4),
   firstYear: z.number().int().min(1300).max(2200), template: z.enum(['standard', 'empty']),
-});
+}).refine((b) => (b.calendar === 'persian' ? b.firstYear <= 1500 : b.firstYear >= 1900), { message: 'The first year is not a year of this calendar', path: ['firstYear'] }); /* A-18 */
 export const accountBody = z.strictObject({
   code, name: z.string().trim().min(2).max(300), nature: z.enum(['debit', 'credit', 'either']).optional(), active: z.boolean().optional(),
   details: z.array(z.enum(['required', 'optional', 'none'])).length(4).optional(), currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
