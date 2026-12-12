@@ -7,6 +7,7 @@ import { ncrRoutes } from './mock-ncr-scenario.mjs';
 import { blobOf, compareRoutes, distributionRoutes, engineeringRoutes, handoverRoutes, queryRoutes, tagRoutes, vendorRoutes } from './mock-engineering-scenario.mjs';
 import { progressRoutes } from './mock-progress-scenario.mjs';
 import { corBinary, corPerms, corRoutes } from './mock-correspondence-scenario.mjs';
+import { inventoryRoutes } from './mock-inventory-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
   { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
@@ -15,7 +16,7 @@ const RECALLS = [
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
-const perms = ['hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
+const perms = ['inventory.stock.view', 'inventory.stock.receive', 'inventory.stock.issue', 'inventory.stock.count', 'inventory.stock.adjust', 'inventory.settings.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view',
   'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send', 'engineering.external.review',
   'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.certificate.approve', 'contracts.revision.approve', 'contracts.rates.view', ...corPerms];
@@ -219,7 +220,7 @@ const NCR1 = { ...QREG.ncrs[0], description: 'در بازرسی آرماتورب
   can: { manage: true, request: true, steps: ['approve', 'reject-proposal', 'void'], edit: true, selfApproval: true, addAction: true }, blockers: { openActions: 0, cause: false }, names };
 const FBOOK = { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, resultAccount: '311301' };
 /* the modules the company has; a test may add some (project controls) or drop some (module independence, ADR-089) */
-const BASE_MODULES = ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr', 'engineering'];
+const BASE_MODULES = ['company-core', 'workflow', 'site', 'hse-quality', 'quality', 'finance', 'hr', 'engineering', 'inventory'];
 let extraModules = [];
 let droppedModules = [];
 const modulesOn = () => [...BASE_MODULES, ...extraModules].filter((m) => !droppedModules.includes(m));
@@ -260,8 +261,40 @@ const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اص
   ],
   can: { manage: false, revise: true, approveRevision: true, prepare: true, approve: true, rules: false } });
 
+/* site S-3a: a unit, two works (one tied to activity A-120), and a draft report whose last two days gave 12 m² of formwork */
+const SITE_U = 'su000000-0000-7000-8000-0000000000u1';
+let siteCrews = null;
+let siteDayState = 'open';
+let siteDiary = [];
+const siteOverview = () => ({ project: { id: P1, code: 'A', name: project.name }, units: [{ id: SITE_U, key: 'C.MAIN', name: 'اجرای سازه', phase: 'C', discipline: null, active: true, sections: ['work', 'attendance', 'equipment', 'notes'], reporters: [U1], approvers: [U2] }],
+  items: [{ id: 'wi-1', number: 'W-01', title: 'قالب‌بندی ستون', unit: 'm²', quantity: 500, activityId: 'act-120', weight: 1, unitId: SITE_U, active: true }, { id: 'wi-2', number: 'W-02', title: 'بتن‌ریزی دال', unit: 'm³', quantity: 300, activityId: null, weight: 1, unitId: SITE_U, active: true }],
+  materials: [], remaining: { 'wi-1': 340, 'wi-2': 300 }, mine: { report: [SITE_U], approve: [] }, can: { manage: false, view: true, create: true }, schedule: true, lock: null, names: { [U1]: names[U1], [U2]: names[U2] } });
+const siteReport = () => ({ id: 'dr-1', projectId: P1, unitId: SITE_U, unitKey: 'C.MAIN', unitName: 'اجرای سازه', date: '2026-06-10', seq: 1, number: null, status: 'draft', revision: 0, author: U1, people: 0, manHours: 0, stoppageHours: 0, submittedAt: null, approvedAt: null, returnReason: null, version: 3,
+  phase: 'C', content: { work: [], completed: [], attendance: [], office: [], equipment: [{ name: 'Excavator', count: 1 }], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] }, photos: [], lock: null, cancelReason: null,
+  remaining: { 'wi-1': 340, 'wi-2': 300 }, names: { [U1]: names[U1], [U2]: names[U2] }, recentQuantities: { 'wi-1': [12, 12] }, request: null,
+  can: { edit: true, submit: true, withdraw: false, remove: true, cancel: false, unapprove: false, redate: true } });
+
 const routes = [
   ...corRoutes,
+  ['GET', /^\/site\/projects\/[^/]+\/activities$/, () => [200, { items: [
+    { id: 'act-130', code: 'A-130', name: 'دال طبقه‌ی ۲', start: '2026-06-10', finish: '2026-06-20', progress: 0, ready: false, blockedBy: ['A-120'] },
+    { id: 'act-120', code: 'A-120', name: 'ستون‌های طبقه‌ی ۲', start: '2026-06-08', finish: '2026-06-12', progress: 40, ready: true, blockedBy: [] },
+    { id: 'act-100', code: 'A-100', name: 'پی', start: '2026-05-01', finish: '2026-05-20', progress: 100, ready: true, blockedBy: [] },
+  ] }]],
+  ['GET', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}$/, () => [200, { date: '2026-06-10', day: { mode: 'day', state: siteDayState, approvedBy: siteDayState === 'approved' ? U2 : null, approvedAt: siteDayState === 'approved' ? '2026-06-11T07:00:00Z' : null, note: null, version: 1, pending: 0, approvedContributions: 1, can: { approve: siteDayState === 'open', unapprove: siteDayState === 'approved' }, why: null },
+    units: [{ ...siteOverview().units[0], reports: [{ ...siteReport(), status: 'approved', number: 'A-DR-C-MAIN-0001' }] }, { ...siteOverview().units[0], id: 'su-2', key: 'C.EX', name: 'واحد دوم', reports: [] }],
+    totals: { units: 2, approved: 1, waiting: 0, missing: 1, people: 8, manHours: 64, stoppageHours: 0, equipment: 1, incidents: 0, nearMiss: 0, weather: 'clear' }, names: { [U1]: names[U1], [U2]: names[U2] } }]],
+  ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/remind$/, () => [200, { units: 1, people: 1 }]],
+  ['GET', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/diary$/, () => [200, { open: siteDayState !== 'approved', can: { write: siteDayState !== 'approved' }, items: siteDiary }]],
+  ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/diary$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); siteDiary.push({ id: `de-${siteDiary.length + 1}`, at: b.at, kind: b.kind, text: b.text, party: b.party ?? null, reference: null, author: names[U1], mine: true, recordedAt: b.at }); return [201, { id: `de-${siteDiary.length}` }]; }],
+  ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/approve$/, () => { siteDayState = 'approved'; return [200, { state: 'approved', missing: 1 }]; }],
+  ['GET', /^\/site\/projects\/[^/]+$/, () => [200, siteOverview()]],
+  ['GET', /^\/site\/reports\/dr-1$/, () => [200, siteReport()]],
+  ['PUT', /^\/site\/reports\/dr-1$/, () => [200, { version: 4 }]],
+  ['GET', /^\/company-core\/me\/settings\/site\.crews\./, () => [200, { value: siteCrews, version: 1 }]],
+  ['PUT', /^\/company-core\/me\/settings\/site\.crews\./, (_u, raw) => { siteCrews = JSON.parse(raw || '{}').value ?? null; return [204, null]; }],
+  ['POST', /^\/__e2e\/site-reset$/, () => { siteCrews = null; siteDayState = 'open'; siteDiary = []; return [204, null]; }],
+
   ['GET', /^\/contracts\/places$/, () => [200, { entities: [{ id: 'le1', name: 'پارس سازه', currency: 'IRR', country: 'IR', companyWide: true }], projects: [{ id: P1, code: 'A', name: project.name, legalEntityId: 'le1' }] }]],
   ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],
   ['GET', /^\/contracts\/certificates\/cert-1\/preview$/, () => [200, { result: CON_RES1, issue: null }]],
@@ -633,7 +666,7 @@ const routes = [
 routes.unshift(
   /* a company without project controls: engineering offers no activity to link (module independence, ADR-089) */
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, (u, raw) => (droppedModules.includes('project-controls') ? [200, { items: [], schedule: false }] : engineeringRoutes.find(([m, re]) => m === 'GET' && re.test(u))[2](u, raw))],
-  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...queryRoutes, ...compareRoutes, ...handoverRoutes, ...distributionRoutes, ...tagRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn),
+  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...queryRoutes, ...compareRoutes, ...handoverRoutes, ...distributionRoutes, ...tagRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn), ...inventoryRoutes(),
   ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }]);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {

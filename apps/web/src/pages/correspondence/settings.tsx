@@ -1,4 +1,4 @@
-/* The secretariat's settings (COR-1, ADR-091), per legal entity: the letterhead (drawn by PAX from the entity's
+/* The secretariat's settings (COR-1, ADR-093), per legal entity: the letterhead (drawn by PAX from the entity's
    identity, the company's own header and footer, or a whole page; PDF keeps it vector), the default layout of the page
    and the number box, the mail sender, the stamps and the signatories with their pictures (shrunk, transparency kept),
    and the numbering patterns of the three registers with a live sample. Pictures are shown only to whoever manages

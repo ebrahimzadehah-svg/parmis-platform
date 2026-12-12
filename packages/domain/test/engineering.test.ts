@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activityFromDocuments, dueDate, mdrFromRows, mdrToRows, CODE_PRESETS, codeSetIssues, CREDIT_PRESETS, creditIssues, creditsFor, clientCodeEffect, commentTarget, completedOn, constructionUse, currentRevision, documentProgress, finalApproval, nextRevCode, referenceStale,
-  registerProgress, revCodeIssue, reviewStatus, revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type RevFacts,
+  registerProgress, revCodeIssue, reviewStatus, revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type RevFacts, documentWeight, startedOn,
 } from '../src/engineering';
 
 const R = (id: string, code: string, purpose: RevFacts['purpose'], state: RevFacts['state'], issuedOn: string | null = null, clientCode: RevFacts['clientCode'] = null): RevFacts => ({ id, code, purpose, state, issuedOn, clientCode });
@@ -101,17 +101,54 @@ describe('transmittals', () => {
   });
 });
 
-describe('the register\'s progress (one source, the legacy\'s stage weights)', () => {
-  it('a document moves 10 → 30 → 60 → 80 → 100 %', () => {
-    expect(documentProgress([R('a', 'A', null, 'draft')])).toBe(0.1);
-    expect(documentProgress([R('a', 'A', null, 'in-review')])).toBe(0.3);
-    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01')])).toBe(0.6);
-    expect(documentProgress([R('a', 'A', 'IFR', 'superseded', '2026-01-01'), R('b', 'B', 'IFA', 'issued', '2026-02-01')])).toBe(0.8);
-    expect(documentProgress([R('b', 'B', 'IFA', 'issued', '2026-02-01', '1')])).toBe(1);
-    expect(documentProgress([R('c', '0', 'IFC', 'issued', '2026-03-01')])).toBe(1);
-    /* for information is not a production step; a new draft after an issue does not lower it */
-    expect(documentProgress([R('a', 'A', 'IFI', 'issued', '2026-01-01')])).toBe(0);
-    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01'), R('b', 'B', null, 'draft')])).toBe(0.6);
+describe('the register\'s progress (PROGRESS_RULES_STANDARD.md section 3)', () => {
+  it('a drawing: IDC 20, IFR 50, code 2 stays 50, IFA 70, code 1 gives 85, IFC 100; a draft earns nothing', () => {
+    expect(documentProgress([R('a', 'A', null, 'draft')])).toBe(0);
+    expect(documentProgress([R('a', 'A', null, 'in-review')])).toBe(0.2);
+    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01')])).toBe(0.5);
+    /* code 2 on an IFR is "comments received, proceed": it stays at IFR 50 … */
+    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01', '2')])).toBe(0.5);
+    /* … unless the contract has no IFA stage (the project's option): then it is the approval */
+    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01', '2')], creditsFor({ default: CREDIT_PRESETS.pax, approvalOnIfr: true }, 'drawing'))).toBe(0.85);
+    expect(completedOn([{ ...R('a', 'A', 'IFR', 'issued', '2026-01-01', '1'), clientAnsweredOn: '2026-01-09' }], CREDIT_PRESETS['pax-calc'])).toBeNull();
+    expect(completedOn([{ ...R('a', 'A', 'IFR', 'issued', '2026-01-01', '1'), clientAnsweredOn: '2026-01-09' }], creditsFor({ default: CREDIT_PRESETS['pax-calc'], approvalOnIfr: true }, 'x'))).toBe('2026-01-09');
+    expect(documentProgress([R('a', 'A', 'IFR', 'superseded', '2026-01-01'), R('b', 'B', 'IFA', 'issued', '2026-02-01')])).toBe(0.7);
+    expect(documentProgress([R('b', 'B', 'IFA', 'issued', '2026-02-01', '1')])).toBe(0.85);
+    expect(documentProgress([R('b', 'B', 'IFA', 'superseded', '2026-02-01', '1'), R('c', '0', 'IFC', 'issued', '2026-03-01')])).toBe(1);
+    /* for information earns only on the information-only table; a new draft after an issue does not lower it */
+    expect(documentProgress([R('a', 'A', 'IFI', 'issued', '2026-01-01')])).toBe(0.2);
+    expect(documentProgress([R('a', 'A', 'IFI', 'issued', '2026-01-01')], CREDIT_PRESETS['pax-info'])).toBe(1);
+    expect(documentProgress([R('a', 'A', 'IFR', 'issued', '2026-01-01'), R('b', 'B', null, 'draft')])).toBe(0.5);
+  });
+  it('code 3 on an IFC voids it (back to APP, or IFA); code 4 withdraws that revision\'s issue credit', () => {
+    const app = R('b', 'B', 'IFA', 'superseded', '2026-02-01', '1');
+    expect(documentProgress([app, R('c', '0', 'IFC', 'issued', '2026-03-01', '3')])).toBe(0.85);
+    expect(documentProgress([R('b', 'B', 'IFA', 'superseded', '2026-02-01'), R('c', '0', 'IFC', 'issued', '2026-03-01', '3')])).toBe(0.7);
+    /* code 3 on an IFA keeps its issue credit, without approval */
+    expect(documentProgress([R('b', 'B', 'IFA', 'issued', '2026-02-01', '3')])).toBe(0.7);
+    /* code 4: only the internal check remains of that revision; earlier ones keep theirs */
+    expect(documentProgress([R('b', 'B', 'IFA', 'issued', '2026-02-01', '4')])).toBe(0.2);
+    expect(documentProgress([R('a', 'A', 'IFR', 'superseded', '2026-01-01'), R('b', 'B', 'IFA', 'issued', '2026-02-01', '4')])).toBe(0.5);
+    expect(documentProgress([app, R('c', '0', 'IFC', 'issued', '2026-03-01', '4')])).toBe(0.85);
+  });
+  it('the types\' tables: calculations approve at 100; specifications at 90; as built counts only where the project opts in', () => {
+    expect(creditsFor(null, 'calculation').APPROVED).toBe(1);
+    expect(creditsFor(null, 'specification').APPROVED).toBe(0.9);
+    expect(creditsFor(null, 'drawing')).toBe(CREDIT_PRESETS.pax);
+    /* a project's own table wins, its default for types it did not set */
+    expect(creditsFor({ default: CREDIT_PRESETS['pax-2026'] }, 'calculation')).toBe(CREDIT_PRESETS['pax-2026']);
+    expect(documentProgress([R('c', '0', 'IFC', 'issued', '2026-03-01')], CREDIT_PRESETS['pax-asbuilt'])).toBe(0.9);
+    expect(documentProgress([R('c', '0', 'IFC', 'superseded', '2026-03-01'), R('d', '1', 'ABD', 'issued', '2026-09-01')], CREDIT_PRESETS['pax-asbuilt'])).toBe(1);
+    for (const c of Object.values(CREDIT_PRESETS)) expect(creditIssues(c)).toEqual([]);
+  });
+  it('weight: budget hours, then the type\'s standard hours, then 1 with a warning; started on the first internal check', () => {
+    expect(documentWeight({ weight: 40, docType: 'drawing' }, { drawing: 24 })).toEqual({ weight: 40, source: 'budget' });
+    expect(documentWeight({ weight: null, docType: 'drawing' }, { drawing: 24 })).toEqual({ weight: 24, source: 'type' });
+    expect(documentWeight({ weight: 0, docType: 'drawing' }, null)).toEqual({ weight: 1, source: 'none' });
+    expect(startedOn([{ state: 'draft', submittedOn: null }, { state: 'issued', submittedOn: '2026-01-05' }, { state: 'superseded', submittedOn: '2026-01-02' }])).toBe('2026-01-02');
+    expect(startedOn([{ state: 'draft', submittedOn: null }])).toBeNull();
+    /* a revision sent back to draft by the internal check has no credit, so it does not start the document */
+    expect(startedOn([{ state: 'draft', submittedOn: '2026-01-01' }, { state: 'cancelled', submittedOn: '2025-12-01' }])).toBeNull();
   });
   it('weighted mean of the register; no weight counts 1; an empty register has none', () => {
     expect(registerProgress([{ weight: 3, progress: 1 }, { weight: 1, progress: 0.6 }])).toBeCloseTo(0.9, 10);
@@ -143,11 +180,16 @@ describe('an engineering activity takes its progress from its documents (ADR-089
     ])).toEqual({ percent: 100, actualStart: '2026-01-05', actualFinish: '2026-04-10' });
     expect(activityFromDocuments([])).toBeNull();
   });
-  it('a document is complete on its issue for construction or the client\'s final approval, whichever came first', () => {
-    expect(completedOn([{ ...R('a', 'A', 'IFA', 'superseded', '2026-02-01', '1'), clientAnsweredOn: '2026-02-10' }, R('b', '0', 'IFC', 'issued', '2026-03-01')])).toBe('2026-02-10');
-    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], CREDIT_PRESETS.pax, CODE_PRESETS['expro-internal'])).toBeNull();
-    /* the same answer is final where code 2 counts as approval (DEF-071: the line above passed false as the credits) */
-    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], CREDIT_PRESETS.pax, CODE_PRESETS.pax)).toBe('2026-02-10');
+  it('a document is complete on its valid issue for construction, or approval where that is full; a code 3 on its IFC takes the finish away', () => {
+    const appd = { ...R('a', 'A', 'IFA', 'superseded', '2026-02-01', '1'), clientAnsweredOn: '2026-02-10' };
+    expect(completedOn([appd, R('b', '0', 'IFC', 'issued', '2026-03-01')])).toBe('2026-03-01');
+    expect(completedOn([appd, R('b', '0', 'IFC', 'issued', '2026-03-01', '3')])).toBeNull();
+    expect(completedOn([appd])).toBeNull();
+    /* a calculation: approval is full */
+    expect(completedOn([appd], CREDIT_PRESETS['pax-calc'])).toBe('2026-02-10');
+    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], CREDIT_PRESETS['pax-calc'], CODE_PRESETS['expro-internal'])).toBeNull();
+    expect(completedOn([{ ...R('a', 'A', 'IFA', 'issued', '2026-02-01', '2'), clientAnsweredOn: '2026-02-10' }], CREDIT_PRESETS['pax-calc'], CODE_PRESETS.pax)).toBe('2026-02-10');
+    expect(completedOn([R('a', 'A', 'IFI', 'issued', '2026-02-01')], CREDIT_PRESETS['pax-info'])).toBe('2026-02-01');
     expect(completedOn([R('a', 'A', 'IFR', 'issued', '2026-02-01')])).toBeNull();
   });
 });

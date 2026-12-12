@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 /* Idempotency-Key (API_STRATEGY 6-2). For tenant routes marked @Idempotent() (required) or any POST/PUT/PATCH/DELETE that
    sends the header: the first request reserves the key, runs, and stores its response; a repeat with the same body gets
    the stored response with Idempotency-Replayed: true; the same key with another body is 422; a repeat while the first
@@ -29,6 +30,9 @@ const statusOf = (context: ExecutionContext, method: string): number =>
   (Reflect.getMetadata(HTTP_CODE_METADATA, context.getHandler()) as number | undefined) ?? (method === 'POST' ? HttpStatus.CREATED : HttpStatus.OK);
 
 function stable(v: unknown): string {
+  /* internal audit R-01: a raw upload is a Buffer; walking it as an object built a JSON string of every byte (about
+     100 MB of memory per MB), enough to freeze the shared API. Its bytes are hashed directly. */
+  if (Buffer.isBuffer(v) || v instanceof Uint8Array) return `buf:${createHash('sha256').update(v).digest('hex')}`;
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
   if (v && typeof v === 'object') return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`;
   return JSON.stringify(v ?? null);
@@ -96,3 +100,4 @@ export class IdempotencyInterceptor implements NestInterceptor {
     }
   }
 }
+export const stableForTest = stable;

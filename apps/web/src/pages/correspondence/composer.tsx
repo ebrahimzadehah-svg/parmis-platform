@@ -1,8 +1,8 @@
-/* The letter composer (COR-1, ADR-091): a word processor on an A4 page with the company's frame around it. Typing like
+/* The letter composer (COR-1, ADR-093): a word processor on an A4 page with the company's frame around it. Typing like
    Word: fonts and sizes, bold, italic, underline, colour and highlight, alignment, line spacing, indents, lists,
    tables, undo; lines and paragraphs moved with the handle or Alt+↑/↓. The signature and the stamp are placed on the
    page with the mouse, the arrows (half-millimetre steps) or numbers, the stamp in front of or behind the signature.
-   What is printed is the server's PDF (Typst, ADR-091): "Preview PDF" shows it before saving. Loaded on its own. */
+   What is printed is the server's PDF (Typst, ADR-093): "Preview PDF" shows it before saving. Loaded on its own. */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension } from '@tiptap/core';

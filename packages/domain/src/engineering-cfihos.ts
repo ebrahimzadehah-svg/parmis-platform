@@ -63,11 +63,15 @@ export function dataGaps(x: { docs: readonly HDoc[]; tags: readonly HTag[]; link
 export function csv(header: readonly string[], rows: readonly (readonly (string | number | null)[])[]): string {
   return `﻿${[header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
-/* One CSV cell, shared by every CSV PAX writes (DEF-092: the handover book's index did not neutralise formulas) */
+/* One CSV cell, shared by every CSV the server writes (DEF-092: the handover book's index did not neutralise formulas).
+   The same rules as the browser's csvCell (packages/ui/src/table/logic.ts): text a spreadsheet would run as a formula
+   (=, +, -, @, tab, CR) gets an apostrophe, but a number such as -1500 stays a number; a field is quoted when it holds a
+   comma, a semicolon (the French Excel separator), a quote, a line break or an edge space. */
 export function csvCell(v: unknown): string {
-  let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (v === null || v === undefined) return '';
+  let s = v instanceof Date ? v.toISOString() : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+  return /[",;\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /* The four linked tables of the handover data: tags, documents (with the client's class), revisions issued (with their

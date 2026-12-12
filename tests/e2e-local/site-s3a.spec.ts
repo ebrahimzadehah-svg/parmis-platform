@@ -1,0 +1,109 @@
+import { expect, test } from '@playwright/test';
+
+/* Site S-3a (research docs/research/rnd/SITE-DAILY-REPORT.md §4, scenarios A and B): faster entry in the daily report.
+   Today's activities from the schedule, the ready ones first and a blocked one marked; a work row from a tap; a crew
+   kept and reused; counts with − and +; a quantity copied from the last two days flagged. Against tools/dev/web-mock.mjs. */
+const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}`;
+test.beforeEach(async ({ request }) => { await request.post(`${MOCK}/v1/__e2e/site-reset`).catch(() => undefined); });
+
+test('today\'s activities: ready first, the blocked one marked; a tap adds the work of the list tied to it; a blocked one warns but is added', async ({ page }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  const today = page.locator('[data-today]');
+  await expect(today.locator('[data-today-act]')).toHaveCount(2);
+  await expect(today.locator('[data-today-act]').first()).toHaveAttribute('data-today-act', 'A-120');
+  await expect(today.locator('[data-today-act="A-130"] [data-blocked]')).toBeVisible();
+  await expect(today.locator('[data-today-act="A-100"]')).toHaveCount(0);
+  await today.locator('[data-today-act="A-120"]').click();
+  await expect(page.getByRole('combobox', { name: /Work/ }).first()).toHaveValue('wi-1');
+  await today.locator('[data-today-act="A-130"]').click();
+  await expect(page.getByText('A-130 is waiting for A-120: check it can start')).toBeVisible();
+});
+
+test('the quantity copied from the last two days is flagged; another value is not', async ({ page }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  await page.locator('[data-today-act="A-120"]').click();
+  const qty = page.locator('input[type=number][inputmode=decimal]').first();
+  await qty.fill('12');
+  await expect(page.locator('[data-repeat]')).toHaveText('Same as the last two days: measured again?');
+  await qty.fill('14');
+  await expect(page.locator('[data-repeat]')).toHaveCount(0);
+});
+
+test('a crew is kept once and added again in one tap; counts move with − and +', async ({ page }) => {
+  await page.goto('/?lang=en#/dr/dr-1');
+  await page.getByRole('button', { name: 'Add a work row' }).click();
+  /* the foreman picked from the members */
+  await page.getByRole('combobox', { name: 'Foreman' }).first().selectOption({ index: 1 });
+  const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/company-core/me/settings/site.crews.'));
+  await page.locator('[data-save-crew]').first().click();
+  expect((await put).postDataJSON().value[0]).toMatchObject({ kind: 'crew', helpers: [] });
+  await page.reload();
+  await page.locator('[data-crews] [data-crew]').first().click();
+  await expect(page.locator('[data-save-crew]')).toHaveCount(1);
+  /* the machine count with + and − */
+  const st = page.locator('[data-stepper]').first();
+  await st.getByRole('button', { name: /One more/ }).click();
+  await expect(st.locator('input')).toHaveValue('2');
+  await st.getByRole('button', { name: /One less/ }).click();
+  await st.getByRole('button', { name: /One less/ }).click();
+  await expect(st.locator('input')).toHaveValue('0');
+  await expect(st.getByRole('button', { name: /One less/ })).toBeDisabled();
+});
+
+test('on a phone the fields and buttons are at least 44 px high and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?lang=fa#/dr/dr-1');
+  await page.locator('[data-today-act="A-120"]').click();
+  const h = await page.locator('[data-today-act]').first().evaluate((e) => e.getBoundingClientRect().height);
+  expect(h).toBeGreaterThanOrEqual(44);
+  const qh = await page.locator('input[type=number][inputmode=decimal]').first().evaluate((e) => e.getBoundingClientRect().height);
+  expect(qh).toBeGreaterThanOrEqual(44);
+  const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(sw).toBeLessThanOrEqual(cw);
+});
+
+test('S-3b: the site day bar; approving with a unit that sent nothing needs a note, then the day shows approved', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=day&date=2026-06-10');
+  const bar = page.locator('[data-day-bar]');
+  await expect(bar).toHaveAttribute('data-day-state', 'open');
+  await bar.locator('[data-approve-day]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-day-missing]')).toHaveText('1 unit(s) sent nothing today.');
+  await expect(dlg.getByRole('button', { name: 'Approve the day' })).toBeDisabled();
+  await dlg.getByRole('textbox', { name: 'Why some units sent nothing' }).fill('The second unit was idle');
+  const req = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/2026-06-10/approve'));
+  await dlg.getByRole('button', { name: 'Approve the day' }).click();
+  expect((await req).postDataJSON()).toEqual({ note: 'The second unit was idle', expectedVersion: 1 });
+  await expect(bar).toHaveAttribute('data-day-state', 'approved');
+  await expect(bar.locator('[data-reopen-day]')).toBeVisible();
+});
+
+test('S-3b: the site diary records an oral instruction at its time; once the day is approved the diary is closed', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=day&date=2026-06-10');
+  const form = page.locator('[data-diary-form]');
+  await form.getByRole('textbox', { name: 'Time' }).fill('09:30');
+  await form.getByRole('combobox', { name: 'Kind' }).selectOption('oral-instruction');
+  await form.getByRole('textbox', { name: 'What happened' }).fill('Stop pouring at axis 4');
+  await form.getByRole('textbox', { name: 'Who (optional)' }).fill('Client engineer');
+  const req = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/2026-06-10/diary'));
+  await form.locator('[data-diary-add]').click();
+  const body = (await req).postDataJSON();
+  expect(body).toMatchObject({ kind: 'oral-instruction', text: 'Stop pouring at axis 4', party: 'Client engineer' });
+  expect(body.at).toMatch(/^2026-06-10T09:30:00[+-]\d{2}:\d{2}$/);
+  await expect(page.locator('[data-diary-entry="oral-instruction"]')).toContainText('Stop pouring at axis 4');
+  /* approve the day: the diary closes */
+  await page.locator('[data-approve-day]').click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Why some units sent nothing' }).fill('Second unit idle');
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve the day' }).click();
+  await expect(page.locator('[data-diary-closed]')).toBeVisible();
+  await expect(page.locator('[data-diary-form]')).toHaveCount(0);
+});
+
+test('S-3b: the site manager reminds the units that sent nothing, once per visit', async ({ page }) => {
+  await page.goto('/?lang=en#/p/0193aaaa-0000-7000-8000-000000000101?tab=daily&view=day&date=2026-06-10');
+  const req = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/days/2026-06-10/remind'));
+  await page.locator('[data-remind]').click();
+  await req;
+  await expect(page.getByText('1 reporter(s) reminded')).toBeVisible();
+  await expect(page.locator('[data-remind]')).toBeDisabled();
+});

@@ -565,7 +565,9 @@ export class ScheduleService {
      has checked its own on the project ---------- */
 
   /* the leaf activities a daily report may name (code, name, planned dates, progress) */
-  async siteActivities(ctx: RequestContext, projectId: string): Promise<{ id: string; code: string; name: string; start: string | null; finish: string | null; progress: number }[]> {
+  /* site S-3a: each leaf activity also says whether it is ready (every predecessor finished, Last Planner "make ready")
+     and which predecessors still block it, so the foreman sees today's work ready first */
+  async siteActivities(ctx: RequestContext, projectId: string): Promise<{ id: string; code: string; name: string; start: string | null; finish: string | null; progress: number; ready: boolean; blockedBy: string[] }[]> {
     const db = this.db(ctx);
     const s = await db.selectFrom('pc_schedules').select(['id', 'calc_result']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
     if (!s) return [];
@@ -573,7 +575,12 @@ export class ScheduleService {
     const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
     const calc = s.calc_result ? json<{ activities: { id: string; earlyStart?: string; earlyFinish?: string; start?: string; finish?: string }[] }>(s.calc_result).activities ?? [] : [];
     const dates = new Map(calc.map((c) => [c.id, c]));
-    return acts.filter((a) => !parents.has(a.id)).map((a) => { const c = dates.get(a.id); return { id: a.id, code: a.code, name: a.name, start: c?.earlyStart ?? c?.start ?? null, finish: c?.earlyFinish ?? c?.finish ?? null, progress: a.progress }; });
+    const byId = new Map(acts.map((a) => [a.id, a]));
+    return acts.filter((a) => !parents.has(a.id)).map((a) => {
+      const c = dates.get(a.id);
+      const blockedBy = (a.predecessors ?? []).map((p) => byId.get(p.id)).filter((p): p is NonNullable<typeof p> => !!p && Number(p.progress) < 100).map((p) => p.code);
+      return { id: a.id, code: a.code, name: a.name, start: c?.earlyStart ?? c?.start ?? null, finish: c?.earlyFinish ?? c?.finish ?? null, progress: a.progress, ready: blockedBy.length === 0, blockedBy };
+    });
   }
 
   async lockFor(ctx: RequestContext, projectId: string): Promise<string | null> { return this.periods.lockOf(this.db(ctx), projectId); }

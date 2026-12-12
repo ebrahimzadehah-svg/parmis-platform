@@ -6,9 +6,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  activityFromDocuments, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
+  activityFromDocuments, DEFAULT_CREDIT_TABLE, documentWeight, startedOn, commentTarget, completedOn, constructionUse, currentRevision, DEFAULT_DISCIPLINES, DOC_TYPES, documentProgress, nextRevCode, registerProgress, revCodeIssue, reviewStatus,
   clientCodeEffect, copyState, decisiveCode, forwardIssues, revisionCheck, deemedIssues, deemedOn, deemedRuleIssues, dueDate, codeOf, codeSetIssues, creditIssues, creditsFor, CODE_PRESETS, CREDIT_PRESETS, type CodeDef, type CreditTable, type DeemedRule,
-  markIssues, type Mark,
+  markIssues, type Mark, answerChange, sendDateIssues, sentLate,
   revisionTarget, submitIssues, transmittalIssues, transmittalStatus, type ClientCode, type CommentStep, type IssuePurpose, type RevFacts, type RevFormat, type RevisionState,
 } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
@@ -39,6 +39,7 @@ const invalid = (m: string, issues: string[] = []) => new ProblemException(400, 
 const state = (m: string, issues: string[] = []) => new ProblemException(409, 'invalid-state', m, {}, issues.map((x) => ({ path: 'engineering', message: x })));
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REV_OWNER = (id: string) => ({ module: 'engineering', type: 'revision', id });
+const LATE_OWNER = (id: string) => ({ module: 'engineering', type: 'transmittal-late', id });
 /* a document needs a code before site may use it: the client's when its approval is required, ours for a vendor's (E-2a) */
 export const needsCode = (d: Row) => Boolean(d.client_approval) || !!d.package_id;
 
@@ -49,7 +50,7 @@ export interface Access { db: Kysely<any>; me: string; view: boolean; manage: bo
 export interface Settings { revFormat: RevFormat; codes: CodeDef[]; credits: CreditTable; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean;
   /* E-2d: drawings and models are handed over as built (Iran's general conditions art. 22; on by default) */ asBuiltRequired?: boolean;
   /* E-2e: the approval the contract deems given when the client's delay passes, with its clause (off: null; owner, 1405/09/15) */ deemed?: DeemedRule | null }
-const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: { default: CREDIT_PRESETS.pax }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, asBuiltRequired: true, deemed: null };
+const DEFAULT_SETTINGS: Settings = { revFormat: 'alpha-then-numeric', codes: [...CODE_PRESETS.pax], credits: DEFAULT_CREDIT_TABLE, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, asBuiltRequired: true, deemed: null };
 export interface DocumentInput { number: string; clientNumber?: string | null; title: string; discipline: string; docType: string; originator: 'own' | 'client' | 'vendor' | 'subcontractor'; weight?: number | null; plannedOn?: string | null; clientApproval?: boolean | null; activityId?: string | null;
   /* E-2a: a line of a vendor package's document list, with the vendor's own number */
   packageId?: string | null; vendorNumber?: string | null;
@@ -102,7 +103,7 @@ export class EngineeringService {
   /* ---------------------------------------------------------------- settings */
   async settings(db: Kysely<any>, projectId: string): Promise<Settings> {
     const r = await db.selectFrom('eng_project_settings').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
-    return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? { default: CREDIT_PRESETS.pax },
+    return r ? { revFormat: r.rev_format, codes: json<CodeDef[] | null>(r.code_set, null) ?? [...CODE_PRESETS.pax], credits: json<CreditTable | null>(r.credits, null) ?? DEFAULT_CREDIT_TABLE,
       clientApproval: Boolean(r.client_approval), answerDays: Number(r.answer_days), resubmitDays: r.resubmit_days === null || r.resubmit_days === undefined ? null : Number(r.resubmit_days), workingDays: Boolean(r.working_days), externalReview: Boolean(r.external_review), asBuiltRequired: r.as_built_required === undefined || r.as_built_required === null ? true : Boolean(r.as_built_required),
       deemed: r.deemed_code ? { code: r.deemed_code, clause: r.deemed_clause ?? '' } : null } : DEFAULT_SETTINGS;
   }
@@ -151,6 +152,8 @@ export class EngineeringService {
     return new Map(rows.filter((r) => r.purpose === 'IFR' || r.purpose === 'IFA' || r.purpose === 'IFC').map((r) => [fromBin(r.revision_id), day(r.due_on)]));
   }
   /* shared with the vendor service (E-2a) */
+  /* the day a revision left draft (its internal check), else the day it was received or issued (a vendor's) */
+  submittedOn(r: Row): string | null { return json<Step[]>(r.history, []).find((h) => h.step === 'submit')?.at.slice(0, 10) ?? day(r.received_on) ?? day(r.issued_on); }
   facts(r: Row): RevFacts & { clientAnsweredOn: string | null } { return { id: fromBin(r.id), code: r.code, purpose: r.purpose ?? null, state: r.state, issuedOn: day(r.issued_on), clientCode: decisiveCode(r.client_code ?? null, r.vendor_code ?? null), clientAnsweredOn: day(r.client_answered_on) }; }
   private revisionView(r: Row, waiting: Map<string, string | null>, t: string, codes: readonly CodeDef[]) {
     const f = this.facts(r);
@@ -167,7 +170,7 @@ export class EngineeringService {
      person in their own PAX session; 'recorded': someone recorded it for them (an answer received by letter); a later
      'certificate' method adds a licensed authority's certificate without changing this record. */
   /* shared with the vendor service (E-2a) */
-  async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer' | 'vendor-review'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
+  async sign(db: Kysely<any>, x: { projectId: string; type: 'revision-approval' | 'client-answer' | 'vendor-review' | 'late-send'; objectId: string; revisionId: string; signer: string; method: 'session' | 'recorded'; statement: string }): Promise<void> {
     const files = await this.documents.list(db, REV_OWNER(x.revisionId), 'attachment');
     const digests = files.length ? await this.documents.integrityOf(db, files.map((f) => f.id)) : {};
     await db.insertInto('eng_signatures').values({ id: toBin(uuidv7()), project_id: toBin(x.projectId), object_type: x.type, object_id: toBin(x.objectId), revision_id: toBin(x.revisionId), signer_user_id: toBin(x.signer), method: x.method,
@@ -273,7 +276,7 @@ export class EngineeringService {
         const rs = revs.filter((r) => Buffer.compare(r.document_id, d.id) === 0);
         const f = rs.map((r) => this.facts(r));
         const cr = creditsFor(settings.credits, d.doc_type);
-        return { d, cur: f.filter((x) => x.state !== 'cancelled').at(-1) ?? null, v: { weight: d.weight === null ? null : Number(d.weight), progress: documentProgress(f, cr, settings.codes), startedOn: rs.length ? day(rs[0]!.created_at) : null, completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
+        return { d, cur: f.filter((x) => x.state !== 'cancelled').at(-1) ?? null, v: { weight: documentWeight({ weight: d.weight === null ? null : Number(d.weight), docType: d.doc_type }, settings.credits.typeHours).weight, progress: documentProgress(f, cr, settings.codes), startedOn: startedOn(rs.map((r) => ({ state: r.state, submittedOn: this.submittedOn(r) }))), completedOn: completedOn(f, cr, settings.codes), cancelled: d.status === 'cancelled' } };
       });
       const v = activityFromDocuments(each.map((x) => x.v));
       /* what project controls sees before approving: each document, its latest revision and its own progress */
@@ -308,6 +311,8 @@ export class EngineeringService {
       return {
         id: fromBin(d.id), number: d.number as string, clientNumber: (d.client_number ?? null) as string | null, vendorNumber: (d.vendor_number ?? null) as string | null, packageId: d.package_id ? fromBin(d.package_id) : null, handoverSection: (d.handover_section ?? null) as string | null, handoverRequired: d.handover_required === undefined ? true : Boolean(d.handover_required), activityId: d.activity_id ? fromBin(d.activity_id) : null, title: d.title as string, discipline: d.discipline as string, docType: d.doc_type as string, originator: d.originator as string,
         weight: d.weight === null ? null : Number(d.weight), plannedOn: day(d.planned_on), clientApproval: Boolean(d.client_approval), status: d.status as 'active' | 'cancelled', cancelReason: d.cancel_reason ?? null,
+        /* the weight used (budget hours, the type's standard hours, else 1 with a warning) */
+        weightUsed: documentWeight({ weight: d.weight === null ? null : Number(d.weight), docType: d.doc_type }, settings.credits.typeHours),
         current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null,
         latest: last ? this.revisionView(last, waiting, t, settings.codes) : null,
         progress: d.status === 'cancelled' ? 0 : documentProgress(facts, creditsFor(settings.credits, d.doc_type), settings.codes),
@@ -680,7 +685,7 @@ export class EngineeringService {
       /* E-2e: answered by the passing of the delay; or may be, today */
       deemed: Boolean(l.deemed), deemable: deemedIssues({ rule, kind: (t.kind ?? 'issue') as 'issue' | 'return', state: t.state, purpose: t.purpose, dueOn: day(t.due_on), clientCode: l.client_code ?? null }, td).length === 0 }));
     const st = transmittalStatus({ state: t.state, dueOn: day(t.due_on), lines: ls.map((l) => ({ documentId: l.documentId, revisionId: l.revisionId, clientCode: l.clientCode })) }, td);
-    return { id: fromBin(t.id), number: t.number ?? null, kind: (t.kind ?? 'issue') as 'issue' | 'return', packageId: t.package_id ? fromBin(t.package_id) : null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), version: Number(t.version) };
+    return { id: fromBin(t.id), number: t.number ?? null, kind: (t.kind ?? 'issue') as 'issue' | 'return', packageId: t.package_id ? fromBin(t.package_id) : null, recipient: t.recipient, via: t.via, purpose: t.purpose as IssuePurpose, note: t.note ?? null, state: t.state, sentOn: day(t.sent_on), dueOn: day(t.due_on), lines: ls, ...st, history: json<Step[]>(t.history, []), lateSend: json<Step[]>(t.history, []).find((h) => h.step === 'send-late')?.note ?? null, version: Number(t.version) };
   }
   private async lines(db: Kysely<any>, ids: Buffer[]) {
     if (!ids.length) return [] as Row[];
@@ -767,7 +772,7 @@ export class EngineeringService {
   /* Sending: the number from the numbering service, every revision issued with the transmittal's purpose, every earlier
      issued revision of those documents superseded, all in one transaction (two transmittals cannot issue the same
      revision: the revision row is locked and must still be "approved"). */
-  async send(ctx: RequestContext, id: string, b: { sentOn: string; dueOn?: string | null; expectedVersion: number }): Promise<{ number: string }> {
+  async send(ctx: RequestContext, id: string, b: { sentOn: string; dueOn?: string | null; late?: { reason: string; fileIds: string[] } | null; expectedVersion: number }): Promise<{ number: string }> {
     const db0 = this.database.tenant(ctx);
     const t0 = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!t0) throw notFound();
@@ -775,7 +780,14 @@ export class EngineeringService {
     if (!a.send) throw denied('Sending transmittals');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.sentOn)) throw invalid('Give the date it was sent');
     const settings = await this.settings(a.db, a.project.id);
-    const dueOn = b.dueOn ?? (t0.purpose === 'IFR' || t0.purpose === 'IFA' ? dueDate(b.sentOn, settings.answerDays, await this.calendarOf(a.db, a.project.id, settings)) : null);
+    const contractualDue = t0.purpose === 'IFR' || t0.purpose === 'IFA' ? dueDate(b.sentOn, settings.answerDays, await this.calendarOf(a.db, a.project.id, settings)) : null;
+    const dueOn = b.dueOn ?? contractualDue;
+    /* DEF-131 (AU E2-02): sent not later than today; due on or after it; with deemed approval, never before the contract's
+       delay, so a backdated or shortened delay cannot open a deemed approval at once */
+    const deemedOn = t0.kind !== 'return' && !!settings.deemed;
+    const isLate = deemedOn && sentLate(b.sentOn, today());
+    const dateIssues = sendDateIssues({ sentOn: b.sentOn, dueOn, today: today(), contractualDue, deemedOn, lateReason: b.late?.reason ?? null, lateEvidence: b.late?.fileIds.length ?? 0 });
+    if (dateIssues.length) throw invalid(dateIssues.includes('sent-future') ? 'A transmittal is not sent on a future day' : dateIssues.some((x) => x.startsWith('sent-late')) ? 'Registered late with deemed approval on: give the reason and attach the sending evidence' : dateIssues.includes('due-before-sent') ? 'The answer is due on or after the day it is sent' : 'With deemed approval, the answer is not due before the contract\'s delay', dateIssues.map((x) => `send:${x}`));
     return a.db.transaction().execute(async (trx) => {
       const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
       if (t.state !== 'draft') throw state('Already sent');
@@ -800,7 +812,13 @@ export class EngineeringService {
         /* a vendor's revision already returned to its vendor keeps the day it was first issued (E-2g) */
         await trx.updateTable('eng_revisions').set((eb) => ({ state: 'issued', purpose: t.purpose, issued_on: r.issued_on ?? b.sentOn, transmittal_id: t.id, history: this.hist(r, a.me, vendorOk.has(fromBin(r.id)) ? 'forward' : 'issue', number), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       }
-      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
+      /* registered late: the reason and the sending evidence stay with the transmittal, its history and the signature */
+      const lateNote = isLate && b.late ? `registered ${today()} for ${b.sentOn}: ${b.late.reason.trim().slice(0, 300)}` : null;
+      if (lateNote) {
+        await this.documents.sync(trx, ctx, LATE_OWNER(id), 'attachment', b.late!.fileIds);
+        await this.sign(trx, { projectId: a.project.id, type: 'late-send', objectId: id, revisionId: fromBin(revs[0]!.id), signer: a.me, method: 'session', statement: `${number} ${lateNote}`.slice(0, 200) });
+      }
+      await trx.updateTable('eng_transmittals').set((eb) => ({ state: 'sent', number, sent_on: b.sentOn, due_on: dueOn, history: lateNote ? this.hist({ history: this.hist(t, a.me, 'send', null) } as Row, a.me, 'send-late', lateNote) : this.hist(t, a.me, 'send', null), updated_by: toBin(a.me), version: eb('version', '+', 1) })).where('id', '=', t.id).execute();
       /* E-2f: the controlled copies the project's distribution matrix asks for, and the earlier ones superseded */
       const dist = (t.kind ?? 'issue') === 'issue' ? await distributeIssued(trx, this.notifications, { projectId: a.project.id, projectCode: a.project.code, transmittalId: id, number, purpose: t.purpose, sentOn: b.sentOn, actor: a.me,
         revisions: revs.map((r) => ({ id: r.id, documentId: r.document_id, code: r.code })) }) : { copies: 0, superseded: 0 };
@@ -817,7 +835,7 @@ export class EngineeringService {
   }
 
   /* the client's answer, document by document (one code vocabulary); the transmittal is answered when every line is */
-  async answer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[]; comments?: { lineId: string; text: string }[]; expectedVersion: number }): Promise<void> {
+  async answer(ctx: RequestContext, id: string, b: { lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null; correction?: string | null }[]; comments?: { lineId: string; text: string }[]; expectedVersion: number }): Promise<void> {
     const db0 = this.database.tenant(ctx);
     const t0 = await db0.selectFrom('eng_transmittals').selectAll().where('id', '=', toBin(id)).executeTakeFirst();
     if (!t0) throw notFound();
@@ -855,7 +873,7 @@ export class EngineeringService {
   }
   /* the client's answer, document by document, in the project's code set; the transmittal is answered when every line is;
      each answer is recorded with its signature (who, how, on which files) */
-  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null }[], comments: { lineId: string; text: string; mark?: Mark | null }[], actor: string, method: 'session' | 'recorded', expectedVersion: number, deemedClause: string | null = null): Promise<void> {
+  private async applyAnswer(trx: Kysely<any>, ctx: RequestContext, t0: Row, projectId: string, lines: { lineId: string; code: ClientCode; answeredOn: string; ref?: string | null; correction?: string | null }[], comments: { lineId: string; text: string; mark?: Mark | null }[], actor: string, method: 'session' | 'recorded', expectedVersion: number, deemedClause: string | null = null): Promise<void> {
     if (t0.state !== 'sent' && t0.state !== 'answered') throw state('Only a sent transmittal is answered');
     const t = await trx.selectFrom('eng_transmittals').selectAll().where('id', '=', t0.id).forUpdate().executeTakeFirstOrThrow();
     if (Number(t.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'The transmittal was changed meanwhile; reload');
@@ -866,12 +884,20 @@ export class EngineeringService {
       if (!l) throw invalid('A line of another transmittal');
       if (!codeOf(codes, x.code)) throw invalid('This code is not one of the project\'s codes', ['code']);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.answeredOn) || (t.sent_on && x.answeredOn < day(t.sent_on)!)) throw invalid('The answer comes on or after the day it was sent');
-      /* E-2e: an approval deemed under the contract stands; the client's later remarks go to the comment sheet */
-      if (l.deemed) throw state('This line was deemed approved under the contract; record the client\'s remarks as comments', ['deemed:answered']);
+      /* DEF-130 (AU E2-01): an answer is given once. The same code again changes nothing; another code is a correction with a
+         reason, kept in the history and signed again; never over a code the client's reviewer signed in PAX; a deemed
+         approval stands (E-2e); a cancelled document takes no answer */
+      const doc = await trx.selectFrom('eng_documents').select(['status']).where('id', '=', l.document_id).executeTakeFirst();
+      const signedByClient = l.client_code ? !!(await trx.selectFrom('eng_signatures').select('id').where('object_type', '=', 'client-answer').where('object_id', '=', l.id).where('method', '=', 'session').executeTakeFirst()) : false;
+      const change = answerChange({ existing: (l.client_code ?? null) as ClientCode | null, next: x.code, deemed: Boolean(l.deemed), documentCancelled: doc?.status === 'cancelled', clientSigned: signedByClient, reason: x.correction ?? null });
+      if (change === 'same') continue;
+      if (change === 'deemed:answered') throw state('This line was deemed approved under the contract; record the client\'s remarks as comments', ['deemed:answered']);
+      if (change !== 'new' && change !== 'correct') throw state(change === 'answer:client-signed' ? 'The client signed this answer in PAX: it is not corrected here' : change === 'answer:cancelled' ? 'A cancelled document takes no answer' : 'Say why the answer is corrected (at least 10 characters)', [change]);
+      const correcting = change === 'correct' ? `corrected ${l.client_code}->${x.code}: ${x.correction!.trim().slice(0, 300)}` : null;
       await trx.updateTable('eng_transmittal_lines').set({ client_code: x.code, answered_on: x.answeredOn, answer_ref: x.ref?.trim() || null, answered_by: toBin(actor), updated_by: toBin(actor), ...(deemedClause ? { deemed: true } : {}) }).where('id', '=', l.id).execute();
       const r = await trx.selectFrom('eng_revisions').selectAll().where('id', '=', l.revision_id).executeTakeFirstOrThrow();
-      await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, actor, deemedClause ? `deemed:${x.code}` : `client:${x.code}`, x.ref?.trim() || null), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
-      await this.sign(trx, { projectId, type: 'client-answer', objectId: fromBin(l.id), revisionId: fromBin(l.revision_id), signer: actor, method, statement: deemedClause ? `${t.number ?? ''} code ${x.code} deemed (${deemedClause})`.slice(0, 200) : `${t.number ?? ''} code ${x.code}` });
+      await trx.updateTable('eng_revisions').set((eb) => ({ client_code: x.code, client_answered_on: x.answeredOn, history: this.hist(r, actor, deemedClause ? `deemed:${x.code}` : correcting ? `client-corrected:${x.code}` : `client:${x.code}`, correcting ?? (x.ref?.trim() || null)), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await this.sign(trx, { projectId, type: 'client-answer', objectId: fromBin(l.id), revisionId: fromBin(l.revision_id), signer: actor, method, statement: deemedClause ? `${t.number ?? ''} code ${x.code} deemed (${deemedClause})`.slice(0, 200) : correcting ? `${t.number ?? ''} ${correcting}`.slice(0, 200) : `${t.number ?? ''} code ${x.code}` });
       l.client_code = x.code;
     }
     /* the client's comments go to the comment resolution sheet of the revision */
@@ -910,7 +936,7 @@ export class EngineeringService {
     const live = reg.items.filter((i) => i.status === 'active');
     const byDiscipline = [...new Set(live.map((i) => i.discipline))].sort().map((k) => {
       const xs = live.filter((i) => i.discipline === k);
-      return { discipline: k, documents: xs.length, progress: registerProgress(xs.map((i) => ({ weight: i.weight, progress: i.progress }))) ?? 0 };
+      return { discipline: k, documents: xs.length, progress: registerProgress(xs.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))) ?? 0 };
     });
     const openComments = await a.db.selectFrom('eng_comments as c').innerJoin('eng_documents as d', 'd.id', 'c.document_id').select(['c.state', 'c.due_on', 'c.responsible_user_id']).where('d.project_id', '=', toBin(projectId)).where('c.state', '!=', 'closed').execute();
     const t = today();
@@ -919,7 +945,7 @@ export class EngineeringService {
     return {
       project: reg.project,
       indicators: {
-        documents: live.length, progress: registerProgress(live.map((i) => ({ weight: i.weight, progress: i.progress }))), inReview: live.filter((i) => i.latest?.state === 'in-review').length,
+        documents: live.length, progress: registerProgress(live.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))), unweighted: live.filter((i) => i.weightUsed.source === 'none').length, inReview: live.filter((i) => i.latest?.state === 'in-review').length,
         ready: tr.ready.length, withClient: live.filter((i) => i.latest?.status === 'with-client' || i.latest?.status === 'client-overdue').length,
         overdueAnswers: tr.items.filter((x) => x.overdue).length, late: live.filter((i) => i.late).length,
         openComments: openComments.filter((c) => c.state === 'open').length, overdueComments: openComments.filter((c) => c.state === 'open' && c.due_on && day(c.due_on)! < t).length,

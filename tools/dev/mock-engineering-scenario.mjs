@@ -7,7 +7,7 @@ import { dom } from './mock-incident-scenario.mjs';
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
 const U1 = '0193aaaa-0000-7000-8000-0000000000a1'; const U2 = '0193aaaa-0000-7000-8000-0000000000a2';
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف' };
-const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: { default: { ...dom.CREDIT_PRESETS.pax } }, clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, deemed: null });
+const settings0 = () => ({ revFormat: 'alpha-then-numeric', codes: dom.CODE_PRESETS.pax.map((c) => ({ ...c })), credits: structuredClone(dom.DEFAULT_CREDIT_TABLE), clientApproval: true, answerDays: 14, resubmitDays: null, workingDays: false, externalReview: false, deemed: null });
 const today = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 let seq = 0; const nid = (p) => `${p}${++seq}`;
@@ -44,6 +44,7 @@ const revView = (r, w = awaiting()) => ({ ...facts(r), documentId: r.documentId,
 function registerItem(d) {
   const revs = revsOf(d.id); const f = revs.map(facts); const cur = dom.currentRevision(f); const last = revs.at(-1);
   return { ...d, current: cur ? { id: cur.id, code: cur.code, purpose: cur.purpose, clientCode: cur.clientCode, issuedOn: cur.issuedOn } : null, latest: last ? revView(last) : null,
+    weightUsed: dom.documentWeight({ weight: d.weight ?? null, docType: d.docType }, S.settings.credits.typeHours),
     progress: d.status === 'cancelled' ? 0 : dom.documentProgress(f, dom.creditsFor(S.settings.credits, d.docType), S.settings.codes), late: d.status === 'active' && !!d.plannedOn && d.plannedOn < today() && !f.some((r) => r.state === 'issued' || r.state === 'superseded'),
     openComments: S.comments.filter((c) => c.documentId === d.id && c.state !== 'closed').length, construction: dom.constructionUse(f, needsCode(d), S.settings.codes), resubmitDue: null };
 }
@@ -73,10 +74,10 @@ export const engineeringRoutes = [
   ['GET', /^\/engineering\/projects\/[^/]+\/overview$/, () => {
     const reg = register(); const live = reg.items.filter((i) => i.status === 'active'); const trs = S.trs.map(trView);
     const discs = [...new Set(live.map((i) => i.discipline))].sort();
-    return [200, { project, indicators: { documents: live.length, progress: dom.registerProgress(live.map((i) => ({ weight: i.weight, progress: i.progress }))), inReview: live.filter((i) => i.latest?.state === 'in-review').length, ready: ready().length,
+    return [200, { project, indicators: { documents: live.length, progress: dom.registerProgress(live.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))), unweighted: live.filter((i) => i.weightUsed.source === 'none').length, inReview: live.filter((i) => i.latest?.state === 'in-review').length, ready: ready().length,
       withClient: live.filter((i) => ['with-client', 'client-overdue'].includes(i.latest?.status)).length, overdueAnswers: trs.filter((x) => x.overdue).length, late: live.filter((i) => i.late).length,
       openComments: S.comments.filter((c) => c.state === 'open').length, overdueComments: 0, forConstruction: live.filter((i) => i.construction.usable).length },
-    byDiscipline: discs.map((k) => { const xs = live.filter((i) => i.discipline === k); return { discipline: k, documents: xs.length, progress: dom.registerProgress(xs.map((i) => ({ weight: i.weight, progress: i.progress }))) ?? 0 }; }),
+    byDiscipline: discs.map((k) => { const xs = live.filter((i) => i.discipline === k); return { discipline: k, documents: xs.length, progress: dom.registerProgress(xs.map((i) => ({ weight: i.weightUsed.weight, progress: i.progress }))) ?? 0 }; }),
     work: [...S.copies.filter((c) => c.userId === U1 && !c.ackOn && !c.supersededOn).map((c) => { const v = copyView(c); return { kind: 'copy', id: c.id, label: `${v.number} rev ${v.rev}`, sub: v.title }; }), ...ready().map((r) => ({ kind: 'transmit', id: r.documentId, label: `${r.number} rev ${r.code}`, sub: r.title })), ...trs.filter((x) => x.overdue).map((x) => ({ kind: 'chase', id: x.id, label: x.number, sub: x.recipient }))],
     can: { manage: true, approve: true, send: true } }];
   }],
@@ -104,7 +105,7 @@ export const engineeringRoutes = [
     const t = S.trs.find((x) => x.id === u.split('/')[4]); const b = body(raw);
     for (const x of b.lines) for (const m of x.marks ?? []) { const l = S.lines.find((y) => y.id === x.lineId); const is = dom.markIssues(m.mark, S.files[l.revisionId] ?? []); if (is.length) return problem(400, 'validation', 'The place on the sheet is not right', is.map((i) => `mark:${i}`)); }
     for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); if (!S.settings.codes.some((c) => c.code === x.code)) return problem(400, 'validation', 'Unknown code', ['code']);
-      Object.assign(l, { clientCode: x.code, answeredOn: today() }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code });
+      Object.assign(l, { clientCode: x.code, answeredOn: today(), clientSigned: true }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code });
       S.sigs.push({ revisionId: l.revisionId, type: 'client-answer', signer: U1, method: 'session', statement: `${t.number} code ${x.code}`, at: new Date().toISOString(), files: [] });
       if (x.comment) S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: 1, source: 'client', text: x.comment, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 });
       /* E-2j: the reviewer's boxes on the sheet, each a comment at its place */
@@ -166,6 +167,11 @@ export const engineeringRoutes = [
     const ok = new Set(ls.map((l) => S.revs.find((r) => r.id === l.revisionId)).filter((r) => forwardable(r, t.id)).map((r) => r.id));
     const issues = dom.transmittalIssues({ lines: ls.map((l) => ({ documentId: l.documentId, revisionState: ok.has(l.revisionId) ? 'approved' : S.revs.find((r) => r.id === l.revisionId).state })), purpose: t.purpose, dueOn, sentOn: b.sentOn });
     if (issues.length) return problem(400, 'validation', 'Cannot send', issues);
+    /* DEF-131 (and its recheck): the server's rule (@pax/domain sendDateIssues) */
+    const deemedOn = (t.kind ?? 'issue') !== 'return' && !!S.settings.deemed;
+    const dates = dom.sendDateIssues({ sentOn: b.sentOn, dueOn, today: today(), contractualDue: ['IFR', 'IFA'].includes(t.purpose) ? addDays(b.sentOn, S.settings.answerDays) : null, deemedOn, lateReason: b.late?.reason ?? null, lateEvidence: b.late?.fileIds?.length ?? 0 });
+    if (dates.length) return problem(400, 'validation', 'Cannot send', dates.map((x) => `send:${x}`));
+    if (deemedOn && dom.sentLate(b.sentOn, today()) && b.late) t.lateSend = `registered ${today()} for ${b.sentOn}: ${b.late.reason}`;
     t.number = `A-TR-${String(++S.trNo).padStart(4, '0')}`;
     for (const l of ls) { const r = S.revs.find((x) => x.id === l.revisionId); for (const o of revsOf(r.documentId).filter((x) => x.state === 'issued' && x.id !== r.id)) o.state = 'superseded'; Object.assign(r, { state: 'issued', purpose: t.purpose, issuedOn: r.issuedOn ?? b.sentOn }); r.version++; }
     Object.assign(t, { state: 'sent', sentOn: b.sentOn, dueOn }); t.version++;
@@ -179,8 +185,11 @@ export const engineeringRoutes = [
   }],
   ['POST', /^\/engineering\/transmittals\/[^/]+\/answer$/, (u, raw) => {
     const t = S.trs.find((x) => x.id === u.split('/')[3]); const b = body(raw);
-    if (b.lines.some((x) => S.lines.find((y) => y.id === x.lineId)?.deemed)) return problem(409, 'invalid-state', 'Deemed approved', ['deemed:answered']);
-    for (const x of b.lines) { const l = S.lines.find((y) => y.id === x.lineId); Object.assign(l, { clientCode: x.code, answeredOn: x.answeredOn, answerRef: x.ref ?? null }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code }); }
+    /* DEF-130: the server's rule (@pax/domain answerChange): an answer once; a correction needs a reason; never over the client's own signature */
+    const changes = b.lines.map((x) => { const l = S.lines.find((y) => y.id === x.lineId); return [x, l, dom.answerChange({ existing: l.clientCode ?? null, next: x.code, deemed: !!l.deemed, documentCancelled: S.docs.find((d) => d.id === l.documentId)?.status === 'cancelled', clientSigned: !!l.clientSigned, reason: x.correction ?? null })]; });
+    const bad = changes.find(([, , c]) => !['new', 'same', 'correct'].includes(c));
+    if (bad) return problem(409, 'invalid-state', 'Not answered', [bad[2]]);
+    for (const [x, l, c] of changes) { if (c === 'same') continue; if (c === 'correct') l.correctedFrom = l.clientCode; Object.assign(l, { clientCode: x.code, answeredOn: x.answeredOn, answerRef: x.ref ?? null }); Object.assign(S.revs.find((r) => r.id === l.revisionId), { clientCode: x.code }); }
     for (const c of b.comments ?? []) { const l = S.lines.find((y) => y.id === c.lineId); S.comments.push({ id: nid('c'), revisionId: l.revisionId, documentId: l.documentId, seq: S.comments.filter((x) => x.revisionId === l.revisionId).length + 1, source: 'client', text: c.text, responsible: null, dueOn: null, state: 'open', response: null, responseKind: null, overdue: false, history: [], version: 1 }); }
     if (S.lines.filter((l) => l.transmittalId === t.id).every((l) => l.clientCode)) t.state = 'answered';
     t.version++; return [204, null];

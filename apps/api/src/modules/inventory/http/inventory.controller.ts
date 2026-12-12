@@ -1,0 +1,66 @@
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { z } from 'zod';
+import type { RequestContext } from '@pax/shared';
+import { Authenticated } from '../../../kernel/access';
+import { Ctx } from '../../../kernel/request-context';
+import { ZodPipe } from '../../../kernel/validation';
+import { DOC_KINDS, InventoryService } from '../application/inventory.service';
+
+const uuid = z.string().uuid();
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const code = z.string().trim().min(1).max(40);
+const version = z.number().int();
+const qty = z.number().positive().max(1e12);
+const money = z.number().min(0).max(1e15);
+const itemBody = z.strictObject({ code, name: z.string().trim().min(1).max(300), unit: z.string().trim().min(1).max(20), group: z.string().trim().max(60).nullable().optional(), stocked: z.boolean().optional(),
+  taxCode: z.string().trim().max(20).nullable().optional(), reorder: z.strictObject({ dailyUse: z.number().min(0).max(1e9), leadDays: z.number().int().min(0).max(3650), safetyDays: z.number().int().min(0).max(3650) }).nullable().optional() });
+const whBody = z.strictObject({ legalEntityId: uuid, projectId: uuid.nullable().optional(), code, name: z.string().trim().min(1).max(200), kind: z.enum(['central', 'site', 'transit', 'quarantine', 'consigned']), keepers: z.array(uuid).max(50).optional() });
+const line = z.strictObject({ itemId: uuid, qty, unitCost: money.nullable().optional(), note: z.string().trim().max(500).nullable().optional() });
+const docFields = { warehouseId: uuid, kind: z.enum(DOC_KINDS as unknown as [string, ...string[]]), docDate: date, toWarehouseId: uuid.nullable().optional(), projectId: uuid.nullable().optional(), activityId: uuid.nullable().optional(),
+  partyCode: z.string().trim().max(40).nullable().optional(), partyName: z.string().trim().max(200).nullable().optional(), deliveryRef: z.string().trim().max(100).nullable().optional(), reason: z.string().trim().max(1000).nullable().optional(),
+  note: z.string().trim().max(4000).nullable().optional(), lines: z.array(line).min(1).max(500) };
+const docBody = z.strictObject(docFields);
+const docUpdate = z.strictObject({ ...docFields, expectedVersion: version });
+const versionBody = z.strictObject({ expectedVersion: version });
+const reverseBody = z.strictObject({ reason: z.string().trim().min(5).max(1000), expectedVersion: version });
+
+/* Inventory (INVENTORY-PURCHASING.md): the service checks the rights at the warehouse's place */
+@Controller('v1/inventory')
+export class InventoryController {
+  constructor(@Inject(InventoryService) private readonly inv: InventoryService) {}
+
+  @Get('places') @Authenticated()
+  places(@Ctx() ctx: RequestContext) { return this.inv.places(ctx); }
+  @Get('items') @Authenticated()
+  items(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ search: z.string().max(100).optional() }))) q: { search?: string }) { return this.inv.items(ctx, q); }
+  @Post('items') @Authenticated() @HttpCode(201)
+  createItem(@Ctx() ctx: RequestContext, @Body(new ZodPipe(itemBody)) b: z.infer<typeof itemBody>) { return this.inv.saveItem(ctx, null, b); }
+  @Put('items/:id') @Authenticated()
+  updateItem(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(itemBody.extend({ expectedVersion: version }))) b: z.infer<typeof itemBody> & { expectedVersion: number }) { return this.inv.saveItem(ctx, id, b); }
+
+  @Get('warehouses') @Authenticated()
+  warehouses(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ legalEntityId: uuid.optional() }))) q: { legalEntityId?: string }) { return this.inv.warehouses(ctx, q); }
+  @Post('warehouses') @Authenticated() @HttpCode(201)
+  createWarehouse(@Ctx() ctx: RequestContext, @Body(new ZodPipe(whBody)) b: z.infer<typeof whBody>) { return this.inv.saveWarehouse(ctx, null, b); }
+  @Put('warehouses/:id') @Authenticated()
+  updateWarehouse(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(whBody.extend({ expectedVersion: version }))) b: z.infer<typeof whBody> & { expectedVersion: number }) { return this.inv.saveWarehouse(ctx, id, b); }
+  @Get('warehouses/:id/stock') @Authenticated()
+  stock(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.stock(ctx, id); }
+  @Get('warehouses/:id/items/:item/card') @Authenticated()
+  card(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Param('item', new ZodPipe(uuid)) item: string) { return this.inv.card(ctx, id, item); }
+  @Get('warehouses/:id/documents') @Authenticated()
+  documents(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.documents(ctx, { warehouseId: id }); }
+
+  @Post('documents') @Authenticated() @HttpCode(201)
+  createDocument(@Ctx() ctx: RequestContext, @Body(new ZodPipe(docBody)) b: z.infer<typeof docBody>) { return this.inv.createDocument(ctx, b as never); }
+  @Get('documents/:id') @Authenticated()
+  document(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.document(ctx, id); }
+  @Put('documents/:id') @Authenticated()
+  updateDocument(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(docUpdate)) b: z.infer<typeof docUpdate>) { return this.inv.updateDocument(ctx, id, b as never); }
+  @Post('documents/:id/post') @Authenticated()
+  post(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(versionBody)) b: { expectedVersion: number }) { return this.inv.post(ctx, id, b.expectedVersion); }
+  @Post('documents/:id/cancel') @Authenticated() @HttpCode(204)
+  cancel(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(versionBody)) b: { expectedVersion: number }) { return this.inv.cancelDraft(ctx, id, b.expectedVersion); }
+  @Post('documents/:id/reverse') @Authenticated()
+  reverse(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(reverseBody)) b: z.infer<typeof reverseBody>) { return this.inv.reverse(ctx, id, b); }
+}

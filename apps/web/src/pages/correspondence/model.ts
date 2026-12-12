@@ -1,4 +1,4 @@
-/* Correspondence (COR-1, ADR-091): the shapes the server returns, PDF fetching and downloading, and the shrinking of
+/* Correspondence (COR-1, ADR-093): the shapes the server returns, PDF fetching and downloading, and the shrinking of
    pictures and scanned PDFs before upload (owner's request 1405/09/21: smaller files without a visible loss). Pictures
    are scaled to what an A4 page needs and saved as JPEG; a PDF made only of pictures (a scan) can be redrawn the same
    way; a PDF with real text or drawings is never redrawn (it is already small and would lose its sharp text). */

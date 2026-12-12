@@ -55,6 +55,7 @@ import { CorrespondencePage as LettersPage, LetterPage } from './pages/correspon
 import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 /* the composer carries the word processor: loaded only when a letter is written */
 const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((m) => ({ default: m.ComposerPage })));
+import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -156,12 +157,20 @@ function Router() {
           case 'calendars': return <CalendarsPage />;
           /* ADR-090: contracts and progress certificates */
           case 'contracts': return second ? <ContractPage key={second} id={second} /> : <ContractsPage />;
-          /* ADR-091: correspondence and secretariat */
+          /* ADR-093: correspondence and secretariat */
           case 'correspondence': {
             if (!second) return <LettersPage />;
             if (second === 'settings') return <CorrespondenceSettingsPage />;
             if (second === 'new' || route.segments[2] === 'edit') return <Suspense fallback={null}><ComposerPage key={route.path + route.query.toString()} id={second === 'new' ? null : second} replyTo={route.query.get('reply')} /></Suspense>;
             return <LetterPage key={second} id={second} />;
+          }
+          /* inventory P0 (INVENTORY-PURCHASING.md): warehouses and items, a warehouse, the stock card, a stock document */
+          case 'inventory': {
+            const rid = route.segments[2];
+            if (second === 'w' && rid && route.segments[3] === 'card' && route.segments[4]) return <StockCardPage key={`${rid}:${route.segments[4]}`} warehouseId={rid} itemId={route.segments[4]} />;
+            if (second === 'w' && rid) return <WarehousePage key={rid} id={rid} />;
+            if (second === 'd' && rid) return <InventoryDocumentPage key={rid} id={rid} />;
+            return second ? <NotFound /> : <InventoryPage />;
           }
           case 'finance': return second === 'voucher' && route.segments[2] ? <VoucherPage key={route.segments[2]} id={route.segments[2] === 'new' ? null : route.segments[2]} /> : <FinancePage />;
           case 'quality': {

@@ -1,6 +1,6 @@
 import { defineManifest } from '@pax/shared';
 
-/* Correspondence and secretariat (COR-1, ADR-091; research docs/research/rnd/CORRESPONDENCE.md): letters out, in and
+/* Correspondence and secretariat (COR-1, ADR-093; research docs/research/rnd/CORRESPONDENCE.md): letters out, in and
    internal, signed by authorised signatories, numbered on the secretariat's register, typeset by the server into a
    frozen vector PDF and dispatched by hand, post or e-mail; referrals and answers tracked. A module of its own: it works
    without engineering, contracts or finance. */

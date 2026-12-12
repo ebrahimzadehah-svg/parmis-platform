@@ -1,4 +1,5 @@
 /* Builds the Nest application from the module registry. Shared by main.ts and the tests. */
+import { sessionCookieName } from './kernel/request-context';
 import 'reflect-metadata';
 import { Module, type Provider, type Type } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
@@ -91,7 +92,24 @@ export async function createApp(opts: AppOptions): Promise<{ app: NestFastifyApp
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, { logger: ['error', 'warn'] });
   const fastify = app.getHttpAdapter().getInstance();
   /* File uploads (documents): the raw bytes, never parsed; the service checks size, type and quota (SECURITY_ARCHITECTURE 7-5) */
-  fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 52_428_800 }, (_req, body, done) => done(null, body));
+  /* internal audit R-02: a raw body (up to 50 MB) is read only on the upload route; any other route refuses it before a
+     byte is read, so no anonymous request can make the server read 50 MB */
+  const RAW_ROUTES = /^\/(api\/)?v1\/documents\/uploads(\?|$)/;
+  fastify.addContentTypeParser('application/octet-stream', (req, payload, done) => {
+    if (!RAW_ROUTES.test(req.url)) { done(Object.assign(new Error('A raw body is accepted only for uploads'), { statusCode: 415 }), undefined); return; }
+    /* audit recheck of R-02: no session cookie and no Authorization header: answered 401 before a byte of the upload is read */
+    const h = req.headers as Record<string, string | undefined>;
+    if (!h.authorization && !(h.cookie ?? '').split(';').some((c) => c.trim().startsWith(`${sessionCookieName()}=`))) { done(Object.assign(new Error('Sign-in required'), { statusCode: 401 }), undefined); return; }
+    const chunks: Buffer[] = []; let size = 0; let failed = false;
+    payload.on('data', (c: Buffer) => {
+      if (failed) return;
+      size += c.length;
+      if (size > 52_428_800) { failed = true; done(Object.assign(new Error('The file is larger than 50 MB'), { statusCode: 413 }), undefined); payload.destroy(); return; }
+      chunks.push(c);
+    });
+    payload.on('end', () => { if (!failed) done(null, Buffer.concat(chunks)); });
+    payload.on('error', (e: Error) => { if (!failed) { failed = true; done(e, undefined); } });
+  });
   /* A flood of one address is answered before any controller or guard runs (after the body is read: see kernel/rate-limit) */
   if (opts.rateLimit) {
     const database = app.get(Database);

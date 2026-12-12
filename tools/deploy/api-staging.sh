@@ -15,6 +15,7 @@
 #                                          api/, .well-known/ and robots.txt stay; owner-IP rule kept)
 #   tools/deploy/api-staging.sh demo owner-roles   safety officer and site manager roles for the owner in the demo company
 #   tools/deploy/api-staging.sh demo release-beta MODULE...   business modules from coming soon to beta (catalogue checks apply)
+#   tools/deploy/api-staging.sh demo catalogue-planned MODULE   a business module back to planned (the owner decides releases)
 #   tools/deploy/api-staging.sh refdata ref.<dataset> FILE   a publisher's reference dataset into the library (E-2l; the file stays out of the repo)
 #   tools/deploy/api-staging.sh refdata-find ref.<dataset> TABLE "WORDS"   read only: the best matches in one table
 #   tools/deploy/api-staging.sh demo staff EMAIL [NAME]   console owner account; a setup link is e-mailed (address must be allowlisted)
@@ -67,10 +68,20 @@ cmd_deploy() {
   if [[ -n "$(git status --porcelain)" ]]; then echo "working tree not clean: commit first" >&2; exit 1; fi
   local id; id="$(date -u +%Y%m%d-%H%M%S)-$(git rev-parse --short HEAD)"
   echo "release $id"
+  # The migrator refuses a migration whose name sorts before one already applied (DEF-109): every migration that the
+  # release on the server does not have must sort after the newest one it has. Checked before anything is built or sent.
+  local remote_names local_names newest bad
+  remote_names="$(remote "grep -o '\"[0-9]\{4\}_[a-z0-9_-]*\"' ~/$APP/dist/migrate.js 2>/dev/null | tr -d '\"' | sort -u" || true)"
+  if [[ -n "$remote_names" ]]; then
+    local_names="$(ls apps/api/src/modules/*/migrations/ 2>/dev/null | grep -o '^[0-9]\{4\}_[a-z0-9_-]*' | sort -u)"
+    newest="$(echo "$remote_names" | tail -n 1)"
+    bad="$(comm -23 <(echo "$local_names") <(echo "$remote_names") | awk -v n="$newest" '$0 < n')"
+    if [[ -n "$bad" ]]; then echo "migration order: these new migrations sort before $newest, already on the server; renumber them: $bad" >&2; exit 1; fi
+  fi
   npm run build -w @pax/api >/dev/null
   remote "mkdir -p ~/$APP/releases/$id"
   # Source maps stay local (the upload link is slow); JS is compressed in transit
-  # Unchanged files (the 28 MB PDF engine, the fonts) are hard-linked from the current release, not uploaded again (ADR-091)
+  # Unchanged files (the 28 MB PDF engine, the fonts) are hard-linked from the current release, not uploaded again (ADR-093)
   local prev; prev="$(remote "readlink ~/$APP/dist 2>/dev/null | sed -n 's|.*releases/\\([^/]*\\)/dist.*|\\1|p'" || true)"
   local link=(); [[ -n "$prev" ]] && link=(--link-dest="../../$prev/dist")
   rsync -az --delete --exclude '*.map' ${link[@]+"${link[@]}"} -e "ssh $SSH_OPTS" apps/api/dist/ "$HOST:$APP/releases/$id/dist/"
@@ -179,6 +190,8 @@ cmd_demo() {
     owner-roles) remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js owner-roles" ;;
     release-beta) shift; for k in "$@"; do [[ -z "$k" ]] && continue; [[ "$k" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo release-beta MODULE..." >&2; exit 2; }; done
       remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js release-beta $*" ;;
+    catalogue-planned) [[ "${2:-}" =~ ^[a-z][a-z-]*$ ]] || { echo "usage: $0 demo catalogue-planned MODULE" >&2; exit 2; }
+      remote "cd ~/$APP && UV_THREADPOOL_SIZE=2 $NODE_BIN --v8-pool-size=2 dist/demo.js catalogue-planned $2" ;;
     *) echo "usage: $0 demo seed|reset|ecosystem|ecosystem-reset|smtp-check|owner EMAIL|owner-roles|release-beta MODULE..." >&2; exit 2 ;;
   esac
 }

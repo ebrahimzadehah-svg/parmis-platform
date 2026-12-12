@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck, CheckCircle2, Download, FileText, FolderKanban, HardHat, Plus, Send, Upload } from 'lucide-react';
 import { mdrFromRows, mdrToRows, readXlsx, writeXlsx, type MdrIssue, type MdrRow } from '@pax/domain';
 import { Badge, BarChart, Button, cn, EmptyState, FlowDiagram, KpiTile, Panel, RingGauge, type Tone } from '@pax/ui';
+import { CREDIT_PRESETS } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -31,14 +32,14 @@ export const STATUS_TONE: Record<ReviewStatus, Tone> = {
 };
 export type Construction = { usable: true; revisionId: string; code: string } | { usable: false; reason: 'not-issued' | 'not-for-construction' | 'awaiting-client' | 'client-rejected' };
 interface RegisterItem {
-  id: string; number: string; clientNumber: string | null; activityId: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled';
+  id: string; number: string; clientNumber: string | null; activityId: string | null; title: string; discipline: string; docType: string; originator: string; weight: number | null; weightUsed?: { weight: number; source: 'budget' | 'type' | 'none' }; plannedOn: string | null; clientApproval: boolean; status: 'active' | 'cancelled';
   current: { id: string; code: string; purpose: string | null; clientCode: string | null; issuedOn: string | null } | null;
   latest: { id: string; code: string; state: string; status: ReviewStatus; requestId: string | null } | null; progress: number; late: boolean; openComments: number; construction: Construction; version: number; resubmitDue: string | null;
 }
 interface Register { project: { id: string; code: string; name: string }; settings: Settings; items: RegisterItem[]; disciplines: string[]; docTypes: string[]; can: { manage: boolean; approve: boolean; send: boolean } }
 export interface CodeDef { code: string; label: { fa: string; en: string; fr: string }; kind: 'approved' | 'approved-with-comments' | 'revise-resubmit' | 'rejected' | 'noted' | 'not-required'; proceed: boolean; resubmit: boolean; approval: boolean }
 type Credits = Record<'STARTED' | 'IDC' | 'IFR' | 'IFA' | 'APPROVED' | 'IFC' | 'ABD', number>;
-export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits> }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean; deemed?: { code: string; clause: string } | null }
+export interface Settings { revFormat: 'alpha-then-numeric' | 'n' | 'n2' | 'a'; codes: CodeDef[]; credits: { default: Credits; byType?: Record<string, Credits>; typeHours?: Record<string, number>; approvalOnIfr?: boolean }; clientApproval: boolean; answerDays: number; resubmitDays: number | null; workingDays: boolean; externalReview: boolean; asBuiltRequired?: boolean; deemed?: { code: string; clause: string } | null }
 /* the client's code as the project's set names it (research 1405/09/15: each project has its own set) */
 export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 'en' | 'fr'): string {
   const c = codes.find((x) => x.code === code);
@@ -47,7 +48,7 @@ export function codeLabel(codes: readonly CodeDef[], code: string, lang: 'fa' | 
 export const codeTone = (codes: readonly CodeDef[], code: string): Tone => { const c = codes.find((x) => x.code === code); return !c ? 'neutral' : c.approval ? 'success' : c.resubmit ? 'warning' : 'neutral'; };
 interface Overview {
   project: { id: string; code: string; name: string };
-  indicators: { documents: number; progress: number | null; inReview: number; ready: number; withClient: number; overdueAnswers: number; late: number; openComments: number; overdueComments: number; forConstruction: number };
+  indicators: { documents: number; progress: number | null; unweighted?: number; inReview: number; ready: number; withClient: number; overdueAnswers: number; late: number; openComments: number; overdueComments: number; forConstruction: number };
   byDiscipline: { discipline: string; documents: number; progress: number }[];
   work: { kind: 'copy' | 'review' | 'transmit' | 'chase' | 'comments'; id: string; label: string; sub: string }[];
   can: { manage: boolean; approve: boolean; send: boolean };
@@ -130,7 +131,7 @@ function HomeView({ projectId }: { projectId: string }) {
                 </div>
               </Panel>
               <section className={cn(card, 'flex flex-col gap-5 p-5')} data-eng-ring>
-                <RingGauge value={i.progress} ariaValue={i.progress === null ? '—' : fmt.pct(i.progress)} label={E.ind.progress} note={fill(E.ind.progressNote, { n: fmt.num(i.documents) })} />
+                <RingGauge value={i.progress} ariaValue={i.progress === null ? '—' : fmt.pct(i.progress)} label={E.ind.progress} note={i.unweighted ? `${fill(E.ind.progressNote, { n: fmt.num(i.documents) })} · ${fill(E.unweighted, { n: fmt.num(i.unweighted) })}` : fill(E.ind.progressNote, { n: fmt.num(i.documents) })} />
                 <dl className="mt-auto divide-y divide-line border-t border-line text-[13px]">
                   <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{E.ind.forConstruction}</dt><dd className="num font-[510] text-fg" data-figure="construction">{fmt.num(i.forConstruction)}</dd></div>
                   <div className="flex items-center justify-between gap-3 py-2.5"><dt className="text-fg-2">{E.ind.late}</dt><dd className={cn('num font-[510]', i.late ? 'text-warning' : 'text-fg')}>{fmt.num(i.late)}</dd></div>
@@ -217,7 +218,7 @@ function RegisterView({ projectId }: { projectId: string }) {
                   <td className="text-xs">{(E.types as Record<string, string>)[i.docType] ?? i.docType}</td>
                   <td className="num text-xs" dir="ltr">{i.current?.code ?? i.latest?.code ?? '—'}</td>
                   <td>{i.resubmitDue && <div className="mb-0.5 text-2xs text-warning" data-resubmit-due>{fill(E.resubmitDue, { d: fmt.date(i.resubmitDue) })}</div>}{i.status === 'cancelled' ? <Badge tone="neutral">{E.cancelled}</Badge> : i.latest ? <span data-status={i.latest.status}><Badge tone={STATUS_TONE[i.latest.status]}>{E.statuses[i.latest.status]}</Badge></span> : '—'}</td>
-                  <td className="num text-xs">{fmt.pct(i.progress)}</td>
+                  <td className="num text-xs">{fmt.pct(i.progress)}{i.weightUsed?.source === 'none' && i.status === 'active' && <span className="ms-1" title={E.noWeightHelp} data-no-weight><Badge tone="warning">{E.noWeight}</Badge></span>}</td>
                   <td className={cn('num text-xs', i.openComments > 0 && 'font-medium text-warning')}>{fmt.num(i.openComments)}</td>
                 </tr>))}</tbody>
             </table></div>
@@ -317,7 +318,7 @@ function ImportDialog({ projectId, onClose }: { projectId: string; onClose: () =
 
 /* ---------------------------------------------------------------- transmittals */
 interface TrLine { id: string; documentId: string; revisionId: string; number: string; title: string; code: string; sheets: number | null; copies: number | null; clientCode: string | null; answeredOn: string | null; answerRef: string | null; deemed?: boolean; deemable?: boolean }
-export interface Transmittal { id: string; number: string | null; kind: 'issue' | 'return'; packageId: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; version: number }
+export interface Transmittal { id: string; number: string | null; kind: 'issue' | 'return'; packageId: string | null; recipient: string; via: string; purpose: string; note: string | null; state: 'draft' | 'sent' | 'answered' | 'cancelled'; sentOn: string | null; dueOn: string | null; lines: TrLine[]; answered: number; total: number; overdue: boolean; lateSend?: string | null; version: number }
 function TransmittalsView({ projectId }: { projectId: string }) {
   const { t, fmt } = useT();
   const E = t.eng;
@@ -337,7 +338,7 @@ function TransmittalsView({ projectId }: { projectId: string }) {
               <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.cols.number}</th><th>{E.recipient}</th><th>{E.purpose}</th><th>{E.sentOn}</th><th>{E.dueOn2}</th><th>{E.cols.status}</th></tr></thead>
               <tbody className="divide-y divide-line">{d.items.map((x) => (
                 <tr key={x.id} className="cursor-pointer hover:bg-surface-2/60 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/eng/tr/${x.id}`)} data-transmittal={x.number ?? 'draft'}>
-                  <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/eng/tr/${x.id}`}>{x.number ?? `(${E.draftTr})`}</RowLink></td>
+                  <td className="num whitespace-nowrap text-xs" dir="ltr"><RowLink to={`/eng/tr/${x.id}`}>{x.number ?? `(${E.draftTr})`}</RowLink>{x.lateSend && <span className="ms-1" title={x.lateSend} data-late-flag><Badge tone="warning">{E.lateSend.badge}</Badge></span>}</td>
                   <td>{x.recipient}</td><td className="text-xs">{x.kind === 'return' ? E.v.returnKind : (E.purposes as Record<string, string>)[x.purpose]}</td>
                   <td className="num text-xs">{x.sentOn ? fmt.date(x.sentOn) : '—'}</td><td className="num text-xs">{x.dueOn ? fmt.date(x.dueOn) : '—'}</td>
                   <td>{x.overdue ? <Badge tone="danger">{E.overdueTr}</Badge> : <Badge tone={x.state === 'answered' ? 'success' : x.state === 'sent' ? 'info' : 'neutral'}>{E.states[x.state]}</Badge>}{x.state !== 'draft' && <span className="ms-2 text-2xs text-fg-2">{fill(E.answered, { a: fmt.num(x.answered), n: fmt.num(x.total) })}</span>}{x.lines.some((l) => l.deemable) && <span className="ms-2" data-deemable><Badge tone="warning">{E.dm.available}</Badge></span>}</td>
@@ -499,6 +500,7 @@ function SettingsView({ projectId }: { projectId: string }) {
         <Panel title={E.credits} flush actions={d.can.manage ? <select aria-label={E.creditPreset} defaultValue="" onChange={(e) => { const p = CREDIT_PRESETS_WEB[e.target.value]; if (p) setS({ ...s, credits: { ...s.credits, default: { ...p } } }); e.target.value = ''; }} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-xs" data-credit-preset>
           <option value="">{E.creditPreset}</option>{Object.keys(CREDIT_PRESETS_WEB).map((k) => <option key={k} value={k}>{(E.creditPresets as Record<string, string>)[k] ?? k}</option>)}</select> : undefined}>
           <p className="border-b border-line px-4 py-2 text-xs text-fg-2">{E.creditsHelp}</p>
+          <label className="flex items-start gap-2 border-b border-line px-4 py-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!s.credits.approvalOnIfr} disabled={!d.can.manage} onChange={(e) => setS({ ...s, credits: { ...s.credits, approvalOnIfr: e.target.checked } })} data-approval-on-ifr /><span><span className="font-medium">{E.approvalOnIfr}</span> <span className="text-fg-2">{E.approvalOnIfrHelp}</span></span></label>
           <div className="overflow-x-auto scroll-thin"><table className="w-full min-w-[640px] text-sm" data-credits>
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-start [&>th]:font-medium"><th>{E.docType}</th>{STAGES.map((k) => <th key={k}>{(E.stageNames as Record<string, string>)[k]}</th>)}</tr></thead>
             <tbody className="divide-y divide-line">
@@ -532,10 +534,8 @@ const CODE_PRESETS_WEB: Record<string, CodeDef[]> = {
   'ir-epc': [C('AP', L3('تأیید', 'Approved', 'Approuvé'), 'approved', true, false, true), C('AN', L3('تأیید با یادداشت', 'Approved as noted', 'Approuvé avec annotations'), 'approved-with-comments', true, false, true), C('CM', L3('دارای نظر؛ اصلاح و ارسال', 'Commented: revise and resubmit', 'Commenté : reprendre'), 'revise-resubmit', false, true, false), C('RJ', L3('رد', 'Rejected', 'Refusé'), 'rejected', false, true, false), C('NC', L3('بدون نظر (برای اطلاع)', 'No comment (information)', 'Sans observation (information)'), 'noted', true, false, false)],
   'fr-visa': [C('VSO', L3('ویزا بدون نظر', 'Visa without observation', 'Visa sans observation'), 'approved', true, false, true), C('VAO', L3('ویزا با نظر', 'Visa with observations', 'Visa avec observations'), 'approved-with-comments', true, false, true), C('REF', L3('رد', 'Refused', 'Refusé'), 'rejected', false, true, false)],
 };
-const CREDIT_PRESETS_WEB: Record<string, Credits> = {
-  pax: { STARTED: 0.1, IDC: 0.3, IFR: 0.6, IFA: 0.8, APPROVED: 1, IFC: 1, ABD: 1 },
-  'expro-drawing': { STARTED: 0.05, IDC: 0.05, IFR: 0.2, IFA: 0.3, APPROVED: 0.6, IFC: 0.8, ABD: 1 },
-};
+/* the standard's tables (PROGRESS_RULES_STANDARD.md section 3), the same as the server's */
+const CREDIT_PRESETS_WEB: Record<string, Credits> = CREDIT_PRESETS as unknown as Record<string, Credits>;
 
 /* E-2f: the matrix with the register's disciplines and types */
 function DistributionPane({ projectId }: { projectId: string }) {

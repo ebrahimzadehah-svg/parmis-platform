@@ -41,6 +41,20 @@ export class SiteController {
   @Get('projects/:projectId/reports') @Authenticated()
   list(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(reportQuery)) q: ReportQuery) { return this.site.list(ctx, pid, q); }
 
+  @Post('projects/:projectId/days/:date/approve') @Authenticated()
+  approveDay(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ note: z.string().trim().max(2000).nullable().optional(), expectedVersion: z.number().int() }))) b: { note?: string | null; expectedVersion: number }) { return this.site.approveDay(ctx, pid, date, b); }
+  @Post('projects/:projectId/days/:date/reopen') @Authenticated() @HttpCode(204)
+  async reopenDay(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(5).max(1000) }))) b: { reason: string }) { await this.site.reopenDay(ctx, pid, date, b); }
+  @Post('projects/:projectId/days/:date/remind') @Authenticated()
+  remind(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string) { return this.site.remindMissing(ctx, pid, date); }
+  @Get('projects/:projectId/days/:date/diary') @Authenticated()
+  diary(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string) { return this.site.diary(ctx, pid, date); }
+  @Post('projects/:projectId/days/:date/diary') @Authenticated() @HttpCode(201)
+  addDiary(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', new ZodPipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))) date: string, @Body(new ZodPipe(z.strictObject({ at: z.string().datetime({ offset: true }), kind: z.string().max(16), text: z.string().trim().min(1).max(4000), party: z.string().trim().max(200).nullable().optional(), reference: z.string().trim().max(120).nullable().optional() }))) b: { at: string; kind: string; text: string; party?: string | null; reference?: string | null }) { return this.site.addDiary(ctx, pid, date, b); }
+  @Delete('projects/:projectId/diary/:entryId') @Authenticated() @HttpCode(204)
+  async removeDiary(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('entryId', id) eid: string) { await this.site.removeDiary(ctx, pid, eid); }
+  @Put('projects/:projectId/day-mode') @Authenticated() @HttpCode(204)
+  async dayMode(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Body(new ZodPipe(z.strictObject({ mode: z.enum(['unit', 'day']) }))) b: { mode: 'unit' | 'day' }) { await this.site.setDayMode(ctx, pid, b.mode); }
   @Get('projects/:projectId/days/:date') @Authenticated()
   day(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('date', date) d: string) { return this.site.day(ctx, pid, d); }
 

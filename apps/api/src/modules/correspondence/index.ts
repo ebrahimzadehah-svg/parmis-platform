@@ -4,7 +4,7 @@ import { CorrespondenceController } from './http/correspondence.controller';
 import { manifest } from './manifest';
 import { correspondenceCore } from './migrations/0154_correspondence_core';
 
-/* Correspondence and secretariat, a module of its own (ADR-091) */
+/* Correspondence and secretariat, a module of its own (ADR-093) */
 export const correspondenceModule: PaxModule = {
   manifest,
   controllers: [CorrespondenceController],

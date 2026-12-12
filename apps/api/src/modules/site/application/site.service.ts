@@ -16,6 +16,7 @@ import { hasEntitlement, type CreateReportBody, type ReportQuery, type ReportSta
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
+import { NotificationService } from '../../notification/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { IdentityService } from '../../identity/public-api';
@@ -44,6 +45,7 @@ export class SiteService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
@@ -142,6 +144,21 @@ export class SiteService {
     };
   }
 
+  /* site S-3a: what the unit's last two reports before this day gave for each work item (newest first), so the editor
+     can warn when a quantity is copied rather than measured */
+  private async recentQuantities(db: Kysely<any>, r: Row): Promise<Record<string, (number | null)[]>> {
+    const prev = await db.selectFrom('site_daily_reports').select(['content']).where('unit_id', '=', r.unit_id).where('report_date', '<', r.report_date).where('status', '!=', 'cancelled')
+      .orderBy('report_date', 'desc').orderBy('seq', 'desc').limit(2).execute() as Row[];
+    const out: Record<string, (number | null)[]> = {};
+    prev.forEach((p, k) => {
+      const totals = new Map<string, number>();
+      for (const w of json<DailyReportContent>(p.content).work) if (w.workItemId && typeof w.quantity === 'number') totals.set(w.workItemId, (totals.get(w.workItemId) ?? 0) + w.quantity);
+      for (const [id, q] of totals) { out[id] ??= [null, null]; out[id]![k] = q; }
+    });
+    for (const id of Object.keys(out)) out[id] = out[id]!.slice(0, prev.length);
+    return out;
+  }
+
   async activities(ctx: RequestContext, projectId: string) {
     await this.project(ctx, projectId);
     return { items: (await this.withSchedule(ctx)) ? await this.schedule.siteActivities(ctx, projectId) : [] };
@@ -151,8 +168,13 @@ export class SiteService {
      office lists), with their hours; for the attendance of the HR module. Only members and employees on record
      (user ids or "emp:…"); names typed freely are counted apart. Never shown to a person. */
   async approvedAttendance(db: Kysely<any>, reportId: string): Promise<{ date: string; projectId: string; people: { ref: string; hours: number | null }[]; unnamed: number } | null> {
-    const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id', 'status', 'content']).where('id', '=', toBin(reportId)).executeTakeFirst();
+    const r = await db.selectFrom('site_daily_reports').select(['report_date', 'project_id', 'status', 'content', 'day_id']).where('id', '=', toBin(reportId)).executeTakeFirst();
     if (!r || r.status !== 'approved') return null;
+    /* ADR-091: in day mode a report counts for attendance only once its site day is approved */
+    if ((await this.dayMode(db, fromBin(r.project_id))) === 'day') {
+      const d = r.day_id ? await db.selectFrom('site_days').select('state').where('id', '=', r.day_id).executeTakeFirst() : null;
+      if (d?.state !== 'approved') return null;
+    }
     const c = json<DailyReportContent>(r.content);
     const REF = /^(emp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const hours = new Map<string, number>(); let unnamed = 0;
@@ -253,6 +275,29 @@ export class SiteService {
     return !!r.request_id && this.workflow.isParticipant(db, [fromBin(r.request_id)], me);
   }
 
+  /* ---------------------------------------------------------------- S-3b: the site day (ADR-091) */
+  /* 'unit': each approved unit report feeds progress (today's behaviour, kept for projects that already reported);
+     'day': only the approved site day does. A project without a setting is new: 'day'. */
+  async dayMode(db: Kysely<any>, projectId: string): Promise<'unit' | 'day'> {
+    const s = await db.selectFrom('site_project_settings').select('day_mode').where('project_id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+    return s?.day_mode === 'unit' ? 'unit' : 'day';
+  }
+  /* audit SD-01: in day mode an approved day takes no new contribution (sending, redating into or out of it); its day row is
+     locked so a contribution and the day's approval never cross */
+  private async guardDay(trx: Kysely<any>, projectId: string, date: string): Promise<Row> {
+    const d = await this.ensureDay(trx, projectId, date);
+    const locked = await trx.selectFrom('site_days').selectAll().where('id', '=', d.id).forUpdate().executeTakeFirst() as Row;
+    if (locked.state === 'approved' && (await this.dayMode(trx, projectId)) === 'day') throw new ProblemException(409, 'day-approved', 'This site day is approved: add an addendum to a report instead');
+    return locked;
+  }
+  private async ensureDay(trx: Kysely<any>, projectId: string, date: string): Promise<Row> {
+    const find = () => trx.selectFrom('site_days').selectAll().where('project_id', '=', toBin(projectId)).where('day_date', '=', date).where('shift', '=', 'day').executeTakeFirst() as Promise<Row | undefined>;
+    const cur = await find();
+    if (cur) return cur;
+    await trx.insertInto('site_days').values({ id: toBin(uuidv7()), project_id: toBin(projectId), day_date: date, shift: 'day', state: 'open' }).execute().catch(() => undefined);
+    return (await find())!;
+  }
+
   private summary(r: Row) {
     return {
       id: fromBin(r.id), projectId: fromBin(r.project_id), unitId: fromBin(r.unit_id), unitKey: r.unit_key, unitName: r.unit_name, date: day(r.report_date)!, seq: Number(r.seq),
@@ -280,7 +325,7 @@ export class SiteService {
       await db.updateTable('site_report_quantities').set({ status: next }).where('report_id', '=', r.id).execute();
       if (next === 'approved') {
         await this.outbox.publish(db, ctx, { type: 'site.report.approved', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), date: day(r.report_date), number: r.number } });
-        await this.publishProgress(ctx, db, r, ret?.actor ?? fromBin(r.author_user_id));
+        if ((await this.dayMode(db, fromBin(r.project_id))) === 'unit') await this.publishProgress(ctx, db, r, ret?.actor ?? fromBin(r.author_user_id));
       } else if (next === 'returned') {
         await this.outbox.publish(db, ctx, { type: 'site.report.returned', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), number: r.number, reason: set.return_reason } });
       }
@@ -294,7 +339,11 @@ export class SiteService {
     const items = await this.items(db, projectId);
     const touched = new Set<string>([...content.completed, ...content.work.map((w) => (w.workItemId ? items.find((i) => i.id === w.workItemId)?.activityId : w.free?.activityId) ?? '').filter(Boolean)]);
     if (!touched.size) return;
-    const approved = await db.selectFrom('site_daily_reports').select(['id', 'report_date', 'content']).where('project_id', '=', toBin(projectId)).where('status', '=', 'approved').execute();
+    /* S-3b: in day mode only the reports of approved site days count (ADR-091) */
+    const dayMode = (await this.dayMode(db, projectId)) === 'day';
+    let aq = db.selectFrom('site_daily_reports as r').select(['r.id', 'r.report_date', 'r.content']).where('r.project_id', '=', toBin(projectId)).where('r.status', '=', 'approved');
+    if (dayMode) aq = aq.innerJoin('site_days as d', 'd.id', 'r.day_id').where('d.state', '=', 'approved');
+    const approved = await aq.execute();
     const overrides = await this.overrides(db, projectId);
     const progress = progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content), overrides: overrides.get(fromBin(a.id)) })), items);
     const out = [...touched].map((aid) => progress.find((p) => p.activityId === aid) ?? { activityId: aid, percent: 0, actualStart: null, actualFinish: null });
@@ -367,6 +416,7 @@ export class SiteService {
     return {
       ...this.summary(r), unitName: r.unit_name, phase: r.phase, content, photos, lock, cancelReason: r.cancel_reason ?? null,
       remaining: Object.fromEntries(await this.remaining(db, scope.projectId, r.id)),
+      recentQuantities: await this.recentQuantities(db, r),
       request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
       can: {
@@ -405,8 +455,12 @@ export class SiteService {
         }
       }
       const id = uuidv7();
+      /* S-3b: every report is a contribution of its site day; in day mode a day already approved takes no new report
+         (an addendum carries what came late) */
+      const dayRow = await this.ensureDay(trx, projectId, b.date);
+      if (dayRow.state === 'approved' && (await this.dayMode(trx, projectId)) === 'day') throw new ProblemException(409, 'day-approved', 'This site day is approved: add an addendum to a report instead');
       await trx.insertInto('site_daily_reports').values({
-        id: toBin(id), project_id: toBin(projectId), legal_entity_id: scope.legalEntityId && toBin(scope.legalEntityId), org_unit_id: scope.orgUnitId && toBin(scope.orgUnitId),
+        id: toBin(id), day_id: dayRow.id, kind: 'unit', project_id: toBin(projectId), legal_entity_id: scope.legalEntityId && toBin(scope.legalEntityId), org_unit_id: scope.orgUnitId && toBin(scope.orgUnitId),
         unit_id: u.id, report_date: b.date, seq: Number(last?.n ?? 0) + 1, status: 'draft', author_user_id: toBin(me), content: JSON.stringify(content), created_by: toBin(me), updated_by: toBin(me),
       }).execute();
       await this.audit.record(trx, ctx, { action: 'site.report.created', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId, changes: { unit: u.unit_key, date: b.date } });
@@ -452,6 +506,8 @@ export class SiteService {
       const r = await this.writable(ctx, trx, id, expectedVersion, me);
       const scope = this.scopeOf(r);
       await this.authz.assert(ctx, 'site.report.create', scope);
+      const dayRow = await this.guardDay(trx, scope.projectId, day(r.report_date)!);
+      if (!r.day_id || fromBin(r.day_id) !== fromBin(dayRow.id)) await trx.updateTable('site_daily_reports').set({ day_id: dayRow.id }).where('id', '=', r.id).execute();
       const content = pruneReport(json<DailyReportContent>(r.content));
       const items = new Map((await this.items(trx, scope.projectId)).map((i) => [i.id, i]));
       const issues = checkReport(content, items, await this.remaining(trx, scope.projectId, r.id));
@@ -549,8 +605,11 @@ export class SiteService {
       const r = await this.writable(ctx, trx, id, expectedVersion, me);
       const lock = await this.lock(ctx, fromBin(r.project_id));
       if (lock && date <= lock) throw periodClosed(lock);
+      /* audit SD-02: the report leaves its old day (never an approved one) and joins the new day (never an approved one) */
+      await this.guardDay(trx, fromBin(r.project_id), day(r.report_date)!);
+      const newDay = await this.guardDay(trx, fromBin(r.project_id), date);
       const last = await trx.selectFrom('site_daily_reports').select((eb) => eb.fn.max('seq').as('n')).where('unit_id', '=', r.unit_id).where('report_date', '=', date).executeTakeFirst();
-      await trx.updateTable('site_daily_reports').set((eb) => ({ report_date: date, seq: Number(last?.n ?? 0) + 1, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      await trx.updateTable('site_daily_reports').set((eb) => ({ report_date: date, day_id: newDay.id, seq: Number(last?.n ?? 0) + 1, updated_by: toBin(me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await trx.updateTable('site_report_quantities').set({ report_date: date }).where('report_id', '=', r.id).execute();
       await this.audit.record(trx, ctx, { action: 'site.report.redated', objectModule: 'site', objectType: 'daily-report', objectId: id, projectId: fromBin(r.project_id), changes: { from: day(r.report_date), to: date } });
       return { version: expectedVersion + 1 };
@@ -580,8 +639,19 @@ export class SiteService {
     const sent = visible.filter((r) => r.status === 'submitted' || r.status === 'approved');
     const contents = sent.map((r) => json<DailyReportContent>(r.content));
     const weather = contents.map((c) => c.conditions.weather).find(Boolean) ?? null;
-    const names = await this.identity.namesOf([...new Set([...members.map((m) => fromBin(m.user_id)), ...visible.map((r) => fromBin(r.author_user_id))])]);
+    /* S-3b: the day itself, its mode and whether this user may approve it */
+    const mode = await this.dayMode(db, projectId);
+    const dayRow = await db.selectFrom('site_days').selectAll().where('project_id', '=', toBin(projectId)).where('day_date', '=', date).where('shift', '=', 'day').executeTakeFirst() as Row | undefined;
+    const approveRight = await this.can(ctx, 'site.report.approve', scope);
+    const pending = rows.filter((r) => r.status === 'submitted').length;
+    const approvedRows = rows.filter((r) => r.status === 'approved');
+    const onlyMine = approvedRows.length > 0 && approvedRows.every((r) => fromBin(r.author_user_id) === me);
+    const names = await this.identity.namesOf([...new Set([...members.map((m) => fromBin(m.user_id)), ...visible.map((r) => fromBin(r.author_user_id)), ...(dayRow?.approved_by ? [fromBin(dayRow.approved_by)] : [])])]);
     return {
+      day: { mode, state: (dayRow?.state as string | undefined) ?? 'open', approvedBy: dayRow?.approved_by ? fromBin(dayRow.approved_by) : null, approvedAt: dayRow?.approved_at ? iso(dayRow.approved_at) : null, note: dayRow?.note ?? null, version: dayRow ? Number(dayRow.version) : 0,
+        pending, approvedContributions: approvedRows.length,
+        can: { approve: mode === 'day' && approveRight && (dayRow?.state ?? 'open') === 'open' && pending === 0 && approvedRows.length > 0 && !onlyMine, unapprove: mode === 'day' && dayRow?.state === 'approved' && (await this.can(ctx, 'site.settings.manage', scope)) },
+        why: mode !== 'day' ? 'unit-mode' : pending > 0 ? 'pending' : approvedRows.length === 0 ? 'nothing-approved' : onlyMine ? 'only-mine' : null },
       date, units: units.map((u) => ({ ...this.unitView(u, members), reports: visible.filter((r) => fromBin(r.unit_id) === fromBin(u.id)).map((r) => this.summary(r)) })),
       totals: {
         units: units.length, approved: units.filter((u) => visible.some((r) => fromBin(r.unit_id) === fromBin(u.id) && r.status === 'approved')).length,
@@ -595,4 +665,151 @@ export class SiteService {
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
     };
   }
+  /* the site manager approves the day (ADR-091): every contribution decided (none waiting), at least one approved, not a
+     day whose approved contributions are all their own, not inside the closed period; the units that sent nothing need a
+     note. Progress then comes from the day; the event site.day.approved carries it to the other modules. */
+  async approveDay(ctx: RequestContext, projectId: string, date: string, b: { note?: string | null; expectedVersion: number }) {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    if (!(await this.can(ctx, 'site.report.approve', scope))) throw new ProblemException(403, 'permission-denied', 'Approving the site day needs the approval right');
+    const db = this.db(ctx);
+    if ((await this.dayMode(db, projectId)) !== 'day') throw new ProblemException(409, 'unit-mode', 'This project takes progress from each unit report; the day is not approved separately');
+    const lock = await this.lock(ctx, projectId);
+    if (lock && date <= lock) throw new ProblemException(409, 'period-locked', 'This day is inside the closed period');
+    return db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const d = await this.ensureDay(trx, projectId, date);
+      const locked = await trx.selectFrom('site_days').selectAll().where('id', '=', d.id).forUpdate().executeTakeFirst() as Row;
+      if (locked.state !== 'open' || Number(locked.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile, or approved already');
+      /* audit SD-01: the day's reports are locked while the day is decided */
+      const rows = await trx.selectFrom('site_daily_reports').selectAll().where('project_id', '=', toBin(projectId)).where('report_date', '=', date).where('status', '!=', 'cancelled').forUpdate().execute() as Row[];
+      await this.follow(ctx, trx, rows);
+      if (rows.some((r) => r.status === 'submitted')) throw new ProblemException(409, 'day-pending', 'A contribution still waits for its decision');
+      const approvedRows = rows.filter((r) => r.status === 'approved');
+      if (!approvedRows.length) throw new ProblemException(409, 'day-empty', 'No approved contribution yet');
+      if (approvedRows.every((r) => fromBin(r.author_user_id) === me)) throw new ProblemException(403, 'sod-violation', 'Someone other than the only author approves the day');
+      const units = await trx.selectFrom('site_report_units').select(['id']).where('project_id', '=', toBin(projectId)).where('active', '=', true).execute() as Row[];
+      const missing = units.filter((u) => !approvedRows.some((r) => fromBin(r.unit_id) === fromBin(u.id))).length;
+      if (missing > 0 && !(b.note?.trim())) throw new ProblemException(400, 'validation', 'Some units sent nothing: say why in the note', {}, [{ path: 'note', message: 'required' }]);
+      await trx.updateTable('site_days').set((eb) => ({ state: 'approved', approved_by: toBin(me), approved_at: instant(new Date()), note: b.note?.trim() || null, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', d.id).execute();
+      if (approvedRows.length) await trx.updateTable('site_daily_reports').set({ day_id: d.id }).where('id', 'in', approvedRows.map((r) => r.id)).execute();
+      await this.audit.record(trx, ctx, { action: 'site.day.approved', objectModule: 'site', objectType: 'site-day', objectId: fromBin(d.id), projectId, changes: { date, reports: approvedRows.length, missing, note: b.note ?? null } });
+      for (const r of approvedRows) await this.publishProgress(ctx, trx, r, me);
+      await this.outbox.publish(trx, ctx, { type: 'site.day.approved', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reports: approvedRows.map((r) => fromBin(r.id)), missing } });
+      return { state: 'approved', missing };
+    });
+  }
+  /* the settings manager reopens an approved day with a reason; progress is recomputed without it */
+  async reopenDay(ctx: RequestContext, projectId: string, date: string, b: { reason: string }) {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    if (!(await this.can(ctx, 'site.settings.manage', scope))) throw new ProblemException(403, 'permission-denied', 'Reopening a site day needs the settings right');
+    if (!b.reason?.trim() || b.reason.trim().length < 5) throw new ProblemException(400, 'validation', 'The reason', {}, [{ path: 'reason', message: 'required' }]);
+    const lock = await this.lock(ctx, projectId);
+    if (lock && date <= lock) throw new ProblemException(409, 'period-locked', 'This day is inside the closed period');
+    const db = this.db(ctx);
+    await db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const d = await trx.selectFrom('site_days').selectAll().where('project_id', '=', toBin(projectId)).where('day_date', '=', date).where('shift', '=', 'day').forUpdate().executeTakeFirst() as Row | undefined;
+      if (!d || d.state !== 'approved') throw new ProblemException(409, 'invalid-state', 'This day is not approved');
+      await trx.updateTable('site_days').set((eb) => ({ state: 'open', approved_by: null, approved_at: null, note: `${d.note ? `${d.note} · ` : ''}reopened: ${b.reason.trim()}`.slice(0, 2000), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', d.id).execute();
+      const rows = await trx.selectFrom('site_daily_reports').selectAll().where('day_id', '=', d.id).where('status', '=', 'approved').execute() as Row[];
+      for (const r of rows) await this.publishProgress(ctx, trx, r, me);
+      await this.audit.record(trx, ctx, { action: 'site.day.reopened', objectModule: 'site', objectType: 'site-day', objectId: fromBin(d.id), projectId, changes: { date, reason: b.reason.trim(), reports: rows.length } });
+      await this.outbox.publish(trx, ctx, { type: 'site.day.reopened', aggregateType: 'site-day', aggregateId: fromBin(d.id), payload: { projectId, date, reason: b.reason.trim(), reports: rows.map((r) => fromBin(r.id)) } });
+    });
+  }
+  /* S-3b: the site manager reminds the reporters of the units that sent nothing for the day (a notification each; the
+     page sends it once per visit) */
+  async remindMissing(ctx: RequestContext, projectId: string, date: string): Promise<{ units: number; people: number }> {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    if (!(await this.can(ctx, 'site.report.approve', scope)) && !(await this.can(ctx, 'site.settings.manage', scope))) throw new ProblemException(403, 'permission-denied', 'Reminding the reporters needs the approval or settings right');
+    const db = this.db(ctx);
+    const units = await db.selectFrom('site_report_units').selectAll().where('project_id', '=', toBin(projectId)).where('active', '=', true).execute() as Row[];
+    const sent = await db.selectFrom('site_daily_reports').select('unit_id').where('project_id', '=', toBin(projectId)).where('report_date', '=', date).where('status', 'in', ['submitted', 'approved']).execute() as Row[];
+    const missing = units.filter((u) => !sent.some((s) => fromBin(s.unit_id) === fromBin(u.id)));
+    const members = missing.length ? await db.selectFrom('site_unit_members').selectAll().where('unit_id', 'in', missing.map((u) => u.id)).where('role', '=', 'reporter').execute() as Row[] : [];
+    let people = 0; let reminded = 0;
+    await db.transaction().execute(async (trx) => {
+      for (const u of missing) {
+        reminded++;
+        for (const m of members.filter((x) => fromBin(x.unit_id) === fromBin(u.id))) {
+          if (await this.notifications.notify(trx, { recipientUserId: fromBin(m.user_id), kind: 'site.reminder', title: `${u.unit_key} · ${date}: daily report not sent yet`, body: `${u.name}`, link: `/p/${projectId}` })) people++;
+        }
+      }
+      await this.audit.record(trx, ctx, { action: 'site.day.reminded', objectModule: 'site', objectType: 'project', objectId: projectId, changes: { date, units: reminded, people, by: me } });
+    });
+    return { units: reminded, people };
+  }
+
+  /* ---------------------------------------------------------------- the site diary (S-3b) */
+  static readonly DIARY_KINDS = ['instruction', 'oral-instruction', 'visitor', 'inspection', 'weather-loss', 'handover', 'event'] as const;
+  private async diaryAccess(ctx: RequestContext, projectId: string) {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    const db = this.db(ctx);
+    const write = (await this.can(ctx, 'site.report.create', scope)) || (await this.can(ctx, 'site.report.approve', scope)) || (await this.can(ctx, 'site.settings.manage', scope));
+    const view = write || (await this.can(ctx, 'site.report.view', scope));
+    if (!view) throw new ProblemException(403, 'permission-denied', 'Not on this project\'s site diary');
+    return { me, db, write };
+  }
+  async diary(ctx: RequestContext, projectId: string, date: string) {
+    const { me, db, write } = await this.diaryAccess(ctx, projectId);
+    const d = await db.selectFrom('site_days').selectAll().where('project_id', '=', toBin(projectId)).where('day_date', '=', date).where('shift', '=', 'day').executeTakeFirst() as Row | undefined;
+    const rows = d ? await db.selectFrom('site_diary_entries').selectAll().where('day_id', '=', d.id).orderBy('at').execute() as Row[] : [];
+    const names = await this.identity.namesOf([...new Set(rows.map((r) => fromBin(r.author)))]);
+    const open = (d?.state ?? 'open') !== 'approved';
+    return { open, can: { write: write && open }, items: rows.map((r) => ({ id: fromBin(r.id), at: iso(r.at), kind: r.kind, text: r.text, party: r.party ?? null, reference: r.reference ?? null, author: names.get(fromBin(r.author))?.displayName ?? null, mine: fromBin(r.author) === me, recordedAt: iso(r.created_at) })) };
+  }
+  /* an entry at its time of the day; never after the day is approved, never in the future, never in the closed period */
+  async addDiary(ctx: RequestContext, projectId: string, date: string, b: { at: string; kind: string; text: string; party?: string | null; reference?: string | null }) {
+    const { me, db, write } = await this.diaryAccess(ctx, projectId);
+    if (!write) throw new ProblemException(403, 'permission-denied', 'Writing the site diary needs a site right');
+    if (!(SiteService.DIARY_KINDS as readonly string[]).includes(b.kind)) throw new ProblemException(400, 'validation', 'A kind of entry', {}, [{ path: 'kind', message: 'unknown' }]);
+    if (!b.text?.trim()) throw new ProblemException(400, 'validation', 'The entry', {}, [{ path: 'text', message: 'required' }]);
+    const at = new Date(b.at);
+    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 5 * 60_000) throw new ProblemException(400, 'validation', 'A time of the day, not in the future', {}, [{ path: 'at', message: 'time' }]);
+    const lock = await this.lock(ctx, projectId);
+    if (lock && date <= lock) throw new ProblemException(409, 'period-locked', 'This day is inside the closed period');
+    const id = uuidv7();
+    await db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const d = await this.ensureDay(trx, projectId, date);
+      const locked = await trx.selectFrom('site_days').select('state').where('id', '=', d.id).forUpdate().executeTakeFirst() as Row;
+      if (locked.state === 'approved') throw new ProblemException(409, 'day-approved', 'This site day is approved: its diary is closed');
+      await trx.insertInto('site_diary_entries').values({ id: toBin(id), project_id: toBin(projectId), day_id: d.id, at: instant(at), kind: b.kind, text: b.text.trim().slice(0, 4000), party: b.party?.trim() || null, reference: b.reference?.trim() || null, author: toBin(me), created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'site.diary.added', objectModule: 'site', objectType: 'site-day', objectId: fromBin(d.id), changes: { at: b.at, kind: b.kind } });
+    });
+    return { id };
+  }
+  /* its author removes an entry while the day is open (a correction is a new entry; the removal is audited) */
+  async removeDiary(ctx: RequestContext, projectId: string, entryId: string) {
+    const { me, db } = await this.diaryAccess(ctx, projectId);
+    await db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const e = await trx.selectFrom('site_diary_entries').selectAll().where('id', '=', toBin(entryId)).where('project_id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+      if (!e) throw notFound();
+      if (fromBin(e.author) !== me) throw new ProblemException(403, 'permission-denied', 'Only its author removes an entry');
+      const d = await trx.selectFrom('site_days').select('state').where('id', '=', e.day_id).forUpdate().executeTakeFirst() as Row;
+      if (d.state === 'approved') throw new ProblemException(409, 'day-approved', 'This site day is approved: its diary is closed');
+      await trx.deleteFrom('site_diary_entries').where('id', '=', e.id).execute();
+      await this.audit.record(trx, ctx, { action: 'site.diary.removed', objectModule: 'site', objectType: 'site-day', objectId: fromBin(e.day_id), changes: { at: iso(e.at), kind: e.kind, text: e.text } });
+    });
+  }
+
+  /* the project's mode (ADR-091), by whoever keeps the site settings */
+  async setDayMode(ctx: RequestContext, projectId: string, mode: 'unit' | 'day') {
+    const me = this.me(ctx);
+    const { scope } = await this.project(ctx, projectId);
+    if (!(await this.can(ctx, 'site.settings.manage', scope))) throw new ProblemException(403, 'permission-denied', 'Changing the site mode needs the settings right');
+    const db = this.db(ctx);
+    /* audit SD-03: a project that already has approved reports would lose its past progress (it now counts only approved
+       days); it changes to day mode once those reports are carried into approved days (a later step), not before */
+    if (mode === 'day' && (await this.dayMode(db, projectId)) === 'unit') {
+      const any = await db.selectFrom('site_daily_reports').select('id').where('project_id', '=', toBin(projectId)).where('status', '=', 'approved').executeTakeFirst();
+      if (any) throw new ProblemException(409, 'mode-has-history', 'This project already has approved reports: its past progress would be lost; it stays in unit mode');
+    }
+    await this.audit.record(db, ctx, { action: 'site.day-mode.changed', objectModule: 'site', objectType: 'project', objectId: projectId, projectId, changes: { mode } });
+    const cur = await db.selectFrom('site_project_settings').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (cur) await db.updateTable('site_project_settings').set((eb) => ({ day_mode: mode, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
+    else await db.insertInto('site_project_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), day_mode: mode, created_by: toBin(me), updated_by: toBin(me) }).execute();
+  }
+
 }

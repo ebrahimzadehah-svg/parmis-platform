@@ -4,6 +4,7 @@
      node dist/demo.js experiment-fulltext   PR-15: Persian FULLTEXT on this MariaDB (temporary table, removed after)
      node dist/demo.js smtp-check       checks the SMTP connection and login, sends nothing
      node dist/demo.js release-beta <module> [...]   moves business modules from coming soon to beta (staging only)
+     node dist/demo.js catalogue-planned <module>      back to planned (a test or a mistake made it live; the owner decides releases)
      node dist/demo.js owner-roles      gives the owner's account in the demo company the safety officer, quality control and site
                                         manager roles (the owner is the administrator who is not a synthetic person)
      node dist/demo.js ecosystem        builds the demonstration ecosystem: eight synthetic companies, one per industry
@@ -189,6 +190,7 @@ const PEOPLE = [
       return;
     }
     if (cmd === 'release-beta') { await releaseBeta(database, process.argv.slice(3)); return; }
+    if (cmd === 'catalogue-planned') { await cataloguePlanned(database, process.argv[3] ?? ''); return; }
     if (cmd === 'owner-roles') {
       if (!existing) { console.error('demo: run "seed" first'); process.exitCode = 1; return; }
       await ownerRoles(database, fromBin(existing.id));
@@ -222,6 +224,20 @@ async function consoleOwner(database: Database, emailArg: string, nameArg: strin
   const token = existing ? await staff.issueSetup(existing) : (await staff.createStaff(email, name, 'owner', null)).setupToken;
   await mailerFromEnv().send(setupMail(email, name, setupLink(token)));
   console.log(`staff: console owner ${existing ? 'exists; a new setup link was sent' : 'created; a setup link was sent'} (valid 24 hours)`);
+}
+
+/* A module back to "planned" on staging (a selftest made inventory live once its code arrived, 1405/09/21): the owner
+   decides what is released; nothing else changes and the entitlement snapshots are recomputed */
+async function cataloguePlanned(database: Database, key: string) {
+  if (!/^[a-z][a-z-]*$/.test(key)) { console.error('usage: demo.js catalogue-planned <module>'); process.exitCode = 2; return; }
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+  try {
+    const { CatalogueService } = await import('./modules/platform/public-api');
+    const r = await app.get(CatalogueService).updateModule(key, { availability: 'planned' });
+    console.log(`catalogue: ${key} ${r.from} -> ${r.availability} (${r.recomputed} entitlement snapshots recomputed)`);
+  } finally {
+    await app.close();
+  }
 }
 
 /* Business modules out of "coming soon" on staging, with the same checks as the console (owner's request 1405/09/06) */

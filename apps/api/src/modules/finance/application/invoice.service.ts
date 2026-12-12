@@ -50,7 +50,7 @@ export class InvoiceService {
     if (!rows.length) {
       /* the draft starting codes of the book's standard, written once */
       await r.db.transaction().execute(async (trx) => {
-        for (const c of DEFAULT_TAX_CODES[r.book.standard]) await trx.insertInto('fin_tax_codes').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code: c.code, name: c.name, kind: c.kind, rate: c.rate, sales_account: c.salesAccount, purchase_account: c.purchaseAccount, base: c.base, active: true, draft: true, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+        for (const c of DEFAULT_TAX_CODES[r.book.standard]) await trx.insertInto('fin_tax_codes').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code: c.code, name: c.name, kind: c.kind, rate: c.rate, sales_account: c.salesAccount, purchase_account: c.purchaseAccount, base: c.base, active: c.active ?? true, draft: true, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       });
       rows = await r.db.selectFrom('fin_tax_codes').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('code').execute();
     }

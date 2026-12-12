@@ -586,7 +586,7 @@ export class FormsService implements OnModuleInit {
         const scope = this.scopeOf(r);
         const project = scope.projectId ? await this.company.getProject(ctx, scope.projectId) : null;
         const unit = !project && scope.operationalUnitId ? await this.structure.unitRecord(ctx, scope.operationalUnitId, 'forms.client.respond') : null;
-        /* ADR-091: the secretariat's one register of outgoing numbers, shared with the correspondence module (a series
+        /* ADR-093: the secretariat's one register of outgoing numbers, shared with the correspondence module (a series
            set up before keeps its pattern; a new one starts with the standard pattern, year in the number) */
         const def = defaultSeries(project || unit ? 'project' : 'company');
         ref = await this.numbering.next(trx, {

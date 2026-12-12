@@ -3,7 +3,7 @@
    the reports (archive with filters; drList) and the settings for the site manager (report units with their reporters
    and approvers, the list of works with its schedule activity; drAclBody, drCwView). */
 import { useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, BarChart3, CalendarDays, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
 import { DEFAULT_SECTIONS, SITE_SECTIONS, type SiteSection } from '@pax/domain';
 import { Badge, Button, Checkbox, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
@@ -28,7 +28,7 @@ export interface ReportSummary {
   id: string; projectId: string; unitId: string; unitKey: string; unitName: string; date: string; seq: number; number: string | null; status: ReportStatus; revision: number; author: string;
   people: number; manHours: number; stoppageHours: number; submittedAt: string | null; approvedAt: string | null; returnReason: string | null; version: number;
 }
-export interface Activity { id: string; code: string; name: string; start: string | null; finish: string | null; progress: number }
+export interface Activity { id: string; code: string; name: string; start: string | null; finish: string | null; progress: number; ready?: boolean; blockedBy?: string[] }
 
 export const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -77,8 +77,89 @@ export function SitePage({ projectId }: { projectId: string }) {
 
 /* ---------------------------------------------------------------- the day */
 
+/* S-3b: the site diary, timed entries of the day, closed when the day is approved (a contemporaneous record) */
+interface DiaryEntry { id: string; at: string; kind: string; text: string; party: string | null; reference: string | null; author: string | null; mine: boolean; recordedAt: string }
+const DIARY_KINDS = ['instruction', 'oral-instruction', 'visitor', 'inspection', 'weather-loss', 'handover', 'event'] as const;
+function DiaryPanel({ projectId, date }: { projectId: string; date: string }) {
+  const { t, fmt } = useT();
+  const toast = useToast();
+  const r = useResource((signal) => api<{ open: boolean; can: { write: boolean }; items: DiaryEntry[] }>('GET', `/site/projects/${projectId}/days/${date}/diary`, { signal }), [projectId, date], ['site']);
+  const now = () => new Date().toTimeString().slice(0, 5);
+  const [time, setTime] = useState(now()); const [kind, setKind] = useState<string>('event'); const [text, setText] = useState(''); const [party, setParty] = useState('');
+  const add = async () => {
+    const off = -new Date().getTimezoneOffset(); const sign = off >= 0 ? '+' : '-'; const hh = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0'); const mm = String(Math.abs(off) % 60).padStart(2, '0');
+    try { await api('POST', `/site/projects/${projectId}/days/${date}/diary`, { body: { at: `${date}T${time}:00${sign}${hh}:${mm}`, kind, text: text.trim(), party: party.trim() || null } }); setText(''); setParty(''); invalidate('site'); toast(t.site.diary.added); }
+    catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
+  };
+  const remove = async (id: string) => { try { await api('DELETE', `/site/projects/${projectId}/diary/${id}`); invalidate('site'); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } };
+  return (
+    <Panel title={t.site.diary.title} data-diary>
+      <Loaded r={r}>{(d) => (
+        <div className="flex flex-col gap-3">
+          {d.items.length === 0 ? <p className="text-sm text-fg-2">{t.site.diary.none}</p> : (
+            <ol className="flex flex-col gap-2" data-diary-list>{d.items.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-baseline gap-2 border-s-2 border-line ps-3 text-sm" data-diary-entry={x.kind}>
+                <span className="num font-medium" dir="ltr">{x.at ? fmt.dateTime(x.at).split(' ').pop() : '—'}</span>
+                <Badge tone={x.kind === 'oral-instruction' || x.kind === 'instruction' ? 'warning' : 'neutral'}>{(t.site.diary.kinds as Record<string, string>)[x.kind] ?? x.kind}</Badge>
+                <span className="min-w-0 flex-1">{x.text}{x.party && <span className="text-fg-2"> · {x.party}</span>}</span>
+                <span className="text-2xs text-fg-3">{x.author ?? '—'}</span>
+                {x.mine && d.can.write && <button type="button" className="text-2xs text-danger hover:underline" onClick={() => void remove(x.id)} data-diary-remove>{t.site.diary.remove}</button>}
+              </li>))}</ol>)}
+          {d.can.write ? (
+            <div className="grid gap-2 sm:grid-cols-[6rem_12rem_1fr_10rem_auto] sm:items-end" data-diary-form>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.time}<input type="time" dir="ltr" value={time} onChange={(e) => setTime(e.target.value)} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.time} /></label>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.kind}<select value={kind} onChange={(e) => setKind(e.target.value)} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.kind}>{DIARY_KINDS.map((k) => <option key={k} value={k}>{(t.site.diary.kinds as Record<string, string>)[k]}</option>)}</select></label>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.text}<input value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.text} /></label>
+              <label className="grid gap-1 text-xs text-fg-2">{t.site.diary.party}<input value={party} onChange={(e) => setParty(e.target.value)} maxLength={200} className="h-11 sm:h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" aria-label={t.site.diary.party} /></label>
+              <Button size="sm" disabled={!text.trim() || !time} onClick={() => void add()} data-diary-add>{t.site.diary.add}</Button>
+            </div>
+          ) : !d.open && <p className="text-xs text-fg-2" data-diary-closed>{t.site.diary.closed}</p>}
+        </div>
+      )}</Loaded>
+    </Panel>
+  );
+}
+
+/* S-3b (ADR-091): the site day, approved by the site manager once every contribution is decided; then progress, attendance
+   and machine hours go on from the day. Reopened only by whoever keeps the site settings, with a reason. */
+function DayBar({ projectId, date, day, missing, names }: { projectId: string; date: string; day: DayState; missing: number; names: Record<string, string | null> }) {
+  const { t, fmt } = useT();
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const [open, setOpen] = useState<null | 'approve' | 'reopen'>(null);
+  const [reminded, setReminded] = useState(false);
+  const approved = day.state === 'approved';
+  const remind = async () => {
+    try { const x = await api<{ units: number; people: number }>('POST', `/site/projects/${projectId}/days/${date}/remind`, { body: {} }); setReminded(true); toast(fill(t.site.day.remindedToast, { n: fmt.num(x.people) })); }
+    catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); }
+  };
+  return (
+    <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3', approved ? 'border-success/40 bg-success/5' : 'border-line bg-surface')} data-day-bar data-day-state={day.state}>
+      <span className="text-sm font-medium">{approved ? fill(t.site.day.approvedBy, { n: (day.approvedBy && names[day.approvedBy]) || '—', d: day.approvedAt ? fmt.dateTime(day.approvedAt) : '' }) : t.site.day.open}</span>
+      {!approved && day.why && <span className="text-xs text-fg-2" data-day-why={day.why}>{(t.site.day.why as Record<string, string>)[day.why] ?? day.why}</span>}
+      {day.note && <span className="text-xs text-fg-2">{day.note}</span>}
+      <span className="ms-auto flex gap-2">
+        {!approved && missing > 0 && (day.can.approve || day.why === 'pending' || day.why === 'nothing-approved') && <Button size="sm" variant="secondary" disabled={reminded} onClick={() => void remind()} data-remind>{t.site.day.remind}</Button>}
+        {day.can.approve && <Button size="sm" variant="primary" onClick={() => setOpen('approve')} data-approve-day><CheckCircle2 className="size-4" />{t.site.day.approve}</Button>}
+        {day.can.unapprove && <Button size="sm" variant="ghost" onClick={() => setOpen('reopen')} data-reopen-day>{t.site.day.reopen}</Button>}
+      </span>
+      {open === 'approve' && <FormDialog open onOpenChange={(v) => { if (!v) setOpen(null); }} title={t.site.day.approve} description={t.site.day.approveHelp} submitLabel={t.site.day.approve} canSubmit={missing === 0 || note.trim().length >= 3}
+        onSubmit={async () => { try { await api('POST', `/site/projects/${projectId}/days/${date}/approve`, { body: { note: note.trim() || null, expectedVersion: day.version } }); invalidate('site'); toast(t.site.day.approvedToast); setOpen(null); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } }}>
+        {missing > 0 && <p className="text-sm text-warning" data-day-missing>{fill(t.site.day.missingN, { n: fmt.num(missing) })}</p>}
+        <TextField label={missing > 0 ? t.site.day.noteRequired : t.site.day.note} value={note} onChange={setNote} maxLength={2000} />
+      </FormDialog>}
+      {open === 'reopen' && <FormDialog open onOpenChange={(v) => { if (!v) setOpen(null); }} title={t.site.day.reopen} submitLabel={t.site.day.reopen} canSubmit={reason.trim().length >= 5}
+        onSubmit={async () => { try { await api('POST', `/site/projects/${projectId}/days/${date}/reopen`, { body: { reason: reason.trim() } }); invalidate('site'); toast(t.site.day.reopenedToast); setOpen(null); } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } }}>
+        <TextField label={t.site.reason} value={reason} onChange={setReason} maxLength={1000} />
+      </FormDialog>}
+    </div>
+  );
+}
+
+interface DayState { mode: 'unit' | 'day'; state: string; approvedBy: string | null; approvedAt: string | null; note: string | null; version: number; pending: number; approvedContributions: number; can: { approve: boolean; unapprove: boolean }; why: string | null }
 interface DayView {
-  date: string; units: (SiteUnit & { reports: ReportSummary[] })[];
+  day?: DayState; date: string; units: (SiteUnit & { reports: ReportSummary[] })[];
   totals: { units: number; approved: number; waiting: number; missing: number; people: number; manHours: number; stoppageHours: number; equipment: number; incidents: number; nearMiss: number; weather: string | null };
   names: Record<string, string | null>;
 }
@@ -111,6 +192,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
       {locked && <Alert tone="info">{fill(t.site.lockedUntil, { d: fmt.date(o.lock!) })}</Alert>}
       <Loaded r={r}>{(d) => (
         <>
+          {d.day && d.day.mode === 'day' && <DayBar projectId={projectId} date={date} day={d.day} missing={d.totals.missing} names={d.names} />}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <KpiTile label={t.site.kpi.reports} value={`${fmt.num(d.totals.approved + d.totals.waiting)}/${fmt.num(d.totals.units)}`} sub={fill(t.site.kpi.missing, { n: fmt.num(d.totals.missing) })} tone={d.totals.missing ? 'warning' : undefined} />
             <KpiTile label={t.site.kpi.people} value={fmt.num(d.totals.people)} sub={fill(t.site.kpi.manHours, { n: fmt.num(d.totals.manHours) })} />
@@ -149,6 +231,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
               );
             })}
           </div>
+          <DiaryPanel projectId={projectId} date={date} />
         </>
       )}</Loaded>
     </div>

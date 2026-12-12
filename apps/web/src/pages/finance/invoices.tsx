@@ -92,7 +92,7 @@ function InvoiceDialog({ e, kind, id, onClose }: { e: Entity; kind: 'sales' | 'p
     setState(c ? { partyCode: c.partyCode, date: c.date, dueDate: c.dueDate, reference: c.reference ?? '', description: c.description ?? '', lines: c.lines, deductions: c.deductions, version: c.version }
       : { partyCode: '', date: today(), dueDate: '', reference: '', description: '', lines: [{ description: '', quantity: '1', unitPrice: '', account: LINE_ACC[std][kind], taxes: std === 'ir' ? ['VAT'] : ['TVA20'] }], deductions: [], version: 0 });
   }, [state, id, cur.data, std, kind]);
-  const codes = (codesR.data?.items ?? DEFAULT_TAX_CODES[std].map((c) => ({ ...c, active: true, draft: true }))).filter((c) => c.active);
+  const codes = (codesR.data?.items ?? DEFAULT_TAX_CODES[std].map((c) => ({ ...c, active: c.active ?? true, draft: true }))).filter((c) => c.active);
   const parties = (partiesR.data?.items ?? []).filter((p) => p.active && (p.role === 'both' || (k === 'sales' ? p.role === 'customer' : p.role === 'supplier')));
   const s = state;
   const preview = useMemo(() => (s ? invoiceTotals(s.lines.map((l) => ({ ...l, quantity: clean(l.quantity) || '0', unitPrice: clean(l.unitPrice) || '0' })), s.deductions, codes, dec) : null), [s, codes, dec]);

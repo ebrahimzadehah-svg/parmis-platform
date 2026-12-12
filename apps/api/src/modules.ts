@@ -22,5 +22,6 @@ import { libraryModule } from './modules/library';
 import { staffModule } from './modules/staff';
 import { contractsModule } from './modules/contracts';
 import { correspondenceModule } from './modules/correspondence';
+import { inventoryModule } from './modules/inventory';
 
-export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, libraryModule, formsModule, staffModule, aiModule, projectControlsModule, siteModule, hseQualityModule, qualityModule, financeModule, hrModule, engineeringModule, contractsModule, correspondenceModule];
+export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, libraryModule, formsModule, staffModule, aiModule, projectControlsModule, siteModule, hseQualityModule, qualityModule, financeModule, hrModule, engineeringModule, contractsModule, inventoryModule, correspondenceModule];

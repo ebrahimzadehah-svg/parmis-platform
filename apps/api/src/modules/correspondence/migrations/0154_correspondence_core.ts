@@ -1,4 +1,4 @@
-/* COR-1 (ADR-091): letters (outgoing, incoming, internal) with their parties, links, review and signature steps,
+/* COR-1 (ADR-093): letters (outgoing, incoming, internal) with their parties, links, review and signature steps,
    referrals, confidential lists, views of confidential letters and dispatches; the secretariat's settings per legal
    entity (letterhead, layout, mail), stamps and signatories, and an address book. Files stay in documents, numbers in
    numbering. Additive; re-entrant. */

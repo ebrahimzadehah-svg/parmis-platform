@@ -1,4 +1,4 @@
-/* Correspondence and secretariat (COR-1, ADR-091; research docs/research/rnd/CORRESPONDENCE.md). Letters out, in and
+/* Correspondence and secretariat (COR-1, ADR-093; research docs/research/rnd/CORRESPONDENCE.md). Letters out, in and
    internal at a place (legal entity and, if any, project): drafts written in the editor, reviewed and signed by an
    authorised signatory, numbered at signature on the secretariat's register, typeset by the server into a frozen PDF
    (its SHA-256 kept), dispatched by hand, post or e-mail with the PDF attached; incoming letters registered with their
