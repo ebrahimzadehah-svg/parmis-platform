@@ -8,7 +8,14 @@ let S; let seq;
 const nid = (p) => `${p}-${(++seq).toString().padStart(4, '0')}`;
 const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const problem = (status, slug, title, issues = []) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, errors: issues.map((m) => ({ path: 'procurement', message: m })) }];
-function fresh() { seq = 0; S = { me: 'u-me', reqs: [], orders: [], nums: { r: 0, o: 0 } }; }
+function fresh() {
+  seq = 0;
+  S = { me: 'u-me', reqs: [], orders: [], nums: { r: 0, o: 1 } };
+  /* one approved order, so a page tour reaches the order page (the inventory mock offers the same order to receive) */
+  S.orders.push({ id: 'po1', legalEntityId: LE, projectId: null, number: 'PO-00001', revision: 0, state: 'approved', supplierCode: 'SUP-1', supplierName: 'سیمان تهران', currency: 'IRR', deliveryOn: '2026-12-20',
+    terms: null, note: null, requestId: 'wf-0001', revisionReason: null, version: 3, hands: ['u-buyer'], revisions: [],
+    lines: [{ id: 'pol1', itemId: 'i-cem', description: 'سیمان تیپ ۲', unit: 'کیسه', qty: 50, unitPrice: 20, receivedQty: 0, requisitionLineId: null }] });
+}
 fresh();
 const reqView = (r) => ({ ...r, version: r.version });
 const total = (lines) => lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
