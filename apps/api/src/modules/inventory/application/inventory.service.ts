@@ -9,7 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { kardex, moveSign, projectDetailCode, roundTo, stockIn, stockOut, type Balance, type MoveKind, type PostingRole } from '@pax/domain';
+import { dutyIssue, kardex, moveSign, projectDetailCode, roundTo, stockIn, stockOut, type Balance, type MoveKind, type PostingRole } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -18,6 +18,7 @@ import { AuthzService, applyScope } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
+import { ProcurementService } from '../../procurement/public-api';
 
 type Row = Record<string, any>;
 const P = { view: 'inventory.stock.view', receive: 'inventory.stock.receive', issue: 'inventory.stock.issue', count: 'inventory.stock.count', adjust: 'inventory.stock.adjust', settings: 'inventory.settings.manage' } as const;
@@ -38,8 +39,8 @@ const NEEDS: Record<DocKind, keyof typeof P> = { receipt: 'receive', issue: 'iss
 export type WarehouseKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
 export interface ItemBody { code: string; name: string; unit: string; group?: string | null; stocked?: boolean; taxCode?: string | null; reorder?: { dailyUse: number; leadDays: number; safetyDays: number } | null }
 export interface WarehouseBody { legalEntityId: string; projectId?: string | null; code: string; name: string; kind: WarehouseKind; keepers?: string[] }
-export interface DocLine { itemId: string; qty: number; unitCost?: number | null; note?: string | null }
-export interface DocBody { warehouseId: string; kind: DocKind; docDate: string; toWarehouseId?: string | null; projectId?: string | null; activityId?: string | null; partyCode?: string | null; partyName?: string | null; deliveryRef?: string | null; reason?: string | null; note?: string | null; lines: DocLine[] }
+export interface DocLine { itemId: string; qty: number; unitCost?: number | null; orderLineId?: string | null; note?: string | null }
+export interface DocBody { warehouseId: string; kind: DocKind; docDate: string; toWarehouseId?: string | null; projectId?: string | null; activityId?: string | null; partyCode?: string | null; partyName?: string | null; deliveryRef?: string | null; reason?: string | null; note?: string | null; orderId?: string | null; lines: DocLine[] }
 
 interface Place { db: Kysely<any>; me: string; can: Record<keyof typeof P, boolean> }
 
@@ -52,6 +53,7 @@ export class InventoryService {
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(FinanceService) private readonly finance: FinanceService,
+    @Inject(ProcurementService) private readonly procurement: ProcurementService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Stock is kept by people'); return ctx.actor.userId; }
@@ -240,9 +242,18 @@ export class InventoryService {
       /* the stock of one legal entity; between entities it is a sale and a purchase */
       if (Buffer.compare(to.legal_entity_id, w.legal_entity_id) !== 0) throw invalid('toWarehouseId', 'other-entity', 'A transfer stays in one legal entity');
     }
-    if (b.kind === 'receipt' && !b.reason?.trim()) throw invalid('reason', 'required', 'A receipt without an order says why');
+    if (b.orderId && b.kind !== 'receipt') throw invalid('orderId', 'receipt-only', 'Only a receipt is made against an order');
+    if (b.kind === 'receipt' && !b.orderId && !b.reason?.trim()) throw invalid('reason', 'required', 'A receipt without an order says why');
+    if (b.orderId) {
+      /* against an approved order of the same legal entity: each line one of its lines, of the same item (price and what is left are checked when posted) */
+      if (b.lines.some((l) => !l.orderLineId)) throw invalid('lines', 'order-line', 'Each line names its order line');
+      const got = await this.procurement.lockForReceipt(db, toBin(b.orderId), b.lines.map((l) => toBin(l.orderLineId!)));
+      if (got.order.legalEntityId !== fromBin(w.legal_entity_id)) throw invalid('orderId', 'other-entity', 'An order of this legal entity');
+      if (got.order.state !== 'approved') throw conflict('invalid-state', 'Only an approved order is received');
+      for (const [i, l] of b.lines.entries()) { const ol = got.lines.get(l.orderLineId!); if (!ol || ol.itemId !== l.itemId) throw invalid(`lines.${i}.orderLineId`, 'mismatch', 'The line of the order for this item'); }
+    }
     if ((b.kind === 'issue' || b.kind === 'return-in') && !b.projectId) throw invalid('projectId', 'required', 'An issue goes to a project');
-    if (b.kind === 'receipt') for (const [i, l] of b.lines.entries()) if (l.unitCost === null || l.unitCost === undefined || !(l.unitCost >= 0)) throw invalid(`lines.${i}.unitCost`, 'required', 'A receipt line has its price');
+    if (b.kind === 'receipt' && !b.orderId) for (const [i, l] of b.lines.entries()) if (l.unitCost === null || l.unitCost === undefined || !(l.unitCost >= 0)) throw invalid(`lines.${i}.unitCost`, 'required', 'A receipt line has its price');
     for (const [i, l] of b.lines.entries()) if (!(l.qty > 0)) throw invalid(`lines.${i}.qty`, 'positive', 'A quantity above zero');
     const ids = [...new Set(b.lines.map((l) => l.itemId))];
     const items = await db.selectFrom('inv_items').select(['id', 'stocked', 'status']).where('id', 'in', ids.map(toBin)).execute() as Row[];
@@ -258,7 +269,7 @@ export class InventoryService {
     const id = uuidv7();
     await p.db.transaction().execute(async (trx) => {
       await trx.insertInto('inv_documents').values({ id: toBin(id), legal_entity_id: w.legal_entity_id, warehouse_id: w.id, to_warehouse_id: b.toWarehouseId ? toBin(b.toWarehouseId) : null, kind: b.kind, number: null, doc_date: b.docDate,
-        project_id: b.projectId ? toBin(b.projectId) : null, activity_id: b.activityId ? toBin(b.activityId) : null, party_code: b.partyCode?.trim() || null, party_name: b.partyName?.trim() || null, order_id: null,
+        project_id: b.projectId ? toBin(b.projectId) : null, activity_id: b.activityId ? toBin(b.activityId) : null, party_code: b.partyCode?.trim() || null, party_name: b.partyName?.trim() || null, order_id: b.orderId ? toBin(b.orderId) : null,
         delivery_ref: b.deliveryRef?.trim() || null, reason: b.reason?.trim() || null, note: b.note?.trim() || null, state: 'draft', created_by: toBin(p.me), updated_by: toBin(p.me) }).execute();
       await this.insertLines(trx, id, b.lines, p.me);
       await this.audit.record(trx, ctx, { action: 'inventory.document.created', objectModule: 'inventory', objectType: 'document', objectId: id, projectId: b.projectId ?? null, changes: { kind: b.kind, lines: b.lines.length } });
@@ -268,7 +279,7 @@ export class InventoryService {
   private async insertLines(trx: Kysely<any>, id: string, lines: DocLine[], me: string) {
     for (const [i, l] of lines.entries()) {
       await trx.insertInto('inv_document_lines').values({ id: toBin(uuidv7()), document_id: toBin(id), seq: i + 1, item_id: toBin(l.itemId), qty: String(l.qty), unit_cost: l.unitCost === null || l.unitCost === undefined ? null : String(l.unitCost),
-        value: null, order_line_id: null, note: l.note?.trim() || null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+        value: null, order_line_id: l.orderLineId ? toBin(l.orderLineId) : null, note: l.note?.trim() || null, created_by: toBin(me), updated_by: toBin(me) }).execute();
     }
   }
   async updateDocument(ctx: RequestContext, id: string, b: DocBody & { expectedVersion: number }) {
@@ -276,6 +287,7 @@ export class InventoryService {
     const d0 = await db0.selectFrom('inv_documents').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
     if (!d0) throw notFound();
     if (d0.kind !== b.kind || fromBin(d0.warehouse_id) !== b.warehouseId) throw invalid('kind', 'fixed', 'The kind and the warehouse of a document stay');
+    if ((d0.order_id ? fromBin(d0.order_id) : null) !== (b.orderId ?? null)) throw invalid('orderId', 'fixed', 'The order of a receipt stays');
     const w = await this.warehouseRow(db0, b.warehouseId);
     const p = await this.place(ctx, fromBin(w.legal_entity_id), b.projectId ?? (w.project_id ? fromBin(w.project_id) : null), [NEEDS[b.kind]]);
     await this.checkDraft(p.db, w, b);
@@ -336,6 +348,19 @@ export class InventoryService {
       if (d.state !== 'draft') throw conflict('invalid-state', 'Already posted or cancelled');
       if (Number(d.version) !== expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
       const lines = await trx.selectFrom('inv_document_lines').selectAll().where('document_id', '=', d.id).orderBy('seq').execute() as Row[];
+      /* against an order: approved, never beyond what is left, at the order's price, and not accepted by its buyer */
+      if (d.order_id) {
+        const got = await this.procurement.lockForReceipt(trx, d.order_id, lines.map((l) => l.order_line_id as Buffer));
+        if (got.order.state !== 'approved') throw conflict('invalid-state', 'Only an approved order is received');
+        if (dutyIssue({ step: 'accept-receipt', actor: p.me, buyer: got.order.buyer })) throw denied('The buyer of the order does not accept its receipt');
+        const over: string[] = [];
+        const want = new Map<string, number>();
+        for (const l of lines) { const k = fromBin(l.order_line_id); want.set(k, (want.get(k) ?? 0) + n(l.qty)); }
+        for (const [k, q] of want) if (q > (got.lines.get(k)?.left ?? 0) + 1e-9) over.push(`over-order:${k}`);
+        if (over.length) throw conflict('over-order', 'More than is left to receive on the order', over);
+        for (const l of lines) l.unit_cost = String(got.lines.get(fromBin(l.order_line_id))!.unitPrice);
+        for (const l of lines) await trx.updateTable('inv_document_lines').set({ unit_cost: l.unit_cost }).where('id', '=', l.id).execute();
+      }
       const to = d.to_warehouse_id as Buffer | null;
       const pairs = lines.flatMap((l) => [{ w: w.id as Buffer, i: l.item_id as Buffer }, ...(to ? [{ w: to, i: l.item_id as Buffer }] : [])]);
       const bal = await this.lockBalances(trx, pairs, p.me);
@@ -374,6 +399,7 @@ export class InventoryService {
         if (Buffer.compare(m.w, w.id) === 0) await trx.updateTable('inv_document_lines').set({ value: String(m.value) }).where('id', '=', m.line.id).execute();
       }
       for (const b of bal.values()) await trx.updateTable('inv_balances').set((eb) => ({ qty: String(b.qty), value: String(b.value), updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', b.id).execute();
+      if (d.order_id) for (const l of lines) await this.procurement.addReceived(trx, l.order_line_id, n(l.qty));
       const number = await this.numbering.next(trx, {
         documentType: `inv.${kind}`, scope: { projectId: null, operationalUnitId: null, legalEntityId: le, orgUnitId: null }, date: day(d.doc_date)!, vars: { WH: String(w.code) }, owner: { module: 'inventory', type: 'document', id },
         fallback: { scope: { type: 'legal-entity', id: le }, pattern: `{WH}-${PREFIX[kind]}-{SEQ:5}`, reset: 'never', calendar: 'persian', assignOn: 'submit' },
@@ -432,6 +458,8 @@ export class InventoryService {
       if (d.state !== 'posted' || d.reversed_by_id || d.reverses_id) throw conflict('invalid-state', 'Only a posted document not yet reversed (and not itself a reversal) is reversed');
       if (Number(d.version) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
       const moves = await trx.selectFrom('inv_moves').selectAll().where('document_id', '=', d.id).orderBy('id').execute() as Row[];
+      const srcLines = d.order_id ? await trx.selectFrom('inv_document_lines').selectAll().where('document_id', '=', d.id).execute() as Row[] : [];
+      if (d.order_id) await this.procurement.lockForReceipt(trx, d.order_id, srcLines.map((l) => l.order_line_id as Buffer));
       const bal = await this.lockBalances(trx, moves.map((m) => ({ w: m.warehouse_id as Buffer, i: m.item_id as Buffer })), p.me);
       const rid = uuidv7();
       const at = new Date().toISOString().slice(0, 23).replace('T', ' ');
@@ -463,6 +491,8 @@ export class InventoryService {
           project_id: m.m.project_id, activity_id: m.m.activity_id, balance_qty: String(m.balance.qty), balance_value: String(m.balance.value), created_at: at, created_by: toBin(p.me) }).execute();
       }
       for (const x of bal.values()) await trx.updateTable('inv_balances').set((eb) => ({ qty: String(x.qty), value: String(x.value), updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
+      /* what came back off the order is to receive again */
+      for (const l of srcLines) await this.procurement.addReceived(trx, l.order_line_id, -n(l.qty));
       const kind = d.kind as DocKind;
       const number = await this.numbering.next(trx, {
         documentType: 'inv.reversal', scope: { projectId: null, operationalUnitId: null, legalEntityId: le, orgUnitId: null }, date: today(), vars: { WH: String(w.code) }, owner: { module: 'inventory', type: 'document', id: rid },
