@@ -481,7 +481,7 @@ export const fr: Dict = {
     types: { 'workflow.general': 'Demande d’approbation générale' }, formRoute: 'Circuit d’approbation de ce formulaire',
     reset: 'Revenir à l’original', undo: 'Annuler les modifications', publish: 'Publier le circuit', published: 'Circuit publié', resetDone: 'Circuit d’origine rétabli',
     resetConfirm: 'Revenir au circuit livré par PAX pour ce formulaire ?', isCustom: 'Votre entreprise a modifié ce circuit (version {n}).', isShipped: 'C’est le circuit livré par PAX.',
-    pinned: 'Les demandes en cours gardent le circuit avec lequel elles ont commencé.', readOnly: 'Vous voyez le circuit ; le modifier demande le droit de gérer les circuits.',
+    pinned: 'Les demandes en cours gardent le circuit avec lequel elles ont commencé.', splitHint: 'Si ce circuit utilise des seuils de montant, ajoutez le même seuil sur fields.combinedTotal (cette commande avec les commandes récentes au même fournisseur), et sur fields.currency pour un seuil par devise : une commande scindée en deux est alors détectée.', readOnly: 'Vous voyez le circuit ; le modifier demande le droit de gérer les circuits.',
     err: { noStage: 'Ajoutez une étape', name: 'L’étape {n} n’a pas de nom', who: 'Étape {n} : choisissez qui approuve' },
     stageName: 'Nom de l’étape', kind: 'Rôle de l’étape', kinds: { approve: 'Approuver', review: 'Examiner (sans décision)', notify: 'Seulement informé' },
     up: 'Monter', down: 'Descendre', remove: 'Supprimer', who: 'Qui', whoMany: 'Qui (plusieurs groupes : chacun approuve)', byWhat: 'Choisi par',

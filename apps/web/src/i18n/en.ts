@@ -479,7 +479,7 @@ export const en = {
     types: { 'workflow.general': 'General approval request' }, formRoute: 'Approval route of this form',
     reset: 'Back to the original', undo: 'Undo changes', publish: 'Publish the route', published: 'Route published', resetDone: 'Original route restored',
     resetConfirm: 'Go back to the route PAX ships for this form?', isCustom: 'Your company changed this route (version {n}).', isShipped: 'This is the route PAX ships.',
-    pinned: 'Requests already on their way keep the route they started with.', readOnly: 'You can see the route; changing it needs the right to manage approval routes.',
+    pinned: 'Requests already on their way keep the route they started with.', splitHint: 'If this route uses amount thresholds, add the same threshold on fields.combinedTotal too (this order with the recent orders to the same supplier), and on fields.currency for a threshold per currency: an order split in two is then caught.', readOnly: 'You can see the route; changing it needs the right to manage approval routes.',
     err: { noStage: 'Add a stage', name: 'Stage {n} needs a name', who: 'Stage {n}: choose who approves' },
     stageName: 'Name of the stage', kind: 'What they do', kinds: { approve: 'Approve', review: 'Review (no decision)', notify: 'Only informed' },
     up: 'Move up', down: 'Move down', remove: 'Remove', who: 'Who', whoMany: 'Who (several groups: each one approves)', byWhat: 'Chosen by',

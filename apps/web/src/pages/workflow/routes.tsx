@@ -168,6 +168,8 @@ export function RouteEditor({ requestType, title, personFields = [], embedded }:
         ) : undefined}>
           <p className="text-sm text-fg-2">{d.origin === 'custom' ? fill(t.routes.isCustom, { n: fmt.num(d.version) }) : t.routes.isShipped} {t.routes.pinned}</p>
           {!canEdit && <div className="mt-2"><Alert tone="info">{t.routes.readOnly}</Alert></div>}
+          {/* PRC-07: an order split to stay under an amount threshold is caught only when the route asks for it */}
+          {requestType === 'procurement.purchase-order' && <div className="mt-2" data-split-hint><Alert tone="info">{t.routes.splitHint}</Alert></div>}
           {problems.length > 0 && dirty && <div className="mt-2"><Alert>{problems.join(' · ')}</Alert></div>}
         </Panel>
 

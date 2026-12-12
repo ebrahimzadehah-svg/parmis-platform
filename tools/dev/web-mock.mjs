@@ -291,7 +291,11 @@ const siteMeasure = () => ({
 let siteLastPut = null;
 let siteM = siteMeasure();
 
+/* workflow route settings: two request types with an empty route each (PRC-07 hint on purchase orders) */
+const wfDef = (rt) => { const d = { stages: [], thresholds: {}, options: { merge: false, same: false, allowSelfWhenNoOther: false } }; return { requestType: rt, name: rt, origin: 'shipped', version: 1, money: true, definition: d, shipped: d, history: [] }; };
 const routes = [
+  ['GET', /^\/workflow\/definitions$/, () => [200, { items: ['procurement.purchase-order', 'finance.payment-request'].map((rt) => ({ requestType: rt, name: rt, origin: 'shipped', version: 1 })) }]],
+  ['GET', /^\/workflow\/definitions\/[a-z.-]+$/, (u) => [200, wfDef(u.split('/').pop())]],
   ...corRoutes,
   ['GET', /^\/site\/projects\/[^/]+\/measurement$/, () => [200, siteM]],
   ['PUT', /^\/site\/projects\/[^/]+\/locations$/, (_u, raw) => { siteM = { ...siteM, locations: JSON.parse(raw || '{}').locations }; return [204, null]; }],
