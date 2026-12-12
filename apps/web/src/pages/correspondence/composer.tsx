@@ -162,7 +162,7 @@ function Composer({ places, letter, replyTo }: { places: Places; letter: Letter 
   const setL = (f: (l: LetterLayout) => LetterLayout) => { layoutTouched.current = true; setLayout((l) => cleanLayout(f(l), rtl ? 'rtl' : 'ltr')); setDirty(true); };
 
   return (
-    <section className="mx-auto w-full max-w-[1400px] px-3 pb-24 pt-4">
+    <section className="mx-auto w-full max-w-[1400px] px-3 pb-40 pt-4 md:pb-24">
       <style>{LETTER_CSS}</style>
       <div className="grid gap-4 xl:grid-cols-[22rem_minmax(0,1fr)]">
         {/* ---------------- the letter's details */}
@@ -213,8 +213,8 @@ function Composer({ places, letter, replyTo }: { places: Places; letter: Letter 
         <div className="min-w-0">
           <TextField label={C.subject} value={subject} onChange={(v) => { setSubject(v); setDirty(true); }} large />
           {editor && <Toolbar editor={editor} layout={L} setL={setL} rtl={rtl} />}
-          <div className="overflow-x-auto rounded-xl bg-surface-3/60 p-4 scroll-thin" data-page-scroller>
-            <div dir={rtl ? 'rtl' : 'ltr'} className="relative mx-auto bg-white text-black shadow-xl ring-1 ring-black/10" lang={letterLang}
+          <div className="overflow-x-auto rounded-xl bg-surface-3/60 p-4 scroll-thin max-sm:p-1" data-page-scroller>
+            <div dir={rtl ? 'rtl' : 'ltr'} className="relative mx-auto bg-white text-black shadow-xl ring-1 ring-black/10 max-sm:!min-h-0 max-sm:!w-full max-sm:!px-4 max-sm:!pb-6" lang={letterLang}
               style={{ width: '210mm', minHeight: '297mm', padding: `${L.margin.top}mm ${L.margin.side}mm ${L.margin.bottom}mm`, fontFamily: FONT_CSS[L.font], fontSize: `${L.size}pt`, lineHeight: L.lineHeight, ['--para-space' as string]: `${L.paraSpace}em` }} data-a4>
               <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between px-[12mm] pt-[8mm] text-[9pt] text-neutral-400" style={{ height: `${Math.max(L.margin.top - 6, 14)}mm` }} aria-hidden>
                 <span className="rounded border border-dashed border-neutral-300 px-2 py-1">{C.letterheadArea}</span>
@@ -235,12 +235,12 @@ function Composer({ places, letter, replyTo }: { places: Places; letter: Letter 
         </div>
       </div>
       {/* ---------------- the actions, always in reach (thumb on a phone) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-3 py-2 backdrop-blur">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-end gap-2">
-          {dirty && <Badge tone="warning" data-dirty>{C.unsaved}</Badge>}
-          <Button variant="ghost" size="lg" onClick={() => void showPreview()} disabled={!valid} data-preview><Eye className="size-4" />{C.previewPdf}</Button>
-          <Button variant="secondary" size="lg" onClick={() => void doSave()} disabled={!valid} data-save><Save className="size-4" />{C.saveDraft}</Button>
-          <Button size="lg" onClick={() => void doSave('submit')} disabled={!valid || !signer} data-save-submit title={!signer ? C.chooseSigner : undefined}><Send className="size-4" />{C.saveSubmit}</Button>
+      <div className="fixed inset-x-0 bottom-[calc(3.6rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-surface/95 px-3 py-2 backdrop-blur md:bottom-0" data-composer-actions>
+        <div className="mx-auto grid max-w-[1400px] grid-cols-3 items-center gap-2 sm:flex sm:justify-end [&_button]:min-w-0 [&_button]:max-sm:px-2 [&_button]:max-sm:text-xs">
+          {dirty && <span className="max-sm:hidden"><Badge tone="warning" data-dirty>{C.unsaved}</Badge></span>}
+          <Button variant="ghost" size="lg" onClick={() => void showPreview()} disabled={!valid} data-preview><Eye className="size-4 shrink-0" /><span className="truncate max-sm:hidden">{C.previewPdf}</span><span className="truncate sm:hidden">{C.previewShort}</span></Button>
+          <Button variant="secondary" size="lg" onClick={() => void doSave()} disabled={!valid} data-save><Save className="size-4 shrink-0" /><span className="truncate max-sm:hidden">{C.saveDraft}</span><span className="truncate sm:hidden">{C.saveShort}</span></Button>
+          <Button size="lg" onClick={() => void doSave('submit')} disabled={!valid || !signer} data-save-submit title={!signer ? C.chooseSigner : undefined}><Send className="size-4 shrink-0" /><span className="truncate max-sm:hidden">{C.saveSubmit}</span><span className="truncate sm:hidden">{C.submitShort}</span></Button>
         </div>
       </div>
       {preview && <FormDialog open wide onOpenChange={(o) => { if (!o) setPreview(null); }} title={C.previewPdf} description={C.previewHelp} submitLabel={t.common.close} onSubmit={async () => setPreview(null)}>

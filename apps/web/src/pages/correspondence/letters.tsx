@@ -23,20 +23,23 @@ const BOXES = ['action', 'sign', 'drafts', 'dispatch', 'awaiting-us', 'awaiting-
 type People = { items: { userId: string; displayName: string | null }[] };
 export const usePeopleList = () => useResource((signal) => api<People>('GET', '/company-core/people', { signal }), [], ['members']);
 
+/* a separator that never stands next to Persian digits looking like a zero (۰): the Persian comma in Persian */
+export const sepOf = (lang: string) => (lang === 'fa' ? '، ' : ' · ');
 export function CourtChip({ l }: { l: Pick<LetterSummary, 'reply' | 'dueOn'> }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
+  const sep = sepOf(lang);
   const C = t.cor;
   const r = l.reply;
   if (r.status === 'none') return null;
   if (r.status === 'answered') return <span data-court="answered"><Badge tone="success"><CheckCircle2 className="size-3" />{C.court.answered}</Badge></span>;
   const who = r.court === 'us' ? C.court.us : C.court.them;
   const when = r.daysLeft === null ? '' : r.overdue ? fill(C.court.late, { n: fmt.num(-r.daysLeft) }) : fill(C.court.left, { n: fmt.num(r.daysLeft) });
-  return <span data-court={r.court} data-overdue={r.overdue || undefined}><Badge tone={r.overdue ? 'danger' : r.daysLeft !== null && r.daysLeft <= 2 ? 'warning' : 'info'}>{r.overdue && <AlarmClock className="size-3" aria-hidden />}{r.status === 'partial' ? `${C.court.partial} · ` : ''}{who}{when ? ` · ${when}` : ''}</Badge></span>;
+  return <span data-court={r.court} data-overdue={r.overdue || undefined}><Badge tone={r.overdue ? 'danger' : r.daysLeft !== null && r.daysLeft <= 2 ? 'warning' : 'info'}>{r.overdue && <AlarmClock className="size-3" aria-hidden />}{r.status === 'partial' ? `${C.court.partial}${sep}` : ''}{who}{when ? `${sep}${when}` : ''}</Badge></span>;
 }
 
 /* ---------------------------------------------------------------- kartable and register */
 export function CorrespondencePage() {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const C = t.cor;
   const [box, setBox] = useState<'all' | (typeof BOXES)[number]>('all');
   const [dir, setDir] = useState<'all' | 'out' | 'in' | 'internal'>('all');
@@ -65,8 +68,8 @@ export function CorrespondencePage() {
             <Button size="lg" variant="ghost" onClick={() => navigate('/correspondence/settings')} data-settings aria-label={C.settings.title}><Settings2 className="size-4" /><span className="max-sm:hidden">{C.settings.title}</span></Button>
           </div>
         </header>
-        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7" data-boxes>
-          {BOXES.map((b) => <div key={b} data-box={b} data-active={box === b || undefined} className={cn('rounded-xl', box === b && 'ring-2 ring-accent')}><KpiTile label={C.boxes[b]} value={fmt.num(r.data?.counts[b] ?? 0)} tone={b === 'overdue' && (r.data?.counts[b] ?? 0) > 0 ? 'danger' : undefined} onClick={() => setBox(box === b ? 'all' : b)} /></div>)}
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-7" data-boxes>
+          {BOXES.map((b) => <div key={b} data-box={b} data-active={box === b || undefined} className={cn('flex rounded-xl [&>*]:w-full', box === b && 'ring-2 ring-accent')}><KpiTile label={C.boxes[b]} value={fmt.num(r.data?.counts[b] ?? 0)} tone={b === 'overdue' && (r.data?.counts[b] ?? 0) > 0 ? 'danger' : undefined} onClick={() => setBox(box === b ? 'all' : b)} /></div>)}
         </div>
         <Panel flush>
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
@@ -83,7 +86,19 @@ export function CorrespondencePage() {
               {canWrite && !needle && box === 'all' && <Button onClick={() => navigate('/correspondence/new')}><Plus className="size-4" />{C.newLetter}</Button>}
             </EmptyState>
           ) : (
-            <div className="overflow-x-auto scroll-thin">
+            <>
+            <ul className="divide-y divide-line sm:hidden" data-register-cards>{d.items.map((l) => {
+              const Icon = DIR_ICON[l.direction];
+              const party = l.direction === 'in' ? l.from[0] : l.to[0];
+              return (
+                <li key={l.id}><a href={`#/correspondence/${l.id}`} className="flex flex-col gap-1 px-3 py-3 active:bg-surface-2" data-letter-card={l.number ?? l.id}>
+                  <span className="flex items-center gap-1.5 text-xs"><Icon className="size-3.5 text-fg-2" aria-label={C.dirs[l.direction]} /><bdi dir="ltr" className="num font-medium">{l.number ?? C.states.draft}</bdi><span className="num ms-auto text-fg-2">{fmt.date(l.numberOn ?? l.createdAt.slice(0, 10))}</span></span>
+                  <span className="flex items-center gap-1.5 text-sm">{l.classification !== 'normal' && <Lock className="size-3 shrink-0 text-danger" aria-label={C.classes[l.classification]} />}<span className="line-clamp-2"><bdi>{l.subject ?? C.hidden}</bdi></span></span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-2">{party ? (party.organization ?? party.name) : ''}<Badge tone={STATE_TONE[l.state] ?? 'neutral'}>{C.states[l.state]}</Badge><CourtChip l={l} /></span>
+                </a></li>
+              );
+            })}</ul>
+            <div className="hidden overflow-x-auto scroll-thin sm:block">
               <table className="w-full min-w-[820px] text-sm" data-register-table>
                 <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{C.cols.number}</th><th>{C.cols.date}</th><th>{C.cols.subject}</th><th>{C.cols.party}</th><th>{C.cols.court}</th><th>{C.cols.state}</th></tr></thead>
                 <tbody className="divide-y divide-line">{d.items.map((l) => {
@@ -95,7 +110,7 @@ export function CorrespondencePage() {
                         <a href={`#/correspondence/${l.id}`} onClick={(e) => e.stopPropagation()} className="num text-xs font-medium hover:underline"><bdi dir="ltr">{l.number ?? C.states.draft}</bdi></a></span></td>
                       <td className="num whitespace-nowrap text-xs">{fmt.date(l.numberOn ?? l.createdAt.slice(0, 10))}</td>
                       <td className="max-w-[360px]"><span className="flex items-center gap-1.5">{l.classification !== 'normal' && <Lock className="size-3 shrink-0 text-danger" aria-label={C.classes[l.classification]} />}<span className="truncate"><bdi>{l.subject ?? C.hidden}</bdi></span></span>
-                        <span className="block text-2xs text-fg-2">{C.kinds[l.kind as keyof typeof C.kinds] ?? l.kind}{l.senderRef ? <> · <bdi dir="ltr">{l.senderRef}</bdi></> : null}</span></td>
+                        <span className="block text-2xs text-fg-2">{C.kinds[l.kind as keyof typeof C.kinds] ?? l.kind}{l.senderRef ? <>{sepOf(lang)}<bdi dir="ltr">{l.senderRef}</bdi></> : null}</span></td>
                       <td className="max-w-[200px] truncate text-xs">{party ? (party.organization ?? party.name) : '—'}</td>
                       <td><CourtChip l={l} />{l.referralDue && <span className="ms-1 text-2xs text-fg-2">{C.referralDue} {fmt.date(l.referralDue)}</span>}</td>
                       <td><Badge tone={STATE_TONE[l.state] ?? 'neutral'}>{C.states[l.state]}</Badge></td>
@@ -104,6 +119,7 @@ export function CorrespondencePage() {
                 })}</tbody>
               </table>
             </div>
+            </>
           )}</Loaded>
         </Panel>
       </section>
@@ -306,7 +322,7 @@ export function LetterPage({ id }: { id: string }) {
                       {l.from.length > 0 && <div><dt className="text-2xs text-fg-2">{C.fromLabel}</dt><dd>{l.from.map((p) => <div key={p.name}>{p.name}{p.organization && <span className="text-fg-2"> · {p.organization}</span>}</div>)}</dd></div>}
                       {l.to.length > 0 && <div><dt className="text-2xs text-fg-2">{C.toLabel}</dt><dd>{l.to.map((p, i) => <div key={i} className="flex items-center gap-1">{p.title ? `${p.title} ` : ''}{p.name}{p.organization && <span className="text-fg-2"> · {p.organization}</span>}{p.answerRequired && l.replyRequired && <Badge tone={p.answered ? 'success' : 'neutral'}>{p.answered ? C.court.answered : C.court.waiting}</Badge>}</div>)}</dd></div>}
                       {l.cc.length > 0 && <div><dt className="text-2xs text-fg-2">{C.ccLabel}</dt><dd>{l.cc.map((p, i) => <div key={i}>{p.name}{p.organization && <span className="text-fg-2"> · {p.organization}</span>}</div>)}</dd></div>}
-                      {l.senderRef && <div><dt className="text-2xs text-fg-2">{C.senderRef}</dt><dd><bdi dir="ltr">{l.senderRef}</bdi>{l.senderDate && <span className="text-fg-2"> · {fmt.date(l.senderDate)}</span>}</dd></div>}
+                      {l.senderRef && <div><dt className="text-2xs text-fg-2">{C.senderRef}</dt><dd><bdi dir="ltr">{l.senderRef}</bdi>{l.senderDate && <span className="text-fg-2">{sepOf(lang)}{fmt.date(l.senderDate)}</span>}</dd></div>}
                     </dl>
                   </Panel>
                   {((l.links?.length ?? 0) > 0 || (l.backlinks?.length ?? 0) > 0) && <Panel title={C.thread}><ul className="flex flex-col gap-1.5 text-sm" data-thread>
@@ -320,7 +336,7 @@ export function LetterPage({ id }: { id: string }) {
                       {x.state === 'open' && x.to.id === ready.user.id && <RefDone id={x.id} />}
                     </li>))}</ul></Panel>}
                   {(l.files?.length ?? 0) > 0 && <Panel title={C.files}><ul className="flex flex-col gap-1 text-sm" data-letter-files>{l.files!.map((f) => (
-                    <li key={f.id} className="flex items-center gap-2"><FileText className="size-3.5 text-fg-2" /><button type="button" className="min-w-0 flex-1 truncate text-start text-accent hover:underline" onClick={() => void fetchBytes(`/correspondence/letters/${id}/files/${f.id}`).then((b) => saveBlob(b, f.name), (z) => toast(errorText(t, z) ?? '', 'danger'))}>{f.name}</button><span className="text-2xs text-fg-2">{C.roles[f.role as keyof typeof C.roles] ?? f.role} · {sizeText(f.size, lang)}</span></li>))}</ul></Panel>}
+                    <li key={f.id} className="flex items-center gap-2"><FileText className="size-3.5 text-fg-2" /><button type="button" className="min-w-0 flex-1 truncate text-start text-accent hover:underline" onClick={() => void fetchBytes(`/correspondence/letters/${id}/files/${f.id}`).then((b) => saveBlob(b, f.name), (z) => toast(errorText(t, z) ?? '', 'danger'))}>{f.name}</button><span className="text-2xs text-fg-2">{C.roles[f.role as keyof typeof C.roles] ?? f.role}{sepOf(lang)}{sizeText(f.size, lang)}</span></li>))}</ul></Panel>}
                   {(l.dispatches?.length ?? 0) > 0 && <Panel title={C.dispatches}><ul className="flex flex-col gap-1.5 text-sm" data-dispatches>{l.dispatches!.map((d) => (
                     <li key={d.id}><Badge tone="info">{C.methods[d.method as keyof typeof C.methods]}</Badge> <span className="num">{fmt.date(d.sentOn)}</span> {d.recipients && <span className="text-fg-2">{d.recipients}</span>}{d.tracking && <span className="text-fg-2"> · {C.tracking} <bdi dir="ltr">{d.tracking}</bdi></span>}
                       {d.delivered === false && <span className="block text-2xs text-warning" data-mail-logged>{C.mailLogged}</span>}</li>))}</ul></Panel>}

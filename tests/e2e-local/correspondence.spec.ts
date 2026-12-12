@@ -189,3 +189,24 @@ test('settings: a yearly pattern without the year is refused before saving; the 
   await page.locator('[data-lh-preview]').click();
   await expect(page.getByRole('dialog').locator('[data-pdf-page="1"]')).toBeVisible();
 });
+
+test('on a phone (390 px): no sideways scroll; the register is cards; the composer page fits and its actions stay above the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+  await page.goto('/?lang=fa#/correspondence');
+  await expect(page.locator('[data-letter-card="A-OUT-1405-0001"]')).toBeVisible();
+  await expect(page.locator('[data-register-table]')).toBeHidden();
+  expect(await noOverflow()).toBe(true);
+  /* the separator next to Persian digits is the Persian comma, never a dot that reads as a zero */
+  await expect(page.locator('[data-letter-card="A-IN-1405-0001"] [data-court="us"]')).toContainText('نوبت ما، ۲ روز مانده');
+  await page.goto(`/?lang=fa#/correspondence/${DRAFT}/edit`);
+  await expect(page.locator('[data-letter-editor]')).toBeVisible();
+  expect(await noOverflow()).toBe(true);
+  const bar = await page.locator('[data-composer-actions]').boundingBox();
+  const menu = await page.getByRole('navigation').last().boundingBox();
+  expect(bar && menu && bar.y + bar.height <= menu.y + 1).toBe(true);
+  await expect(page.locator('[data-save]')).toBeInViewport();
+  await page.goto(`/?lang=fa#/correspondence/${INC}`);
+  await expect(page.locator('[data-pdf-page="1"]')).toBeVisible();
+  expect(await noOverflow()).toBe(true);
+});
