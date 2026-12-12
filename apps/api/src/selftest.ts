@@ -3522,7 +3522,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         /* audit RV-01: while the mirror stands, the original is marked reversed and a hand reversal in the ledger is refused */
         const orig = await fin.voucher(ctxOf(pm), booked.voucherId);
         const byHand = await slug(fin.step(ctxOf(pm), booked.voucherId, 'reverse', null, orig.version));
-        record('finance: a voucher reversed by its module is marked reversed, and the ledger refuses to reverse it again (RV-01)',
+        record('finance: a voucher reversed by its module is marked reversed, and the ledger refuses to reverse it again (RV-01, DEF-153)',
           orig.reversedById === rv.voucherId && rvV?.reversesId === booked.voucherId && byHand === 'invalid-state', JSON.stringify({ reversedBy: orig.reversedById, reverses: rvV?.reversesId, byHand }));
         /* the mirror is left as a draft and voided at once, so the bank statement checks below see the fee as before */
         if (rv.voucherId) await fin.reverseVoucher(tdbR, ctxOf(rep2), le, rep2, rv.voucherId, { sourceModule: 'selftest', sourceType: 'reversal-void', sourceKey: `void-${rv.voucherId}`, date: '2026-05-31' });
