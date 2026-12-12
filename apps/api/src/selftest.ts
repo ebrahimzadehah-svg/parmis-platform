@@ -3519,8 +3519,14 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         record('finance: reverseVoucher mirrors a posted voucher exactly (fee Cr 50,000, bank Dr 50,000), once per source',
           !!rv.voucherId && again.voucherId === rv.voucherId && rvV?.lines.map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join() === '111001:50000:0,621002:0:50000',
           JSON.stringify({ rv, again: again.voucherId, lines: rvV?.lines.map((l) => `${l.account}:${l.debit}:${l.credit}`) }));
+        /* audit RV-01: while the mirror stands, the original is marked reversed and a hand reversal in the ledger is refused */
+        const orig = await fin.voucher(ctxOf(pm), booked.voucherId);
+        const byHand = await slug(fin.step(ctxOf(pm), booked.voucherId, 'reverse', null, orig.version));
+        record('finance: a voucher reversed by its module is marked reversed, and the ledger refuses to reverse it again (RV-01)',
+          orig.reversedById === rv.voucherId && rvV?.reversesId === booked.voucherId && byHand === 'invalid-state', JSON.stringify({ reversedBy: orig.reversedById, reverses: rvV?.reversesId, byHand }));
         /* the mirror is left as a draft and voided at once, so the bank statement checks below see the fee as before */
         if (rv.voucherId) await fin.reverseVoucher(tdbR, ctxOf(rep2), le, rep2, rv.voucherId, { sourceModule: 'selftest', sourceType: 'reversal-void', sourceKey: `void-${rv.voucherId}`, date: '2026-05-31' });
+        record('finance: voiding the unposted mirror frees its original again (RV-01)', (await fin.voucher(ctxOf(pm), booked.voucherId)).reversedById === null);
       }
       await br.autoMatchNow(ctxOf(rep2), le, b01.id);
       const rec4 = await br.reconciliation(ctxOf(rep2), le, b01.id, '2026-05-31', null);

@@ -332,6 +332,7 @@ export class FinanceService {
     if (!v) throw new ProblemException(404, 'not-found', 'Not a voucher of this legal entity');
     if (v.state === 'void') return { voucherId: null, voided: true };
     if (v.state !== 'posted') {
+      if (v.reverses_id) await trx.updateTable('fin_vouchers').set({ reversed_by_id: null }).where('id', '=', v.reverses_id).where('reversed_by_id', '=', v.id).execute();
       await trx.updateTable('fin_vouchers').set((eb) => ({ state: 'void', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
       await this.audit.record(trx, ctx, { action: 'finance.voucher.voided', objectModule: 'finance', objectType: 'voucher', objectId: voucherId, changes: { source: `${e.sourceModule}:${e.sourceType}:${e.sourceKey}` } });
       return { voucherId: null, voided: true };
@@ -340,6 +341,11 @@ export class FinanceService {
     const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', v.id).orderBy('seq').execute() as Row[];
     const id = await this.systemVoucher(trx, ctx, le, me, { date: e.date, description: e.description ?? `↺ ${v.description ?? ''}`.slice(0, 1000), reference: v.reference ?? null, sourceModule: e.sourceModule, sourceType: e.sourceType, sourceKey: e.sourceKey,
       lines: lines.map((l) => ({ account: l.account as string, details: [l.d1 ?? null, l.d2 ?? null, l.d3 ?? null, l.d4 ?? null], debit: String(l.credit), credit: String(l.debit), currency: l.currency ?? null, fxAmount: l.fx_amount === null || l.fx_amount === undefined ? null : String(l.fx_amount), rate: l.rate === null || l.rate === undefined ? null : String(l.rate), description: l.description ?? null })) });
+    /* audit RV-01: the original is marked reversed at once, so a hand reversal in the ledger is refused (no double
+       reversal), and the mirror names what it reverses */
+    await trx.updateTable('fin_vouchers').set({ kind: 'reversal', reverses_id: v.id }).where('id', '=', toBin(id)).execute();
+    await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(id), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+    await this.audit.record(trx, ctx, { action: 'finance.voucher.mirrored', objectModule: 'finance', objectType: 'voucher', objectId: voucherId, changes: { reversal: id, source: `${e.sourceModule}:${e.sourceType}:${e.sourceKey}` } });
     return { voucherId: id, voided: false };
   }
 
@@ -521,6 +527,8 @@ export class FinanceService {
         await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(reversalId!), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
       } else {
         const to = voucherTarget(step);
+        /* a mirror of reverseVoucher voided before posting frees its original again (audit RV-01) */
+        if (to === 'void' && v.reverses_id) await trx.updateTable('fin_vouchers').set({ reversed_by_id: null }).where('id', '=', v.reverses_id).where('reversed_by_id', '=', v.id).execute();
         await trx.updateTable('fin_vouchers').set((eb) => ({ state: to, ...(step === 'check' ? { checked_by: toBin(r.me), checked_at: now } : step === 'uncheck' ? { checked_by: null, checked_at: null } : {}), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
       }
       await this.audit.record(trx, ctx, { action: `finance.voucher.${step}`, objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, from: v.state, number, reversal: reversalId, note } });
