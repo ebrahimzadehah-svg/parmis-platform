@@ -18,4 +18,15 @@ describe('opening balances pasted from a sheet (GL-20)', () => {
     expect(r.issues).toEqual([{ row: 1, issue: 'both-sides' }, { row: 2, issue: 'account' }, { row: 3, issue: 'amount' }, { row: 4, issue: 'columns' }]);
     expect(r.lines.map((l) => l.account)).toEqual(['111004']);
   });
+  /* audit A-05: a French paste was read 100 times too large */
+  it('reads a French book with a decimal comma and space thousands, and reports a dot as ambiguous', () => {
+    const r = parseOpeningPaste('411000;1234,56;0\n101000;0;1234,56\n512000\t1\u00a0234,5\t\n401000;1.234;0', 'fr');
+    expect(r.lines.map((l) => [l.account, l.debit, l.credit])).toEqual([['411000', '1234.56', '0'], ['101000', '0', '1234.56'], ['512000', '1234.5', '0']]);
+    expect(r.issues).toEqual([{ row: 4, issue: 'amount' }]);
+  });
+  it('in an Iranian book a comma followed by one or two digits at the end is reported, not read as thousands', () => {
+    const r = parseOpeningPaste('411000;1234,56;0\n101000;0;1,234,567', 'ir');
+    expect(r.issues).toEqual([{ row: 1, issue: 'amount' }]);
+    expect(r.lines.map((l) => l.credit)).toEqual(['1234567']);
+  });
 });

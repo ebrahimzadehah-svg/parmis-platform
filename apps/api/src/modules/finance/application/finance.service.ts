@@ -332,19 +332,21 @@ export class FinanceService {
     if (!v) throw new ProblemException(404, 'not-found', 'Not a voucher of this legal entity');
     if (v.state === 'void') return { voucherId: null, voided: true };
     if (v.state !== 'posted') {
-      if (v.reverses_id) await trx.updateTable('fin_vouchers').set({ reversed_by_id: null }).where('id', '=', v.reverses_id).where('reversed_by_id', '=', v.id).execute();
+      if (v.reverses_id) await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: null, version: eb('version', '+', 1) })).where('id', '=', v.reverses_id).where('reversed_by_id', '=', v.id).execute();
       await trx.updateTable('fin_vouchers').set((eb) => ({ state: 'void', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
       await this.audit.record(trx, ctx, { action: 'finance.voucher.voided', objectModule: 'finance', objectType: 'voucher', objectId: voucherId, changes: { source: `${e.sourceModule}:${e.sourceType}:${e.sourceKey}` } });
       return { voucherId: null, voided: true };
     }
     if (v.reversed_by_id) throw new ProblemException(409, 'invalid-state', 'This voucher is reversed already');
+    if (v.source_type === 'year-end') throw new ProblemException(409, 'invalid-state', 'A year-end voucher is corrected by a corrective voucher, not reversed');
     const lines = await trx.selectFrom('fin_voucher_lines').selectAll().where('voucher_id', '=', v.id).orderBy('seq').execute() as Row[];
     const id = await this.systemVoucher(trx, ctx, le, me, { date: e.date, description: e.description ?? `↺ ${v.description ?? ''}`.slice(0, 1000), reference: v.reference ?? null, sourceModule: e.sourceModule, sourceType: e.sourceType, sourceKey: e.sourceKey,
       lines: lines.map((l) => ({ account: l.account as string, details: [l.d1 ?? null, l.d2 ?? null, l.d3 ?? null, l.d4 ?? null], debit: String(l.credit), credit: String(l.debit), currency: l.currency ?? null, fxAmount: l.fx_amount === null || l.fx_amount === undefined ? null : String(l.fx_amount), rate: l.rate === null || l.rate === undefined ? null : String(l.rate), description: l.description ?? null })) });
     /* audit RV-01: the original is marked reversed at once, so a hand reversal in the ledger is refused (no double
        reversal), and the mirror names what it reverses */
     await trx.updateTable('fin_vouchers').set({ kind: 'reversal', reverses_id: v.id }).where('id', '=', toBin(id)).execute();
-    await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(id), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+    const marked = await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(id), version: eb('version', '+', 1) })).where('id', '=', v.id).where('reversed_by_id', 'is', null).where('state', '=', 'posted').executeTakeFirst();
+    if (Number(marked.numUpdatedRows) !== 1) throw new ProblemException(409, 'invalid-state', 'This voucher is reversed already');
     await this.audit.record(trx, ctx, { action: 'finance.voucher.mirrored', objectModule: 'finance', objectType: 'voucher', objectId: voucherId, changes: { reversal: id, source: `${e.sourceModule}:${e.sourceType}:${e.sourceKey}` } });
     return { voucherId: id, voided: false };
   }
@@ -431,7 +433,7 @@ export class FinanceService {
       if (v && v.state !== 'draft' && v.state !== 'note' && v.state !== 'void') throw new ProblemException(409, 'opening-locked', 'The opening voucher is checked or posted; reverse it to change it');
       if (v && v.state !== 'void') {
         const hist = JSON.stringify([...json<unknown[]>(v.history, []), { at: new Date().toISOString(), by: r.me, step: 'draft', note: 'opening balances replaced' }].slice(-60));
-        await trx.updateTable('fin_vouchers').set((eb) => ({ total: check.debit, history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+        await trx.updateTable('fin_vouchers').set((eb) => ({ total: check.debit, history: hist, editors: JSON.stringify([...new Set([...json<string[]>(v.editors, []), r.me])].slice(-20)), updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
         await this.insertLines(trx, fromBin(v.id), le, lines);
         await this.audit.record(trx, ctx, { action: 'finance.opening.changed', objectModule: 'finance', objectType: 'voucher', objectId: fromBin(v.id), changes: { entity: le, total: check.debit, lines: lines.length } });
         return { id: fromBin(v.id) };
@@ -478,7 +480,13 @@ export class FinanceService {
     if (fromBin(y.id) !== fromBin(v.fiscal_year_id)) throw invalid('A voucher stays in its fiscal year', 'date');
     if (y.state === 'closed') throw new ProblemException(409, 'year-closed', 'The fiscal year of this date is closed');
     await r.db.transaction().execute(async (trx) => {
-      await trx.updateTable('fin_vouchers').set((eb) => ({ date: b.date, description: b.description ?? null, reference: b.reference ?? null, total: check.debit, updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+      /* A-02: the voucher is locked and re-checked here; the checks above were on a row read before */
+      const cur = await trx.selectFrom('fin_vouchers').select(['state', 'version', 'editors']).where('id', '=', v.id).forUpdate().executeTakeFirst();
+      if (!cur || Number(cur.version) !== Number(v.version) || (cur.state !== 'note' && cur.state !== 'draft')) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+      /* A-03: who changed the lines counts as their author for the self-posting rule */
+      const editors = [...new Set([...json<string[]>(cur.editors, []), r.me])].slice(-20);
+      const u = await trx.updateTable('fin_vouchers').set((eb) => ({ date: b.date, description: b.description ?? null, reference: b.reference ?? null, total: check.debit, editors: JSON.stringify(editors), updated_by: toBin(r.me), updated_at: instant(new Date()), version: eb('version', '+', 1) })).where('id', '=', v.id).where('version', '=', Number(v.version)).executeTakeFirst();
+      if (Number(u.numUpdatedRows) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       await this.insertLines(trx, id, le, lines);
       await this.audit.record(trx, ctx, { action: 'finance.voucher.changed', objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { total: check.debit, lines: lines.length } });
     });
@@ -497,22 +505,30 @@ export class FinanceService {
     const closingOk = v.kind === 'closing' && (own as { y?: { state: string } }).y?.state === 'open' && step !== 'reverse';
     const open = own.open || todayOpen || closingOk;
     const date = own.open ? day(v.date)! : today;
-    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: fromBin(v.author) === r.me && !((v.kind === 'closing' || v.kind === 'opening') && v.source_type === 'year-end'), post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' });
+    const issue = checkVoucherStep(step, { state: v.state as VoucherState, author: (fromBin(v.author) === r.me || json<string[]>(v.editors, []).includes(r.me)) && !((v.kind === 'closing' || v.kind === 'opening') && v.source_type === 'year-end'), post: r.post, write: r.write, independent: await this.independent(r.db), periodOpen: open, valid, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' });
     if (issue === 'not-allowed') throw denied(step === 'post' || step === 'reverse' ? 'Posting needs the right to post vouchers' : 'Writing vouchers');
     if (issue === 'self-posting') throw denied('Someone other than its author posts it');
     if (issue === 'period') throw new ProblemException(409, 'period-closed', 'The period of this voucher is closed');
     if (issue === 'invalid') await this.validate(r.db, le, lines, book, true);
     if (issue) throw state(`"${step}" is not possible from "${v.state}"`);
     if (step === 'reverse' && v.reversed_by_id) throw state('This voucher is already reversed');
+    /* A-06: the year-end vouchers are corrected by a corrective voucher, never reversed (ADR-071) */
+    if (step === 'reverse' && v.source_type === 'year-end') throw state('A year-end voucher is corrected by a corrective voucher, not reversed');
     const now = instant(new Date());
     return r.db.transaction().execute(async (trx) => {
+      /* A-01/A-02: lock the voucher and re-check it here; every write raises its version, so the same version means the
+         checks above still hold. Every update below is guarded and must change exactly one row, else nothing is kept. */
+      const cur = await trx.selectFrom('fin_vouchers').select(['state', 'version', 'reversed_by_id']).where('id', '=', v.id).forUpdate().executeTakeFirst();
+      if (!cur || Number(cur.version) !== Number(v.version) || cur.state !== v.state) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+      if (step === 'reverse' && cur.reversed_by_id) throw state('This voucher is already reversed');
+      const one = (x: { numUpdatedRows: bigint }) => { if (Number(x.numUpdatedRows) !== 1) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile'); };
       let number: number | null = null; let reversalId: string | null = null;
       const hist = JSON.stringify([...json<unknown[]>(v.history, []), { at: new Date().toISOString(), by: r.me, step, note }].slice(-60));
       if (step === 'post') {
         const fy = await trx.selectFrom('fin_fiscal_years').select(['id', 'last_number']).where('id', '=', v.fiscal_year_id).forUpdate().executeTakeFirst();
         number = Number(fy!.last_number) + 1;
         await trx.updateTable('fin_fiscal_years').set({ last_number: number }).where('id', '=', v.fiscal_year_id).execute();
-        await trx.updateTable('fin_vouchers').set((eb) => ({ state: 'posted', number, posted_by: toBin(r.me), posted_at: now, history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).where('state', '=', 'checked').execute();
+        await trx.updateTable('fin_vouchers').set((eb) => ({ state: 'posted', number, posted_by: toBin(r.me), posted_at: now, history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).where('state', '=', 'checked').where('version', '=', Number(v.version)).executeTakeFirst().then(one);
       } else if (step === 'reverse') {
         /* the reversal is a new posted voucher dated in an open period (the original's date if open, else today) */
         const rdate = date;
@@ -524,12 +540,12 @@ export class FinanceService {
         await trx.updateTable('fin_fiscal_years').set({ last_number: number, last_draft: Number(fy!.last_draft) + 1 }).where('id', '=', ry.y.id).execute();
         await trx.insertInto('fin_vouchers').values({ id: toBin(reversalId), legal_entity_id: toBin(le), fiscal_year_id: ry.y.id, number, draft_no: Number(fy!.last_draft) + 1, date: rdate, description: `↺ ${v.description ?? ''}`.slice(0, 1000), reference: v.number ? String(v.number) : null, state: 'posted', kind: 'reversal', reverses_id: v.id, author: toBin(r.me), posted_by: toBin(r.me), posted_at: now, total: v.total, history: JSON.stringify([{ at: new Date().toISOString(), by: r.me, step: 'reverse', note }]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
         await this.insertLines(trx, reversalId, le, reverseLines(lines));
-        await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(reversalId!), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+        await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: toBin(reversalId!), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).where('state', '=', 'posted').where('reversed_by_id', 'is', null).where('version', '=', Number(v.version)).executeTakeFirst().then(one);
       } else {
         const to = voucherTarget(step);
         /* a mirror of reverseVoucher voided before posting frees its original again (audit RV-01) */
-        if (to === 'void' && v.reverses_id) await trx.updateTable('fin_vouchers').set({ reversed_by_id: null }).where('id', '=', v.reverses_id).where('reversed_by_id', '=', v.id).execute();
-        await trx.updateTable('fin_vouchers').set((eb) => ({ state: to, ...(step === 'check' ? { checked_by: toBin(r.me), checked_at: now } : step === 'uncheck' ? { checked_by: null, checked_at: null } : {}), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).execute();
+        if (to === 'void' && v.reverses_id) await trx.updateTable('fin_vouchers').set((eb) => ({ reversed_by_id: null, version: eb('version', '+', 1) })).where('id', '=', v.reverses_id).where('reversed_by_id', '=', v.id).execute();
+        await trx.updateTable('fin_vouchers').set((eb) => ({ state: to, ...(step === 'check' ? { checked_by: toBin(r.me), checked_at: now } : step === 'uncheck' ? { checked_by: null, checked_at: null } : {}), history: hist, updated_by: toBin(r.me), updated_at: now, version: eb('version', '+', 1) })).where('id', '=', v.id).where('state', '=', v.state).where('version', '=', Number(v.version)).executeTakeFirst().then(one);
       }
       await this.audit.record(trx, ctx, { action: `finance.voucher.${step}`, objectModule: 'finance', objectType: 'voucher', objectId: id, changes: { entity: le, from: v.state, number, reversal: reversalId, note } });
       return { number, reversalId };
@@ -547,8 +563,8 @@ export class FinanceService {
     const accounts = await this.accountsMap(r.db, le);
     const { open } = await this.yearAt(r.db, le, day(v.date)!).catch(() => ({ open: false }));
     const independent = await this.independent(r.db);
-    const author = fromBin(v.author) === r.me;
-    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open, valid: true, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' }) === null && !(s === 'reverse' && v.reversed_by_id));
+    const author = fromBin(v.author) === r.me || json<string[]>(v.editors, []).includes(r.me);
+    const steps = (['draft', 'check', 'uncheck', 'post', 'reverse', 'void'] as const).filter((s) => checkVoucherStep(s, { state: v.state as VoucherState, author, post: r.post, write: r.write, independent, periodOpen: open, valid: true, system: v.kind !== 'manual' && v.source_type !== 'opening-wizard' }) === null && !(s === 'reverse' && (v.reversed_by_id || v.source_type === 'year-end')));
     return {
       id, entity: r.entity, book, number: v.number === null ? null : Number(v.number), draftNo: Number(v.draft_no), date: day(v.date)!, description: v.description ?? null, reference: v.reference ?? null, state: v.state as VoucherState, kind: v.kind as string,
       reversesId: v.reverses_id ? fromBin(v.reverses_id) : null, reversedById: v.reversed_by_id ? fromBin(v.reversed_by_id) : null, author: fromBin(v.author), checkedBy: v.checked_by ? fromBin(v.checked_by) : null, postedBy: v.posted_by ? fromBin(v.posted_by) : null, postedAt: iso(v.posted_at),
@@ -618,10 +634,11 @@ export class FinanceService {
 
   /* ---------------------------------------------------------------- reports (posted lines only) */
   private async posted(db: Kysely<any>, le: string, to: string, closingFrom: string | null = null): Promise<PostedLine[]> {
-    const rows = (await db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').select(['l.account', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'v.date', 'v.kind'])
+    const rows = (await db.selectFrom('fin_voucher_lines as l').innerJoin('fin_vouchers as v', 'v.id', 'l.voucher_id').select(['l.account', 'l.debit', 'l.credit', 'l.d1', 'l.d2', 'l.d3', 'l.d4', 'v.date', 'v.kind', 'v.source_type'])
       .where('l.legal_entity_id', '=', toBin(le)).where('v.state', '=', 'posted').where('v.date', '<=', to).execute())
-      /* ADR-071: the closing vouchers of the period shown are left out, so its result is not shown as zero */
-      .filter((x) => !(closingFrom && x.kind === 'closing' && day(x.date)! >= closingFrom));
+      /* ADR-071: the closing vouchers of the period shown are left out, so its result is not shown as zero; A-04: so is
+         the next year's year-end opening voucher inside the range, which mirrors them (else every balance counts twice) */
+      .filter((x) => !(closingFrom && ((x.kind === 'closing' && day(x.date)! >= closingFrom) || (x.kind === 'opening' && x.source_type === 'year-end' && day(x.date)! > closingFrom))));
     return rows.map((x) => ({ account: x.account, date: day(x.date)!, debit: num(x.debit).toString(), credit: num(x.credit).toString(), details: [x.d1, x.d2, x.d3, x.d4] }));
   }
   async trial(ctx: RequestContext, le: string, q: { from: string; to: string; level?: number; detail?: number }) {

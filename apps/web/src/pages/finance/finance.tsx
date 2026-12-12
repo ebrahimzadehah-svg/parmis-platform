@@ -332,7 +332,7 @@ function Opening({ e, book }: { e: Entity; book: Book }) {
   const set = (i: number, p: Partial<OpeningRow>) => setRows(shown.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const dr = shown.reduce((n, x) => n.plus(D(x.debit)), new Decimal(0));
   const cr = shown.reduce((n, x) => n.plus(D(x.credit)), new Decimal(0));
-  const read = () => { const p = parseOpeningPaste(paste); setIssues(p.issues); if (p.lines.length) setRows(p.lines.map((l) => ({ account: l.account, details: l.details.filter(Boolean).join('/'), debit: D(l.debit).gt(0) ? l.debit : '', credit: D(l.credit).gt(0) ? l.credit : '' }))); };
+  const read = () => { const p = parseOpeningPaste(paste, book.standard); setIssues(p.issues); if (p.lines.length) setRows(p.lines.map((l) => ({ account: l.account, details: l.details.filter(Boolean).join('/'), debit: D(l.debit).gt(0) ? l.debit : '', credit: D(l.credit).gt(0) ? l.credit : '' }))); };
   const save = async () => {
     try {
       const lines = shown.filter((x) => x.account && (D(x.debit).gt(0) || D(x.credit).gt(0))).map((x) => ({ account: x.account, details: x.details.split('/').map((d) => d.trim() || null).slice(0, 4), debit: D(x.debit).toString(), credit: D(x.credit).toString() }));
@@ -657,9 +657,13 @@ function VoucherEditor({ d, le, from, template }: { d: VoucherDetail | null; le:
       invalidate('finance'); toast(t.common.saved, 'success');
     } catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
   };
+  /* A-01: one step at a time (a double click on Reverse or Post sent two) */
+  const [stepping, setStepping] = useState(false);
   const step = async (s: string) => {
+    if (stepping) return;
+    setStepping(true);
     try { const x = await api<{ number: number | null; reversalId: string | null }>('POST', `/finance/vouchers/${d!.id}/step`, { body: { step: s, note: note.trim() || null, expectedVersion: d!.version } }); invalidate('finance'); if (s === 'reverse' && x.reversalId) navigate(`/finance/voucher/${x.reversalId}`); }
-    catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); }
+    catch (x) { const m = errorText(t, x); if (m) toast(m, 'danger'); } finally { setStepping(false); }
   };
   /* GL-12: on a saved voucher the files are filed at once; a posted voucher keeps the ones it has */
   const changeFiles = async (ids: string[]) => {
@@ -744,7 +748,7 @@ function VoucherEditor({ d, le, from, template }: { d: VoucherDetail | null; le:
         {edit && <Button variant="secondary" onClick={() => save('note')} disabled={!!d && d.state === 'draft'}>{d ? t.common.save : f.saveNote}</Button>}
         {edit && !d && <Button onClick={() => save('draft')}>{f.saveDraft}</Button>}
         {d && edit && d.state === 'draft' && <Button variant="secondary" onClick={() => save('draft')}>{t.common.save}</Button>}
-        {d?.can.steps.map((s) => <Button key={s} variant={s === 'post' || s === 'check' || s === 'draft' ? 'primary' : 'ghost'} disabled={s === 'post' && d.can.selfPosting} onClick={() => step(s)}>{(f.steps as Record<string, string>)[s]}</Button>)}
+        {d?.can.steps.map((s) => <Button key={s} variant={s === 'post' || s === 'check' || s === 'draft' ? 'primary' : 'ghost'} disabled={stepping || (s === 'post' && d.can.selfPosting)} data-step={s} onClick={() => void step(s)}>{(f.steps as Record<string, string>)[s]}</Button>)}
         {d && <Button variant="ghost" className="ms-auto" onClick={() => printAs('full')}><Printer className="size-3.5" />{f.print.full}</Button>}
         {d && <Button variant="ghost" onClick={() => printAs('summary')}>{f.print.summary}</Button>}
         {d && d.can.attach && <Button variant="ghost" onClick={() => setSaving(true)}><BookmarkPlus className="size-3.5" />{f.tpl.save}</Button>}

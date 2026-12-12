@@ -4016,6 +4016,50 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
           && lateWithdraw === 'closing-posted' && stmEnd.result === '1500000' && stmEnd.balanced && yrs.items.find((x) => x.year === 1405)?.state === 'closed' && yrs.items.some((x) => x.year === 1406)
           && cash1406.closing === '11500000' && stm1406.assets === '11500000' && stm1406.balanced && stm1406.result === '0' && lateVoucher === 'year-closed',
         JSON.stringify({ res: resV.lines.map((l) => [l.account, l.debit, l.credit, l.details[0]]), lateWithdraw, stmEnd: [stmEnd.result, stmEnd.balanced], years: yrs.items.map((x) => [x.year, x.state]), cash: cash1406.closing, stm1406: [stm1406.assets, stm1406.result, stm1406.balanced], lateVoucher }));
+      /* ---------- ledger audit F-1/F-8 (A-01 to A-06) and year-end audit F-4c/F-6 (B-11, B-12) ---------- */
+      {
+        const vv2 = async (id: string) => (await fin.voucher(ctxOf(pm), id)).version;
+        /* B-12 / A-06: the year-end vouchers are never reversed (not offered, refused by the server, nor by a module) */
+        const resView = await fin.voucher(ctxOf(pm), resV.id);
+        const revYe = await slug(fin.step(ctxOf(pm), resV.id, 'reverse', null, resView.version));
+        const revYeMod = await slug(fin.reverseVoucher(database.tenant(ctxOf(pm)), ctxOf(pm), leY, pm, resV.id, { sourceModule: 'selftest', sourceType: 'ye', sourceKey: resV.id, date: '2027-04-02' }));
+        record('ledger audit B-12/A-06: a posted year-end voucher of a closed year is not reversed: not offered, refused by the ledger and by a module',
+          !resView.can.steps.includes('reverse') && revYe === 'invalid-state' && revYeMod === 'invalid-state', JSON.stringify({ steps: resView.can.steps, revYe, revYeMod }));
+        /* A-04: a trial balance from the first day of 1405 to the first day of 1406 counts each balance once */
+        const tb = await fin.trial(ctxOf(pm), leY, { from: '2026-03-21', to: '2027-03-21' });
+        const row = (c: string) => tb.rows.find((x) => x.account === c);
+        record('ledger audit A-04: a trial balance across the year end does not count the balances twice (cash 11,500,000, capital 10,000,000)',
+          row('111001')?.closingDebit === '11500000' && row('311001')?.closingCredit === '10000000', JSON.stringify({ cash: row('111001'), capital: row('311001') }));
+        /* B-11: a later year is not prepared while an earlier one is open */
+        const y1407 = await database.tenant(ctxOf(pm)).transaction().execute((trx) => fin.ensureYear(trx, ctxOf(pm), leY, 1407, pm));
+        const prep1407 = await slug(ye.prepare(ctxOf(pm), leY, fromBinId(y1407.id)));
+        const close1407 = await slug(ye.close(ctxOf(pm), leY, fromBinId(y1407.id)));
+        record('ledger audit B-11: a year is not prepared or closed while an earlier year is still open', prep1407 === 'previous-year-open' && close1407 === 'previous-year-open', JSON.stringify({ prep1407, close1407 }));
+        /* A-03: whoever changed the lines of someone else's draft does not post it */
+        const a3 = await fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-01', description: 'A-03', state: 'draft', lines: [L('111001', '5', '0'), L('411001', '0', '5')] });
+        await fin.updateVoucher(ctxOf(pm), a3.id, { date: '2027-05-01', description: 'A-03 changed', state: 'draft', lines: [L('111001', '7', '0'), L('411001', '0', '7')], expectedVersion: await vv2(a3.id) });
+        await fin.step(ctxOf(planner), a3.id, 'check', null, await vv2(a3.id));
+        const a3post = await slug(fin.step(ctxOf(pm), a3.id, 'post', null, await vv2(a3.id)));
+        const a3view = await fin.voucher(ctxOf(pm), a3.id);
+        record('ledger audit A-03: the chief accountant who changed the lines of a clerk\'s draft may not post it (self-posting)', a3post === 'permission-denied' && a3view.can.selfPosting === true, JSON.stringify({ a3post, self: a3view.can.selfPosting }));
+        await slug(fin.step(ctxOf(pm), a3.id, 'uncheck', null, await vv2(a3.id))); await slug(fin.step(ctxOf(pm), a3.id, 'void', null, await vv2(a3.id)));
+        /* A-01: two reversals at once (a double click) make one */
+        const a1 = await fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-02', description: 'A-01', state: 'draft', lines: [L('111001', '9', '0'), L('411001', '0', '9')] });
+        await fin.step(ctxOf(planner), a1.id, 'check', null, await vv2(a1.id)); await fin.step(ctxOf(pm), a1.id, 'post', null, await vv2(a1.id));
+        const ver1 = await vv2(a1.id);
+        const twice = await Promise.all([slug(fin.step(ctxOf(pm), a1.id, 'reverse', null, ver1)), slug(fin.step(ctxOf(pm), a1.id, 'reverse', null, ver1))]);
+        const revs = await database.tenant(ctxOf(pm)).selectFrom('fin_vouchers').select('id').where('reverses_id', '=', toBin(a1.id)).execute();
+        record('ledger audit A-01: two reversals of one voucher at once make exactly one', twice.filter((x) => x === 'ok').length === 1 && revs.length === 1, JSON.stringify({ twice, revs: revs.length }));
+        /* A-02: a post and an uncheck at once: one wins, and a voucher is never left numbered and back in draft */
+        const a2 = await fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-03', description: 'A-02', state: 'draft', lines: [L('111001', '4', '0'), L('411001', '0', '4')] });
+        await fin.step(ctxOf(planner), a2.id, 'check', null, await vv2(a2.id));
+        const ver2 = await vv2(a2.id);
+        const race = await Promise.all([slug(fin.step(ctxOf(pm), a2.id, 'post', null, ver2)), slug(fin.step(ctxOf(pm), a2.id, 'uncheck', null, ver2))]);
+        const a2v = await fin.voucher(ctxOf(pm), a2.id);
+        record('ledger audit A-02: a post racing an uncheck: exactly one wins, and the voucher is posted with its number or back in draft without one',
+          race.filter((x) => x === 'ok').length === 1 && ((a2v.state === 'posted' && a2v.number !== null) || (a2v.state === 'draft' && a2v.number === null)), JSON.stringify({ race, state: a2v.state, number: a2v.number }));
+        await slug(a2v.state === 'posted' ? fin.step(ctxOf(pm), a2.id, 'reverse', null, a2v.version) : fin.step(ctxOf(pm), a2.id, 'void', null, a2v.version));
+      }
       /* ---------- F-6b: revaluation of foreign-currency accounts (ADR-072), in the next year of the same company ---------- */
       const { FxRevaluationService } = await import('./modules/finance/application/fx-revaluation.service');
       const fxs = app.get(FxRevaluationService);

@@ -70,6 +70,8 @@ export class YearEndService {
     const r = await this.finance.rights(ctx, le);
     if (!r.period) throw new ProblemException(403, 'permission-denied', 'Closing the year');
     const y = await this.year(r.db, le, yearId);
+    /* B-11: years close in order: one with an earlier year still open would take that year's result too */
+    if (await r.db.selectFrom('fin_fiscal_years').select('id').where('legal_entity_id', '=', toBin(le)).where('year', '<', Number(y.year)).where('state', '!=', 'closed').executeTakeFirst()) throw new ProblemException(409, 'previous-year-open', 'An earlier fiscal year is still open: close it first');
     if (y.state !== 'open') throw new ProblemException(409, 'invalid-state', 'The year is closed');
     const ready = await this.readiness(r.db, le, y);
     if (ready.openPeriods) throw new ProblemException(409, 'periods-open', `${ready.openPeriods} period(s) of the year are still open`);
@@ -115,6 +117,8 @@ export class YearEndService {
     const r = await this.finance.rights(ctx, le);
     if (!r.period) throw new ProblemException(403, 'permission-denied', 'Closing the year');
     const y = await this.year(r.db, le, yearId);
+    /* B-11: years close in order: one with an earlier year still open would take that year's result too */
+    if (await r.db.selectFrom('fin_fiscal_years').select('id').where('legal_entity_id', '=', toBin(le)).where('year', '<', Number(y.year)).where('state', '!=', 'closed').executeTakeFirst()) throw new ProblemException(409, 'previous-year-open', 'An earlier fiscal year is still open: close it first');
     if (y.state !== 'open') throw new ProblemException(409, 'invalid-state', 'The year is closed');
     const ready = await this.readiness(r.db, le, y);
     if (ready.openPeriods || ready.waiting) throw new ProblemException(409, 'periods-open', 'Every period closed and every voucher posted first');
