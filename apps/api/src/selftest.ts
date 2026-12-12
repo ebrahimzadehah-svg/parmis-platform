@@ -3327,8 +3327,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     await fin.step(ctxOf(planner), ffx.id, 'check', null, await vv(ffx.id));
     await fin.step(ctxOf(pm), ffx.id, 'post', null, await vv(ffx.id));
     await fin.setPeriod(ctxOf(pm), le, fper1.id, true, null);
-    const flate = await fin.createVoucher(ctxOf(planner), le, { date: '2026-04-15', lines: [L('111001', '10', '0'), L('311001', '0', '10')] });
-    record('finance: a closed period takes nothing; it is reopened only with a reason', (await slug(fin.step(ctxOf(planner), flate.id, 'check', null, await vv(flate.id)))) === 'period-closed'
+    /* A-17: not even a draft is written into a closed period */
+    const flate = await slug(fin.createVoucher(ctxOf(planner), le, { date: '2026-04-15', lines: [L('111001', '10', '0'), L('311001', '0', '10')] }));
+    record('finance: a closed period takes nothing (not even a draft, A-17); it is reopened only with a reason', flate === 'period-closed'
       && (await slug(fin.setPeriod(ctxOf(pm), le, fper1.id, false, null))) === 'validation');
 
     /* ---------- finance F-2a: treasury (ADR-064) ---------- */
