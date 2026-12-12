@@ -494,6 +494,9 @@ export class FinanceService {
   async step(ctx: RequestContext, id: string, step: VoucherStep, note: string | null, expectedVersion: number): Promise<{ number: number | null; reversalId: string | null }> {
     const { v, r, le } = await this.voucherRow(ctx, id);
     if (expectedVersion !== Number(v.version)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
+    /* A-06/B-12: the year-end vouchers are corrected by a corrective voucher, never reversed (ADR-071); said first, before
+       any period check, so the reason is the real one */
+    if (step === 'reverse' && v.source_type === 'year-end') throw state('A year-end voucher is corrected by a corrective voucher, not reversed');
     const book = await this.needBook(r.db, le);
     const lines = await this.storedLines(r.db, id);
     const { valid } = await this.validate(r.db, le, lines, book, false);
@@ -512,8 +515,6 @@ export class FinanceService {
     if (issue === 'invalid') await this.validate(r.db, le, lines, book, true);
     if (issue) throw state(`"${step}" is not possible from "${v.state}"`);
     if (step === 'reverse' && v.reversed_by_id) throw state('This voucher is already reversed');
-    /* A-06: the year-end vouchers are corrected by a corrective voucher, never reversed (ADR-071) */
-    if (step === 'reverse' && v.source_type === 'year-end') throw state('A year-end voucher is corrected by a corrective voucher, not reversed');
     const now = instant(new Date());
     return r.db.transaction().execute(async (trx) => {
       /* A-01/A-02: lock the voucher and re-check it here; every write raises its version, so the same version means the
