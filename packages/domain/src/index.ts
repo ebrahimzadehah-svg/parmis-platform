@@ -34,6 +34,7 @@ export * from './regulatory-rules';
 export * from './hse-lessons';
 export * from './validation';
 export * from './quality';
+export * from './quality-cells';
 export * from './quality-audit';
 export * from './ledger';
 export * from './finance-chart-ir';

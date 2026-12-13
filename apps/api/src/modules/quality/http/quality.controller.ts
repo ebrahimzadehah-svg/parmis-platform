@@ -39,6 +39,9 @@ export class QualityController {
   @Get(':kind/:pid/plan') @Authenticated()
   plan(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Query(new ZodPipe(z.strictObject({ work: z.string().min(3).max(220) }))) q: { work: string }) { return this.quality.plan(ctx, this.w(k, pid), q.work); }
 
+  /* Q-x: the acceptance grid of a work measured by place (component × place) */
+  @Get(':kind/:pid/acceptance') @Authenticated()
+  acceptance(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Query(new ZodPipe(z.strictObject({ work: z.string().uuid() }))) q: { work: string }) { return this.quality.acceptance(ctx, this.w(k, pid), q.work); }
   @Put(':kind/:pid/plan') @Authenticated() @HttpCode(204)
   async savePlan(@Ctx() ctx: RequestContext, @Param('kind', placeKind) k: string, @Param('pid', id) pid: string, @Body(new ZodPipe(itpBody)) b: ItpBody) { await this.quality.savePlan(ctx, this.w(k, pid), b); }
 

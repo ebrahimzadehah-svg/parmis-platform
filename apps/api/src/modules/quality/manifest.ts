@@ -9,7 +9,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'qc_',
   entitlement: 'quality',
-  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform', 'workflow', 'library'], optional: ['site', 'engineering'] },
+  dependsOn: { required: ['company-core', 'identity', 'numbering', 'audit', 'documents', 'notification', 'platform', 'workflow', 'library', 'jobs'], optional: ['site', 'engineering'] },
   permissions: [
     /* see the plans, inspections, nonconformities and punch items of a place */
     'quality.record.view',
@@ -18,5 +18,6 @@ export const manifest = defineManifest({
     /* the inspection and test plans, results, dispositions, verification, closing and the corrective actions */
     'quality.record.manage',
   ],
-  events: { emits: [], consumes: [] },
+  /* Q-x: an acceptance of places of a work measured by place (project controls gives credit to its cells) */
+  events: { emits: ['quality.inspection.accepted'], consumes: [] },
 });

@@ -308,6 +308,58 @@ export class SiteService {
     };
   }
 
+  /* ---------- Q-x (ADR-093): what quality and project controls read of the measurement ledger ---------- */
+  /** how a work item is measured: its active components and its places (the leaf locations of the project, or the work
+      item's tags); null when the item is not of this project */
+  async measureOf(db: Kysely<any>, projectId: string, workItemId: string): Promise<{ trackedBy: string; number: string; components: { id: string; code: string; name: string; holdPoint: boolean }[]; places: { id: string; code: string; kind: 'location' | 'tag' }[] } | null> {
+    const it = await db.selectFrom('site_work_items').select(['id', 'number', 'tracked_by']).where('project_id', '=', toBin(projectId)).where('id', '=', toBin(workItemId)).executeTakeFirst();
+    if (!it) return null;
+    const comps = await db.selectFrom('site_work_components').select(['id', 'code', 'name', 'hold_point']).where('work_item_id', '=', it.id).where('active', '=', true).orderBy('seq').execute();
+    const components = comps.map((c) => ({ id: fromBin(c.id), code: c.code as string, name: c.name as string, holdPoint: !!c.hold_point }));
+    let places: { id: string; code: string; kind: 'location' | 'tag' }[] = [];
+    if (it.tracked_by === 'location') {
+      const locs = await db.selectFrom('site_locations').select(['id', 'parent_id', 'code']).where('project_id', '=', toBin(projectId)).where('active', '=', true).orderBy('seq').orderBy('code').execute();
+      const parents = new Set(locs.filter((l) => l.parent_id).map((l) => fromBin(l.parent_id)));
+      places = locs.filter((l) => !parents.has(fromBin(l.id))).map((l) => ({ id: fromBin(l.id), code: l.code as string, kind: 'location' as const }));
+    } else if (it.tracked_by !== 'quantity') {
+      const tags = await db.selectFrom('site_tags').select(['id', 'tag']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', it.id).where('state', '!=', 'void').orderBy('tag').execute();
+      places = tags.map((t) => ({ id: fromBin(t.id), code: t.tag as string, kind: 'tag' as const }));
+    }
+    return { trackedBy: it.tracked_by as string, number: it.number as string, components, places };
+  }
+  /** the cells (component × place) done on site by approved daily reports */
+  async doneCells(db: Kysely<any>, projectId: string, workItemId: string): Promise<{ componentId: string | null; place: string }[]> {
+    const rows = await db.selectFrom('site_report_quantities').select(['component_id', 'location_id', 'tag_id']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('status', '=', 'approved')
+      .where((eb) => eb.or([eb('location_id', 'is not', null), eb('tag_id', 'is not', null)])).execute();
+    return rows.map((r) => ({ componentId: r.component_id ? fromBin(r.component_id) : null, place: fromBin(r.tag_id ?? r.location_id) }));
+  }
+  /** the places named for a keyed work item: locations (a parent stands for its leaf locations) or tags (ranges such as
+      SP-001..SP-020 expanded); refused as the daily report refuses them */
+  async resolvePlaces(db: Kysely<any>, projectId: string, workItemId: string, b: { locationIds?: string[] | null; tags?: string[] | null }): Promise<{ kind: 'location' | 'tag'; ids: string[] }> {
+    const m = await this.measureOf(db, projectId, workItemId);
+    const bad = (code: string, msg: string, path: string) => new ProblemException(422, code, msg, {}, [{ path, message: msg }]);
+    if (!m || m.trackedBy === 'quantity') throw bad('not-keyed', 'This work is measured by quantity, not by place', 'workItemId');
+    if (m.trackedBy === 'location') {
+      const asked = [...new Set(b.locationIds ?? [])];
+      if (!asked.length) throw bad('locations-required', `Work ${m.number}: pick the locations`, 'locationIds');
+      const locs = await db.selectFrom('site_locations').select(['id', 'parent_id']).where('project_id', '=', toBin(projectId)).where('active', '=', true).execute();
+      const all = new Set(locs.map((l) => fromBin(l.id)));
+      if (asked.some((x) => !all.has(x))) throw bad('unknown-location', `Work ${m.number}: a location is not of this project`, 'locationIds');
+      const kids = new Map<string, string[]>();
+      for (const l of locs) if (l.parent_id) { const pid = fromBin(l.parent_id); kids.set(pid, [...(kids.get(pid) ?? []), fromBin(l.id)]); }
+      const leaves = new Set<string>();
+      const walk = (x: string, depth: number) => { const k = kids.get(x); if (!k?.length || depth > 20) leaves.add(x); else for (const c of k) walk(c, depth + 1); };
+      for (const x of asked) walk(x, 0);
+      return { kind: 'location', ids: [...leaves] };
+    }
+    const listed = [...new Set((b.tags ?? []).flatMap((t) => expandTagRange(t)))];
+    if (!listed.length) throw bad('tags-required', `Work ${m.number}: list the tags`, 'tags');
+    const known = new Map(m.places.map((p) => [p.code, p.id]));
+    const unknown = listed.filter((t) => !known.has(t));
+    if (unknown.length) throw new ProblemException(422, 'unknown-tag', `Work ${m.number}: ${unknown.length} tag(s) are not in the register`, {}, unknown.slice(0, 50).map((t) => ({ path: 'tags', message: t })));
+    return { kind: 'tag', ids: listed.map((t) => known.get(t)!) };
+  }
+
   async saveLocations(ctx: RequestContext, projectId: string, b: LocationsBody): Promise<void> {
     const { scope } = await this.project(ctx, projectId);
     await this.authz.assert(ctx, 'site.settings.manage', scope);

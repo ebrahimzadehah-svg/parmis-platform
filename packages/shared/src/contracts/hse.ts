@@ -203,7 +203,9 @@ export const itpBody = z.strictObject({ ...work, points: z.array(z.strictObject(
   /* ADR-089: the reference document in engineering (the drawing or specification checked against) */
   referenceDocumentId: uuid.nullable().optional(),
 })).max(200) });
-export const inspectionBody = z.strictObject({ ...work, pointIds: z.array(uuid).min(1).max(50), location: text(300), quantity: z.number().min(0).max(1e12).nullable().optional(), plannedAt: z.string().datetime().nullable().optional(), holdOverride: text(500), previousId: uuid.nullable().optional() });
+export const inspectionBody = z.strictObject({ ...work, pointIds: z.array(uuid).min(1).max(50), location: text(300), quantity: z.number().min(0).max(1e12).nullable().optional(), plannedAt: z.string().datetime().nullable().optional(), holdOverride: text(500), previousId: uuid.nullable().optional(),
+  /* Q-x: the component and the places (locations, or tags with ranges such as SP-001..SP-020) of a work measured by place */
+  componentId: uuid.nullable().optional(), locationIds: z.array(uuid).max(2000).nullable().optional(), tags: z.array(z.string().trim().min(1).max(160)).max(2000).nullable().optional() });
 export const inspectionResultBody = z.strictObject({ result: z.enum(['accepted', 'accepted-with-comments', 'rejected']), inspectorName: text(200), inspectorOrg: text(200), comments: text(3000), raiseNcr: z.boolean().optional() });
 export const ncrBody = z.strictObject({ ...work, inspectionId: uuid.nullable().optional(), source: z.enum(['inspection', 'site', 'supplier', 'client', 'audit', 'internal']), severity: z.enum(['minor', 'major', 'critical']),
   title: z.string().trim().min(3).max(300), description: text(8000), requirement: text(1000), containment: text(2000), fileIds: z.array(uuid).max(10).optional() });

@@ -2062,6 +2062,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       { id: w4, number: 'PV-01', title: 'PV tables', unit: 'table', quantity: 4, activityId: a2, weight: 1, unitId: unit, active: true },
     ] });
     /* ---------- S-3d-1 (ADR-093): locations, parts of a work, the tag register, keyed quantities ---------- */
+    let qx: { w3: string; w4: string; cTerm: string; cMount: string; cPurl: string; rowA: string; t1: string; t2: string; t3: string } | null = null;
     {
       const { reportContent } = await import('@pax/shared');
       const line = { id: 'k1', kind: 'crew', workItemId: w3 };
@@ -2107,6 +2108,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('site S-3d-1: a location already reported cannot be removed', (await slug(site.saveLocations(ctxOf(pm), pA, { locations: [{ id: rowA, parentId: null, code: 'R-A', name: 'Row A', kind: 'row', active: true }] }))) === 'in-use');
       void uk;
       await site.remove(ctxOf(rep), rk);
+      qx = { w3, w4, cTerm, cMount, cPurl, rowA, t1, t2, t3 };
     }
     const r4 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-12' })).id;
     const g4 = await site.get(ctxOf(rep), r4);
@@ -2753,6 +2755,45 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const res1 = await q.result(ctxOf(rep2), ir1.id, { result: 'rejected', comments: 'Concrete cover below 40 mm at axis B', inspectorName: 'M. Client', inspectorOrg: 'Employer', raiseNcr: true });
     record('quality: a rejected inspection keeps the hold point closed and raises its nonconformity', !!res1.ncrId && (await slug(q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] }))) === 'hold-point'
       && (await q.ncr(ctxOf(rep2), res1.ncrId!)).source === 'inspection');
+    /* ---------- Q-x (ADR-093): acceptance by location and part ---------- */
+    if (qx) {
+      const { w3, w4, cTerm, cMount, cPurl, rowA, t1, t2, t3 } = qx;
+      await q.savePlan(ctxOf(rep2), W, { workItemId: w3, points: [{ type: 'H', title: 'Loop check and termination' }] });
+      await q.savePlan(ctxOf(rep2), W, { workItemId: w4, points: [{ type: 'W', title: 'Purlin torque' }] });
+      const p3 = (await q.plan(ctxOf(sup), W, `i:${w3}`)).points[0]!.id; const p4 = (await q.plan(ctxOf(sup), W, `i:${w4}`)).points[0]!.id;
+      /* the site did terminations on PT-101..PT-105 and purlins on tables 1 and 2 (approved) */
+      const rq = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-22' })).id;
+      const gq = await site.get(ctxOf(rep), rq);
+      const baseQ = { completed: [], attendance: [], office: [], equipment: [], conditions: {}, stoppages: [], notes: {}, photos: [] };
+      await site.update(ctxOf(rep), rq, { ...baseQ, work: [{ id: 'a', kind: 'crew', workItemId: w3, componentId: cTerm, tags: ['PT-101..PT-105'] }, { id: 'b', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1, t2] }] } as never, gq.version);
+      await mig.updateTable('site_report_quantities').set({ status: 'approved' }).where('report_id', '=', toBin(rq)).execute();
+      const g0 = await q.acceptance(ctxOf(rep2), W, w3);
+      record('quality Q-x: the grid of a tag work shows the 5 terminated transmitters waiting for inspection (hold-point part), none for mounting',
+        g0.counts.done === 5 && g0.counts.waiting === 5 && (g0.waiting[cTerm]?.length ?? 0) === 5 && !g0.waiting[cMount], JSON.stringify(g0.counts));
+      record('quality Q-x: a tag work asks for the part inspected', (await slug(q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], tags: ['PT-101'] }))) === 'component-required');
+      record('quality Q-x: a tag outside the register is refused', (await slug(q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-101', 'PT-999'] }))) === 'unknown-tag');
+      record('quality Q-x: a work measured by quantity, or a work by label, takes no places', (await slug(q.request(ctxOf(sup), W, { workLabel: 'Foundation F1', pointIds: [pt1!.id], tags: ['PT-101'] }))) === 'not-keyed');
+      const qa = await q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-101..PT-104'] });
+      record('quality Q-x: a place already waiting for its inspection is not asked twice', (await slug(q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-104', 'PT-105'] }))) === 'already-requested');
+      await q.result(ctxOf(rep2), qa.id, { result: 'accepted' });
+      const ev = (await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'quality.inspection.accepted').orderBy('occurred_at', 'desc').limit(5).execute()).filter((x) => JSON.stringify(x.payload).includes(qx!.cTerm));
+      record('quality Q-x: an accepted place is not asked again; the acceptance is told to project controls with its part and places',
+        (await slug(q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-101'] }))) === 'already-accepted' && ev.length === 1, JSON.stringify(ev.length));
+      /* a parent location stands for its tables; a rejection of table 2 takes it back, a new round on it repeats its places */
+      const qb = await q.request(ctxOf(sup), W, { workItemId: w4, pointIds: [p4], componentId: cPurl, locationIds: [rowA] });
+      const qbv = (await q.register(ctxOf(rep2), W)).inspections.find((x) => x.id === qb.id)!;
+      await q.result(ctxOf(rep2), qb.id, { result: 'rejected', comments: 'Torque low on table 2' });
+      const qc2 = await q.request(ctxOf(sup), W, { workItemId: w4, pointIds: [p4], previousId: qb.id });
+      const qcv = (await q.register(ctxOf(rep2), W)).inspections.find((x) => x.id === qc2.id)!;
+      const g3 = await q.acceptance(ctxOf(rep2), W, w3); const g4 = await q.acceptance(ctxOf(rep2), W, w4);
+      const acc = await q.acceptedCellsOf(database.tenant(ctxOf(rep2)), pA, w3);
+      record('quality Q-x: a row stands for its three tables; a new round repeats the rejected places; the grids say accepted 4, waiting 1 (PT-105), and project controls reads the 4 accepted cells',
+        qbv.places.length === 3 && [t1, t2, t3].every((x) => qbv.places.includes(x)) && qcv.places.length === 3 && qcv.round === 2 && g3.counts.accepted === 4 && g3.counts.waiting === 1 && g4.counts.requested === 3 && acc.size === 4,
+        JSON.stringify({ qb: qbv.places.length, qc: qcv.places.length, g3: g3.counts, g4: g4.counts, acc: acc.size }));
+      await q.cancelInspection(ctxOf(sup), qc2.id, 'selftest');
+      await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
+      await site.remove(ctxOf(rep), rq);
+    }
     const ir2 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt2!.id], previousId: ir1.id });
     await q.result(ctxOf(rep2), ir2.id, { result: 'accepted' });
     const ir3 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] });

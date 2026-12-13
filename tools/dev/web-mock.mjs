@@ -210,7 +210,9 @@ const VITEMS = [
 ];
 const QREG = { me: U1, names, can: { view: true, request: true, manage: true, independent: true },
   works: [{ key: 'l:F1', workItemId: null, label: 'فونداسیون F1', number: null, dossier: { points: 3, passed: 1, failed: 1, requested: 0, holdsOpen: 1, ncrOpen: 1, punchOpen: { A: 1, B: 0, C: 0 }, ready: false, missing: ['points', 'ncr', 'punch-a'] } },
-    { key: 'l:C2', workItemId: null, label: 'ستون‌های تراز +۳٫۵', number: null, dossier: { points: 2, passed: 2, failed: 0, requested: 0, holdsOpen: 0, ncrOpen: 0, punchOpen: { A: 0, B: 0, C: 0 }, ready: true, missing: [] } }],
+    { key: 'l:C2', workItemId: null, label: 'ستون‌های تراز +۳٫۵', number: null, dossier: { points: 2, passed: 2, failed: 0, requested: 0, holdsOpen: 0, ncrOpen: 0, punchOpen: { A: 0, B: 0, C: 0 }, ready: true, missing: [] } },
+    /* Q-x: a work measured by place (solar tables), with a hold-point part */
+    { key: 'i:0190a000-0000-7000-8000-00000000qa01', workItemId: '0190a000-0000-7000-8000-00000000qa01', label: 'میز خورشیدی بلوک B3', number: 'PV-01', dossier: { points: 3, passed: 1, failed: 0, requested: 0, holdsOpen: 1, ncrOpen: 0, punchOpen: { A: 0, B: 0, C: 0 }, ready: false, missing: ['points'] } }],
   points: [{ id: 'q1', seq: 1, type: 'R', title: 'گواهی مصالح', workKey: 'l:F1', active: true }, { id: 'q2', seq: 2, type: 'H', title: 'آرماتوربندی', workKey: 'l:F1', active: true }],
   inspections: [{ id: 'ir1', number: 'A-IR-0001', workKey: 'l:F1', workItemId: null, workLabel: 'فونداسیون F1', pointIds: ['q1', 'q2'], location: 'محور A تا C', plannedAt: null, state: 'inspected', result: 'rejected', round: 1, previousId: null, holdOverride: null, requestedBy: U2, requestedAt: '2026-11-25T08:00:00Z', inspectorName: 'مهندس ناظر', inspectorOrg: 'کارفرما', inspectedAt: '2026-11-25T11:00:00Z', comments: 'پوشش بتن در محور B کمتر از ۴۰ میلی‌متر' },
     { id: 'ir2', number: 'A-IR-0002', workKey: 'l:C2', workItemId: null, workLabel: 'ستون‌ها', pointIds: ['q1'], location: null, plannedAt: null, state: 'requested', result: null, round: 1, previousId: null, holdOverride: null, requestedBy: U2, requestedAt: '2026-11-27T08:00:00Z', inspectorName: null, inspectorOrg: null, inspectedAt: null, comments: null }],
@@ -289,6 +291,22 @@ const siteMeasure = () => ({
   tags: Array.from({ length: 30 }, (_, i) => ({ id: `tg-${i}`, tag: `PT-${101 + i}`, workItemId: 'wi-3', locationId: null })),
 });
 let siteLastPut = null;
+/* Q-x: the acceptance of the solar tables (20 tables T-01..T-20): posts on 16, rails on 12, purlins (hold point) on 10,
+   purlins accepted on T-01..T-08 (so T-09 and T-10 wait); a request marks its cells asked */
+let qxLastPost = null; const qxAsked = new Set();
+const QX_PLACES = Array.from({ length: 20 }, (_, i) => ({ id: `0190a000-0000-7000-8000-0000000qp${String(i + 1).padStart(3, '0')}`, code: `T-${String(i + 1).padStart(2, '0')}`, kind: 'location' }));
+const QX_COMPS = [{ id: 'qc-post', code: 'PST', name: 'ستون', holdPoint: false }, { id: 'qc-rail', code: 'RL', name: 'ریل', holdPoint: false }, { id: 'qc-purl', code: 'PRL', name: 'پرلین', holdPoint: true }];
+function qxGrid() {
+  const done = { 'qc-post': 16, 'qc-rail': 12, 'qc-purl': 10 };
+  const cells = {}; const counts = { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0 }; const waiting = {};
+  for (const c of QX_COMPS) QX_PLACES.forEach((p, i) => {
+    const k = `${c.id}|${p.id}`; const isDone = i < done[c.id];
+    const st = c.id === 'qc-purl' && i < 8 ? 'accepted' : qxAsked.has(k) ? 'requested' : isDone ? 'done' : 'none';
+    cells[k] = st; if (isDone) counts.done++; if (st !== 'none' && st !== 'done') counts[st]++;
+    if (c.holdPoint && isDone && st === 'done') { counts.waiting++; (waiting[c.id] ??= []).push(p.id); }
+  });
+  return { trackedBy: 'location', components: QX_COMPS, places: QX_PLACES, cells, counts, waiting };
+}
 let siteM = siteMeasure();
 
 /* workflow route settings: two request types with an empty route each (PRC-07 hint on purchase orders) */
@@ -572,6 +590,10 @@ const routes = [
   ['GET', /^\/quality\/(projects|units)\/[^/]+\/audits$/, () => [200, { items: [{ id: 'a1', number: 'A-QA-0001', title: 'ممیزی کنترل کیفیت کارگاه', standard: 'ISO 9001:2015', plannedOn: '2026-12-05', auditor: U1, auditorName: null, auditee: U2, auditeeName: null, state: 'reported', findings: { major: 0, minor: 1, other: 1 } }], can: { manage: true }, names }]],
   ['GET', /^\/quality\/checklists\/[^/]+$/, () => [200, { id: 'c1', number: null, title: 'کنترل پیش از بتن‌ریزی', templateId: 't1', templateVersion: 1, workItemId: null, workLabel: 'فونداسیون F1', location: 'محور A تا C', state: 'draft', result: null, score: null, version: 1, projectId: P1, unitId: null, createdBy: U1, submittedBy: null, submittedAt: null, voidReason: null, names, can: { edit: true, void: false },
     answers: { a: { value: 'fail' } }, sections: [{ title: 'قالب‌بندی', items: [{ id: 'a', text: 'قالب تمیز و روغن‌کاری شده', type: 'pass-fail', required: true, failNote: true }, { id: 'b', text: 'قطعات مدفون نصب شده‌اند؟', type: 'yes-no', required: true, failOn: 'no' }, { id: 'c', text: 'کدام قطعات کم است', type: 'text', required: true, showIf: { itemId: 'b', equals: 'no' } }] }, { title: 'آرماتور', items: [{ id: 'd', text: 'پوشش بتن', type: 'number', required: true, min: 45, max: 60, unit: 'mm', failPhoto: true }] }] }]],
+  ['GET', /^\/quality\/(projects|units)\/[^/]+\/acceptance/, () => [200, qxGrid()]],
+  ['POST', /^\/quality\/(projects|units)\/[^/]+\/inspections$/, (_u, raw) => { qxLastPost = JSON.parse(raw || '{}'); for (const x of qxLastPost.locationIds ?? []) qxAsked.add(`${qxLastPost.componentId ?? '-'}|${x}`); return [201, { id: 'ir-new', number: 'A-IR-0099' }]; }],
+  ['GET', /^\/__mock\/q-last-post$/, () => [200, qxLastPost ?? {}]],
+  ['POST', /^\/__e2e\/q-reset$/, () => { qxLastPost = null; qxAsked.clear(); return [204, null]; }],
   ['GET', /^\/quality\/(projects|units)\/[^/]+\/plan/, () => [200, { points: [
     { id: 'q1', seq: 1, type: 'R', title: 'گواهی مصالح و آزمایش بتن', active: true, reference: 'مشخصات فنی بند ۳-۲', criteria: null, responsible: 'QC پیمانکار', record: null, workKey: 'l:F1', status: 'passed' },
     { id: 'q2', seq: 2, type: 'H', title: 'آرماتوربندی پیش از بتن‌ریزی', active: true, reference: 'نقشه S-201', criteria: 'پوشش بتن ۵۰ میلی‌متر', responsible: 'کارفرما', record: null, workKey: 'l:F1', status: 'failed' },

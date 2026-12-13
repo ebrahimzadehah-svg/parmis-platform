@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileWarning, ListChecks, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { Badge, Button, CaseHero, Checkbox, cn, Dialog, DialogClose, EmptyState, HeroFact, KpiTile, NextActionCard, Panel, Segmented, SheetContent, StageRail, type Tone } from '@pax/ui';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import type { FileMeta } from '@/lib/files';
 import { fill, useT } from '@/lib/i18n';
@@ -186,6 +186,11 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
   const [location, setLocation] = useState('');
   const [needOverride, setNeedOverride] = useState(false);
   const body = { workItemId: work.workItemId, workLabel: work.workItemId ? null : work.label };
+  /* Q-x: a work measured by place: its acceptance grid, and the part and places picked for the request */
+  const acc = useResource((signal) => (work.workItemId ? api<Acceptance>('GET', `${base}/acceptance?work=${work.workItemId}`, { signal }) : Promise.resolve(null)), [base, work.workItemId], ['quality']);
+  const [part, setPart] = useState<string | null>(null);
+  const [places, setPlaces] = useState<string[]>([]);
+  const grid = acc.data && acc.data.trackedBy !== 'quantity' ? acc.data : null;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent title={q.plan} width={680}>
@@ -212,13 +217,23 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
                     <Badge tone={POINT_TONE[p.status!]}>{q.pointStates[p.status!]}</Badge>
                   </li>))}</ol>
               )}
+              {grid && <AcceptanceGrid g={grid} part={part} places={places} canPick={can.request} onPart={(c) => { setPart(c); setPlaces([]); }} onPlaces={setPlaces} />}
               {pick.length > 0 && (
                 <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
-                  <TextField label={q.location} value={location} onChange={setLocation} maxLength={300} optional />
+                  {grid ? <p className="text-xs text-fg-2" data-qx-picked={places.length}>{places.length ? fill(q.qx.picked, { n: String(places.length) }) : q.qx.pickPlaces}</p>
+                    : <TextField label={q.location} value={location} onChange={setLocation} maxLength={300} optional />}
                   {needOverride && <><Alert tone="warning">{q.holdBlocks}</Alert>{can.manage && <TextField label={q.overrideReason} value={override} onChange={setOverride} maxLength={500} />}</>}
                   <Button onClick={async () => {
-                    try { await api('POST', `${base}/inspections`, { body: { ...body, pointIds: pick, location: location.trim() || null, holdOverride: override.trim() || null } }); invalidate('quality'); setPick([]); setNeedOverride(false); toast(q.requested, 'success'); }
-                    catch (e) { if ((e as { slug?: string }).slug === 'hold-point') { setNeedOverride(true); return; } const m = errorText(t, e); if (m) toast(m, 'danger'); }
+                    if (grid && grid.components.length && !part) { toast(q.qx.partRequired, 'danger'); return; }
+                    if (grid && !places.length) { toast(q.qx.pickPlaces, 'danger'); return; }
+                    const keys = grid ? { componentId: part, ...(grid.trackedBy === 'location' ? { locationIds: places } : { tags: places.map((x) => grid.places.find((p) => p.id === x)?.code ?? x) }) } : { location: location.trim() || null };
+                    try { await api('POST', `${base}/inspections`, { body: { ...body, pointIds: pick, ...keys, holdOverride: override.trim() || null } }); invalidate('quality'); setPick([]); setPlaces([]); setNeedOverride(false); toast(q.requested, 'success'); }
+                    catch (e) {
+                      const code = e instanceof ApiError ? e.code : (e as { slug?: string }).slug;
+                      if (code === 'hold-point') { setNeedOverride(true); return; }
+                      if (e instanceof ApiError && (code === 'already-accepted' || code === 'already-requested')) { const list = e.errors.map((x) => x.message); toast(fill(code === 'already-accepted' ? q.qx.alreadyAccepted : q.qx.alreadyRequested, { p: list.slice(0, 8).join('، ') + (list.length > 8 ? ` ${fill(q.qx.more, { n: String(list.length - 8) })}` : '') }), 'danger'); return; }
+                      const m = errorText(t, e); if (m) toast(m, 'danger');
+                    }
                   }}><ClipboardCheck className="size-4" />{fill(q.requestN, { n: String(pick.length) })}</Button>
                 </div>
               )}
@@ -227,6 +242,50 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
         </div>
       </SheetContent>
     </Dialog>
+  );
+}
+
+/* Q-x: the acceptance of a work measured by place, as the server computes it (@pax/domain quality-cells.ts) */
+type CellState = 'none' | 'done' | 'requested' | 'accepted' | 'rejected';
+interface Acceptance { trackedBy: string; components: { id: string; code: string; name: string; holdPoint: boolean }[]; places: { id: string; code: string; kind: 'location' | 'tag' }[]; cells: Record<string, CellState>; counts: { done: number; accepted: number; requested: number; rejected: number; waiting: number }; waiting: Record<string, string[]> }
+const CELL_CLASS: Record<CellState, string> = { none: 'bg-surface-2 border-line', done: 'bg-warning/30 border-warning/70', requested: 'bg-info/60 border-info', accepted: 'bg-success/70 border-success', rejected: 'bg-danger/60 border-danger' };
+const STATES: CellState[] = ['none', 'done', 'requested', 'accepted', 'rejected'];
+function AcceptanceGrid({ g, part, places, canPick, onPart, onPlaces }: { g: Acceptance; part: string | null; places: string[]; canPick: boolean; onPart: (c: string | null) => void; onPlaces: (p: string[]) => void }) {
+  const { t, fmt } = useT();
+  const X = t.quality.qx;
+  const rows = g.components.length ? g.components : [{ id: null as string | null, code: '', name: '', holdPoint: true }];
+  const key = (c: string | null, p: string) => `${c ?? '-'}|${p}`;
+  const active = part;
+  const pickable = (c: string | null, p: string) => canPick && (c === active || (!g.components.length && c === null)) && !['accepted', 'requested'].includes(g.cells[key(c, p)] ?? 'none');
+  const toggle = (p: string) => onPlaces(places.includes(p) ? places.filter((x) => x !== p) : [...places, p]);
+  const waitingOf = g.waiting[active ?? '-'] ?? [];
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-line p-3" data-qx-grid={g.trackedBy}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-medium">{X.title}</h3>
+        <div className="flex flex-wrap gap-3 text-2xs text-fg-2" data-qx-counts>{(['done', 'waiting', 'requested', 'accepted', 'rejected'] as const).map((k) => <span key={k} data-qx-count={k} data-n={g.counts[k]}><span className="num font-medium text-fg">{fmt.num(g.counts[k])}</span> {X.counts[k]}</span>)}</div></div>
+      <p className="text-2xs text-fg-2">{X.help}</p>
+      {g.places.length === 0 ? <p className="text-xs text-fg-2">{X.none}</p> : rows.map((c) => (
+        <div key={c.id ?? '-'} className={cn('flex flex-col gap-1 rounded-md p-1.5', c.id === active && g.components.length > 0 && 'bg-surface-2')} data-qx-row={c.code || '-'}>
+          {g.components.length > 0 && (
+            <button type="button" className="flex items-center gap-1.5 self-start text-xs font-medium hover:text-accent-text disabled:pointer-events-none" disabled={!canPick} onClick={() => onPart(c.id === active ? null : c.id)} data-qx-part={c.code} aria-pressed={c.id === active}>
+              <span className="num text-fg-2" dir="ltr">{c.code}</span>{c.name}{c.holdPoint && <Badge tone="danger">{X.hold}</Badge>}
+            </button>)}
+          <div className="flex flex-wrap gap-0.5" role="group" aria-label={c.name || X.places}>
+            {g.places.map((p) => {
+              const st = g.cells[key(c.id, p.id)] ?? 'none';
+              const can = pickable(c.id, p.id);
+              const on = can && places.includes(p.id);
+              return <button key={p.id} type="button" disabled={!can} onClick={() => toggle(p.id)} title={`${p.code} · ${X.states[st]}`} aria-label={`${p.code}: ${X.states[st]}`} aria-pressed={on}
+                className={cn('size-4 rounded-[3px] border transition-shadow', CELL_CLASS[st], can && 'cursor-pointer hover:ring-1 hover:ring-accent', on && 'ring-2 ring-accent ring-offset-1 ring-offset-surface')} data-qx-cell={p.code} data-state={st} />;
+            })}
+          </div>
+        </div>))}
+      <div className="flex flex-wrap items-center gap-2 text-2xs text-fg-2">
+        {STATES.map((s) => <span key={s} className="flex items-center gap-1"><span className={cn('inline-block size-3 rounded-[3px] border', CELL_CLASS[s])} />{X.states[s]}</span>)}
+        {canPick && waitingOf.length > 0 && <Button size="sm" variant="secondary" className="ms-auto" onClick={() => onPlaces(waitingOf)} data-qx-pick-waiting>{fill(X.pickWaiting, { n: fmt.num(waitingOf.length) })}</Button>}
+        {canPick && places.length > 0 && <Button size="sm" variant="ghost" onClick={() => onPlaces([])}>{X.clear}</Button>}
+      </div>
+    </section>
   );
 }
 
