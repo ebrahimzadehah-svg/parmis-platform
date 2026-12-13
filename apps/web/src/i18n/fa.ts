@@ -688,6 +688,7 @@ export const fa: Dict = {
     states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   eqp: {
+    acceptTitle: 'این دستگاه آن روز ساعت کار دارد', acceptHelp: 'تا اجاره هیچ‌گاه یک کار را دو بار حساب نکند.', acceptAs: 'این ساعت‌ها', replacesLine: 'جای {w} ساعتِ موجود را می‌گیرد ({s})', secondJob: 'کار دومِ همان روز است', splitReasonLabel: 'چرا دو ردیف؟', entered: 'ثبت دستی', noteTakenBack: 'گزارش پس گرفته شد: این ساعت‌ها را بررسی کنید.', noteCorrects: 'ساعت پذیرفته‌شده‌ی همین گزارش را اصلاح می‌کند.', noteReplaced: 'ردیف بعدی جای آن را گرفت.', 
     heldKind: '{k} (روی همین دستگاه: تمدید می‌کند)', heldKindHint: 'برای تمدید یک گواهی، نوع آن را همان‌طور که روی این دستگاه است انتخاب کنید (یا روی خودش «تمدید» را بزنید).', 
     renew: 'تمدید', permitMaxReason: 'چرا بیش از ۳۰ روز؟', permitMaxReasonHelp: 'در تاریخچه‌ی شرکت می‌ماند.', 
     fromReport: 'از گزارش روزانه', 
@@ -705,7 +706,7 @@ export const fa: Dict = {
     certificates: 'گواهی‌ها', addCert: 'افزودن گواهی', noCert: 'گواهی‌ای ثبت نشده', certKind: 'نوع', certKindHint: 'بازرسی فنی بالابر، VGP، بیمه…', reference: 'شماره', validUntil: 'معتبر تا',
     plans: 'نگهداری پیشگیرانه', addPlan: 'افزودن برنامه', noPlan: 'برنامه‌ی نگهداری ندارد', planName: 'نام', everyHours: 'هر … ساعت', everyDays: 'هر … روز', lastHours: 'آخرین سرویس در ساعت‌شمار', lastDay: 'تاریخ آخرین سرویس',
     hoursLeft: '{n} ساعت مانده', daysLeft: '{n} روز مانده', pmStates: { ok: 'به‌موقع', 'due-soon': 'نزدیک سررسید', due: 'سررسید' }, plan: 'برنامه',
-    usage: 'ساعت کار', noUsage: 'ساعتی ثبت نشده', day: 'روز', project: 'پروژه', work: 'کار (ساعت)', idle: 'درجا (ساعت)', down: 'خرابی (ساعت)', state: 'وضعیت', usageStates: { accepted: 'پذیرفته', proposed: 'پیشنهادی', refused: 'ردشده', withdrawn: 'پس‌گرفته' },
+    usage: 'ساعت کار', noUsage: 'ساعتی ثبت نشده', day: 'روز', project: 'پروژه', work: 'کار (ساعت)', idle: 'درجا (ساعت)', down: 'خرابی (ساعت)', state: 'وضعیت', usageStates: { accepted: 'پذیرفته', proposed: 'پیشنهادی', refused: 'ردشده', withdrawn: 'پس‌گرفته', superseded: 'جایگزین‌شده' },
     splitReason: 'تقسیم ساعت با کارگاه دیگر (چرا)', splitHint: 'فقط وقتی دستگاه همان روز در کارگاه دیگری هم کار کرده است.', from: 'از', to: 'تا',
     meterNow: 'ساعت‌شمار اکنون {n} است.', reading: 'عدد ساعت‌شمار', meterReplaced: 'ساعت‌شمار تعویض شده است', replaceReason: 'چرا تعویض شد؟',
     workOrders: 'دستورهای کار', noWo: 'دستور کاری نیست', woKind: 'نوع', woKinds: { preventive: 'پیشگیرانه', corrective: 'اصلاحی', inspection: 'بازرسی' }, woTitle: 'چه باید انجام شود', closeWo: 'بستن', closeWoTitle: 'بستن {n}',

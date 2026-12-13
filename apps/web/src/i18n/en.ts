@@ -686,6 +686,7 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   eqp: {
+    acceptTitle: 'This machine already has hours that day', acceptHelp: 'So that the hire never counts the same work twice.', acceptAs: 'These hours', replacesLine: 'replace the {w} h already there ({s})', secondJob: 'are a second job the same day', splitReasonLabel: 'Why two lines?', entered: 'entered', noteTakenBack: 'The report was taken back: review these hours.', noteCorrects: 'Corrects the accepted hours of the same report.', noteReplaced: 'Replaced by a later line.', 
     heldKind: '{k} (on this machine: renews it)', heldKindHint: 'To renew a certificate, pick its kind as it is on this machine (or use Renew on it).', 
     renew: 'Renew', permitMaxReason: 'Why more than 30 days?', permitMaxReasonHelp: 'Kept in the history of the company.', 
     fromReport: 'from the daily report', 
@@ -703,7 +704,7 @@ export const en = {
     certificates: 'Certificates', addCert: 'Add a certificate', noCert: 'No certificate recorded', certKind: 'Kind', certKindHint: 'Lifting inspection, VGP, insurance…', reference: 'Reference', validUntil: 'Valid until',
     plans: 'Preventive maintenance', addPlan: 'Add a plan', noPlan: 'No maintenance plan', planName: 'Name', everyHours: 'Every … hours', everyDays: 'Every … days', lastHours: 'Last service at (meter)', lastDay: 'Last service on',
     hoursLeft: '{n} h left', daysLeft: '{n} days left', pmStates: { ok: 'On time', 'due-soon': 'Due soon', due: 'Due' }, plan: 'Plan',
-    usage: 'Hours worked', noUsage: 'No hours recorded', day: 'Day', project: 'Project', work: 'Work (h)', idle: 'Idle (h)', down: 'Down (h)', state: 'State', usageStates: { accepted: 'Accepted', proposed: 'Proposed', refused: 'Refused', withdrawn: 'Withdrawn' },
+    usage: 'Hours worked', noUsage: 'No hours recorded', day: 'Day', project: 'Project', work: 'Work (h)', idle: 'Idle (h)', down: 'Down (h)', state: 'State', usageStates: { accepted: 'Accepted', proposed: 'Proposed', refused: 'Refused', withdrawn: 'Withdrawn', superseded: 'Replaced' },
     splitReason: 'Hours split with another site (why)', splitHint: 'Only when the machine also worked on another site that day.', from: 'From', to: 'To',
     meterNow: 'The meter reads {n} now.', reading: 'Reading', meterReplaced: 'The meter was replaced', replaceReason: 'Why was it replaced?',
     workOrders: 'Work orders', noWo: 'No work order', woKind: 'Kind', woKinds: { preventive: 'Preventive', corrective: 'Corrective', inspection: 'Inspection' }, woTitle: 'What is to be done', closeWo: 'Close', closeWoTitle: 'Close {n}',

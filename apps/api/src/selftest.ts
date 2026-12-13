@@ -5851,9 +5851,32 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const over = await slug(eq.decideUsage(ctxOf(rec), second.id, { accept: true, expectedVersion: second.version! }));
     const wd = await eq.withdrawReport(systemContext('selftest', 'equipment', tid), rep2);
     const afterRep = (await eq.machine(ctxOf(rec), ex)).usage.filter((x) => x.day === '2026-12-08').map((x) => `${x.work}:${x.state}:${x.source}`).sort().join(',');
-    record('equipment (P1): an approved daily report proposes its machine hours once per report and machine (an unknown machine and a line over 24 h are left out); accepting keeps the 24-hour rule; a report taken back withdraws what is still proposed',
-      p1.proposed === 1 && again.proposed === 0 && over === 'over-24' && wd.withdrawn === 1 && afterRep === '16:withdrawn:daily-report,9:accepted:daily-report',
+    record('equipment (P1): an approved daily report proposes its machine hours once per report and machine (an unknown machine and a line over 24 h are left out); a second line that day needs a choice (DR-01); a report taken back withdraws what is still proposed',
+      p1.proposed === 1 && again.proposed === 0 && over === 'already-has-hours' && wd.withdrawn === 1 && afterRep === '16:withdrawn:daily-report,9:accepted:daily-report',
       JSON.stringify({ p1, again, over, wd, afterRep }));
+    /* DR-01: entered hours, then the report's for the same day: accepting needs a choice; "replaces" sets the entered line aside */
+    const u10 = await eq.recordUsage(ctxOf(rec), ex, { projectId: pA, day: '2026-12-10', work: 9 });
+    const rep3 = uuidv7();
+    await eq.proposeFromReport(systemContext('selftest', 'equipment', tid), { projectId: pA, reportId: rep3, date: '2026-12-10', lines: [{ machineId: ex, work: 9 }], actorId: null });
+    const prop10 = (await eq.machine(ctxOf(rec), ex)).usage.find((x) => x.day === '2026-12-10' && x.state === 'proposed')!;
+    const noChoice = await slug(eq.decideUsage(ctxOf(rec), prop10.id, { accept: true, expectedVersion: prop10.version! }));
+    await eq.decideUsage(ctxOf(rec), prop10.id, { accept: true, expectedVersion: prop10.version!, replaces: u10.id });
+    const day10 = (await eq.machine(ctxOf(rec), ex)).usage.filter((x) => x.day === '2026-12-10').map((x) => `${x.source}:${x.state}`).sort().join(',');
+    /* DR-02: accepted 10 h, the report taken back (flagged), corrected to 6 h and approved again: a new proposal, which replaces the 10 h */
+    const rep4 = uuidv7(); const sysE = systemContext('selftest', 'equipment', tid);
+    await eq.proposeFromReport(sysE, { projectId: pA, reportId: rep4, date: '2026-12-11', lines: [{ machineId: ex, work: 10 }], actorId: null });
+    let l11 = (await eq.machine(ctxOf(rec), ex)).usage.find((x) => x.day === '2026-12-11')!;
+    await eq.decideUsage(ctxOf(rec), l11.id, { accept: true, expectedVersion: l11.version! });
+    const wd4 = await eq.withdrawReport(sysE, rep4);
+    const flagged = (await eq.machine(ctxOf(rec), ex)).usage.find((x) => x.id === l11.id)?.note ?? null;
+    const again4 = await eq.proposeFromReport(sysE, { projectId: pA, reportId: rep4, date: '2026-12-11', lines: [{ machineId: ex, work: 6 }], actorId: null });
+    const same4 = await eq.proposeFromReport(sysE, { projectId: pA, reportId: rep4, date: '2026-12-11', lines: [{ machineId: ex, work: 6 }], actorId: null });
+    l11 = (await eq.machine(ctxOf(rec), ex)).usage.find((x) => x.day === '2026-12-11' && x.state === 'proposed')!;
+    await eq.decideUsage(ctxOf(rec), l11.id, { accept: true, expectedVersion: l11.version! });
+    const day11 = (await eq.machine(ctxOf(rec), ex)).usage.filter((x) => x.day === '2026-12-11').map((x) => `${x.work}:${x.state}`).sort().join(',');
+    record('equipment (internal audit DR-01, DR-02): the report\'s hours on a day with entered hours need a choice, and "replaces" sets the entered line aside; a report taken back flags its accepted hours, and its correction is proposed once and replaces them',
+      noChoice === 'already-has-hours' && day10 === 'daily-report:accepted,entered:superseded' && wd4.flagged === 1 && !!flagged && again4.proposed === 1 && same4.proposed === 0 && day11 === '10:superseded,6:accepted',
+      JSON.stringify({ noChoice, day10, wd4, flagged, again4, same4, day11 }));
     /* settings (EQP lows): the manager keeps the certificate kinds, HSE the longest permission; each only his part */
     await eq.saveSettings(ctxOf(mgr), le, { certKinds: ['Lifting inspection', 'Insurance', 'lifting inspection'], expectedVersion: 0 });
     const mgrDays = await slug(eq.saveSettings(ctxOf(mgr), le, { permitMaxDays: 60, expectedVersion: 1 }));

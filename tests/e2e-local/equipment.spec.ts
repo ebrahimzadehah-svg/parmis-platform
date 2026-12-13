@@ -255,3 +255,17 @@ test('a permission limit above 30 days needs a reason', async ({ page, request, 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
 });
+
+/* DR-01 (audit): the report's hours on a day that already has entered hours: accepting asks whether they replace them */
+test('accepting report hours on a day with entered hours asks to replace them or give a reason', async ({ page, request, baseURL }) => {
+  await request.post(api(baseURL, '/equipment/machines/m-ex/assign'), { data: { projectId: '0193aaaa-0000-7000-8000-000000000101', from: '2026-11-01' } });
+  await request.post(api(baseURL, '/equipment/machines/m-ex/usage'), { data: { projectId: '0193aaaa-0000-7000-8000-000000000101', day: '2026-11-20', work: 9 } });
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-usage-row="2026-11-20"] [data-accept-usage]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('This machine already has hours that day');
+  await dlg.getByRole('button', { name: 'Accept' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-usage-row="2026-11-20"]').filter({ hasText: 'Replaced' })).toHaveCount(1);
+  await expect(page.locator('[data-usage-row="2026-11-20"]').filter({ hasText: 'Accepted' })).toHaveCount(1);
+});

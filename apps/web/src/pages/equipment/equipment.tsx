@@ -26,7 +26,7 @@ interface Card {
   assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null; current?: boolean }[];
   certificates: { id: string; kind: string; reference: string | null; validUntil: string; state: CertState }[];
   plans: { id: string; name: string; everyHours: number | null; everyDays: number | null; lastHours: number; lastDay: string; state: 'ok' | 'due-soon' | 'due'; hoursLeft: number | null; daysLeft: number | null }[];
-  usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null; version?: number }[];
+  usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null; note?: string | null; version?: number }[];
   workOrders: { id: string; number: string | null; kind: string; title: string; state: string; openedOn: string; closedOn: string | null; cost: number | null; version: number }[];
   readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
 }
@@ -152,7 +152,7 @@ export function MachinePage({ id }: { id: string }) {
                 <div className="overflow-x-auto"><table className="w-full min-w-[36rem] text-sm" data-usage>
                   <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.day}</th><th>{E.project}</th><th className="!text-end">{E.work}</th><th className="!text-end">{E.idle}</th><th className="!text-end">{E.down}</th><th>{E.state}</th></tr></thead>
                   <tbody>{c.usage.map((u) => (
-                    <tr key={u.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-usage-row={u.day}><td className="num whitespace-nowrap">{fmt.date(u.day)}</td><td>{u.project ?? '—'}</td><td className="num text-end">{fmt.qty(u.work)}</td><td className="num text-end">{fmt.qty(u.idle)}</td><td className="num text-end">{fmt.qty(u.down)}</td><td>{u.state === 'proposed' && c.can.usage ? <UsageDecision u={u} /> : <Badge tone={u.state === 'accepted' ? 'success' : u.state === 'refused' ? 'danger' : u.state === 'withdrawn' ? 'neutral' : 'warning'}>{(E.usageStates as Record<string, string>)[u.state] ?? u.state}</Badge>}{u.source === 'daily-report' && <span className="ms-2 text-2xs text-fg-2" data-from-report>{E.fromReport}</span>}</td></tr>))}</tbody>
+                    <tr key={u.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-usage-row={u.day}><td className="num whitespace-nowrap">{fmt.date(u.day)}</td><td>{u.project ?? '—'}</td><td className="num text-end">{fmt.qty(u.work)}</td><td className="num text-end">{fmt.qty(u.idle)}</td><td className="num text-end">{fmt.qty(u.down)}</td><td>{u.state === 'proposed' && c.can.usage ? <UsageDecision u={u} others={c.usage.filter((x) => x.day === u.day && x.state === 'accepted' && x.id !== u.id)} /> : <Badge tone={u.state === 'accepted' ? 'success' : u.state === 'refused' ? 'danger' : u.state === 'withdrawn' || u.state === 'superseded' ? 'neutral' : 'warning'}>{(E.usageStates as Record<string, string>)[u.state] ?? u.state}</Badge>}{u.source === 'daily-report' && <span className="ms-2 text-2xs text-fg-2" data-from-report>{E.fromReport}</span>}{u.note && <span className="mt-1 block text-2xs text-warning" data-usage-note>{u.note.startsWith('the report was taken back') ? E.noteTakenBack : u.note.startsWith('corrects') ? E.noteCorrects : u.note.startsWith('replaced by') ? E.noteReplaced : u.note}</span>}</td></tr>))}</tbody>
                 </table></div>
               )}
             </Panel>
@@ -344,16 +344,32 @@ function EndDialog({ assignmentId, from, onClose }: { assignmentId: string; from
 function clsLabel(E: { classNames: Record<string, string> }, c: string) { return E.classNames[c.trim().toLowerCase()] ?? c; }
 
 /* Equipment P1: the hours proposed (from the daily report, later) are accepted or refused by a recorder of the project */
-function UsageDecision({ u }: { u: Card['usage'][number] }) {
-  const { t } = useT();
+function UsageDecision({ u, others }: { u: Card['usage'][number]; others: Card['usage'] }) {
+  const { t, fmt } = useT();
   const E = t.eqp;
   const [busy, setBusy] = useState(false);
-  const go = async (accept: boolean) => { setBusy(true); try { await api('POST', `/equipment/usage/${u.id}/decide`, { body: { accept, expectedVersion: u.version ?? 1 } }); invalidate('equipment'); } finally { setBusy(false); } };
+  const [choose, setChoose] = useState(false);
+  const go = async (accept: boolean, extra: { replaces?: string; splitReason?: string } = {}) => { setBusy(true); try { await api('POST', `/equipment/usage/${u.id}/decide`, { body: { accept, expectedVersion: u.version ?? 1, ...extra } }); invalidate('equipment'); } finally { setBusy(false); } };
   return (
     <span className="flex gap-1" data-usage-decide>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => go(true)} data-accept-usage>{E.accept}</Button>
+      {/* DR-01: on a day that already has accepted hours, accepting says whether these replace them or are a second job */}
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => (others.length ? setChoose(true) : go(true))} data-accept-usage>{E.accept}</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => go(false)} data-refuse-usage>{E.refuse}</Button>
+      {choose && <AcceptChoice others={others} onClose={() => setChoose(false)} onAccept={(extra) => go(true, extra)} fmt={fmt} E={E} />}
     </span>
+  );
+}
+
+function AcceptChoice({ others, onClose, onAccept, fmt, E }: { others: Card['usage']; onClose: () => void; onAccept: (x: { replaces?: string; splitReason?: string }) => Promise<void>; fmt: ReturnType<typeof useT>['fmt']; E: ReturnType<typeof useT>['t']['eqp'] }) {
+  const [mode, setMode] = useState<string>(others[0]!.id);
+  const [reason, setReason] = useState('');
+  const second = mode === 'second';
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.acceptTitle} description={E.acceptHelp} submitLabel={E.accept} canSubmit={!second || reason.trim().length >= 5}
+      onSubmit={() => onAccept(second ? { splitReason: reason.trim() } : { replaces: mode })}>
+      <SelectField label={E.acceptAs} value={mode} onChange={setMode} options={[...others.map((o) => ({ value: o.id, label: fill(E.replacesLine, { w: fmt.qty(o.work), s: o.source === 'daily-report' ? E.fromReport : E.entered }) })), { value: 'second', label: E.secondJob }]} />
+      {second && <TextField label={E.splitReasonLabel} value={reason} onChange={setReason} maxLength={500} />}
+    </FormDialog>
   );
 }
 

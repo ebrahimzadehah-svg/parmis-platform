@@ -49,7 +49,7 @@ export class EquipmentController {
   @Post('machines/:id/usage') @Authenticated() @HttpCode(201)
   usage(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(usageBody)) b: z.infer<typeof usageBody>) { return this.eq.recordUsage(ctx, id, b); }
   @Post('usage/:id/decide') @Authenticated() @HttpCode(204)
-  decideUsage(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), expectedVersion: version }))) b: { accept: boolean; expectedVersion: number }) { return this.eq.decideUsage(ctx, id, b); }
+  decideUsage(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), expectedVersion: version, replaces: uuid.nullable().optional(), splitReason: text(500).nullable().optional() }))) b: { accept: boolean; expectedVersion: number; replaces?: string | null; splitReason?: string | null }) { return this.eq.decideUsage(ctx, id, b); }
   @Post('machines/:id/meter') @Authenticated()
   meter(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(meterBody)) b: z.infer<typeof meterBody>) { return this.eq.readMeter(ctx, id, b); }
   @Post('machines/:id/certificates') @Authenticated() @HttpCode(201)

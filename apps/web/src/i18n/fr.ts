@@ -688,6 +688,7 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   eqp: {
+    acceptTitle: 'Cet engin a déjà des heures ce jour-là', acceptHelp: 'Pour que la location ne compte jamais deux fois le même travail.', acceptAs: 'Ces heures', replacesLine: 'remplacent les {w} h déjà saisies ({s})', secondJob: 'sont un second travail le même jour', splitReasonLabel: 'Pourquoi deux lignes ?', entered: 'saisie', noteTakenBack: 'Le rapport a été repris : vérifiez ces heures.', noteCorrects: 'Corrige les heures acceptées du même rapport.', noteReplaced: 'Remplacée par une ligne ultérieure.', 
     heldKind: '{k} (sur cet engin : le renouvelle)', heldKindHint: 'Pour renouveler un certificat, choisissez son type tel qu’il est sur cet engin (ou « Renouveler » sur lui).', 
     renew: 'Renouveler', permitMaxReason: 'Pourquoi plus de 30 jours ?', permitMaxReasonHelp: 'Conservé dans l’historique de l’entreprise.', 
     fromReport: 'du rapport journalier', 
@@ -705,7 +706,7 @@ export const fr: Dict = {
     certificates: 'Certificats', addCert: 'Ajouter un certificat', noCert: 'Aucun certificat', certKind: 'Type', certKindHint: 'VGP, contrôle levage, assurance…', reference: 'Référence', validUntil: 'Valide jusqu’au',
     plans: 'Maintenance préventive', addPlan: 'Ajouter un plan', noPlan: 'Aucun plan', planName: 'Nom', everyHours: 'Toutes les … heures', everyDays: 'Tous les … jours', lastHours: 'Dernier entretien au compteur', lastDay: 'Dernier entretien le',
     hoursLeft: '{n} h restantes', daysLeft: '{n} jours restants', pmStates: { ok: 'À jour', 'due-soon': 'Bientôt dû', due: 'Dû' }, plan: 'Plan',
-    usage: 'Heures', noUsage: 'Aucune heure saisie', day: 'Jour', project: 'Projet', work: 'Travail (h)', idle: 'Attente (h)', down: 'Panne (h)', state: 'État', usageStates: { accepted: 'Acceptée', proposed: 'Proposée', refused: 'Refusée', withdrawn: 'Retiré' },
+    usage: 'Heures', noUsage: 'Aucune heure saisie', day: 'Jour', project: 'Projet', work: 'Travail (h)', idle: 'Attente (h)', down: 'Panne (h)', state: 'État', usageStates: { accepted: 'Acceptée', proposed: 'Proposée', refused: 'Refusée', withdrawn: 'Retiré', superseded: 'Remplacée' },
     splitReason: 'Heures partagées avec un autre chantier (pourquoi)', splitHint: 'Seulement si l’engin a aussi travaillé ailleurs ce jour-là.', from: 'Du', to: 'Au',
     meterNow: 'Le compteur indique {n}.', reading: 'Relevé', meterReplaced: 'Le compteur a été remplacé', replaceReason: 'Pourquoi remplacé ?',
     workOrders: 'Ordres de travail', noWo: 'Aucun ordre de travail', woKind: 'Type', woKinds: { preventive: 'Préventif', corrective: 'Correctif', inspection: 'Inspection' }, woTitle: 'Ce qui est à faire', closeWo: 'Clore', closeWoTitle: 'Clore {n}',

@@ -209,7 +209,7 @@ export class EquipmentService {
         return certs.map((c) => ({ id: fromBin(c.id), kind: c.kind as string, reference: (c.reference ?? null) as string | null, validUntil: day(c.valid_until)!, state: cur.has(fromBin(c.id)) ? certState(day(c.valid_until)!, t) : 'superseded', version: Number(c.version) })); })(),
       plans: plans.map((p) => ({ id: fromBin(p.id), name: p.name as string, everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!,
         ...pmState({ everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!, nowHours: n(m.meter_value), today: t }) })),
-      usage: usage.map((u) => ({ id: fromBin(u.id), projectId: fromBin(u.project_id), project: pname(u.project_id), day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours), down: n(u.down_hours), state: u.state as string, source: u.source as string, splitReason: (u.split_reason ?? null) as string | null, version: Number(u.version) })),
+      usage: usage.map((u) => ({ id: fromBin(u.id), projectId: fromBin(u.project_id), project: pname(u.project_id), day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours), down: n(u.down_hours), state: u.state as string, source: u.source as string, splitReason: (u.split_reason ?? null) as string | null, note: (u.note ?? null) as string | null, version: Number(u.version) })),
       workOrders: wos.map((w) => ({ id: fromBin(w.id), projectId: w.project_id ? fromBin(w.project_id) : null, number: (w.number ?? null) as string | null, kind: w.kind as string, title: w.title as string, state: w.state as string, openedOn: day(w.opened_on)!, closedOn: day(w.closed_on), cost: w.cost === null ? null : n(w.cost), downHours: w.down_hours === null ? null : n(w.down_hours), version: Number(w.version) })),
       readings: readings.map((x) => ({ day: day(x.read_on)!, value: n(x.value), replaced: Boolean(x.replaced), reason: (x.reason ?? null) as string | null })),
     };
@@ -301,7 +301,7 @@ export class EquipmentService {
       /* EQP-03: no hours on a day the machine had an expired certificate and no permission covering it */
       const certsU = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
       if (this.blockedOn(m, certsU, b.day).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
-      const same = await trx.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', b.day).where('state', '!=', 'refused').execute() as Row[];
+      const same = await trx.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', b.day)/* only accepted hours count: a proposal is checked when accepted, a withdrawn or replaced line is not hours */ .where('state', '=', 'accepted').execute() as Row[];
       const db = doubleBooking(same.map((u) => ({ day: day(u.day)!, hours: n(u.work_hours) + n(u.idle_hours) + n(u.down_hours) })), { day: b.day, hours: total }, !!b.splitReason?.trim());
       if (db) throw conflict(db, db === 'double-booked' ? 'This machine already has usage that day: split the hours with a reason' : 'More than 24 hours in a day', [db]);
       const id = uuidv7();
@@ -324,42 +324,65 @@ export class EquipmentService {
       if (!l?.machineId || !/^[0-9a-f-]{36}$/i.test(l.machineId)) continue;
       const work = Number(l.work); const idle = Number(l.idle ?? 0);
       if (!(work >= 0 && idle >= 0 && work + idle > 0 && work + idle <= 24)) continue;
-      const m = await db.selectFrom('eqp_machines').select(['id', 'legal_entity_id']).where('id', '=', toBin(l.machineId)).executeTakeFirst() as Row | undefined;
-      if (!m || Buffer.compare(m.legal_entity_id, proj.legal_entity_id) !== 0) continue;
-      const ref = `report:${p.reportId}:${l.machineId}`;
-      if (await db.selectFrom('eqp_usage').select('id').where('source', '=', 'daily-report').where('source_ref', '=', ref).where('state', '!=', 'withdrawn').executeTakeFirst()) continue;
-      const by = p.actorId ? toBin(p.actorId) : null;
-      await db.insertInto('eqp_usage').values({ id: toBin(uuidv7()), machine_id: m.id, project_id: toBin(p.projectId), day: p.date, work_hours: String(work), idle_hours: String(idle), down_hours: '0', state: 'proposed', source: 'daily-report', source_ref: ref, created_by: by, updated_by: by }).execute();
-      proposed += 1;
+      const base = `report:${p.reportId}:${l.machineId}`;
+      /* DR-03: the check and the insert under the machine's lock, so a redelivered event never proposes twice */
+      proposed += await db.transaction().execute(async (trx) => {
+        const m = await trx.selectFrom('eqp_machines').select(['id', 'legal_entity_id']).where('id', '=', toBin(l.machineId)).forUpdate().executeTakeFirst() as Row | undefined;
+        if (!m || Buffer.compare(m.legal_entity_id, proj.legal_entity_id) !== 0) return 0;
+        const prior = await trx.selectFrom('eqp_usage').select(['state', 'work_hours', 'idle_hours']).where('source', '=', 'daily-report').where('source_ref', 'like', `${base}%`).where('state', 'in', ['proposed', 'accepted']).execute() as Row[];
+        if (prior.some((x) => x.state === 'proposed')) return 0;
+        /* DR-02: a corrected report proposes its new hours beside the accepted line; accepting it replaces that line */
+        const acc = prior.find((x) => x.state === 'accepted');
+        if (acc && n(acc.work_hours) === work && n(acc.idle_hours) === idle) return 0;
+        const n0 = (await trx.selectFrom('eqp_usage').select('id').where('source', '=', 'daily-report').where('source_ref', 'like', `${base}%`).execute()).length;
+        const by = p.actorId ? toBin(p.actorId) : null;
+        await trx.insertInto('eqp_usage').values({ id: toBin(uuidv7()), machine_id: m.id, project_id: toBin(p.projectId), day: p.date, work_hours: String(work), idle_hours: String(idle), down_hours: '0', state: 'proposed', source: 'daily-report', source_ref: n0 ? `${base}#${n0 + 1}` : base, note: acc ? 'corrects the accepted hours of the same report' : null, created_by: by, updated_by: by }).execute();
+        return 1;
+      });
     }
     return { proposed };
   }
-  /* a report taken back withdraws its proposals not yet decided; accepted hours stay, decided by a person */
+  /* a report taken back withdraws its proposals not yet decided; accepted hours stay, decided by a person, marked for review (DR-02) */
   async withdrawReport(ctx: RequestContext, reportId: string) {
-    const u = await this.database.tenant(ctx).updateTable('eqp_usage').set((eb) => ({ state: 'withdrawn', version: eb('version', '+', 1) })).where('source', '=', 'daily-report').where('source_ref', 'like', `report:${reportId}:%`).where('state', '=', 'proposed').executeTakeFirst();
-    return { withdrawn: Number(u.numUpdatedRows) };
+    const db = this.database.tenant(ctx);
+    const u = await db.updateTable('eqp_usage').set((eb) => ({ state: 'withdrawn', version: eb('version', '+', 1) })).where('source', '=', 'daily-report').where('source_ref', 'like', `report:${reportId}:%`).where('state', '=', 'proposed').executeTakeFirst();
+    const f = await db.updateTable('eqp_usage').set((eb) => ({ note: 'the report was taken back: review these hours', version: eb('version', '+', 1) })).where('source', '=', 'daily-report').where('source_ref', 'like', `report:${reportId}:%`).where('state', '=', 'accepted').executeTakeFirst();
+    return { withdrawn: Number(u.numUpdatedRows), flagged: Number(f.numUpdatedRows) };
   }
 
-  async decideUsage(ctx: RequestContext, usageId: string, b: { accept: boolean; expectedVersion: number }) {
+  async decideUsage(ctx: RequestContext, usageId: string, b: { accept: boolean; expectedVersion: number; replaces?: string | null; splitReason?: string | null }) {
     const db0 = this.database.tenant(ctx);
     const u = await db0.selectFrom('eqp_usage').selectAll().where('id', '=', toBin(usageId)).executeTakeFirst() as Row | undefined;
     if (!u) throw notFound();
     const m = await this.machineRow(db0, fromBin(u.machine_id));
     const r = await this.needRight(ctx, fromBin(m.legal_entity_id), fromBin(u.project_id), 'usage');
-    /* accepting a proposal applies the rules of entered hours: at the project that day, a valid certificate (or a covering
-       permission), and never more than 24 hours a day with the hours already accepted */
-    if (b.accept) {
-      const d = day(u.day)!;
-      const there = await r.db.selectFrom('eqp_assignments').select('id').where('machine_id', '=', m.id).where('project_id', '=', u.project_id).where('state', '!=', 'cancelled').where('from_day', '<=', d).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', d)])).executeTakeFirst();
-      if (!there) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
-      const certs = await r.db.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
-      if (this.blockedOn(m, certs, d).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
-      const same = await r.db.selectFrom('eqp_usage').select(['work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', d).where('state', '=', 'accepted').execute() as Row[];
-      const before = same.reduce((t, x) => t + n(x.work_hours) + n(x.idle_hours) + n(x.down_hours), 0);
-      if (before + n(u.work_hours) + n(u.idle_hours) + n(u.down_hours) > 24) throw conflict('over-24', 'With the hours already accepted that day, more than 24 hours', ['over-24']);
-    }
-    const x = await r.db.updateTable('eqp_usage').set((eb) => ({ state: b.accept ? 'accepted' : 'refused', decided_by: toBin(r.me), decided_at: new Date(), version: eb('version', '+', 1) })).where('id', '=', u.id).where('state', '=', 'proposed').where('version', '=', b.expectedVersion).executeTakeFirst();
-    if (!Number(x.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or decided already; reload');
+    await r.db.transaction().execute(async (trx) => {
+      await this.machineRow(trx, fromBin(m.id), true);
+      /* accepting a proposal applies the rules of entered hours: at the project that day, a valid certificate (or a covering
+         permission), one line a day unless split with its reason or replacing the entered one (DR-01), never over 24 hours */
+      if (b.accept) {
+        const d = day(u.day)!;
+        const there = await trx.selectFrom('eqp_assignments').select('id').where('machine_id', '=', m.id).where('project_id', '=', u.project_id).where('state', '!=', 'cancelled').where('from_day', '<=', d).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', d)])).executeTakeFirst();
+        if (!there) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
+        const certs = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
+        if (this.blockedOn(m, certs, d).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
+        const same = await trx.selectFrom('eqp_usage').select(['id', 'source_ref', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', d).where('state', '=', 'accepted').where('id', '!=', u.id).execute() as Row[];
+        /* DR-02: an earlier accepted line of the same report and machine is replaced by its correction */
+        const base = u.source === 'daily-report' && u.source_ref ? String(u.source_ref).split('#')[0]! : null;
+        const sameReport = base ? same.filter((x) => x.source_ref && String(x.source_ref).split('#')[0] === base) : [];
+        let others = same.filter((x) => !sameReport.includes(x));
+        const replaced = b.replaces ? others.find((x) => fromBin(x.id) === b.replaces) : undefined;
+        if (b.replaces && !replaced) throw invalid('replaces', 'unknown', 'The line it replaces is an accepted line of this machine that day');
+        if (replaced) others = others.filter((x) => x !== replaced);
+        if (others.length && (b.splitReason?.trim().length ?? 0) < 5) throw conflict('already-has-hours', 'The machine already has hours that day: say whether these replace them, or why it is a second job', ['already-has-hours']);
+        const before = others.reduce((t, x) => t + n(x.work_hours) + n(x.idle_hours) + n(x.down_hours), 0);
+        if (before + n(u.work_hours) + n(u.idle_hours) + n(u.down_hours) > 24) throw conflict('over-24', 'With the hours already accepted that day, more than 24 hours', ['over-24']);
+        for (const x of [...sameReport, ...(replaced ? [replaced] : [])]) await trx.updateTable('eqp_usage').set((eb) => ({ state: 'superseded', note: `replaced by ${usageId}`, version: eb('version', '+', 1) })).where('id', '=', x.id).where('state', '=', 'accepted').execute();
+        if (others.length) await trx.updateTable('eqp_usage').set({ split_reason: b.splitReason!.trim() }).where('id', '=', u.id).execute();
+      }
+      const x = await trx.updateTable('eqp_usage').set((eb) => ({ state: b.accept ? 'accepted' : 'refused', decided_by: toBin(r.me), decided_at: new Date(), version: eb('version', '+', 1) })).where('id', '=', u.id).where('state', '=', 'proposed').where('version', '=', b.expectedVersion).executeTakeFirst();
+      if (!Number(x.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or decided already; reload');
+    });
   }
 
   /* ---------------------------------------------------------------- meter (C: never back unless replaced, with its reason) */

@@ -76,13 +76,18 @@ export function equipmentRoutes() {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       const total = b.work + (b.idle ?? 0) + (b.down ?? 0);
       if (!S.assignments.some((a) => a.machineId === m.id && a.projectId === b.projectId && a.from <= b.day && (a.to ?? '9999') >= b.day)) return problem(409, 'not-assigned', 'Not assigned', ['not-assigned']);
-      const same = S.usage.filter((x) => x.machineId === m.id && x.day === b.day).map((x) => ({ day: x.day, hours: x.work + x.idle + x.down }));
+      const same = S.usage.filter((x) => x.machineId === m.id && x.day === b.day && x.state === 'accepted').map((x) => ({ day: x.day, hours: x.work + x.idle + x.down }));
       const d = dom.doubleBooking(same, { day: b.day, hours: total }, !!b.splitReason);
       if (d) return problem(409, d, d, [d]);
       const x = { id: nid('u'), machineId: m.id, projectId: b.projectId, day: b.day, work: b.work, idle: b.idle ?? 0, down: b.down ?? 0, state: 'accepted', source: 'entered', splitReason: b.splitReason ?? null };
       S.usage.unshift(x); return [201, { id: x.id, state: 'accepted' }];
     }],
-    ['POST', /^\/equipment\/usage\/[^/]+\/decide$/, (u, raw) => { const x = S.usage.find((y) => y.id === u.split('/')[3]); const b = body(raw); if (x.state !== 'proposed') return problem(409, 'version-conflict', 'Decided already'); x.state = b.accept ? 'accepted' : 'refused'; x.version += 1; return [204, null]; }],
+    ['POST', /^\/equipment\/usage\/[^/]+\/decide$/, (u, raw) => { const x = S.usage.find((y) => y.id === u.split('/')[3]); const b = body(raw); if (x.state !== 'proposed') return problem(409, 'version-conflict', 'Decided already');
+      if (b.accept) { let others = S.usage.filter((y) => y !== x && y.machineId === x.machineId && y.day === x.day && y.state === 'accepted'); const rep = b.replaces ? others.find((y) => y.id === b.replaces) : null;
+        if (rep) { others = others.filter((y) => y !== rep); rep.state = 'superseded'; rep.note = `replaced by ${x.id}`; }
+        if (others.length && (b.splitReason ?? '').trim().length < 5) return problem(409, 'already-has-hours', 'The machine already has hours that day', ['already-has-hours']);
+        if (others.length) x.splitReason = b.splitReason; }
+      x.state = b.accept ? 'accepted' : 'refused'; x.version += 1; return [204, null]; }],
     ['GET', /^\/equipment\/machines\/[^/]+\/rates$/, (u) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); return [200, { items: S.role !== 'manager' ? [] : S.rates.filter((r) => r.machineId === m.id || r.machineClass === m.machineClass).map((r) => ({ ...r, forMachine: !!r.machineId, project: pname(r.projectId) })) }]; }],
     ['POST', /^\/equipment\/rates$/, (u, raw) => { const b = body(raw); const r = { id: nid('r'), machineId: b.machineId ?? null, machineClass: b.machineClass ?? null, projectId: b.projectId, unit: b.unit, bands: b.bands, minimumUnits: b.minimumUnits ?? null, state: 'draft', mine: true, version: 1 }; S.rates.unshift(r); return [201, { id: r.id }]; }],
     ['POST', /^\/equipment\/rates\/[^/]+\/approve$/, (u) => { const r = S.rates.find((x) => x.id === u.split('/')[3]); if (r.mine) return problem(403, 'permission-denied', 'Who wrote the rate does not approve it');
