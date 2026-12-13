@@ -5963,6 +5963,18 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     for (const dd of ['2026-07-02', '2026-07-03', '2026-07-06']) await eq.recordUsage(ctxOf(rec), crM, { projectId: pB, day: dd, work: 9 });
     const fullJuly = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-31' })).amount);
     const halfJuly = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-15' })).amount);
+    /* HIRE-01b: a whole Jalali month (Mehr 1405: 23 Sep – 22 Oct) is exactly one month; a day down under a corrective
+       work order is not charged (Azar 1405 has 30 days: 22 Nov – today, less today, down) */
+    await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' });
+    const mehr = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' })).amount);
+    await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22' });
+    await eq.openWorkOrder(ctxOf(mgr), crM, { kind: 'corrective', title: 'Slewing ring' });
+    const todayIso = new Date().toISOString().slice(0, 10);
+    /* the days of Azar before today (today is down); after Azar, all 30 */
+    const azarDays = Math.round((Date.parse(`${todayIso < '2026-12-22' ? todayIso : '2026-12-22'}T00:00:00Z`) - Date.parse('2026-11-22T00:00:00Z')) / 86_400_000);
+    const azar = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22', to: '2026-12-21' })).amount);
+    record('equipment (internal audit HIRE-01b): a monthly rate over a whole Jalali month (Mehr) is exactly one month; a day the machine is down under a corrective work order is not charged',
+      Math.abs(mehr - 300_000_000) < 1 && Math.abs(azar - 300_000_000 * azarDays / 30) < 1, JSON.stringify({ mehr, azar, azarDays }));
     record('equipment (internal audit HIRE-01): a monthly rate of 300,000,000 for a crane on the project all July is one month (300,000,000), whatever the days worked; half of July is 15/31 of it',
       Math.abs(fullJuly - 300_000_000) < 1 && Math.abs(halfJuly - 300_000_000 * 15 / 31) < 1, JSON.stringify({ fullJuly, halfJuly }));
     record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a closed period\'s hire is dated in the first open period',

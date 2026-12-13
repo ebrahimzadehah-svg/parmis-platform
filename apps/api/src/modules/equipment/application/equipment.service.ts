@@ -576,12 +576,25 @@ export class EquipmentService {
     if (rate.unit === 'month') {
       const asg = await db.selectFrom('eqp_assignments').select(['from_day', 'to_day']).where('machine_id', '=', m.id).where('project_id', '=', toBin(projectId)).where('state', '!=', 'cancelled').execute() as Row[];
       const end = to < today() ? to : today();
+      /* HIRE-01b: a day weighs 1/(days of the accounting period holding it), so a whole period (a Jalali month on an
+         Iranian book) is exactly one month; without books, the calendar month. A day the machine is down under a
+         corrective work order is not charged (an out-of-service machine is not hired out). */
+      const wos = await db.selectFrom('eqp_work_orders').select(['opened_on', 'closed_on']).where('machine_id', '=', m.id).where('kind', '=', 'corrective').execute() as Row[];
+      const periods: { from: string; to: string; days: number }[] = [];
+      const le = fromBin(m.legal_entity_id);
+      const daysOf = async (d: string) => {
+        const hit = periods.find((p) => p.from <= d && p.to >= d);
+        if (hit) return hit.days;
+        const p = await this.finance.periodAt(db, le, d).catch(() => null);
+        if (p) { const n0 = Math.round((Date.parse(`${p.endsOn}T00:00:00Z`) - Date.parse(`${p.startsOn}T00:00:00Z`)) / 86_400_000) + 1; periods.push({ from: p.startsOn, to: p.endsOn, days: n0 }); return n0; }
+        const dt = new Date(`${d}T00:00:00Z`); return new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+      };
       const share: { day: string; work: number; idle: number }[] = [];
       for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${end}T00:00:00Z`); t += 86_400_000) {
         const d = new Date(t).toISOString().slice(0, 10);
         if (!asg.some((a) => day(a.from_day)! <= d && (day(a.to_day) ?? '9999-12-31') >= d)) continue;
-        const dt = new Date(t); const inMonth = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
-        share.push({ day: d, work: 1 / inMonth, idle: 0 });
+        if (wos.some((w) => day(w.opened_on)! <= d && (!w.closed_on || day(w.closed_on)! > d))) continue;
+        share.push({ day: d, work: 1 / (await daysOf(d)), idle: 0 });
       }
       const resM = hireCharge(share, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp, unit: 'hour' });
       return { rate: { id: fromBin(rate.id), unit: 'month', bands: json<RateBand[]>(rate.bands, []) }, ...resM };
