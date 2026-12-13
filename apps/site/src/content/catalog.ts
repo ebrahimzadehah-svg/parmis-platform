@@ -1,6 +1,6 @@
 /* Product catalogue and module graph shared by every page (ADR-018; docs/website/DESIGN_DECISIONS.md).
    Modules and scopes = ARCHITECTURE_BLUEPRINT §3-3; connections = §3-3 optional dependencies ('link') and §5
-   domain events ('event'); flows = §5 only. Statuses are honest: nothing is Available (audit P2/H8).
+   domain events ('event'); flows = §5 only. Statuses are honest: nothing is Available (audit P2/H8); modules with working screens on Staging are In development (owner, 1405/09/22), the rest Planned.
    Module brand names ("PAX Finance" …) are provisional until the owner confirms them (ADR-018 §4). */
 import type { GroupId, Lang, Scope, Status, T } from './types';
 
@@ -34,13 +34,13 @@ export interface PaxModule {
 
 export const PAX_MODULES: PaxModule[] = [
   {
-    slug: 'finance', pax: 'PAX Finance', group: 'enterprise', scope: 'hybrid', status: 'planned',
+    slug: 'finance', pax: 'PAX Finance', group: 'enterprise', scope: 'hybrid', status: 'in-development',
     short: { en: 'Finance', fa: 'مالی', fr: 'Finance' },
     descriptor: { en: 'Finance & Accounting', fa: 'مالی و حسابداری', fr: 'Finance et comptabilité' },
     claim: { en: 'Ledger, invoices, payments, treasury and commitments in one module, with entries created from approved work in other modules.', fa: 'دفاتر، فاکتورها، پرداخت‌ها، خزانه و تعهدات در یک ماژول، با سندهایی که از کار تأییدشده در ماژول‌های دیگر ساخته می‌شوند.', fr: 'Grand livre, factures, paiements, trésorerie et engagements dans un seul module, avec des écritures issues du travail validé dans les autres modules.' },
   },
   {
-    slug: 'hr', pax: 'PAX HR', group: 'enterprise', scope: 'company', status: 'planned',
+    slug: 'hr', pax: 'PAX HR', group: 'enterprise', scope: 'company', status: 'in-development',
     short: { en: 'HR', fa: 'منابع انسانی', fr: 'RH' },
     descriptor: { en: 'HR & Payroll', fa: 'منابع انسانی و حقوق', fr: 'RH et paie' },
     claim: { en: 'Employee records, attendance, leave and payroll for every team and location.', fa: 'پرونده‌ی کارکنان، حضور، مرخصی و حقوق برای همه‌ی تیم‌ها و مکان‌ها.', fr: 'Dossiers salariés, présences, congés et paie pour toutes les équipes et tous les sites.' },
@@ -58,25 +58,25 @@ export const PAX_MODULES: PaxModule[] = [
     claim: { en: 'Schedules, progress, earned value, risk and claims from one source of record.', fa: 'برنامه‌ی زمانی، پیشرفت، ارزش کسب‌شده، ریسک و لایحه از یک مرجع واحد داده.', fr: 'Planning, avancement, valeur acquise, risques et réclamations à partir d’une source unique.' },
   },
   {
-    slug: 'site', pax: 'PAX Site', group: 'delivery', scope: 'hybrid', status: 'planned',
+    slug: 'site', pax: 'PAX Site', group: 'delivery', scope: 'hybrid', status: 'in-development',
     short: { en: 'Site', fa: 'کارگاه', fr: 'Chantier' },
     descriptor: { en: 'Site & Daily Reports', fa: 'کارگاه و گزارش روزانه', fr: 'Chantier et rapports journaliers' },
     claim: { en: 'Daily reports entered once, approved once and reused for progress, attendance and equipment hours.', fa: 'گزارش روزانه که یک بار ثبت و تأیید می‌شود و برای پیشرفت، حضور و کارکرد ماشین به کار می‌رود.', fr: 'Des rapports journaliers saisis et validés une fois, réutilisés pour l’avancement, les présences et les heures machines.' },
   },
   {
-    slug: 'engineering', pax: 'PAX Engineering', group: 'delivery', scope: 'project', status: 'planned',
+    slug: 'engineering', pax: 'PAX Engineering', group: 'delivery', scope: 'project', status: 'in-development',
     short: { en: 'Engineering', fa: 'مهندسی', fr: 'Ingénierie' },
     descriptor: { en: 'Engineering & Document Control', fa: 'مهندسی و کنترل مدارک', fr: 'Ingénierie et contrôle documentaire' },
     claim: { en: 'Documents, revisions, transmittals and client comments, all traceable.', fa: 'مدارک، ویرایش‌ها، ترانسمیتال‌ها و نظرات کارفرما، همه قابل ردیابی.', fr: 'Documents, révisions, transmissions et commentaires client, entièrement traçables.' },
   },
   {
-    slug: 'procurement', pax: 'PAX Procurement', group: 'operations', scope: 'hybrid', status: 'planned',
+    slug: 'procurement', pax: 'PAX Procurement', group: 'operations', scope: 'hybrid', status: 'in-development',
     short: { en: 'Procurement', fa: 'خرید', fr: 'Achats' },
     descriptor: { en: 'Procurement', fa: 'تأمین و خرید', fr: 'Achats et approvisionnement' },
     claim: { en: 'From purchase request to goods receipt, with commitments visible to finance.', fa: 'از درخواست خرید تا رسید کالا، با تعهدهایی که برای مالی دیده می‌شوند.', fr: 'De la demande d’achat à la réception, avec des engagements visibles par la finance.' },
   },
   {
-    slug: 'contracts', pax: 'PAX Contracts', group: 'operations', scope: 'hybrid', status: 'planned',
+    slug: 'contracts', pax: 'PAX Contracts', group: 'operations', scope: 'hybrid', status: 'in-development',
     short: { en: 'Contracts', fa: 'قرارداد', fr: 'Contrats' },
     descriptor: { en: 'Contracts & Billing', fa: 'قرارداد و صورت‌وضعیت', fr: 'Contrats et facturation' },
     claim: { en: 'Customer contracts, price lists, progress billing and change orders without parallel spreadsheets.', fa: 'قرارداد مشتری، فهرست بها، صورت‌وضعیت و دستور تغییر بدون صفحه‌گسترده‌های موازی.', fr: 'Contrats clients, bordereaux de prix, situations de travaux et avenants, sans tableurs parallèles.' },
@@ -88,32 +88,32 @@ export const PAX_MODULES: PaxModule[] = [
     claim: { en: 'Subcontractor work, deductions, advances and payments, transparent and auditable.', fa: 'کارکرد، کسورات، پیش‌پرداخت و پرداخت پیمانکاران، شفاف و قابل ممیزی.', fr: 'Travaux, retenues, avances et paiements des sous-traitants, transparents et auditables.' },
   },
   {
-    slug: 'equipment', pax: 'PAX Equipment', group: 'industrial', scope: 'hybrid', status: 'planned',
+    slug: 'equipment', pax: 'PAX Equipment', group: 'industrial', scope: 'hybrid', status: 'in-development',
     short: { en: 'Equipment', fa: 'ماشین‌آلات', fr: 'Équipements' },
     descriptor: { en: 'Equipment & Assets', fa: 'ماشین‌آلات و تجهیزات', fr: 'Équipements et actifs' },
     claim: { en: 'Assets, allocations, internal rates and usage hours for every machine.', fa: 'دارایی، تخصیص، نرخ داخلی و ساعت کارکرد هر دستگاه.', fr: 'Actifs, affectations, taux internes et heures d’utilisation de chaque machine.' },
   },
   {
-    slug: 'hse-quality', pax: 'PAX HSEQ', group: 'governance', scope: 'hybrid', status: 'planned',
+    slug: 'hse-quality', pax: 'PAX HSEQ', group: 'governance', scope: 'hybrid', status: 'in-development',
     short: { en: 'HSEQ', fa: 'HSE و کیفیت', fr: 'QHSE' },
     descriptor: { en: 'HSE & Quality', fa: 'ایمنی، بهداشت و کیفیت', fr: 'Qualité, hygiène, sécurité, environnement' },
     claim: { en: 'Incidents, inspections, non-conformities and corrective follow-up as part of daily work.', fa: 'رویداد، بازدید، عدم‌انطباق و پیگیری اقدام اصلاحی به‌عنوان بخشی از کار روزانه.', fr: 'Incidents, inspections, non-conformités et suivi des actions correctives au quotidien.' },
   },
   {
-    slug: 'correspondence', pax: 'PAX Correspondence', group: 'governance', scope: 'hybrid', status: 'planned',
+    slug: 'correspondence', pax: 'PAX Correspondence', group: 'governance', scope: 'hybrid', status: 'in-development',
     short: { en: 'Correspondence', fa: 'مکاتبات', fr: 'Courrier' },
     descriptor: { en: 'Correspondence & Records', fa: 'دبیرخانه و مکاتبات', fr: 'Courrier et registres' },
     claim: { en: 'Letters, registers and meeting minutes with numbering, attachments and actions.', fa: 'نامه، اندیکاتور و صورتجلسه با شماره، پیوست و اقدام.', fr: 'Courriers, registres et procès-verbaux avec numérotation, pièces jointes et actions.' },
   },
   /* ADR-043: modules added by the enterprise amendment, all planned (honest statuses) */
   {
-    slug: 'portfolio', pax: 'PAX Portfolio', group: 'enterprise', scope: 'company', status: 'planned',
+    slug: 'portfolio', pax: 'PAX Portfolio', group: 'enterprise', scope: 'company', status: 'in-development',
     short: { en: 'Portfolio', fa: 'پورتفولیو', fr: 'Portefeuille' },
     descriptor: { en: 'Portfolio Management', fa: 'مدیریت پورتفولیو', fr: 'Gestion de portefeuille' },
     claim: { en: 'Projects, plants, factories and investments compared, prioritised and steered together, without double counting.', fa: 'پروژه\u200cها، نیروگاه\u200cها، کارخانه\u200cها و سرمایه\u200cگذاری\u200cها در کنار هم مقایسه، اولویت\u200cبندی و هدایت می\u200cشوند، بدون شمارش تکراری.', fr: 'Projets, centrales, usines et investissements comparés, priorisés et pilotés ensemble, sans double comptage.' },
   },
   {
-    slug: 'document-control', pax: 'PAX Documents', group: 'delivery', scope: 'hybrid', status: 'planned',
+    slug: 'document-control', pax: 'PAX Documents', group: 'delivery', scope: 'hybrid', status: 'in-development',
     short: { en: 'Documents', fa: 'کنترل مدارک', fr: 'Documents' },
     descriptor: { en: 'Document Control', fa: 'کنترل مدارک', fr: 'Gestion documentaire' },
     claim: { en: 'Controlled documents, revisions, transmittals and review codes for projects and operating sites.', fa: 'مدارک کنترل\u200cشده، ویرایش\u200cها، ترانسمیتال و کد بازبینی برای پروژه\u200cها و سایت\u200cهای در بهره\u200cبرداری.', fr: 'Documents contrôlés, indices, bordereaux et codes de revue pour les projets et les sites en exploitation.' },
@@ -125,7 +125,7 @@ export const PAX_MODULES: PaxModule[] = [
     claim: { en: 'Leads to cash: quotations, orders, price lists with margin control, returns and commissions.', fa: 'از سرنخ تا وصول: پیش\u200cفاکتور، سفارش، فهرست قیمت با کنترل حاشیه سود، مرجوعی و پورسانت.', fr: 'De la piste à l’encaissement : devis, commandes, tarifs avec contrôle de marge, retours et commissions.' },
   },
   {
-    slug: 'inventory', pax: 'PAX Inventory', group: 'operations', scope: 'hybrid', status: 'planned',
+    slug: 'inventory', pax: 'PAX Inventory', group: 'operations', scope: 'hybrid', status: 'in-development',
     short: { en: 'Inventory', fa: 'انبار', fr: 'Stocks' },
     descriptor: { en: 'Inventory & Distribution', fa: 'انبار، موجودی و توزیع', fr: 'Stocks et distribution' },
     claim: { en: 'One stock ledger for every warehouse: lots and serials, reservations, transfers, deliveries; ownership and location kept apart.', fa: 'یک دفتر موجودی برای همه\u200cی انبارها: Lot و سریال، رزرو، انتقال و تحویل؛ مالکیت و محل جدا از هم.', fr: 'Un seul registre de stock pour tous les entrepôts : lots et séries, réservations, transferts, livraisons ; propriété et lieu distincts.' },

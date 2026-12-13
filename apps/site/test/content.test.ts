@@ -28,8 +28,9 @@ describe('catalogue and statuses', () => {
     expect([...MODULE_SLUGS].sort()).toEqual(['company-management', 'contracts', 'correspondence', 'document-control', 'engineering', 'equipment', 'finance', 'hr', 'hse-quality', 'inventory', 'manufacturing', 'portfolio', 'power-generation', 'procurement', 'project-controls', 'risk', 'sales', 'site', 'subcontracts', 'trade']);
     for (const s of MODULE_SLUGS) expect(CAPABILITIES.some((c) => c.id === s), s).toBe(true);
   });
-  it('is honest: nothing Available; PAX Projects in development, the rest planned', () => {
-    for (const m of PAX_MODULES) expect(m.status).toBe(m.slug === 'project-controls' ? 'in-development' : 'planned');
+  it('is honest: nothing Available; modules with working screens in development (owner 1405/09/22), the rest planned', () => {
+    const built = ['project-controls', 'finance', 'hr', 'site', 'engineering', 'document-control', 'procurement', 'inventory', 'contracts', 'equipment', 'hse-quality', 'correspondence', 'portfolio'];
+    for (const m of PAX_MODULES) expect(m.status).toBe(built.includes(m.slug) ? 'in-development' : 'planned');
     for (const p of PLATFORM) expect(p.status).not.toBe('available');
   });
   it('uses only the domain events of ARCHITECTURE_BLUEPRINT §5', () => {

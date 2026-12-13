@@ -727,9 +727,9 @@ export const PAGES: GenericPage[] = [
           {
             title: t('First modules', 'نخستین ماژول‌ها', 'Premiers modules'),
             text: t(
-              'PAX Projects first, already in development; further modules follow one by one on the same foundation.',
-              'نخست PAX Projects که اکنون در حال توسعه است؛ ماژول‌های بعدی یکی‌یکی روی همان پایه می‌آیند.',
-              'PAX Projects d’abord, déjà en développement ; les modules suivants arrivent un à un sur le même socle.',
+              'Projects, site, engineering, procurement, finance, HR, HSE and quality and more are in development on the same foundation; the remaining modules follow one by one.',
+              'پروژه‌ها، کارگاه، مهندسی، خرید، مالی، منابع انسانی، ایمنی و کیفیت و چند ماژول دیگر روی همان پایه در حال توسعه‌اند؛ ماژول‌های باقی‌مانده یکی‌یکی می‌آیند.',
+              'Projets, chantier, ingénierie, achats, finance, RH, HSE et qualité et d’autres sont en développement sur le même socle ; les modules restants suivront un à un.',
             ),
           },
           {
