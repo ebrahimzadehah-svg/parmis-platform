@@ -69,3 +69,18 @@ describe('equipment: internal audit EQP-01, 04, 05, 08, 09', () => {
     expect(hireCharge(days, [{ from: '2026-12-02', rate: 1000, idlePct: 0 }], { unit: 'hour' }).unrated).toBe(10);
   });
 });
+
+describe('equipment: the operator daily check (E-07)', () => {
+  const items = [{ id: 'brakes', text: 'Brakes', critical: true }, { id: 'lights', text: 'Lights', critical: false }, { id: 'horn', text: 'Horn', critical: false }];
+  it('passes when every item is fine; a failed minor item is a defect; a failed critical item stops the machine', async () => {
+    const { inspectionResult } = await import('../src/equipment');
+    expect(inspectionResult(items, items.map((i) => ({ itemId: i.id, ok: true }))).result).toBe('pass');
+    expect(inspectionResult(items, [{ itemId: 'brakes', ok: true }, { itemId: 'lights', ok: false, note: 'left lamp out' }, { itemId: 'horn', ok: true }]).result).toBe('defect');
+    expect(inspectionResult(items, [{ itemId: 'brakes', ok: false, note: 'soft pedal' }, { itemId: 'lights', ok: true }, { itemId: 'horn', ok: true }]).result).toBe('critical');
+  });
+  it('every item answered, a failed one says why, no item of another list', async () => {
+    const { inspectionResult } = await import('../src/equipment');
+    const r = inspectionResult(items, [{ itemId: 'brakes', ok: false }, { itemId: 'tyres', ok: true }]);
+    expect(r.missing).toEqual(['lights', 'horn']); expect(r.noteMissing).toEqual(['brakes']); expect(r.unknown).toEqual(['tyres']);
+  });
+});

@@ -48,3 +48,11 @@
 - **The minimum belongs to the project's rate** (HIRE-03, decided). A rate is agreed per machine (or class) and project, so a machine that moves between two projects in one month meets each project's own minimum. A company that wants one minimum puts it on the rate of the main project only.
 - **Monthly share by the book's calendar** (HIRE-01b): a day weighs 1/(days of the accounting period holding it), from finance's periodAt, so a whole Jalali month is exactly one month on an Iranian book; without books, the calendar month. **No hire while down**: a day under an open corrective work order is not charged on a monthly rate.
 - **Rates are in the company's book currency** (eqp_rates has no currency of its own; the rate dialog says so). **No intercompany hire yet**: a machine on another entity's project is listed by the run and never posted, until intercompany charging exists (finance's review).
+
+## The operator's daily check (E-07, UE-01/02; migration 0167)
+
+- **The checklist** of each machine class lives in the entity's equipment settings (the equipment manager edits it: one item a line, `!` first for a critical one).
+- **The check** answers every item, and a failed item says what is wrong. Who may check: an operator (new role `equipment-operator`, project scope: sees machines and records checks) or a recorder of the project where the machine is today, or one holding `equipment.inspection.record` on the entity.
+- **A failed critical item stops the machine**: a corrective work order opens at once (numbered like any other), so the machine is down, not assignable, and its monthly hire stops. The card shows "Do not operate" in words and with a symbol. A minor failure is recorded as a defect.
+- **On a phone**: one item a page, two buttons at least 48 px high, back and next.
+- **For later**: photos of a defect, offline checks synced later, the QR label opening the check, and turning a minor defect into an action item.

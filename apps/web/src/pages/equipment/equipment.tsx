@@ -17,8 +17,9 @@ type CertState = 'valid' | 'warn-30' | 'warn-7' | 'expired' | 'superseded';
 interface Band { from: string; rate: number; idlePct: number }
 interface Rate { id: string; forMachine: boolean; machineClass: string | null; projectId: string; project: string | null; unit: string; bands: Band[]; minimumUnits: number | null; state: string; mine: boolean; version: number }
 interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amount: number | null; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[]; unrated: number }
-interface Settings { certKinds: string[]; permitMaxDays: number; version: number; can: { kinds: boolean; permit: boolean } }
-interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean }
+interface InspItem { id: string; text: string; critical: boolean }
+interface Settings { certKinds: string[]; permitMaxDays: number; checklists?: Record<string, InspItem[]>; version: number; can: { kinds: boolean; permit: boolean } }
+interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean; inspect?: boolean }
 interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
 interface Places { settingsEntities?: { id: string; name: string }[]; hireEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface Card {
@@ -27,6 +28,8 @@ interface Card {
   certificates: { id: string; kind: string; reference: string | null; validUntil: string; state: CertState }[];
   plans: { id: string; name: string; everyHours: number | null; everyDays: number | null; lastHours: number; lastDay: string; state: 'ok' | 'due-soon' | 'due'; hoursLeft: number | null; daysLeft: number | null }[];
   usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null; note?: string | null; version?: number }[];
+  inspections?: { id: string; day: string; result: 'pass' | 'defect' | 'critical'; failed: { text: string; note: string | null; critical: boolean }[] }[];
+  checklist?: InspItem[];
   workOrders: { id: string; number: string | null; kind: string; title: string; state: string; openedOn: string; closedOn: string | null; cost: number | null; version: number }[];
   readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
 }
@@ -111,7 +114,7 @@ export function MachinePage({ id }: { id: string }) {
   const E = t.eqp;
   const r = useResource((signal) => api<Card>('GET', `/equipment/machines/${id}`, { signal }), [id], ['equipment']);
   const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
-  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { renew: string } | { close: Card['workOrders'][number] }>(null);
+  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { renew: string } | 'check' | { close: Card['workOrders'][number] }>(null);
   const m = r.data?.machine;
   return (
     <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
@@ -125,6 +128,7 @@ export function MachinePage({ id }: { id: string }) {
               chips={<><span data-machine-status={c.machine.status}><Badge tone={STATUS_TONE[c.machine.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[c.machine.status] ?? c.machine.status}</Badge></span>{expired && <span className="ms-1" data-cert-expired><Badge tone="danger">{E.certStates.expired}</Badge></span>}</>}
               facts={<><HeroFact label={E.meter}>{fmt.qty(c.machine.meter)} {(E.units as Record<string, string>)[c.machine.meterUnit] ?? ''}</HeroFact><HeroFact label={E.assignedTo}>{active?.project ?? '—'}</HeroFact><HeroFact label={E.ownership}>{(E.ownerships as Record<string, string>)[c.machine.ownership] ?? c.machine.ownership}</HeroFact></>}
               actions={<div className="flex flex-wrap gap-2">
+                {c.can.inspect && (c.checklist?.length ?? 0) > 0 && <Button size="sm" onClick={() => setDlg('check')} data-daily-check><ShieldCheck className="size-3.5" />{E.dailyCheck}</Button>}
                 {c.can.manage && !active && <Button size="sm" onClick={() => setDlg('assign')} data-assign><Truck className="size-3.5" />{E.assign}</Button>}
                 {c.can.manage && active && <Button size="sm" variant="ghost" onClick={() => setDlg('end')} data-end-assignment>{E.endAssignment}</Button>}
                 {c.can.usage && active && <Button size="sm" onClick={() => setDlg('usage')} data-record-usage><CalendarClock className="size-3.5" />{E.recordUsage}</Button>}
@@ -150,6 +154,22 @@ export function MachinePage({ id }: { id: string }) {
                 )}
               </Panel>
             </div>
+            {/* UE-02: a machine stopped by its daily check says so, in words and with a symbol */}
+            {c.machine.status === 'down' && c.inspections?.[0]?.result === 'critical' && (
+              <div role="alert" className="mt-4 flex items-start gap-3 rounded-xl border border-danger bg-danger/10 px-4 py-3 text-sm" data-do-not-operate>
+                <ShieldAlert className="mt-0.5 size-5 shrink-0 text-danger" />
+                <span><b className="text-danger">{E.doNotOperate}</b><span className="block text-fg-2">{c.inspections[0].failed.filter((f) => f.critical).map((f) => `${f.text}: ${f.note ?? ''}`).join(' · ')}</span></span>
+              </div>
+            )}
+            {(c.inspections?.length ?? 0) > 0 && (
+              <Panel flush title={E.dailyChecks} className="mt-4">
+                <ul className="divide-y divide-line text-sm" data-inspections>{c.inspections!.slice(0, 7).map((x) => (
+                  <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2" data-inspection={x.result}>
+                    <span><span className="num">{fmt.date(x.day)}</span>{x.failed.length > 0 && <span className="ms-2 text-2xs text-fg-2">{x.failed.map((f) => f.text).join('، ')}</span>}</span>
+                    <Badge tone={x.result === 'pass' ? 'success' : x.result === 'critical' ? 'danger' : 'warning'}>{(E.checkResults as Record<string, string>)[x.result]}</Badge>
+                  </li>))}</ul>
+              </Panel>
+            )}
             <Panel flush title={E.usage} className="mt-4">
               {c.usage.length === 0 ? <EmptyState icon={<CalendarClock className="size-5" />} title={E.noUsage} /> : (
                 <div className="overflow-x-auto"><table className="w-full min-w-[36rem] text-sm" data-usage>
@@ -183,6 +203,7 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'cert' && <CertDialog machineId={id} le={c.machine.legalEntityId} held={c.certificates.map((x) => x.kind)} onClose={() => setDlg(null)} />}
             {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
+            {dlg === 'check' && <CheckRunner machineId={id} items={c.checklist ?? []} onClose={() => setDlg(null)} />}
             {dlg === 'permit' && <PermitDialog machineId={id} le={c.machine.legalEntityId} onClose={() => setDlg(null)} />}
             {dlg === 'rate' && places.data && <RateDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
             {dlg === 'hire' && places.data && <HireDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
@@ -489,14 +510,25 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
     const { t } = useT();
     const E = t.eqp;
     const [kinds, setKinds] = useState(st.certKinds.join('\n')); const [days, setDays] = useState(String(st.permitMaxDays)); const [reason, setReason] = useState('');
+    /* E-07: the daily checklist of a machine class, one item a line, "!" first for a critical item */
+    const toLines = (c: string) => (st.checklists?.[c.trim().toLowerCase()] ?? []).map((x) => `${x.critical ? '! ' : ''}${x.text}`).join('\n');
+    const [cls, setCls] = useState(Object.keys(st.checklists ?? {})[0] ?? '');
+    const [lines, setLines] = useState(toLines(Object.keys(st.checklists ?? {})[0] ?? ''));
+    const parsed = lines.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => ({ id: `i${i + 1}`, text: l.replace(/^!\s*/, '').trim(), critical: l.startsWith('!') }));
     const d = Number(days);
     return (
       <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90 && (d <= 30 || reason.trim().length >= 10))}
-        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean) } : {}), ...(st.can.permit ? { permitMaxDays: d, reason: d > 30 ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
+        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean), ...(cls.trim() ? { checklists: { ...(st.checklists ?? {}), [cls.trim().toLowerCase()]: parsed } } : {}) } : {}), ...(st.can.permit ? { permitMaxDays: d, reason: d > 30 ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
         {entities.length > 1 && <SelectField label={E.entity} value={le} onChange={setLe} options={entities.map((e) => ({ value: e.id, label: e.name }))} />}
         {st.can.kinds && <label className="block text-sm"><span className="mb-1 block font-medium">{E.certKinds}</span>
           <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={kinds} onChange={(e) => setKinds(e.target.value)} data-cert-kinds />
           <span className="mt-1 block text-2xs text-fg-2">{E.certKindsHelp}</span></label>}
+        {st.can.kinds && <div className="rounded-md border border-line p-3" data-checklist-editor>
+          <TextField label={E.checklistClass} value={cls} onChange={(v) => { setCls(v); setLines(toLines(v)); }} maxLength={40} dir="ltr" hint={E.checklistClassHint} />
+          <label className="mt-2 block text-sm"><span className="mb-1 block font-medium">{E.checklistItems}</span>
+            <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={lines} onChange={(e) => setLines(e.target.value)} data-checklist-lines />
+            <span className="mt-1 block text-2xs text-fg-2">{E.checklistHelp}</span></label>
+        </div>}
         {st.can.permit ? <TextField label={E.permitMaxDays} value={days} onChange={setDays} inputMode="numeric" dir="ltr" hint={E.permitMaxHelp} />
           : <p className="text-sm text-fg-2">{fill(E.permitMaxIs, { n: String(st.permitMaxDays) })}</p>}
         {st.can.permit && d > 30 && <TextField label={E.permitMaxReason} value={reason} onChange={setReason} maxLength={500} hint={E.permitMaxReasonHelp} />}
@@ -533,6 +565,48 @@ function HireRunDialog({ entities, onClose }: { entities: { id: string; name: st
           {res.unchanged > 0 && <p className="mt-1 text-2xs text-fg-2">{fill(E.unchanged, { n: String(res.unchanged) })}</p>}
           {(res.foreign?.length ?? 0) > 0 && <p className="mt-1 text-2xs text-warning" data-hire-foreign>{fill(E.foreignProjects, { m: res.foreign!.map((x) => `${x.machine} (${x.project})`).join('، ') })}</p>}
           {res.unrated.length > 0 && <p className="mt-1 text-2xs text-warning" data-hire-unrated-list>{fill(E.unratedMachines, { m: res.unrated.map((x) => `${x.machine} (${x.project})`).join('، ') })}</p>}
+        </div>
+      )}
+    </FormDialog>
+  );
+}
+
+/* E-07 / UE-01: the daily check on a phone: one item a page, two large buttons, a note when something is wrong */
+function CheckRunner({ machineId, items, onClose }: { machineId: string; items: InspItem[]; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [i, setI] = useState(0);
+  const [ans, setAns] = useState<Record<string, { ok: boolean; note: string }>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<null | { result: string; workOrder: string | null }>(null);
+  const it = items[i];
+  const cur = it ? ans[it.id] : undefined;
+  const all = items.every((x) => ans[x.id] && (ans[x.id]!.ok || ans[x.id]!.note.trim().length >= 3));
+  const set = (ok: boolean) => { if (!it) return; setAns({ ...ans, [it.id]: { ok, note: ans[it.id]?.note ?? '' } }); if (ok && i < items.length - 1) setI(i + 1); };
+  const save = async () => { setBusy(true); setErr(null); try { const r = await api<{ result: string; workOrder: string | null }>('POST', `/equipment/machines/${machineId}/inspections`, { body: { answers: items.map((x) => ({ itemId: x.id, ok: ans[x.id]!.ok, note: ans[x.id]!.ok ? null : ans[x.id]!.note.trim() })) } }); setDone(r); invalidate('equipment'); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.dailyCheck} submitLabel={done ? E.checkFinished : E.saveCheck} canSubmit={done ? true : all && !busy}
+      onSubmit={async () => { if (done) return; await save(); throw Object.assign(new Error(''), { shown: true }); }}>
+      {done ? (
+        <div className={`rounded-xl p-4 text-center ${done.result === 'critical' ? 'bg-danger/10' : done.result === 'defect' ? 'bg-warning/10' : 'bg-success/10'}`} data-check-done={done.result}>
+          <p className="text-lg font-semibold">{(E.checkResults as Record<string, string>)[done.result]}</p>
+          {done.workOrder && <p className="mt-1 text-sm">{fill(E.woOpened, { n: done.workOrder })}</p>}
+        </div>
+      ) : it && (
+        <div data-check-step={i + 1}>
+          <p className="text-2xs text-fg-2">{fill(E.checkStep, { i: String(i + 1), n: String(items.length) })}{it.critical && <span className="ms-2 text-danger">{E.criticalItem}</span>}</p>
+          <p className="mt-2 min-h-12 text-lg font-medium" data-check-item={it.id}>{it.text}</p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <button type="button" className={`h-14 rounded-xl border text-base font-semibold ${cur?.ok === true ? 'border-success bg-success/15 text-success' : 'border-line'}`} onClick={() => set(true)} data-check-ok>{E.checkOk}</button>
+            <button type="button" className={`h-14 rounded-xl border text-base font-semibold ${cur?.ok === false ? 'border-danger bg-danger/15 text-danger' : 'border-line'}`} onClick={() => set(false)} data-check-defect>{E.checkDefect}</button>
+          </div>
+          {cur?.ok === false && <div className="mt-3"><TextField label={E.whatsWrong} value={cur.note} onChange={(v) => setAns({ ...ans, [it.id]: { ok: false, note: v } })} maxLength={500} /></div>}
+          <div className="mt-3 flex justify-between">
+            <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => setI(i - 1)}>{E.prevItem}</Button>
+            <Button size="sm" variant="ghost" disabled={i >= items.length - 1 || !cur} onClick={() => setI(i + 1)} data-check-next>{E.nextItem}</Button>
+          </div>
+          {err && <p className="mt-2 text-sm text-danger" role="alert">{err}</p>}
         </div>
       )}
     </FormDialog>

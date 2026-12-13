@@ -287,3 +287,32 @@ test('the monthly hire is previewed, posted, and a second run posts nothing', as
   await dlg.getByRole('button', { name: 'Preview' }).click();
   await expect(dlg.locator('[data-hire-nothing]')).toBeVisible();
 });
+
+/* E-07 (UE-01, UE-02): the manager sets the excavator's daily checklist; the operator checks it item by item; a failed
+   critical item stops the machine ("do not operate", a work order opens) */
+test('a daily check with a failed critical item stops the machine', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  const st = page.getByRole('dialog');
+  await st.getByLabel('Daily checklist for the class').fill('excavator');
+  await st.locator('[data-checklist-lines]').fill('! Brakes hold\nLights work');
+  await st.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-daily-check]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-check-item]')).toHaveText('Brakes hold');
+  const box = await dlg.locator('[data-check-defect]').boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(48);
+  await dlg.locator('[data-check-defect]').click();
+  await dlg.getByLabel('What is wrong?').fill('pedal goes to the floor');
+  await dlg.locator('[data-check-next]').click();
+  await dlg.locator('[data-check-ok]').click();
+  await dlg.getByRole('button', { name: 'Save the check' }).click();
+  await expect(dlg.locator('[data-check-done="critical"]')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('[data-do-not-operate]')).toContainText('Brakes hold: pedal goes to the floor');
+  await expect(page.locator('[data-machine-status="down"]')).toBeVisible();
+  await expect(page.locator('[data-inspection="critical"]')).toHaveCount(1);
+});

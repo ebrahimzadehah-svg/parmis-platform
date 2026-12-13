@@ -5988,6 +5988,22 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
         && run5.posted.length === 1 && run5.posted[0]!.machine === 'EX-02' && run5.posted[0]!.seq === 2 && run5.posted[0]!.amount === run1.posted.find((x) => x.machine === 'EX-02')?.amount
         && run4.unrated.some((x) => x.machine === 'EX-08') && run4.posted.length === 1 && run4.posted[0]!.machine === 'EX-07' && run4.posted[0]!.amount === '800' && run4.posted[0]!.date === nextDay,
       JSON.stringify({ recRun, run1: run1.posted, v1: v1?.lines?.map((l) => `${l.account}:${l.debit}/${l.credit}:${(l.details ?? []).join('|')}`), run2: [run2.posted.length, run2.unchanged], run3: run3.posted, run4: [run4.posted, run4.unrated, nextDay], run5: run5.posted }));
+    /* E-07: the daily check: the manager sets the excavators' checklist; the recorder checks EX-02 (passed) and EX-01 (a
+       critical item fails: stopped, a corrective work order opens, the machine is down and not assigned); an incomplete
+       check and a class without a checklist are refused */
+    const stV = (await eq.settings(ctxOf(mgr), le)).version;
+    await eq.saveSettings(ctxOf(mgr), le, { checklists: { Excavator: [{ id: 'brakes', text: 'Brakes hold', critical: true }, { id: 'lights', text: 'Lights work', critical: false }] }, expectedVersion: stV });
+    const passed = await eq.inspect(ctxOf(rec), ex2, { answers: [{ itemId: 'brakes', ok: true }, { itemId: 'lights', ok: true }] });
+    const partial = await slug(eq.inspect(ctxOf(rec), ex2, { answers: [{ itemId: 'brakes', ok: true }] }));
+    const noNote = await slug(eq.inspect(ctxOf(rec), ex2, { answers: [{ itemId: 'brakes', ok: false }, { itemId: 'lights', ok: true }] }));
+    const noList = await slug(eq.inspect(ctxOf(rec), cr3, { answers: [{ itemId: 'brakes', ok: true }] }));
+    const stopped = await eq.inspect(ctxOf(rec), ex, { answers: [{ itemId: 'brakes', ok: false, note: 'pedal goes to the floor' }, { itemId: 'lights', ok: true }] });
+    const exAfter = await eq.machine(ctxOf(mgr), ex);
+    record('equipment (E-07): the daily check passes when all is well; a failed critical item stops the machine (a corrective work order opens, it is down); an incomplete check, a failure without its reason and a class without a checklist are refused',
+      passed.result === 'pass' && !passed.workOrder && stopped.result === 'critical' && !!stopped.workOrder && exAfter.machine.status === 'down'
+        && exAfter.workOrders.some((w) => w.number === stopped.workOrder && w.kind === 'corrective' && w.state === 'open') && exAfter.inspections[0]?.result === 'critical'
+        && partial === 'validation' && noNote === 'validation' && noList === 'no-checklist',
+      JSON.stringify({ passed, stopped, status: exAfter.machine.status, partial, noNote, noList }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

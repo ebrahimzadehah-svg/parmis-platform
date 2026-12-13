@@ -689,6 +689,8 @@ export const fa: Dict = {
     states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   eqp: {
+    checkFinished: 'پایان', 
+    dailyCheck: 'بازدید روزانه', dailyChecks: 'بازدیدهای روزانه', doNotOperate: 'کار نکند: با بازدید روزانه متوقف شد', checkResults: { pass: 'سالم', defect: 'نقص ثبت شد', critical: 'متوقف شد' }, saveCheck: 'ثبت بازدید', woOpened: 'دستور کار {n} باز شد: دستگاه تا بستن آن از کار خارج است.', checkStep: 'مورد {i} از {n}', criticalItem: 'بحرانی', checkOk: 'سالم', checkDefect: 'ایراد', whatsWrong: 'چه ایرادی دارد؟', prevItem: 'قبلی', nextItem: 'بعدی', checklistClass: 'چک‌لیست بازدید روزانه برای کلاس', checklistClassHint: 'کلاس همان‌طور که روی دستگاه‌ها نوشته شده، مثلاً crane.', checklistItems: 'موارد', checklistHelp: 'هر مورد در یک خط. مورد بحرانی را با ! شروع کنید: اگر ایراد داشته باشد، دستگاه متوقف و دستور کار باز می‌شود.', 
     foreignProjects: 'روی پروژه‌ی شرکت دیگر، ثبت نشد (اجاره‌ی بین شرکتی هنوز نیست): {m}', 
     rateCurrency: 'به پول دفتر شرکت.', 
     hireRun: 'اجاره‌ی ماهانه', hireRunHelp: 'اجاره‌ی هر دستگاه به هر پروژه در یک دوره‌ی حسابداری، به نرخ تأییدشده، به مالی فرستاده می‌شود (فقط آنچه از اجرای قبل تغییر کرده).', preview: 'پیش‌نمایش', postHire: 'ثبت در مالی', dayInPeriod: 'روزی از دوره', dayInPeriodHint: 'دوره‌ی حسابداری‌ای که این روز در آن است.', closedPeriod: 'دوره بسته است: با تاریخ {d}', nothingToPost: 'چیزی برای ثبت نیست: از اجرای قبل تغییری نکرده.', nothingPosted: 'چیزی ثبت نشد.', difference: 'تفاوت', hirePosted: 'به‌صورت سند پیش‌نویس به مالی فرستاده شد.', unchanged: '{n} بدون تغییر', unratedMachines: 'بدون نرخ تأییدشده، ثبت نشد: {m}', 
