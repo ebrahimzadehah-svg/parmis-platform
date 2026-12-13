@@ -1,0 +1,136 @@
+---
+/* Chapter 02 — One connected enterprise, with the owner's modularity request: PAX Core first, then modules join ONE BY ONE
+   as the visitor scrolls, each drawing its link to the core and its REAL data flows to modules already present (the flows
+   that exist in code: see docs/website/EXPERIENCE_REDESIGN.md and marketing/film/docs/CREATIVE_DIRECTION.md). At the end the
+   ring tilts to show several companies under one portfolio (multi-company, ADR-043). Static HTML; motion from --p only. */
+import { Landmark, Users, ShoppingCart, Boxes, FileSignature, CalendarRange, HardHat, PenTool, BadgeCheck, ShieldCheck, Truck, Mail, Layers } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xp } from './copy';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const c = xp(lang).connected;
+
+// Adoption order (a realistic path: back office first, then projects and the field)
+const MODS = [
+  { k: 'fin', n: 'Finance', I: Landmark }, { k: 'hr', n: 'HR', I: Users }, { k: 'proc', n: 'Procurement', I: ShoppingCart },
+  { k: 'inv', n: 'Inventory', I: Boxes }, { k: 'con', n: 'Contracts', I: FileSignature }, { k: 'pc', n: 'Project controls', I: CalendarRange },
+  { k: 'site', n: 'Site', I: HardHat }, { k: 'eng', n: 'Engineering', I: PenTool }, { k: 'qa', n: 'Quality', I: BadgeCheck },
+  { k: 'hse', n: 'HSE', I: ShieldCheck }, { k: 'eqp', n: 'Equipment', I: Truck }, { k: 'cor', n: 'Correspondence', I: Mail },
+];
+const A0 = 0.13, STEP = 0.047;
+const at = (k: string) => MODS.findIndex((m) => m.k === k);
+const segA = (i: number) => A0 + i * STEP;
+const pos = (i: number) => { const a = (i / MODS.length) * Math.PI * 2 - Math.PI / 2; return { x: 500 + 400 * Math.cos(a), y: 500 + 400 * Math.sin(a) }; };
+// Real events between modules (from → to)
+const FLOWS: [string, string][] = [
+  ['proc', 'inv'], ['inv', 'fin'], ['con', 'fin'], ['site', 'pc'], ['site', 'hr'], ['eng', 'pc'], ['qa', 'pc'], ['site', 'hse'], ['site', 'eqp'], ['eqp', 'fin'],
+];
+const flowA = (f: [string, string]) => Math.max(segA(at(f[0])), segA(at(f[1]))) + STEP * 0.7;
+const flowsData = FLOWS.map((f) => flowA(f).toFixed(3)).join(',');
+const modsData = MODS.map((_, i) => (segA(i) + STEP * 0.5).toFixed(3)).join(',');
+---
+<section class="ch ch--pin xc" id={id} data-chapter style="--len: 380vh; --len-m: 260vh" data-mods={modsData} data-flows={flowsData}>
+  <div class="ch__stage">
+    <div class="xp-grid-floor"></div>
+    <div class="xc__copy">
+      <p class="xp-kicker seg rise" style="--a:.0;--b:.05">{c.kicker}</p>
+      <h2 class="xp-display seg rise" style="--a:.01;--b:.07"><span>{c.title[0]}</span><span>{c.title[1]}</span></h2>
+      <div class="xc__steps">
+        {c.steps.map((s, i) => {
+          const [a, b, cc, d] = [[0.02, 0.07, 0.11, 0.14], [0.14, 0.18, 0.74, 0.78], [0.8, 0.85, 2, 3]][i];
+          return (
+            <div class="xc__step inout" style={`--a:${a};--b:${b};--c:${cc};--d:${d}`}>
+              <p class="xc__h">{s.h}</p><p class="xp-lead">{s.p}</p>
+            </div>
+          );
+        })}
+      </div>
+      <p class="xc__counter" data-counter aria-live="off">{c.counter(0, 0)}</p>
+    </div>
+
+    <div class="xc__scene">
+      <div class="xc__ring seg" style="--a:.8;--b:.95">
+        {/* other companies below, portfolio above: appear when the ring tilts */}
+        {[1, 2].map((k) => (
+          <div class="xc__ghost seg" style={`--a:.84;--b:.96;--z:${-170 * k}px`}>
+            <span class="xc__ghost-core"></span><span class="xc__ghost-name">{c.companies[k]}</span>
+          </div>
+        ))}
+        <div class="xc__portfolio seg" style="--a:.88;--b:.98"><span>{c.portfolio}</span></div>
+        <svg class="xc__links" viewBox="0 0 1000 1000" aria-hidden="true">
+          <circle cx="500" cy="500" r="400" class="xc__orbit seg draw" pathLength="1" style="--a:.05;--b:.14" />
+          {MODS.map((_, i) => { const p = pos(i); return <line x1="500" y1="500" x2={p.x} y2={p.y} class="xc__spoke seg draw" pathLength="1" style={`--a:${segA(i)};--b:${segA(i) + STEP * 0.8}`} />; })}
+          {FLOWS.map((f) => {
+            const a = pos(at(f[0])), b = pos(at(f[1]));
+            const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+            const cx = 500 + (mx - 500) * 0.35, cy = 500 + (my - 500) * 0.35;
+            return <path d={`M${a.x} ${a.y} Q${cx} ${cy} ${b.x} ${b.y}`} class="xc__flow seg draw" pathLength="1" style={`--a:${flowA(f)};--b:${flowA(f) + STEP}`} />;
+          })}
+        </svg>
+        <div class="xc__core seg" style="--a:.02;--b:.09">
+          <span class="xc__core-ico"><Layers className="size-7" /></span>
+          <span class="xc__core-name">{c.core}</span>
+          <span class="xc__core-line">{c.coreLine}</span>
+          <span class="xc__core-co">{c.companies[0]}</span>
+        </div>
+        {MODS.map((m, i) => {
+          const p = pos(i);
+          const I = m.I;
+          return (
+            <div class="xc__mod seg" style={`--a:${segA(i)};--b:${segA(i) + STEP};left:${p.x / 10}%;top:${p.y / 10}%`}>
+              <span class="xc__mod-ico"><I className="size-4" /></span><span lang="en">{m.n}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .xc__copy { position: absolute; z-index: 3; inset-inline-start: max(5vw, 32px); top: 9vh; width: min(36vw, 520px); }
+  .xc__steps { position: relative; margin-top: 28px; min-height: 9.5rem; }
+  .xc__step { position: absolute; inset: 0; }
+  .xc__h { font-size: 20px; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
+  .xc__counter { margin-top: 18px; font-size: 14px; color: var(--xp-beam); font-variant-numeric: tabular-nums; }
+  .inout { --ti: clamp(0, calc((var(--p) - var(--a)) / (var(--b) - var(--a))), 1); --to: clamp(0, calc((var(--p) - var(--c)) / (var(--d) - var(--c))), 1);
+    opacity: calc(var(--ti) * (1 - var(--to))); transform: translate3d(0, calc((1 - var(--ti)) * 22px - var(--to) * 22px), 0); }
+
+  .xc__scene { position: absolute; inset: 0; inset-inline-start: 34vw; display: grid; place-items: center; perspective: 1600px; }
+  .xc__ring { position: relative; width: min(74vh, 54vw); aspect-ratio: 1; transform-style: preserve-3d;
+    transform: rotateX(calc(var(--e) * 56deg)) rotateZ(calc(var(--e) * -8deg)) scale(calc(1 - var(--e) * .1)); }
+  .xc__links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .xc__orbit { fill: none; stroke: rgba(45, 212, 191, .35); stroke-width: 1.5; }
+  .xc__spoke { stroke: rgba(45, 212, 191, .45); stroke-width: 1.5; }
+  .xc__flow { fill: none; stroke: #2dd4bf; stroke-width: 2.5; filter: drop-shadow(0 0 6px rgba(45, 212, 191, .8)); }
+  .xc__core { position: absolute; left: 50%; top: 50%; width: 34%; aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%) scale(calc(.6 + var(--e) * .4)); opacity: var(--e);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+    background: radial-gradient(circle at 50% 40%, #12302b, #0b1513 60%, #070b0a); border: 2px solid var(--xp-accent);
+    box-shadow: 0 0 60px rgba(45, 212, 191, .3), inset 0 0 50px rgba(45, 212, 191, .12); }
+  .xc__core-ico { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: #0e2622; color: var(--xp-beam); }
+  .xc__core-name { font-size: clamp(18px, 2vw, 28px); font-weight: 600; letter-spacing: -.02em; }
+  .xc__core-line { font-size: 12.5px; color: var(--xp-fg2); }
+  .xc__core-co { font-size: 11px; color: var(--xp-beam); padding: 3px 10px; border-radius: 999px; background: #0e2622; margin-top: 4px; }
+  .xc__mod { position: absolute; transform: translate(-50%, -50%) scale(calc(.4 + var(--e) * .6)); opacity: var(--e);
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; border-radius: 10px; white-space: nowrap; font-size: 13.5px; font-weight: 500;
+    background: rgba(17, 17, 19, .95); border: 1px solid #1d4a42; box-shadow: 0 0 calc((1 - var(--t)) * 30px) rgba(45, 212, 191, .7), 0 12px 30px rgba(0, 0, 0, .5); }
+  .xc__mod-ico { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #0e2622; color: var(--xp-beam); }
+  .xc__ghost { position: absolute; inset: 6%; border-radius: 50%; border: 1px dashed rgba(45, 212, 191, .3); transform: translateZ(calc(var(--z) * var(--e))); opacity: calc(var(--e) * .9);
+    display: grid; place-items: center; }
+  .xc__ghost-core { width: 22%; aspect-ratio: 1; border-radius: 50%; border: 1px solid rgba(45, 212, 191, .4); background: rgba(14, 38, 34, .5); }
+  .xc__ghost-name { position: absolute; bottom: 4%; font-size: 13px; color: var(--xp-fg2); }
+  .xc__portfolio { position: absolute; left: 50%; top: 50%; width: 30%; transform: translate(-50%, -50%) translateZ(calc(var(--e) * 220px)); opacity: var(--e);
+    text-align: center; padding: 10px 14px; border-radius: 12px; font-size: 13px; color: var(--xp-fg); background: rgba(14, 38, 34, .85); border: 1px solid var(--xp-accent); }
+
+  @media (max-width: 1023px) {
+    .xc__copy { inset-inline: 24px; top: 72px; width: auto; }
+    .xc__steps { min-height: 7.5rem; }
+    .xc__steps .xp-lead { font-size: 15px; }
+    .xc__scene { inset-inline-start: 0; top: 40%; }
+    .xc__ring { width: min(86vw, 52vh); }
+    .xc__mod { font-size: 11px; padding: 5px 8px 5px 5px; gap: 5px; }
+    .xc__mod-ico { width: 20px; height: 20px; }
+    .xc__core-line, .xc__core-co { display: none; }
+  }
+</style>

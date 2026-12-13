@@ -3,6 +3,8 @@
 #
 #   tools/deploy/site-staging.sh dry   build, then list what would be uploaded or deleted (nothing changes on the host)
 #   tools/deploy/site-staging.sh run   build, back up the host's site files, upload, add the film media, permissions, smoke test
+#   tools/deploy/site-staging.sh preview NAME   build with PAX_PREVIEW_CONCEPTS=1 and publish /preview/NAME/ self-contained (its own
+#                                      copy of /_astro, so later site releases never break it); /preview/ is behind the staging login
 #
 # Host-managed paths are never touched: api/ app/ app.prev/ preview/ .well-known/ cgi-bin/ .htaccess.
 # media/ (product film, ADR-096) is only added to, never deleted: the videos are not in git (marketing/film/README.md),
@@ -48,5 +50,19 @@ case "${1:-}" in
     done
     echo "release backup: ~/backups/site-public-$ts.tgz (rollback: tar -xzf it in ~/sites/staging)"
     ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  preview)
+    name="${2:?preview name, e.g. experience}"
+    ( cd apps/site && PAX_PREVIEW_CONCEPTS=1 ASTRO_TELEMETRY_DISABLED=1 npx astro build >/dev/null && node scripts/csp.mjs )
+    [[ -d "apps/site/dist/preview/$name" ]] || { echo "no apps/site/dist/preview/$name" >&2; exit 1; }
+    stage="$(mktemp -d)"; mkdir -p "$stage/$name"
+    cp -R "apps/site/dist/preview/$name/." "$stage/$name/"
+    cp -R apps/site/dist/_astro "$stage/$name/_astro"
+    # point the preview at its own assets (HTML, CSS and JS)
+    grep -rl '/_astro/' "$stage/$name" | while IFS= read -r f; do sed -i '' "s#/_astro/#/preview/$name/_astro/#g" "$f"; done
+    rsync -az --delete -e "ssh $SSH_OPTS" "$stage/$name/" "$HOST:$WEBROOT/preview/$name/"
+    ssh $SSH_OPTS "$HOST" "cd ~/$WEBROOT/preview/$name && find . -type d -exec chmod 755 {} + && find . -type f -exec chmod 644 {} +"
+    rm -rf "$stage"
+    printf '%-40s %s\n' "/preview/$name/en/ (no login)" "$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/preview/$name/en/")"
+    ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

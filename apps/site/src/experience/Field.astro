@@ -1,0 +1,123 @@
+---
+/* Chapter 05 — From the field to the boardroom. The desktop steps back, a phone rises with the RESPONSIVE PAX daily report
+   (works quantity, crews, equipment hours from the register, photos — pages/site/report.tsx); scroll fills the fields, the
+   report is submitted and a line of light carries it to the desktop's "Progress for approval" queue.
+   Stated on screen: responsive web app, no native app yet. */
+import { ClipboardList, Users, Truck, Image as ImageIcon, Send, Check, ChevronLeft, Sun, CheckCheck } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xp } from './copy';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const c = xp(lang).field;
+---
+<section class="ch ch--pin xf" id={id} data-chapter style="--len: 320vh; --len-m: 240vh">
+  <div class="ch__stage">
+    <div class="xp-grid-floor"></div>
+    <div class="xf__copy">
+      <p class="xp-kicker seg rise" style="--a:.0;--b:.06">{c.kicker}</p>
+      <h2 class="xp-display seg rise" style="--a:.02;--b:.09"><span>{c.title[0]}</span><span>{c.title[1]}</span></h2>
+      <p class="xp-lead seg rise" style="--a:.06;--b:.14">{c.lead}</p>
+      <p class="xf__note seg fade" style="--a:.12;--b:.2">{c.note}</p>
+    </div>
+
+    <div class="xf__scene">
+      {/* desktop in the back: the approval queue that receives the report */}
+      <div class="xf__desk seg" style="--a:.0;--b:.2" dir="ltr">
+        <div class="xf__desk-side">
+          <span class="xf__nav">Schedule</span><span class="xf__nav">Baselines</span>
+          <span class="xf__nav is-on"><CheckCheck className="size-3.5" /> Progress for approval <b class="xf__badge seg" style="--a:.86;--b:.9"><i>2</i><i>3</i></b></span>
+          <span class="xf__nav">Cost &amp; EVM</span><span class="xf__nav">Daily reports</span>
+        </div>
+        <div class="xf__desk-main">
+          {Array.from({ length: 14 }, (_, i) => <span class="xf__line" style={`width:${40 + ((i * 37) % 50)}%`}></span>)}
+          <div class="xf__arrive seg" style="--a:.88;--b:.95"><b>DR-2026-0912</b> · PR-03 steel erection · 38 t</div>
+        </div>
+      </div>
+
+      <svg class="xf__beam" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M720 470 C 600 420, 460 240, 330 175" class="seg draw" pathLength="1" style="--a:.78;--b:.88" />
+      </svg>
+
+      {/* phone in front */}
+      <div class="xf__phone seg" style="--a:.12;--b:.3" dir="ltr">
+        <div class="xf__screen">
+          <div class="xf__status"><span>9:41</span><span class="xf__island"></span><span>● ● ●</span></div>
+          <div class="xf__app"><ChevronLeft className="size-4" /><div><b>Daily report</b><small>Mon 14 Dec 2026 · NGP-T2</small></div>
+            <span class="xf__state"><span class="xf__draft">Draft</span><span class="xf__sent seg" style="--a:.74;--b:.76">{c.submitted}</span></span></div>
+          <div class="xf__body">
+            <div class="xf__chips"><span><Sun className="size-3.5" /> 14 °C · dry</span><span>No stoppage</span></div>
+            <div class="xf__sec"><p><ClipboardList className="size-3.5" /> Works</p><span class="xf__k">3.2 Pipe rack PR-03 — steel erection</span>
+              <span class="xf__field">Quantity today <em class="seg" style="--a:.36;--b:.44"><span data-type="38">38</span> t</em></span></div>
+            <div class="xf__sec"><p><Users className="size-3.5" /> Crews</p>
+              {[['Steel erectors', 24], ['Riggers', 8], ['Welders', 12]].map(([r, n], i) => <span class="xf__kv seg fade" style={`--a:${0.44 + i * 0.03};--b:${0.47 + i * 0.03}`}><span>{r}</span><b>{n}</b></span>)}</div>
+            <div class="xf__sec"><p><Truck className="size-3.5" /> Equipment <small>from register</small></p>
+              <span class="xf__field">Crawler crane CC-250 <em class="seg" style="--a:.54;--b:.62">9.5 h</em></span>
+              <span class="xf__field">Telehandler TH-04 <em class="seg" style="--a:.6;--b:.66">8.0 h</em></span></div>
+            <div class="xf__sec"><p><ImageIcon className="size-3.5" /> Photos <small>3 attached</small></p>
+              <div class="xf__photos">{[0, 1, 2].map((k) => <span class="seg fade" style={`--a:${0.64 + k * 0.025};--b:${0.67 + k * 0.025}`}></span>)}</div></div>
+          </div>
+          <div class="xf__submit seg" style="--a:.72;--b:.76"><span class="xf__s1"><Send className="size-4" /> {c.submit}</span><span class="xf__s2"><Check className="size-4" /> {c.submitted}</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="xp-synthetic">{xp(lang).synthetic}</p>
+  </div>
+</section>
+
+<style>
+  .xf__copy { position: absolute; z-index: 4; inset-inline-start: max(5vw, 32px); top: 9vh; width: min(38vw, 560px); }
+  .xf__copy .xp-lead { margin-top: 18px; }
+  .xf__note { margin-top: 14px; font-size: 13px; color: var(--xp-fg3); border-inline-start: 2px solid var(--xp-beam); padding-inline-start: 10px; }
+  .xf__scene { position: absolute; inset: 0; inset-inline-start: 30vw; perspective: 1600px; }
+  .xf__desk { position: absolute; left: 6%; top: 14%; width: 62%; aspect-ratio: 16 / 10; display: grid; grid-template-columns: 30% 1fr; border-radius: 14px; overflow: hidden;
+    background: #09090b; border: 1px solid #3f3f46; box-shadow: 0 50px 120px rgba(0, 0, 0, .6); font-size: clamp(8px, .75vw, 12px); color: #a1a1aa;
+    transform: translateZ(calc(-260px - var(--e) * 140px)) rotateY(calc(14deg + var(--e) * 6deg)); opacity: calc(.35 + var(--e) * .45); }
+  .xf__desk-side { background: #0c0c0e; border-inline-end: 1px solid #27272a; padding: 10% 8%; display: flex; flex-direction: column; gap: 8px; }
+  .xf__nav { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 6px; white-space: nowrap; }
+  .xf__nav.is-on { background: #1d1d21; color: #fafafa; }
+  .xf__badge { position: relative; margin-inline-start: auto; min-width: 18px; height: 16px; border-radius: 8px; background: #22a690; color: #04110e; font-style: normal; display: grid; place-items: center; overflow: hidden;
+    box-shadow: 0 0 calc(var(--t) * 16px) rgba(45, 212, 191, .9); }
+  .xf__badge i { position: absolute; font-style: normal; font-size: 10px; font-weight: 700; transition: none; }
+  .xf__badge i:first-child { transform: translateY(calc(var(--e) * -16px)); }
+  .xf__badge i:last-child { transform: translateY(calc((1 - var(--e)) * 16px)); }
+  .xf__desk-main { padding: 6%; display: flex; flex-direction: column; gap: 7%; position: relative; }
+  .xf__line { height: 6px; border-radius: 3px; background: #1d1f22; }
+  .xf__arrive { position: absolute; left: 6%; right: 6%; top: 6%; padding: 3% 4%; border-radius: 8px; background: rgba(14, 38, 34, .95); border: 1px solid #22a690; color: #fafafa;
+    opacity: var(--e); transform: translateY(calc((1 - var(--e)) * -10px)); }
+  .xf__beam { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  .xf__beam path { fill: none; stroke: #2dd4bf; stroke-width: 3; filter: drop-shadow(0 0 8px rgba(45, 212, 191, .9)); }
+  .xf__phone { position: absolute; right: 19%; top: 50%; height: min(78vh, 760px); aspect-ratio: 400 / 840; border-radius: 13% / 6.2%; padding: 1.4%; z-index: 3;
+    background: linear-gradient(145deg, #5b6268, #1c1f22 40%, #3b4146 70%, #15181a); box-shadow: 0 0 0 1.5px #6b737a, 0 60px 140px rgba(0, 0, 0, .7);
+    transform: translate3d(0, calc(-50% + (1 - var(--e)) * 70vh), 0) rotateY(calc((1 - var(--e)) * -28deg)) rotateX(calc((1 - var(--e)) * 18deg)); }
+  .xf__screen { position: relative; width: 100%; height: 100%; border-radius: 11% / 5.3%; background: #09090b; overflow: hidden; color: #fafafa; font-size: clamp(9px, 1.55vh, 14px); display: flex; flex-direction: column; }
+  .xf__status { display: flex; justify-content: space-between; align-items: center; padding: 5% 9% 2%; font-weight: 600; font-size: .9em; }
+  .xf__island { width: 30%; height: 1.9em; background: #000; border-radius: 1em; }
+  .xf__app { display: flex; align-items: center; gap: 6px; padding: 2% 5% 4%; border-bottom: 1px solid #27272a; }
+  .xf__app b { display: block; font-size: 1.15em; } .xf__app small { color: #63636b; font-size: .8em; }
+  .xf__state { margin-inline-start: auto; position: relative; font-size: .78em; font-weight: 600; }
+  .xf__draft { padding: 3px 7px; border-radius: 5px; background: #18181b; color: #a1a1aa; }
+  .xf__sent { position: absolute; inset-inline-end: 0; top: 0; white-space: nowrap; padding: 3px 7px; border-radius: 5px; background: #0f1d33; color: #6ea8fe; opacity: var(--e); }
+  .xf__body { flex: 1; padding: 4%; display: flex; flex-direction: column; gap: 3%; overflow: hidden; }
+  .xf__chips { display: flex; gap: 6px; } .xf__chips span { flex: 1; display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 9px; background: #111113; border: 1px solid #27272a; font-size: .85em; }
+  .xf__sec { background: #111113; border: 1px solid #27272a; border-radius: 11px; padding: 3.5% 4.5%; display: flex; flex-direction: column; gap: 5px; }
+  .xf__sec p { margin: 0 0 2px; display: flex; align-items: center; gap: 5px; font-weight: 600; color: #fafafa; } .xf__sec p :global(svg) { color: #2bb9a1; }
+  .xf__sec small { margin-inline-start: auto; color: #63636b; font-weight: 400; font-size: .8em; }
+  .xf__k { font-size: .9em; }
+  .xf__field { display: flex; justify-content: space-between; align-items: center; color: #a1a1aa; font-size: .9em; gap: 8px; }
+  .xf__field em { font-style: normal; color: #fafafa; font-weight: 600; min-width: 4.4em; text-align: right; padding: 4px 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, #3a3a40, #22a690 calc(var(--t) * (1 - var(--t)) * 400%));
+    background: #09090b; opacity: calc(.15 + var(--e) * .85); }
+  .xf__kv { display: flex; justify-content: space-between; font-size: .9em; color: #a1a1aa; opacity: var(--e); } .xf__kv b { color: #fafafa; }
+  .xf__photos { display: flex; gap: 6px; } .xf__photos span { flex: 1; aspect-ratio: 1.3; border-radius: 8px; background: linear-gradient(140deg, #2a3a40, #11181b 60%, #3d4a42); opacity: var(--e); }
+  .xf__submit { position: relative; margin: 3% 4% 6%; height: 3.4em; border-radius: 12px; font-weight: 600; overflow: hidden; }
+  .xf__submit > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; }
+  .xf__s1 { background: #22a690; color: #04110e; opacity: calc(1 - var(--e)); transform: scale(calc(1 - var(--t) * (1 - var(--t)) * .3)); }
+  .xf__s2 { background: #0f2418; color: #4ade80; opacity: var(--e); }
+  @media (max-width: 1023px) {
+    .xf__copy { inset-inline: 24px; top: 72px; width: auto; }
+    .xf__copy .xp-lead { font-size: 15px; }
+    .xf__scene { inset-inline-start: 0; top: 34%; }
+    .xf__desk { left: 4%; top: 4%; width: 84%; }
+    .xf__phone { right: 8%; height: min(56vh, 520px); top: 58%; }
+  }
+</style>

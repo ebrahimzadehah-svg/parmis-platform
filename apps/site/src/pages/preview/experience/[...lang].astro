@@ -1,0 +1,90 @@
+---
+/* Immersive homepage — proof of concept (docs/website/EXPERIENCE_REDESIGN.md). Built only with PAX_PREVIEW_CONCEPTS=1;
+   on Staging it lives under /preview/ (owner IP only). /preview/experience/{en,fa,fr}/ */
+import Layout from '../../../layouts/Layout.astro';
+import FilmHero from '../../../components/FilmHero.astro';
+import Connected from '../../../experience/Connected.astro';
+import Controls from '../../../experience/Controls.astro';
+import Field from '../../../experience/Field.astro';
+import ChapterNav from '../../../experience/ChapterNav.astro';
+import { xp } from '../../../experience/copy';
+import { SITE_CONFIG } from '../../../config';
+import { path, n, type Lang } from '../../../i18n/ui';
+import '../../../experience/experience.css';
+
+export function getStaticPaths() {
+  if (!SITE_CONFIG.previewConcepts) return [];
+  return ['en', 'fa', 'fr'].map((lang) => ({ params: { lang } }));
+}
+const lang = (Astro.params.lang ?? 'en') as Lang;
+const c = xp(lang);
+const ids = ['xp-film', 'xp-connected', 'xp-controls', 'xp-field'];
+const items = ids.map((id, i) => ({ id, label: c.nav[i] }));
+const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰' : '0'));
+---
+<Layout lang={lang} rest="" title={c.title} description={c.hero.sub} rawTitle>
+  <div class="xp">
+    <div id="xp-film">
+      <FilmHero lang={lang} target="xp-connected" experience>
+        <div slot="lead" class="xph">
+          <h1 class="xph__h1">{c.hero.h1}</h1>
+          <p class="xph__sub">{c.hero.sub}</p>
+          <div class="xph__cta"><a class="xph__btn xph__btn--p" href={path(lang, 'modules')}>{c.hero.explore}</a><a class="xph__btn" href={path(lang, 'demo')}>{c.hero.demo}</a></div>
+        </div>
+      </FilmHero>
+    </div>
+    <Connected lang={lang} id="xp-connected" />
+    <Controls lang={lang} id="xp-controls" />
+    <Field lang={lang} id="xp-field" />
+    <section class="xp-end">
+      <h2 class="xp-display"><span>{c.end.title}</span></h2>
+      <p class="xp-lead">{c.end.p}</p>
+      <div class="xph__cta"><a class="xph__btn xph__btn--p" href={path(lang, 'modules')}>{c.end.explore}</a><a class="xph__btn" href={path(lang, 'demo')}>{c.end.demo}</a></div>
+    </section>
+    <ChapterNav label={c.navLabel} items={items} numbers={numbers} />
+  </div>
+</Layout>
+
+<style>
+  .xph { display: flex; flex-direction: column; gap: 8px; }
+  .xph__h1 { margin: 0; font-size: clamp(20px, 2vw, 30px); font-weight: 600; letter-spacing: -.02em; color: #fafafa; }
+  .xph__sub { margin: 0; font-size: 14px; color: rgba(250, 250, 250, .6); max-width: 46rem; }
+  .xph__cta { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+  .xph__btn { display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 500; color: #fafafa; text-decoration: none; border: 1px solid rgba(255, 255, 255, .2); }
+  .xph__btn--p { background: #22a690; border-color: #22a690; color: #04110e; }
+  .xph__btn:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+  .xp-end { min-height: 80svh; display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 12vh max(5vw, 24px); }
+  .xp-end .xp-display span { color: #f4f6f7; }
+</style>
+
+<script>
+  import { initChapters } from '../../../experience/engine';
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-xp-nav] a')];
+  const xpEngine = initChapters((i) => links.forEach((a, k) => a.toggleAttribute('aria-current', k === i) && a.setAttribute('aria-current', 'step')));
+  links.forEach((a) => a.addEventListener('click', (e) => {
+    const el = document.querySelector<HTMLElement>(a.getAttribute('href')!);
+    if (!el) return;
+    e.preventDefault();
+    const top = el.getBoundingClientRect().top + scrollY - 64;
+    scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    history.replaceState(null, '', a.getAttribute('href'));
+  }));
+  // counters driven by chapter progress
+  const conn = document.getElementById('xp-connected');
+  if (conn) {
+    const mods = conn.dataset.mods!.split(',').map(Number);
+    const flows = conn.dataset.flows!.split(',').map(Number);
+    const out = conn.querySelector<HTMLElement>('[data-counter]')!;
+    const fmt = (m: number, f: number) => {
+      const lang = document.documentElement.lang;
+      if (lang === 'fa') return `${m.toLocaleString('fa-IR')} ماژول · ${f.toLocaleString('fa-IR')} جریان داده`;
+      if (lang === 'fr') return `${m} module${m > 1 ? 's' : ''} · ${f} flux de données`;
+      return `${m} module${m === 1 ? '' : 's'} · ${f} data flow${f === 1 ? '' : 's'}`;
+    };
+    let last = '';
+    xpEngine.on(conn, (p) => { const s = fmt(mods.filter((a) => p >= a).length, flows.filter((a) => p >= a).length); if (s !== last) { out.textContent = s; last = s; } });
+  }
+  const ctl = document.getElementById('xp-controls');
+  const pct = ctl?.querySelector<HTMLElement>('[data-upd-pct]');
+  if (ctl && pct) xpEngine.on(ctl, (p) => { const t = Math.min(1, Math.max(0, (p - 0.58) / 0.1)); pct.textContent = String(Math.round(62 + 9 * t)); });
+</script>

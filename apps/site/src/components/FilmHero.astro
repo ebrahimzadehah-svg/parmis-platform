@@ -6,15 +6,17 @@
    - When the film ends, the page glides down to the site (≈1.8 s), unless the visitor already scrolled or interacted;
      "Enter the site" does the same at any time. The site's first block rises in softly.
    - Pauses off-screen / hidden tab. Buttons: play/pause, replay, sound. Reduced motion: no autoplay, no glide.
-   - Loading: poster first (LCP), then 720p (small screens, Save-Data) or 1080p, WebM with MP4 fallback.
+   - Loading: poster first (LCP); the video only after the page's load event, 720p on small screens, Save-Data or slow
+     links (effectiveType below 4g), else 1080p; WebM with MP4 fallback.
    Video files live in /media/ and are uploaded apart from the site build (marketing/film/README.md). */
 import { UI, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang; target: string }
-const { lang, target } = Astro.props;
+interface Props { lang: Lang; target: string; experience?: boolean }
+const { lang, target, experience = false } = Astro.props;
+const hasLead = Astro.slots.has('lead');
 const t = UI[lang].home.film;
 ---
-<section class="film" data-film data-theme="dark" data-target={target} aria-label={t.label}
+<section class:list={['film', experience && 'film--xp']} data-film data-theme="dark" data-target={target} aria-label={t.label} data-chapter={experience ? 'leave' : undefined}
   data-l-play={t.play} data-l-pause={t.pause} data-l-sound-on={t.soundOn} data-l-sound-off={t.soundOff}>
   <div class="film__stage">
     <div class="film__frame">
@@ -45,7 +47,7 @@ const t = UI[lang].home.film;
     </div>
   </div>
   <div class="film__foot">
-    <p class="film__caption">{t.caption}</p>
+    {hasLead ? <div class="film__lead"><slot name="lead" /></div> : <p class="film__caption">{t.caption}</p>}
     <a href={`#${target}`} class="film__enter" data-film-enter>
       <span>{t.enter}</span>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6" /></svg>
@@ -96,6 +98,11 @@ const t = UI[lang].home.film;
     .film__foot { flex-direction: column-reverse; align-items: center; text-align: center; padding: 16px 20px 24px; }
   }
   @media (prefers-reduced-motion: reduce) { .film__enter svg { animation: none; } }
+  /* Experience (redesign preview): headline beside the film; the frame recedes into the next chapter as the page scrolls. */
+  .film__lead { min-width: 0; }
+  @media (min-width: 768px) { .film--xp .film__frame { width: min(100%, calc((100svh - 64px - 200px) * 16 / 9)); } .film--xp .film__foot { align-items: flex-end; padding-bottom: 26px; } }
+  .film--xp .film__frame { transform: scale(calc(1 - var(--p, 0) * .16)) translateY(calc(var(--p, 0) * 6%)); opacity: calc(1 - var(--p, 0) * .8); transform-origin: 50% 70%; }
+  .film--xp .film__foot { opacity: calc(1 - var(--p, 0) * 1.6); }
   /* The site's first block rises in softly when it arrives (only with script and motion allowed). */
   :global(.js-reveal [data-reveal]) { transition: opacity .9s cubic-bezier(.2, .8, .2, 1), transform .9s cubic-bezier(.2, .8, .2, 1); }
   :global(.js-reveal [data-reveal]:not(.is-in)) { opacity: 0; transform: translateY(28px); }
@@ -141,10 +148,16 @@ const t = UI[lang].home.film;
     let userPaused = false;
     let visitorMoved = false; // scrolled or used the page during the film: no automatic glide
 
+    // The poster is the page's largest paint; the video starts loading only after the page has loaded (never delays it).
+    let pageReady = document.readyState === 'complete';
+    if (!pageReady) addEventListener('load', () => setTimeout(() => { pageReady = true; if (wantLoad) load(); }, 150), { once: true });
+    let wantLoad = false;
     const load = () => {
       if (loaded) return;
+      if (!pageReady) { wantLoad = true; return; }
       loaded = true;
-      const small = innerWidth < 900 || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+      const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+      const small = innerWidth < 900 || conn?.saveData === true || (conn?.effectiveType !== undefined && conn.effectiveType !== '4g');
       const q = small ? '720' : '1080';
       for (const type of ['webm', 'mp4'] as const) {
         const s = document.createElement('source');
@@ -162,7 +175,7 @@ const t = UI[lang].home.film;
       toggle.querySelector('[data-icon-play]')!.toggleAttribute('hidden', playing);
       toggle.querySelector('[data-icon-pause]')!.toggleAttribute('hidden', !playing);
     };
-    const play = () => { load(); big.hidden = true; return v.play().catch(() => show(false)); };
+    const play = () => { load(); if (!loaded) return Promise.resolve(); big.hidden = true; return v.play().catch(() => show(false)); };
 
     v.addEventListener('play', () => show(true));
     v.addEventListener('pause', () => show(false));
@@ -195,7 +208,8 @@ const t = UI[lang].home.film;
     document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!v.paused) v.pause(); } else tryAutoplay(); });
 
     // The header is dark while it sits over the black film screen, light again over the site.
-    if (header) {
+    if (header && fig.dataset.chapter === 'leave') header.setAttribute('data-theme', 'dark'); // experience page: dark throughout
+    else if (header) {
       const hh = header.offsetHeight || 64;
       new IntersectionObserver(([e]) => { if (e.isIntersecting) header.setAttribute('data-theme', 'dark'); else header.removeAttribute('data-theme'); },
         { rootMargin: `0px 0px -${Math.max(0, innerHeight - hh - 1)}px 0px` }).observe(fig);

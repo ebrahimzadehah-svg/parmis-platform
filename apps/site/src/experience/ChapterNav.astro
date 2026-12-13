@@ -1,0 +1,9 @@
+---
+/* Chapter navigation: a discreet vertical rail (desktop, inline-end side) or a top strip (tablet/phone). Real links to
+   each chapter; the current one is marked with aria-current="step" by the engine. Keyboard and screen-reader friendly. */
+interface Props { label: string; items: { id: string; label: string }[]; numbers: string[] }
+const { label, items, numbers } = Astro.props;
+---
+<nav class="xp-nav" aria-label={label} data-xp-nav>
+  {items.map((it, i) => <a href={`#${it.id}`} data-i={i}><span class="n">{numbers[i]}</span><span class="l">{it.label}</span><i aria-hidden="true"></i></a>)}
+</nav>
