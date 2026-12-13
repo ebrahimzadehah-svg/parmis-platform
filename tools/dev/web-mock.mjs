@@ -262,7 +262,7 @@ const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اص
   rules: [{ code: 'RET', kind: 'retention', ratePct: '10', cap: null }, { code: 'INS', kind: 'insurance', ratePct: '5', cap: null }, { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3', cap: null }, { code: 'VAT', kind: 'vat', ratePct: '10', cap: null }],
   revisions: [],
   certificates: [
-    { id: 'cert-1', number: 1, periodEnd: '2026-06-30', state: 'approved', claimRef: null, lines: [{ code: 'A', done: '150' }], grossToDate: '1500', net: '1080', voucherId: 'v-con-1', version: 3, preparedByMe: false, decisionNote: null },
+    { id: 'cert-1', number: 1, periodEnd: '2026-06-30', state: 'approved', claimRef: null, siteSnapshot: { asOf: '2026-06-30', at: '2026-07-02T08:00:00Z', hash: 'a'.repeat(64), lines: [{ code: 'A', rule: 'measured', quantity: '150', waitingAcceptance: 0, issues: [] }] }, lines: [{ code: 'A', done: '150' }], grossToDate: '1500', net: '1080', voucherId: 'v-con-1', version: 3, preparedByMe: false, decisionNote: null },
     { id: 'cert-2', number: 2, periodEnd: '2026-07-31', state: 'draft', claimRef: null, lines: [{ code: 'A', done: '400' }], grossToDate: null, net: null, voucherId: null, version: 1, preparedByMe: true, decisionNote: null },
   ],
   can: { manage: false, revise: true, approveRevision: true, prepare: true, approve: true, rules: false } });

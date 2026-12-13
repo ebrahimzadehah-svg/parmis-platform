@@ -26,13 +26,10 @@ const h = t.home;
 const tour = ['finance', 'hse-quality', 'project-controls', 'approvals'] as const;
 ---
 <Layout lang={lang} rest="" title={h.title} description={h.description} rawTitle software>
-  <!-- The product film is the first screen (owner, 1405/09/22): black, full width; the site follows below -->
-  <FilmHero lang={lang} target="home-hero" />
-
   <!-- Hero -->
-  <section id="home-hero" class="relative overflow-hidden border-b border-line bg-surface">
+  <section class="relative overflow-hidden border-b border-line bg-surface">
     <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(ellipse_60%_100%_at_50%_0%,#f0fdfa_0%,transparent_70%)]"></div>
-    <div class="c-wrap relative pb-20 pt-16 text-center sm:pt-24" data-reveal>
+    <div class="c-wrap relative pb-16 pt-16 text-center sm:pt-24">
       <p class="mx-auto flex w-fit flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full bg-surface px-3 py-1 text-sm ring-1 ring-line">
         <span class="font-medium">{h.hero.eyebrow}</span><span aria-hidden="true" class="h-3.5 w-px bg-line-strong"></span><a href={path(lang, 'roadmap')} class="c-status hover:underline" data-s="in-development">{h.hero.status}</a>
       </p>
@@ -46,6 +43,9 @@ const tour = ['finance', 'hse-quality', 'project-controls', 'approvals'] as cons
       <ul class="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-fg-2">
         {h.hero.facts.map((f) => <li class="flex items-center gap-1.5"><Check className="size-4 text-accent-text" />{f}</li>)}
       </ul>
+    </div>
+    <div class="c-wrap c-wrap--wide relative pb-20">
+      <FilmHero lang={lang} />
     </div>
   </section>
 

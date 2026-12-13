@@ -4,7 +4,7 @@
    each deduction to date and its difference, and the net. The four-eyes rules, the ceiling and the voucher are the
    server's. */
 import { useMemo, useState } from 'react';
-import { CheckCircle2, FilePlus2, FileSignature, Plus, Send, Trash2, Undo2 } from 'lucide-react';
+import { CheckCircle2, FilePlus2, FileSignature, Lock, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { certificate, type CertificateResult, type DeductionKind } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -23,7 +23,8 @@ const PAY_RULES: PayRule[] = ['unit-complete', 'staged', 'measured', 'measured-a
 interface Item { id: string; code: string; description: string; unit: string; quantity: string; unitPrice: string | null; lumpSum: boolean; payRule?: PayRule | null; fromRevision: boolean; doneToDate: string; amountToDate: string | null }
 interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string | null }
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
-interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; lines: { code: string; done: string }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
+interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }
+interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
 interface Contract {
   id: string; code: string; title: string; direction: Dir; kind: string; state: string; legalEntityId: string; projectId: string | null; partyCode: string; partyName: string | null; currency: string;
   initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
@@ -347,8 +348,10 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   const [done, setDone] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.done ?? i.doneToDate])));
   const [note, setNote] = useState('');
   /* F-11b-0: the site column (B): what each linked line's rule bills from the site up to the period's end */
-  const siteQ = useResource((signal) => (c.projectId ? api<{ lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>('GET', `/contracts/${c.id}/site?asOf=${periodEnd}`, { signal }).catch(() => null) : Promise.resolve(null)), [c.id, periodEnd], ['contracts', 'quality']);
-  const siteOf = (code: string) => siteQ.data?.lines.find((l) => l.code === code) ?? null;
+  const siteQ = useResource((signal) => (c.projectId && editable ? api<{ lines: SiteLine[] }>('GET', `/contracts/${c.id}/site?asOf=${periodEnd}`, { signal }).catch(() => null) : Promise.resolve(null)), [c.id, periodEnd, editable], ['contracts', 'quality']);
+  /* F-11b: a submitted or approved certificate shows its site column as frozen at submission, never the live one */
+  const site = editable ? siteQ.data ?? null : x?.siteSnapshot ?? null;
+  const siteOf = (code: string) => site?.lines.find((l) => l.code === code) ?? null;
   const prev = [...c.certificates].filter((k) => k.state === 'approved' && (!x || k.number < x.number)).pop();
   const frozen = useResource((signal) => (x && x.state === 'approved' ? api<{ result: CertificateResult | null }>('GET', `/contracts/certificates/${x.id}/preview`, { signal }) : Promise.resolve(null)), [x?.id, x?.state]);
   const prevResult = useResource((signal) => (prev ? api<{ result: CertificateResult | null }>('GET', `/contracts/certificates/${prev.id}/preview`, { signal }) : Promise.resolve(null)), [prev?.id]);
@@ -392,7 +395,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
       <div className="grid gap-4 md:grid-cols-[1fr_17rem]">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-cert-lines>
-            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th>{siteQ.data && siteQ.data.lines.length > 0 && <th className="!text-end" data-site-col>{C.site.column}</th>}<th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th>{site && site.lines.length > 0 && <th className="!text-end" data-site-col title={x?.siteSnapshot ? fill(C.site.frozen, { d: fmt.date(x.siteSnapshot.at.slice(0, 10)) }) : undefined}>{C.site.column}{x?.siteSnapshot && <Lock className="ms-1 inline size-3" aria-hidden data-site-frozen />}</th>}<th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
             <tbody>{c.items.map((i) => {
               const line = result?.lines.find((l) => l.code === i.code);
               const over = !!issue && issue.code === i.code;
@@ -400,7 +403,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
                 <tr key={i.code} className={cn('border-t border-line [&>td]:px-2 [&>td]:py-1', over && 'bg-[var(--warning-soft)]')} data-cert-line={i.code}>
                   <td className="num">{i.code}</td><td className="max-w-[14rem] truncate">{i.description}</td>
                   <td className="num text-end text-fg-2">{i.lumpSum ? '100٪' : fmt.dec(i.quantity)}</td>
-                  {siteQ.data && siteQ.data.lines.length > 0 && ((sl) => <td className="num text-end" data-site-qty={i.code}>{sl?.quantity !== null && sl?.quantity !== undefined ? <>{editable ? <button type="button" className="text-accent-text hover:underline" title={C.site.use} onClick={() => setDone({ ...done, [i.code]: sl.quantity! })} data-use-site={i.code}>{fmt.dec(sl.quantity)}</button> : fmt.dec(sl.quantity)}{sl.waitingAcceptance > 0 && <span className="block whitespace-nowrap text-2xs text-warning">{fill(C.site.waiting, { n: fmt.num(sl.waitingAcceptance) })}</span>}</> : sl?.issues.length ? <span className="text-2xs text-warning">{sl.issues.map((x) => (C.site.issues as Record<string, string>)[x] ?? x).join('، ')}</span> : <span className="text-fg-3">—</span>}</td>)(siteOf(i.code))}
+                  {site && site.lines.length > 0 && ((sl) => <td className="num text-end" data-site-qty={i.code}>{sl?.quantity !== null && sl?.quantity !== undefined ? <>{editable ? <button type="button" className="text-accent-text hover:underline" title={C.site.use} onClick={() => setDone({ ...done, [i.code]: sl.quantity! })} data-use-site={i.code}>{fmt.dec(sl.quantity)}</button> : fmt.dec(sl.quantity)}{sl.waitingAcceptance > 0 && <span className="block whitespace-nowrap text-2xs text-warning">{fill(C.site.waiting, { n: fmt.num(sl.waitingAcceptance) })}</span>}</> : sl?.issues.length ? <span className="text-2xs text-warning">{sl.issues.map((x) => (C.site.issues as Record<string, string>)[x] ?? x).join('، ')}</span> : <span className="text-fg-3">—</span>}</td>)(siteOf(i.code))}
                   <td className="text-end">{editable ? <input aria-label={`${C.doneToDate} ${i.code}`} className={cn('num h-8 w-24 rounded-md border bg-surface px-2 text-end text-sm', over ? 'border-warning' : 'border-line-input')} value={done[i.code] ?? ''} onChange={(z) => setDone({ ...done, [i.code]: z.target.value })} dir="ltr" /> : <span className="num">{fmt.dec(x?.lines.find((l) => l.code === i.code)?.done ?? '0')}</span>}</td>
                   {!c.pricesHidden && <td className="num text-end">{line ? fmt.dec(line.current) : '—'}</td>}
                 </tr>

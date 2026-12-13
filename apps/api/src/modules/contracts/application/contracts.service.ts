@@ -4,6 +4,7 @@
    contracts.rates.view for the unit prices of subcontracts. The rules are pure, in @pax/domain contracts.ts. With
    finance (entitled, and the legal entity keeps books) an approved certificate asks finance for its voucher by role
    (requestPosting), in the same transaction; without it the certificate is approved and printed all the same. */
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
@@ -350,7 +351,10 @@ export class ContractsService {
     if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft is submitted');
     const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
     if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
-    const u = await r.db.updateTable('con_certificates').set((eb) => ({ state: 'submitted', submitted_at: new Date(), editors: JSON.stringify(this.withEditor(x, r.me)), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
+    /* F-11b: the site column frozen as it is at submission (up to the period end), with its hash */
+    const snap = c.project_id ? await this.siteQuantities(ctx, fromBin(c.id), day(x.period_end)!) : null;
+    const site = snap && snap.lines.length ? JSON.stringify({ asOf: snap.asOf, lines: snap.lines, at: new Date().toISOString(), hash: createHash('sha256').update(JSON.stringify(snap.lines)).digest('hex') }) : null;
+    const u = await r.db.updateTable('con_certificates').set((eb) => ({ state: 'submitted', submitted_at: new Date(), site_snapshot: site, editors: JSON.stringify(this.withEditor(x, r.me)), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
     if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
     await this.audit.record(r.db, ctx, { action: 'contracts.certificate.submitted', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { gross: res.result.gross.cumulative, net: res.result.net } });
   }
@@ -435,7 +439,7 @@ export class ContractsService {
       rules: rules.map((x) => ({ code: x.code, kind: x.kind, ratePct: D(x.rate_pct), cap: x.cap === null ? null : D(x.cap) })),
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
         mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
-      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, lines: json<CertificateLine[]>(x.lines, []),
+      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),
       can: { manage: r.manage && c.state === 'draft', revise: r.manage && c.state === 'signed', approveRevision: r.revise, prepare: r.prepare && c.state === 'signed', approve: r.approve, rules: r.manage && !approved.length },
@@ -483,6 +487,20 @@ export class ContractsService {
         seen.set(k, l.itemCode);
       }
     }
+    /* audit CB-01: a cell is billed by one contract of a direction in a project (the client contract and a subcontract may
+       share it, two subcontracts may not: a real split divides the places) */
+    const others = await r.db.selectFrom('con_item_links as l').innerJoin('con_contracts as k', 'k.id', 'l.contract_id').select(['l.work_item_id', 'l.component_ids', 'l.place_ids', 'k.code'])
+      .where('k.project_id', '=', c.project_id).where('k.direction', '=', c.direction).where('k.id', '!=', c.id).where('k.state', '!=', 'closed').execute() as Row[];
+    for (const o of others) {
+      const f = await this.site.billingFacts(r.db, projectId, fromBin(o.work_item_id), today);
+      if (!f) continue;
+      const ids = o.component_ids ? json<string[]>(o.component_ids, []) : null; const pids = o.place_ids ? json<string[]>(o.place_ids, []) : null;
+      const ps: { id: string | null }[] = ids ? f.parts.filter((x) => ids.includes(x.id)) : f.parts;
+      for (const p of ps.length ? ps : [{ id: null }]) for (const pl of pids ? f.places.filter((x) => pids.includes(x.id)) : f.places) {
+        const k = `${fromBin(o.work_item_id)}|${cellKey(p.id, pl.id)}`;
+        if (seen.has(k)) throw new ProblemException(409, 'cell-other-contract', `Line ${seen.get(k)} would bill a part at a place already billed by contract ${o.code}`, {}, [{ path: 'links', message: String(o.code) }]);
+      }
+    }
     await r.db.transaction().execute(async (trx) => {
       await this.bump(trx, c, r.me, b.expectedVersion);
       await trx.deleteFrom('con_item_links').where('contract_id', '=', c.id).execute();
@@ -497,8 +515,11 @@ export class ContractsService {
     if (!r.view) throw denied('Reading contracts needs its right');
     if (!c.project_id) return { asOf, lines: [] };
     const projectId = fromBin(c.project_id);
-    const items = new Map((await r.db.selectFrom('con_items').select(['code', 'pay_rule']).where('contract_id', '=', c.id).execute() as Row[]).map((x) => [String(x.code), x]));
+    const items = new Map((await r.db.selectFrom('con_items').select(['code', 'pay_rule', 'quantity']).where('contract_id', '=', c.id).execute() as Row[]).map((x) => [String(x.code), x]));
     const links = await r.db.selectFrom('con_item_links').selectAll().where('contract_id', '=', c.id).execute() as Row[];
+    const allowance = new Decimal(c.allowance_pct ?? 0);
+    /* the period ends where the company is (audit note on F-11b) */
+    const country = ((await r.db.selectFrom('core_legal_entities').select('country').where('id', '=', c.legal_entity_id).executeTakeFirst()) as Row | undefined)?.country as string | undefined;
     const lines = [];
     for (const l of links) {
       const it = items.get(String(l.item_code));
@@ -507,9 +528,12 @@ export class ContractsService {
       if (!f) { lines.push({ code: l.item_code, rule: it.pay_rule, quantity: null, waitingAcceptance: 0, issues: ['not-keyed'] }); continue; }
       const ids = l.component_ids ? json<string[]>(l.component_ids, []) : null;
       const pids = l.place_ids ? json<string[]>(l.place_ids, []) : null;
-      const accepted = await this.quality.acceptedCellsOf(r.db, projectId, fromBin(l.work_item_id));
+      /* F-11b: acceptance as it stood at the period's end, not as it is today */
+      const accepted = await this.quality.acceptedCellsAt(r.db, projectId, fromBin(l.work_item_id), asOf, country ?? null);
       const res = billable({ rule: it.pay_rule as PayRule, parts: ids ? f.parts.filter((p) => ids.includes(p.id)) : f.parts, places: pids ? f.places.filter((p) => pids.includes(p.id)) : f.places, done: f.done, accepted, factor: Number(l.factor), shares: l.shares ? json<Record<string, number>>(l.shares, {}) : undefined });
-      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: res.issues });
+      /* audit CB-03: beyond the line's quantity (and its allowance) it is said, as the certificate engine would refuse it */
+      const over = new Decimal(res.quantity).gt(new Decimal(it.quantity ?? 0).times(allowance.div(100).plus(1)));
+      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])] });
     }
     return { asOf, lines };
   }

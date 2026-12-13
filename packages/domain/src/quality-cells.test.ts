@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptanceGrid, acceptedCells, cellKey, requestClash, type KeyedInspection } from './quality-cells';
+import { acceptanceGrid, acceptedCells, acceptedCellsAsOf, cellKey, requestClash, type KeyedInspection } from './quality-cells';
 
 const tables = (rows: number[]) => rows.flatMap((r) => Array.from({ length: 10 }, (_, i) => `R${r}-T${i + 1}`));
 const ins = (id: string, componentId: string | null, places: string[], state: KeyedInspection['state'], result: KeyedInspection['result'], at: string): KeyedInspection => ({ id, componentId, places, state, result, requestedAt: at, inspectedAt: state === 'inspected' ? at : null });
@@ -62,5 +62,23 @@ describe('acceptance by location and component (Q-x)', () => {
     expect(requestClash(re, 'grind', ['SP-007'])).toEqual({ accepted: [], requested: [] });
     const rej = [...acc, ins('b', 'weld', ['SP-007'], 'inspected', 'rejected', '2027-03-21T10:00:00Z')];
     expect(acceptedCells(rej).has(cellKey('weld', 'SP-007'))).toBe(false);
+  });
+  it('F-11b: acceptance as it stood at a period end: later results do not count; a nonconformity holds from its raising until its closing', () => {
+    const insps = [ins('a', 'weld', ['SP-1', 'SP-2'], 'inspected', 'accepted', '2027-03-10T09:00:00Z'), ins('b', 'weld', ['SP-3'], 'inspected', 'accepted', '2027-04-02T09:00:00Z'), ins('c', 'weld', ['SP-1'], 'inspected', 'rejected', '2027-04-05T09:00:00Z')];
+    /* end of March: SP-1 and SP-2 accepted; the April acceptance of SP-3 and rejection of SP-1 come later */
+    expect([...acceptedCellsAsOf(insps, [], '2027-03-31')].sort()).toEqual([cellKey('weld', 'SP-1'), cellKey('weld', 'SP-2')]);
+    expect([...acceptedCellsAsOf(insps, [], '2027-04-30')].sort()).toEqual([cellKey('weld', 'SP-2'), cellKey('weld', 'SP-3')]);
+    /* a nonconformity on SP-2 raised 20 March, closed 10 April */
+    const hold = [{ componentId: 'weld', places: ['SP-2'], from: '2027-03-20T08:00:00Z', until: '2027-04-10T08:00:00Z' }];
+    expect(acceptedCellsAsOf(insps, hold, '2027-03-15').has(cellKey('weld', 'SP-2'))).toBe(true);
+    expect(acceptedCellsAsOf(insps, hold, '2027-03-31').has(cellKey('weld', 'SP-2'))).toBe(false);
+    expect(acceptedCellsAsOf(insps, hold, '2027-04-30').has(cellKey('weld', 'SP-2'))).toBe(true);
+    /* a result recorded on the period's last day counts */
+    expect(acceptedCellsAsOf([ins('d', 'weld', ['SP-9'], 'inspected', 'accepted', '2027-03-31T22:00:00Z')], [], '2027-03-31').has(cellKey('weld', 'SP-9'))).toBe(true);
+  });
+  it('audit note: the period ends where the company is: in Tehran an inspection at 01:00 the next morning is the next period', () => {
+    const late = [ins('e', 'weld', ['SP-5'], 'inspected', 'accepted', '2027-03-31T21:30:00Z')]; /* 01:00 on 1 April in Tehran */
+    expect(acceptedCellsAsOf(late, [], '2027-03-31', 'IR').size).toBe(0);
+    expect(acceptedCellsAsOf(late, [], '2027-03-31', 'FR').size).toBe(1); /* 23:30 in Paris, still March 31 */
   });
 });

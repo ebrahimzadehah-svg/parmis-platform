@@ -6,10 +6,11 @@
    accepted cells for progress (a hold-point component earns credit only when accepted); quality never reads weights.
    Pure rules, no I/O. */
 import type { InspectionResult, InspectionState } from './quality';
+import { dayEndInstant } from './local-day';
 
 export type CellState = 'none' | 'done' | 'requested' | 'accepted' | 'rejected' | 'ncr';
 /* audit QX-01: an open nonconformity on cells holds them: an accepted cell under it earns nothing until it is closed */
-export interface CellHold { componentId: string | null; places: readonly string[] }
+export interface CellHold { componentId: string | null; places: readonly string[]; /* F-11b: when it was raised and, if closed or void, when it stopped holding (ISO) */ from?: string | null; until?: string | null }
 /* a place: the id of a location or of a tag, as the work item is measured */
 export interface KeyedInspection { id: string; componentId: string | null; places: readonly string[]; state: InspectionState; result: InspectionResult | null; requestedAt: string; inspectedAt: string | null }
 export interface CellComponent { id: string | null; holdPoint: boolean }
@@ -31,6 +32,16 @@ const heldSet = (holds: readonly CellHold[]) => new Set(holds.flatMap((h) => h.p
 export function acceptedCells(inspections: readonly KeyedInspection[], holds: readonly CellHold[] = []): Set<string> {
   const held = heldSet(holds);
   return new Set([...acceptanceByCell(inspections)].filter(([k, s]) => s === 'accepted' && !held.has(k)).map(([k]) => k));
+}
+
+/** F-11b: the accepted cells as they stood at the end of the day `asOf` (a certificate's period end): only results recorded
+    by then count, and a nonconformity holds the cells it named from when it was raised until it was closed or voided */
+export function acceptedCellsAsOf(inspections: readonly KeyedInspection[], holds: readonly CellHold[], asOf: string, country?: string | null): Set<string> {
+  /* the end of the period's last day where the company is (Tehran, Paris), not UTC */
+  const end = dayEndInstant(country ?? null, asOf);
+  const known = inspections.filter((i) => i.state === 'inspected' && !!i.inspectedAt && i.inspectedAt <= end);
+  const live = holds.filter((h) => (!h.from || h.from <= end) && (!h.until || h.until > end));
+  return acceptedCells(known, live);
 }
 
 export interface AcceptanceGrid { cells: Record<string, CellState>; counts: { done: number; accepted: number; requested: number; rejected: number; waiting: number; ncr: number }; waiting: Record<string, string[]> }
