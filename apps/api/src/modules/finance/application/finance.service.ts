@@ -210,6 +210,15 @@ export class FinanceService {
     const p = await db.selectFrom('fin_periods').select(['starts_on', 'ends_on', 'state']).where('fiscal_year_id', '=', y.id).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
     return p ? { startsOn: day(p.starts_on)!, endsOn: day(p.ends_on)!, open: y.state === 'open' && p.state === 'open' } : null;
   }
+  /** for other modules that keep what they asked finance to post (equipment's hire, HIRE-02): the voucher ids that still
+      stand: not void, and not reversed by a reversal that stands (a draft counts, it still holds its amount) */
+  async liveVouchers(db: Kysely<any>, le: string, ids: string[]): Promise<Set<string>> {
+    const list = [...new Set(ids.filter((x) => UUID_RE.test(x)))];
+    if (!list.length) return new Set();
+    const rows = await db.selectFrom('fin_vouchers as v').leftJoin('fin_vouchers as r', 'r.id', 'v.reversed_by_id').select(['v.id', 'v.state', 'v.reversed_by_id', 'r.state as rstate'])
+      .where('v.legal_entity_id', '=', toBin(le)).where('v.id', 'in', list.map(toBin)).execute();
+    return new Set(rows.filter((v) => v.state !== 'void' && (!v.reversed_by_id || v.rstate === 'void')).map((v) => fromBin(v.id)));
+  }
   /** the first day on or after `from` that falls in an open period of an open year (where a late difference is dated); null if none */
   async firstOpenDate(db: Kysely<any>, le: string, from: string): Promise<string | null> {
     const p = await db.selectFrom('fin_periods as p').innerJoin('fin_fiscal_years as y', 'y.id', 'p.fiscal_year_id').select(['p.starts_on', 'p.ends_on']).where('y.legal_entity_id', '=', toBin(le)).where('y.state', '=', 'open').where('p.state', '=', 'open').where('p.ends_on', '>=', from).orderBy('p.starts_on').limit(1).executeTakeFirst();

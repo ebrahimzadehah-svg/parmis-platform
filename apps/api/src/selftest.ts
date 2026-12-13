@@ -4204,6 +4204,9 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const noProject = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'hire', state: 'draft', lines: [L('511111', '1000', '0'), L('511112', '0', '1000', ['PRJ-A'])] }));
         const withProject = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'hire', state: 'note', lines: [L('511111', '1000', '0', ['PRJ-A']), L('511112', '0', '1000', ['PRJ-A'])] }));
         record('ledger (0166): a line on the internal equipment cost 511111 without its project detail is refused; with it, it is kept', noProject === 'voucher-invalid' && withProject === 'ok', JSON.stringify({ noProject, withProject }));
+        /* HIRE-02 helper: which vouchers still stand (a reversed one and a voided one do not; the reversal itself does) */
+        const live = await fin.liveVouchers(database.tenant(ctxOf(pm)), leY, [a1.id, a3.id, fromBinId(revs[0]!.id)]);
+        record('finance liveVouchers (HIRE-02): a reversed voucher and a voided one no longer stand; the posted reversal does', !live.has(a1.id) && !live.has(a3.id) && live.has(fromBinId(revs[0]!.id)) && live.size === 1, JSON.stringify([...live]));
         /* A-18: a day that is not in the calendar is refused by the contract (400), not by the database */
         const { voucherBody } = await import('@pax/shared');
         const badDays = ['2026-02-30', '2026-13-01'].map((d) => voucherBody.safeParse({ date: d, lines: [L('111001', '1', '0'), L('311001', '0', '1')] }).success);
