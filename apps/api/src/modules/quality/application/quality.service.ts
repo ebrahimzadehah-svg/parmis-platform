@@ -23,6 +23,7 @@ import { SiteService } from '../../site/public-api';
 import { CapaService } from '../../workflow/public-api';
 import { EngineeringService } from '../../engineering/public-api';
 import { OutboxService } from '../../jobs/public-api';
+import { ProgressCellRegistry } from '../../project-controls/public-api';
 
 type Row = Record<string, any>;
 export type Where = { projectId?: string | null; unitId?: string | null };
@@ -58,7 +59,11 @@ export class QualityService {
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(EngineeringService) private readonly engineering: EngineeringService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
-  ) {}
+    @Inject(ProgressCellRegistry) cells: ProgressCellRegistry,
+  ) {
+    /* PC-x: project controls reads the accepted cells (less those under an open nonconformity) through here */
+    cells.registerQuality({ acceptedCellsOf: (db, p, w) => this.acceptedCellsOf(db, p, w) });
+  }
   /* ADR-089: the reference documents named by points, as engineering knows them now (current revision, usable) */
   private async references(db: Kysely<any>, ids: string[]) {
     const out: Record<string, { number: string; title: string; currentRevisionId: string | null; currentCode: string | null; usable: boolean }> = {};

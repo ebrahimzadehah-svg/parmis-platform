@@ -10,6 +10,7 @@ import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { Alert, FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
+import { CreditByPlace } from './credit';
 
 type Source = 'site' | 'engineering';
 interface DocDetail { number: string; title: string; rev: string | null; progress: number; weight: number | null; cancelled: boolean }
@@ -22,7 +23,7 @@ interface Data { pending: Proposal[]; decided: Proposal[]; policy: Record<Source
 
 export function ProposalsPage({ projectId }: { projectId: string }) {
   const r = useResource((signal) => api<Data>('GET', `/project-controls/projects/${projectId}/schedule/proposals`, { signal }), [projectId], ['schedule']);
-  return <Loaded r={r}>{(d) => <Proposals projectId={projectId} d={d} />}</Loaded>;
+  return <div className="flex flex-col gap-4"><Loaded r={r}>{(d) => <Proposals projectId={projectId} d={d} />}</Loaded><CreditByPlace projectId={projectId} /></div>;
 }
 
 function Proposals({ projectId, d }: { projectId: string; d: Data }) {

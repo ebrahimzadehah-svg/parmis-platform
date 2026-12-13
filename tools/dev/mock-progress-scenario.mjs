@@ -20,13 +20,27 @@ function fresh() {
   };
 }
 fresh();
+/* PC-x: the works measured by place and their parts' credit (the server's numbers for §7.1: 100 tables, posts 80, rails 60,
+   purlins done 50 / accepted 40; weights 50/30/20 give 66%) */
+let CR;
+const credFresh = () => { CR = { lastPut: null, w: { pst: 50, rl: 30, prl: 20 } }; };
+credFresh();
+const credView = () => {
+  const total = CR.w.pst + CR.w.rl + CR.w.prl;
+  const credit = Math.round(((CR.w.pst * 80 + CR.w.rl * 60 + CR.w.prl * 40) / (100 * total)) * 10000) / 100;
+  return { sources: { site: true, quality: true }, can: { manage: true }, works: [{ id: 'wi-pv', number: 'PV-01', title: 'میز خورشیدی بلوک B3', activityId: 'a2', places: 100, credit,
+    parts: [{ id: 'pst', code: 'PST', name: 'ستون', holdPoint: false, weight: CR.w.pst, done: 80, credited: 80 }, { id: 'rl', code: 'RL', name: 'ریل', holdPoint: false, weight: CR.w.rl, done: 60, credited: 60 }, { id: 'prl', code: 'PRL', name: 'پرلین', holdPoint: true, weight: CR.w.prl, done: 50, credited: 40 }] }] };
+};
 const view = (x) => ({ ...x, code: S.acts[x.activityId]?.code ?? null, name: S.acts[x.activityId]?.name ?? null, current: S.acts[x.activityId]?.progress ?? null, decidedBy: x.decidedBy ?? null, decidedAt: x.decidedAt ?? null, note: x.note ?? null });
 const problem = (status, slug, title) => [status, { type: `https://pax/problems/${slug}`, title, status, slug }];
 
 export function progressRoutes(modulesOn) {
   const on = () => ['site', 'engineering'].filter((m) => modulesOn().includes(m));
   return [
-    ['POST', /^\/__e2e\/pgp\/reset$/, () => { fresh(); return [204, null]; }],
+    ['POST', /^\/__e2e\/pgp\/reset$/, () => { fresh(); credFresh(); return [204, null]; }],
+    ['GET', /^\/project-controls\/projects\/[^/]+\/credit$/, () => [200, credView()]],
+    ['PUT', /^\/project-controls\/projects\/[^/]+\/credit\/wi-pv$/, (_u, raw) => { CR.lastPut = JSON.parse(raw || '{}'); Object.assign(CR.w, CR.lastPut.weights ?? {}); return [204, null]; }],
+    ['GET', /^\/__mock\/credit-last-put$/, () => [200, CR.lastPut ?? {}]],
     ['GET', /^\/project-controls\/projects\/[^/]+\/schedule\/proposals$/, () => [200, {
       pending: S.list.filter((x) => x.state === 'pending' && on().includes(x.source)).map(view),
       decided: S.list.filter((x) => ['approved', 'rejected', 'auto'].includes(x.state)).map(view).reverse(),

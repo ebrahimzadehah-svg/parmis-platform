@@ -23,7 +23,7 @@ import { IdentityService } from '../../identity/public-api';
 import { OutboxService } from '../../jobs/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
-import { ScheduleService } from '../../project-controls/public-api';
+import { ProgressCellRegistry, ScheduleService } from '../../project-controls/public-api';
 import { WorkflowService } from '../../workflow/public-api';
 
 type Row = Record<string, any>;
@@ -59,7 +59,11 @@ export class SiteService {
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(ScheduleService) private readonly schedule: ScheduleService,
-  ) {}
+    @Inject(ProgressCellRegistry) cells: ProgressCellRegistry,
+  ) {
+    /* PC-x: project controls reads the works by place, their done cells and the site's own percent through here */
+    cells.registerSite({ keyedWorks: (db, p) => this.keyedWorks(db, p), doneCells: (db, p, w) => this.doneCells(db, p, w), basePercent: (db, p, a) => this.basePercent(db, p, a) });
+  }
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw new ProblemException(403, 'permission-denied', 'Reports are written by people'); return ctx.actor.userId; }
@@ -552,15 +556,41 @@ export class SiteService {
     const items = await this.items(db, projectId);
     const touched = new Set<string>([...content.completed, ...content.work.map((w) => (w.workItemId ? items.find((i) => i.id === w.workItemId)?.activityId : w.free?.activityId) ?? '').filter(Boolean)]);
     if (!touched.size) return;
+    const progress = await this.progressOf(db, projectId, items);
+    const out = [...touched].map((aid) => progress.find((p) => p.activityId === aid) ?? { activityId: aid, percent: 0, actualStart: null, actualFinish: null });
+    await this.outbox.publish(db, ctx, { type: 'site.progress.reported', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId, reportDate: day(r.report_date), items: out, actorId, ref: r.number ? String(r.number) : null } });
+  }
+  /* the activities' progress from approved reports (works by place count 0 here: project controls adds their parts, PC-x) */
+  private async progressOf(db: Kysely<any>, projectId: string, items: SiteWorkItem[]) {
     /* S-3b: in day mode only the reports of approved site days count (ADR-091) */
     const dayMode = (await this.dayMode(db, projectId)) === 'day';
     let aq = db.selectFrom('site_daily_reports as r').select(['r.id', 'r.report_date', 'r.content']).where('r.project_id', '=', toBin(projectId)).where('r.status', '=', 'approved');
     if (dayMode) aq = aq.innerJoin('site_days as d', 'd.id', 'r.day_id').where('d.state', '=', 'approved');
     const approved = await aq.execute();
     const overrides = await this.overrides(db, projectId);
-    const progress = progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content), overrides: overrides.get(fromBin(a.id)) })), items);
-    const out = [...touched].map((aid) => progress.find((p) => p.activityId === aid) ?? { activityId: aid, percent: 0, actualStart: null, actualFinish: null });
-    await this.outbox.publish(db, ctx, { type: 'site.progress.reported', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId, reportDate: day(r.report_date), items: out, actorId, ref: r.number ? String(r.number) : null } });
+    return progressFromReports(approved.map((a) => ({ date: day(a.report_date)!, content: json<DailyReportContent>(a.content), overrides: overrides.get(fromBin(a.id)) })), items);
+  }
+  /** PC-x: the site's percent of some activities (works by place counted 0) */
+  async basePercent(db: Kysely<any>, projectId: string, activityIds: string[]) {
+    const progress = await this.progressOf(db, projectId, await this.items(db, projectId));
+    const out: Record<string, { percent: number; actualStart: string | null; actualFinish: string | null }> = {};
+    for (const a of activityIds) { const p = progress.find((x) => x.activityId === a); out[a] = { percent: p?.percent ?? 0, actualStart: p?.actualStart ?? null, actualFinish: p?.actualFinish ?? null }; }
+    return out;
+  }
+  /** PC-x: the works measured by place (their parts and current places) and each activity's total work weight */
+  async keyedWorks(db: Kysely<any>, projectId: string) {
+    const items = await this.items(db, projectId);
+    const activityWeight: Record<string, number> = {};
+    for (const i of items) if (i.activityId) activityWeight[i.activityId] = (activityWeight[i.activityId] ?? 0) + (i.weight > 0 ? i.weight : 1);
+    const keyed = await db.selectFrom('site_work_items').select(['id']).where('project_id', '=', toBin(projectId)).where('tracked_by', '!=', 'quantity').execute();
+    const works = [];
+    for (const k of keyed) {
+      const it = items.find((i) => i.id === fromBin(k.id));
+      const m = it ? await this.measureOf(db, projectId, it.id) : null;
+      if (!it || !m) continue;
+      works.push({ id: it.id, number: it.number, title: it.title, activityId: it.activityId, weight: it.weight, components: m.components, places: m.places.map((p) => p.id) });
+    }
+    return { works, activityWeight };
   }
 
   /* the client's figures we accepted or agreed on (legacy rule 15): report id → work line id → quantity */

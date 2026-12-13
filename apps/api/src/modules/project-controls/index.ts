@@ -6,6 +6,8 @@ import { CostFeed } from './application/cost-feed';
 import { PeriodService } from './application/period.service';
 import { ResourceService } from './application/resource.service';
 import { ScheduleService, type ReportedItem } from './application/schedule.service';
+import { ProgressCellRegistry, ProgressCellService } from './application/progress-cells';
+import { CreditController } from './http/credit.controller';
 import { ChangeController } from './http/change.controller';
 import { PlanController } from './http/plan.controller';
 import { CostController } from './http/cost.controller';
@@ -14,6 +16,7 @@ import { ScheduleController } from './http/schedule.controller';
 import { manifest } from './manifest';
 import { hasEntitlement } from '@pax/shared';
 import { PlatformService } from '../platform/public-api';
+import { Database } from '../../kernel/db';
 import { projectControlsSchedule } from './migrations/0018_project-controls_schedule';
 import { projectControlsProgress } from './migrations/0019_project-controls_progress';
 import { projectControlsBaselines } from './migrations/0020_project-controls_baselines';
@@ -27,6 +30,7 @@ import { projectControlsWeeklyPlans } from './migrations/0028_project-controls_w
 import { projectControlsProgressSources } from './migrations/0102_project-controls_progress_sources';
 import { projectControlsProgressProposals } from './migrations/0103_project-controls_progress_proposals';
 import { projectControlsChangeSourceRef } from './migrations/0114_project-controls_change_source_ref';
+import { projectControlsCreditWeights } from './migrations/0164_project-controls_credit_weights';
 
 /* ADR-089: the documents linked to an engineering activity propose its progress; one source per activity. Project
    controls approves the proposal before the schedule changes (the owner, 1405/09/15). */
@@ -42,7 +46,16 @@ const engineeringProgress: EventHandler = async (e, c) => {
 const siteProgress: EventHandler = async (e, c) => {
   const p = e.payload as { projectId: string; reportDate: string; items: ReportedItem[]; actorId: string; ref?: string | null };
   if (!p?.projectId || !Array.isArray(p.items) || !p.items.length) return;
-  await c.get<ScheduleService>(ScheduleService).proposeProgress(c.ctx, p.projectId, p.reportDate, p.items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'site', p.ref ?? null);
+  /* PC-x: works measured by place add their parts' credit (the site counted them 0) */
+  const items = await c.get<ProgressCellService>(ProgressCellService).augment(c.get<Database>(Database).tenant(c.ctx), p.projectId, p.items);
+  await c.get<ScheduleService>(ScheduleService).proposeProgress(c.ctx, p.projectId, p.reportDate, items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'site', p.ref ?? null);
+};
+
+/* PC-x: a change of acceptance (accepted, rejected, a nonconformity on places raised or closed) proposes the work's activity again */
+const qualityCells: EventHandler = async (e, c) => {
+  const p = e.payload as { projectId?: string | null; workItemId?: string | null; number?: string | null };
+  if (!p?.projectId || !p.workItemId) return;
+  await c.get<ProgressCellService>(ProgressCellService).recompute(c.ctx, p.projectId, p.workItemId, e.actorId ?? '00000000-0000-0000-0000-000000000000', p.number ? `quality:${p.number}` : 'quality');
 };
 
 /* ADR-089 E-2b: an engineering technical query whose answer has a cost or schedule impact proposes a trend (only for a
@@ -57,8 +70,8 @@ const queryChange: EventHandler = async (e, c) => {
 
 export const projectControlsModule: PaxModule = {
   manifest,
-  eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress }, 'engineering.query.change-proposed': { 'engineering-query-change': queryChange } },
-  controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController],
-  providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService],
-  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources, '0103_project-controls_progress_proposals': projectControlsProgressProposals, '0114_project-controls_change_source_ref': projectControlsChangeSourceRef },
+  eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'quality.inspection.accepted': { 'quality-cells': qualityCells }, 'quality.inspection.rejected': { 'quality-cells': qualityCells }, 'quality.cells.changed': { 'quality-cells': qualityCells }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress }, 'engineering.query.change-proposed': { 'engineering-query-change': queryChange } },
+  controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController, CreditController],
+  providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService, ProgressCellRegistry, ProgressCellService],
+  migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources, '0103_project-controls_progress_proposals': projectControlsProgressProposals, '0114_project-controls_change_source_ref': projectControlsChangeSourceRef, '0164_project-controls_credit_weights': projectControlsCreditWeights },
 };

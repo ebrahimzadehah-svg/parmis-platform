@@ -397,6 +397,7 @@ export const fr: Dict = {
     weight: 'Poids', steps: 'Étapes', stepsSub: 'L’avancement de l’activité suit les étapes cochées, selon leur poids.', addStep: 'Étape', stepName: 'Étape', stepWeight: 'Poids', noSteps: 'Aucune étape : le pourcentage est saisi directement.', fromSteps: 'depuis les étapes',
     general: 'Général', dates: 'Dates', badDates: 'Dates au format AAAA-MM-JJ, séparées par des virgules.',
   },
+  pcx: { title: 'Avancement des travaux mesurés par emplacement', help: 'Chaque travail gagne par ses parties, emplacement par emplacement : une partie compte là où le chantier l’a faite (jours approuvés) ; une partie à point d’arrêt seulement là où la qualité l’a acceptée et qu’aucune non-conformité ne la bloque. Le contrôle de projet fixe les poids.', places: '{n} emplacements', weights: 'Poids', part: 'Partie', weight: 'Poids', done: 'Fait', credited: 'Crédité', hold: 'point d’arrêt', equal: 'égal', waiting: '{n} en attente d’acceptation', weightsOf: 'Poids de crédit de {n}', weightsHelp: 'Ce que vaut chaque partie dans le travail. Une partie sans poids compte pour 1.', save: 'Enregistrer les poids', reason: 'Motif', reasonHelp: 'Demandé une fois la référence posée : les poids changent la mesure de l’avancement.' },
   pgp: {
     tab: 'Avancement à approuver', title: 'Avancement à approuver', pending: 'En attente', decided: 'Décidé',
     intro: 'Ce que les rapports journaliers du chantier et les documents d’ingénierie proposent pour le planning. Rien ne change le planning avant votre approbation.',

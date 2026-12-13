@@ -2824,6 +2824,20 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('quality Q-x: a row stands for its three tables; a new round repeats the rejected places; the grids say accepted 4, waiting 1 (PT-105), and project controls reads the 4 accepted cells',
         qbv.places.length === 3 && [t1, t2, t3].every((x) => qbv.places.includes(x)) && qcv.places.length === 3 && qcv.round === 2 && g3.counts.accepted === 4 && g3.counts.waiting === 1 && g4.counts.requested === 3 && acc.size === 4,
         JSON.stringify({ qb: qbv.places.length, qc: qcv.places.length, g3: g3.counts, g4: g4.counts, acc: acc.size }));
+      /* PC-x (ADR-093): progress from the parts. EI-01 (31 tags): terminations (hold point) done on 5, accepted on 4; PV-01 (3 tables): purlins on 2 */
+      const { ProgressCellService } = await import('./modules/project-controls/application/progress-cells');
+      const pcx = app.get(ProgressCellService);
+      const v0 = await pcx.view(ctxOf(planner), pA);
+      const c3 = v0.works.find((x) => x.id === w3)?.credit; const c4 = v0.works.find((x) => x.id === w4)?.credit;
+      const wDenied = await slug(pcx.saveWeights(ctxOf(rep), pA, w3, { [cMount]: 1, [cTerm]: 3 }, 'selftest', rep));
+      await pcx.saveWeights(ctxOf(planner), pA, w3, { [cMount]: 1, [cTerm]: 3 }, 'selftest weights', planner);
+      const v1 = await pcx.view(ctxOf(planner), pA);
+      const a2id = (await site.items(database.tenant(ctxOf(pm)), pA)).find((i) => i.id === w3)!.activityId!;
+      const aug = await pcx.augment(database.tenant(ctxOf(pm)), pA, [{ activityId: a2id, percent: 10, actualStart: '2026-01-22', actualFinish: null }]);
+      const by = (aug[0]?.detail as { byPlace?: { work: string; credit: number }[] } | undefined)?.byPlace ?? [];
+      record('project controls PC-x: works by place earn by their parts: EI-01 4 accepted terminations of 31 at equal weights = 6.45% (the fifth, done but not accepted, earns nothing); PV-01 purlins on 2 of 3 tables = 33.33%; weights 1:3 give 9.68%; only project controls sets them; the activity adds them to the site\'s percent',
+        v0.sources.site && v0.sources.quality && c3 === 6.45 && c4 === 33.33 && wDenied === 'permission-denied' && v1.works.find((x) => x.id === w3)?.credit === 9.68 && aug[0]!.percent > 10 && by.some((b) => b.work === 'EI-01' && b.credit === 9.68) && by.some((b) => b.work === 'PV-01' && b.credit === 33.33),
+        JSON.stringify({ c3, c4, wDenied, c3w: v1.works.find((x) => x.id === w3)?.credit, aug: aug[0]?.percent, by }));
       await q.cancelInspection(ctxOf(sup), qc2.id, 'selftest');
       await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
       await site.remove(ctxOf(rep), rq);
