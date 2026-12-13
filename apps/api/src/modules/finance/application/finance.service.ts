@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { DEFAULT_ROLE_ACCOUNTS, type PostingRole } from '@pax/domain';
+import { DEFAULT_ROLE_ACCOUNTS, DETAIL_REQUIRED_ACCOUNTS, type PostingRole } from '@pax/domain';
 export interface PostingDims { party?: string | null; project?: string | null; unit?: string | null; costCenter?: string | null; contract?: string | null }
 export interface PostingQualifiers { direction?: string | null; contractKind?: string | null; itemGroup?: string | null; currency?: string | null }
 import {
@@ -101,7 +101,7 @@ export class FinanceService {
     await r.db.transaction().execute(async (trx) => {
       await trx.insertInto('fin_books').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), standard: b.standard, calendar: b.calendar, currency: b.currency, decimals: b.decimals, result_account: resultAccount, detail_titles: JSON.stringify([]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       for (const [code, name] of template) {
-        await trx.insertInto('fin_accounts').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, nature: natureOf(code, b.standard), kind: kindOf(code, b.standard), active: true, details: JSON.stringify(['optional', 'optional', 'optional', 'optional']), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+        await trx.insertInto('fin_accounts').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, nature: natureOf(code, b.standard), kind: kindOf(code, b.standard), active: true, details: JSON.stringify([DETAIL_REQUIRED_ACCOUNTS[b.standard].includes(code) ? 'required' : 'optional', 'optional', 'optional', 'optional']), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       }
       await this.insertYear(trx, le, b.firstYear, b.calendar, r.me);
       await this.audit.record(trx, ctx, { action: 'finance.book.setup', objectModule: 'finance', objectType: 'book', objectId: le, changes: { standard: b.standard, calendar: b.calendar, currency: b.currency, accounts: template.length, firstYear: b.firstYear } });
@@ -209,6 +209,15 @@ export class FinanceService {
     if (!y) return null;
     const p = await db.selectFrom('fin_periods').select(['starts_on', 'ends_on', 'state']).where('fiscal_year_id', '=', y.id).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
     return p ? { startsOn: day(p.starts_on)!, endsOn: day(p.ends_on)!, open: y.state === 'open' && p.state === 'open' } : null;
+  }
+  /** for other modules that keep what they asked finance to post (equipment's hire, HIRE-02): the voucher ids that still
+      stand: not void, and not reversed by a reversal that stands (a draft counts, it still holds its amount) */
+  async liveVouchers(db: Kysely<any>, le: string, ids: string[]): Promise<Set<string>> {
+    const list = [...new Set(ids.filter((x) => UUID_RE.test(x)))];
+    if (!list.length) return new Set();
+    const rows = await db.selectFrom('fin_vouchers as v').leftJoin('fin_vouchers as r', 'r.id', 'v.reversed_by_id').select(['v.id', 'v.state', 'v.reversed_by_id', 'r.state as rstate'])
+      .where('v.legal_entity_id', '=', toBin(le)).where('v.id', 'in', list.map(toBin)).execute();
+    return new Set(rows.filter((v) => v.state !== 'void' && (!v.reversed_by_id || v.rstate === 'void')).map((v) => fromBin(v.id)));
   }
   /** the first day on or after `from` that falls in an open period of an open year (where a late difference is dated); null if none */
   async firstOpenDate(db: Kysely<any>, le: string, from: string): Promise<string | null> {

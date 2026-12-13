@@ -1934,7 +1934,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 /* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
    waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
 async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance', 'equipment'];
+  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance', 'equipment', 'contracts'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -2112,6 +2112,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('site S-3d-1: a part of another work is refused', (await bad([{ id: 'a', kind: 'crew', workItemId: w3, componentId: cPurl, tags: ['PT-101'] }])) === 'unknown-component');
       record('site S-3d-1: a work measured by quantity takes no locations or tags', (await bad([{ id: 'a', kind: 'crew', workItemId: w1, quantity: 1, tags: ['PT-101'] }])) === 'not-keyed');
       record('site S-3d-1: a location-tracked work needs where it was done', (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl }])) === 'locations-required');
+      record('site S-3d-1 (audit PCX-01): a work measured by place takes no quantity nor "done" (it would count twice)', (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1], quantity: 5 }])) === 'keyed-no-quantity' && (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1], done: true }])) === 'keyed-no-quantity');
       const uk = await site.update(ctxOf(rep), rk, { ...base, work: [
         { id: 'a', kind: 'crew', workItemId: w3, componentId: cMount, tags: ['PT-101..PT-112', 'PT-105'] },
         { id: 'b', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1, t2, t3] },
@@ -2832,12 +2833,33 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const wDenied = await slug(pcx.saveWeights(ctxOf(rep), pA, w3, { [cMount]: 1, [cTerm]: 3 }, 'selftest', rep));
       await pcx.saveWeights(ctxOf(planner), pA, w3, { [cMount]: 1, [cTerm]: 3 }, 'selftest weights', planner);
       const v1 = await pcx.view(ctxOf(planner), pA);
+      /* audit PCX-05/06: every part needs its weight; the weights the editor saw must still be stored */
+      const partial = await slug(pcx.saveWeights(ctxOf(planner), pA, w3, { [cTerm]: 2 }, 'selftest', planner));
+      const stale = await slug(pcx.saveWeights(ctxOf(planner), pA, w3, { [cMount]: 1, [cTerm]: 2 }, 'selftest', planner, { [cMount]: null, [cTerm]: null }));
+      record('project controls PC-x (audit PCX-05/06): weights for some parts only are refused; weights saved over a stale view are refused', partial === 'weights-incomplete' && stale === 'version-conflict', JSON.stringify({ partial, stale }));
       const a2id = (await site.items(database.tenant(ctxOf(pm)), pA)).find((i) => i.id === w3)!.activityId!;
       const aug = await pcx.augment(database.tenant(ctxOf(pm)), pA, [{ activityId: a2id, percent: 10, actualStart: '2026-01-22', actualFinish: null }]);
       const by = (aug[0]?.detail as { byPlace?: { work: string; credit: number }[] } | undefined)?.byPlace ?? [];
       record('project controls PC-x: works by place earn by their parts: EI-01 4 accepted terminations of 31 at equal weights = 6.45% (the fifth, done but not accepted, earns nothing); PV-01 purlins on 2 of 3 tables = 33.33%; weights 1:3 give 9.68%; only project controls sets them; the activity adds them to the site\'s percent',
         v0.sources.site && v0.sources.quality && c3 === 6.45 && c4 === 33.33 && wDenied === 'permission-denied' && v1.works.find((x) => x.id === w3)?.credit === 9.68 && aug[0]!.percent > 10 && by.some((b) => b.work === 'EI-01' && b.credit === 9.68) && by.some((b) => b.work === 'PV-01' && b.credit === 33.33),
         JSON.stringify({ c3, c4, wDenied, c3w: v1.works.find((x) => x.id === w3)?.credit, aug: aug[0]?.percent, by }));
+      /* F-11b-0 (ADR-093): a contract's lines bill from the site. T (terminations, unit-complete) on EI-01's hold-point part:
+         5 done, 4 accepted → 4 billed, 1 waiting; R (purlins, measured) on PV-01: tables 1 and 2 done → 2; before the day
+         was reported, nothing; a part at a place is billed by one line at most */
+      const { ContractsService } = await import('./modules/contracts/public-api');
+      const con = app.get(ContractsService);
+      await company.assignRole(sys, { membershipId: mid(planner), roleKey: 'contracts-engineer', scope: { type: 'project', id: pA }, reason: 'selftest' } as never, admin);
+      const { id: cq } = await con.create(ctxOf(planner), { legalEntityId: le, projectId: pA, direction: 'client', kind: 'unit-price', code: 'C-QX', title: 'Site billing', partyCode: 'QX-CL', currency: 'EUR', initialAmount: '1000' });
+      const cqv = async () => (await con.get(ctxOf(planner), cq)).version;
+      await con.setItems(ctxOf(planner), cq, { items: [{ code: 'T', description: 'Terminations', unit: 'ea', quantity: '31', unitPrice: '10', payRule: 'unit-complete' }, { code: 'R', description: 'Purlins', unit: 'table', quantity: '3', unitPrice: '5', payRule: 'measured' }, { code: 'X', description: 'Overlap', unit: 'ea', quantity: '1', unitPrice: '1', payRule: 'measured' }], expectedVersion: await cqv() });
+      const twice = await slug(con.setLinks(ctxOf(planner), cq, { links: [{ itemCode: 'R', workItemId: w4, componentIds: [cPurl] }, { itemCode: 'X', workItemId: w4, componentIds: [cPurl] }], expectedVersion: await cqv() }));
+      await con.setLinks(ctxOf(planner), cq, { links: [{ itemCode: 'T', workItemId: w3, componentIds: [cTerm] }, { itemCode: 'R', workItemId: w4, componentIds: [cPurl] }], expectedVersion: await cqv() });
+      const sq = await con.siteQuantities(ctxOf(planner), cq, '2026-12-31');
+      const sqEarly = await con.siteQuantities(ctxOf(planner), cq, '2026-01-21');
+      const ln = (x: typeof sq, c: string) => x.lines.find((l) => l.code === c);
+      record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; one part at one place is billed by one line only',
+        twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0',
+        JSON.stringify({ twice, sq: sq.lines, early: sqEarly.lines }));
       await q.cancelInspection(ctxOf(sup), qc2.id, 'selftest');
       await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
       await site.remove(ctxOf(rep), rq);
@@ -4195,6 +4217,13 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const eurOnUsd = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'draft', lines: [{ ...L('111009', '1000', '0'), currency: 'EUR', fxAmount: '1', rate: '1000' }, L('311001', '0', '1000')] }));
         const usd = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'note', lines: [{ ...L('111009', '1000', '0'), currency: 'USD', fxAmount: '1', rate: '1000' }, L('311001', '0', '1000')] }));
         record('ledger audit A-09: a line on a USD account without a currency, or in euros, is refused; in dollars with its rate it is kept', noCur === 'voucher-invalid' && eurOnUsd === 'voucher-invalid' && usd === 'ok', JSON.stringify({ noCur, eurOnUsd, usd }));
+        /* ADR-095 audit note (0166): the internal-hire accounts require their first detail: a cost line names its project */
+        const noProject = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'hire', state: 'draft', lines: [L('511111', '1000', '0'), L('511112', '0', '1000', ['PRJ-A'])] }));
+        const withProject = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'hire', state: 'note', lines: [L('511111', '1000', '0', ['PRJ-A']), L('511112', '0', '1000', ['PRJ-A'])] }));
+        record('ledger (0166): a line on the internal equipment cost 511111 without its project detail is refused; with it, it is kept', noProject === 'voucher-invalid' && withProject === 'ok', JSON.stringify({ noProject, withProject }));
+        /* HIRE-02 helper: which vouchers still stand (a reversed one and a voided one do not; the reversal itself does) */
+        const live = await fin.liveVouchers(database.tenant(ctxOf(pm)), leY, [a1.id, a3.id, fromBinId(revs[0]!.id)]);
+        record('finance liveVouchers (HIRE-02): a reversed voucher and a voided one no longer stand; the posted reversal does', !live.has(a1.id) && !live.has(a3.id) && live.has(fromBinId(revs[0]!.id)) && live.size === 1, JSON.stringify([...live]));
         /* A-18: a day that is not in the calendar is refused by the contract (400), not by the database */
         const { voucherBody } = await import('@pax/shared');
         const badDays = ['2026-02-30', '2026-13-01'].map((d) => voucherBody.safeParse({ date: d, lines: [L('111001', '1', '0'), L('311001', '0', '1')] }).success);
@@ -5933,6 +5962,10 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const run2 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
     await eq.recordUsage(ctxOf(rec), ex2, { projectId: pA, day: '2026-11-19', work: 5 });
     const run3 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
+    /* HIRE-02: the first hire voucher (a draft) is voided in finance; the next run posts it again under a new key */
+    const v1id = hp1?.voucher_id ? fromBinId(hp1.voucher_id) : null;
+    if (v1id) await database.tenant(ctxOf(acc)).transaction().execute((trx) => fin.reverseVoucher(trx, ctxOf(acc), le, acc, v1id, { sourceModule: 'selftest', sourceType: 'void', sourceKey: uuidv7(), date: '2026-11-21' }));
+    const run5 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
     const { id: ex7 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-07', name: 'Excavator 7', machineClass: 'excavator', ownership: 'own' });
     const { id: ex8 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-08', name: 'Excavator 8', machineClass: 'dozer', ownership: 'own' });
     await eq.assign(ctxOf(mgr), ex7, { projectId: pB, from: '2026-09-01' }); await eq.assign(ctxOf(mgr), ex8, { projectId: pB, from: '2026-09-01' });
@@ -5943,12 +5976,51 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     await fin.setPeriod(ctxOf(acc), le, shahrivar.id, true, null);
     const run4 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-09-10' });
     const nextDay = new Date(Date.parse(`${shahrivar.to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-    record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a closed period\'s hire is dated in the first open period',
+    /* HIRE-01 (audit): a monthly rate is charged for the share of the month on the project, never per day worked */
+    const { id: crM } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-m1', name: 'Monthly crane', machineClass: 'crane', ownership: 'own' });
+    await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-31' });
+    const rM = await eq.saveRate(ctxOf(mgr), { legalEntityId: le, machineId: crM, projectId: pB, unit: 'month', bands: [{ from: '2026-07-01', rate: 300_000_000, idlePct: 0 }] });
+    await eq.approveRate(ctxOf(mgr2), rM.id, 1);
+    for (const dd of ['2026-07-02', '2026-07-03', '2026-07-06']) await eq.recordUsage(ctxOf(rec), crM, { projectId: pB, day: dd, work: 9 });
+    const fullJuly = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-31' })).amount);
+    const halfJuly = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-15' })).amount);
+    /* HIRE-01b: a whole Jalali month (Mehr 1405: 23 Sep – 22 Oct) is exactly one month; a day down under a corrective
+       work order is not charged (Azar 1405 has 30 days: 22 Nov – today, less today, down) */
+    await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' });
+    const mehr = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' })).amount);
+    await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22' });
+    await eq.openWorkOrder(ctxOf(mgr), crM, { kind: 'corrective', title: 'Slewing ring' });
+    const todayIso = new Date().toISOString().slice(0, 10);
+    /* the days of Azar before today (today is down); after Azar, all 30 */
+    const azarDays = Math.round((Date.parse(`${todayIso < '2026-12-22' ? todayIso : '2026-12-22'}T00:00:00Z`) - Date.parse('2026-11-22T00:00:00Z')) / 86_400_000);
+    const azar = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22', to: '2026-12-21' })).amount);
+    record('equipment (internal audit HIRE-01b): a monthly rate over a whole Jalali month (Mehr) is exactly one month; a day the machine is down under a corrective work order is not charged',
+      Math.abs(mehr - 300_000_000) < 1 && Math.abs(azar - 300_000_000 * azarDays / 30) < 1, JSON.stringify({ mehr, azar, azarDays }));
+    record('equipment (internal audit HIRE-01): a monthly rate of 300,000,000 for a crane on the project all July is one month (300,000,000), whatever the days worked; half of July is 15/31 of it',
+      Math.abs(fullJuly - 300_000_000) < 1 && Math.abs(halfJuly - 300_000_000 * 15 / 31) < 1, JSON.stringify({ fullJuly, halfJuly }));
+    record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a voided hire voucher is posted again under a new key (HIRE-02); a closed period\'s hire is dated in the first open period',
       recRun === 'permission-denied' && run1.posted.length >= 1 && run1.posted.every((x) => x.seq === 0 && /^-?\d+$/.test(x.amount))
         && !!v1 && v1.lines.length === 2 && v1.lines.every((l) => (l.account === '511111' && Number(l.debit) > 0 && (l.details ?? []).includes('PRJ-EP')) || (l.account === '511112' && Number(l.credit) > 0 && (l.details ?? []).includes('EQ-EX-02')))
         && run2.posted.length === 0 && run2.unchanged >= 1 && run3.posted.length === 1 && run3.posted[0]!.seq === 1 && Number(run3.posted[0]!.amount) > 0
+        && run5.posted.length === 1 && run5.posted[0]!.machine === 'EX-02' && run5.posted[0]!.seq === 2 && run5.posted[0]!.amount === run1.posted.find((x) => x.machine === 'EX-02')?.amount
         && run4.unrated.some((x) => x.machine === 'EX-08') && run4.posted.length === 1 && run4.posted[0]!.machine === 'EX-07' && run4.posted[0]!.amount === '800' && run4.posted[0]!.date === nextDay,
-      JSON.stringify({ recRun, run1: run1.posted, v1: v1?.lines?.map((l) => `${l.account}:${l.debit}/${l.credit}:${(l.details ?? []).join('|')}`), run2: [run2.posted.length, run2.unchanged], run3: run3.posted, run4: [run4.posted, run4.unrated, nextDay] }));
+      JSON.stringify({ recRun, run1: run1.posted, v1: v1?.lines?.map((l) => `${l.account}:${l.debit}/${l.credit}:${(l.details ?? []).join('|')}`), run2: [run2.posted.length, run2.unchanged], run3: run3.posted, run4: [run4.posted, run4.unrated, nextDay], run5: run5.posted }));
+    /* E-07: the daily check: the manager sets the excavators' checklist; the recorder checks EX-02 (passed) and EX-01 (a
+       critical item fails: stopped, a corrective work order opens, the machine is down and not assigned); an incomplete
+       check and a class without a checklist are refused */
+    const stV = (await eq.settings(ctxOf(mgr), le)).version;
+    await eq.saveSettings(ctxOf(mgr), le, { checklists: { Excavator: [{ id: 'brakes', text: 'Brakes hold', critical: true }, { id: 'lights', text: 'Lights work', critical: false }] }, expectedVersion: stV });
+    const passed = await eq.inspect(ctxOf(rec), ex2, { answers: [{ itemId: 'brakes', ok: true }, { itemId: 'lights', ok: true }] });
+    const partial = await slug(eq.inspect(ctxOf(rec), ex2, { answers: [{ itemId: 'brakes', ok: true }] }));
+    const noNote = await slug(eq.inspect(ctxOf(rec), ex2, { answers: [{ itemId: 'brakes', ok: false }, { itemId: 'lights', ok: true }] }));
+    const noList = await slug(eq.inspect(ctxOf(rec), cr3, { answers: [{ itemId: 'brakes', ok: true }] }));
+    const stopped = await eq.inspect(ctxOf(rec), ex, { answers: [{ itemId: 'brakes', ok: false, note: 'pedal goes to the floor' }, { itemId: 'lights', ok: true }] });
+    const exAfter = await eq.machine(ctxOf(mgr), ex);
+    record('equipment (E-07): the daily check passes when all is well; a failed critical item stops the machine (a corrective work order opens, it is down); an incomplete check, a failure without its reason and a class without a checklist are refused',
+      passed.result === 'pass' && !passed.workOrder && stopped.result === 'critical' && !!stopped.workOrder && exAfter.machine.status === 'down'
+        && exAfter.workOrders.some((w) => w.number === stopped.workOrder && w.kind === 'corrective' && w.state === 'open') && exAfter.inspections[0]?.result === 'critical'
+        && partial === 'validation' && noNote === 'validation' && noList === 'no-checklist',
+      JSON.stringify({ passed, stopped, status: exAfter.machine.status, partial, noNote, noList }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

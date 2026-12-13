@@ -253,10 +253,12 @@ const POS_SETS = Array.from({ length: 7 }, (_, i) => ({ id: `ps${i + 1}`, date: 
 const CON_A = 'c0000000-0000-7000-8000-0000000000a1';
 const CON_RES1 = { lines: [{ code: 'A', done: '150', amount: '1500', previous: '0', current: '1500', over: false }], gross: { cumulative: '1500', previous: '0', current: '1500' },
   deductions: [['RET', 'retention', '150'], ['INS', 'insurance', '75'], ['ADV', 'advance', '300'], ['WHT', 'wht', '45'], ['VAT', 'vat', '150']].map(([code, kind, a]) => ({ code, kind, cumulative: a, previous: '0', current: a })), net: '1080' };
+const CON_LINKS0 = () => [{ itemCode: 'A', workItemId: 'wk-conc', componentIds: null, placeIds: null, factor: '25', shares: null }];
+let conLinks = CON_LINKS0(); let conLastLinks = null;
 const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', legalEntityId: 'le1', projectId: P1, partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR',
   initialAmount: '10000', startsOn: '2026-05-01', endsOn: null, signedOn: '2026-05-01', allowancePct: '0', version: 4, pricesHidden: false, decimals: 0, booksConnected: true, ceiling: '10000', certifiedToDate: '1500', remaining: '8500',
   deductionsToDate: CON_RES1.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })),
-  items: [{ id: 'i1', code: 'A', description: 'بتن‌ریزی', unit: 'm3', quantity: '1000', unitPrice: '10', lumpSum: false, fromRevision: false, doneToDate: '150', amountToDate: '1500' }],
+  items: [{ id: 'i1', code: 'A', description: 'بتن‌ریزی', unit: 'm3', quantity: '1000', unitPrice: '10', lumpSum: false, payRule: 'measured', fromRevision: false, doneToDate: '150', amountToDate: '1500' }],
   rules: [{ code: 'RET', kind: 'retention', ratePct: '10', cap: null }, { code: 'INS', kind: 'insurance', ratePct: '5', cap: null }, { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3', cap: null }, { code: 'VAT', kind: 'vat', ratePct: '10', cap: null }],
   revisions: [],
   certificates: [
@@ -346,6 +348,13 @@ const routes = [
   ['GET', /^\/contracts(\?.*)?$/, () => [200, { items: [{ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: 'client', kind: 'unit-price', state: 'signed', partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR', legalEntityId: 'le1', projectId: P1, ceiling: '10000', certifiedToDate: '1500', openCertificate: true }] }]],
   ['GET', /^\/contracts\/certificates\/cert-1\/preview$/, () => [200, { result: CON_RES1, issue: null }]],
   ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1$/, () => [200, conContract()]],
+  /* F-11b-0: line A (concrete, measured) linked to the foundations poured place by place (20 bases, a hold point on the pour,
+     25 m³ each); the site column of a certificate: 15 bases accepted → 375 m³, 2 poured but waiting for acceptance */
+  ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/links$/, () => [200, { works: [{ id: 'wk-conc', number: 'C-01', title: 'بتن فونداسیون‌ها', places: 20, parts: [{ id: 'pp1', code: 'POUR', name: 'بتن‌ریزی', holdPoint: true }] }], links: conLinks, can: { manage: true } }]],
+  ['PUT', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/links$/, (_u, raw) => { conLastLinks = JSON.parse(raw || '{}'); conLinks = conLastLinks.links ?? conLinks; return [204, null]; }],
+  ['GET', /^\/__mock\/con-last-links$/, () => [200, conLastLinks ?? {}]],
+  ['POST', /^\/__e2e\/con-reset$/, () => { conLastLinks = null; conLinks = CON_LINKS0(); return [204, null]; }],
+  ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/site/, () => [200, { asOf: '2026-07-31', lines: [{ code: 'A', rule: 'measured', quantity: '375', waitingAcceptance: 2, issues: [] }] }]],
   ['PUT', /^\/contracts\/certificates\/[^/]+$/, () => [204, null]],
   ['POST', /^\/contracts\/certificates\/[^/]+\/(submit|decision)$/, () => [200, { voucherId: null, booksConnected: true }]],
   ['POST', /^\/contracts$/, () => [201, { id: CON_A }]],

@@ -6,6 +6,7 @@ import { equipmentCore } from './migrations/0159_equipment_core';
 import { equipmentPermitFrom } from './migrations/0160_equipment_permit_from';
 import { equipmentSettings } from './migrations/0161_equipment_settings';
 import { equipmentHirePostings } from './migrations/0165_equipment_hire_postings';
+import { equipmentInspections } from './migrations/0167_equipment_inspections';
 
 /* P1: an approved daily report proposes the hours of the machines it names; a report taken back withdraws them. Site sends
    the lines in its event (payload.equipment: [{ machineId, work, idle }]); a report without them proposes nothing. */
@@ -23,5 +24,5 @@ export const equipmentModule: PaxModule = {
   controllers: [EquipmentController],
   providers: [EquipmentService],
   eventHandlers: { 'site.report.approved': { 'equipment-usage': reportApproved }, 'site.report.unapproved': { 'equipment-usage-withdraw': reportUnapproved } },
-  migrations: { '0159_equipment_core': equipmentCore, '0160_equipment_permit_from': equipmentPermitFrom, '0161_equipment_settings': equipmentSettings, '0165_equipment_hire_postings': equipmentHirePostings },
+  migrations: { '0159_equipment_core': equipmentCore, '0160_equipment_permit_from': equipmentPermitFrom, '0161_equipment_settings': equipmentSettings, '0165_equipment_hire_postings': equipmentHirePostings, '0167_equipment_inspections': equipmentInspections },
 };

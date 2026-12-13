@@ -89,14 +89,16 @@ export class ProgressCellService {
   async recompute(ctx: RequestContext, projectId: string, workItemId: string, actorId: string, ref: string | null): Promise<string> {
     const site = this.registry.site;
     if (!site) return 'off';
-    const db = this.db(ctx);
-    const { works } = await site.keyedWorks(db, projectId);
+    const { works } = await site.keyedWorks(this.db(ctx), projectId);
     const work = works.find((w) => w.id === workItemId);
     if (!work?.activityId) return 'nothing';
-    const base = (await site.basePercent(db, projectId, [work.activityId]))[work.activityId] ?? { percent: 0, actualStart: null, actualFinish: null };
+    const activityId = work.activityId;
     const today = new Date(Date.now()).toISOString().slice(0, 10);
-    const items = await this.augment(db, projectId, [{ activityId: work.activityId, percent: base.percent, actualStart: base.actualStart ?? today, actualFinish: base.actualFinish }]);
-    return this.schedule.proposeProgress(ctx, projectId, today, items, actorId, 'site', ref);
+    /* audit PCX-03: the facts are read under the schedule's lock; PCX-04: the start stays the site's (or the activity's own), never the event's day */
+    return this.schedule.proposeProgress(ctx, projectId, today, async (trx) => {
+      const base = (await site.basePercent(trx, projectId, [activityId]))[activityId] ?? { percent: 0, actualStart: null, actualFinish: null };
+      return this.augment(trx, projectId, [{ activityId, percent: base.percent, actualStart: base.actualStart, actualFinish: base.actualFinish }]);
+    }, actorId, 'site', ref);
   }
 
   /* ---------------------------------------------------------------- the weights page */
@@ -108,10 +110,11 @@ export class ProgressCellService {
       sources: { site: !!this.registry.site, quality: !!this.registry.quality },
       works: rows.map((r) => ({ id: r.work.id, number: r.work.number, title: r.work.title, activityId: r.work.activityId, places: r.work.places.length, credit: Math.round(r.credit * 10000) / 100,
         parts: r.work.components.map((c) => ({ id: c.id, code: c.code, name: c.name, holdPoint: c.holdPoint, weight: r.weights[c.id] ?? null, done: r.parts.find((p) => p.id === c.id)?.done ?? 0, credited: r.parts.find((p) => p.id === c.id)?.credited ?? 0 })) })),
-      can: { manage: (await this.authz.check(ctx, 'project-controls.schedule.manage', rec)).allowed },
+      frozen: !!(await this.db(ctx).selectFrom('pc_schedules as s').innerJoin('pc_baselines as b', 'b.schedule_id', 's.id').select('b.id').where('s.project_id', '=', toBin(projectId)).executeTakeFirst().catch(() => null)),
+      can: { manage: (await this.authz.check(ctx, 'project-controls.schedule.manage', rec)).allowed, baseline: (await this.authz.check(ctx, 'project-controls.baseline.manage', rec)).allowed },
     };
   }
-  async saveWeights(ctx: RequestContext, projectId: string, workItemId: string, weights: Record<string, number>, reason: string | null, actorId: string): Promise<void> {
+  async saveWeights(ctx: RequestContext, projectId: string, workItemId: string, weights: Record<string, number>, reason: string | null, actorId: string, expected?: Record<string, number | null> | null): Promise<void> {
     const rec = await this.record(ctx, projectId);
     await this.authz.assert(ctx, 'project-controls.schedule.manage', rec);
     const db = this.db(ctx);
@@ -120,15 +123,26 @@ export class ProgressCellService {
     if (!work) throw new ProblemException(404, 'not-found', 'Not a work measured by place of this project');
     const unknown = Object.keys(weights).filter((k) => !work.components.some((c) => c.id === k));
     if (unknown.length) throw new ProblemException(400, 'validation', 'A part is not of this work', {}, unknown.map((k) => ({ path: `weights.${k}`, message: 'unknown' })));
+    /* audit PCX-05: every part is given its weight (a missing one would weigh 1 against weights such as 50 or 30) */
+    const missing = work.components.filter((c) => weights[c.id] === undefined);
+    if (missing.length) throw new ProblemException(400, 'weights-incomplete', 'Give a weight to every part of the work', {}, missing.map((c) => ({ path: `weights.${c.id}`, message: c.code })));
     if (Object.values(weights).reduce((s, x) => s + x, 0) <= 0) throw new ProblemException(400, 'validation', 'The weights add up to nothing', {}, [{ path: 'weights', message: 'zero' }]);
-    /* P2: once a baseline is set, a weight changes the measure of progress: the reason is asked and kept */
+    /* audit PCX-02 (P2, PROGRESS_RULES_STANDARD): the rules of credit are frozen with the baseline: only who may set the
+       baseline changes them, with the reason kept (the reported periods' points are snapshots and stay as they were) */
     const baseline = await db.selectFrom('pc_schedules as s').innerJoin('pc_baselines as b', 'b.schedule_id', 's.id').select('b.id').where('s.project_id', '=', toBin(projectId)).executeTakeFirst().catch(() => null);
-    if (baseline && !reason?.trim()) throw new ProblemException(400, 'reason-required', 'A baseline is set: give the reason for changing the weights', {}, [{ path: 'reason', message: 'required' }]);
+    if (baseline) {
+      if (!(await this.authz.check(ctx, 'project-controls.baseline.manage', rec)).allowed) throw new ProblemException(403, 'baseline-frozen', 'The weights are frozen with the baseline: whoever sets the baseline changes them');
+      if (!reason?.trim()) throw new ProblemException(400, 'reason-required', 'A baseline is set: give the reason for changing the weights', {}, [{ path: 'reason', message: 'required' }]);
+    }
     const before = (await this.weightsOf(db, projectId)).get(workItemId) ?? {};
+    /* audit PCX-06: the weights the editor saw must still be the stored ones */
+    if (expected) for (const c of work.components) if ((before[c.id] ?? null) !== (expected[c.id] ?? null)) throw new ProblemException(409, 'version-conflict', 'The weights were changed meanwhile');
     await db.transaction().execute(async (trx) => {
       await trx.deleteFrom('pc_credit_weights').where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).execute();
       for (const [c, w] of Object.entries(weights)) await trx.insertInto('pc_credit_weights').values({ id: toBin(uuidv7()), project_id: toBin(projectId), work_item_id: toBin(workItemId), component_id: toBin(c), weight: w, created_by: toBin(actorId), updated_by: toBin(actorId), created_at: instant(new Date()), updated_at: instant(new Date()) }).execute();
-      await this.audit.record(trx, ctx, { action: 'project-controls.credit-weights.saved', objectModule: 'project-controls', objectType: 'work', objectId: workItemId, projectId, changes: { before, after: weights, reason: reason?.trim() || null } });
+      await this.audit.record(trx, ctx, { action: 'project-controls.credit-weights.saved', objectModule: 'project-controls', objectType: 'work', objectId: workItemId, projectId, changes: { before, after: weights, reason: reason?.trim() || null, baseline: !!baseline } });
     });
+    /* audit PCX-02: the activity is proposed again at once (not left stale until the next report or acceptance) */
+    await this.recompute(ctx, projectId, workItemId, actorId, 'weights').catch(() => null);
   }
 }

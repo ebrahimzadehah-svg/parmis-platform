@@ -8,7 +8,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -16,6 +16,8 @@ import { AuditService } from '../../audit/public-api';
 import { AuthzService, applyScope } from '../../company-core/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
+import { SiteService } from '../../site/public-api';
+import { QualityService } from '../../quality/public-api';
 
 type Row = Record<string, any>;
 const P = { view: 'contracts.contract.view', manage: 'contracts.contract.manage', revise: 'contracts.revision.approve', prepare: 'contracts.certificate.prepare', approve: 'contracts.certificate.approve', rates: 'contracts.rates.view' } as const;
@@ -27,7 +29,8 @@ const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : ty
 const num = /^\d{1,20}(\.\d{1,6})?$/;
 
 export interface ContractBody { legalEntityId: string; projectId?: string | null; direction: ContractDirection; kind: ContractKind; code: string; title: string; partyCode: string; partyName?: string | null; currency: string; initialAmount: string; startsOn?: string | null; endsOn?: string | null; allowancePct?: string; note?: string | null }
-export interface ItemBody { code: string; description: string; unit: string; quantity: string; unitPrice: string; lumpSum?: boolean }
+export interface ItemBody { code: string; description: string; unit: string; quantity: string; unitPrice: string; lumpSum?: boolean; /* F-11b-0: the rule of payment; none = typed by hand */ payRule?: PayRule | null }
+export interface LinkBody { itemCode: string; workItemId: string; componentIds?: string[] | null; placeIds?: string[] | null; factor?: string; shares?: Record<string, number> | null }
 export interface RuleBody { code: string; kind: DeductionKind; ratePct: string; cap?: string | null }
 export interface RevisionBody { kind: 'amendment' | 'addendum' | 'work-order' | 'minutes'; amountChange: string; daysChange?: number; reason: string; items?: ItemBody[] }
 
@@ -41,6 +44,8 @@ export class ContractsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(FinanceService) private readonly finance: FinanceService,
+    @Inject(SiteService) private readonly site: SiteService,
+    @Inject(QualityService) private readonly quality: QualityService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Contracts are kept by people'); return ctx.actor.userId; }
@@ -188,7 +193,7 @@ export class ContractsService {
     await r.db.transaction().execute(async (trx) => {
       await this.bump(trx, c, r.me, b.expectedVersion);
       await trx.deleteFrom('con_items').where('contract_id', '=', c.id).execute();
-      for (const [i, it] of b.items.entries()) await trx.insertInto('con_items').values({ id: toBin(uuidv7()), contract_id: c.id, code: it.code.trim(), description: it.description.trim(), unit: it.unit.trim(), quantity: it.quantity, unit_price: it.unitPrice, lump_sum: !!it.lumpSum, sort: i, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      for (const [i, it] of b.items.entries()) await trx.insertInto('con_items').values({ id: toBin(uuidv7()), contract_id: c.id, code: it.code.trim(), description: it.description.trim(), unit: it.unit.trim(), quantity: it.quantity, unit_price: it.unitPrice, lump_sum: !!it.lumpSum, pay_rule: it.payRule ?? null, sort: i, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'contracts.items.set', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { items: b.items.length } });
     });
   }
@@ -425,7 +430,7 @@ export class ContractsService {
       decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
       ceiling: D(ceiling), certifiedToDate: last ? D(last.gross_to_date) : '0', remaining: new Decimal(ceiling).minus(last ? String(last.gross_to_date) : 0).toString(),
       deductionsToDate: lastResult && !hidePrices ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
-      items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
+      items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), payRule: (i.pay_rule ?? null) as PayRule | null, lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
         doneToDate: lastResult?.lines.find((l) => l.code === i.code)?.done ?? '0', amountToDate: hidePrices ? null : (lastResult?.lines.find((l) => l.code === i.code)?.amount ?? '0') })),
       rules: rules.map((x) => ({ code: x.code, kind: x.kind, ratePct: D(x.rate_pct), cap: x.cap === null ? null : D(x.cap) })),
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
@@ -435,5 +440,77 @@ export class ContractsService {
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),
       can: { manage: r.manage && c.state === 'draft', revise: r.manage && c.state === 'signed', approveRevision: r.revise, prepare: r.prepare && c.state === 'signed', approve: r.approve, rules: r.manage && !approved.length },
     };
+  }
+
+  /* ---------------------------------------------------------------- F-11b-0: the site behind each line (ADR-093) */
+  /* the works measured by place of the contract's project, for linking lines to them */
+  async links(ctx: RequestContext, id: string) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.view) throw denied('Reading contracts needs its right');
+    const rows = await r.db.selectFrom('con_item_links').selectAll().where('contract_id', '=', c.id).execute() as Row[];
+    const works = c.project_id ? (await this.site.keyedWorks(r.db, fromBin(c.project_id))).works.map((w) => ({ id: w.id, number: w.number, title: w.title, places: w.places.length, parts: w.components })) : [];
+    return { projectId: c.project_id ? fromBin(c.project_id) : null, works, links: rows.map((l) => ({ itemCode: l.item_code, workItemId: fromBin(l.work_item_id), componentIds: l.component_ids ? json<string[]>(l.component_ids, []) : null, placeIds: l.place_ids ? json<string[]>(l.place_ids, []) : null, factor: new Decimal(l.factor).toString(), shares: l.shares ? json<Record<string, number>>(l.shares, {}) : null })), can: { manage: r.manage } };
+  }
+  async setLinks(ctx: RequestContext, id: string, b: { links: LinkBody[]; expectedVersion: number }) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (!c.project_id) throw new ProblemException(409, 'no-project', 'Only a contract of a project bills from the site');
+    const projectId = fromBin(c.project_id);
+    const items = new Map((await r.db.selectFrom('con_items').select(['code', 'pay_rule']).where('contract_id', '=', c.id).execute() as Row[]).map((x) => [String(x.code), x]));
+    const bad = (code: string, msg: string, path: string) => new ProblemException(422, code, msg, {}, [{ path, message: msg }]);
+    const seen = new Map<string, string>();
+    const today = new Date().toISOString().slice(0, 10);
+    for (const [n, l] of b.links.entries()) {
+      const it = items.get(l.itemCode);
+      if (!it) throw bad('unknown-item', `No line ${l.itemCode} in this contract`, `links.${n}.itemCode`);
+      if (b.links.findIndex((x) => x.itemCode === l.itemCode) !== n) throw bad('line-twice', `Line ${l.itemCode} is linked twice`, `links.${n}.itemCode`);
+      const f = await this.site.billingFacts(r.db, projectId, l.workItemId, today);
+      if (!f) throw bad('not-keyed', 'Only a work of the project measured by place is linked', `links.${n}.workItemId`);
+      const parts = l.componentIds ? f.parts.filter((p) => l.componentIds!.includes(p.id)) : f.parts;
+      if (l.componentIds && parts.length !== l.componentIds.length) throw bad('unknown-component', `A part is not of work ${f.number}`, `links.${n}.componentIds`);
+      const places = l.placeIds ? f.places.filter((p) => l.placeIds!.includes(p.id)) : f.places;
+      if (l.placeIds && places.length !== l.placeIds.length) throw bad('unknown-place', `A place is not of work ${f.number}`, `links.${n}.placeIds`);
+      if (!(Number(l.factor ?? '1') > 0)) throw bad('factor', 'The factor is above zero', `links.${n}.factor`);
+      /* audit BIL-02 at save: a staged line's shares cover every linked part and add up to 1 */
+      if (it.pay_rule === 'staged') {
+        const sh = (parts.length ? parts : [{ id: '-' }]).map((p) => l.shares?.[p.id]);
+        if (sh.some((x) => x === undefined || !(x >= 0)) || Math.abs(sh.reduce((t: number, x) => t + (x ?? 0), 0) - 1) > 1e-9) throw bad('shares-incomplete', `Line ${l.itemCode}: give every part its share; the shares add up to 100%`, `links.${n}.shares`);
+      }
+      /* PROGRESS-TO-PAYMENT §2.3-2: a cell (part × place) is billed by one line of a contract at most */
+      for (const p of parts.length ? parts : [{ id: null as string | null }]) for (const pl of places) {
+        const k = `${l.workItemId}|${cellKey(p.id, pl.id)}`;
+        if (seen.has(k)) throw bad('cell-twice', `Lines ${seen.get(k)} and ${l.itemCode} would bill the same part at the same place`, `links.${n}`);
+        seen.set(k, l.itemCode);
+      }
+    }
+    await r.db.transaction().execute(async (trx) => {
+      await this.bump(trx, c, r.me, b.expectedVersion);
+      await trx.deleteFrom('con_item_links').where('contract_id', '=', c.id).execute();
+      for (const l of b.links) await trx.insertInto('con_item_links').values({ id: toBin(uuidv7()), contract_id: c.id, item_code: l.itemCode, work_item_id: toBin(l.workItemId), component_ids: l.componentIds ? JSON.stringify(l.componentIds) : null, place_ids: l.placeIds ? JSON.stringify(l.placeIds) : null, factor: l.factor ?? '1', shares: l.shares ? JSON.stringify(l.shares) : null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.links.set', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { links: b.links.length } });
+    });
+  }
+  /** the site column (B) of a certificate: per linked line, what its rule bills from the site's approved days up to `asOf`
+      and quality's acceptance, with the places waiting for acceptance and any issue; a line without a link is typed by hand */
+  async siteQuantities(ctx: RequestContext, id: string, asOf: string) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.view) throw denied('Reading contracts needs its right');
+    if (!c.project_id) return { asOf, lines: [] };
+    const projectId = fromBin(c.project_id);
+    const items = new Map((await r.db.selectFrom('con_items').select(['code', 'pay_rule']).where('contract_id', '=', c.id).execute() as Row[]).map((x) => [String(x.code), x]));
+    const links = await r.db.selectFrom('con_item_links').selectAll().where('contract_id', '=', c.id).execute() as Row[];
+    const lines = [];
+    for (const l of links) {
+      const it = items.get(String(l.item_code));
+      if (!it?.pay_rule) { lines.push({ code: l.item_code, rule: null, quantity: null, waitingAcceptance: 0, issues: ['no-rule'] }); continue; }
+      const f = await this.site.billingFacts(r.db, projectId, fromBin(l.work_item_id), asOf);
+      if (!f) { lines.push({ code: l.item_code, rule: it.pay_rule, quantity: null, waitingAcceptance: 0, issues: ['not-keyed'] }); continue; }
+      const ids = l.component_ids ? json<string[]>(l.component_ids, []) : null;
+      const pids = l.place_ids ? json<string[]>(l.place_ids, []) : null;
+      const accepted = await this.quality.acceptedCellsOf(r.db, projectId, fromBin(l.work_item_id));
+      const res = billable({ rule: it.pay_rule as PayRule, parts: ids ? f.parts.filter((p) => ids.includes(p.id)) : f.parts, places: pids ? f.places.filter((p) => pids.includes(p.id)) : f.places, done: f.done, accepted, factor: Number(l.factor), shares: l.shares ? json<Record<string, number>>(l.shares, {}) : undefined });
+      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: res.issues });
+    }
+    return { asOf, lines };
   }
 }

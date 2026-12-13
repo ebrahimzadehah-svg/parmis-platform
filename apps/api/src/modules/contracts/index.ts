@@ -4,11 +4,12 @@ import { ContractsController } from './http/contracts.controller';
 import { manifest } from './manifest';
 import { contractsCore } from './migrations/0142_contracts_core';
 import { contractsEditors } from './migrations/0143_contracts_editors';
+import { contractsBilling } from './migrations/0168_contracts_billing';
 
 /* Contracts and progress certificates, a module of its own (ADR-090) */
 export const contractsModule: PaxModule = {
   manifest,
   controllers: [ContractsController],
   providers: [ContractsService],
-  migrations: { '0142_contracts_core': contractsCore, '0143_contracts_editors': contractsEditors },
+  migrations: { '0142_contracts_core': contractsCore, '0143_contracts_editors': contractsEditors, '0168_contracts_billing': contractsBilling },
 };

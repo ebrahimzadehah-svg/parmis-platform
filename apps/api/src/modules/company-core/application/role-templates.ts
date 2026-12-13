@@ -167,15 +167,23 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     /* Equipment (EQUIPMENT.md): the register, assignments, certificates, maintenance, work orders and internal hire rates
        (a rate is approved by another manager); never the safety permission, which is the HSE officer's */
-    key: 'equipment-manager', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'equipment',
+    /* v2: the daily check (a new permission of the module) */
+    key: 'equipment-manager', version: 2, maxScope: 'company', locked: false, assignableToExternal: false, module: 'equipment',
     name: { fa: 'مدیر ماشین‌آلات', en: 'Equipment manager', fr: 'Responsable matériel' },
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'equipment').filter((p) => p !== 'equipment.safety.permit')],
   },
   {
     /* Equipment: on site, records the hours and the meter readings of the machines assigned to its project */
-    key: 'equipment-recorder', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'equipment',
+    key: 'equipment-recorder', version: 2, maxScope: 'company', locked: false, assignableToExternal: false, module: 'equipment',
     name: { fa: 'ثبت‌کننده‌ی کارکرد ماشین', en: 'Equipment recorder', fr: 'Pointeur matériel' },
-    permissions: (all) => ['company-core.project.view', 'equipment.machine.view', 'equipment.usage.record'].filter((p) => all.includes(p)),
+    /* v2: also records the daily check (E-07) */
+    permissions: (all) => ['company-core.project.view', 'equipment.machine.view', 'equipment.usage.record', 'equipment.inspection.record'].filter((p) => all.includes(p)),
+  },
+  {
+    /* E-07: the operator of a machine at a project: sees it and records its daily check, nothing else */
+    key: 'equipment-operator', version: 1, maxScope: 'project', locked: false, assignableToExternal: true, module: 'equipment',
+    name: { fa: 'اپراتور ماشین', en: 'Machine operator', fr: 'Conducteur d’engin' },
+    permissions: (all) => ['company-core.project.view', 'equipment.machine.view', 'equipment.inspection.record'].filter((p) => all.includes(p)),
   },
   {
     /* Inventory: the warehouses, items and keepers; approves count adjustments (never its own count) and reversals */

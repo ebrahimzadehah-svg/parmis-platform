@@ -37,3 +37,7 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'equipment-hire-cost': '613510', 'equipment-hire-recovery': '613590',
   },
 };
+
+/* audit note on ADR-095: the accounts whose first detail level is required from the start (a cost on 511111/613510 names
+   its project, a recovery on 511112/613590 its machine), so the ledger refuses such a line without it, hand-keyed or not */
+export const DETAIL_REQUIRED_ACCOUNTS: Record<'ir' | 'fr', readonly string[]> = { ir: ['511111', '511112'], fr: ['613510', '613590'] };

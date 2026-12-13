@@ -93,7 +93,7 @@ export class SiteService {
   }
   async items(db: Kysely<any>, projectId: string): Promise<(SiteWorkItem & { unitId: string | null; active: boolean; materials: { materialId: string; factor: number }[] })[]> {
     const rows = await db.selectFrom('site_work_items').selectAll().where('project_id', '=', toBin(projectId)).orderBy('number').execute();
-    return rows.map((r) => ({ id: fromBin(r.id), number: r.number, title: r.title, unit: r.measure_unit, quantity: r.quantity === null ? null : Number(r.quantity), activityId: r.activity_id ? fromBin(r.activity_id) : null, weight: Number(r.weight), unitId: r.unit_id ? fromBin(r.unit_id) : null, active: Boolean(r.active), materials: r.materials ? json<{ materialId: string; factor: number }[]>(r.materials) : [] }));
+    return rows.map((r) => ({ id: fromBin(r.id), number: r.number, title: r.title, unit: r.measure_unit, quantity: r.quantity === null ? null : Number(r.quantity), activityId: r.activity_id ? fromBin(r.activity_id) : null, weight: Number(r.weight), trackedBy: (r.tracked_by ?? 'quantity') as string, unitId: r.unit_id ? fromBin(r.unit_id) : null, active: Boolean(r.active), materials: r.materials ? json<{ materialId: string; factor: number }[]>(r.materials) : [] }));
   }
 
   /* Public API (hse-quality, docs/modules/hse-quality.md 4): the man-hours and the leading safety counts of each day,
@@ -281,6 +281,8 @@ export class SiteService {
       if (w.componentId && !mine.some((c) => fromBin(c.id) === w.componentId)) throw bad('unknown-component', `Not a part of work ${it.number}`, `work.${w.id}.componentId`);
       if (keyedItem && mine.length && !w.componentId) throw bad('component-required', `Work ${it.number}: say which part was done`, `work.${w.id}.componentId`);
       if (!keyedItem) { if (w.locationIds?.length || w.tags?.length) throw bad('not-keyed', `Work ${it.number} is measured by quantity`, `work.${w.id}`); continue; }
+      /* audit PCX-01: a work measured by place counts its places; a quantity or a "done" on it would be counted twice */
+      if (Number(w.quantity) > 0 || w.done) throw bad('keyed-no-quantity', `Work ${it.number} is measured by place: pick the places, not a quantity`, `work.${w.id}.quantity`);
       const cells: { locationId: string | null; tagId: string | null }[] = [];
       if (it.tracked_by === 'location') {
         const ids = [...new Set(w.locationIds ?? [])];
@@ -346,6 +348,22 @@ export class SiteService {
     const out = new Map<string, { componentId: string | null; place: string; q: number }>();
     for (const r of rows) { const c = r.component_id ? fromBin(r.component_id) : null; const place = fromBin(r.tag_id ?? r.location_id); const k = `${c ?? '-'}|${place}`; const cur = out.get(k) ?? { componentId: c, place, q: 0 }; cur.q += Number(r.q); out.set(k, cur); }
     return [...out.values()].filter((x) => x.q > 0).map(({ componentId, place }) => ({ componentId, place }));
+  }
+  /** F-11b-0 (for contracts): what a line linked to a work measured by place bills from: its parts (with hold points; a part
+      reported then made inactive included), its places (with chainage for linear ones) and the cells done on approved
+      days up to `asOf` (net quantity > 0). Null when the work is not of the project or is measured by quantity. */
+  async billingFacts(db: Kysely<any>, projectId: string, workItemId: string, asOf: string) {
+    const m = await this.measureOf(db, projectId, workItemId);
+    if (!m || m.trackedBy === 'quantity') return null;
+    const used = await db.selectFrom('site_work_components as c').innerJoin('site_report_quantities as q', 'q.component_id', 'c.id').select(['c.id', 'c.hold_point']).distinct().where('c.work_item_id', '=', toBin(workItemId)).where('c.active', '=', false).execute();
+    const parts = [...m.components.map((c) => ({ id: c.id, holdPoint: c.holdPoint })), ...used.map((c) => ({ id: fromBin(c.id), holdPoint: !!c.hold_point }))];
+    const chain = m.trackedBy === 'location' && m.places.length ? new Map((await db.selectFrom('site_locations').select(['id', 'chain_from', 'chain_to']).where('id', 'in', m.places.map((p) => toBin(p.id))).execute()).map((l) => [fromBin(l.id), l])) : new Map();
+    const places = m.places.map((p) => { const c = chain.get(p.id); return { id: p.id, code: p.code, from: c?.chain_from === null || c?.chain_from === undefined ? null : Number(c.chain_from), to: c?.chain_to === null || c?.chain_to === undefined ? null : Number(c.chain_to) }; });
+    const rows = await db.selectFrom('site_report_quantities').select(['component_id', 'location_id', 'tag_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('status', '=', 'approved').where('report_date', '<=', asOf)
+      .where((eb) => eb.or([eb('location_id', 'is not', null), eb('tag_id', 'is not', null)])).groupBy(['component_id', 'location_id', 'tag_id']).execute();
+    const net = new Map<string, number>();
+    for (const r of rows) { const k = `${r.component_id ? fromBin(r.component_id) : '-'}|${fromBin(r.tag_id ?? r.location_id)}`; net.set(k, (net.get(k) ?? 0) + Number(r.q)); }
+    return { number: m.number, parts, places, done: new Set([...net].filter(([, q]) => q > 0).map(([k]) => k)) };
   }
   /** the work item's row, locked in the caller's transaction (quality serialises the requests on one work: audit QX-02) */
   async lockItem(trx: Kysely<any>, projectId: string, workItemId: string): Promise<void> {
@@ -588,7 +606,11 @@ export class SiteService {
       const it = items.find((i) => i.id === fromBin(k.id));
       const m = it ? await this.measureOf(db, projectId, it.id) : null;
       if (!it || !m) continue;
-      works.push({ id: it.id, number: it.number, title: it.title, activityId: it.activityId, weight: it.weight, components: m.components, places: m.places.map((p) => p.id) });
+      /* audit PCX-07: a part made inactive after it was reported keeps counting (its cells and its weight), so the work's
+         percent does not jump; a part never reported is simply gone */
+      const used = await db.selectFrom('site_work_components as c').innerJoin('site_report_quantities as q', 'q.component_id', 'c.id').select(['c.id', 'c.code', 'c.name', 'c.hold_point']).distinct().where('c.work_item_id', '=', toBin(it.id)).where('c.active', '=', false).execute();
+      const components = [...m.components, ...used.map((c) => ({ id: fromBin(c.id), code: c.code as string, name: c.name as string, holdPoint: !!c.hold_point }))];
+      works.push({ id: it.id, number: it.number, title: it.title, activityId: it.activityId, weight: it.weight, components, places: m.places.map((p) => p.id) });
     }
     return { works, activityWeight };
   }

@@ -91,3 +91,16 @@ export function indicators(x: { available: number; work: number; breakdownHours:
   };
 }
 export const fuelAnomaly = (litres: number, hours: number, normPerHour: number, thresholdPct = 30) => (hours > 0 && normPerHour > 0 ? litres / hours > normPerHour * (1 + thresholdPct / 100) : false);
+
+/* E-07, the operator's daily check (UE-02): every item of the machine class's checklist is answered; a failed item says
+   what is wrong; a failed critical item stops the machine ("do not operate", a corrective work order opens). */
+export interface InspectionItem { id: string; text: string; critical: boolean }
+export interface InspectionAnswer { itemId: string; ok: boolean; note?: string | null }
+export function inspectionResult(items: readonly InspectionItem[], answers: readonly InspectionAnswer[]): { result: 'pass' | 'defect' | 'critical'; failed: InspectionItem[]; missing: string[]; noteMissing: string[]; unknown: string[] } {
+  const by = new Map(answers.map((a) => [a.itemId, a]));
+  const missing = items.filter((i) => !by.has(i.id)).map((i) => i.id);
+  const unknown = answers.filter((a) => !items.some((i) => i.id === a.itemId)).map((a) => a.itemId);
+  const failed = items.filter((i) => by.get(i.id)?.ok === false);
+  const noteMissing = failed.filter((i) => (by.get(i.id)?.note?.trim().length ?? 0) < 3).map((i) => i.id);
+  return { result: failed.some((i) => i.critical) ? 'critical' : failed.length ? 'defect' : 'pass', failed, missing, noteMissing, unknown };
+}

@@ -24,6 +24,8 @@ export const manifest = defineManifest({
     'equipment.rate.manage',
     /* allow the assignment of a machine whose certificate expired (with the reason) */
     'equipment.safety.permit',
+    /* the operator's daily check (E-07) */
+    'equipment.inspection.record',
   ],
   sensitivePermissions: ['equipment.rate.manage', 'equipment.safety.permit'],
   events: { emits: ['equipment.usage.accepted'], consumes: ['site.report.approved', 'site.report.unapproved'] },

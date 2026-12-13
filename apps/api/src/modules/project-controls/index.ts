@@ -16,7 +16,6 @@ import { ScheduleController } from './http/schedule.controller';
 import { manifest } from './manifest';
 import { hasEntitlement } from '@pax/shared';
 import { PlatformService } from '../platform/public-api';
-import { Database } from '../../kernel/db';
 import { projectControlsSchedule } from './migrations/0018_project-controls_schedule';
 import { projectControlsProgress } from './migrations/0019_project-controls_progress';
 import { projectControlsBaselines } from './migrations/0020_project-controls_baselines';
@@ -47,8 +46,8 @@ const siteProgress: EventHandler = async (e, c) => {
   const p = e.payload as { projectId: string; reportDate: string; items: ReportedItem[]; actorId: string; ref?: string | null };
   if (!p?.projectId || !Array.isArray(p.items) || !p.items.length) return;
   /* PC-x: works measured by place add their parts' credit (the site counted them 0) */
-  const items = await c.get<ProgressCellService>(ProgressCellService).augment(c.get<Database>(Database).tenant(c.ctx), p.projectId, p.items);
-  await c.get<ScheduleService>(ScheduleService).proposeProgress(c.ctx, p.projectId, p.reportDate, items, p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'site', p.ref ?? null);
+  const cells = c.get<ProgressCellService>(ProgressCellService);
+  await c.get<ScheduleService>(ScheduleService).proposeProgress(c.ctx, p.projectId, p.reportDate, (trx) => cells.augment(trx, p.projectId, p.items), p.actorId ?? e.actorId ?? '00000000-0000-0000-0000-000000000000', 'site', p.ref ?? null);
 };
 
 /* PC-x: a change of acceptance (accepted, rejected, a nonconformity on places raised or closed) proposes the work's activity again */
