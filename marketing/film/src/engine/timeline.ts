@@ -30,7 +30,7 @@ export const POC = {
 
 /** Full film. Cues below are on the 48 s choreography grid ("old" beats); WARP stretches sections to the 60 s cut. 96 → 120 beats. Chords cycle every 16 beats from the drop (Dm, Bb, F, C). Sections land on bars. */
 export const FILM = {
-  durationInFrames: sec(60),
+  durationInFrames: sec(68),
   // intro (same as the approved proof of concept)
   beamRise: 1, logoHit: 5, typeIn: 7, typeTwo: 9, dive: 10.5,
   // engineering
@@ -47,10 +47,10 @@ export const FILM = {
   graph: 68, graphType: 69, events: 69.5, rise: 82, endHit: 84, end: 96,
 } as const;
 
-/* 60 s cut (owner 1405/09/22): every section gets more room by a continuous time stretch, so motion stays fluid.
+/* 68 s cut (owner 1405/09/22: 60 s, then "a little slower so the features can be seen"): every section gets more room by a continuous time stretch, so motion stays fluid.
    Knots map film beats (new) → choreography beats (old). Section starts land on bars where the music needs them. */
 export const WARP: [number, number][] = [
-  [0, 0], [12, 12], [28.6, 24.6], [30.4, 26.4], [46.7, 38.7], [48, 40], [64.6, 52.6], [82, 66], [84, 68], [106, 82], [108, 84], [120, 96],
+  [0, 0], [12, 12], [33, 24.6], [35, 26.4], [54.4, 38.7], [56, 40], [76, 52.6], [98, 66], [100, 68], [122, 82], [124, 84], [136, 96],
 ];
 function interp(x: number, from: 0 | 1, to: 0 | 1) {
   const k = WARP;

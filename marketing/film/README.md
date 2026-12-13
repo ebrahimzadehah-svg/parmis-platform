@@ -2,7 +2,7 @@
 
 > **فارسی:** این پوشه منبع کامل فیلم معرفی PAX است و از برنامه‌ی اصلی جداست (وابستگی‌های خودش را دارد و به منطق کسب‌وکار دست نمی‌زند). همه‌ی متن‌ها، دوربین‌ها، زمان‌بندی، موسیقی و افکت‌ها کد هستند؛ پس با تغییر PAX، فیلم دوباره ساخته می‌شود نه دوباره ضبط. وضعیت: **نمونه‌ی اولیه‌ی ۱۵ ثانیه‌ای برای تأیید مالک**؛ فیلم کامل پس از تأیید.
 
-Status: proof of concept approved (owner, 1405/09/22); **full film v2** (60 s, English) — waiting for the owner's approval before it goes on the website. Docs:
+Status: proof of concept approved (owner, 1405/09/22); **full film v3** (68 s, English) — waiting for the owner's approval before it goes on the website. Docs:
 [creative direction](docs/CREATIVE_DIRECTION.md) · [storyboard](docs/STORYBOARD.md) · [audio and licensing](docs/AUDIO_LICENSING.md) · [pipeline decision](docs/PIPELINE.md).
 
 ## Layout
@@ -42,7 +42,7 @@ scripts/scan.sh Film 30                                        # one frame per s
 npm run dev                                                    # render surface: http://127.0.0.1:5197/?comp=Film&frame=600
 ```
 
-Compositions: `Film` (60 s, English — the film) and `PoC` (approved 15 s proof of concept). Renders go to `out/` (not committed).
+Compositions: `Film` (68 s, English — the film) and `PoC` (approved 15 s proof of concept). Renders go to `out/` (not committed).
 Preview: `node scripts/serve.mjs` (static server with HTTP Range, needed for video seeking) and open http://127.0.0.1:5196/preview/.
 
 ## Rules kept

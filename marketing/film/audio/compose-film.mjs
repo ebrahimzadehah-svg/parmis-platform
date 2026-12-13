@@ -1,4 +1,4 @@
-/* Score and sound design for the full film (60 s), on the picture's cue sheet (FILM in src/engine/timeline.ts).
+/* Score and sound design for the full film (68 s), on the picture's cue sheet (FILM in src/engine/timeline.ts).
    Same instruments and character as the approved proof of concept (audio/kit.mjs). Original, synthesised here.
    Output: public/audio/film-mix.wav, film-music.wav, film-sfx.wav. Run: node audio/compose-film.mjs */
 import fs from 'node:fs';
@@ -31,7 +31,7 @@ const CYCLE = [
   { pad: Fadd9, root: 'F1', arp: ['F3', 'A3', 'C4', 'G4', 'A4', 'C4', 'A3', 'G4'] },
   { pad: Csus, root: 'C1', arp: ['C4', 'E4', 'G4', 'D5', 'E5', 'G4', 'E4', 'D5'] },
 ];
-const chordAt = (bar) => (bar >= 104 ? CYCLE[3] : CYCLE[((bar - 12) / 4) % 4]);
+const chordAt = (bar) => (bar >= 120 ? CYCLE[3] : CYCLE[((bar - 12) / 4) % 4]);
 
 /* ---------------- 0–12: intro (as approved) ---------------- */
 K.pad(Dm9, t(0), t(12), { cutoff: 380, level: 0.11, attack: 2.5, open: 3.2 });
@@ -47,16 +47,16 @@ for (let x = 7, k = 0; x < 12; x += 0.25, k++) K.arpNote(NOTE(CYCLE[0].arp[k % 8
 /* ---------------- 12–84: the body, bar by bar ---------------- */
 const kicks = [];
 const section = (bar) => {
-  if (bar < 28) return { drums: 0.75, clap: bar >= 20, arpBright: 2400, arpLvl: 0.036, padCut: 1800 }; // engineering
-  if (bar < 48) return { drums: 1, clap: true, arpBright: 3400, arpLvl: 0.04, padCut: 2200 }; // procurement
-  if (bar < 56) return { drums: 1.1, clap: true, arpBright: 4200, arpLvl: 0.044, padCut: 2600, lead: true }; // project controls
-  if (bar < 64) return { drums: 0.35, clap: false, arpBright: 900, arpLvl: 0.034, padCut: 900, breakdown: true }; // field
-  if (bar < 80) return { drums: 1, clap: true, arpBright: 3600, arpLvl: 0.04, padCut: 2300 }; // finance
-  if (bar < 84) return { drums: 0.25, clap: false, arpBright: 1200, arpLvl: 0.03, padCut: 1000, breakdown: true }; // lift
-  if (bar < 104) return { drums: 1.15, clap: true, arpBright: 4600, arpLvl: 0.046, padCut: 3000, lead: true, wide: true }; // platform
+  if (bar < 32) return { drums: 0.75, clap: bar >= 20, arpBright: 2400, arpLvl: 0.036, padCut: 1800 }; // engineering
+  if (bar < 56) return { drums: 1, clap: true, arpBright: 3400, arpLvl: 0.04, padCut: 2200 }; // procurement
+  if (bar < 68) return { drums: 1.1, clap: true, arpBright: 4200, arpLvl: 0.044, padCut: 2600, lead: true }; // project controls
+  if (bar < 76) return { drums: 0.35, clap: false, arpBright: 900, arpLvl: 0.034, padCut: 900, breakdown: true }; // field
+  if (bar < 96) return { drums: 1, clap: true, arpBright: 3600, arpLvl: 0.04, padCut: 2300 }; // finance
+  if (bar < 100) return { drums: 0.25, clap: false, arpBright: 1200, arpLvl: 0.03, padCut: 1000, breakdown: true }; // lift
+  if (bar < 120) return { drums: 1.15, clap: true, arpBright: 4600, arpLvl: 0.046, padCut: 3000, lead: true, wide: true }; // platform
   return { drums: 0.9, clap: true, arpBright: 3800, arpLvl: 0.04, padCut: 2600 }; // build
 };
-for (let bar = 12; bar < 108; bar += 4) {
+for (let bar = 12; bar < 124; bar += 4) {
   const s = section(bar);
   const ch = chordAt(bar);
   K.pad(ch.pad.map((m) => m + 12), t(bar), t(4), { cutoff: s.padCut, level: s.wide ? 0.09 : 0.075, attack: 0.08, release: 0.6 });
@@ -90,7 +90,7 @@ for (let bar = 12; bar < 108; bar += 4) {
   }
 }
 // build into the end
-for (let x = 106; x < 108; x += 0.125) K.clap(t(x), 0.06 + 0.16 * ((x - 106) / 2));
+for (let x = 122; x < 124; x += 0.125) K.clap(t(x), 0.06 + 0.16 * ((x - 122) / 2));
 // end chord
 K.pad(DmEnd, T(F.endHit), t(5), { cutoff: 2600, level: 0.12, attack: 0.01, release: 2.2 });
 K.sub(NOTE('D1'), T(F.endHit), t(5.4), 0.34);
@@ -129,7 +129,7 @@ K.uiClick(T(F.submitPr), 0.14, 2000);
 [0, 1, 2, 3].forEach((i) => K.pop(T(F.route + i * 0.6 + 0.25), 0.075, -0.6 + i * 0.4)); // route stages
 K.confirmChime(T(F.poApproved), 0.08);
 K.dataBlips(T(F.receipt), 8, B / 5, 0.035);
-K.riser(t(46), t(2), 0.22);
+K.riser(t(54), t(2), 0.22);
 K.reverseSwell(T(F.pc), 1.2, 0.6);
 K.boom(T(F.pc), 0.8);
 K.shimmerHit(T(F.pc), ['A5', 'D6', 'E6'].map(NOTE), 0.04);
@@ -156,7 +156,7 @@ K.confirmChime(T(F.posted), 0.085);
 K.pop(T(61.2), 0.07, -0.3);
 K.dataBlips(T(63), 8, B / 6, 0.035);
 // lift to the platform
-K.riser(t(80.5), t(3.5), 0.24);
+K.riser(t(96.5), t(3.5), 0.24);
 K.reverseSwell(T(F.graph), 1.6, 0.7);
 K.boom(T(F.graph), 0.85);
 K.shimmerHit(T(F.graph), ['D5', 'A5', 'D6', 'E6'].map(NOTE), 0.05);
@@ -169,7 +169,7 @@ const evNotes = ['D5', 'E5', 'F5', 'A5', 'C6', 'D6', 'E6', 'F6', 'A6', 'C7'].map
   sfxVerb.add(bl.sig, bl.at, bl.level * 1.2, 0);
 });
 // end
-K.riser(t(104), t(4), 0.22);
+K.riser(t(120), t(4), 0.22);
 K.reverseSwell(T(F.endHit), 1.3, 0.75);
 K.boom(T(F.endHit), 0.95);
 K.shimmerHit(T(F.endHit), ['D5', 'A5', 'D6', 'E6', 'A6'].map(NOTE), 0.07);

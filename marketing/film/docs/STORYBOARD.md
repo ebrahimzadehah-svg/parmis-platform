@@ -61,3 +61,10 @@ Excluded on purpose (not built): AI assistant, RFQ/bid comparison, PO → commit
   HR, Equipment, Finance, Contracts, Inventory, Procurement, Correspondence). The core lights a spoke to every module
   (every module runs on PAX Core), then the 10 real events light between modules; the camera orbits the core. The
   posted finance voucher's light rises to the core to begin the scene; the core's light rises into the X at the end.
+
+## Revision 3 — slower, 68 s (owner, 1405/09/22: "a little too fast; slow it so the features can be seen")
+
+Feature sections slowed by about 25 % (WARP knots: engineering 6–16.5 s, procurement 17.5–27.2 s, project controls and
+field 28–38 s, finance 38–49 s, PAX Core 50–61 s, lockup 62–68 s). Intro and lockup unchanged. Score re-laid on the new
+grid (hits at 2.5, 6, 28, 50, 62 s). Two transits that grew darker with the slower pace were re-framed (purchase order →
+goods receipt; finance → PAX Core, now led by the rising light from the posted voucher).

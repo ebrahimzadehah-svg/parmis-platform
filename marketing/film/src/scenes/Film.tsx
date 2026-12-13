@@ -40,7 +40,7 @@ const E_TR: V3 = [-760, -360, -3080];
 const P_FORM: V3 = [4250, 20, -4650];
 const P_ROUTE: V3 = [4980, 330, -4360];
 const P_PO: V3 = [5080, -190, -4250];
-const P_GR: V3 = [4380, -470, -4180];
+const P_GR: V3 = [4560, -430, -4200];
 // Project controls (the approved PoC layout, moved)
 const OC: V3 = [1200, 0, -4800];
 const DESK = add([0, 0, -3600], OC);
@@ -90,8 +90,8 @@ const KEYS: CamKey[] = [
   { f: b(31.8), pos: [4720, 300, -3600], target: [4990, 320, -4360], fov: 36 },
   { f: b(33.9), pos: [4740, 300, -3620], target: [5000, 320, -4360], fov: 36, hold: true },
   { f: b(35), pos: [4900, -150, -3650], target: [5080, -190, -4250], fov: 34 },
-  { f: b(36.7), pos: [4330, -400, -3600], target: [4380, -470, -4180], fov: 34 },
-  { f: b(38.7), pos: [4290, -370, -3660], target: [4370, -460, -4180], fov: 34, hold: true },
+  { f: b(36.4), pos: [4500, -360, -3620], target: [4560, -430, -4200], fov: 34 },
+  { f: b(38.7), pos: [4470, -340, -3680], target: [4550, -420, -4200], fov: 34, hold: true },
   { f: b(39.3), pos: [3400, 350, -5500], target: [1450, 150, -8400], fov: 42 },
   // F-4 crane up and over into project controls (reveal from high right), then the PoC choreography
   { f: pc(12), pos: [2350, 430, -6700], target: [1250, 20, -8400], fov: 40 },
@@ -112,7 +112,7 @@ const KEYS: CamKey[] = [
   { f: b(60.3), pos: [-1900, -250, -7520], target: [-2200, -330, -8080], fov: 33, hold: true },
   { f: b(61.7), pos: [-2950, -360, -7700], target: [-3330, -420, -8300], fov: 34 },
   { f: b(63.6), pos: [-2950, 330, -8250], target: [-3330, 320, -8950], fov: 34, hold: true },
-  { f: b(65.4), pos: [-1900, 600, -6600], target: [-1200, 900, -7800], fov: 42 },
+  { f: b(65.4), pos: [-2350, 350, -7150], target: [-1900, 450, -8150], fov: 42 },
   // F-7 crane up to PAX Core and its ring of modules, floating above the world; a real orbit around the core
   ...[[68.2, -70], [70.6, -48], [73, -25], [75.4, -2], [77.8, 20], [80.3, 38]].map(([at, deg]) => orbitKey(at, deg)),
   { f: b(81.9), pos: [2300, 3350, -4250], target: [1250, 3050, -6700], fov: 42 },
@@ -264,7 +264,7 @@ const FilmBody: React.FC = () => {
   const lockX: V3 = [lp.x, lp.y, LOCKUP[2]];
   const riseSrc: V3 = [GC[0], GC[1] + 60, GC[2]];
   const ringIn = prog(f, b(66.8), b(1)) * (1 - prog(f, b(83.2), b(0.9)));
-  const flow6 = prog(f, b(64.8), b(2.6), easeInOutCubic); // the posted voucher's data rises to PAX Core
+  const flow6 = prog(f, b(64.3), b(3), easeInOutCubic); // the posted voucher's data rises to PAX Core
   const flow5 = prog(f, b(F.rise - 1.4), b(1.6), easeInOutCubic);
   const endIn = prog(f, b(F.endHit - 0.2), b(0.5), easeOutCubic);
   const flash = f >= b(F.endHit) ? Math.exp(-(f - b(F.endHit)) / 6) : 0;
