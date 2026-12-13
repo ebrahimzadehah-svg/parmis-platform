@@ -10,7 +10,13 @@ import { envHome } from '../kernel/env';
 
 export async function purgeTenant(mig: Kysely<any>, tid: string, auditDb: string | undefined): Promise<void> {
   const t = toBin(tid);
-  /* equipment, children first (eqp_settings refers to the legal entity) */
+  /* the modules' own tables, children first, in each migration's down() order (DEF-179): equipment (eqp_settings refers to
+     the legal entity), inventory, procurement, correspondence. A generic pass over every tenant table is a change of its own. */
+  for (const table of ['cor_dispatches', 'cor_views', 'cor_access', 'cor_referrals', 'cor_steps', 'cor_links', 'cor_parties', 'cor_letters', 'cor_contacts', 'cor_signatories', 'cor_stamps', 'cor_settings',
+    'inv_balances', 'inv_moves', 'inv_document_lines', 'inv_documents', 'inv_warehouses', 'inv_items',
+    'prc_order_revisions', 'prc_order_lines', 'prc_orders', 'prc_requisition_lines', 'prc_requisitions']) {
+    await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
+  }
   for (const table of ['eqp_rates', 'eqp_work_orders', 'eqp_pm_plans', 'eqp_certificates', 'eqp_meter_readings', 'eqp_usage', 'eqp_assignments', 'eqp_machines', 'eqp_settings']) {
     await sql`DELETE FROM ${sql.id(table)} WHERE tenant_id = ${t}`.execute(mig);
   }
