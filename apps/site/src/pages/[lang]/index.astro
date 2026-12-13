@@ -26,6 +26,7 @@ const h = t.home;
 const tour = ['finance', 'hse-quality', 'project-controls', 'approvals'] as const;
 ---
 <Layout lang={lang} rest="" title={h.title} description={h.description} rawTitle software>
+  <link slot="head" rel="preload" as="image" href="/media/pax-film-poster.jpg" fetchpriority="high" />
   <!-- The product film is the first screen (owner, 1405/09/22): black, full width; the site follows below -->
   <FilmHero lang={lang} target="home-hero" />
 

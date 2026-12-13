@@ -23,6 +23,7 @@ const items = ids.map((id, i) => ({ id, label: c.nav[i] }));
 const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰' : '0'));
 ---
 <Layout lang={lang} rest="" title={c.title} description={c.hero.sub} rawTitle>
+  <link slot="head" rel="preload" as="image" href="/media/pax-film-poster.jpg" fetchpriority="high" />
   <div class="xp">
     <div id="xp-film">
       <FilmHero lang={lang} target="xp-connected" experience>
