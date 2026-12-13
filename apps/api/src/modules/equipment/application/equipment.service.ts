@@ -632,7 +632,9 @@ export class EquipmentService {
       const monthly = new Set((await trx.selectFrom('eqp_rates').select(['machine_id', 'machine_class', 'project_id']).where('legal_entity_id', '=', toBin(le)).where('state', '=', 'approved').where('unit', '=', 'month').execute() as Row[])
         .map((x) => `${x.machine_id ? fromBin(x.machine_id) : `class:${x.machine_class}`}:${fromBin(x.project_id)}`));
       for (const a of asgP) { const m = machines.find((y) => Buffer.compare(y.id, a.machine_id) === 0); if (m && (monthly.has(`${fromBin(m.id)}:${fromBin(a.project_id)}`) || monthly.has(`class:${m.machine_class}:${fromBin(a.project_id)}`))) used.push(a); }
-      const prior = await trx.selectFrom('eqp_hire_postings').select(['machine_id', 'project_id', 'seq', 'amount']).where('legal_entity_id', '=', toBin(le)).where('period_start', '=', per.startsOn).execute() as Row[];
+      const prior = await trx.selectFrom('eqp_hire_postings').select(['machine_id', 'project_id', 'seq', 'amount', 'voucher_id']).where('legal_entity_id', '=', toBin(le)).where('period_start', '=', per.startsOn).execute() as Row[];
+      /* HIRE-02: only what still stands in the books counts as posted (a voided or reversed hire voucher is posted again) */
+      const live = await this.finance.liveVouchers(trx, le, prior.filter((x) => x.voucher_id).map((x) => fromBin(x.voucher_id)));
       const pairs = new Map<string, { machine: Row; projectId: Buffer }>();
       for (const x of [...used, ...prior]) { const m = machines.find((y) => Buffer.compare(y.id, x.machine_id) === 0); if (m) pairs.set(`${fromBin(x.machine_id)}:${fromBin(x.project_id)}`, { machine: m, projectId: x.project_id }); }
       const date = per.open ? per.endsOn : await this.finance.firstOpenDate(trx, le, per.endsOn);
@@ -649,9 +651,10 @@ export class EquipmentService {
         const h = await this.computeHire(trx, m, fromBin(projectId), per.startsOn, per.endsOn, dp);
         if (!h.rate) { unrated.push({ machine: String(m.code), project: String(proj?.code ?? '') }); continue; }
         const mine = prior.filter((x) => Buffer.compare(x.machine_id, m.id) === 0 && Buffer.compare(x.project_id, projectId) === 0);
-        const already = mine.reduce((t, x) => t + n(x.amount), 0);
+        const already = mine.filter((x) => x.voucher_id && live.has(fromBin(x.voucher_id))).reduce((t, x) => t + n(x.amount), 0);
         const diff = Number((Number(h.amount ?? 0) - already).toFixed(dp));
         if (Math.abs(diff) < 10 ** -dp / 2) { unchanged += 1; continue; }
+        /* every earlier row counts for the key, dead ones too, so a key is never used twice (uq_fin_voucher_source) */
         const seq = mine.length;
         /* DEF-190: finance keys a voucher by entity, module, type and this key (120 characters at most): the entity is already
            in finance's key and a machine belongs to one entity, so the key is the period, the machine and the project */
@@ -672,6 +675,8 @@ export class EquipmentService {
           : [{ ...cost, debit: '0', credit: fmt(diff) }, { ...rec, debit: fmt(diff), credit: '0' }];
         const desc = `${seq ? 'Correction · ' : ''}Internal hire ${m.code} · ${proj?.code ?? ''} · ${per.startsOn}–${per.endsOn}`;
         const voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'equipment', sourceType: 'hire-month', sourceKey, date: date!, description: desc, reference: null, lines });
+        /* no books: finance makes no voucher, and nothing is recorded as posted */
+        if (!voucherId) { posted.pop(); continue; }
         await trx.insertInto('eqp_hire_postings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), period_start: per.startsOn, period_end: per.endsOn, machine_id: m.id, project_id: projectId, seq, amount: diff.toFixed(4), source_key: sourceKey, voucher_id: voucherId ? toBin(voucherId) : null, posted_on: date!, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       }
       if (!b.dryRun && posted.length) await this.audit.record(trx, ctx, { action: 'equipment.hire.posted', objectModule: 'equipment', objectType: 'legal-entity', objectId: le, changes: { period: per.startsOn, posted, unrated } });

@@ -5945,6 +5945,10 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const run2 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
     await eq.recordUsage(ctxOf(rec), ex2, { projectId: pA, day: '2026-11-19', work: 5 });
     const run3 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
+    /* HIRE-02: the first hire voucher (a draft) is voided in finance; the next run posts it again under a new key */
+    const v1id = hp1?.voucher_id ? fromBinId(hp1.voucher_id) : null;
+    if (v1id) await database.tenant(ctxOf(acc)).transaction().execute((trx) => fin.reverseVoucher(trx, ctxOf(acc), le, acc, v1id, { sourceModule: 'selftest', sourceType: 'void', sourceKey: uuidv7(), date: '2026-11-21' }));
+    const run5 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
     const { id: ex7 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-07', name: 'Excavator 7', machineClass: 'excavator', ownership: 'own' });
     const { id: ex8 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-08', name: 'Excavator 8', machineClass: 'dozer', ownership: 'own' });
     await eq.assign(ctxOf(mgr), ex7, { projectId: pB, from: '2026-09-01' }); await eq.assign(ctxOf(mgr), ex8, { projectId: pB, from: '2026-09-01' });
@@ -5977,12 +5981,13 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
       Math.abs(mehr - 300_000_000) < 1 && Math.abs(azar - 300_000_000 * azarDays / 30) < 1, JSON.stringify({ mehr, azar, azarDays }));
     record('equipment (internal audit HIRE-01): a monthly rate of 300,000,000 for a crane on the project all July is one month (300,000,000), whatever the days worked; half of July is 15/31 of it',
       Math.abs(fullJuly - 300_000_000) < 1 && Math.abs(halfJuly - 300_000_000 * 15 / 31) < 1, JSON.stringify({ fullJuly, halfJuly }));
-    record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a closed period\'s hire is dated in the first open period',
+    record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a voided hire voucher is posted again under a new key (HIRE-02); a closed period\'s hire is dated in the first open period',
       recRun === 'permission-denied' && run1.posted.length >= 1 && run1.posted.every((x) => x.seq === 0 && /^-?\d+$/.test(x.amount))
         && !!v1 && v1.lines.length === 2 && v1.lines.every((l) => (l.account === '511111' && Number(l.debit) > 0 && (l.details ?? []).includes('PRJ-EP')) || (l.account === '511112' && Number(l.credit) > 0 && (l.details ?? []).includes('EQ-EX-02')))
         && run2.posted.length === 0 && run2.unchanged >= 1 && run3.posted.length === 1 && run3.posted[0]!.seq === 1 && Number(run3.posted[0]!.amount) > 0
+        && run5.posted.length === 1 && run5.posted[0]!.machine === 'EX-02' && run5.posted[0]!.seq === 2 && run5.posted[0]!.amount === run1.posted.find((x) => x.machine === 'EX-02')?.amount
         && run4.unrated.some((x) => x.machine === 'EX-08') && run4.posted.length === 1 && run4.posted[0]!.machine === 'EX-07' && run4.posted[0]!.amount === '800' && run4.posted[0]!.date === nextDay,
-      JSON.stringify({ recRun, run1: run1.posted, v1: v1?.lines?.map((l) => `${l.account}:${l.debit}/${l.credit}:${(l.details ?? []).join('|')}`), run2: [run2.posted.length, run2.unchanged], run3: run3.posted, run4: [run4.posted, run4.unrated, nextDay] }));
+      JSON.stringify({ recRun, run1: run1.posted, v1: v1?.lines?.map((l) => `${l.account}:${l.debit}/${l.credit}:${(l.details ?? []).join('|')}`), run2: [run2.posted.length, run2.unchanged], run3: run3.posted, run4: [run4.posted, run4.unrated, nextDay], run5: run5.posted }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
