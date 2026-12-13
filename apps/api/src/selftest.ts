@@ -5558,7 +5558,8 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const b = await inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'issue', docDate: '2026-06-04', projectId: pA, lines: [{ itemId: cem, qty: 100 }] });
     const [va, vb] = [await dv(a.id), await dv(b.id)];
     const both = await Promise.all([inv.post(ctxOf(keeper), a.id, va), inv.post(ctxOf(keeper), b.id, vb)].map((p) => p.then(() => 'ok', (e) => (e as { slug?: string }).slug ?? String(e))));
-    const replay = await slug(inv.post(ctxOf(keeper), a.id, va));
+    /* DEF-181: the one that won the race is posted again (either may win) */
+    const replay = await slug(both[0] === 'ok' ? inv.post(ctxOf(keeper), a.id, va) : inv.post(ctxOf(keeper), b.id, vb));
     const s2 = await inv.stock(ctxOf(keeper), w1);
     record('inventory: the stock never goes below zero: 151 of 150 is refused; of two issues of 100 posted at once one passes, 50 stay at 600; posting again changes nothing',
       tooMuch === 'negative-stock' && both.filter((x) => x === 'ok').length === 1 && both.includes('negative-stock') && ['invalid-state', 'version-conflict'].includes(replay) && s2.items[0]?.qty === 50 && s2.items[0]?.value === 600,
