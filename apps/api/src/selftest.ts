@@ -5737,7 +5737,7 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
    the HSE officer records a safety permission; one machine, one place, one day; a meter never back unless replaced;
    preventive maintenance by hours or days; an internal hire rate approved by another, amended mid-month, gives 354 */
 async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['equipment', 'hse-quality'];
+  const keys = ['equipment', 'hse-quality', 'finance'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -5753,12 +5753,12 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     tenants.push(tid);
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
     const user = async (label: string) => { const email = `selftest+eqp${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `EQP ${label}`, `${randomToken(18)} long enough`); };
-    const [admin, mgr, mgr2, rec, hse] = [await user('admin'), await user('mgr'), await user('mgr2'), await user('rec'), await user('hse')];
+    const [admin, mgr, mgr2, rec, hse, acc] = [await user('admin'), await user('mgr'), await user('mgr2'), await user('rec'), await user('hse'), await user('acc')];
     await company.setupCompany(tid, { name: 'Selftest EQP', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
     for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest equipment' });
     await app.get(RoleTemplateService).sync(tid);
     const sys = { ...anonymousContext('selftest-eqp'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
-    for (const u of [mgr, mgr2, rec, hse]) await company.activate(tid, u, []);
+    for (const u of [mgr, mgr2, rec, hse, acc]) await company.activate(tid, u, []);
     const members = await company.listMembers(sys);
     const mid = (u: string) => members.find((m) => m.userId === u)!.id;
     const ctxOf = (u: string) => ({ ...anonymousContext('selftest-eqp'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
@@ -5766,7 +5766,11 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const pA = await company.createProject(ctxOf(admin), { code: 'EP', name: 'Equipment project', legalEntityId: le }, admin);
     const pB = await company.createProject(ctxOf(admin), { code: 'EQ', name: 'Other site', legalEntityId: le }, admin);
     const grant = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
-    await grant(mgr, 'equipment-manager'); await grant(mgr2, 'equipment-manager'); await grant(rec, 'equipment-recorder'); await grant(hse, 'hse-officer');
+    await grant(mgr, 'equipment-manager'); await grant(mgr2, 'equipment-manager'); await grant(rec, 'equipment-recorder'); await grant(hse, 'hse-officer'); await grant(acc, 'chief-accountant');
+    /* books, for the monthly internal hire (Persian periods: Aban 1405 = 23 Oct – 21 Nov 2026) */
+    const { FinanceService: EqFin } = await import('./modules/finance/public-api');
+    const fin = app.get(EqFin);
+    await fin.setup(ctxOf(acc), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
     const { id: cr } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-02', name: 'Crane', machineClass: 'crane', ownership: 'own' });
     await eq.saveCertificate(ctxOf(mgr), cr, { kind: 'lifting-inspection', validUntil: '2026-01-15' });
     const blocked = await slug(eq.assign(ctxOf(mgr), cr, { projectId: pA, from: '2026-02-01' }));
@@ -5919,6 +5923,32 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment (internal audit EQP2-01, EQP2-02): a free-text certificate from before the list is renewed as its own kind and the block lifts; a permission limit above 30 days needs its reason',
       cr4State === 'valid' && cr4Kinds === 'Hook test:superseded,Hook test:valid' && noReason === 'validation' && (await eq.settings(ctxOf(hse), le)).permitMaxDays === 45,
       JSON.stringify({ cr4State, cr4Kinds, noReason }));
+    /* the monthly internal hire (ADR-095, finance's rules): Aban's hire of EX-02 at A is posted Dr 511111 (the project) / Cr
+       511112 (the machine); running again posts nothing; more hours post only the difference; a recorder may not run it; a
+       machine without an approved rate is listed and skipped; a closed period's hire is dated in the first open one */
+    const recRun = await slug(eq.runHire(ctxOf(rec), { legalEntityId: le, date: '2026-11-01' }));
+    const run1 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
+    const hp1 = await mig.selectFrom('eqp_hire_postings').select('voucher_id').where('tenant_id', '=', toBin(tid)).where('seq', '=', 0).executeTakeFirst() as { voucher_id: Buffer | null } | undefined;
+    const v1 = hp1?.voucher_id ? await fin.voucher(ctxOf(acc), fromBinId(hp1.voucher_id)) : null;
+    const run2 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
+    await eq.recordUsage(ctxOf(rec), ex2, { projectId: pA, day: '2026-11-19', work: 5 });
+    const run3 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-11-01' });
+    const { id: ex7 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-07', name: 'Excavator 7', machineClass: 'excavator', ownership: 'own' });
+    const { id: ex8 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-08', name: 'Excavator 8', machineClass: 'dozer', ownership: 'own' });
+    await eq.assign(ctxOf(mgr), ex7, { projectId: pB, from: '2026-09-01' }); await eq.assign(ctxOf(mgr), ex8, { projectId: pB, from: '2026-09-01' });
+    const r7 = await eq.saveRate(ctxOf(mgr), { legalEntityId: le, machineId: ex7, projectId: pB, unit: 'hour', bands: [{ from: '2026-09-01', rate: 100, idlePct: 0 }] });
+    await eq.approveRate(ctxOf(mgr2), r7.id, 1);
+    await eq.recordUsage(ctxOf(rec), ex7, { projectId: pB, day: '2026-09-10', work: 8 }); await eq.recordUsage(ctxOf(rec), ex8, { projectId: pB, day: '2026-09-10', work: 6 });
+    const shahrivar = (await fin.years(ctxOf(acc), le)).items.flatMap((y) => y.periods).find((x) => x.from <= '2026-09-10' && x.to >= '2026-09-10')!;
+    await fin.setPeriod(ctxOf(acc), le, shahrivar.id, true, null);
+    const run4 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-09-10' });
+    const nextDay = new Date(Date.parse(`${shahrivar.to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a closed period\'s hire is dated in the first open period',
+      recRun === 'permission-denied' && run1.posted.length >= 1 && run1.posted.every((x) => x.seq === 0 && /^-?\d+$/.test(x.amount))
+        && !!v1 && v1.lines.length === 2 && v1.lines.every((l) => (l.account === '511111' && Number(l.debit) > 0 && (l.details ?? []).includes('PRJ-EP')) || (l.account === '511112' && Number(l.credit) > 0 && (l.details ?? []).includes('EQ-EX-02')))
+        && run2.posted.length === 0 && run2.unchanged >= 1 && run3.posted.length === 1 && run3.posted[0]!.seq === 1 && Number(run3.posted[0]!.amount) > 0
+        && run4.unrated.some((x) => x.machine === 'EX-08') && run4.posted.length === 1 && run4.posted[0]!.machine === 'EX-07' && run4.posted[0]!.amount === '800' && run4.posted[0]!.date === nextDay,
+      JSON.stringify({ recRun, run1: run1.posted, v1: v1?.lines?.map((l) => `${l.account}:${l.debit}/${l.credit}:${(l.details ?? []).join('|')}`), run2: [run2.posted.length, run2.unchanged], run3: run3.posted, run4: [run4.posted, run4.unrated, nextDay] }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

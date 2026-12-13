@@ -20,7 +20,7 @@ interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amoun
 interface Settings { certKinds: string[]; permitMaxDays: number; version: number; can: { kinds: boolean; permit: boolean } }
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean }
 interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
-interface Places { settingsEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
+interface Places { settingsEntities?: { id: string; name: string }[]; hireEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface Card {
   machine: Machine; can: Can;
   assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null; current?: boolean }[];
@@ -48,12 +48,14 @@ export function EquipmentPage() {
   const [adding, setAdding] = useState(false);
   const canAdd = (places.data?.entities.length ?? 0) > 0;
   const [settings, setSettings] = useState(false);
+  const [hireRun, setHireRun] = useState(false);
   return (
     <Shell crumbs={[{ label: E.title }]}>
       <section className="mx-auto w-full max-w-6xl px-4 pb-10">
         <header className="relative mb-4 mt-5 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 pb-4 pt-5">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm"><Truck className="size-5" /></span>
           <div className="min-w-[min(100%,14rem)] flex-1"><h1 className="text-2xl font-bold tracking-[-0.02em] text-fg">{E.title}</h1><p className="mt-1 text-sm text-fg-2">{E.sub}</p></div>
+          {(places.data?.hireEntities?.length ?? 0) > 0 && <Button variant="secondary" onClick={() => setHireRun(true)} data-hire-run>{E.hireRun}</Button>}
           {(places.data?.settingsEntities?.length ?? 0) > 0 && <Button variant="secondary" onClick={() => setSettings(true)} data-eqp-settings>{E.settings}</Button>}
           {canAdd && <Button onClick={() => setAdding(true)} data-new-machine><Plus className="size-4" />{E.newMachine}</Button>}
         </header>
@@ -74,6 +76,7 @@ export function EquipmentPage() {
         </Panel>
       </section>
       {adding && places.data && <MachineDialog places={places.data} onClose={() => setAdding(false)} />}
+      {hireRun && places.data?.hireEntities && <HireRunDialog entities={places.data.hireEntities} onClose={() => setHireRun(false)} />}
       {settings && places.data?.settingsEntities && <SettingsDialog entities={places.data.settingsEntities} onClose={() => setSettings(false)} />}
     </Shell>
   );
@@ -499,4 +502,38 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
         {st.can.permit && d > 30 && <TextField label={E.permitMaxReason} value={reason} onChange={setReason} maxLength={500} hint={E.permitMaxReasonHelp} />}
       </FormDialog>
     );
+}
+
+/* the monthly internal hire (ADR-095): for the accounting period of a date, each machine's hire to each project at its
+   approved rate, posted to finance as the difference from what was posted before; a preview first */
+interface HireRun { period: { startsOn: string; endsOn: string; open: boolean }; date: string | null; currency: string; posted: { machine: string; project: string; amount: string; seq: number; date: string }[]; unrated: { machine: string; project: string }[]; unchanged: number; dryRun: boolean }
+function HireRunDialog({ entities, onClose }: { entities: { id: string; name: string }[]; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const lastMonth = new Date(); lastMonth.setDate(0);
+  const [le, setLe] = useState(entities[0]!.id);
+  const [d, setD] = useState(lastMonth.toISOString().slice(0, 10));
+  const [res, setRes] = useState<HireRun | null>(null);
+  const stay = useRef(false);
+  const run = async (dryRun: boolean) => { const x = await api<HireRun>('POST', '/equipment/hire-runs', { body: { legalEntityId: le, date: d, dryRun } }); setRes(x); stay.current = true; if (!dryRun) invalidate('equipment'); };
+  const previewed = !!res && res.dryRun;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (o) return; if (stay.current) { stay.current = false; return; } onClose(); }} title={E.hireRun} description={E.hireRunHelp}
+      submitLabel={previewed && res!.posted.length ? E.postHire : E.preview} canSubmit={!!le && !!d} onSubmit={() => run(!(previewed && res!.posted.length))}>
+      {entities.length > 1 && <SelectField label={E.entity} value={le} onChange={(v) => { setLe(v); setRes(null); }} options={entities.map((e) => ({ value: e.id, label: e.name }))} />}
+      <TextField label={E.dayInPeriod} type="date" value={d} onChange={(v) => { setD(v); setRes(null); }} dir="ltr" hint={E.dayInPeriodHint} />
+      {res && (
+        <div className="rounded-md border border-line p-3 text-sm" data-hire-run-result={res.dryRun ? 'preview' : 'posted'}>
+          <p className="text-fg-2"><span className="num">{fmt.date(res.period.startsOn)}</span> – <span className="num">{fmt.date(res.period.endsOn)}</span>{!res.period.open && res.date ? ` · ${fill(E.closedPeriod, { d: fmt.date(res.date) })}` : ''}</p>
+          {res.posted.length === 0 ? <p className="mt-2" data-hire-nothing>{res.dryRun ? E.nothingToPost : E.nothingPosted}</p> : (
+            <ul className="mt-2 divide-y divide-line" data-hire-lines>{res.posted.map((x) => (
+              <li key={`${x.machine}-${x.project}`} className="flex justify-between py-1"><span><bdi dir="ltr">{x.machine}</bdi> · {x.project}{x.seq ? <span className="ms-1 text-2xs text-fg-2">{E.difference}</span> : null}</span><span className="num" data-hire-line-amount>{fmt.num(Number(x.amount))} {res.currency}</span></li>))}</ul>
+          )}
+          {!res.dryRun && res.posted.length > 0 && <p className="mt-2 text-success" data-hire-posted>{E.hirePosted}</p>}
+          {res.unchanged > 0 && <p className="mt-1 text-2xs text-fg-2">{fill(E.unchanged, { n: String(res.unchanged) })}</p>}
+          {res.unrated.length > 0 && <p className="mt-1 text-2xs text-warning" data-hire-unrated-list>{fill(E.unratedMachines, { m: res.unrated.map((x) => `${x.machine} (${x.project})`).join('، ') })}</p>}
+        </div>
+      )}
+    </FormDialog>
+  );
 }

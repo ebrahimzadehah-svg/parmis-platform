@@ -17,7 +17,7 @@ function fresh() {
       { id: 'm-ex', legalEntityId: LE, code: 'EX-01', name: 'بیل مکانیکی کوماتسو', machineClass: 'excavator', maker: 'Komatsu', model: 'PC200', plate: null, ownership: 'own', meterUnit: 'hour', meter: 1240, status: 'available', permit: null, version: 1 },
       { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
     ],
-    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, version: 0 },
+    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, version: 0 }, hirePosted: {},
     /* P1: an hour line proposed by the daily report, and a draft rate written by someone else */
     usage: [{ id: 'u0', machineId: 'm-ex', projectId: P1, day: '2026-11-20', work: 8, idle: 1, down: 0, state: 'proposed', source: 'daily-report', splitReason: null, version: 1 }],
     rates: [{ id: 'r1', machineId: 'm-ex', machineClass: null, projectId: P1, unit: 'hour', bands: [{ from: '2026-01-01', rate: 1000, idlePct: 30 }], minimumUnits: null, state: 'draft', mine: false, version: 1 }],
@@ -44,7 +44,7 @@ export function equipmentRoutes() {
   return [
     ['POST', /^\/__e2e\/eqp\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/eqp\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
-    ['GET', /^\/equipment\/places$/, () => [200, { settingsEntities: S.role === 'recorder' ? [] : [{ id: LE, name: 'شرکت نمونه' }], entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
+    ['GET', /^\/equipment\/places$/, () => [200, { hireEntities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], settingsEntities: S.role === 'recorder' ? [] : [{ id: LE, name: 'شرکت نمونه' }], entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
     ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = dom.currentCerts(S.certs.filter((c) => c.machineId === m.id)).map((c) => dom.certState(c.validUntil, today())); return { ...m, status: statusOf(m), certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
     ['POST', /^\/equipment\/machines$/, (u, raw) => {
       if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
@@ -108,6 +108,20 @@ export function equipmentRoutes() {
     ['POST', /^\/equipment\/assignments\/[^/]+\/end$/, (u, raw) => { const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw); a.to = b.to; a.state = 'ended'; const m = S.machines.find((x) => x.id === a.machineId); m.status = dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((x) => x.machineId === m.id), today: today() }); return [204, null]; }],
     ['GET', /^\/equipment\/projects\/[^/]+\/machines/, (u) => { const pid = u.split('/')[3].split('?')[0]; const d = new URLSearchParams(u.split('?')[1] ?? '').get('day');
       return [200, { items: S.machines.filter((m) => S.assignments.some((a) => a.machineId === m.id && a.projectId === pid && a.state !== 'cancelled' && a.from <= d && (a.to ?? '9999-12-31') >= d)).map((m) => ({ id: m.id, code: m.code, name: m.name, machineClass: m.machineClass })) }]; }],
+    ['POST', /^\/equipment\/hire-runs$/, (u, raw) => { const b = body(raw); if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.rate.manage');
+      const ym = b.date.slice(0, 7); const startsOn = `${ym}-01`; const endsOn = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
+      const pairs = [...new Set(S.usage.filter((x) => x.state === 'accepted' && x.day >= startsOn && x.day <= endsOn).map((x) => `${x.machineId}|${x.projectId}`))];
+      const posted = []; const unrated = []; let unchanged = 0;
+      for (const pr of pairs) { const [mid, pid] = pr.split('|'); const m = S.machines.find((x) => x.id === mid);
+        const rate = S.rates.find((r) => r.state === 'approved' && r.projectId === pid && (r.machineId === mid || r.machineClass === m.machineClass));
+        if (!rate) { unrated.push({ machine: m.code, project: 'A' }); continue; }
+        const days = S.usage.filter((x) => x.machineId === mid && x.projectId === pid && x.state === 'accepted' && x.day >= startsOn && x.day <= endsOn).map((x) => ({ day: x.day, work: x.work, idle: x.idle }));
+        const amount = Math.round(dom.hireCharge(days, rate.bands, { dp: 0, unit: rate.unit === 'hour' ? 'hour' : 'day' }).amount); const key = `${startsOn}|${pr}`;
+        const done = (S.hirePosted[key] ?? []).reduce((t, x) => t + x, 0); const diff = amount - done;
+        if (!diff) { unchanged += 1; continue; }
+        posted.push({ machine: m.code, project: 'A', amount: String(diff), seq: (S.hirePosted[key] ?? []).length, date: endsOn });
+        if (!b.dryRun) S.hirePosted[key] = [...(S.hirePosted[key] ?? []), diff]; }
+      return [200, { period: { startsOn, endsOn, open: true }, date: endsOn, currency: 'IRR', posted, unrated, unchanged, dryRun: !!b.dryRun }]; }],
     ['GET', /^\/equipment\/settings\/[^/]+$/, () => [200, { ...S.settings, can: { kinds: S.role === 'manager', permit: S.role === 'hse' } }]],
     ['PUT', /^\/equipment\/settings\/[^/]+$/, (u, raw) => { const b = body(raw); if (b.expectedVersion !== S.settings.version) return problem(409, 'version-conflict', 'Changed meanwhile');
       if (b.certKinds !== undefined && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');

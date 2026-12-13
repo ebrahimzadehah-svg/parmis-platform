@@ -269,3 +269,21 @@ test('accepting report hours on a day with entered hours asks to replace them or
   await expect(page.locator('[data-usage-row="2026-11-20"]').filter({ hasText: 'Replaced' })).toHaveCount(1);
   await expect(page.locator('[data-usage-row="2026-11-20"]').filter({ hasText: 'Accepted' })).toHaveCount(1);
 });
+
+/* ADR-095: the monthly internal hire: a preview, then posted to finance; run again, nothing (only differences are posted) */
+test('the monthly hire is previewed, posted, and a second run posts nothing', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-usage-row="2026-11-20"] [data-accept-usage]').click();
+  await page.locator('[data-rate="draft"] [data-approve-rate]').click();
+  await expect(page.locator('[data-rate="approved"]')).toBeVisible();
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-hire-run]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('A day in the period').fill('2026-11-15');
+  await dlg.getByRole('button', { name: 'Preview' }).click();
+  await expect(dlg.locator('[data-hire-run-result="preview"] [data-hire-line-amount]')).toHaveText('8,300 IRR');
+  await dlg.getByRole('button', { name: 'Post to finance' }).click();
+  await expect(dlg.locator('[data-hire-posted]')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Preview' }).click();
+  await expect(dlg.locator('[data-hire-nothing]')).toBeVisible();
+});

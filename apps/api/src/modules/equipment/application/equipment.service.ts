@@ -4,13 +4,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { assignBlocked, assignmentsOverlap, certState, currentCerts, doubleBooking, hireCharge, machineStatus, meterIssue, PERMIT_MAX_DAYS, pmState, type RateBand } from '@pax/domain';
+import { assignBlocked, assignmentsOverlap, projectDetailCode, certState, currentCerts, doubleBooking, hireCharge, machineStatus, meterIssue, PERMIT_MAX_DAYS, pmState, type RateBand } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, applyScope } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
+import { FinanceService } from '../../finance/public-api';
 
 type Row = Record<string, any>;
 const P = { view: 'equipment.machine.view', manage: 'equipment.machine.manage', usage: 'equipment.usage.record', maint: 'equipment.maintenance.manage', rate: 'equipment.rate.manage', permit: 'equipment.safety.permit' } as const;
@@ -34,6 +35,7 @@ export class EquipmentService {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
+    @Inject(FinanceService) private readonly finance: FinanceService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Machines are kept by people'); return ctx.actor.userId; }
@@ -125,7 +127,10 @@ export class EquipmentService {
     const fp = await this.authz.scopeFilter(ctx, P.permit);
     const pents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name']), fp, { legalEntity: 'e.id' }).execute() as Row[];
     const settingsEntities = [...new Map([...ents, ...pents].map((e) => [fromBin(e.id), { id: fromBin(e.id), name: e.name as string }])).values()];
-    return { settingsEntities, entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string })), projects: projs.map((p) => ({ id: fromBin(p.id), code: p.code as string, name: p.name as string, legalEntityId: fromBin(p.legal_entity_id) })) };
+    /* the monthly internal hire: the entities where one holds the rate right */
+    const fr = await this.authz.scopeFilter(ctx, P.rate);
+    const hireEntities = (await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name']), fr, { legalEntity: 'e.id' }).execute() as Row[]).map((e) => ({ id: fromBin(e.id), name: e.name as string }));
+    return { settingsEntities, hireEntities, entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string })), projects: projs.map((p) => ({ id: fromBin(p.id), code: p.code as string, name: p.name as string, legalEntityId: fromBin(p.legal_entity_id) })) };
   }
   async machines(ctx: RequestContext) {
     this.me(ctx);
@@ -559,13 +564,75 @@ export class EquipmentService {
     const m = await this.machineRow(db0, machineId);
     /* EQP-09: the hire shows rates (sensitive): the rate right */
     const r = await this.needRight(ctx, fromBin(m.legal_entity_id), q.projectId, 'rate');
-    const rate = (await r.db.selectFrom('eqp_rates').selectAll().where('project_id', '=', toBin(q.projectId)).where('state', '=', 'approved')
+    return this.computeHire(r.db, m, q.projectId, q.from, q.to);
+  }
+  private async computeHire(db: Kysely<any>, m: Row, projectId: string, from: string, to: string, dp = 2) {
+    const rate = (await db.selectFrom('eqp_rates').selectAll().where('project_id', '=', toBin(projectId)).where('state', '=', 'approved')
       .where((eb) => eb.or([eb('machine_id', '=', m.id), eb('machine_class', '=', m.machine_class)])).orderBy('machine_id', 'desc').execute() as Row[])[0];
-    const usage = await r.db.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours']).where('machine_id', '=', m.id).where('project_id', '=', toBin(q.projectId)).where('state', '=', 'accepted').where('day', '>=', q.from).where('day', '<=', q.to).execute() as Row[];
+    const usage = await db.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours']).where('machine_id', '=', m.id).where('project_id', '=', toBin(projectId)).where('state', '=', 'accepted').where('day', '>=', from).where('day', '<=', to).orderBy('day').execute() as Row[];
     if (!rate) return { rate: null, amount: null, lines: [], unrated: 0 };
     /* by the hour: the hours; by the day: a day worked counts one unit (idle days at the idle share) */
     const days = usage.map((u) => (rate.unit === 'hour' ? { day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours) } : { day: day(u.day)!, work: n(u.work_hours) > 0 ? 1 : 0, idle: n(u.work_hours) > 0 ? 0 : n(u.idle_hours) > 0 ? 1 : 0 }));
-    const res = hireCharge(days, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp: 2, unit: rate.unit === 'hour' ? 'hour' : 'day' });
+    const res = hireCharge(days, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp, unit: rate.unit === 'hour' ? 'hour' : 'day' });
     return { rate: { id: fromBin(rate.id), unit: rate.unit as string, bands: json<RateBand[]>(rate.bands, []) }, ...res };
   }
+
+  /* ---------------------------------------------------------------- the monthly internal hire to finance (ADR-095) */
+  /* For the accounting period holding `date`: each machine and project with accepted hours (or posted before) gets its
+     hire at the approved rate; only the difference from what was posted for that key is posted (finance's rule, like
+     ADR-070), Dr equipment-hire-cost (the project) / Cr equipment-hire-recovery (the machine), in the book's currency and
+     decimals. A closed period gets its difference in the first open one, named. A machine without an approved rate is
+     listed, never posted at zero. One transaction per entity and period: running again with no change posts nothing. */
+  async runHire(ctx: RequestContext, b: { legalEntityId: string; date: string; dryRun?: boolean }) {
+    const r = await this.needRight(ctx, b.legalEntityId, null, 'rate');
+    const le = b.legalEntityId;
+    return r.db.transaction().execute(async (trx) => {
+      const per = await this.finance.periodAt(trx, le, b.date);
+      if (!per) throw invalid('date', 'no-period', 'The books have no accounting period for this date');
+      const book = await this.finance.bookOf(trx, le);
+      const dp = Number(book.decimals ?? 0);
+      /* the machines of the entity, locked in one order, so two runs of the same period wait for each other */
+      const machines = await trx.selectFrom('eqp_machines').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('id').forUpdate().execute() as Row[];
+      const used = await trx.selectFrom('eqp_usage').select(['machine_id', 'project_id']).distinct().where('state', '=', 'accepted').where('day', '>=', per.startsOn).where('day', '<=', per.endsOn).where('machine_id', 'in', machines.length ? machines.map((m) => m.id) : [toBin(uuidv7())]).execute() as Row[];
+      const prior = await trx.selectFrom('eqp_hire_postings').select(['machine_id', 'project_id', 'seq', 'amount']).where('legal_entity_id', '=', toBin(le)).where('period_start', '=', per.startsOn).execute() as Row[];
+      const pairs = new Map<string, { machine: Row; projectId: Buffer }>();
+      for (const x of [...used, ...prior]) { const m = machines.find((y) => Buffer.compare(y.id, x.machine_id) === 0); if (m) pairs.set(`${fromBin(x.machine_id)}:${fromBin(x.project_id)}`, { machine: m, projectId: x.project_id }); }
+      const date = per.open ? per.endsOn : await this.finance.firstOpenDate(trx, le, per.endsOn);
+      if (!date && !b.dryRun) throw conflict('period-closed', 'No open period to post the hire', ['period-closed']);
+      const fmt = (x: number) => Math.abs(x).toFixed(dp);
+      const posted: { machine: string; project: string; amount: string; seq: number; date: string }[] = [];
+      const unrated: { machine: string; project: string }[] = [];
+      let unchanged = 0;
+      for (const [, { machine: m, projectId }] of [...pairs].sort(([a], [z]) => a.localeCompare(z))) {
+        const proj = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', projectId).executeTakeFirst() as Row | undefined;
+        const h = await this.computeHire(trx, m, fromBin(projectId), per.startsOn, per.endsOn, dp);
+        if (!h.rate) { unrated.push({ machine: String(m.code), project: String(proj?.code ?? '') }); continue; }
+        const mine = prior.filter((x) => Buffer.compare(x.machine_id, m.id) === 0 && Buffer.compare(x.project_id, projectId) === 0);
+        const already = mine.reduce((t, x) => t + n(x.amount), 0);
+        const diff = Number((Number(h.amount ?? 0) - already).toFixed(dp));
+        if (Math.abs(diff) < 10 ** -dp / 2) { unchanged += 1; continue; }
+        const seq = mine.length;
+        const key = `${le}:${per.startsOn}:${fromBin(m.id)}:${fromBin(projectId)}`;
+        const sourceKey = seq ? `${key}:r${seq}` : key;
+        posted.push({ machine: String(m.code), project: String(proj?.code ?? ''), amount: diff.toFixed(dp), seq, date: date ?? '' });
+        if (b.dryRun) continue;
+        /* the details: the project (PRJ-code) on the cost, the machine (EQ-code, an asset) on the recovery */
+        const pCode = projectDetailCode(String(proj?.code ?? ''));
+        const mCode = `EQ-${String(m.code)}`.slice(0, 20);
+        await this.finance.saveDetailIn(trx, le, r.me, pCode, String(proj?.name ?? pCode).slice(0, 200), 'project', null);
+        await this.finance.saveDetailIn(trx, le, r.me, mCode, String(m.name).slice(0, 200), 'asset', null);
+        const cost = { role: 'equipment-hire-cost' as const, dims: { project: pCode } };
+        const rec = { role: 'equipment-hire-recovery' as const, dims: { costCenter: mCode } };
+        const lines = diff > 0
+          ? [{ ...cost, debit: fmt(diff), credit: '0' }, { ...rec, debit: '0', credit: fmt(diff) }]
+          : [{ ...cost, debit: '0', credit: fmt(diff) }, { ...rec, debit: fmt(diff), credit: '0' }];
+        const desc = `${seq ? 'Correction · ' : ''}Internal hire ${m.code} · ${proj?.code ?? ''} · ${per.startsOn}–${per.endsOn}`;
+        const voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'equipment', sourceType: 'hire-month', sourceKey, date: date!, description: desc, reference: null, lines });
+        await trx.insertInto('eqp_hire_postings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), period_start: per.startsOn, period_end: per.endsOn, machine_id: m.id, project_id: projectId, seq, amount: diff.toFixed(4), source_key: sourceKey, voucher_id: voucherId ? toBin(voucherId) : null, posted_on: date!, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      }
+      if (!b.dryRun && posted.length) await this.audit.record(trx, ctx, { action: 'equipment.hire.posted', objectModule: 'equipment', objectType: 'hire-period', objectId: `${le}:${per.startsOn}`, changes: { posted, unrated } });
+      return { period: per, date, currency: String(book.currency ?? ''), posted, unrated, unchanged, dryRun: !!b.dryRun };
+    });
+  }
+
 }
