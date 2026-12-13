@@ -58,3 +58,11 @@
 - **For later**: photos of a defect, offline checks synced later, the QR label opening the check, and turning a minor defect into an action item.
 - **A stopped machine takes no work hours** (E07-01): a day under an open corrective work order accepts down hours only, whether entered or proposed. **The company's day** (E07-02): equipment dates its records by the legal entity's local day (localDay), never UTC. **One stop, one work order** (E07-03): a repeated critical failure joins the open work order of the earlier check.
 - **The check before work** (E07-04): a company setting, off by default. When on, a machine takes work hours (entered or proposed) only on a day with a check that did not stop it; a minor defect is enough.
+
+## External hire (E-09), decided 1405/09/23 with the main session
+
+- **Home: procurement, not contracts.** Hiring a machine is buying a service; F-11 contracts are construction contracts (cumulative certificates, retention). The commitment is a service purchase order to the supplier (approval route and thresholds, PRC-07).
+- **Equipment keeps the operational rules** as the machine's external-hire term, linked to that PO line: rate bands, minimum, fuel and operator "by us / by supplier". It also raises the idle alert (assigned with no hours for N days).
+- **Verified hours make the receipt**: `externalHireDue` (read-only) gives each period's hire due from accepted hours. Procurement takes it as the service receipt, capped by the PO line. Equipment never posts.
+- **The invoice** is matched in procurement (PO, receipt from hours, supplier invoice) and booked through the existing purchase-invoice flow and its posting roles. Finance needs nothing new; a new posting role, if one is ever needed, is finance's to add.
+- **Fuel, after its audit** (DEF-203): the rate runs from full tank to full tank, partial fills added (migration 0171). A meter replacement starts a new segment. A fill must lie between its neighbours by day. Units follow the meter (l/h or l/km).

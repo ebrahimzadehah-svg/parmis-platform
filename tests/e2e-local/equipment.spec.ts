@@ -323,14 +323,14 @@ test('fuel fills are rated against the norm, and a meter going back is refused',
   await page.goto('/?lang=en#/equipment/m-ex');
   await page.locator('[data-edit-machine]').click();
   let dlg = page.getByRole('dialog');
-  await dlg.getByLabel('Fuel norm (l/h)').fill('18');
+  await dlg.getByLabel('Fuel norm (litres per meter unit)').fill('18');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const fill = async (d: string, litres: string, meter: string) => {
     await page.locator('[data-record-fuel]').click();
     dlg = page.getByRole('dialog');
     await dlg.getByLabel('Day').fill(d);
-    await dlg.getByLabel('Litres').fill(litres);
+    await dlg.getByLabel('Litres', { exact: true }).fill(litres);
     await dlg.getByLabel('Meter at the fill').fill(meter);
     await dlg.getByRole('button', { name: 'Save' }).click();
   };
@@ -359,4 +359,34 @@ test('with the daily check required, work hours need a check that day', async ({
   await dlg.getByLabel('Work (h)').fill('8');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(dlg.getByRole('alert').first()).toBeVisible();
+});
+
+/* FUEL-01..03 (audit): a partial fill adds to the next full one; after a meter replacement, fills start again from the
+   new meter; a fill entered late fits between its neighbours by day */
+test('fuel: partial fills, a replaced meter and a late fill', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-ex');
+  const fill = async (d: string, litres: string, meter: string, full = true) => {
+    await page.locator('[data-record-fuel]').click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Day').fill(d); await dlg.getByLabel('Litres', { exact: true }).fill(litres); await dlg.getByLabel('Meter at the fill').fill(meter);
+    if (!full) await dlg.locator('[data-fuel-full]').uncheck();
+    await dlg.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await fill('2026-12-01', '150', '1240');
+  await fill('2026-12-02', '60', '1244', false);
+  await fill('2026-12-03', '100', '1250');
+  await expect(page.locator('[data-fuel-row="2026-12-02"] [data-fuel-partial]')).toBeVisible();
+  await expect(page.locator('[data-fuel-row="2026-12-03"]')).toContainText('16');
+  await page.locator('[data-read-meter]').click();
+  const md = page.getByRole('dialog');
+  await md.getByLabel('Day').fill('2026-12-04');
+  await md.getByLabel('Reading').fill('0');
+  await md.locator('[data-meter-replaced]').check();
+  await md.getByLabel('Why was it replaced?').fill('Cluster replaced after a fault');
+  await md.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  /* after the replacement, a fill at 12 h on the new meter is accepted */
+  await fill('2026-12-05', '40', '12');
+  await expect(page.locator('[data-fuel-row="2026-12-05"]')).toBeVisible();
 });

@@ -2854,12 +2854,33 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await con.setItems(ctxOf(planner), cq, { items: [{ code: 'T', description: 'Terminations', unit: 'ea', quantity: '31', unitPrice: '10', payRule: 'unit-complete' }, { code: 'R', description: 'Purlins', unit: 'table', quantity: '3', unitPrice: '5', payRule: 'measured' }, { code: 'X', description: 'Overlap', unit: 'ea', quantity: '1', unitPrice: '1', payRule: 'measured' }], expectedVersion: await cqv() });
       const twice = await slug(con.setLinks(ctxOf(planner), cq, { links: [{ itemCode: 'R', workItemId: w4, componentIds: [cPurl] }, { itemCode: 'X', workItemId: w4, componentIds: [cPurl] }], expectedVersion: await cqv() }));
       await con.setLinks(ctxOf(planner), cq, { links: [{ itemCode: 'T', workItemId: w3, componentIds: [cTerm] }, { itemCode: 'R', workItemId: w4, componentIds: [cPurl] }], expectedVersion: await cqv() });
-      const sq = await con.siteQuantities(ctxOf(planner), cq, '2026-12-31');
+      const sq = await con.siteQuantities(ctxOf(planner), cq, '2099-12-31');
+      /* F-11b: a period ending after the days were reported but before the acceptance (recorded today): nothing accepted yet */
+      const sqMid = await con.siteQuantities(ctxOf(planner), cq, '2026-06-30');
       const sqEarly = await con.siteQuantities(ctxOf(planner), cq, '2026-01-21');
       const ln = (x: typeof sq, c: string) => x.lines.find((l) => l.code === c);
-      record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; one part at one place is billed by one line only',
-        twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0',
-        JSON.stringify({ twice, sq: sq.lines, early: sqEarly.lines }));
+      /* audit CB-01/CB-03: another client contract may not bill the same cells; a subcontract may (another direction), and
+         beyond its line quantity it is said */
+      const { id: cq2 } = await con.create(ctxOf(planner), { legalEntityId: le, projectId: pA, direction: 'client', kind: 'unit-price', code: 'C-QX2', title: 'Second client contract', partyCode: 'QX-CL', currency: 'EUR', initialAmount: '100' });
+      await con.setItems(ctxOf(planner), cq2, { items: [{ code: 'T', description: 'Terminations', unit: 'ea', quantity: '31', unitPrice: '1', payRule: 'unit-complete' }], expectedVersion: (await con.get(ctxOf(planner), cq2)).version });
+      const otherClient = await slug(con.setLinks(ctxOf(planner), cq2, { links: [{ itemCode: 'T', workItemId: w3, componentIds: [cTerm] }], expectedVersion: (await con.get(ctxOf(planner), cq2)).version }));
+      const { id: cs } = await con.create(ctxOf(planner), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-QX', title: 'Purlin installer', partyCode: 'QX-SUB', currency: 'EUR', initialAmount: '100' });
+      await con.setItems(ctxOf(planner), cs, { items: [{ code: 'R', description: 'Purlins', unit: 'table', quantity: '1', unitPrice: '1', payRule: 'measured' }], expectedVersion: (await con.get(ctxOf(planner), cs)).version });
+      await con.setLinks(ctxOf(planner), cs, { links: [{ itemCode: 'R', workItemId: w4, componentIds: [cPurl] }], expectedVersion: (await con.get(ctxOf(planner), cs)).version });
+      const sub = (await con.siteQuantities(ctxOf(planner), cs, '2099-12-31')).lines.find((l) => l.code === 'R');
+      record('contracts (audit CB-01/CB-03): a second client contract may not bill the cells the first bills; a subcontract may, and beyond its line quantity (2 of 1) the site column says so',
+        otherClient === 'cell-other-contract' && sub?.quantity === '2' && !!sub?.issues.includes('over-quantity'), JSON.stringify({ otherClient, sub }));
+      /* F-11b: submitting a certificate freezes its site column (as of its period end) with a hash */
+      await con.setItems(ctxOf(planner), cq, { items: [{ code: 'T', description: 'Terminations', unit: 'ea', quantity: '31', unitPrice: '10', payRule: 'unit-complete' }, { code: 'R', description: 'Purlins', unit: 'table', quantity: '3', unitPrice: '5', payRule: 'measured' }], expectedVersion: await cqv() });
+      await con.sign(ctxOf(planner), cq, { signedOn: '2026-01-01', expectedVersion: await cqv() });
+      const cc = await con.createCertificate(ctxOf(planner), cq, { periodEnd: '2099-12-31', lines: [{ code: 'T', done: '4' }, { code: 'R', done: '2' }] });
+      const ccv = async () => (await con.get(ctxOf(planner), cq)).certificates.find((x) => x.id === cc.id)!.version;
+      await con.submit(ctxOf(planner), cc.id, { expectedVersion: await ccv() });
+      const snapC = (await con.get(ctxOf(planner), cq)).certificates.find((x) => x.id === cc.id)!.siteSnapshot;
+      record('contracts F-11b: a submitted certificate keeps its site column frozen as of its period end, with a hash', !!snapC && snapC.asOf === '2099-12-31' && snapC.lines.find((l) => l.code === 'T')?.quantity === '4' && /^[0-9a-f]{64}$/.test(snapC.hash), JSON.stringify(snapC));
+      record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; a period ending before the acceptance bills no terminations (5 waiting) but the purlins (no hold); one part at one place is billed by one line only',
+        twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0' && ln(sqMid, 'T')?.quantity === '0' && ln(sqMid, 'T')?.waitingAcceptance === 5 && ln(sqMid, 'R')?.quantity === '2',
+        JSON.stringify({ twice, sq: sq.lines, early: sqEarly.lines, mid: sqMid.lines }));
       await q.cancelInspection(ctxOf(sup), qc2.id, 'selftest');
       await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
       await site.remove(ctxOf(rep), rq);
@@ -5990,7 +6011,7 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const mehr = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' })).amount);
     await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22' });
     await eq.openWorkOrder(ctxOf(mgr), crM, { kind: 'corrective', title: 'Slewing ring' });
-    /* DEF-199: "today" is the company's day (Tehran), as equipment counts it since DEF-198, never UTC */
+    /* DEF-201: today where the company is (Tehran), as the server marks the down day; UTC is a day behind after 20:30 UTC */
     const todayIso = (await import('@pax/domain')).localDay('IR');
     /* the days of Azar before today (today is down); after Azar, all 30 */
     const azarDays = Math.round((Date.parse(`${todayIso < '2026-12-22' ? todayIso : '2026-12-22'}T00:00:00Z`) - Date.parse('2026-11-22T00:00:00Z')) / 86_400_000);
@@ -6052,6 +6073,16 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment (E-10): fuel is rated fill to fill against the norm (16 l/h, then 30 l/h flagged above 18 + 30%); a meter below the last fill is refused',
       f2.rate === 16 && !f2.anomaly && f3.rate === 30 && f3.anomaly && fuelBack === 'meter-back' && fCard.length === 3 && fCard[0]!.anomaly && fCard[0]!.rate === 30 && fCard[2]!.rate === null,
       JSON.stringify({ f2, f3, fuelBack, card: fCard.map((x) => `${x.meter}:${x.rate}:${x.anomaly}`) }));
+    /* FUEL-01..03 (audit): a fill entered late fits by day; a partial fill adds to the next full one; after a meter
+       replacement the fills start again from the new meter */
+    const late = await slug(eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-02', source: 'tank', litres: 40, meter: 1005, full: false }));
+    await eq.readMeter(ctxOf(rec), exF, { day: '2026-12-07', value: 0, replaced: true, reason: 'Cluster replaced after a fault' });
+    const afterSwap = await slug(eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-08', source: 'tank', litres: 90, meter: 12 }));
+    const fCard2 = (await eq.machine(ctxOf(mgr), exF)).fuel;
+    const r1203 = fCard2.find((x) => x.day === '2026-12-03')?.rate;
+    record('equipment (internal audit FUEL-01..03): a late fill fits between its neighbours by day; a partial fill adds to the next full one (40 + 160 l over 10 h = 20); a replaced meter starts the fills again',
+      late === 'ok' && afterSwap === 'ok' && r1203 === 20 && fCard2.find((x) => x.day === '2026-12-08')?.rate === null,
+      JSON.stringify({ late, afterSwap, r1203, card: fCard2.map((x) => `${x.day}:${x.meter}:${x.rate}`) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

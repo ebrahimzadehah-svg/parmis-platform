@@ -33,7 +33,7 @@ const statusOf = (m) => dom.machineStatus({ openCorrective: S.wos.some((w) => w.
 const isCurrent = (a) => a.state !== 'cancelled' && a.from <= today() && (a.to ?? '9999-12-31') >= today();
 const card = (m) => ({
   machine: { ...m, status: statusOf(m) }, can: can(),
-  fuel: dom.fuelRates(S.fuel.filter((f) => f.machineId === m.id), m.fuelNorm ?? null).map((x) => ({ ...S.fuel.find((f) => f.machineId === m.id && f.meter === x.meter), ...x })).reverse(),
+  fuel: (() => { const rep = S.readings.filter((r) => r.machineId === m.id && r.replaced).map((r) => r.day); return dom.fuelRates(S.fuel.filter((f) => f.machineId === m.id).map((f) => ({ ...f, segment: dom.meterSegment(rep, f.day) })), m.fuelNorm ?? null).reverse(); })(),
   inspections: S.inspections.filter((x) => x.machineId === m.id).slice().reverse(), checklist: S.settings.checklists[m.machineClass.toLowerCase()] ?? [],
   assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ ...a, project: pname(a.projectId), current: isCurrent(a) })),
   certificates: (() => { const mine = S.certs.filter((c) => c.machineId === m.id); const cur = new Set(dom.currentCerts(mine).map((c) => c.id)); return mine.map((c) => ({ ...c, state: cur.has(c.id) ? dom.certState(c.validUntil, today()) : 'superseded' })); })(),
@@ -114,8 +114,10 @@ export function equipmentRoutes() {
     ['PUT', /^\/equipment\/machines\/[^/]+$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs manage');
       Object.assign(m, { name: b.name, maker: b.maker ?? null, model: b.model ?? null, plate: b.plate ?? null, fuelNorm: b.fuelNorm ?? null, version: m.version + 1 }); return [200, { id: m.id }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/fuel$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
-      const last = S.fuel.filter((f) => f.machineId === m.id).sort((a, z) => z.meter - a.meter)[0]; if (last && b.meter < last.meter) return problem(409, 'meter-back', 'The meter is below the last fill', ['meter-back']);
-      S.fuel.push({ id: nid('f'), machineId: m.id, day: b.day, source: b.source, litres: b.litres, meter: b.meter, cost: b.cost ?? null, reference: b.reference ?? null }); return [201, { id: 'f' }]; }],
+      const rep = S.readings.filter((r) => r.machineId === m.id && r.replaced).map((r) => r.day);
+      const prior = S.fuel.filter((f) => f.machineId === m.id).map((f) => ({ ...f, segment: dom.meterSegment(rep, f.day) }));
+      if (!dom.fuelFits(prior, { day: b.day, litres: b.litres, meter: b.meter, segment: dom.meterSegment(rep, b.day) })) return problem(409, 'meter-back', 'The meter does not fit', ['meter-back']);
+      S.fuel.push({ id: nid('f'), machineId: m.id, day: b.day, source: b.source, litres: b.litres, meter: b.meter, full: b.full !== false, cost: b.cost ?? null, reference: b.reference ?? null }); return [201, { id: 'f' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/inspections$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       const items = S.settings.checklists[m.machineClass.toLowerCase()] ?? []; if (!items.length) return problem(409, 'no-checklist', 'No checklist', ['no-checklist']);
       const r = dom.inspectionResult(items, b.answers); if (r.missing.length || r.noteMissing.length) return problem(400, 'validation', 'Answer every item');

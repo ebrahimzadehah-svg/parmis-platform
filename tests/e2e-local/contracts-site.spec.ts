@@ -37,3 +37,12 @@ test('F-11b-0: the certificate shows the site column with the places waiting for
   await cell.locator('[data-use-site="A"]').click();
   await expect(done).toHaveValue('375');
 });
+
+test('F-11b: an approved certificate shows its site column frozen at submission (150), never the live one (375)', async ({ page }) => {
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.locator('[data-cert="1"]').getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('[data-site-frozen]')).toBeVisible();
+  await expect(page.locator('[data-site-qty="A"]')).toContainText('150');
+  await expect(page.locator('[data-site-qty="A"]')).not.toContainText('375');
+  await expect(page.locator('[data-use-site="A"]')).toHaveCount(0);
+});

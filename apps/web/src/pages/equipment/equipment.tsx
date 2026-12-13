@@ -30,7 +30,7 @@ interface Card {
   usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null; note?: string | null; version?: number }[];
   inspections?: { id: string; day: string; result: 'pass' | 'defect' | 'critical'; failed: { text: string; note: string | null; critical: boolean }[] }[];
   checklist?: InspItem[];
-  fuel?: { id: string; day: string; source: string; litres: number; meter: number; cost: number | null; reference: string | null; hours: number | null; rate: number | null; anomaly: boolean }[];
+  fuel?: { id: string; day: string; source: string; litres: number; meter: number; full?: boolean; cost: number | null; reference: string | null; hours: number | null; rate: number | null; anomaly: boolean }[];
   workOrders: { id: string; number: string | null; kind: string; title: string; state: string; openedOn: string; closedOn: string | null; cost: number | null; version: number }[];
   readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
 }
@@ -174,11 +174,11 @@ export function MachinePage({ id }: { id: string }) {
               </Panel>
             )}
             {(c.fuel?.length ?? 0) > 0 && (
-              <Panel flush title={E.fuel} className="mt-4" actions={c.machine.fuelNorm ? <span className="text-2xs text-fg-2">{fill(E.fuelNormIs, { n: fmt.qty(c.machine.fuelNorm) })}</span> : undefined}>
+              <Panel flush title={E.fuel} className="mt-4" actions={c.machine.fuelNorm ? <span className="text-2xs text-fg-2">{fill(E.fuelNormIs, { n: fmt.qty(c.machine.fuelNorm), u: c.machine.meterUnit === 'km' ? E.perKm : E.perHour })}</span> : undefined}>
                 <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-sm" data-fuel>
-                  <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.day}</th><th>{E.fuelSource}</th><th className="!text-end">{E.litres}</th><th className="!text-end">{E.meter}</th><th className="!text-end">{E.litresPerHour}</th></tr></thead>
+                  <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.day}</th><th>{E.fuelSource}</th><th className="!text-end">{E.litres}</th><th className="!text-end">{E.meter}</th><th className="!text-end">{c.machine.meterUnit === 'km' ? E.litresPerKm : E.litresPerHour}</th></tr></thead>
                   <tbody>{c.fuel!.map((f) => (
-                    <tr key={f.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-fuel-row={f.day}><td className="num whitespace-nowrap">{fmt.date(f.day)}</td><td>{(E.fuelSources as Record<string, string>)[f.source] ?? f.source}</td><td className="num text-end">{fmt.qty(f.litres)}</td><td className="num text-end">{fmt.qty(f.meter)}</td>
+                    <tr key={f.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-fuel-row={f.day}><td className="num whitespace-nowrap">{fmt.date(f.day)}</td><td>{(E.fuelSources as Record<string, string>)[f.source] ?? f.source}</td><td className="num text-end">{fmt.qty(f.litres)}{f.full === false && <span className="ms-1 text-2xs text-fg-2" data-fuel-partial>{E.partialFill}</span>}</td><td className="num text-end">{fmt.qty(f.meter)}</td>
                       <td className="num text-end">{f.rate === null ? '—' : <span className={f.anomaly ? 'font-semibold text-danger' : ''} data-fuel-anomaly={f.anomaly ? 'yes' : undefined}>{fmt.qty(f.rate)}{f.anomaly && <span className="ms-1 text-2xs">{E.aboveNorm}</span>}</span>}</td></tr>))}</tbody>
                 </table></div>
               </Panel>
@@ -634,18 +634,20 @@ function CheckRunner({ machineId, items, onClose }: { machineId: string; items: 
 function FuelDialog({ machineId, onClose }: { machineId: string; onClose: () => void }) {
   const { t } = useT();
   const E = t.eqp;
+  const [full, setFull] = useState(true);
   const [d, setD] = useState(today()); const [source, setSource] = useState('tank'); const [litres, setLitres] = useState(''); const [meter, setMeter] = useState(''); const [cost, setCost] = useState(''); const [ref, setRef] = useState('');
   const s = useSubmit();
   const num = (v: string) => Number(v.replace(/,/g, ''));
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.recordFuel} submitLabel={t.common.save} canSubmit={num(litres) > 0 && meter !== '' && num(meter) >= 0}
-      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/fuel`, { body: { day: d, source, litres: num(litres), meter: num(meter), cost: source !== 'tank' && cost ? num(cost) : null, reference: ref.trim() || null } }); onClose(); })}>
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/fuel`, { body: { day: d, source, litres: num(litres), meter: num(meter), full, cost: source !== 'tank' && cost ? num(cost) : null, reference: ref.trim() || null } }); onClose(); })}>
       <div className="grid gap-2 sm:grid-cols-2">
         <TextField label={E.day} type="date" value={d} onChange={setD} dir="ltr" />
         <SelectField label={E.fuelSource} value={source} onChange={setSource} options={(['tank', 'station', 'supplier'] as const).map((x) => ({ value: x, label: (E.fuelSources as Record<string, string>)[x] }))} />
         <TextField label={E.litres} value={litres} onChange={setLitres} inputMode="numeric" dir="ltr" />
         <TextField label={E.meterAtFill} value={meter} onChange={setMeter} inputMode="numeric" dir="ltr" hint={E.meterAtFillHint} />
       </div>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={full} onChange={(e) => setFull(e.target.checked)} data-fuel-full /><span>{E.fullTank}<span className="block text-2xs text-fg-2">{E.fullTankHint}</span></span></label>
       {source !== 'tank' && <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.fuelCost} value={cost} onChange={setCost} inputMode="numeric" dir="ltr" optional /><TextField label={E.reference} value={ref} onChange={setRef} maxLength={100} dir="ltr" optional /></div>}
     </FormDialog>
   );

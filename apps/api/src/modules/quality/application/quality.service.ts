@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  acceptanceGrid, acceptedCells, blockingHolds, checkNcrStep, requestClash, type KeyedInspection, checkPunchStep, dossier, ncrOpen, ncrTarget, pointStatus, punchTarget, qualityIndicators,
+  acceptanceGrid, acceptedCells, acceptedCellsAsOf, blockingHolds, checkNcrStep, requestClash, type KeyedInspection, checkPunchStep, dossier, ncrOpen, ncrTarget, pointStatus, punchTarget, qualityIndicators,
   type Disposition, type InspectionFacts, type InspectionResult, type ItpPoint, type NcrState, type PunchCategory, type PunchState,
 } from '@pax/domain';
 import type { ActionDetailsBody, ExtensionBody, HseActionStepBody, InspectionBody, InspectionResultBody, ItpBody, NcrBody, NcrDetailsBody, NcrStepBody, PunchBody, RequestContext } from '@pax/shared';
@@ -322,6 +322,14 @@ export class QualityService {
   async acceptedCellsOf(db: Kysely<any>, projectId: string, workItemId: string): Promise<Set<string>> {
     const rows = await db.selectFrom('qc_inspections').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('places', 'is not', null).execute() as Row[];
     return acceptedCells(rows.map((r) => this.inspectionView(r)), await this.holdsOf(db, workItemId));
+  }
+  /** F-11b (contracts): the accepted cells as they stood at the end of `asOf` (results recorded by then; nonconformities
+      holding from their raising until their closing or voiding) */
+  async acceptedCellsAt(db: Kysely<any>, projectId: string, workItemId: string, asOf: string, country?: string | null): Promise<Set<string>> {
+    const rows = await db.selectFrom('qc_inspections').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('places', 'is not', null).execute() as Row[];
+    const ncrs = await db.selectFrom('qc_ncrs').select(['component_id', 'places', 'state', 'raised_at', 'closed_at', 'updated_at']).where('work_item_id', '=', toBin(workItemId)).where('places', 'is not', null).execute() as Row[];
+    const holds = ncrs.map((n) => ({ componentId: n.component_id ? fromBin(n.component_id) : null, places: json<string[]>(n.places, []), from: iso(n.raised_at), until: n.state === 'closed' ? iso(n.closed_at) : n.state === 'void' ? iso(n.updated_at) : null }));
+    return acceptedCellsAsOf(rows.map((r) => this.inspectionView(r)), holds, asOf, country);
   }
   link(a: Access) { return a.place.projectId ? `/p/${a.place.projectId}?tab=quality` : a.place.unitId ? `/u/${a.place.unitId}?tab=quality` : '/quality'; }
 
