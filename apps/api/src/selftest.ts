@@ -5955,6 +5955,16 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     await fin.setPeriod(ctxOf(acc), le, shahrivar.id, true, null);
     const run4 = await eq.runHire(ctxOf(mgr), { legalEntityId: le, date: '2026-09-10' });
     const nextDay = new Date(Date.parse(`${shahrivar.to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    /* HIRE-01 (audit): a monthly rate is charged for the share of the month on the project, never per day worked */
+    const { id: crM } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-m1', name: 'Monthly crane', machineClass: 'crane', ownership: 'own' });
+    await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-31' });
+    const rM = await eq.saveRate(ctxOf(mgr), { legalEntityId: le, machineId: crM, projectId: pB, unit: 'month', bands: [{ from: '2026-07-01', rate: 300_000_000, idlePct: 0 }] });
+    await eq.approveRate(ctxOf(mgr2), rM.id, 1);
+    for (const dd of ['2026-07-02', '2026-07-03', '2026-07-06']) await eq.recordUsage(ctxOf(rec), crM, { projectId: pB, day: dd, work: 9 });
+    const fullJuly = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-31' })).amount);
+    const halfJuly = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-07-01', to: '2026-07-15' })).amount);
+    record('equipment (internal audit HIRE-01): a monthly rate of 300,000,000 for a crane on the project all July is one month (300,000,000), whatever the days worked; half of July is 15/31 of it',
+      Math.abs(fullJuly - 300_000_000) < 1 && Math.abs(halfJuly - 300_000_000 * 15 / 31) < 1, JSON.stringify({ fullJuly, halfJuly }));
     record('equipment (ADR-095): the monthly internal hire posts Dr 511111 (project) / Cr 511112 (machine) in the book\'s decimals; again with no change nothing; more hours only the difference; a recorder may not run it; a machine without a rate is listed and skipped; a closed period\'s hire is dated in the first open period',
       recRun === 'permission-denied' && run1.posted.length >= 1 && run1.posted.every((x) => x.seq === 0 && /^-?\d+$/.test(x.amount))
         && !!v1 && v1.lines.length === 2 && v1.lines.every((l) => (l.account === '511111' && Number(l.debit) > 0 && (l.details ?? []).includes('PRJ-EP')) || (l.account === '511112' && Number(l.credit) > 0 && (l.details ?? []).includes('EQ-EX-02')))

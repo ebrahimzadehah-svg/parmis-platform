@@ -571,6 +571,21 @@ export class EquipmentService {
       .where((eb) => eb.or([eb('machine_id', '=', m.id), eb('machine_class', '=', m.machine_class)])).orderBy('machine_id', 'desc').execute() as Row[])[0];
     const usage = await db.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours']).where('machine_id', '=', m.id).where('project_id', '=', toBin(projectId)).where('state', '=', 'accepted').where('day', '>=', from).where('day', '<=', to).orderBy('day').execute() as Row[];
     if (!rate) return { rate: null, amount: null, lines: [], unrated: 0 };
+    /* HIRE-01: by the month: the share of each calendar month the machine was assigned to the project (each day 1/days of
+       its month, worked or idle: a monthly hire runs while the machine is there), up to today; the minimum in months */
+    if (rate.unit === 'month') {
+      const asg = await db.selectFrom('eqp_assignments').select(['from_day', 'to_day']).where('machine_id', '=', m.id).where('project_id', '=', toBin(projectId)).where('state', '!=', 'cancelled').execute() as Row[];
+      const end = to < today() ? to : today();
+      const share: { day: string; work: number; idle: number }[] = [];
+      for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${end}T00:00:00Z`); t += 86_400_000) {
+        const d = new Date(t).toISOString().slice(0, 10);
+        if (!asg.some((a) => day(a.from_day)! <= d && (day(a.to_day) ?? '9999-12-31') >= d)) continue;
+        const dt = new Date(t); const inMonth = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+        share.push({ day: d, work: 1 / inMonth, idle: 0 });
+      }
+      const resM = hireCharge(share, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp, unit: 'hour' });
+      return { rate: { id: fromBin(rate.id), unit: 'month', bands: json<RateBand[]>(rate.bands, []) }, ...resM };
+    }
     /* by the hour: the hours; by the day: a day worked counts one unit (idle days at the idle share) */
     const days = usage.map((u) => (rate.unit === 'hour' ? { day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours) } : { day: day(u.day)!, work: n(u.work_hours) > 0 ? 1 : 0, idle: n(u.work_hours) > 0 ? 0 : n(u.idle_hours) > 0 ? 1 : 0 }));
     const res = hireCharge(days, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp, unit: rate.unit === 'hour' ? 'hour' : 'day' });
@@ -591,9 +606,19 @@ export class EquipmentService {
       if (!per) throw invalid('date', 'no-period', 'The books have no accounting period for this date');
       const book = await this.finance.bookOf(trx, le);
       const dp = Number(book.decimals ?? 0);
-      /* the machines of the entity, locked in one order, so two runs of the same period wait for each other */
-      const machines = await trx.selectFrom('eqp_machines').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('id').forUpdate().execute() as Row[];
+      /* HIRE-04: two runs of one entity wait for each other on its settings row (made if missing), not on the machines,
+         so hours, decisions and assignments go on meanwhile */
+      if (!(await trx.selectFrom('eqp_settings').select('id').where('legal_entity_id', '=', toBin(le)).executeTakeFirst())) {
+        await trx.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify([]), permit_max_days: PERMIT_MAX_DAYS, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute().catch((e: { code?: string }) => { if (e?.code !== 'ER_DUP_ENTRY') throw e; });
+      }
+      await trx.selectFrom('eqp_settings').select('id').where('legal_entity_id', '=', toBin(le)).forUpdate().executeTakeFirst();
+      const machines = await trx.selectFrom('eqp_machines').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('id').execute() as Row[];
       const used = await trx.selectFrom('eqp_usage').select(['machine_id', 'project_id']).distinct().where('state', '=', 'accepted').where('day', '>=', per.startsOn).where('day', '<=', per.endsOn).where('machine_id', 'in', machines.length ? machines.map((m) => m.id) : [toBin(uuidv7())]).execute() as Row[];
+      /* a monthly hire runs on assignment, not on hours: the assignments overlapping the period count too */
+      const asgP = await trx.selectFrom('eqp_assignments').select(['machine_id', 'project_id']).where('state', '!=', 'cancelled').where('from_day', '<=', per.endsOn).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', per.startsOn)])).where('machine_id', 'in', machines.length ? machines.map((m) => m.id) : [toBin(uuidv7())]).execute() as Row[];
+      const monthly = new Set((await trx.selectFrom('eqp_rates').select(['machine_id', 'machine_class', 'project_id']).where('legal_entity_id', '=', toBin(le)).where('state', '=', 'approved').where('unit', '=', 'month').execute() as Row[])
+        .map((x) => `${x.machine_id ? fromBin(x.machine_id) : `class:${x.machine_class}`}:${fromBin(x.project_id)}`));
+      for (const a of asgP) { const m = machines.find((y) => Buffer.compare(y.id, a.machine_id) === 0); if (m && (monthly.has(`${fromBin(m.id)}:${fromBin(a.project_id)}`) || monthly.has(`class:${m.machine_class}:${fromBin(a.project_id)}`))) used.push(a); }
       const prior = await trx.selectFrom('eqp_hire_postings').select(['machine_id', 'project_id', 'seq', 'amount']).where('legal_entity_id', '=', toBin(le)).where('period_start', '=', per.startsOn).execute() as Row[];
       const pairs = new Map<string, { machine: Row; projectId: Buffer }>();
       for (const x of [...used, ...prior]) { const m = machines.find((y) => Buffer.compare(y.id, x.machine_id) === 0); if (m) pairs.set(`${fromBin(x.machine_id)}:${fromBin(x.project_id)}`, { machine: m, projectId: x.project_id }); }
