@@ -5,6 +5,7 @@
 import { ArrowRight, Check, Minus } from 'lucide-react';
 import Layout from '../../layouts/Layout.astro';
 import PreviewFrame from '../../components/PreviewFrame.astro';
+import FilmHero from '../../components/FilmHero.astro';
 import EcoBand from '../../components/EcoBand.astro';
 import Flows from '../../components/Flows.astro';
 import StatusBoard from '../../components/StatusBoard.astro';
@@ -44,7 +45,7 @@ const tour = ['finance', 'hse-quality', 'project-controls', 'approvals'] as cons
       </ul>
     </div>
     <div class="c-wrap c-wrap--wide relative pb-20">
-      <PreviewFrame lang={lang} id="hero" screens={['overview']} />
+      <FilmHero lang={lang} />
     </div>
   </section>
 

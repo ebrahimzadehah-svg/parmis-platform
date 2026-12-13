@@ -1,0 +1,3 @@
+# Product film videos: uploaded to the host apart from the site build (marketing/film/README.md); the poster is tracked.
+*.mp4
+*.webm

@@ -51,3 +51,13 @@ Preview: `node scripts/serve.mjs` (static server with HTTP Range, needed for vid
 - Logo geometry and colours unchanged; glow only while being drawn.
 - No third-party audio in the PoC: the score is synthesised here. Licensed music needs the owner's approval of the cost first.
 - Free tools only (owner): no Remotion in production; see docs/PIPELINE.md.
+
+## On the website (homepage hero, ADR-096 — owner approved for Staging 1405/09/22)
+
+- Component: `apps/site/src/components/FilmHero.astro` (homepage `apps/site/src/pages/[lang]/index.astro`), labels and the
+  screen-reader summary in `apps/site/src/i18n/ui.ts` (`home.film`, fa/en/fr; the film itself is English).
+- Media: `/media/pax-film-{1080,720}.{webm,mp4}` and `/media/pax-film-poster.jpg`. Only the poster is in git; the videos are
+  made from the master with ffmpeg (see `out/web/`, commands in the commit of this section) and uploaded by
+  `tools/deploy/site-staging.sh`, which never deletes `/media/` on the host.
+- Tests: `npx playwright test -c tests/e2e-site` (6 tests, mutation-checked: reduced motion, 720p on phones, off-screen pause,
+  user pause respected).
