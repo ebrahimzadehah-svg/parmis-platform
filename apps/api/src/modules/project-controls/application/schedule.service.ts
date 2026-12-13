@@ -685,17 +685,20 @@ export class ScheduleService {
 
   /* Called by the event handlers: one proposal per activity named, replacing the source's earlier pending one; nothing
      is proposed when it says what the schedule already holds. */
-  async proposeProgress(ctx: RequestContext, projectId: string, asOf: string, items: ReportedItem[], reportedBy: string, source: ProgressSource, sourceRef: string | null): Promise<'proposed' | 'applied' | 'no-schedule' | 'nothing' | 'locked' | 'off'> {
+  async proposeProgress(ctx: RequestContext, projectId: string, asOf: string, items: ReportedItem[] | ((trx: Kysely<any>) => Promise<ReportedItem[]>), reportedBy: string, source: ProgressSource, sourceRef: string | null): Promise<'proposed' | 'applied' | 'no-schedule' | 'nothing' | 'locked' | 'off'> {
     if (!(await this.entitled(ctx, 'project-controls')) || !(await this.entitled(ctx, source))) return 'off';
     return this.db(ctx).transaction().execute(async (trx) => {
       const s = await trx.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
       if (!s) return 'no-schedule';
+      /* audit PCX-03: items computed from other modules' facts are computed here, under the schedule's lock, so a later
+         fact never loses to an earlier read committed after it */
+      const list = typeof items === 'function' ? await items(trx) : items;
       const acts = await this.load(trx, s.id);
       const parents = new Set(acts.map((a) => a.parentId).filter(Boolean));
       const byId = new Map(acts.map((a) => [a.id, a]));
       const now = instant(new Date());
       const ids: Buffer[] = [];
-      for (const it of items) {
+      for (const it of list) {
         const a = byId.get(it.activityId);
         if (!a || parents.has(a.id)) continue;
         const pct = Math.max(0, Math.min(100, Math.round(it.percent * 100) / 100));

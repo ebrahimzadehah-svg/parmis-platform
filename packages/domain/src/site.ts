@@ -51,7 +51,7 @@ export interface DailyReportContent {
 }
 export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
 
-export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number }
+export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number; /* S-3d-1: 'quantity' (default), or measured by place ('location', 'tag', 'tag+location') */ trackedBy?: string }
 export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' | 'machine-count' | 'machine-twice' }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -161,6 +161,8 @@ export function progressFromReports(reports: readonly ApprovedReport[], items: r
     for (const w of r.content.work) {
       const it = w.workItemId ? items.find((x) => x.id === w.workItemId) : null;
       if (it) {
+        /* audit PCX-01: a work measured by place earns by its parts in project controls (PC-x), never by a quantity here */
+        if (it.trackedBy && it.trackedBy !== 'quantity') { if (it.activityId) touched.add(it.activityId); continue; }
         const q = r.overrides && num(r.overrides[w.id]) ? r.overrides[w.id]! : num(w.quantity) ? w.quantity : 0;
         if (it.quantity === null) { if (w.done) lumpDone.add(it.id); } else qty.set(it.id, (qty.get(it.id) ?? 0) + q);
         if (it.activityId) touched.add(it.activityId);

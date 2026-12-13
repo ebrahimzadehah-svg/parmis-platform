@@ -63,6 +63,12 @@ describe('progress from approved reports (legacy drApply, one combination rule)'
     expect(done).toEqual([{ activityId: A1, percent: 100, actualStart: '2026-03-01', actualFinish: '2026-03-01' }]);
   });
 
+  it('audit PCX-01: a work measured by place earns nothing here, even if a line carries a quantity (project controls counts its parts)', () => {
+    const keyed: SiteWorkItem[] = [{ id: 'k1', number: 'PV-01', title: 'tables', unit: 'table', quantity: 100, activityId: 'act-k', weight: 1, trackedBy: 'location' }, { id: 'q1', number: 'C-01', title: 'concrete', unit: 'm3', quantity: 100, activityId: 'act-k', weight: 1 }];
+    const r = progressFromReports([{ date: '2026-02-01', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'k1', quantity: 50, done: true }, { id: 'b', kind: 'crew', workItemId: 'q1', quantity: 50 }], completed: [] } }], keyed);
+    /* only the quantity work counts: 50 of 100 at weight 1 of 2 = 25%; the keyed work keeps its weight in the total */
+    expect(r.find((x) => x.activityId === 'act-k')).toEqual({ activityId: 'act-k', percent: 25, actualStart: '2026-02-01', actualFinish: null });
+  });
   it('never goes past 100 and a partial lump work is not finished (legacy weakness 19)', () => {
     const r = progressFromReports([{ date: '2026-02-01', content: { work: [{ id: 'a', kind: 'crew', workItemId: 'w1', quantity: 500 }, { id: 'b', kind: 'crew', workItemId: 'w3', done: false }], completed: [] } }], items);
     expect(r.find((x) => x.activityId === A1)!.percent).toBe(75);

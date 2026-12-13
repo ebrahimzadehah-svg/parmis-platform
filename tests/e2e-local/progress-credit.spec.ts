@@ -24,9 +24,24 @@ test('PC-x: the solar tables earn 66% by their parts; the hold-point purlins cou
   await page.getByLabel('PRL · پرلین').fill('40');
   await page.getByLabel(/^Reason/).fill('Purlins re-priced');
   await page.getByRole('button', { name: 'Save the weights' }).click();
-  await expect.poll(async () => (await (await request.get(`${baseURL}/api/v1/__mock/credit-last-put`)).json())).toMatchObject({ weights: { pst: 50, rl: 30, prl: 40 }, reason: 'Purlins re-priced' });
+  await expect.poll(async () => (await (await request.get(`${baseURL}/api/v1/__mock/credit-last-put`)).json())).toMatchObject({ weights: { pst: 50, rl: 30, prl: 40 }, reason: 'Purlins re-priced', expected: { pst: 50, rl: 30, prl: 20 } });
   /* (80×50 + 60×30 + 40×40) / (100 × 120) = 61.67% */
   await expect(work.locator('[data-credit]')).toHaveAttribute('data-credit', '61.67');
+});
+
+test('PC-x (audit PCX-02): with a baseline the weights are frozen: hidden from a controller without the baseline right, and a reason is required', async ({ page, request, baseURL }) => {
+  await request.post(`${baseURL}/api/v1/__e2e/credit-frozen`, { data: { frozen: true, baseline: false } });
+  await page.goto(`/?lang=en#/p/${P1}?tab=progress`);
+  const box = page.locator('[data-credit-by-place]');
+  await expect(box.locator('[data-credit-frozen]')).toBeVisible();
+  await expect(box.locator('[data-credit-edit="PV-01"]')).toHaveCount(0);
+  await request.post(`${baseURL}/api/v1/__e2e/credit-frozen`, { data: { frozen: true, baseline: true } });
+  await page.reload();
+  await box.locator('[data-credit-edit="PV-01"]').click();
+  await page.getByLabel('PRL · پرلین').fill('25');
+  await expect(page.getByRole('button', { name: 'Save the weights' })).toBeDisabled();
+  await page.getByLabel(/^Reason/).fill('Change order CO-12');
+  await expect(page.getByRole('button', { name: 'Save the weights' })).toBeEnabled();
 });
 
 test('PC-x: Persian phone: the section fits', async ({ page }) => {

@@ -2112,6 +2112,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('site S-3d-1: a part of another work is refused', (await bad([{ id: 'a', kind: 'crew', workItemId: w3, componentId: cPurl, tags: ['PT-101'] }])) === 'unknown-component');
       record('site S-3d-1: a work measured by quantity takes no locations or tags', (await bad([{ id: 'a', kind: 'crew', workItemId: w1, quantity: 1, tags: ['PT-101'] }])) === 'not-keyed');
       record('site S-3d-1: a location-tracked work needs where it was done', (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl }])) === 'locations-required');
+      record('site S-3d-1 (audit PCX-01): a work measured by place takes no quantity nor "done" (it would count twice)', (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1], quantity: 5 }])) === 'keyed-no-quantity' && (await bad([{ id: 'a', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1], done: true }])) === 'keyed-no-quantity');
       const uk = await site.update(ctxOf(rep), rk, { ...base, work: [
         { id: 'a', kind: 'crew', workItemId: w3, componentId: cMount, tags: ['PT-101..PT-112', 'PT-105'] },
         { id: 'b', kind: 'crew', workItemId: w4, componentId: cPurl, locationIds: [t1, t2, t3] },
@@ -2832,6 +2833,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const wDenied = await slug(pcx.saveWeights(ctxOf(rep), pA, w3, { [cMount]: 1, [cTerm]: 3 }, 'selftest', rep));
       await pcx.saveWeights(ctxOf(planner), pA, w3, { [cMount]: 1, [cTerm]: 3 }, 'selftest weights', planner);
       const v1 = await pcx.view(ctxOf(planner), pA);
+      /* audit PCX-05/06: every part needs its weight; the weights the editor saw must still be stored */
+      const partial = await slug(pcx.saveWeights(ctxOf(planner), pA, w3, { [cTerm]: 2 }, 'selftest', planner));
+      const stale = await slug(pcx.saveWeights(ctxOf(planner), pA, w3, { [cMount]: 1, [cTerm]: 2 }, 'selftest', planner, { [cMount]: null, [cTerm]: null }));
+      record('project controls PC-x (audit PCX-05/06): weights for some parts only are refused; weights saved over a stale view are refused', partial === 'weights-incomplete' && stale === 'version-conflict', JSON.stringify({ partial, stale }));
       const a2id = (await site.items(database.tenant(ctxOf(pm)), pA)).find((i) => i.id === w3)!.activityId!;
       const aug = await pcx.augment(database.tenant(ctxOf(pm)), pA, [{ activityId: a2id, percent: 10, actualStart: '2026-01-22', actualFinish: null }]);
       const by = (aug[0]?.detail as { byPlace?: { work: string; credit: number }[] } | undefined)?.byPlace ?? [];

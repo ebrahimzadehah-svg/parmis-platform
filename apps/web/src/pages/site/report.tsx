@@ -479,7 +479,7 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt,
             <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs text-fg-2 sm:col-span-2">{t.site.work}
                 {edit ? (
-                  <select className={INPUT} value={w.workItemId ?? (w.free ? '__free' : '')} onChange={(e) => { const v = e.target.value; set(i, v === '__free' ? { ...w, workItemId: null, free: w.free ?? { title: '', unit: '' } } : { ...w, workItemId: v || null, free: null }); }}>
+                  <select className={INPUT} value={w.workItemId ?? (w.free ? '__free' : '')} onChange={(e) => { const v = e.target.value; set(i, v === '__free' ? { ...w, workItemId: null, free: w.free ?? { title: '', unit: '' } } : { ...w, workItemId: v || null, free: null, ...((measure?.items.find((m) => m.id === v)?.trackedBy ?? 'quantity') !== 'quantity' ? { quantity: undefined, done: undefined } : {}) }); }}>
                     <option value="">{t.site.pickWork}</option>
                     {list.map((x) => <option key={x.id} value={x.id}>{x.number} — {x.title} ({x.unit})</option>)}
                     <option value="__free">{t.site.freeWork}</option>
