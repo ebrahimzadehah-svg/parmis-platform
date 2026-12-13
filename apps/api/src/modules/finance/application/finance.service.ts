@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { DEFAULT_ROLE_ACCOUNTS, type PostingRole } from '@pax/domain';
+import { DEFAULT_ROLE_ACCOUNTS, DETAIL_REQUIRED_ACCOUNTS, type PostingRole } from '@pax/domain';
 export interface PostingDims { party?: string | null; project?: string | null; unit?: string | null; costCenter?: string | null; contract?: string | null }
 export interface PostingQualifiers { direction?: string | null; contractKind?: string | null; itemGroup?: string | null; currency?: string | null }
 import {
@@ -101,7 +101,7 @@ export class FinanceService {
     await r.db.transaction().execute(async (trx) => {
       await trx.insertInto('fin_books').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), standard: b.standard, calendar: b.calendar, currency: b.currency, decimals: b.decimals, result_account: resultAccount, detail_titles: JSON.stringify([]), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       for (const [code, name] of template) {
-        await trx.insertInto('fin_accounts').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, nature: natureOf(code, b.standard), kind: kindOf(code, b.standard), active: true, details: JSON.stringify(['optional', 'optional', 'optional', 'optional']), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+        await trx.insertInto('fin_accounts').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code, name, nature: natureOf(code, b.standard), kind: kindOf(code, b.standard), active: true, details: JSON.stringify([DETAIL_REQUIRED_ACCOUNTS[b.standard].includes(code) ? 'required' : 'optional', 'optional', 'optional', 'optional']), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       }
       await this.insertYear(trx, le, b.firstYear, b.calendar, r.me);
       await this.audit.record(trx, ctx, { action: 'finance.book.setup', objectModule: 'finance', objectType: 'book', objectId: le, changes: { standard: b.standard, calendar: b.calendar, currency: b.currency, accounts: template.length, firstYear: b.firstYear } });

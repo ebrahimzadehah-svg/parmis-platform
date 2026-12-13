@@ -4195,6 +4195,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const eurOnUsd = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'draft', lines: [{ ...L('111009', '1000', '0'), currency: 'EUR', fxAmount: '1', rate: '1000' }, L('311001', '0', '1000')] }));
         const usd = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'A-09', state: 'note', lines: [{ ...L('111009', '1000', '0'), currency: 'USD', fxAmount: '1', rate: '1000' }, L('311001', '0', '1000')] }));
         record('ledger audit A-09: a line on a USD account without a currency, or in euros, is refused; in dollars with its rate it is kept', noCur === 'voucher-invalid' && eurOnUsd === 'voucher-invalid' && usd === 'ok', JSON.stringify({ noCur, eurOnUsd, usd }));
+        /* ADR-095 audit note (0166): the internal-hire accounts require their first detail: a cost line names its project */
+        const noProject = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'hire', state: 'draft', lines: [L('511111', '1000', '0'), L('511112', '0', '1000', ['PRJ-A'])] }));
+        const withProject = await slug(fin.createVoucher(ctxOf(planner), leY, { date: '2027-05-04', description: 'hire', state: 'note', lines: [L('511111', '1000', '0', ['PRJ-A']), L('511112', '0', '1000', ['PRJ-A'])] }));
+        record('ledger (0166): a line on the internal equipment cost 511111 without its project detail is refused; with it, it is kept', noProject === 'voucher-invalid' && withProject === 'ok', JSON.stringify({ noProject, withProject }));
         /* A-18: a day that is not in the calendar is refused by the contract (400), not by the database */
         const { voucherBody } = await import('@pax/shared');
         const badDays = ['2026-02-30', '2026-13-01'].map((d) => voucherBody.safeParse({ date: d, lines: [L('111001', '1', '0'), L('311001', '0', '1')] }).success);
