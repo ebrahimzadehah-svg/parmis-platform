@@ -66,3 +66,4 @@
 - **Verified hours make the receipt**: `externalHireDue` (read-only) gives each period's hire due from accepted hours. Procurement takes it as the service receipt, capped by the PO line. Equipment never posts.
 - **The invoice** is matched in procurement (PO, receipt from hours, supplier invoice) and booked through the existing purchase-invoice flow and its posting roles. Finance needs nothing new; a new posting role, if one is ever needed, is finance's to add.
 - **Fuel, after its audit** (DEF-203): the rate runs from full tank to full tank, partial fills added (migration 0171). A meter replacement starts a new segment. A fill must lie between its neighbours by day. Units follow the meter (l/h or l/km).
+- **Later (fuel audit, low)**: a fill on the very day of a meter replacement is counted in the new segment. The fill dialog will ask "before or after the replacement?" only on such a day.
