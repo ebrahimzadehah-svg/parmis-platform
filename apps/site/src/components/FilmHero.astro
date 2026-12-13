@@ -1,51 +1,83 @@
 ---
-/* Homepage product film (ADR-096, owner-approved 1405/09/22). Real PAX screens with synthetic data, original music.
-   Loading: poster only until the frame is near the viewport; then 720p (small screens or Save-Data) or 1080p, WebM
-   first with MP4 fallback. Muted autoplay when ≥35 % visible; pauses off-screen and in hidden tabs. Controls: play/
-   pause, replay, sound. prefers-reduced-motion: no autoplay, a "Play the film" button instead (WCAG 2.2.2).
+/* Homepage product film as the FIRST SCREEN (ADR-096; owner 1405/09/22: "the film first, then the site comes down slowly";
+   black background so the film reads best). Real PAX screens with synthetic data, original music.
+   - Full-width black screen under a dark header; the film is shown whole (never cropped), edges melt into the black.
+   - Muted autoplay when ≥35 % visible and motion is allowed; one autoplay rule re-checked on every relevant event.
+   - When the film ends, the page glides down to the site (≈1.8 s), unless the visitor already scrolled or interacted;
+     "Enter the site" does the same at any time. The site's first block rises in softly.
+   - Pauses off-screen / hidden tab. Buttons: play/pause, replay, sound. Reduced motion: no autoplay, no glide.
+   - Loading: poster first (LCP), then 720p (small screens, Save-Data) or 1080p, WebM with MP4 fallback.
    Video files live in /media/ and are uploaded apart from the site build (marketing/film/README.md). */
 import { UI, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; target: string }
+const { lang, target } = Astro.props;
 const t = UI[lang].home.film;
 ---
-<figure class="film m-0" data-film
-  data-l-play={t.play} data-l-pause={t.pause} data-l-replay={t.replay} data-l-sound-on={t.soundOn} data-l-sound-off={t.soundOff}>
-  <div class="film__frame">
-    <video class="film__video" muted playsinline preload="none" poster="/media/pax-film-poster.jpg"
-      aria-label={t.label} aria-describedby="film-summary"
-      data-src-1080-webm="/media/pax-film-1080.webm" data-src-1080-mp4="/media/pax-film-1080.mp4"
-      data-src-720-webm="/media/pax-film-720.webm" data-src-720-mp4="/media/pax-film-720.mp4"></video>
-    <button type="button" class="film__big" data-film-big hidden>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg><span>{t.playFilm}</span>
-    </button>
-    <div class="film__controls" dir="ltr">
-      <button type="button" class="film__btn" data-film-toggle aria-label={t.play}>
-        <span class="film__ico" data-icon-play><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></span>
-        <span class="film__ico" data-icon-pause hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg></span>
-        <span class="film__lbl" data-film-toggle-lbl>{t.play}</span>
+<section class="film" data-film data-theme="dark" data-target={target} aria-label={t.label}
+  data-l-play={t.play} data-l-pause={t.pause} data-l-sound-on={t.soundOn} data-l-sound-off={t.soundOff}>
+  <div class="film__stage">
+    <div class="film__frame">
+      <video class="film__video" muted playsinline preload="none" poster="/media/pax-film-poster.jpg"
+        aria-label={t.label} aria-describedby="film-summary"
+        data-src-1080-webm="/media/pax-film-1080.webm" data-src-1080-mp4="/media/pax-film-1080.mp4"
+        data-src-720-webm="/media/pax-film-720.webm" data-src-720-mp4="/media/pax-film-720.mp4"></video>
+      <button type="button" class="film__big" data-film-big hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg><span>{t.playFilm}</span>
       </button>
-      <button type="button" class="film__btn" data-film-replay aria-label={t.replay}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
-        <span class="film__lbl">{t.replay}</span>
-      </button>
-      <button type="button" class="film__btn" data-film-sound aria-pressed="false" aria-label={t.sound}>
-        <span class="film__ico" data-icon-muted><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z" /><path d="m23 9-6 6M17 9l6 6" /></svg></span>
-        <span class="film__ico" data-icon-sound hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg></span>
-        <span class="film__lbl" data-film-sound-lbl>{t.soundOff}</span>
-      </button>
+      <div class="film__controls" dir="ltr">
+        <button type="button" class="film__btn" data-film-toggle aria-label={t.play}>
+          <span class="film__ico" data-icon-play><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></span>
+          <span class="film__ico" data-icon-pause hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg></span>
+          <span class="film__lbl" data-film-toggle-lbl>{t.play}</span>
+        </button>
+        <button type="button" class="film__btn" data-film-replay aria-label={t.replay}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+          <span class="film__lbl">{t.replay}</span>
+        </button>
+        <button type="button" class="film__btn" data-film-sound aria-pressed="false" aria-label={t.sound}>
+          <span class="film__ico" data-icon-muted><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z" /><path d="m23 9-6 6M17 9l6 6" /></svg></span>
+          <span class="film__ico" data-icon-sound hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg></span>
+          <span class="film__lbl" data-film-sound-lbl>{t.soundOff}</span>
+        </button>
+      </div>
+      <div class="film__progress" aria-hidden="true"><i data-film-bar></i></div>
     </div>
-    <div class="film__progress" aria-hidden="true"><i data-film-bar></i></div>
   </div>
-  <figcaption class="film__caption">{t.caption}</figcaption>
+  <div class="film__foot">
+    <p class="film__caption">{t.caption}</p>
+    <a href={`#${target}`} class="film__enter" data-film-enter>
+      <span>{t.enter}</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6" /></svg>
+    </a>
+  </div>
   <p id="film-summary" class="sr-only">{t.summary}</p>
-</figure>
+</section>
 
 <style>
-  .film__frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 18px; background: #030608;
-    box-shadow: 0 40px 100px -30px rgba(3, 6, 8, .55), 0 0 0 1px rgba(15, 37, 51, .14); }
-  .film__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* The film's own background (#030608) is the page's: the picture has no visible edge. */
+  .film { --film-bg: #030608; position: relative; background: var(--film-bg); color: #fafafa; display: flex; flex-direction: column; }
+  .film__stage { display: flex; align-items: center; justify-content: center; }
+  .film__frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--film-bg); }
+  .film__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .film__foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 24px 22px; }
+  .film__caption { margin: 0; font-size: 13px; color: rgba(250, 250, 250, .55); }
+  .film__enter { display: inline-flex; align-items: center; gap: 8px; color: #fafafa; font-size: 14px; font-weight: 500; text-decoration: none;
+    padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .04); white-space: nowrap; }
+  .film__enter:hover { border-color: #2dd4bf; }
+  .film__enter:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+  .film__enter svg { width: 16px; height: 16px; animation: film-nudge 2.2s ease-in-out infinite; }
+  @keyframes film-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+  /* Desktop: one full screen under the 64 px header; the film fills it as far as it can without cropping. */
+  @media (min-width: 768px) {
+    .film { height: calc(100svh - 64px); min-height: 560px; }
+    .film__stage { flex: 1; min-height: 0; padding: 0 24px; }
+    .film__frame { width: min(100%, calc((100svh - 64px - 64px) * 16 / 9)); }
+    .film__foot { padding: 10px 32px 18px; }
+  }
+  /* A soft fade from the black screen into the light site below: the site "comes down" out of the film. */
+  .film::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 120px; pointer-events: none;
+    background: linear-gradient(var(--film-bg), color-mix(in srgb, var(--film-bg) 0%, transparent)); z-index: 1; }
   .film__controls { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 8px; }
   .film__btn, .film__big { font: inherit; font-size: 13px; color: #fafafa; background: rgba(9, 9, 11, .72); border: 1px solid rgba(255, 255, 255, .16);
     border-radius: 999px; height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; backdrop-filter: blur(8px); }
@@ -55,17 +87,43 @@ const t = UI[lang].home.film;
   .film__big { position: absolute; inset: 0; margin: auto; width: max-content; height: 48px; font-size: 15px; padding: 0 20px; }
   .film__big[hidden], .film__ico[hidden] { display: none; }
   .film__ico { display: inline-flex; }
-  .film__progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .08); }
+  .film__progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255, 255, 255, .06); }
   .film__progress i { display: block; height: 100%; width: 0; background: #2dd4bf; }
-  .film__caption { margin-top: 12px; font-size: 13px; color: var(--color-fg-2, #6b6b73); text-align: center; }
   @media (max-width: 560px) {
     .film__controls { right: 8px; bottom: 8px; gap: 6px; }
     .film__btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
     .film__lbl { display: none; }
+    .film__foot { flex-direction: column-reverse; align-items: center; text-align: center; padding: 16px 20px 24px; }
   }
+  @media (prefers-reduced-motion: reduce) { .film__enter svg { animation: none; } }
+  /* The site's first block rises in softly when it arrives (only with script and motion allowed). */
+  :global(.js-reveal [data-reveal]) { transition: opacity .9s cubic-bezier(.2, .8, .2, 1), transform .9s cubic-bezier(.2, .8, .2, 1); }
+  :global(.js-reveal [data-reveal]:not(.is-in)) { opacity: 0; transform: translateY(28px); }
 </style>
 
 <script>
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  /* A slow, cancellable glide to an element (native smooth scrolling is too quick for this moment). */
+  function glideTo(el: HTMLElement, ms = 1800) {
+    const header = document.querySelector<HTMLElement>('.c-header');
+    const to = el.getBoundingClientRect().top + scrollY - (header?.offsetHeight ?? 0);
+    if (reduce.matches) { scrollTo(0, to); return; }
+    const from = scrollY;
+    const t0 = performance.now();
+    let stop = false;
+    const cancel = () => { stop = true; };
+    for (const ev of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) addEventListener(ev, cancel, { once: true, passive: true });
+    const step = (now: number) => {
+      if (stop) return;
+      const p = Math.min(1, (now - t0) / ms);
+      scrollTo(0, from + (to - from) * easeInOut(p));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   for (const fig of document.querySelectorAll<HTMLElement>('[data-film]')) {
     const v = fig.querySelector('video')!;
     const toggle = fig.querySelector<HTMLButtonElement>('[data-film-toggle]')!;
@@ -75,10 +133,13 @@ const t = UI[lang].home.film;
     const soundLbl = fig.querySelector<HTMLElement>('[data-film-sound-lbl]')!;
     const big = fig.querySelector<HTMLButtonElement>('[data-film-big]')!;
     const bar = fig.querySelector<HTMLElement>('[data-film-bar]')!;
+    const enter = fig.querySelector<HTMLAnchorElement>('[data-film-enter]')!;
+    const target = document.getElementById(fig.dataset.target!)!;
+    const header = document.querySelector<HTMLElement>('.c-header');
     const L = fig.dataset;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
     let loaded = false;
     let userPaused = false;
+    let visitorMoved = false; // scrolled or used the page during the film: no automatic glide
 
     const load = () => {
       if (loaded) return;
@@ -106,8 +167,9 @@ const t = UI[lang].home.film;
     v.addEventListener('play', () => show(true));
     v.addEventListener('pause', () => show(false));
     v.addEventListener('timeupdate', () => { if (v.duration) bar.style.width = `${(v.currentTime / v.duration) * 100}%`; });
+    v.addEventListener('ended', () => { if (!visitorMoved && !reduce.matches && scrollY < 40) glideTo(target); });
     toggle.addEventListener('click', () => { if (v.paused) { userPaused = false; play(); } else { userPaused = true; v.pause(); } });
-    replay.addEventListener('click', () => { userPaused = false; load(); v.currentTime = 0; play(); });
+    replay.addEventListener('click', () => { userPaused = false; visitorMoved = false; load(); v.currentTime = 0; play(); });
     big.addEventListener('click', () => { userPaused = false; play(); });
     sound.addEventListener('click', () => {
       v.muted = !v.muted;
@@ -117,11 +179,11 @@ const t = UI[lang].home.film;
       sound.querySelector('[data-icon-sound]')!.toggleAttribute('hidden', v.muted);
       if (!v.muted && v.paused) { userPaused = false; play(); }
     });
+    enter.addEventListener('click', (e) => { e.preventDefault(); glideTo(target, 1200); });
+    addEventListener('scroll', () => { if (scrollY > 40) visitorMoved = true; }, { passive: true });
 
     if (reduce.matches) big.hidden = false;
-    // Load shortly before the frame scrolls into view; autoplay (muted) only when well visible and motion is allowed.
     new IntersectionObserver(([e]) => { if (e.isIntersecting) load(); }, { rootMargin: '300px' }).observe(fig);
-    // One rule decides autoplay, checked on every event that can change it (no race between observers and loading).
     let visible = false;
     const tryAutoplay = () => { if (visible && !document.hidden && !reduce.matches && !userPaused && !v.ended && v.paused) play(); };
     new IntersectionObserver(([e]) => {
@@ -131,5 +193,21 @@ const t = UI[lang].home.film;
     }, { threshold: 0.35 }).observe(fig);
     v.addEventListener('canplay', tryAutoplay);
     document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!v.paused) v.pause(); } else tryAutoplay(); });
+
+    // The header is dark while it sits over the black film screen, light again over the site.
+    if (header) {
+      const hh = header.offsetHeight || 64;
+      new IntersectionObserver(([e]) => { if (e.isIntersecting) header.setAttribute('data-theme', 'dark'); else header.removeAttribute('data-theme'); },
+        { rootMargin: `0px 0px -${Math.max(0, innerHeight - hh - 1)}px 0px` }).observe(fig);
+    }
+  }
+
+  // Soft arrival of the first site block.
+  if (!reduce.matches) {
+    document.documentElement.classList.add('js-reveal');
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
+    }, { threshold: 0.15 });
+    document.querySelectorAll<HTMLElement>('[data-reveal]').forEach((el) => io.observe(el));
   }
 </script>
