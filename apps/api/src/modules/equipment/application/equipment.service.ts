@@ -633,7 +633,7 @@ export class EquipmentService {
         const voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'equipment', sourceType: 'hire-month', sourceKey, date: date!, description: desc, reference: null, lines });
         await trx.insertInto('eqp_hire_postings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), period_start: per.startsOn, period_end: per.endsOn, machine_id: m.id, project_id: projectId, seq, amount: diff.toFixed(4), source_key: sourceKey, voucher_id: voucherId ? toBin(voucherId) : null, posted_on: date!, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       }
-      if (!b.dryRun && posted.length) await this.audit.record(trx, ctx, { action: 'equipment.hire.posted', objectModule: 'equipment', objectType: 'hire-period', objectId: `${le}:${per.startsOn}`, changes: { posted, unrated } });
+      if (!b.dryRun && posted.length) await this.audit.record(trx, ctx, { action: 'equipment.hire.posted', objectModule: 'equipment', objectType: 'legal-entity', objectId: le, changes: { period: per.startsOn, posted, unrated } });
       return { period: per, date, currency: String(book.currency ?? ''), posted, unrated, unchanged, dryRun: !!b.dryRun };
     });
   }
