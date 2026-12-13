@@ -39,7 +39,8 @@ export const reportContent = z.strictObject({
   completed: z.array(uuid).max(500),
   attendance: z.array(z.strictObject({ person, role: text(120), hours: num(0, 24) })).max(500),
   office: z.array(z.strictObject({ person, status: z.enum(['P', 'A', 'L', 'M']), hours: num(0, 24), tasks: text(2000), issues: text(2000) })).max(300),
-  equipment: z.array(z.strictObject({ name: z.string().trim().min(1).max(120), count: z.number().int().min(0).max(1000), hours: num(0, 24), idle: num(0, 24) })).max(200),
+  /* machineId (optional): a machine of the equipment register; its hours are then proposed to equipment on approval */
+  equipment: z.array(z.strictObject({ name: z.string().trim().min(1).max(120), count: z.number().int().min(0).max(1000), hours: num(0, 24), idle: num(0, 24), machineId: z.string().uuid().nullable().optional() })).max(200),
   conditions: z.strictObject({
     weather: z.enum(['clear', 'cloudy', 'rain', 'heavy-rain', 'snow', 'wind', 'dust', 'heat']).nullable().optional(), tMax: num(-60, 70), tMin: num(-60, 70),
     incidents: num(0, 1000), nearMiss: num(0, 1000), lti: num(0, 1000), toolbox: z.boolean().optional(), toolboxPeople: num(0, 5000),

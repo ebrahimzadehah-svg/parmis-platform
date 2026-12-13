@@ -16,6 +16,7 @@ import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { PrintDocument, PrintSignatures } from '@/lib/print';
 import { useProjects } from '@/lib/project';
+import { useReady } from '@/lib/session';
 import { navigate } from '@/lib/router';
 import { Alert, ConfirmDialog, errorText, FormDialog, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
@@ -57,6 +58,12 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
   const site = useSite(d.projectId);
   const o = site.data;
   const acts = useActivities(d.projectId, !!o?.schedule);
+  /* equipment, when the company has it: the machines assigned to the project that day, to name one per line (its hours are
+     then proposed to equipment on approval); without equipment the section stays as it is */
+  const { ready, can } = useReady();
+  const eqpOn = ready.access.modules.includes('equipment') && can('equipment.machine.view');
+  const machines = useResource((signal) => (eqpOn ? api<{ items: { id: string; code: string; name: string }[] }>('GET', `/equipment/projects/${d.projectId}/machines?day=${d.date}`, { signal, quiet: true }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] })), [eqpOn, d.projectId, d.date], ['equipment']);
+  const fleet = machines.data?.items ?? [];
   const unit = o?.units.find((u) => u.id === d.unitId);
   const sections = new Set(unit?.sections ?? ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos']);
   const extras = useExtras(d.id, d.status === 'submitted' || d.status === 'approved');
@@ -158,9 +165,14 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
           {sections.has('equipment') && <Section icon={<Truck className="size-4" />} title={t.site.sec.equipment} count={c.equipment.length}>
             <datalist id="site-equipment">{EQUIPMENT.map((e) => <option key={e} value={(t.site.machines as Record<string, string>)[e] ?? e} />)}</datalist>
             <Rows edit={edit} rows={c.equipment} onChange={(equipment) => setC({ ...c, equipment })} add={() => ({ name: '', count: 1 }) as DailyReportContent['equipment'][number]} addLabel={t.site.addMachine}
-              head={[t.site.machine, t.site.count, t.site.hours, t.site.idle]} render={(r, set) => [
+              head={[t.site.machine, ...(fleet.length ? [t.site.fromRegister] : []), t.site.count, t.site.hours, t.site.idle]} render={(r, set) => [
                 edit ? <input key="n" className={INPUT} list="site-equipment" value={r.name} maxLength={120} onChange={(e) => set({ ...r, name: e.target.value })} /> : <span key="n">{r.name}</span>,
-                <Stepper key="c" value={r.count} onChange={(count) => set({ ...r, count })} edit={edit} max={1000} label={t.site.count} />,
+                ...(fleet.length ? [edit
+                  ? <select key="m" className={INPUT} value={r.machineId ?? ''} data-machine-pick aria-label={t.site.fromRegister}
+                      onChange={(e) => { const m = fleet.find((x) => x.id === e.target.value); set(m ? { ...r, machineId: m.id, name: `${m.code} · ${m.name}`, count: 1 } : { ...r, machineId: null }); }}>
+                      <option value="">{t.site.notFromRegister}</option>{fleet.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}</select>
+                  : <span key="m" className="text-2xs text-fg-2">{r.machineId ? t.site.inRegister : '—'}</span>] : []),
+                r.machineId ? <span key="c" className="num text-sm" data-machine-count>1</span> : <Stepper key="c" value={r.count} onChange={(count) => set({ ...r, count })} edit={edit} max={1000} label={t.site.count} />,
                 <Num key="h" value={r.hours} onChange={(hours) => set({ ...r, hours })} edit={edit} max={24} />,
                 <Num key="i" value={r.idle} onChange={(idle) => set({ ...r, idle })} edit={edit} max={24} />,
               ]} />

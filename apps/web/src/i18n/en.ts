@@ -1014,6 +1014,7 @@ export const en = {
     },
   },
   site: {
+    fromRegister: 'Machine of the register', notFromRegister: '— not from the register —', inRegister: 'register', 
     diary: { title: 'Site diary', none: 'Nothing recorded today yet.', time: 'Time', kind: 'Kind', text: 'What happened', party: 'Who (optional)', add: 'Record', added: 'Recorded in the diary', remove: 'Remove', closed: 'The day is approved: its diary is closed.',
       kinds: { instruction: 'Written instruction', 'oral-instruction': 'Oral instruction', visitor: 'Visitor', inspection: 'Client inspection', 'weather-loss': 'Weather loss', handover: 'Work front handed over', event: 'Event' } },
     day: { remind: 'Remind those who sent nothing', remindedToast: '{n} reporter(s) reminded', open: 'Site day open', approvedBy: 'Day approved by {n} · {d}', approve: 'Approve the day', approveHelp: 'Progress, attendance and machine hours then go on from this day. Every contribution must be decided first.', note: 'Note (optional)', noteRequired: 'Why some units sent nothing', missingN: '{n} unit(s) sent nothing today.', approvedToast: 'Site day approved', reopen: 'Reopen the day', reopenedToast: 'Site day reopened',
@@ -1088,7 +1089,7 @@ export const en = {
     noActivities: 'No activity to show.', allActivities: 'Show every activity', weather: 'Weather', weathers: { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', 'heavy-rain': 'Heavy rain', snow: 'Snow', wind: 'Strong wind', dust: 'Dust', heat: 'Extreme heat' },
     tMax: 'Highest °C', tMin: 'Lowest °C', incidents: 'Incidents', nearMissL: 'Near misses', lti: 'Lost-time injuries', toolbox: 'Toolbox talk held', toolboxPeople: 'Attendees', inspections: 'Inspections', unsafeSeen: 'Unsafe acts seen', unsafeFixed: 'Corrected', trainingHours: 'Training hours', safetyNote: 'Safety note',
     printTitle: 'Daily site report', dayTitle: 'Site day report',
-    issues: { required: 'Choose the work', positive: 'Give a quantity above zero (or tick done)', 'over-remaining': 'More than what is left of this work', unit: 'Give the unit', who: 'Say who did it', cause: 'Choose a cause', hours: 'Hours between 0 and 24', 'unknown-work': 'Not on the list', 'too-many': 'Too many', range: 'Check the values', future: 'A day that has not come' },
+    issues: { required: 'Choose the work', 'machine-count': 'A machine of the register counts one', 'machine-twice': 'This machine is already on another line', positive: 'Give a quantity above zero (or tick done)', 'over-remaining': 'More than what is left of this work', unit: 'Give the unit', who: 'Say who did it', cause: 'Choose a cause', hours: 'Hours between 0 and 24', 'unknown-work': 'Not on the list', 'too-many': 'Too many', range: 'Check the values', future: 'A day that has not come' },
   },
   forms: {
     mr: { total: 'Total expenses', advance: 'Advance received', pay: 'To pay the traveller', refund: 'To be refunded by the traveller' },

@@ -96,3 +96,17 @@ describe('S-2: materials, client figures and safety', () => {
     expect(stoppageDays('2026-02-01', null, '2026-02-10')).toBe(10);
   });
 });
+
+describe('site × equipment: a line naming a machine of the register', () => {
+  it('counts one machine, named once', () => {
+    const c = { ...emptyReport(), equipment: [
+      { name: 'EX-01', count: 1, hours: 8, machineId: 'm1' },
+      { name: 'EX-01 again', count: 1, hours: 2, machineId: 'm1' },
+      { name: 'CR-02', count: 2, hours: 5, machineId: 'm2' },
+      { name: 'Loaders', count: 3, hours: 6 },
+    ] };
+    const issues = checkReport(c, new Map(), new Map()).filter((i) => i.path.startsWith('equipment'));
+    expect(issues).toEqual([{ path: 'equipment.1.machineId', code: 'machine-twice' }, { path: 'equipment.2.count', code: 'machine-count' }]);
+    expect(pruneReport(c).equipment[0]!.machineId).toBe('m1');
+  });
+});

@@ -1016,6 +1016,7 @@ export const fr: Dict = {
     },
   },
   site: {
+    fromRegister: 'Engin du parc', notFromRegister: '— hors parc —', inRegister: 'parc', 
     diary: { title: 'Journal de chantier', none: 'Rien d’enregistré aujourd’hui.', time: 'Heure', kind: 'Type', text: 'Ce qui s’est passé', party: 'Qui (facultatif)', add: 'Enregistrer', added: 'Enregistré au journal', remove: 'Retirer', closed: 'La journée est approuvée : son journal est clos.',
       kinds: { instruction: 'Ordre écrit', 'oral-instruction': 'Ordre oral', visitor: 'Visiteur', inspection: 'Visite du client', 'weather-loss': 'Perte due aux intempéries', handover: 'Remise d’un front de travail', event: 'Événement' } },
     day: { remind: 'Relancer ceux qui n’ont rien envoyé', remindedToast: '{n} rapporteur(s) relancé(s)', open: 'Journée de chantier ouverte', approvedBy: 'Journée approuvée par {n} · {d}', approve: 'Approuver la journée', approveHelp: 'L’avancement, les présences et les heures d’engins partent alors de cette journée. Chaque contribution doit d’abord être décidée.', note: 'Note (facultative)', noteRequired: 'Pourquoi certaines unités n’ont rien envoyé', missingN: '{n} unité(s) n’ont rien envoyé aujourd’hui.', approvedToast: 'Journée approuvée', reopen: 'Rouvrir la journée', reopenedToast: 'Journée rouverte',
@@ -1090,7 +1091,7 @@ export const fr: Dict = {
     noActivities: 'Aucune activité à afficher.', allActivities: 'Afficher toutes les activités', weather: 'Météo', weathers: { clear: 'Dégagé', cloudy: 'Nuageux', rain: 'Pluie', 'heavy-rain': 'Forte pluie', snow: 'Neige', wind: 'Vent fort', dust: 'Poussière', heat: 'Chaleur extrême' },
     tMax: 'Max °C', tMin: 'Min °C', incidents: 'Accidents', nearMissL: 'Presque-accidents', lti: 'Accidents avec arrêt', toolbox: 'Quart d’heure sécurité tenu', toolboxPeople: 'Participants', inspections: 'Inspections', unsafeSeen: 'Actes dangereux observés', unsafeFixed: 'Corrigés', trainingHours: 'Heures de formation', safetyNote: 'Note sécurité',
     printTitle: 'Rapport journalier de chantier', dayTitle: 'Rapport de la journée',
-    issues: { required: 'Choisissez l’ouvrage', positive: 'Quantité supérieure à zéro (ou cocher fait)', 'over-remaining': 'Plus que le reste de cet ouvrage', unit: 'Indiquez l’unité', who: 'Indiquez qui l’a fait', cause: 'Choisissez une cause', hours: 'Heures entre 0 et 24', 'unknown-work': 'Hors liste', 'too-many': 'Trop nombreux', range: 'Vérifiez les valeurs', future: 'Un jour à venir' },
+    issues: { required: 'Choisissez l’ouvrage', 'machine-count': 'Un engin du parc compte pour un', 'machine-twice': 'Cet engin figure déjà sur une autre ligne', positive: 'Quantité supérieure à zéro (ou cocher fait)', 'over-remaining': 'Plus que le reste de cet ouvrage', unit: 'Indiquez l’unité', who: 'Indiquez qui l’a fait', cause: 'Choisissez une cause', hours: 'Heures entre 0 et 24', 'unknown-work': 'Hors liste', 'too-many': 'Trop nombreux', range: 'Vérifiez les valeurs', future: 'Un jour à venir' },
   },
   forms: {
     mr: { total: 'Total des frais', advance: 'Avance reçue', pay: 'À payer au missionnaire', refund: 'À rembourser par le missionnaire' },

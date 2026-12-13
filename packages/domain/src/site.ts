@@ -37,7 +37,7 @@ export interface DailyReportContent {
   completed: string[];
   attendance: { person: PersonRef; role?: string | null; hours?: number | null }[];
   office: { person: PersonRef; status: (typeof OFFICE_STATUS)[number]; hours?: number | null; tasks?: string | null; issues?: string | null }[];
-  equipment: { name: string; count: number; hours?: number | null; idle?: number | null }[];
+  equipment: { name: string; count: number; hours?: number | null; idle?: number | null; machineId?: string | null }[];
   conditions: {
     weather?: (typeof WEATHER)[number] | null; tMax?: number | null; tMin?: number | null;
     incidents?: number | null; nearMiss?: number | null; lti?: number | null; toolbox?: boolean; toolboxPeople?: number | null;
@@ -52,7 +52,7 @@ export interface DailyReportContent {
 export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
 
 export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number }
-export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' }
+export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' | 'machine-count' | 'machine-twice' }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -104,7 +104,9 @@ export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, Si
   });
   c.attendance.forEach((a, i) => { if (num(a.hours) && (a.hours < 0 || a.hours > 24)) out.push({ path: `attendance.${i}.hours`, code: 'hours' }); });
   c.office.forEach((o, i) => { if (num(o.hours) && (o.hours < 0 || o.hours > 24)) out.push({ path: `office.${i}.hours`, code: 'hours' }); });
-  c.equipment.forEach((e, i) => { if (!(num(e.count) && e.count >= 1)) out.push({ path: `equipment.${i}.count`, code: 'positive' }); if (num(e.hours) && (e.hours < 0 || e.hours > 24)) out.push({ path: `equipment.${i}.hours`, code: 'hours' }); });
+  c.equipment.forEach((e, i) => { if (!(num(e.count) && e.count >= 1)) out.push({ path: `equipment.${i}.count`, code: 'positive' });
+    if (e.machineId && e.count !== 1) out.push({ path: `equipment.${i}.count`, code: 'machine-count' });
+    if (e.machineId && c.equipment.findIndex((x) => x.machineId === e.machineId) !== i) out.push({ path: `equipment.${i}.machineId`, code: 'machine-twice' }); if (num(e.hours) && (e.hours < 0 || e.hours > 24)) out.push({ path: `equipment.${i}.hours`, code: 'hours' }); });
   const t = c.conditions;
   if (num(t.tMax) && num(t.tMin) && t.tMin > t.tMax) out.push({ path: 'conditions.tMin', code: 'range' });
   if (num(t.unsafeFixed) && num(t.unsafeSeen) && t.unsafeFixed > t.unsafeSeen) out.push({ path: 'conditions.unsafeFixed', code: 'range' });

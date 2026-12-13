@@ -101,6 +101,8 @@ export function equipmentRoutes() {
       m.meter = b.value; S.readings.unshift({ machineId: m.id, day: b.day, value: b.value, replaced: !!b.replaced, reason: b.reason ?? null }); return [200, { meter: b.value }];
     }],
     ['POST', /^\/equipment\/assignments\/[^/]+\/end$/, (u, raw) => { const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw); a.to = b.to; a.state = 'ended'; const m = S.machines.find((x) => x.id === a.machineId); m.status = dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((x) => x.machineId === m.id), today: today() }); return [204, null]; }],
+    ['GET', /^\/equipment\/projects\/[^/]+\/machines/, (u) => { const pid = u.split('/')[3].split('?')[0]; const d = new URLSearchParams(u.split('?')[1] ?? '').get('day');
+      return [200, { items: S.machines.filter((m) => S.assignments.some((a) => a.machineId === m.id && a.projectId === pid && a.state !== 'cancelled' && a.from <= d && (a.to ?? '9999-12-31') >= d)).map((m) => ({ id: m.id, code: m.code, name: m.name, machineClass: m.machineClass })) }]; }],
     ['GET', /^\/equipment\/settings\/[^/]+$/, () => [200, { ...S.settings, can: { kinds: S.role === 'manager', permit: S.role === 'hse' } }]],
     ['PUT', /^\/equipment\/settings\/[^/]+$/, (u, raw) => { const b = body(raw); if (b.expectedVersion !== S.settings.version) return problem(409, 'version-conflict', 'Changed meanwhile');
       if (b.certKinds !== undefined && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');

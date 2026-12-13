@@ -496,6 +496,19 @@ export class EquipmentService {
     if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     await this.audit.record(r.db, ctx, { action: 'equipment.rate.amended', objectModule: 'equipment', objectType: 'rate', objectId: rateId, changes: { band: b.band, reason: b.reason.trim() } });
   }
+  /* the machines at a project on a day (for the daily report's machine picker): only those assigned there that day, for one
+     who sees the project */
+  async projectMachines(ctx: RequestContext, projectId: string, d: string) {
+    const db = this.database.tenant(ctx);
+    const p = await db.selectFrom('core_projects').select('legal_entity_id').where('id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+    if (!p) throw notFound();
+    const r = await this.can(ctx, fromBin(p.legal_entity_id), projectId);
+    if (!r.can.view && !r.can.usage) throw denied(`Needs ${P.view}`);
+    const rows = await db.selectFrom('eqp_assignments as a').innerJoin('eqp_machines as m', 'm.id', 'a.machine_id').select(['m.id', 'm.code', 'm.name', 'm.machine_class'])
+      .where('a.project_id', '=', toBin(projectId)).where('a.state', '!=', 'cancelled').where('a.from_day', '<=', d).where((eb) => eb.or([eb('a.to_day', 'is', null), eb('a.to_day', '>=', d)])).orderBy('m.code').limit(500).execute() as Row[];
+    return { items: rows.map((m) => ({ id: fromBin(m.id), code: m.code as string, name: m.name as string, machineClass: m.machine_class as string })) };
+  }
+
   /* the rates of a machine (its own and its class's), for those who hold the rate right on each rate's project; a rate's
      amounts are sensitive, so others see none */
   async machineRates(ctx: RequestContext, machineId: string) {

@@ -37,6 +37,13 @@ const latestDate = () => new Date(Date.now() + 14 * 3600_000).toISOString().slic
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const periodClosed = (lock: string) => new ProblemException(409, 'period-closed', `The period up to ${lock} is closed`, { lock });
 
+/* the lines naming a machine of the register, for equipment to propose their hours (only when there are some) */
+function machineHours(raw: unknown): { equipment?: { machineId: string; work: number; idle: number }[] } {
+  const c = json<DailyReportContent>(raw as never);
+  const lines = (c?.equipment ?? []).filter((e) => e.machineId).map((e) => ({ machineId: e.machineId!, work: Number(e.hours ?? 0), idle: Number(e.idle ?? 0) }));
+  return lines.length ? { equipment: lines } : {};
+}
+
 @Injectable()
 export class SiteService {
   constructor(
@@ -523,7 +530,7 @@ export class SiteService {
       Object.assign(r, set);
       await db.updateTable('site_report_quantities').set({ status: next }).where('report_id', '=', r.id).execute();
       if (next === 'approved') {
-        await this.outbox.publish(db, ctx, { type: 'site.report.approved', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), date: day(r.report_date), number: r.number } });
+        await this.outbox.publish(db, ctx, { type: 'site.report.approved', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), date: day(r.report_date), number: r.number, ...machineHours(r.content) } });
         if ((await this.dayMode(db, fromBin(r.project_id))) === 'unit') await this.publishProgress(ctx, db, r, ret?.actor ?? fromBin(r.author_user_id));
       } else if (next === 'returned') {
         await this.outbox.publish(db, ctx, { type: 'site.report.returned', aggregateType: 'daily-report', aggregateId: fromBin(r.id), payload: { projectId: fromBin(r.project_id), number: r.number, reason: set.return_reason } });
@@ -703,6 +710,9 @@ export class SiteService {
       const r = await this.writable(ctx, trx, id, expectedVersion, me);
       const items = new Map((await this.items(trx, fromBin(r.project_id))).map((i) => [i.id, i]));
       for (const w of content.work) if (w.workItemId && !items.has(w.workItemId)) throw new ProblemException(400, 'validation', 'A work is not in the list of this project', {}, [{ path: 'work', message: w.workItemId }]);
+      /* a line naming a machine of the register is that one machine, named once: refused at save, never fixed up */
+      const machineIssues = content.equipment.flatMap((e, i) => (e.machineId && e.count !== 1 ? [{ path: `equipment.${i}.count`, message: 'machine-count' }] : e.machineId && content.equipment.findIndex((x) => x.machineId === e.machineId) !== i ? [{ path: `equipment.${i}.machineId`, message: 'machine-twice' }] : []));
+      if (machineIssues.length) throw new ProblemException(400, 'validation', 'A line naming a machine counts that one machine, once', {}, machineIssues);
       await this.store(ctx, trx, r, pruneReport(content), me, 'draft');
       return { version: expectedVersion + 1 };
     });

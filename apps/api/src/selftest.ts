@@ -1934,7 +1934,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 /* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
    waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
 async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance'];
+  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance', 'equipment'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -1967,6 +1967,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const grant = (u: string, role: string, project: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'project', id: project }, reason: 'selftest' }, admin);
     await grant(pm, 'project-manager', pA); await grant(rep, 'project-member', pA); await grant(rep2, 'project-member', pA); await grant(sup, 'site-supervisor', pA);
     await grant(planner, 'project-controller', pA); await grant(outsider, 'project-member', pB);
+    /* site × equipment: a machine of the register at the project, named on a line of the first report */
+    const { EquipmentService: SiteEq } = await import('./modules/equipment/public-api');
+    const eqS = app.get(SiteEq);
+    await company.assignRole(sys, { membershipId: mid(pm), roleKey: 'equipment-manager', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    const { id: mSite } = await eqS.saveMachine(ctxOf(pm), null, { legalEntityId: le, code: 'ex-s1', name: 'Site excavator', machineClass: 'excavator', ownership: 'own' });
+    await eqS.assign(ctxOf(pm), mSite, { projectId: pA, from: '2026-01-01' });
     const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message).slice(0, 80); } };
 
     /* the schedule the reports feed */
@@ -1994,7 +2000,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const r1 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-10' })).id;
     const g1 = await site.get(ctxOf(rep), r1);
     const content = { work: [{ id: 'l1', kind: 'crew', workItemId: w1, quantity: 60, hours: 9, foreman: rep, helpers: ['Worker A', 'Worker B'] }, { id: 'l2', kind: 'crew', workItemId: w2, done: true, foreman: 'Ali' }],
-      completed: [], attendance: [{ person: 'Driver' }], office: [], equipment: [{ name: 'Excavator', count: 2, hours: 8 }],
+      completed: [], attendance: [{ person: 'Driver' }], office: [], equipment: [{ name: 'Excavator', count: 2, hours: 8 }, { name: 'EX-S1 · Site excavator', count: 1, hours: 7, idle: 1, machineId: mSite }],
       conditions: { weather: 'clear', tMax: 18, tMin: 6, incidents: 0, nearMiss: 1 }, stoppages: [{ cause: 'client', hours: 2, activityId: a1, note: 'waiting for drawings' }],
       notes: { summary: 'Pouring of block A', tomorrow: 'Block B' }, photos: [] };
     const u1 = await site.update(ctxOf(rep), r1, content as never, g1.version);
@@ -2018,6 +2024,17 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const payload = ev ? (typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload) : null;
     record('site: once approved, the report sends the progress of its activities', d1b.status === 'approved' && !!payload && payload.items.some((i: { activityId: string; percent: number; actualStart: string }) => i.activityId === a1 && i.percent === 60 && i.actualStart === '2026-01-10')
       && payload.items.some((i: { activityId: string; percent: number }) => i.activityId === a2 && i.percent === 100), JSON.stringify(payload?.items ?? null).slice(0, 200));
+    /* site × equipment: the approved report carries its machine lines, and equipment proposes their hours */
+    const evA = await tdb.selectFrom('sys_outbox').select(['payload', 'aggregate_id']).where('event_type', '=', 'site.report.approved').orderBy('occurred_at', 'desc').executeTakeFirst() as { payload: unknown } | undefined;
+    const pa = evA ? (typeof evA.payload === 'string' ? JSON.parse(evA.payload) : evA.payload) as { projectId: string; date: string; equipment?: { machineId: string; work: number; idle: number }[] } : null;
+    const rBad = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-12' })).id;
+    const badCount = await slug(site.update(ctxOf(rep), rBad, { ...content, equipment: [{ name: 'EX-S1', count: 2, hours: 3, machineId: mSite }] } as never, (await site.get(ctxOf(rep), rBad)).version));
+    await site.remove(ctxOf(rep), rBad);
+    const fromRep = pa?.equipment?.length ? await eqS.proposeFromReport(sys, { projectId: pa.projectId, reportId: r1, date: pa.date, lines: pa.equipment, actorId: null }) : { proposed: 0 };
+    const mUse = (await eqS.machine(ctxOf(pm), mSite)).usage;
+    record('site × equipment: an approved report sends only its lines naming a machine; equipment proposes their hours; a machine line counting more than one is refused at save',
+      pa?.equipment?.length === 1 && pa.equipment[0]!.machineId === mSite && pa.equipment[0]!.work === 7 && fromRep.proposed === 1 && mUse.some((u) => u.state === 'proposed' && u.source === 'daily-report' && u.work === 7 && u.idle === 1) && badCount === 'validation',
+      JSON.stringify({ eq: pa?.equipment, fromRep, badCount, use: mUse.map((u) => `${u.work}:${u.state}:${u.source}`) }));
     /* ADR-089 (the owner, 1405/09/15): the report proposes; project controls approves before the schedule changes */
     const proposed = payload ? await schedule.proposeProgress(sys, pA, payload.reportDate, payload.items, sup, 'site', payload.ref ?? null) : 'none';
     const waiting = await schedule.proposals(ctxOf(planner), pA);
