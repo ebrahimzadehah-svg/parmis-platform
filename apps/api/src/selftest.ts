@@ -5833,6 +5833,20 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
       st.certKinds.join('|') === 'Lifting inspection|Insurance' && st.permitMaxDays === 10 && mgrDays === 'permission-denied' && unlisted === 'validation'
         && cr3Card.certificates.some((c) => c.kind === 'Lifting inspection' && c.validUntil === '2028-01-31' && c.state === 'valid') && longPermit === 'validation',
       JSON.stringify({ kinds: st.certKinds, days: st.permitMaxDays, mgrDays, unlisted, longPermit }));
+    /* EQP2-01, 02 (audit): a free-text certificate from before the list stays renewable as its own kind and the renewal
+       lifts the block; above 30 days HSE says why */
+    await eq.saveSettings(ctxOf(mgr), le, { certKinds: [], expectedVersion: 2 });
+    const { id: cr4 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-04', name: 'Crane 4', machineClass: 'crane', ownership: 'own' });
+    await eq.saveCertificate(ctxOf(mgr), cr4, { kind: 'Hook test', validUntil: '2026-02-01' });
+    await eq.saveSettings(ctxOf(mgr), le, { certKinds: ['Lifting inspection', 'Insurance'], expectedVersion: 3 });
+    await eq.saveCertificate(ctxOf(mgr), cr4, { kind: 'hook TEST', validUntil: '2028-02-01' });
+    const cr4State = (await eq.machines(ctxOf(mgr))).items.find((x) => x.id === cr4)?.certificate;
+    const cr4Kinds = (await eq.machine(ctxOf(mgr), cr4)).certificates.map((c) => `${c.kind}:${c.state}`).sort().join(',');
+    const noReason = await slug(eq.saveSettings(ctxOf(hse), le, { permitMaxDays: 45, expectedVersion: 4 }));
+    await eq.saveSettings(ctxOf(hse), le, { permitMaxDays: 45, reason: 'Inspections booked six weeks out this winter', expectedVersion: 4 });
+    record('equipment (internal audit EQP2-01, EQP2-02): a free-text certificate from before the list is renewed as its own kind and the block lifts; a permission limit above 30 days needs its reason',
+      cr4State === 'valid' && cr4Kinds === 'Hook test:superseded,Hook test:valid' && noReason === 'validation' && (await eq.settings(ctxOf(hse), le)).permitMaxDays === 45,
+      JSON.stringify({ cr4State, cr4Kinds, noReason }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

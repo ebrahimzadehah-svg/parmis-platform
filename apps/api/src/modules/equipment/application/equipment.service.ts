@@ -92,21 +92,25 @@ export class EquipmentService {
     return { ...(await this.settingsRow(r.db, le)), can: { kinds: r.can.manage, permit: r.can.permit } };
   }
   /* the equipment manager keeps the list of certificate kinds; the HSE officer the longest permission (1 to 90 days) */
-  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; expectedVersion: number }) {
+  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; reason?: string | null; expectedVersion: number }) {
     const r = await this.can(ctx, le, null);
     if (b.certKinds !== undefined && !r.can.manage) throw denied(`Needs ${P.manage}`);
     if (b.permitMaxDays !== undefined && !r.can.permit) throw denied(`Needs ${P.permit}`);
     /* duplicates (in any case) merged, the first spelling kept */
     const kinds = b.certKinds === undefined ? undefined : b.certKinds.map((k) => k.trim()).filter(Boolean).filter((k, i, all) => all.findIndex((y) => y.toLowerCase() === k.toLowerCase()) === i);
     if (b.permitMaxDays !== undefined && !(Number.isInteger(b.permitMaxDays) && b.permitMaxDays >= 1 && b.permitMaxDays <= 90)) throw invalid('permitMaxDays', 'range', 'Between 1 and 90 days');
+    /* EQP2-02: the one who grants permissions sets their longest; above the default 30 days he says why (kept in the audit) */
+    if (b.permitMaxDays !== undefined && b.permitMaxDays > PERMIT_MAX_DAYS && (b.reason?.trim().length ?? 0) < 10) throw invalid('reason', 'required', `Above ${PERMIT_MAX_DAYS} days, say why (at least 10 characters)`);
     const cur = await r.db.selectFrom('eqp_settings').select(['id', 'version']).where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
     if ((cur ? Number(cur.version) : 0) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
-    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+    /* EQP2-04: two first saves at once: the second is told to reload, not a server error */
+    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute()
+      .catch((e: { code?: string }) => { if (e?.code === 'ER_DUP_ENTRY') throw conflict('version-conflict', 'Changed meanwhile; reload'); throw e; });
     else {
       const u = await r.db.updateTable('eqp_settings').set((eb) => ({ ...(kinds !== undefined ? { cert_kinds: JSON.stringify(kinds) } : {}), ...(b.permitMaxDays !== undefined ? { permit_max_days: b.permitMaxDays } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     }
-    await this.audit.record(r.db, ctx, { action: 'equipment.settings.saved', objectModule: 'equipment', objectType: 'settings', objectId: le, changes: { certKinds: kinds, permitMaxDays: b.permitMaxDays } });
+    await this.audit.record(r.db, ctx, { action: 'equipment.settings.saved', objectModule: 'equipment', objectType: 'settings', objectId: le, changes: { certKinds: kinds, permitMaxDays: b.permitMaxDays, reason: b.reason?.trim() || null } });
   }
 
   /* ---------------------------------------------------------------- the register */
@@ -389,8 +393,15 @@ export class EquipmentService {
     const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'manage');
     if (b.issuedOn && b.issuedOn > b.validUntil) throw invalid('validUntil', 'order', 'Valid until comes after the issue');
     /* a company that keeps a list of kinds takes only those (spelled as listed), so a renewal always supersedes */
+    /* EQP2-01: ...and a kind this machine already holds stays renewable as spelled there (a free-text certificate from before
+       the list, or a kind since dropped from it), so a renewal always supersedes */
     const kinds = (await this.settingsRow(r.db, fromBin(m.legal_entity_id))).certKinds;
-    if (kinds.length) { const k = kinds.find((x) => x.toLowerCase() === b.kind.trim().toLowerCase()); if (!k) throw invalid('kind', 'not-listed', 'A certificate kind of the company list'); b = { ...b, kind: k }; }
+    if (kinds.length) {
+      const held = (await r.db.selectFrom('eqp_certificates').select('kind').where('machine_id', '=', m.id).execute() as Row[]).map((x) => String(x.kind));
+      const k = [...held, ...kinds].reverse().find((x) => x.toLowerCase() === b.kind.trim().toLowerCase());
+      if (!k) throw invalid('kind', 'not-listed', 'A certificate kind of the company list, or one this machine already holds');
+      b = { ...b, kind: held.find((x) => x.toLowerCase() === k.toLowerCase()) ?? k };
+    }
     const id = uuidv7();
     await r.db.insertInto('eqp_certificates').values({ id: toBin(id), machine_id: m.id, kind: b.kind.trim(), reference: b.reference?.trim() || null, issued_on: b.issuedOn || null, valid_until: b.validUntil, issuer: b.issuer?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
     /* EQP-03: a valid certificate ends the safety permission */

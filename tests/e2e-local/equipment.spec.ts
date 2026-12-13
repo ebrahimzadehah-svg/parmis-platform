@@ -224,3 +224,33 @@ test('settings: a list of certificate kinds, and the longest permission set by H
   await expect(dlg.getByRole('alert').first()).toBeVisible();
   await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
 });
+
+/* EQP2-01 (audit): a certificate written before the list, in another spelling, is renewed as its own kind and lifts the block */
+test('a free-text certificate is renewed after a list of kinds is set, and the block lifts', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  await page.getByRole('dialog').locator('[data-cert-kinds]').fill('Lifting inspection');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.goto('/?lang=en#/equipment/m-cr');
+  await expect(page.locator('[data-cert-expired]')).toBeVisible();
+  await page.locator('[data-certificate="بازرسی فنی بالابر"] [data-renew-cert]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByLabel('Kind')).toHaveValue('بازرسی فنی بالابر');
+  await dlg.getByLabel('Valid until').fill('2027-12-31');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-cert-expired]')).toHaveCount(0);
+});
+
+/* EQP2-02 (audit): above 30 days HSE says why */
+test('a permission limit above 30 days needs a reason', async ({ page, request, baseURL }) => {
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'hse' } });
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Longest safety permission (days)').fill('45');
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dlg.getByLabel('Why more than 30 days?').fill('Inspections booked six weeks out this winter');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
+});

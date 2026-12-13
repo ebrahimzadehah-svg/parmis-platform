@@ -108,7 +108,7 @@ export function MachinePage({ id }: { id: string }) {
   const E = t.eqp;
   const r = useResource((signal) => api<Card>('GET', `/equipment/machines/${id}`, { signal }), [id], ['equipment']);
   const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
-  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { close: Card['workOrders'][number] }>(null);
+  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { renew: string } | { close: Card['workOrders'][number] }>(null);
   const m = r.data?.machine;
   return (
     <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
@@ -134,7 +134,7 @@ export function MachinePage({ id }: { id: string }) {
               <Panel flush title={E.certificates} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => setDlg('cert')} data-add-cert><Plus className="size-3.5" />{E.addCert}</Button> : undefined}>
                 {c.certificates.length === 0 ? <EmptyState icon={<ShieldCheck className="size-5" />} title={E.noCert} /> : (
                   <ul className="divide-y divide-line text-sm" data-certificates>{c.certificates.map((x) => (
-                    <li key={x.id} className="flex items-center justify-between gap-2 px-4 py-2" data-certificate={x.kind}><span>{x.kind}{x.reference && <span className="ms-2 text-2xs text-fg-2"> · <bdi dir="ltr">{x.reference}</bdi></span>}</span><span className="flex items-center gap-2"><span className="num text-xs">{fmt.date(x.validUntil)}</span><Badge tone={CERT_TONE[x.state]}>{E.certStates[x.state]}</Badge></span></li>))}</ul>
+                    <li key={x.id} className="flex items-center justify-between gap-2 px-4 py-2" data-certificate={x.kind}><span>{x.kind}{x.reference && <span className="ms-2 text-2xs text-fg-2"> · <bdi dir="ltr">{x.reference}</bdi></span>}</span><span className="flex items-center gap-2"><span className="num text-xs">{fmt.date(x.validUntil)}</span><Badge tone={CERT_TONE[x.state]}>{E.certStates[x.state]}</Badge>{c.can.manage && x.state !== 'superseded' && <Button size="sm" variant="ghost" onClick={() => setDlg({ renew: x.kind })} data-renew-cert>{E.renew}</Button>}</span></li>))}</ul>
                 )}
               </Panel>
               <Panel flush title={E.plans} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => setDlg('plan')} data-add-plan><Plus className="size-3.5" />{E.addPlan}</Button> : undefined}>
@@ -156,7 +156,7 @@ export function MachinePage({ id }: { id: string }) {
                 </table></div>
               )}
             </Panel>
-            {c.can.rate && <RatesPanel machine={c.machine} onNew={() => setDlg('rate')} onHire={() => setDlg('hire')} onAmend={(x) => setDlg({ amend: x })} />}
+            {<RatesPanel can={c.can.rate} machine={c.machine} onNew={() => setDlg('rate')} onHire={() => setDlg('hire')} onAmend={(x) => setDlg({ amend: x })} />}
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <Panel flush title={E.workOrders}>
                 {c.workOrders.length === 0 ? <EmptyState icon={<Wrench className="size-5" />} title={E.noWo} /> : (
@@ -177,7 +177,7 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'assign' && places.data && <AssignDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
             {dlg === 'usage' && active && <UsageDialog machineId={id} projectId={active.projectId} onClose={() => setDlg(null)} />}
             {dlg === 'meter' && <MeterDialog machine={c.machine} onClose={() => setDlg(null)} />}
-            {dlg === 'cert' && <CertDialog machineId={id} le={c.machine.legalEntityId} onClose={() => setDlg(null)} />}
+            {dlg === 'cert' && <CertDialog machineId={id} le={c.machine.legalEntityId} held={c.certificates.map((x) => x.kind)} onClose={() => setDlg(null)} />}
             {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
             {dlg === 'permit' && <PermitDialog machineId={id} le={c.machine.legalEntityId} onClose={() => setDlg(null)} />}
@@ -185,6 +185,7 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'hire' && places.data && <HireDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
             {dlg && typeof dlg === 'object' && 'amend' in dlg && <AmendDialog rate={dlg.amend} onClose={() => setDlg(null)} />}
             {dlg === 'end' && active && <EndDialog assignmentId={active.id} from={active.from} onClose={() => setDlg(null)} />}
+            {dlg && typeof dlg === 'object' && 'renew' in dlg && <CertDialog machineId={id} le={c.machine.legalEntityId} held={c.certificates.map((x) => x.kind)} preset={dlg.renew} onClose={() => setDlg(null)} />}
             {dlg && typeof dlg === 'object' && 'close' in dlg && <CloseWoDialog wo={dlg.close} onClose={() => setDlg(null)} />}
           </>);
         }}</Loaded>
@@ -246,12 +247,14 @@ function MeterDialog({ machine, onClose }: { machine: Machine; onClose: () => vo
   );
 }
 
-function CertDialog({ machineId, le, onClose }: { machineId: string; le: string; onClose: () => void }) {
+function CertDialog({ machineId, le, held, preset, onClose }: { machineId: string; le: string; held: string[]; preset?: string; onClose: () => void }) {
   const st = useResource((signal) => api<Settings>('GET', `/equipment/settings/${le}`, { signal }), [le], ['equipment']);
-  const kinds = st.data?.certKinds ?? [];
+  /* EQP2-01: the company list, and the kinds this machine already holds (renewable as spelled there) */
+  const listed = st.data?.certKinds ?? [];
+  const kinds = listed.length ? [...new Map([...held, ...listed].map((k) => [k.toLowerCase(), k])).values()] : [];
   const { t } = useT();
   const E = t.eqp;
-  const [kind, setKind] = useState(''); const [ref, setRef] = useState(''); const [until, setUntil] = useState('');
+  const [kind, setKind] = useState(preset ?? ''); const [ref, setRef] = useState(''); const [until, setUntil] = useState('');
   const s = useSubmit();
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.addCert} submitLabel={t.common.save} canSubmit={!!kind.trim() && !!until}
@@ -356,13 +359,15 @@ function UsageDecision({ u }: { u: Card['usage'][number] }) {
 
 /* the internal hire rates of the machine (its own, or its class's), approved by someone other than their author; an
    approved rate is amended from a day, never edited */
-function RatesPanel({ machine, onNew, onHire, onAmend }: { machine: Machine; onNew: () => void; onHire: () => void; onAmend: (r: Rate) => void }) {
+function RatesPanel({ can, machine, onNew, onHire, onAmend }: { can: boolean; machine: Machine; onNew: () => void; onHire: () => void; onAmend: (r: Rate) => void }) {
   const { t, fmt } = useT();
   const E = t.eqp;
   const r = useResource((signal) => api<{ items: Rate[] }>('GET', `/equipment/machines/${machine.id}/rates`, { signal }), [machine.id], ['equipment']);
   const [err, setErr] = useState<string | null>(null);
   const approve = async (x: Rate) => { setErr(null); try { await api('POST', `/equipment/rates/${x.id}/approve`, { body: { expectedVersion: x.version } }); invalidate('equipment'); } catch (e) { setErr((e as Error).message); } };
   const items = r.data?.items ?? [];
+  /* EQP2-03: the rate right may be held on one project only: the server returns the rates one may read */
+  if (!can && !items.length) return null;
   return (
     <Panel flush title={E.rates} className="mt-4" actions={<span className="flex gap-1"><Button size="sm" variant="secondary" onClick={onHire} data-hire>{E.hire}</Button><Button size="sm" onClick={onNew} data-new-rate><Plus className="size-3.5" />{E.newRate}</Button></span>}>
       {err && <p className="px-4 pt-2 text-sm text-danger" role="alert">{err}</p>}
@@ -464,17 +469,18 @@ function SettingsDialog({ entities, onClose }: { entities: { id: string; name: s
 function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entities: { id: string; name: string }[]; setLe: (v: string) => void; st: Settings; onClose: () => void }) {
     const { t } = useT();
     const E = t.eqp;
-    const [kinds, setKinds] = useState(st.certKinds.join('\n')); const [days, setDays] = useState(String(st.permitMaxDays));
+    const [kinds, setKinds] = useState(st.certKinds.join('\n')); const [days, setDays] = useState(String(st.permitMaxDays)); const [reason, setReason] = useState('');
     const d = Number(days);
     return (
-      <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90)}
-        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean) } : {}), ...(st.can.permit ? { permitMaxDays: d } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
+      <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90 && (d <= 30 || reason.trim().length >= 10))}
+        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean) } : {}), ...(st.can.permit ? { permitMaxDays: d, reason: d > 30 ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
         {entities.length > 1 && <SelectField label={E.entity} value={le} onChange={setLe} options={entities.map((e) => ({ value: e.id, label: e.name }))} />}
         {st.can.kinds && <label className="block text-sm"><span className="mb-1 block font-medium">{E.certKinds}</span>
           <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={kinds} onChange={(e) => setKinds(e.target.value)} data-cert-kinds />
           <span className="mt-1 block text-2xs text-fg-2">{E.certKindsHelp}</span></label>}
         {st.can.permit ? <TextField label={E.permitMaxDays} value={days} onChange={setDays} inputMode="numeric" dir="ltr" hint={E.permitMaxHelp} />
           : <p className="text-sm text-fg-2">{fill(E.permitMaxIs, { n: String(st.permitMaxDays) })}</p>}
+        {st.can.permit && d > 30 && <TextField label={E.permitMaxReason} value={reason} onChange={setReason} maxLength={500} hint={E.permitMaxReasonHelp} />}
       </FormDialog>
     );
 }
