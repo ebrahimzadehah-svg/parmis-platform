@@ -640,9 +640,12 @@ export class EquipmentService {
       const fmt = (x: number) => Math.abs(x).toFixed(dp);
       const posted: { machine: string; project: string; amount: string; seq: number; date: string }[] = [];
       const unrated: { machine: string; project: string }[] = [];
+      /* finance's review: a project of another entity would be an intercompany charge, not an internal hire: listed, never posted */
+      const foreign: { machine: string; project: string }[] = [];
       let unchanged = 0;
       for (const [, { machine: m, projectId }] of [...pairs].sort(([a], [z]) => a.localeCompare(z))) {
-        const proj = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', projectId).executeTakeFirst() as Row | undefined;
+        const proj = await trx.selectFrom('core_projects').select(['code', 'name', 'legal_entity_id']).where('id', '=', projectId).executeTakeFirst() as Row | undefined;
+        if (!proj || Buffer.compare(proj.legal_entity_id, m.legal_entity_id) !== 0) { foreign.push({ machine: String(m.code), project: String(proj?.code ?? '') }); continue; }
         const h = await this.computeHire(trx, m, fromBin(projectId), per.startsOn, per.endsOn, dp);
         if (!h.rate) { unrated.push({ machine: String(m.code), project: String(proj?.code ?? '') }); continue; }
         const mine = prior.filter((x) => Buffer.compare(x.machine_id, m.id) === 0 && Buffer.compare(x.project_id, projectId) === 0);
@@ -672,7 +675,7 @@ export class EquipmentService {
         await trx.insertInto('eqp_hire_postings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), period_start: per.startsOn, period_end: per.endsOn, machine_id: m.id, project_id: projectId, seq, amount: diff.toFixed(4), source_key: sourceKey, voucher_id: voucherId ? toBin(voucherId) : null, posted_on: date!, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       }
       if (!b.dryRun && posted.length) await this.audit.record(trx, ctx, { action: 'equipment.hire.posted', objectModule: 'equipment', objectType: 'legal-entity', objectId: le, changes: { period: per.startsOn, posted, unrated } });
-      return { period: per, date, currency: String(book.currency ?? ''), posted, unrated, unchanged, dryRun: !!b.dryRun };
+      return { period: per, date, currency: String(book.currency ?? ''), posted, unrated, foreign, unchanged, dryRun: !!b.dryRun };
     });
   }
 

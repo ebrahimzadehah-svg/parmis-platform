@@ -423,7 +423,7 @@ function RateDialog({ machine, places, onClose }: { machine: Machine; places: Pl
       <div className="grid gap-2 sm:grid-cols-2">
         <SelectField label={E.rateUnit} value={unit} onChange={setUnit} options={(['hour', 'day', 'month'] as const).map((u) => ({ value: u, label: (E.rateUnits as Record<string, string>)[u] }))} />
         <TextField label={E.rateFrom} type="date" value={from} onChange={setFrom} dir="ltr" />
-        <TextField label={E.rateAmount} value={rate} onChange={setRate} inputMode="text" dir="ltr" />
+        <TextField label={E.rateAmount} value={rate} onChange={setRate} inputMode="text" dir="ltr" hint={E.rateCurrency} />
         <TextField label={E.idlePct} value={idle} onChange={setIdle} inputMode="text" dir="ltr" hint={E.idleHint} />
       </div>
       <TextField label={E.minimumUnits} value={min} onChange={setMin} inputMode="numeric" dir="ltr" optional hint={E.minimumHint} />
@@ -506,7 +506,7 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
 
 /* the monthly internal hire (ADR-095): for the accounting period of a date, each machine's hire to each project at its
    approved rate, posted to finance as the difference from what was posted before; a preview first */
-interface HireRun { period: { startsOn: string; endsOn: string; open: boolean }; date: string | null; currency: string; posted: { machine: string; project: string; amount: string; seq: number; date: string }[]; unrated: { machine: string; project: string }[]; unchanged: number; dryRun: boolean }
+interface HireRun { period: { startsOn: string; endsOn: string; open: boolean }; date: string | null; currency: string; posted: { machine: string; project: string; amount: string; seq: number; date: string }[]; unrated: { machine: string; project: string }[]; foreign?: { machine: string; project: string }[]; unchanged: number; dryRun: boolean }
 function HireRunDialog({ entities, onClose }: { entities: { id: string; name: string }[]; onClose: () => void }) {
   const { t, fmt } = useT();
   const E = t.eqp;
@@ -531,6 +531,7 @@ function HireRunDialog({ entities, onClose }: { entities: { id: string; name: st
           )}
           {!res.dryRun && res.posted.length > 0 && <p className="mt-2 text-success" data-hire-posted>{E.hirePosted}</p>}
           {res.unchanged > 0 && <p className="mt-1 text-2xs text-fg-2">{fill(E.unchanged, { n: String(res.unchanged) })}</p>}
+          {(res.foreign?.length ?? 0) > 0 && <p className="mt-1 text-2xs text-warning" data-hire-foreign>{fill(E.foreignProjects, { m: res.foreign!.map((x) => `${x.machine} (${x.project})`).join('، ') })}</p>}
           {res.unrated.length > 0 && <p className="mt-1 text-2xs text-warning" data-hire-unrated-list>{fill(E.unratedMachines, { m: res.unrated.map((x) => `${x.machine} (${x.project})`).join('، ') })}</p>}
         </div>
       )}
