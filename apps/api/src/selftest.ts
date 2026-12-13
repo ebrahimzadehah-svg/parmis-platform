@@ -6032,6 +6032,14 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment (internal audit E07-01..03): a stopped machine takes no work hours that day (down hours yes); a second critical failure joins the open work order; the check is dated the company\'s local day',
       workOnStop === 'machine-down' && downOnStop === 'ok' && again2.workOrder === stopped.workOrder && exOpen === 1 && exAfter.inspections[0]?.day === tIR,
       JSON.stringify({ workOnStop, downOnStop, again: again2.workOrder, first: stopped.workOrder, exOpen, day: exAfter.inspections[0]?.day, tIR }));
+    /* E07-04: with the daily check required, EX-07 takes no work hours until a check that did not stop it */
+    await eq.saveSettings(ctxOf(mgr), le, { requireCheck: true, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
+    const noCheck = await slug(eq.recordUsage(ctxOf(rec), ex7, { projectId: pB, day: tIR, work: 4 }));
+    await eq.inspect(ctxOf(rec), ex7, { answers: [{ itemId: 'brakes', ok: true }, { itemId: 'lights', ok: false, note: 'left lamp out' }] });
+    const afterCheck = await slug(eq.recordUsage(ctxOf(rec), ex7, { projectId: pB, day: tIR, work: 4 }));
+    await eq.saveSettings(ctxOf(mgr), le, { requireCheck: false, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
+    record('equipment (internal audit E07-04): where the company requires the daily check, work hours wait for a check that day that did not stop the machine (a minor defect is enough)',
+      noCheck === 'no-check' && afterCheck === 'ok', JSON.stringify({ noCheck, afterCheck }));
     /* E-10: fuel fill to fill against the norm (18 l/h): 160 l over 10 h is 16; 300 l over 10 h is 30, flagged; a meter
        below the last fill is refused */
     const { id: exF } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-f1', name: 'Fuel excavator', machineClass: 'excavator', ownership: 'own', fuelNorm: 18 });

@@ -342,3 +342,21 @@ test('fuel fills are rated against the norm, and a meter going back is refused',
   await fill('2026-12-06', '50', '1200');
   await expect(page.getByRole('dialog').getByRole('alert').first()).toBeVisible();
 });
+
+/* E07-04: a company that requires the daily check refuses work hours on a day without one */
+test('with the daily check required, work hours need a check that day', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  const st = page.getByRole('dialog');
+  await st.locator('[data-require-check]').check();
+  await st.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-assign]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Assign to a project' }).click();
+  await page.locator('[data-record-usage]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Work (h)').fill('8');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByRole('alert').first()).toBeVisible();
+});

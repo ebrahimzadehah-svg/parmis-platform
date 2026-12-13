@@ -76,6 +76,11 @@ export class EquipmentService {
     return localDay(this.countries.get(k));
   }
 
+  /* E07-04: where the company requires it, work hours need a check that day that did not stop the machine */
+  private async checkedOn(db: Kysely<any>, m: Row, d: string) {
+    if (!(await this.settingsRow(db, fromBin(m.legal_entity_id))).requireCheck) return true;
+    return !!(await db.selectFrom('eqp_inspections').select('id').where('machine_id', '=', m.id).where('day', '=', d).where('result', '!=', 'critical').executeTakeFirst());
+  }
   /* E07-01: the machine was down that day (a corrective work order open on it) */
   private async downOn(db: Kysely<any>, machineId: Buffer, d: string) {
     const w = await db.selectFrom('eqp_work_orders').select('id').where('machine_id', '=', machineId).where('kind', '=', 'corrective').where('opened_on', '<=', d).where((eb) => eb.or([eb('closed_on', 'is', null), eb('closed_on', '>', d)])).executeTakeFirst();
@@ -101,7 +106,7 @@ export class EquipmentService {
   /* ---------------------------------------------------------------- settings per legal entity */
   private async settingsRow(db: Kysely<any>, le: string) {
     const x = await db.selectFrom('eqp_settings').selectAll().where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
-    return { certKinds: x ? json<string[]>(x.cert_kinds, []) : [], permitMaxDays: x ? Number(x.permit_max_days) : PERMIT_MAX_DAYS, checklists: x ? json<Record<string, InspectionItem[]>>(x.checklists, {}) : {}, version: x ? Number(x.version) : 0 };
+    return { certKinds: x ? json<string[]>(x.cert_kinds, []) : [], permitMaxDays: x ? Number(x.permit_max_days) : PERMIT_MAX_DAYS, checklists: x ? json<Record<string, InspectionItem[]>>(x.checklists, {}) : {}, requireCheck: x ? Boolean(x.require_check) : false, version: x ? Number(x.version) : 0 };
   }
   async settings(ctx: RequestContext, le: string) {
     const r = await this.can(ctx, le, null);
@@ -109,9 +114,9 @@ export class EquipmentService {
     return { ...(await this.settingsRow(r.db, le)), can: { kinds: r.can.manage, permit: r.can.permit } };
   }
   /* the equipment manager keeps the list of certificate kinds; the HSE officer the longest permission (1 to 90 days) */
-  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; reason?: string | null; checklists?: Record<string, InspectionItem[]>; expectedVersion: number }) {
+  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; reason?: string | null; checklists?: Record<string, InspectionItem[]>; requireCheck?: boolean; expectedVersion: number }) {
     const r = await this.can(ctx, le, null);
-    if ((b.certKinds !== undefined || b.checklists !== undefined) && !r.can.manage) throw denied(`Needs ${P.manage}`);
+    if ((b.certKinds !== undefined || b.checklists !== undefined || b.requireCheck !== undefined) && !r.can.manage) throw denied(`Needs ${P.manage}`);
     /* E-07: a checklist per machine class (its key, lower case), items with unique ids and a text */
     const lists = b.checklists === undefined ? undefined : Object.fromEntries(Object.entries(b.checklists).map(([k, v]) => [k.trim().toLowerCase(), v.map((i) => ({ id: i.id.trim(), text: i.text.trim(), critical: !!i.critical }))]).filter(([k]) => !!k));
     if (lists) for (const [k, v] of Object.entries(lists) as [string, InspectionItem[]][]) {
@@ -126,10 +131,10 @@ export class EquipmentService {
     const cur = await r.db.selectFrom('eqp_settings').select(['id', 'version']).where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
     if ((cur ? Number(cur.version) : 0) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
     /* EQP2-04: two first saves at once: the second is told to reload, not a server error */
-    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, checklists: JSON.stringify(lists ?? {}), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute()
+    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, checklists: JSON.stringify(lists ?? {}), require_check: b.requireCheck ?? false, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute()
       .catch((e: { code?: string }) => { if (e?.code === 'ER_DUP_ENTRY') throw conflict('version-conflict', 'Changed meanwhile; reload'); throw e; });
     else {
-      const u = await r.db.updateTable('eqp_settings').set((eb) => ({ ...(kinds !== undefined ? { cert_kinds: JSON.stringify(kinds) } : {}), ...(b.permitMaxDays !== undefined ? { permit_max_days: b.permitMaxDays } : {}), ...(lists !== undefined ? { checklists: JSON.stringify(lists) } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion).executeTakeFirst();
+      const u = await r.db.updateTable('eqp_settings').set((eb) => ({ ...(kinds !== undefined ? { cert_kinds: JSON.stringify(kinds) } : {}), ...(b.permitMaxDays !== undefined ? { permit_max_days: b.permitMaxDays } : {}), ...(lists !== undefined ? { checklists: JSON.stringify(lists) } : {}), ...(b.requireCheck !== undefined ? { require_check: b.requireCheck } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     }
     await this.audit.record(r.db, ctx, { action: 'equipment.settings.saved', objectModule: 'equipment', objectType: 'settings', objectId: le, changes: { certKinds: kinds, permitMaxDays: b.permitMaxDays, reason: b.reason?.trim() || null } });
@@ -342,6 +347,7 @@ export class EquipmentService {
       const certsU = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
       if (this.blockedOn(m, certsU, b.day).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
       /* E07-01: no work on a day the machine was stopped (down hours stay allowed) */
+      if (Number(b.work) > 0 && !(await this.checkedOn(trx, m, b.day))) throw conflict('no-check', 'The company requires the daily check before work hours: no passing check that day', ['no-check']);
       if (Number(b.work) > 0 && await this.downOn(trx, m.id, b.day)) throw conflict('machine-down', 'The machine was stopped that day (an open corrective work order): only down hours', ['machine-down']);
       const same = await trx.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', b.day)/* only accepted hours count: a proposal is checked when accepted, a withdrawn or replaced line is not hours */ .where('state', '=', 'accepted').execute() as Row[];
       const db = doubleBooking(same.map((u) => ({ day: day(u.day)!, hours: n(u.work_hours) + n(u.idle_hours) + n(u.down_hours) })), { day: b.day, hours: total }, !!b.splitReason?.trim());
@@ -408,6 +414,7 @@ export class EquipmentService {
         if (!there) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
         const certs = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
         if (this.blockedOn(m, certs, d).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
+        if (n(u.work_hours) > 0 && !(await this.checkedOn(trx, m, d))) throw conflict('no-check', 'The company requires the daily check before work hours: no passing check that day', ['no-check']);
         if (n(u.work_hours) > 0 && await this.downOn(trx, m.id, d)) throw conflict('machine-down', 'The machine was stopped that day (an open corrective work order): these hours cannot be accepted', ['machine-down']);
         const same = await trx.selectFrom('eqp_usage').select(['id', 'source_ref', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', d).where('state', '=', 'accepted').where('id', '!=', u.id).execute() as Row[];
         /* DR-02: an earlier accepted line of the same report and machine is replaced by its correction */

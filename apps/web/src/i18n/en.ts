@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    'no-check': 'No passing daily check that day: the company requires one before work hours.',
     'machine-down': 'The machine is down for repair: close its work order first.',
     'certificate-expired': 'A certificate of this machine has expired: renew it, or the HSE officer records a safety permission.', 'assigned': 'The machine is assigned elsewhere over these dates.', 'double-booked': 'This machine already has hours that day: split them with a reason.', 'over-day': 'More than 24 hours in a day.', 'not-assigned': 'The machine was not assigned to this project that day.', 'meter-backwards': 'A meter never goes back, unless it was replaced.',
     'over-return': 'More than is left to return on that line.', 'future-date': 'A stock document is not dated in the future.', 'backdated': 'Dated before the last move of its items: date it on or after that day.', 'returned': 'Part of it was returned: reverse the return first.', 'stock-held': 'A warehouse that holds stock stays in its project: transfer the stock first.', 'over-order': 'More than is left to receive on the order.',
@@ -687,6 +688,7 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   eqp: {
+    requireCheck: 'Work hours need the daily check', requireCheckHelp: 'A machine takes work hours only on a day with a check that did not stop it.', 
     model: 'Model', 
     editMachine: 'Edit', recordFuel: 'Record fuel', fuel: 'Fuel', fuelNormIs: 'norm {n} l/h', fuelSource: 'From', fuelSources: { tank: 'Site tank', station: 'Fuel station', supplier: 'Supplier delivery' }, litres: 'Litres', litresPerHour: 'l/h', aboveNorm: 'above the norm', meterAtFill: 'Meter at the fill', meterAtFillHint: 'Fill the tank each time: the litres then cover the hours since the last fill.', fuelCost: 'Cost', fuelNorm: 'Fuel norm (l/h)', fuelNormHint: 'Above it by more than 30%, a fill is flagged.', 
     checkFinished: 'Done', 

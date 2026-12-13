@@ -79,6 +79,7 @@ export function equipmentRoutes() {
       const total = b.work + (b.idle ?? 0) + (b.down ?? 0);
       if (!S.assignments.some((a) => a.machineId === m.id && a.projectId === b.projectId && a.from <= b.day && (a.to ?? '9999') >= b.day)) return problem(409, 'not-assigned', 'Not assigned', ['not-assigned']);
       const same = S.usage.filter((x) => x.machineId === m.id && x.day === b.day && x.state === 'accepted').map((x) => ({ day: x.day, hours: x.work + x.idle + x.down }));
+      if (S.settings.requireCheck && b.work > 0 && !S.inspections.some((x) => x.machineId === m.id && x.day === b.day && x.result !== 'critical')) return problem(409, 'no-check', 'No passing daily check that day', ['no-check']);
       const d = dom.doubleBooking(same, { day: b.day, hours: total }, !!b.splitReason);
       if (d) return problem(409, d, d, [d]);
       const x = { id: nid('u'), machineId: m.id, projectId: b.projectId, day: b.day, work: b.work, idle: b.idle ?? 0, down: b.down ?? 0, state: 'accepted', source: 'entered', splitReason: b.splitReason ?? null };
@@ -140,7 +141,7 @@ export function equipmentRoutes() {
       if (b.certKinds !== undefined && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
       if (b.permitMaxDays !== undefined && S.role !== 'hse') return problem(403, 'permission-denied', 'Needs equipment.safety.permit');
       if (b.permitMaxDays !== undefined && b.permitMaxDays > 30 && (b.reason ?? '').trim().length < 10) return problem(400, 'validation', 'Above 30 days, say why');
-      if (b.certKinds !== undefined) S.settings.certKinds = b.certKinds; if (b.checklists !== undefined) S.settings.checklists = b.checklists; if (b.permitMaxDays !== undefined) S.settings.permitMaxDays = b.permitMaxDays; S.settings.version += 1; return [204, null]; }],
+      if (b.certKinds !== undefined) S.settings.certKinds = b.certKinds; if (b.checklists !== undefined) S.settings.checklists = b.checklists; if (b.requireCheck !== undefined) S.settings.requireCheck = b.requireCheck; if (b.permitMaxDays !== undefined) S.settings.permitMaxDays = b.permitMaxDays; S.settings.version += 1; return [204, null]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw);
       if (S.settings.certKinds.length) { const held = S.certs.filter((c) => c.machineId === u.split('/')[3]).map((c) => c.kind); const k = [...S.settings.certKinds, ...held].find((x) => x.toLowerCase() === b.kind.trim().toLowerCase()); if (!k) return problem(400, 'validation', 'A certificate kind of the company list'); b.kind = held.find((x) => x.toLowerCase() === k.toLowerCase()) ?? k; } S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); { const m = S.machines.find((x) => x.id === u.split('/')[3]); if (!dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), today(), false)) m.permit = null; } return [201, { id: 'c' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/plans$/, (u, raw) => { const b = body(raw); S.plans.push({ id: nid('pl'), machineId: u.split('/')[3], ...b }); return [201, { id: 'p' }]; }],
