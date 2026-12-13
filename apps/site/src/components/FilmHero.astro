@@ -47,7 +47,7 @@ const t = UI[lang].home.film;
     </div>
   </div>
   <div class="film__foot">
-    {hasLead ? <div class="film__lead"><slot name="lead" /></div> : <p class="film__caption">{t.caption}</p>}
+    {hasLead ? <div class="film__lead"><slot name="lead" /><p class="film__caption">{t.caption}</p></div> : <p class="film__caption">{t.caption}</p>}
     <a href={`#${target}`} class="film__enter" data-film-enter>
       <span>{t.enter}</span>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6" /></svg>
@@ -103,6 +103,7 @@ const t = UI[lang].home.film;
   @media (min-width: 768px) { .film--xp .film__frame { width: min(100%, calc((100svh - 64px - 200px) * 16 / 9)); } .film--xp .film__foot { align-items: flex-end; padding-bottom: 26px; } }
   .film--xp .film__frame { transform: scale(calc(1 - var(--p, 0) * .16)) translateY(calc(var(--p, 0) * 6%)); opacity: calc(1 - var(--p, 0) * .8); transform-origin: 50% 70%; }
   .film--xp .film__foot { opacity: calc(1 - var(--p, 0) * 1.6); }
+  .film--xp::after { display: none; } /* the night stage continues: no fade (and no late layout shift) */
   /* The site's first block rises in softly when it arrives (only with script and motion allowed). */
   :global(.js-reveal [data-reveal]) { transition: opacity .9s cubic-bezier(.2, .8, .2, 1), transform .9s cubic-bezier(.2, .8, .2, 1); }
   :global(.js-reveal [data-reveal]:not(.is-in)) { opacity: 0; transform: translateY(28px); }

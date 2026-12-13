@@ -1,36 +1,29 @@
 ---
-/* Immersive homepage — proof of concept (docs/website/EXPERIENCE_REDESIGN.md). Built only with PAX_PREVIEW_CONCEPTS=1;
-   on Staging it lives under /preview/ (owner IP only). /preview/experience/{en,fa,fr}/ */
-import Layout from '../../../layouts/Layout.astro';
-import FilmHero from '../../../components/FilmHero.astro';
-import Connected from '../../../experience/Connected.astro';
-import Controls from '../../../experience/Controls.astro';
-import Field from '../../../experience/Field.astro';
-import ChapterNav from '../../../experience/ChapterNav.astro';
-import Delivery from '../../../experience/Delivery.astro';
-import HseQa from '../../../experience/HseQa.astro';
-import Finance from '../../../experience/Finance.astro';
-import People from '../../../experience/People.astro';
-import Library from '../../../experience/Library.astro';
-import Closing from '../../../experience/Closing.astro';
-import { xpm } from '../../../experience/copy-more';
-import { xp } from '../../../experience/copy';
-import { SITE_CONFIG } from '../../../config';
-import { path, n, type Lang } from '../../../i18n/ui';
-import '../../../experience/experience.css';
+/* The immersive homepage (docs/website/EXPERIENCE_REDESIGN.md): the film, then 13 scroll-driven chapters. Used by the
+   homepage of every language. */
+import FilmHero from '../components/FilmHero.astro';
+import Connected from './Connected.astro';
+import Controls from './Controls.astro';
+import Field from './Field.astro';
+import ChapterNav from './ChapterNav.astro';
+import Delivery from './Delivery.astro';
+import HseQa from './HseQa.astro';
+import Finance from './Finance.astro';
+import People from './People.astro';
+import Library from './Library.astro';
+import Closing from './Closing.astro';
+import { xpm } from './copy-more';
+import { xp } from './copy';
+import { path, n, type Lang } from '../i18n/ui';
+import './experience.css';
 
-export function getStaticPaths() {
-  if (!SITE_CONFIG.previewConcepts) return [];
-  return ['en', 'fa', 'fr'].map((lang) => ({ params: { lang } }));
-}
-const lang = (Astro.params.lang ?? 'en') as Lang;
+interface Props { lang: Lang }
+const { lang } = Astro.props;
 const c = xp(lang);
 const ids = ['xp-film', 'xp-connected', 'xp-controls', 'xp-delivery', 'xp-field', 'xp-hse', 'xp-finance', 'xp-people', 'xp-library', 'xp-ask', 'xp-modules', 'xp-industries', 'xp-trust', 'xp-finale'];
 const items = ids.map((id, i) => ({ id, label: xpm(lang).nav[i] }));
 const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰' : '0'));
 ---
-<Layout lang={lang} rest="" title={c.title} description={c.hero.sub} rawTitle>
-  <link slot="head" rel="preload" as="image" href="/media/pax-film-poster.jpg" fetchpriority="high" />
   <div class="xp">
     <div id="xp-film">
       <FilmHero lang={lang} target="xp-connected" experience>
@@ -52,7 +45,6 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
     <Closing lang={lang} ids={{ ask: 'xp-ask', modules: 'xp-modules', industries: 'xp-industries', trust: 'xp-trust', finale: 'xp-finale' }} />
     <ChapterNav label={c.navLabel} items={items} numbers={numbers} />
   </div>
-</Layout>
 
 <style>
   .xph { display: flex; flex-direction: column; gap: 8px; }
@@ -67,8 +59,8 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
 </style>
 
 <script>
-  import { initChapters } from '../../../experience/engine';
-  import { initSmoothScroll } from '../../../experience/smooth';
+  import { initChapters } from './engine';
+  import { initSmoothScroll } from './smooth';
   const smooth = initSmoothScroll();
   const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-xp-nav] a')];
   const xpEngine = initChapters((i) => links.forEach((a, k) => a.toggleAttribute('aria-current', k === i) && a.setAttribute('aria-current', 'step')));

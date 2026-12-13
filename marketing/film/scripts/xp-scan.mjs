@@ -7,7 +7,7 @@ const exe = path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium_headl
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: exe });
 const page = await browser.newPage({ viewport: { width: +w, height: +h } });
-await page.goto(`${base}/preview/experience/${lang}/`, { waitUntil: 'load' });
+await page.goto(`${base}/${lang}/`, { waitUntil: 'load' });
 await page.addStyleTag({ content: 'html{scroll-behavior:auto!important}' }); await page.waitForTimeout(1500);
 const shots = [['xp-film', 0, 'leave'], ['xp-connected', 0.45], ['xp-connected', 0.9], ['xp-controls', 0.5], ['xp-controls', 0.9],
   ['xp-delivery', 0.08], ['xp-delivery', 0.45], ['xp-delivery', 0.9], ['xp-field', 0.6], ['xp-hse', 0.25], ['xp-hse', 0.75], ['xp-finance', 0.35], ['xp-finance', 0.85],

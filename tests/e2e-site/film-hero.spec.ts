@@ -10,9 +10,9 @@ const toFilm = (page: Page) => page.locator('[data-film]').scrollIntoViewIfNeede
 
 test('the film is the first screen: black, full height under a dark header, playing muted in 1080p', async ({ page }) => {
   await page.goto('/en/');
-  const first = page.locator('main > *').first();
-  await expect(first).toHaveAttribute('data-film', '');
-  const box = (await first.boundingBox())!;
+  const film = page.locator('main [data-film]');
+  const box = (await film.boundingBox())!;
+  expect(Math.abs(box.y - 64)).toBeLessThan(2); // the first thing under the header
   expect(Math.abs(box.height - (1000 - 64))).toBeLessThan(4);
   await expect(page.locator('.c-header')).toHaveAttribute('data-theme', 'dark');
   await expect.poll(async () => (await state(page)).paused, { timeout: 15_000 }).toBe(false);
@@ -23,17 +23,16 @@ test('the film is the first screen: black, full height under a dark header, play
 });
 
 const toEnd = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => { v.currentTime = Math.max(0, v.duration - 0.6); });
-const heroTop = (page: Page) => page.locator('#home-hero h1').evaluate((h) => h.getBoundingClientRect().top);
+const nextTop = (page: Page) => page.locator('#xp-connected').evaluate((el) => el.getBoundingClientRect().top);
 
-test('when the film ends, the page glides down to the site, which rises in; the header turns light further down', async ({ page }) => {
+test('when the film ends, the page glides down into the next chapter; the header stays dark on the night stage', async ({ page }) => {
   await page.goto('/en/');
   await expect.poll(async () => (await state(page)).paused, { timeout: 15_000 }).toBe(false);
   await toEnd(page);
   await expect.poll(() => page.evaluate(() => scrollY), { timeout: 10_000 }).toBeGreaterThan(800);
-  expect(await heroTop(page)).toBeLessThan(600);
-  await expect(page.locator('#home-hero [data-reveal]')).toHaveClass(/is-in/);
-  await page.evaluate(() => window.scrollBy(0, 400));
-  await expect(page.locator('.c-header')).not.toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => nextTop(page), { timeout: 5_000 }).toBeLessThan(80);
+  await page.evaluate(() => window.scrollBy(0, 1200));
+  await expect(page.locator('.c-header')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('no automatic glide if the visitor already scrolled; "Enter the site" glides at any time', async ({ page }) => {
