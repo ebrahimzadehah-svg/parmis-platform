@@ -390,3 +390,27 @@ test('fuel: partial fills, a replaced meter and a late fill', async ({ page }) =
   await fill('2026-12-05', '40', '12');
   await expect(page.locator('[data-fuel-row="2026-12-05"]')).toBeVisible();
 });
+
+/* E-09: a hired loader's term on the service line of its purchase order; it stands idle with no hours (alert); 10 hours
+   accepted become a receipt of 10 h on the order (20,000), and receiving again gives nothing new */
+test('external hire: the term on a service PO line, the idle alert, and hours received on the order', async ({ page, request, baseURL }) => {
+  await request.post(api(baseURL, '/equipment/machines/m-hr/assign'), { data: { projectId: '0193aaaa-0000-7000-8000-000000000101', from: '2026-11-01' } });
+  await page.goto('/?lang=en#/equipment/m-hr');
+  await page.locator('[data-hire-term]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Idle alert after (days)').fill('3');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-hire-term-summary]')).toContainText('PO-0007');
+  await expect(page.locator('[data-idle-alert]')).toBeVisible();
+  await request.post(api(baseURL, '/equipment/machines/m-hr/usage'), { data: { projectId: '0193aaaa-0000-7000-8000-000000000101', day: '2026-11-10', work: 10 } });
+  await page.locator('[data-receive-hours]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('A day in the period').fill('2026-11-15');
+  await dlg.getByRole('button', { name: 'Preview' }).click();
+  await expect(dlg.locator('[data-receipt-diff]')).toContainText('20,000');
+  await dlg.getByRole('button', { name: 'Receive on the order' }).click();
+  await expect(dlg.locator('[data-receipt-done]')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Preview' }).click();
+  await expect(dlg.locator('[data-receipt-nothing]')).toBeVisible();
+});

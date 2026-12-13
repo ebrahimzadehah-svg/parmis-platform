@@ -377,6 +377,12 @@ export class ProcurementService {
   async addReceived(trx: Kysely<any>, lineId: Buffer, qty: number): Promise<void> {
     await trx.updateTable('prc_order_lines').set((eb) => ({ received_qty: eb('received_qty', '+', String(qty)) })).where('id', '=', lineId).execute();
   }
+  /* E-09: the service lines (no item) of the approved orders of a legal entity, for equipment's external hire terms */
+  async serviceLines(db: Kysely<any>, le: string) {
+    const os = await db.selectFrom('prc_orders').selectAll().where('legal_entity_id', '=', toBin(le)).where('state', '=', 'approved').orderBy('number').limit(500).execute() as Row[];
+    const ls = os.length ? await db.selectFrom('prc_order_lines').selectAll().where('order_id', 'in', os.map((o) => o.id)).where('item_id', 'is', null).orderBy('seq').execute() as Row[] : [];
+    return ls.map((l) => { const o = os.find((x) => Buffer.compare(x.id, l.order_id) === 0)!; return { orderId: fromBin(o.id), lineId: fromBin(l.id), number: o.number as string, supplier: (o.supplier_name ?? o.supplier_code) as string, currency: o.currency as string, description: l.description as string, unit: l.unit as string, unitPrice: n(l.unit_price), qty: n(l.qty), left: n(l.qty) - n(l.received_qty) }; });
+  }
   /* the approved orders a warehouse of this legal entity may receive against, with what is left (for the receipt form) */
   async openForReceipt(ctx: RequestContext, le: string) {
     const db = this.database.tenant(ctx);

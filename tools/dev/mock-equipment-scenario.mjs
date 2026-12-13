@@ -16,8 +16,10 @@ function fresh() {
     machines: [
       { id: 'm-ex', legalEntityId: LE, code: 'EX-01', name: 'بیل مکانیکی کوماتسو', machineClass: 'excavator', maker: 'Komatsu', model: 'PC200', plate: null, ownership: 'own', meterUnit: 'hour', meter: 1240, status: 'available', permit: null, version: 1 },
       { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
+      { id: 'm-hr', legalEntityId: LE, code: 'LD-05', name: 'لودر کرایه‌ای', machineClass: 'loader', maker: 'CAT', model: '950', plate: null, ownership: 'hired', meterUnit: 'hour', meter: 800, status: 'available', permit: null, version: 1 },
     ],
-    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, checklists: {}, version: 0 }, hirePosted: {}, inspections: [], fuel: [],
+    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, checklists: {}, version: 0 }, hirePosted: {}, inspections: [], fuel: [], extTerms: [], extReceipts: [],
+    serviceLines: [{ orderId: 'po-s', lineId: 'pl-s', number: 'PO-0007', supplier: 'کرایه‌ی البرز', currency: 'IRR', description: 'Loader hire with operator', unit: 'h', unitPrice: 2000, qty: 200, left: 200 }],
     /* P1: an hour line proposed by the daily report, and a draft rate written by someone else */
     usage: [{ id: 'u0', machineId: 'm-ex', projectId: P1, day: '2026-11-20', work: 8, idle: 1, down: 0, state: 'proposed', source: 'daily-report', splitReason: null, version: 1 }],
     rates: [{ id: 'r1', machineId: 'm-ex', machineClass: null, projectId: P1, unit: 'hour', bands: [{ from: '2026-01-01', rate: 1000, idlePct: 30 }], minimumUnits: null, state: 'draft', mine: false, version: 1 }],
@@ -30,6 +32,8 @@ const can = () => ({ view: true, manage: S.role === 'manager', usage: S.role !==
 const pname = (pid) => (pid === P1 ? 'A · برج مسکونی الف' : null);
 /* EQP-R1: status and the current assignment from the dates, on every read */
 const statusOf = (m) => dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ from: a.from, to: a.to, cancelled: a.state === 'cancelled' })), today: today() });
+const extIdle = (m, term) => { const a = S.assignments.find((x) => x.machineId === m.id && isCurrent(x)); if (!a) return null; const last = S.usage.filter((u) => u.machineId === m.id && u.state === 'accepted' && u.work > 0).map((u) => u.day).sort().at(-1);
+  const since = last && last > a.from ? last : a.from; const days = Math.round((Date.parse(`${today()}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / 86_400_000); return days >= term.idleDays ? days : null; };
 const isCurrent = (a) => a.state !== 'cancelled' && a.from <= today() && (a.to ?? '9999-12-31') >= today();
 const card = (m) => ({
   machine: { ...m, status: statusOf(m) }, can: can(),
@@ -47,7 +51,7 @@ export function equipmentRoutes() {
     ['POST', /^\/__e2e\/eqp\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/eqp\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
     ['GET', /^\/equipment\/places$/, () => [200, { hireEntities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], settingsEntities: S.role === 'recorder' ? [] : [{ id: LE, name: 'شرکت نمونه' }], entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
-    ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = dom.currentCerts(S.certs.filter((c) => c.machineId === m.id)).map((c) => dom.certState(c.validUntil, today())); return { ...m, status: statusOf(m), certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
+    ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = dom.currentCerts(S.certs.filter((c) => c.machineId === m.id)).map((c) => dom.certState(c.validUntil, today())); const term = S.extTerms.find((t) => t.machineId === m.id && t.state === 'active'); return { ...m, status: statusOf(m), idleDays: term ? extIdle(m, term) : null, certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
     ['POST', /^\/equipment\/machines$/, (u, raw) => {
       if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
       const b = body(raw); const code = b.code.trim().toUpperCase();
@@ -124,6 +128,20 @@ export function equipmentRoutes() {
       let workOrder = null; if (r.result === 'critical') { workOrder = `WO-${String(S.wos.length + 1).padStart(5, '0')}`; S.wos.unshift({ id: nid('w'), machineId: m.id, number: workOrder, kind: 'corrective', title: 'Daily check', state: 'open', openedOn: today(), closedOn: null, cost: null, version: 1 }); m.status = 'down'; }
       S.inspections.push({ id: nid('i'), machineId: m.id, day: today(), result: r.result, failed: r.failed.map((f) => ({ text: f.text, note: b.answers.find((a) => a.itemId === f.id).note, critical: f.critical })) });
       return [201, { id: 'i', result: r.result, workOrder }]; }],
+    ['GET', /^\/equipment\/machines\/[^/]+\/external$/, (u) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const term = S.extTerms.find((t) => t.machineId === m.id && t.state === 'active');
+      return [200, { term: term ? { ...term, line: S.serviceLines.find((l) => l.lineId === term.orderLineId) ?? null } : null, receipts: term ? S.extReceipts.filter((x) => x.termId === term.id).slice().reverse() : [], idle: term && extIdle(m, term) ? { days: extIdle(m, term) } : null, lines: S.serviceLines }]; }],
+    ['PUT', /^\/equipment\/machines\/[^/]+\/external$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (m.ownership === 'own') return problem(409, 'not-hired', 'An own machine', ['not-hired']);
+      S.extTerms.forEach((t) => { if (t.machineId === m.id) t.state = 'ended'; }); const id = nid('t'); S.extTerms.push({ id, machineId: m.id, orderLineId: b.orderLineId, unit: b.unit, minimumUnits: b.minimumUnits ?? null, idlePct: b.idlePct ?? 0, fuelBy: b.fuelBy, operatorBy: b.operatorBy, idleDays: b.idleDays ?? 3, state: 'active', version: 1 }); return [200, { id }]; }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/external\/receipts$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw); const term = S.extTerms.find((t) => t.machineId === m.id && t.state === 'active');
+      if (!term) return problem(409, 'no-term', 'No term', ['no-term']); const line = S.serviceLines.find((l) => l.lineId === term.orderLineId);
+      const ym = b.date.slice(0, 7); const startsOn = `${ym}-01`; const endsOn = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
+      const days = S.usage.filter((x) => x.machineId === m.id && x.state === 'accepted' && x.day >= startsOn && x.day <= endsOn).map((x) => ({ day: x.day, work: x.work, idle: x.idle }));
+      const amount = dom.hireCharge(days, [{ from: '1900-01-01', rate: line.unitPrice, idlePct: term.idlePct }], { minimumUnits: term.minimumUnits ?? undefined, dp: 4, unit: term.unit === 'hour' ? 'hour' : 'day' }).amount;
+      const units = Math.round((amount / line.unitPrice) * 10000) / 10000; const already = S.extReceipts.filter((x) => x.termId === term.id && x.periodStart === startsOn).reduce((t, x) => t + x.units, 0); const diff = Math.round((units - already) * 10000) / 10000;
+      if (diff > line.left) return problem(409, 'over-order', 'More than left on the order', ['over-order']);
+      const res = { period: { startsOn, endsOn }, units, already, diff, amount: diff * line.unitPrice, unitPrice: line.unitPrice, currency: line.currency, left: line.left, dryRun: !!b.dryRun };
+      if (!b.dryRun && Math.abs(diff) >= 1e-4) { line.left -= diff; S.extReceipts.push({ termId: term.id, periodStart: startsOn, periodEnd: endsOn, seq: S.extReceipts.filter((x) => x.termId === term.id && x.periodStart === startsOn).length, units: diff, amount: diff * line.unitPrice }); }
+      return [200, res]; }],
     ['POST', /^\/equipment\/hire-runs$/, (u, raw) => { const b = body(raw); if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.rate.manage');
       const ym = b.date.slice(0, 7); const startsOn = `${ym}-01`; const endsOn = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
       const pairs = [...new Set(S.usage.filter((x) => x.state === 'accepted' && x.day >= startsOn && x.day <= endsOn).map((x) => `${x.machineId}|${x.projectId}`))];

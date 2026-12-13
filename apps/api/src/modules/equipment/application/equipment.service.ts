@@ -12,6 +12,7 @@ import { AuditService } from '../../audit/public-api';
 import { AuthzService, applyScope } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { FinanceService } from '../../finance/public-api';
+import { ProcurementService } from '../../procurement/public-api';
 
 type Row = Record<string, any>;
 const P = { view: 'equipment.machine.view', manage: 'equipment.machine.manage', usage: 'equipment.usage.record', maint: 'equipment.maintenance.manage', rate: 'equipment.rate.manage', permit: 'equipment.safety.permit', inspect: 'equipment.inspection.record' } as const;
@@ -35,6 +36,7 @@ export class EquipmentService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(FinanceService) private readonly finance: FinanceService,
+    @Inject(ProcurementService) private readonly procurement: ProcurementService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Machines are kept by people'); return ctx.actor.userId; }
@@ -176,12 +178,16 @@ export class EquipmentService {
     const downs = list.length ? await db.selectFrom('eqp_work_orders').select('machine_id').where('machine_id', 'in', list.map((m) => m.id)).where('kind', '=', 'corrective').where('state', '=', 'open').execute() as Row[] : [];
     const dayOf = new Map<string, string>();
     for (const m of list) { const k = fromBin(m.legal_entity_id); if (!dayOf.has(k)) dayOf.set(k, await this.todayOf(db, k)); }
+    /* E-09: a hired machine standing idle at a project is shown on the list */
+    const terms = list.length ? await db.selectFrom('eqp_external_terms').selectAll().where('machine_id', 'in', list.map((m) => m.id)).where('state', '=', 'active').execute() as Row[] : [];
+    const idle = new Map<string, number>();
+    for (const t of terms) { const m = list.find((x) => Buffer.compare(x.id, t.machine_id) === 0)!; const i = await this.idleFor(db, m, t); if (i) idle.set(fromBin(m.id), i.days); }
     return { items: list.sort((a, b) => String(a.code).localeCompare(String(b.code))).map((m) => {
       const t = dayOf.get(fromBin(m.legal_entity_id))!;
       const mine = currentCerts(certs.filter((c) => Buffer.compare(c.machine_id, m.id) === 0).map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! }))).map((c) => certState(c.validUntil, t));
       const worst = mine.includes('expired') ? 'expired' : mine.includes('warn-7') ? 'warn-7' : mine.includes('warn-30') ? 'warn-30' : mine.length ? 'valid' : null;
       const status = machineStatus({ openCorrective: downs.some((d) => Buffer.compare(d.machine_id, m.id) === 0), assignments: asgAll.filter((a) => Buffer.compare(a.machine_id, m.id) === 0).map((a) => ({ from: day(a.from_day)!, to: day(a.to_day), cancelled: a.state === 'cancelled' })), today: t });
-      return { ...this.machineView(m), status, certificate: worst };
+      return { ...this.machineView(m), status, certificate: worst, idleDays: idle.get(fromBin(m.id)) ?? null };
     }) };
   }
   private machineView(m: Row) {
@@ -688,15 +694,24 @@ export class EquipmentService {
     return this.computeHire(r.db, m, q.projectId, q.from, q.to);
   }
   private async computeHire(db: Kysely<any>, m: Row, projectId: string, from: string, to: string, dp = 2) {
-    const T = await this.todayOf(db, m.legal_entity_id);
     const rate = (await db.selectFrom('eqp_rates').selectAll().where('project_id', '=', toBin(projectId)).where('state', '=', 'approved')
       .where((eb) => eb.or([eb('machine_id', '=', m.id), eb('machine_class', '=', m.machine_class)])).orderBy('machine_id', 'desc').execute() as Row[])[0];
-    const usage = await db.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours']).where('machine_id', '=', m.id).where('project_id', '=', toBin(projectId)).where('state', '=', 'accepted').where('day', '>=', from).where('day', '<=', to).orderBy('day').execute() as Row[];
+    return this.chargeFor(db, m, rate ? { id: rate.id, unit: rate.unit, bands: rate.bands, minimum_units: rate.minimum_units } : null, projectId, from, to, dp);
+  }
+  /* the charge of a machine over a period at a given rate (internal: the project's approved rate; external, E-09: the
+     purchase order line's price with the hire term's unit and minimum, on any project), from accepted hours */
+  private async chargeFor(db: Kysely<any>, m: Row, rate: Row | null, projectId: string | null, from: string, to: string, dp = 2) {
+    const T = await this.todayOf(db, m.legal_entity_id);
+    let uq = db.selectFrom('eqp_usage').select(['day', 'work_hours', 'idle_hours']).where('machine_id', '=', m.id);
+    if (projectId) uq = uq.where('project_id', '=', toBin(projectId));
+    const usage = await uq.where('state', '=', 'accepted').where('day', '>=', from).where('day', '<=', to).orderBy('day').execute() as Row[];
     if (!rate) return { rate: null, amount: null, lines: [], unrated: 0 };
     /* HIRE-01: by the month: the share of each calendar month the machine was assigned to the project (each day 1/days of
        its month, worked or idle: a monthly hire runs while the machine is there), up to today; the minimum in months */
     if (rate.unit === 'month') {
-      const asg = await db.selectFrom('eqp_assignments').select(['from_day', 'to_day']).where('machine_id', '=', m.id).where('project_id', '=', toBin(projectId)).where('state', '!=', 'cancelled').execute() as Row[];
+      let aq = db.selectFrom('eqp_assignments').select(['from_day', 'to_day']).where('machine_id', '=', m.id).where('state', '!=', 'cancelled');
+      if (projectId) aq = aq.where('project_id', '=', toBin(projectId));
+      const asg = await aq.execute() as Row[];
       const end = to < T ? to : T;
       /* HIRE-01b: a day weighs 1/(days of the accounting period holding it), so a whole period (a Jalali month on an
          Iranian book) is exactly one month; without books, the calendar month. A day the machine is down under a
@@ -725,6 +740,86 @@ export class EquipmentService {
     const days = usage.map((u) => (rate.unit === 'hour' ? { day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours) } : { day: day(u.day)!, work: n(u.work_hours) > 0 ? 1 : 0, idle: n(u.work_hours) > 0 ? 0 : n(u.idle_hours) > 0 ? 1 : 0 }));
     const res = hireCharge(days, json<RateBand[]>(rate.bands, []), { minimumUnits: rate.minimum_units ?? undefined, dp, unit: rate.unit === 'hour' ? 'hour' : 'day' });
     return { rate: { id: fromBin(rate.id), unit: rate.unit as string, bands: json<RateBand[]>(rate.bands, []) }, ...res };
+  }
+
+  /* ---------------------------------------------------------------- external hire (E-09), through procurement */
+  /* a hired machine's term, the receipts it gave its order line, whether it stands idle, and the service lines to link */
+  async external(ctx: RequestContext, machineId: string) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'manage');
+    const term = await r.db.selectFrom('eqp_external_terms').selectAll().where('machine_id', '=', m.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+    const lines = await this.procurement.serviceLines(r.db, fromBin(m.legal_entity_id));
+    const receipts = term ? await r.db.selectFrom('eqp_external_receipts').selectAll().where('term_id', '=', term.id).orderBy('period_start', 'desc').orderBy('seq', 'desc').limit(60).execute() as Row[] : [];
+    return {
+      term: term ? { id: fromBin(term.id), orderLineId: fromBin(term.order_line_id), line: lines.find((l) => l.lineId === fromBin(term.order_line_id)) ?? null, unit: term.unit as string, minimumUnits: term.minimum_units === null ? null : Number(term.minimum_units), idlePct: n(term.idle_pct), fuelBy: term.fuel_by as string, operatorBy: term.operator_by as string, idleDays: Number(term.idle_days), version: Number(term.version) } : null,
+      receipts: receipts.map((x) => ({ periodStart: day(x.period_start)!, periodEnd: day(x.period_end)!, seq: Number(x.seq), units: n(x.units), amount: n(x.amount) })),
+      idle: term ? await this.idleFor(r.db, m, term) : null,
+      lines,
+    };
+  }
+  /* E-09: a hired machine that stands idle at a project: assigned today, no accepted hours over the term's idle days */
+  private async idleFor(db: Kysely<any>, m: Row, term: Row): Promise<{ days: number } | null> {
+    const T = await this.todayOf(db, m.legal_entity_id);
+    const asg = await db.selectFrom('eqp_assignments').select(['from_day']).where('machine_id', '=', m.id).where('state', '!=', 'cancelled').where('from_day', '<=', T).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', T)])).executeTakeFirst() as Row | undefined;
+    if (!asg) return null;
+    const last = await db.selectFrom('eqp_usage').select('day').where('machine_id', '=', m.id).where('state', '=', 'accepted').where('work_hours', '>', '0').orderBy('day', 'desc').limit(1).executeTakeFirst() as Row | undefined;
+    const since = last && day(last.day)! > day(asg.from_day)! ? day(last.day)! : day(asg.from_day)!;
+    const days = Math.round((Date.parse(`${T}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / 86_400_000);
+    return days >= Number(term.idle_days) ? { days } : null;
+  }
+  /* the term of a hired machine, on an approved service line of its entity's purchase orders; a new one ends the old */
+  async saveExternalTerm(ctx: RequestContext, machineId: string, b: { orderLineId: string; unit: 'hour' | 'day' | 'month'; minimumUnits?: number | null; idlePct?: number; fuelBy: 'us' | 'supplier'; operatorBy: 'us' | 'supplier'; idleDays?: number }) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const le = fromBin(m.legal_entity_id);
+    const r = await this.needRight(ctx, le, null, 'manage');
+    if (m.ownership === 'own') throw conflict('not-hired', 'An own machine has no external hire: set its ownership to hired or leased', ['not-hired']);
+    const line = (await this.procurement.serviceLines(r.db, le)).find((l) => l.lineId === b.orderLineId);
+    if (!line) throw invalid('orderLineId', 'unknown', 'A service line of an approved purchase order of this company');
+    if (!(b.idlePct === undefined || (b.idlePct >= 0 && b.idlePct <= 100))) throw invalid('idlePct', 'range', 'Idle between 0 and 100%');
+    return r.db.transaction().execute(async (trx) => {
+      await this.machineRow(trx, machineId, true);
+      await trx.updateTable('eqp_external_terms').set((eb) => ({ state: 'ended', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('machine_id', '=', m.id).where('state', '=', 'active').execute();
+      const id = uuidv7();
+      await trx.insertInto('eqp_external_terms').values({ id: toBin(id), machine_id: m.id, order_id: toBin(line.orderId), order_line_id: toBin(line.lineId), unit: b.unit, minimum_units: b.minimumUnits ?? null, idle_pct: String(b.idlePct ?? 0), fuel_by: b.fuelBy, operator_by: b.operatorBy, idle_days: b.idleDays ?? 3, state: 'active', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'equipment.external.term-saved', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { order: line.number, line: line.description, unit: b.unit } });
+      return { id };
+    });
+  }
+  /* the service receipt of a period: the units due from accepted hours at the order line's price (minimum and idle share
+     applied, in the term's unit), less what was already received for that period; never past what is left on the line.
+     Procurement's received quantity grows by the difference; equipment posts nothing (the invoice is matched there). */
+  async receiveExternal(ctx: RequestContext, machineId: string, b: { date: string; dryRun?: boolean }) {
+    const db0 = this.database.tenant(ctx);
+    const m0 = await this.machineRow(db0, machineId);
+    const le = fromBin(m0.legal_entity_id);
+    const r = await this.needRight(ctx, le, null, 'manage');
+    return r.db.transaction().execute(async (trx) => {
+      const m = await this.machineRow(trx, machineId, true);
+      const term = await trx.selectFrom('eqp_external_terms').selectAll().where('machine_id', '=', m.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+      if (!term) throw conflict('no-term', 'This machine has no external hire term yet', ['no-term']);
+      const per = await this.finance.periodAt(trx, le, b.date).catch(() => null);
+      const dt = new Date(`${b.date}T00:00:00Z`);
+      const startsOn = per?.startsOn ?? `${b.date.slice(0, 7)}-01`;
+      const endsOn = per?.endsOn ?? new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+      const lk = await this.procurement.lockForReceipt(trx, term.order_id, [term.order_line_id]);
+      const line = lk.lines.get(fromBin(term.order_line_id));
+      if (!line) throw conflict('no-line', 'The purchase order line of this term is gone', ['no-line']);
+      const rate = { id: term.id, unit: term.unit, bands: JSON.stringify([{ from: '1900-01-01', rate: line.unitPrice, idlePct: n(term.idle_pct) }]), minimum_units: term.minimum_units };
+      const charge = await this.chargeFor(trx, m, rate, null, startsOn, endsOn, 4);
+      const units = line.unitPrice > 0 ? Math.round((Number(charge.amount ?? 0) / line.unitPrice) * 10_000) / 10_000 : 0;
+      const prior = await trx.selectFrom('eqp_external_receipts').select(['seq', 'units']).where('term_id', '=', term.id).where('period_start', '=', startsOn).execute() as Row[];
+      const already = prior.reduce((t, x) => t + n(x.units), 0);
+      const diff = Math.round((units - already) * 10_000) / 10_000;
+      const res = { period: { startsOn, endsOn }, units, already, diff, amount: Math.round(diff * line.unitPrice * 100) / 100, unitPrice: line.unitPrice, currency: lk.order.currency, left: line.left, dryRun: !!b.dryRun };
+      if (diff > line.left + 1e-9) throw conflict('over-order', `The receipt (${diff}) is more than what is left on the order line (${line.left}): raise the order first`, ['over-order']);
+      if (b.dryRun || Math.abs(diff) < 1e-4) return res;
+      await this.procurement.addReceived(trx, term.order_line_id, diff);
+      await trx.insertInto('eqp_external_receipts').values({ id: toBin(uuidv7()), term_id: term.id, period_start: startsOn, period_end: endsOn, seq: prior.length, units: diff.toFixed(4), amount: (diff * line.unitPrice).toFixed(4), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'equipment.external.received', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { period: startsOn, units: diff, order: lk.order.number } });
+      return res;
+    });
   }
 
   /* ---------------------------------------------------------------- the monthly internal hire to finance (ADR-095) */

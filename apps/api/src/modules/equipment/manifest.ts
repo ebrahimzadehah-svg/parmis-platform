@@ -10,7 +10,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'eqp_',
   entitlement: 'equipment',
-  dependsOn: { required: ['company-core', 'identity', 'audit', 'numbering', 'platform'], optional: ['site', 'finance', 'project-controls'] },
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'numbering', 'platform'], optional: ['site', 'finance', 'project-controls', 'procurement'] },
   permissions: [
     /* see the machines, their assignments, usage and certificates */
     'equipment.machine.view',
