@@ -2755,7 +2755,13 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const res1 = await q.result(ctxOf(rep2), ir1.id, { result: 'rejected', comments: 'Concrete cover below 40 mm at axis B', inspectorName: 'M. Client', inspectorOrg: 'Employer', raiseNcr: true });
     record('quality: a rejected inspection keeps the hold point closed and raises its nonconformity', !!res1.ncrId && (await slug(q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] }))) === 'hold-point'
       && (await q.ncr(ctxOf(rep2), res1.ncrId!)).source === 'inspection');
-    /* ---------- Q-x (ADR-093): acceptance by location and part ---------- */
+    const ir2 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt2!.id], previousId: ir1.id });
+    await q.result(ctxOf(rep2), ir2.id, { result: 'accepted' });
+    const ir3 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] });
+    const reg1 = await q.register(ctxOf(rep2), W);
+    record('quality: after its new round is accepted the hold point is released; first-time pass counts the first round only',
+      !!ir3.id && reg1.inspections.find((x) => x.id === ir2.id)?.round === 2 && reg1.indicators.firstTimePass === 0, String(reg1.indicators.firstTimePass));
+    /* ---------- Q-x (ADR-093): acceptance by location and part (after the first-time pass check: its inspections count there) ---------- */
     if (qx) {
       const { w3, w4, cTerm, cMount, cPurl, rowA, t1, t2, t3 } = qx;
       await q.savePlan(ctxOf(rep2), W, { workItemId: w3, points: [{ type: 'H', title: 'Loop check and termination' }] });
@@ -2794,12 +2800,6 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
       await site.remove(ctxOf(rep), rq);
     }
-    const ir2 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt2!.id], previousId: ir1.id });
-    await q.result(ctxOf(rep2), ir2.id, { result: 'accepted' });
-    const ir3 = await q.request(ctxOf(sup), W, { ...work, pointIds: [pt3!.id] });
-    const reg1 = await q.register(ctxOf(rep2), W);
-    record('quality: after its new round is accepted the hold point is released; first-time pass counts the first round only',
-      !!ir3.id && reg1.inspections.find((x) => x.id === ir2.id)?.round === 2 && reg1.indicators.firstTimePass === 0, String(reg1.indicators.firstTimePass));
     /* a nonconformity through its disposition to its closing */
     const n1 = await q.raiseNcr(ctxOf(sup), W, { ...work, source: 'site', severity: 'minor', title: 'Honeycombing on the east face', requirement: 'Spec 03 30 00 §3.8' });
     const nv = async () => (await q.ncr(ctxOf(rep2), n1.id)).version;
