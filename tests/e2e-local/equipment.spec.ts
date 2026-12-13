@@ -316,3 +316,47 @@ test('a daily check with a failed critical item stops the machine', async ({ pag
   await expect(page.locator('[data-machine-status="down"]')).toBeVisible();
   await expect(page.locator('[data-inspection="critical"]')).toHaveCount(1);
 });
+
+/* E-10: the fuel norm set on the machine; fills rated fill to fill; one above the norm by more than 30% flagged; a meter
+   below the last fill refused */
+test('fuel fills are rated against the norm, and a meter going back is refused', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-edit-machine]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Fuel norm (l/h)').fill('18');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const fill = async (d: string, litres: string, meter: string) => {
+    await page.locator('[data-record-fuel]').click();
+    dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Day').fill(d);
+    await dlg.getByLabel('Litres').fill(litres);
+    await dlg.getByLabel('Meter at the fill').fill(meter);
+    await dlg.getByRole('button', { name: 'Save' }).click();
+  };
+  await fill('2026-12-01', '150', '1240'); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await fill('2026-12-03', '160', '1250'); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await fill('2026-12-05', '300', '1260'); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-fuel-row="2026-12-03"]')).toContainText('16');
+  await expect(page.locator('[data-fuel-row="2026-12-05"] [data-fuel-anomaly="yes"]')).toContainText('30');
+  await fill('2026-12-06', '50', '1200');
+  await expect(page.getByRole('dialog').getByRole('alert').first()).toBeVisible();
+});
+
+/* E07-04: a company that requires the daily check refuses work hours on a day without one */
+test('with the daily check required, work hours need a check that day', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  const st = page.getByRole('dialog');
+  await st.locator('[data-require-check]').check();
+  await st.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-assign]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Assign to a project' }).click();
+  await page.locator('[data-record-usage]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Work (h)').fill('8');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByRole('alert').first()).toBeVisible();
+});

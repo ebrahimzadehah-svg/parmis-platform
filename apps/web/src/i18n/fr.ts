@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    'no-check': 'Aucun contrôle journalier conforme ce jour-là : l’entreprise l’exige avant les heures de travail.',
     'machine-down': 'L’engin est en panne : clôturez d’abord son ordre de travail.',
     'certificate-expired': 'Un certificat de cet engin a expiré : renouvelez-le, ou le responsable HSE enregistre une autorisation.', 'assigned': 'L’engin est affecté ailleurs sur ces dates.', 'double-booked': 'Cet engin a déjà des heures ce jour : partagez-les avec un motif.', 'over-day': 'Plus de 24 heures dans une journée.', 'not-assigned': 'L’engin n’était pas affecté à ce projet ce jour-là.', 'meter-backwards': 'Un compteur ne recule jamais, sauf s’il a été remplacé.',
     'over-return': 'Plus que ce qui reste à retourner sur cette ligne.', 'future-date': 'Un bon de stock n’est pas daté dans le futur.', 'backdated': 'Daté avant le dernier mouvement de ses articles : datez-le ce jour-là ou après.', 'returned': 'Une partie a été retournée : contre-passez d’abord le retour.', 'stock-held': 'Un entrepôt qui détient du stock reste dans son projet : transférez d’abord le stock.', 'over-order': 'Plus que ce qui reste à recevoir sur la commande.',
@@ -689,6 +690,9 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   eqp: {
+    requireCheck: 'Heures de travail soumises au contrôle journalier', requireCheckHelp: 'Un engin ne prend des heures de travail qu’un jour où un contrôle ne l’a pas arrêté.', 
+    model: 'Modèle', 
+    editMachine: 'Modifier', recordFuel: 'Saisir un plein', fuel: 'Carburant', fuelNormIs: 'norme {n} l/h', fuelSource: 'Provenance', fuelSources: { tank: 'Cuve du chantier', station: 'Station-service', supplier: 'Livraison fournisseur' }, litres: 'Litres', litresPerHour: 'l/h', aboveNorm: 'au-dessus de la norme', meterAtFill: 'Compteur au plein', meterAtFillHint: 'Faites le plein à chaque fois : les litres couvrent alors les heures depuis le dernier plein.', fuelCost: 'Coût', fuelNorm: 'Norme carburant (l/h)', fuelNormHint: 'Au-delà de 30 %, un plein est signalé.', 
     checkFinished: 'Terminé', 
     dailyCheck: 'Contrôle journalier', dailyChecks: 'Contrôles journaliers', doNotOperate: 'Ne pas utiliser : arrêté par son contrôle journalier', checkResults: { pass: 'Conforme', defect: 'Défaut noté', critical: 'Arrêté' }, saveCheck: 'Enregistrer le contrôle', woOpened: 'Ordre de travail {n} ouvert : l’engin est arrêté jusqu’à sa clôture.', checkStep: 'Point {i} sur {n}', criticalItem: 'critique', checkOk: 'OK', checkDefect: 'Défaut', whatsWrong: 'Quel est le problème ?', prevItem: 'Retour', nextItem: 'Suivant', checklistClass: 'Contrôle journalier pour la classe', checklistClassHint: 'La classe telle qu’écrite sur les engins, ex. crane.', checklistItems: 'Points', checklistHelp: 'Un point par ligne. Commencez par ! un point critique : s’il échoue, l’engin s’arrête et un ordre de travail s’ouvre.', 
     foreignProjects: 'Sur le projet d’une autre société, non comptabilisé (l’intersociétés n’est pas encore disponible) : {m}', 

@@ -18,9 +18,9 @@ interface Band { from: string; rate: number; idlePct: number }
 interface Rate { id: string; forMachine: boolean; machineClass: string | null; projectId: string; project: string | null; unit: string; bands: Band[]; minimumUnits: number | null; state: string; mine: boolean; version: number }
 interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amount: number | null; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[]; unrated: number }
 interface InspItem { id: string; text: string; critical: boolean }
-interface Settings { certKinds: string[]; permitMaxDays: number; checklists?: Record<string, InspItem[]>; version: number; can: { kinds: boolean; permit: boolean } }
+interface Settings { certKinds: string[]; permitMaxDays: number; checklists?: Record<string, InspItem[]>; requireCheck?: boolean; version: number; can: { kinds: boolean; permit: boolean } }
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean; inspect?: boolean }
-interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
+interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; fuelNorm?: number | null; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
 interface Places { settingsEntities?: { id: string; name: string }[]; hireEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface Card {
   machine: Machine; can: Can;
@@ -30,6 +30,7 @@ interface Card {
   usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null; note?: string | null; version?: number }[];
   inspections?: { id: string; day: string; result: 'pass' | 'defect' | 'critical'; failed: { text: string; note: string | null; critical: boolean }[] }[];
   checklist?: InspItem[];
+  fuel?: { id: string; day: string; source: string; litres: number; meter: number; cost: number | null; reference: string | null; hours: number | null; rate: number | null; anomaly: boolean }[];
   workOrders: { id: string; number: string | null; kind: string; title: string; state: string; openedOn: string; closedOn: string | null; cost: number | null; version: number }[];
   readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
 }
@@ -114,7 +115,7 @@ export function MachinePage({ id }: { id: string }) {
   const E = t.eqp;
   const r = useResource((signal) => api<Card>('GET', `/equipment/machines/${id}`, { signal }), [id], ['equipment']);
   const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
-  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { renew: string } | 'check' | { close: Card['workOrders'][number] }>(null);
+  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { renew: string } | 'check' | 'fuel' | 'edit' | { close: Card['workOrders'][number] }>(null);
   const m = r.data?.machine;
   return (
     <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
@@ -128,6 +129,8 @@ export function MachinePage({ id }: { id: string }) {
               chips={<><span data-machine-status={c.machine.status}><Badge tone={STATUS_TONE[c.machine.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[c.machine.status] ?? c.machine.status}</Badge></span>{expired && <span className="ms-1" data-cert-expired><Badge tone="danger">{E.certStates.expired}</Badge></span>}</>}
               facts={<><HeroFact label={E.meter}>{fmt.qty(c.machine.meter)} {(E.units as Record<string, string>)[c.machine.meterUnit] ?? ''}</HeroFact><HeroFact label={E.assignedTo}>{active?.project ?? '—'}</HeroFact><HeroFact label={E.ownership}>{(E.ownerships as Record<string, string>)[c.machine.ownership] ?? c.machine.ownership}</HeroFact></>}
               actions={<div className="flex flex-wrap gap-2">
+                {c.can.manage && <Button size="sm" variant="ghost" onClick={() => setDlg('edit')} data-edit-machine>{E.editMachine}</Button>}
+                {(c.can.usage || c.can.inspect) && <Button size="sm" variant="secondary" onClick={() => setDlg('fuel')} data-record-fuel>{E.recordFuel}</Button>}
                 {c.can.inspect && (c.checklist?.length ?? 0) > 0 && <Button size="sm" onClick={() => setDlg('check')} data-daily-check><ShieldCheck className="size-3.5" />{E.dailyCheck}</Button>}
                 {c.can.manage && !active && <Button size="sm" onClick={() => setDlg('assign')} data-assign><Truck className="size-3.5" />{E.assign}</Button>}
                 {c.can.manage && active && <Button size="sm" variant="ghost" onClick={() => setDlg('end')} data-end-assignment>{E.endAssignment}</Button>}
@@ -170,6 +173,16 @@ export function MachinePage({ id }: { id: string }) {
                   </li>))}</ul>
               </Panel>
             )}
+            {(c.fuel?.length ?? 0) > 0 && (
+              <Panel flush title={E.fuel} className="mt-4" actions={c.machine.fuelNorm ? <span className="text-2xs text-fg-2">{fill(E.fuelNormIs, { n: fmt.qty(c.machine.fuelNorm) })}</span> : undefined}>
+                <div className="overflow-x-auto"><table className="w-full min-w-[34rem] text-sm" data-fuel>
+                  <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.day}</th><th>{E.fuelSource}</th><th className="!text-end">{E.litres}</th><th className="!text-end">{E.meter}</th><th className="!text-end">{E.litresPerHour}</th></tr></thead>
+                  <tbody>{c.fuel!.map((f) => (
+                    <tr key={f.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-fuel-row={f.day}><td className="num whitespace-nowrap">{fmt.date(f.day)}</td><td>{(E.fuelSources as Record<string, string>)[f.source] ?? f.source}</td><td className="num text-end">{fmt.qty(f.litres)}</td><td className="num text-end">{fmt.qty(f.meter)}</td>
+                      <td className="num text-end">{f.rate === null ? '—' : <span className={f.anomaly ? 'font-semibold text-danger' : ''} data-fuel-anomaly={f.anomaly ? 'yes' : undefined}>{fmt.qty(f.rate)}{f.anomaly && <span className="ms-1 text-2xs">{E.aboveNorm}</span>}</span>}</td></tr>))}</tbody>
+                </table></div>
+              </Panel>
+            )}
             <Panel flush title={E.usage} className="mt-4">
               {c.usage.length === 0 ? <EmptyState icon={<CalendarClock className="size-5" />} title={E.noUsage} /> : (
                 <div className="overflow-x-auto"><table className="w-full min-w-[36rem] text-sm" data-usage>
@@ -203,6 +216,8 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'cert' && <CertDialog machineId={id} le={c.machine.legalEntityId} held={c.certificates.map((x) => x.kind)} onClose={() => setDlg(null)} />}
             {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
+            {dlg === 'fuel' && <FuelDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg === 'edit' && <EditMachineDialog m={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'check' && <CheckRunner machineId={id} items={c.checklist ?? []} onClose={() => setDlg(null)} />}
             {dlg === 'permit' && <PermitDialog machineId={id} le={c.machine.legalEntityId} onClose={() => setDlg(null)} />}
             {dlg === 'rate' && places.data && <RateDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
@@ -513,12 +528,13 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
     /* E-07: the daily checklist of a machine class, one item a line, "!" first for a critical item */
     const toLines = (c: string) => (st.checklists?.[c.trim().toLowerCase()] ?? []).map((x) => `${x.critical ? '! ' : ''}${x.text}`).join('\n');
     const [cls, setCls] = useState(Object.keys(st.checklists ?? {})[0] ?? '');
+    const [req, setReq] = useState(!!st.requireCheck);
     const [lines, setLines] = useState(toLines(Object.keys(st.checklists ?? {})[0] ?? ''));
     const parsed = lines.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => ({ id: `i${i + 1}`, text: l.replace(/^!\s*/, '').trim(), critical: l.startsWith('!') }));
     const d = Number(days);
     return (
       <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90 && (d <= 30 || reason.trim().length >= 10))}
-        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean), ...(cls.trim() ? { checklists: { ...(st.checklists ?? {}), [cls.trim().toLowerCase()]: parsed } } : {}) } : {}), ...(st.can.permit ? { permitMaxDays: d, reason: d > 30 ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
+        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean), ...(cls.trim() ? { checklists: { ...(st.checklists ?? {}), [cls.trim().toLowerCase()]: parsed } } : {}), requireCheck: req } : {}), ...(st.can.permit ? { permitMaxDays: d, reason: d > 30 ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
         {entities.length > 1 && <SelectField label={E.entity} value={le} onChange={setLe} options={entities.map((e) => ({ value: e.id, label: e.name }))} />}
         {st.can.kinds && <label className="block text-sm"><span className="mb-1 block font-medium">{E.certKinds}</span>
           <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={kinds} onChange={(e) => setKinds(e.target.value)} data-cert-kinds />
@@ -528,6 +544,7 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
           <label className="mt-2 block text-sm"><span className="mb-1 block font-medium">{E.checklistItems}</span>
             <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={lines} onChange={(e) => setLines(e.target.value)} data-checklist-lines />
             <span className="mt-1 block text-2xs text-fg-2">{E.checklistHelp}</span></label>
+          <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={req} onChange={(e) => setReq(e.target.checked)} data-require-check /><span>{E.requireCheck}<span className="block text-2xs text-fg-2">{E.requireCheckHelp}</span></span></label>
         </div>}
         {st.can.permit ? <TextField label={E.permitMaxDays} value={days} onChange={setDays} inputMode="numeric" dir="ltr" hint={E.permitMaxHelp} />
           : <p className="text-sm text-fg-2">{fill(E.permitMaxIs, { n: String(st.permitMaxDays) })}</p>}
@@ -609,6 +626,43 @@ function CheckRunner({ machineId, items, onClose }: { machineId: string; items: 
           {err && <p className="mt-2 text-sm text-danger" role="alert">{err}</p>}
         </div>
       )}
+    </FormDialog>
+  );
+}
+
+/* E-10: a fill of fuel */
+function FuelDialog({ machineId, onClose }: { machineId: string; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [d, setD] = useState(today()); const [source, setSource] = useState('tank'); const [litres, setLitres] = useState(''); const [meter, setMeter] = useState(''); const [cost, setCost] = useState(''); const [ref, setRef] = useState('');
+  const s = useSubmit();
+  const num = (v: string) => Number(v.replace(/,/g, ''));
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.recordFuel} submitLabel={t.common.save} canSubmit={num(litres) > 0 && meter !== '' && num(meter) >= 0}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/fuel`, { body: { day: d, source, litres: num(litres), meter: num(meter), cost: source !== 'tank' && cost ? num(cost) : null, reference: ref.trim() || null } }); onClose(); })}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <TextField label={E.day} type="date" value={d} onChange={setD} dir="ltr" />
+        <SelectField label={E.fuelSource} value={source} onChange={setSource} options={(['tank', 'station', 'supplier'] as const).map((x) => ({ value: x, label: (E.fuelSources as Record<string, string>)[x] }))} />
+        <TextField label={E.litres} value={litres} onChange={setLitres} inputMode="numeric" dir="ltr" />
+        <TextField label={E.meterAtFill} value={meter} onChange={setMeter} inputMode="numeric" dir="ltr" hint={E.meterAtFillHint} />
+      </div>
+      {source !== 'tank' && <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.fuelCost} value={cost} onChange={setCost} inputMode="numeric" dir="ltr" optional /><TextField label={E.reference} value={ref} onChange={setRef} maxLength={100} dir="ltr" optional /></div>}
+    </FormDialog>
+  );
+}
+
+/* the machine's details, its fuel norm among them (EQP-UI: editing a machine) */
+function EditMachineDialog({ m, onClose }: { m: Machine; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [name, setName] = useState(m.name); const [maker, setMaker] = useState(m.maker ?? ''); const [model, setModel] = useState(m.model ?? ''); const [plate, setPlate] = useState(m.plate ?? ''); const [norm, setNorm] = useState(m.fuelNorm ? String(m.fuelNorm) : '');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.editMachine} submitLabel={t.common.save} canSubmit={name.trim().length >= 2 && (norm === '' || Number(norm) > 0)}
+      onSubmit={() => s.run(async () => { await api('PUT', `/equipment/machines/${m.id}`, { body: { legalEntityId: m.legalEntityId, code: m.code, name: name.trim(), machineClass: m.machineClass, maker: maker.trim() || null, model: model.trim() || null, plate: plate.trim() || null, ownership: m.ownership, meterUnit: m.meterUnit, fuelNorm: norm ? Number(norm) : null, expectedVersion: m.version } }); onClose(); })}>
+      <TextField label={E.name} value={name} onChange={setName} maxLength={200} />
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.maker} value={maker} onChange={setMaker} maxLength={80} optional /><TextField label={E.model} value={model} onChange={setModel} maxLength={80} optional /></div>
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.plate} value={plate} onChange={setPlate} maxLength={40} dir="ltr" optional /><TextField label={E.fuelNorm} value={norm} onChange={setNorm} inputMode="numeric" dir="ltr" optional hint={E.fuelNormHint} /></div>
     </FormDialog>
   );
 }

@@ -5990,7 +5990,8 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const mehr = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' })).amount);
     await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22' });
     await eq.openWorkOrder(ctxOf(mgr), crM, { kind: 'corrective', title: 'Slewing ring' });
-    const todayIso = new Date().toISOString().slice(0, 10);
+    /* DEF-199: "today" is the company's day (Tehran), as equipment counts it since DEF-198, never UTC */
+    const todayIso = (await import('@pax/domain')).localDay('IR');
     /* the days of Azar before today (today is down); after Azar, all 30 */
     const azarDays = Math.round((Date.parse(`${todayIso < '2026-12-22' ? todayIso : '2026-12-22'}T00:00:00Z`) - Date.parse('2026-11-22T00:00:00Z')) / 86_400_000);
     const azar = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22', to: '2026-12-21' })).amount);
@@ -6021,6 +6022,36 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
         && exAfter.workOrders.some((w) => w.number === stopped.workOrder && w.kind === 'corrective' && w.state === 'open') && exAfter.inspections[0]?.result === 'critical'
         && partial === 'validation' && noNote === 'validation' && noList === 'no-checklist',
       JSON.stringify({ passed, stopped, status: exAfter.machine.status, partial, noNote, noList }));
+    /* E07-01..03 (audit): the stopped EX-01 takes no work hours that day, down hours yes; a second critical failure joins the
+       open work order; the check is dated the company's own day (Tehran), not UTC */
+    const { localDay: ld } = await import('@pax/domain');
+    const tIR = ld('IR');
+    const workOnStop = await slug(eq.recordUsage(ctxOf(rec), ex, { projectId: pA, day: tIR, work: 8 }));
+    const downOnStop = await slug(eq.recordUsage(ctxOf(rec), ex, { projectId: pA, day: tIR, work: 0, down: 8 }));
+    const again2 = await eq.inspect(ctxOf(rec), ex, { answers: [{ itemId: 'brakes', ok: false, note: 'still soft after bleeding' }, { itemId: 'lights', ok: true }] });
+    const exOpen = (await eq.machine(ctxOf(mgr), ex)).workOrders.filter((w) => w.kind === 'corrective' && w.state === 'open').length;
+    record('equipment (internal audit E07-01..03): a stopped machine takes no work hours that day (down hours yes); a second critical failure joins the open work order; the check is dated the company\'s local day',
+      workOnStop === 'machine-down' && downOnStop === 'ok' && again2.workOrder === stopped.workOrder && exOpen === 1 && exAfter.inspections[0]?.day === tIR,
+      JSON.stringify({ workOnStop, downOnStop, again: again2.workOrder, first: stopped.workOrder, exOpen, day: exAfter.inspections[0]?.day, tIR }));
+    /* E07-04: with the daily check required, EX-07 takes no work hours until a check that did not stop it */
+    await eq.saveSettings(ctxOf(mgr), le, { requireCheck: true, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
+    const noCheck = await slug(eq.recordUsage(ctxOf(rec), ex7, { projectId: pB, day: tIR, work: 4 }));
+    await eq.inspect(ctxOf(rec), ex7, { answers: [{ itemId: 'brakes', ok: true }, { itemId: 'lights', ok: false, note: 'left lamp out' }] });
+    const afterCheck = await slug(eq.recordUsage(ctxOf(rec), ex7, { projectId: pB, day: tIR, work: 4 }));
+    await eq.saveSettings(ctxOf(mgr), le, { requireCheck: false, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
+    record('equipment (internal audit E07-04): where the company requires the daily check, work hours wait for a check that day that did not stop the machine (a minor defect is enough)',
+      noCheck === 'no-check' && afterCheck === 'ok', JSON.stringify({ noCheck, afterCheck }));
+    /* E-10: fuel fill to fill against the norm (18 l/h): 160 l over 10 h is 16; 300 l over 10 h is 30, flagged; a meter
+       below the last fill is refused */
+    const { id: exF } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-f1', name: 'Fuel excavator', machineClass: 'excavator', ownership: 'own', fuelNorm: 18 });
+    await eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-01', source: 'tank', litres: 150, meter: 1000 });
+    const f2 = await eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-03', source: 'station', litres: 160, meter: 1010, cost: 3_200_000, reference: 'CARD-77' });
+    const f3 = await eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-05', source: 'tank', litres: 300, meter: 1020 });
+    const fuelBack = await slug(eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-06', source: 'tank', litres: 50, meter: 990 }));
+    const fCard = (await eq.machine(ctxOf(mgr), exF)).fuel;
+    record('equipment (E-10): fuel is rated fill to fill against the norm (16 l/h, then 30 l/h flagged above 18 + 30%); a meter below the last fill is refused',
+      f2.rate === 16 && !f2.anomaly && f3.rate === 30 && f3.anomaly && fuelBack === 'meter-back' && fCard.length === 3 && fCard[0]!.anomaly && fCard[0]!.rate === 30 && fCard[2]!.rate === null,
+      JSON.stringify({ f2, f3, fuelBack, card: fCard.map((x) => `${x.meter}:${x.rate}:${x.anomaly}`) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

@@ -104,3 +104,17 @@ export function inspectionResult(items: readonly InspectionItem[], answers: read
   const noteMissing = failed.filter((i) => (by.get(i.id)?.note?.trim().length ?? 0) < 3).map((i) => i.id);
   return { result: failed.some((i) => i.critical) ? 'critical' : failed.length ? 'defect' : 'pass', failed, missing, noteMissing, unknown };
 }
+
+/* E-10, fuel: fill to fill. The litres of a fill fed the hours since the previous fill (the tank filled each time), so
+   its rate is litres / (meter − previous meter); above the machine's norm by more than the threshold, an anomaly. The
+   first fill has no rate; a meter not above the previous one gives none (and is refused at entry). */
+export interface FuelFill { day: string; litres: number; meter: number }
+export function fuelRates(fills: readonly FuelFill[], normPerHour: number | null, thresholdPct = 30): (FuelFill & { hours: number | null; rate: number | null; anomaly: boolean })[] {
+  const sorted = [...fills].sort((a, b) => a.meter - b.meter || a.day.localeCompare(b.day));
+  return sorted.map((f, i) => {
+    const prev = sorted[i - 1];
+    const hours = prev && f.meter > prev.meter ? f.meter - prev.meter : null;
+    const rate = hours ? Math.round((f.litres / hours) * 100) / 100 : null;
+    return { ...f, hours, rate, anomaly: rate !== null && !!normPerHour && fuelAnomaly(f.litres, hours!, normPerHour, thresholdPct) };
+  });
+}
