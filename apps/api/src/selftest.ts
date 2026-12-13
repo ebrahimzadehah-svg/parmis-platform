@@ -2802,6 +2802,17 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const ev = (await tdb.selectFrom('sys_outbox').select('payload').where('event_type', '=', 'quality.inspection.accepted').orderBy('occurred_at', 'desc').limit(5).execute()).filter((x) => JSON.stringify(x.payload).includes(qx!.cTerm));
       record('quality Q-x: an accepted place is not asked again; the acceptance is told to project controls with its part and places',
         (await slug(q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-101'] }))) === 'already-accepted' && ev.length === 1, JSON.stringify(ev.length));
+      /* audit QX-01: a defect found after acceptance: a nonconformity on PT-102 holds it; quality control may inspect it again with a reason */
+      const n102 = await q.raiseNcr(ctxOf(sup), W, { workItemId: w3, componentId: cTerm, tags: ['PT-102'], source: 'site', severity: 'major', title: 'Loose termination found on PT-102' });
+      const heldAcc = await q.acceptedCellsOf(database.tenant(ctxOf(rep2)), pA, w3);
+      const heldGrid = await q.acceptance(ctxOf(rep2), W, w3);
+      const reBySite = await slug(q.request(ctxOf(sup), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-102'], reinspect: 'Radiography' }));
+      const reByQc = await q.request(ctxOf(rep2), W, { workItemId: w3, pointIds: [p3], componentId: cTerm, tags: ['PT-102'], reinspect: 'Loose termination after acceptance' });
+      await q.cancelInspection(ctxOf(rep2), reByQc.id, 'selftest');
+      await q.ncrStep(ctxOf(rep2), n102.id, { step: 'void', note: 'selftest', expectedVersion: (await q.ncr(ctxOf(rep2), n102.id)).version });
+      const freed = await q.acceptedCellsOf(database.tenant(ctxOf(rep2)), pA, w3);
+      record('quality Q-x (audit QX-01): an open nonconformity on an accepted place takes its credit away (3 of 4) and shows on the grid; only quality control asks a re-inspection, with a reason; voided, the place counts again',
+        heldAcc.size === 3 && heldGrid.counts.ncr === 1 && reBySite === 'permission-denied' && !!reByQc.id && freed.size === 4, JSON.stringify({ held: heldAcc.size, ncr: heldGrid.counts.ncr, reBySite, freed: freed.size }));
       /* a parent location stands for its tables; a rejection of table 2 takes it back, a new round on it repeats its places */
       const qb = await q.request(ctxOf(sup), W, { workItemId: w4, pointIds: [p4], componentId: cPurl, locationIds: [rowA] });
       const qbv = (await q.register(ctxOf(rep2), W)).inspections.find((x) => x.id === qb.id)!;

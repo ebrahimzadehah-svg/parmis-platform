@@ -43,4 +43,24 @@ describe('acceptance by location and component (Q-x)', () => {
     /* an accepted cell stays accepted while a later request on it waits */
     expect(acceptedCells([...insps, ins('e', null, ['L1'], 'requested', null, '2027-05-05T10:00:00Z')]).has(cellKey(null, 'L1'))).toBe(true);
   });
+  it('QX-01: an accepted weld found faulty later: an open nonconformity holds the cell, a re-inspection may be asked and its rejection takes the credit back', () => {
+    const acc = [ins('a', 'weld', ['SP-007', 'SP-008'], 'inspected', 'accepted', '2027-03-01T10:00:00Z')];
+    expect(acceptedCells(acc).has(cellKey('weld', 'SP-007'))).toBe(true);
+    /* the radiography defect: a nonconformity on SP-007 */
+    const holds = [{ componentId: 'weld', places: ['SP-007'] }];
+    expect(acceptedCells(acc, holds).has(cellKey('weld', 'SP-007'))).toBe(false);
+    expect(acceptedCells(acc, holds).has(cellKey('weld', 'SP-008'))).toBe(true);
+    const g = acceptanceGrid({ components: [{ id: 'weld', holdPoint: true }], places: ['SP-007', 'SP-008'], done: [], inspections: acc, holds });
+    expect(g.cells[cellKey('weld', 'SP-007')]).toBe('ncr');
+    expect(g.counts).toMatchObject({ accepted: 1, ncr: 1 });
+    /* a re-inspection of an accepted cell is no clash; a plain request still is */
+    expect(requestClash(acc, 'weld', ['SP-007'])).toEqual({ accepted: ['SP-007'], requested: [] });
+    expect(requestClash(acc, 'weld', ['SP-007'], true)).toEqual({ accepted: [], requested: [] });
+    const re = [...acc, ins('b', 'weld', ['SP-007'], 'requested', null, '2027-03-20T10:00:00Z')];
+    expect(requestClash(re, 'weld', ['SP-007'], true)).toEqual({ accepted: [], requested: ['SP-007'] });
+    /* a request waiting on another part of the same place is no clash */
+    expect(requestClash(re, 'grind', ['SP-007'])).toEqual({ accepted: [], requested: [] });
+    const rej = [...acc, ins('b', 'weld', ['SP-007'], 'inspected', 'rejected', '2027-03-21T10:00:00Z')];
+    expect(acceptedCells(rej).has(cellKey('weld', 'SP-007'))).toBe(false);
+  });
 });

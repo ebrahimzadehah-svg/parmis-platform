@@ -191,6 +191,10 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
   const [part, setPart] = useState<string | null>(null);
   const [places, setPlaces] = useState<string[]>([]);
   const grid = acc.data && acc.data.trackedBy !== 'quantity' ? acc.data : null;
+  const [ncrOn, setNcrOn] = useState(false);
+  const [reason, setReason] = useState('');
+  /* an accepted place picked means a re-inspection: its reason is asked */
+  const reinspecting = !!grid && places.some((x) => grid.cells[`${part ?? '-'}|${x}`] === 'accepted');
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent title={q.plan} width={680}>
@@ -217,7 +221,10 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
                     <Badge tone={POINT_TONE[p.status!]}>{q.pointStates[p.status!]}</Badge>
                   </li>))}</ol>
               )}
-              {grid && <AcceptanceGrid g={grid} part={part} places={places} canPick={can.request} onPart={(c) => { setPart(c); setPlaces([]); }} onPlaces={setPlaces} />}
+              {grid && <AcceptanceGrid g={grid} part={part} places={places} canPick={can.request} canReinspect={can.manage} onPart={(c) => { setPart(c); setPlaces([]); }} onPlaces={setPlaces} />}
+              {grid && places.length > 0 && can.request && <Button size="sm" variant="secondary" className="self-start" onClick={() => setNcrOn(true)} data-qx-ncr><FileWarning className="size-3.5" />{fill(q.qx.raiseNcr, { n: String(places.length) })}</Button>}
+              {grid && ncrOn && <PlacesNcrDialog base={base} body={body} part={part} places={places} grid={grid} onClose={() => setNcrOn(false)} onDone={() => { setNcrOn(false); setPlaces([]); }} />}
+              {grid && reinspecting && <TextField label={q.qx.reinspect} hint={q.qx.reinspectHelp} value={reason} onChange={setReason} maxLength={500} />}
               {pick.length > 0 && (
                 <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
                   {grid ? <p className="text-xs text-fg-2" data-qx-picked={places.length}>{places.length ? fill(q.qx.picked, { n: String(places.length) }) : q.qx.pickPlaces}</p>
@@ -226,8 +233,9 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
                   <Button onClick={async () => {
                     if (grid && grid.components.length && !part) { toast(q.qx.partRequired, 'danger'); return; }
                     if (grid && !places.length) { toast(q.qx.pickPlaces, 'danger'); return; }
-                    const keys = grid ? { componentId: part, ...(grid.trackedBy === 'location' ? { locationIds: places } : { tags: places.map((x) => grid.places.find((p) => p.id === x)?.code ?? x) }) } : { location: location.trim() || null };
-                    try { await api('POST', `${base}/inspections`, { body: { ...body, pointIds: pick, ...keys, holdOverride: override.trim() || null } }); invalidate('quality'); setPick([]); setPlaces([]); setNeedOverride(false); toast(q.requested, 'success'); }
+                    if (reinspecting && !reason.trim()) { toast(q.qx.reinspectRequired, 'danger'); return; }
+                    const keys = grid ? { componentId: part, ...placeKeys(grid, places), ...(reinspecting ? { reinspect: reason.trim() } : {}) } : { location: location.trim() || null };
+                    try { await api('POST', `${base}/inspections`, { body: { ...body, pointIds: pick, ...keys, holdOverride: override.trim() || null } }); invalidate('quality'); setPick([]); setPlaces([]); setReason(''); setNeedOverride(false); toast(q.requested, 'success'); }
                     catch (e) {
                       const code = e instanceof ApiError ? e.code : (e as { slug?: string }).slug;
                       if (code === 'hold-point') { setNeedOverride(true); return; }
@@ -246,23 +254,24 @@ function PlanSheet({ base, work, can, onClose }: { base: string; work: Work; can
 }
 
 /* Q-x: the acceptance of a work measured by place, as the server computes it (@pax/domain quality-cells.ts) */
-type CellState = 'none' | 'done' | 'requested' | 'accepted' | 'rejected';
-interface Acceptance { trackedBy: string; components: { id: string; code: string; name: string; holdPoint: boolean }[]; places: { id: string; code: string; kind: 'location' | 'tag' }[]; cells: Record<string, CellState>; counts: { done: number; accepted: number; requested: number; rejected: number; waiting: number }; waiting: Record<string, string[]> }
-const CELL_CLASS: Record<CellState, string> = { none: 'bg-surface-2 border-line', done: 'bg-warning/30 border-warning/70', requested: 'bg-info/60 border-info', accepted: 'bg-success/70 border-success', rejected: 'bg-danger/60 border-danger' };
-const STATES: CellState[] = ['none', 'done', 'requested', 'accepted', 'rejected'];
-function AcceptanceGrid({ g, part, places, canPick, onPart, onPlaces }: { g: Acceptance; part: string | null; places: string[]; canPick: boolean; onPart: (c: string | null) => void; onPlaces: (p: string[]) => void }) {
+type CellState = 'none' | 'done' | 'requested' | 'accepted' | 'rejected' | 'ncr';
+interface Acceptance { trackedBy: string; components: { id: string; code: string; name: string; holdPoint: boolean }[]; places: { id: string; code: string; kind: 'location' | 'tag' }[]; cells: Record<string, CellState>; counts: { done: number; accepted: number; requested: number; rejected: number; waiting: number; ncr: number }; waiting: Record<string, string[]> }
+const CELL_CLASS: Record<CellState, string> = { none: 'bg-surface-2 border-line', done: 'bg-warning/30 border-warning/70', requested: 'bg-info/60 border-info', accepted: 'bg-success/70 border-success', rejected: 'bg-danger/60 border-danger', ncr: 'bg-purple/60 border-purple' };
+const STATES: CellState[] = ['none', 'done', 'requested', 'accepted', 'rejected', 'ncr'];
+/* audit QX-01: quality control may pick an accepted place too, to inspect it again (with a reason) */
+function AcceptanceGrid({ g, part, places, canPick, canReinspect, onPart, onPlaces }: { g: Acceptance; part: string | null; places: string[]; canPick: boolean; canReinspect: boolean; onPart: (c: string | null) => void; onPlaces: (p: string[]) => void }) {
   const { t, fmt } = useT();
   const X = t.quality.qx;
   const rows = g.components.length ? g.components : [{ id: null as string | null, code: '', name: '', holdPoint: true }];
   const key = (c: string | null, p: string) => `${c ?? '-'}|${p}`;
   const active = part;
-  const pickable = (c: string | null, p: string) => canPick && (c === active || (!g.components.length && c === null)) && !['accepted', 'requested'].includes(g.cells[key(c, p)] ?? 'none');
+  const pickable = (c: string | null, p: string) => canPick && (c === active || (!g.components.length && c === null)) && !(canReinspect ? ['requested'] : ['accepted', 'requested']).includes(g.cells[key(c, p)] ?? 'none');
   const toggle = (p: string) => onPlaces(places.includes(p) ? places.filter((x) => x !== p) : [...places, p]);
   const waitingOf = g.waiting[active ?? '-'] ?? [];
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-line p-3" data-qx-grid={g.trackedBy}>
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-medium">{X.title}</h3>
-        <div className="flex flex-wrap gap-3 text-2xs text-fg-2" data-qx-counts>{(['done', 'waiting', 'requested', 'accepted', 'rejected'] as const).map((k) => <span key={k} data-qx-count={k} data-n={g.counts[k]}><span className="num font-medium text-fg">{fmt.num(g.counts[k])}</span> {X.counts[k]}</span>)}</div></div>
+        <div className="flex flex-wrap gap-3 text-2xs text-fg-2" data-qx-counts>{(['done', 'waiting', 'requested', 'accepted', 'rejected', 'ncr'] as const).map((k) => <span key={k} data-qx-count={k} data-n={g.counts[k]}><span className="num font-medium text-fg">{fmt.num(g.counts[k])}</span> {X.counts[k]}</span>)}</div></div>
       <p className="text-2xs text-fg-2">{X.help}</p>
       {g.places.length === 0 ? <p className="text-xs text-fg-2">{X.none}</p> : rows.map((c) => (
         <div key={c.id ?? '-'} className={cn('flex flex-col gap-1 rounded-md p-1.5', c.id === active && g.components.length > 0 && 'bg-surface-2')} data-qx-row={c.code || '-'}>
@@ -286,6 +295,25 @@ function AcceptanceGrid({ g, part, places, canPick, onPart, onPlaces }: { g: Acc
         {canPick && places.length > 0 && <Button size="sm" variant="ghost" onClick={() => onPlaces([])}>{X.clear}</Button>}
       </div>
     </section>
+  );
+}
+
+const placeKeys = (g: Acceptance, places: string[]) => (g.trackedBy === 'location' ? { locationIds: places } : { tags: places.map((x) => g.places.find((p) => p.id === x)?.code ?? x) });
+/* audit QX-01: a nonconformity on the picked places holds them (no progress credit) until it is closed */
+function PlacesNcrDialog({ base, body, part, places, grid, onClose, onDone }: { base: string; body: { workItemId: string | null; workLabel: string | null }; part: string | null; places: string[]; grid: Acceptance; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const q = t.quality;
+  const toast = useToast();
+  const [title, setTitle] = useState('');
+  const [severity, setSeverity] = useState<'minor' | 'major' | 'critical'>('major');
+  const codes = places.map((x) => grid.places.find((p) => p.id === x)?.code ?? x);
+  return (
+    <FormDialog open onOpenChange={(v) => { if (!v) onClose(); }} title={fill(q.qx.raiseNcr, { n: String(places.length) })} description={q.qx.ncrHelp} submitLabel={q.raiseNcr} canSubmit={title.trim().length >= 3}
+      onSubmit={async () => { await api('POST', `${base}/ncrs`, { body: { ...body, componentId: part, ...placeKeys(grid, places), source: 'site', severity, title: title.trim() } }); invalidate('quality'); toast(q.qx.ncrRaised, 'success'); onDone(); }}>
+      <p className="num text-xs text-fg-2" dir="ltr" data-qx-ncr-places>{codes.slice(0, 12).join(', ')}{codes.length > 12 ? ` ${fill(q.qx.more, { n: String(codes.length - 12) })}` : ''}</p>
+      <TextField label={q.ncrTitle} value={title} onChange={setTitle} maxLength={300} autoFocus />
+      <SelectField label={q.severity} value={severity} onChange={(v) => setSeverity(v as typeof severity)} options={(['minor', 'major', 'critical'] as const).map((k) => ({ value: k, label: q.severities[k] }))} />
+    </FormDialog>
   );
 }
 

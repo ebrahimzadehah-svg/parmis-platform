@@ -7,7 +7,9 @@
    Pure rules, no I/O. */
 import type { InspectionResult, InspectionState } from './quality';
 
-export type CellState = 'none' | 'done' | 'requested' | 'accepted' | 'rejected';
+export type CellState = 'none' | 'done' | 'requested' | 'accepted' | 'rejected' | 'ncr';
+/* audit QX-01: an open nonconformity on cells holds them: an accepted cell under it earns nothing until it is closed */
+export interface CellHold { componentId: string | null; places: readonly string[] }
 /* a place: the id of a location or of a tag, as the work item is measured */
 export interface KeyedInspection { id: string; componentId: string | null; places: readonly string[]; state: InspectionState; result: InspectionResult | null; requestedAt: string; inspectedAt: string | null }
 export interface CellComponent { id: string | null; holdPoint: boolean }
@@ -24,39 +26,45 @@ export function acceptanceByCell(inspections: readonly KeyedInspection[]): Map<s
   return out;
 }
 
-/** the accepted cells (what project controls reads) */
-export function acceptedCells(inspections: readonly KeyedInspection[]): Set<string> {
-  return new Set([...acceptanceByCell(inspections)].filter(([, s]) => s === 'accepted').map(([k]) => k));
+const heldSet = (holds: readonly CellHold[]) => new Set(holds.flatMap((h) => h.places.map((p) => cellKey(h.componentId, p))));
+/** the accepted cells (what project controls reads): accepted by their latest result and not held by an open nonconformity */
+export function acceptedCells(inspections: readonly KeyedInspection[], holds: readonly CellHold[] = []): Set<string> {
+  const held = heldSet(holds);
+  return new Set([...acceptanceByCell(inspections)].filter(([k, s]) => s === 'accepted' && !held.has(k)).map(([k]) => k));
 }
 
-export interface AcceptanceGrid { cells: Record<string, CellState>; counts: { done: number; accepted: number; requested: number; rejected: number; waiting: number }; waiting: Record<string, string[]> }
+export interface AcceptanceGrid { cells: Record<string, CellState>; counts: { done: number; accepted: number; requested: number; rejected: number; waiting: number; ncr: number }; waiting: Record<string, string[]> }
 
 /** the grid of a work item: every (component × place) with its state; "waiting" lists, per hold-point component, the done
     cells that need a (new) inspection: done and neither accepted nor already requested */
-export function acceptanceGrid(input: { components: readonly CellComponent[]; places: readonly string[]; done: readonly DoneCell[]; inspections: readonly KeyedInspection[] }): AcceptanceGrid {
+export function acceptanceGrid(input: { components: readonly CellComponent[]; places: readonly string[]; done: readonly DoneCell[]; inspections: readonly KeyedInspection[]; holds?: readonly CellHold[] }): AcceptanceGrid {
   const by = acceptanceByCell(input.inspections);
+  const held = heldSet(input.holds ?? []);
   const doneSet = new Set(input.done.map((d) => cellKey(d.componentId, d.place)));
   const comps = input.components.length ? input.components : [{ id: null, holdPoint: true }];
   const cells: Record<string, CellState> = {};
-  const counts = { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0 };
+  const counts = { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0, ncr: 0 };
   const waiting: Record<string, string[]> = {};
   for (const c of comps) for (const p of input.places) {
     const k = cellKey(c.id, p);
     const a = by.get(k);
     const isDone = doneSet.has(k);
-    const s: CellState = a ?? (isDone ? 'done' : 'none');
+    /* a held cell shows the nonconformity, whatever its inspections said */
+    const s: CellState = held.has(k) ? 'ncr' : a ?? (isDone ? 'done' : 'none');
     cells[k] = s;
     if (isDone) counts.done++;
-    if (s === 'accepted') counts.accepted++; else if (s === 'requested') counts.requested++; else if (s === 'rejected') counts.rejected++;
+    if (s === 'accepted') counts.accepted++; else if (s === 'requested') counts.requested++; else if (s === 'rejected') counts.rejected++; else if (s === 'ncr') counts.ncr++;
     if (c.holdPoint && isDone && (s === 'done' || s === 'rejected')) { counts.waiting++; (waiting[c.id ?? '-'] ??= []).push(p); }
   }
   return { cells, counts, waiting };
 }
 
-/** a new request may not name a cell already accepted, nor one already waiting for its inspection (a rejected cell is asked again) */
-export function requestClash(inspections: readonly KeyedInspection[], componentId: string | null, places: readonly string[]): { accepted: string[]; requested: string[] } {
-  const by = acceptanceByCell(inspections);
+/** a new request may not name a cell already waiting for its inspection; nor an accepted one, unless it is a re-inspection
+    (audit QX-01: a defect found later is inspected again, and its latest result decides); a rejected cell is asked again */
+export function requestClash(inspections: readonly KeyedInspection[], componentId: string | null, places: readonly string[], reinspect = false): { accepted: string[]; requested: string[] } {
   const accepted: string[] = []; const requested: string[] = [];
-  for (const p of places) { const s = by.get(cellKey(componentId, p)); if (s === 'accepted') accepted.push(p); else if (s === 'requested') requested.push(p); }
+  const pending = new Set(inspections.filter((i) => i.state === 'requested' && i.componentId === componentId).flatMap((i) => i.places));
+  const by = acceptanceByCell(inspections);
+  for (const p of places) { if (pending.has(p)) requested.push(p); else if (!reinspect && by.get(cellKey(componentId, p)) === 'accepted') accepted.push(p); }
   return { accepted, requested };
 }

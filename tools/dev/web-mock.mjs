@@ -293,15 +293,15 @@ const siteMeasure = () => ({
 let siteLastPut = null;
 /* Q-x: the acceptance of the solar tables (20 tables T-01..T-20): posts on 16, rails on 12, purlins (hold point) on 10,
    purlins accepted on T-01..T-08 (so T-09 and T-10 wait); a request marks its cells asked */
-let qxLastPost = null; const qxAsked = new Set();
+let qxLastPost = null; let qxLastNcr = null; const qxAsked = new Set(); const qxHeld = new Set();
 const QX_PLACES = Array.from({ length: 20 }, (_, i) => ({ id: `0190a000-0000-7000-8000-0000000qp${String(i + 1).padStart(3, '0')}`, code: `T-${String(i + 1).padStart(2, '0')}`, kind: 'location' }));
 const QX_COMPS = [{ id: 'qc-post', code: 'PST', name: 'ستون', holdPoint: false }, { id: 'qc-rail', code: 'RL', name: 'ریل', holdPoint: false }, { id: 'qc-purl', code: 'PRL', name: 'پرلین', holdPoint: true }];
 function qxGrid() {
   const done = { 'qc-post': 16, 'qc-rail': 12, 'qc-purl': 10 };
-  const cells = {}; const counts = { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0 }; const waiting = {};
+  const cells = {}; const counts = { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0, ncr: 0 }; const waiting = {};
   for (const c of QX_COMPS) QX_PLACES.forEach((p, i) => {
     const k = `${c.id}|${p.id}`; const isDone = i < done[c.id];
-    const st = c.id === 'qc-purl' && i < 8 ? 'accepted' : qxAsked.has(k) ? 'requested' : isDone ? 'done' : 'none';
+    const st = qxHeld.has(k) ? 'ncr' : qxAsked.has(k) ? 'requested' : c.id === 'qc-purl' && i < 8 ? 'accepted' : isDone ? 'done' : 'none';
     cells[k] = st; if (isDone) counts.done++; if (st !== 'none' && st !== 'done') counts[st]++;
     if (c.holdPoint && isDone && st === 'done') { counts.waiting++; (waiting[c.id] ??= []).push(p.id); }
   });
@@ -593,7 +593,9 @@ const routes = [
   ['GET', /^\/quality\/(projects|units)\/[^/]+\/acceptance/, () => [200, qxGrid()]],
   ['POST', /^\/quality\/(projects|units)\/[^/]+\/inspections$/, (_u, raw) => { qxLastPost = JSON.parse(raw || '{}'); for (const x of qxLastPost.locationIds ?? []) qxAsked.add(`${qxLastPost.componentId ?? '-'}|${x}`); return [201, { id: 'ir-new', number: 'A-IR-0099' }]; }],
   ['GET', /^\/__mock\/q-last-post$/, () => [200, qxLastPost ?? {}]],
-  ['POST', /^\/__e2e\/q-reset$/, () => { qxLastPost = null; qxAsked.clear(); return [204, null]; }],
+  ['POST', /^\/quality\/(projects|units)\/[^/]+\/ncrs$/, (_u, raw) => { qxLastNcr = JSON.parse(raw || '{}'); for (const x of qxLastNcr.locationIds ?? []) qxHeld.add(`${qxLastNcr.componentId ?? '-'}|${x}`); return [201, { id: 'n-new' }]; }],
+  ['GET', /^\/__mock\/q-last-ncr$/, () => [200, qxLastNcr ?? {}]],
+  ['POST', /^\/__e2e\/q-reset$/, () => { qxLastPost = null; qxLastNcr = null; qxAsked.clear(); qxHeld.clear(); return [204, null]; }],
   ['GET', /^\/quality\/(projects|units)\/[^/]+\/plan/, () => [200, { points: [
     { id: 'q1', seq: 1, type: 'R', title: 'گواهی مصالح و آزمایش بتن', active: true, reference: 'مشخصات فنی بند ۳-۲', criteria: null, responsible: 'QC پیمانکار', record: null, workKey: 'l:F1', status: 'passed' },
     { id: 'q2', seq: 2, type: 'H', title: 'آرماتوربندی پیش از بتن‌ریزی', active: true, reference: 'نقشه S-201', criteria: 'پوشش بتن ۵۰ میلی‌متر', responsible: 'کارفرما', record: null, workKey: 'l:F1', status: 'failed' },

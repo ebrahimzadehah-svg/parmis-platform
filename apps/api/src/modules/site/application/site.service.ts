@@ -336,9 +336,16 @@ export class SiteService {
   }
   /** the cells (component × place) done on site by approved daily reports */
   async doneCells(db: Kysely<any>, projectId: string, workItemId: string): Promise<{ componentId: string | null; place: string }[]> {
-    const rows = await db.selectFrom('site_report_quantities').select(['component_id', 'location_id', 'tag_id']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('status', '=', 'approved')
-      .where((eb) => eb.or([eb('location_id', 'is not', null), eb('tag_id', 'is not', null)])).execute();
-    return rows.map((r) => ({ componentId: r.component_id ? fromBin(r.component_id) : null, place: fromBin(r.tag_id ?? r.location_id) }));
+    /* audit QX-06: a cell is done by its net quantity (a correction that takes it back leaves it not done) */
+    const rows = await db.selectFrom('site_report_quantities').select(['component_id', 'location_id', 'tag_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('status', '=', 'approved')
+      .where((eb) => eb.or([eb('location_id', 'is not', null), eb('tag_id', 'is not', null)])).groupBy(['component_id', 'location_id', 'tag_id']).execute();
+    const out = new Map<string, { componentId: string | null; place: string; q: number }>();
+    for (const r of rows) { const c = r.component_id ? fromBin(r.component_id) : null; const place = fromBin(r.tag_id ?? r.location_id); const k = `${c ?? '-'}|${place}`; const cur = out.get(k) ?? { componentId: c, place, q: 0 }; cur.q += Number(r.q); out.set(k, cur); }
+    return [...out.values()].filter((x) => x.q > 0).map(({ componentId, place }) => ({ componentId, place }));
+  }
+  /** the work item's row, locked in the caller's transaction (quality serialises the requests on one work: audit QX-02) */
+  async lockItem(trx: Kysely<any>, projectId: string, workItemId: string): Promise<void> {
+    await trx.selectFrom('site_work_items').select('id').where('project_id', '=', toBin(projectId)).where('id', '=', toBin(workItemId)).forUpdate().executeTakeFirst();
   }
   /** the places named for a keyed work item: locations (a parent stands for its leaf locations) or tags (ranges such as
       SP-001..SP-020 expanded); refused as the daily report refuses them */

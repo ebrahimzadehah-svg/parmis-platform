@@ -19,5 +19,5 @@ export const manifest = defineManifest({
     'quality.record.manage',
   ],
   /* Q-x: an acceptance of places of a work measured by place (project controls gives credit to its cells) */
-  events: { emits: ['quality.inspection.accepted'], consumes: [] },
+  events: { emits: ['quality.inspection.accepted', 'quality.inspection.rejected', 'quality.cells.changed'], consumes: [] },
 });

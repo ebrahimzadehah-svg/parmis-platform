@@ -241,11 +241,17 @@ export class QualityService {
     const refRev = refDoc ? (await this.engineering.reference(a.db, refDoc).catch(() => null))?.currentRevisionId ?? null : null;
     const id = uuidv7();
     return a.db.transaction().execute(async (trx) => {
+      /* audit QX-02: requests on one work are serialised (its row locked) and the clash is checked again inside */
+      if (keys && a.place.projectId && work.work_item_id) {
+        await this.site.lockItem(trx, a.place.projectId, fromBin(work.work_item_id));
+        const now = (await this.at(a)(trx.selectFrom('qc_inspections').selectAll()).where('work_item_id', '=', work.work_item_id).execute() as Row[]).map((r) => this.inspectionView(r));
+        this.clashOf(now, keys, !!b.reinspect?.trim());
+      }
       const number = await this.number(trx, a, 'inspection', id);
       await trx.insertInto('qc_inspections').values({
         id: toBin(id), ...this.placeCols(a), ...work, number, point_ids: JSON.stringify(b.pointIds), reference_revision_id: refRev ? toBin(refRev) : null, location: b.location ?? null, component_id: keys?.componentId ? toBin(keys.componentId) : null, places: keys ? JSON.stringify(keys.places) : null, place_kind: keys?.kind ?? null, quantity: b.quantity ?? null, planned_at: b.plannedAt ? instant(new Date(b.plannedAt)) : null,
         state: 'requested', round, previous_id: b.previousId ? toBin(b.previousId) : null, hold_override: holds.length ? b.holdOverride!.trim() : null,
-        requested_by: toBin(a.me), requested_at: instant(new Date()), history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: 'request', note: holds.length ? b.holdOverride : null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
+        requested_by: toBin(a.me), requested_at: instant(new Date()), history: JSON.stringify([{ at: new Date().toISOString(), by: a.me, step: b.reinspect?.trim() ? 'reinspect' : 'request', note: [holds.length ? b.holdOverride : null, b.reinspect?.trim() || null].filter(Boolean).join(' · ') || null }]), created_by: toBin(a.me), updated_by: toBin(a.me),
       }).execute();
       await this.audit.record(trx, ctx, { action: 'quality.inspection.requested', objectModule: 'quality', objectType: 'inspection', objectId: id, projectId: a.place.projectId ?? undefined, changes: { points: b.pointIds.length, round, holdOverride: holds.length ? b.holdOverride : null, component: keys?.componentId ?? null, places: keys?.places.length ?? 0 } });
       const qc = await this.company.holdersOf(trx, 'qc-engineer', { projectId: a.place.projectId, legalEntityId: a.place.legalEntityId, orgUnitId: a.place.orgUnitId, operationalUnitId: a.place.unitId } as never);
@@ -253,24 +259,45 @@ export class QualityService {
       return { id, number };
     });
   }
-  /* Q-x: the keys of a request on a work measured by place, or null for a work measured by quantity */
-  private async keysOf(a: Access, work: { work_item_id: Buffer | null; work_label: string | null }, b: InspectionBody, prev: { componentId: string | null; places: string[]; placeKind: 'location' | 'tag' | null } | null, inspections: KeyedInspection[]): Promise<{ componentId: string | null; places: string[]; kind: 'location' | 'tag' } | null> {
+  /* Q-x: the part and places named for a work measured by place (validated, a parent standing for its leaves), or null for
+     a work measured by quantity or by label */
+  private async resolveKeys(a: Access, work: { work_item_id: Buffer | null; work_label: string | null }, b: { componentId?: string | null; locationIds?: string[] | null; tags?: string[] | null }): Promise<{ componentId: string | null; places: string[]; kind: 'location' | 'tag'; codes: Map<string, string> } | null> {
     const named = !!(b.componentId || b.locationIds?.length || b.tags?.length);
     if (!work.work_item_id || !a.place.projectId) { if (named) throw new ProblemException(422, 'not-keyed', 'Only a work of the site measured by place takes locations or tags', {}, [{ path: 'workItemId', message: 'not-keyed' }]); return null; }
     const m = await this.site.measureOf(a.db, a.place.projectId, fromBin(work.work_item_id));
     if (!m || m.trackedBy === 'quantity') { if (named) throw new ProblemException(422, 'not-keyed', 'This work is measured by quantity, not by place', {}, [{ path: 'workItemId', message: 'not-keyed' }]); return null; }
-    if (prev && !named && prev.places.length) return { componentId: prev.componentId, places: prev.places, kind: prev.placeKind ?? (m.trackedBy === 'location' ? 'location' : 'tag') };
+    const codes = new Map(m.places.map((p) => [p.id, p.code]));
     const componentId = b.componentId ?? null;
     if (componentId && !m.components.some((c) => c.id === componentId)) throw new ProblemException(422, 'unknown-component', `Not a part of work ${m.number}`, {}, [{ path: 'componentId', message: 'unknown' }]);
-    if (!componentId && m.components.length) throw new ProblemException(422, 'component-required', `Work ${m.number}: say which part is inspected`, {}, [{ path: 'componentId', message: 'required' }]);
+    if (!componentId && m.components.length) throw new ProblemException(422, 'component-required', `Work ${m.number}: say which part`, {}, [{ path: 'componentId', message: 'required' }]);
     const resolved = await this.site.resolvePlaces(a.db, a.place.projectId, fromBin(work.work_item_id), { locationIds: b.locationIds, tags: b.tags });
-    const clash = requestClash(inspections, componentId, resolved.ids);
-    if (clash.accepted.length || clash.requested.length) {
-      const code = new Map(m.places.map((p) => [p.id, p.code]));
-      const list = [...clash.accepted.map((x) => ({ path: 'accepted', message: code.get(x) ?? x })), ...clash.requested.map((x) => ({ path: 'requested', message: code.get(x) ?? x }))];
-      throw new ProblemException(409, clash.accepted.length ? 'already-accepted' : 'already-requested', `${list.length} place(s) are already accepted or waiting for their inspection`, {}, list.slice(0, 100));
-    }
-    return { componentId, places: resolved.ids, kind: resolved.kind };
+    return { componentId, places: resolved.ids, kind: resolved.kind, codes };
+  }
+  /* the cells a request may not name: waiting already, or accepted unless it is a re-inspection (audit QX-01) */
+  private clashOf(inspections: KeyedInspection[], keys: { componentId: string | null; places: string[]; codes: Map<string, string> }, reinspect: boolean) {
+    const clash = requestClash(inspections, keys.componentId, keys.places, reinspect);
+    if (!clash.accepted.length && !clash.requested.length) return;
+    const list = [...clash.accepted.map((x) => ({ path: 'accepted', message: keys.codes.get(x) ?? x })), ...clash.requested.map((x) => ({ path: 'requested', message: keys.codes.get(x) ?? x }))];
+    throw new ProblemException(409, clash.requested.length ? 'already-requested' : 'already-accepted', `${list.length} place(s) are already ${clash.requested.length ? 'waiting for their inspection' : 'accepted (a re-inspection gives its reason)'}`, {}, list.slice(0, 100));
+  }
+  /* Q-x: the keys of a request on a work measured by place: a new round repeats the rejected request's own unless it names others */
+  private async keysOf(a: Access, work: { work_item_id: Buffer | null; work_label: string | null }, b: InspectionBody, prev: { componentId: string | null; places: string[]; placeKind: 'location' | 'tag' | null } | null, inspections: KeyedInspection[]): Promise<{ componentId: string | null; places: string[]; kind: 'location' | 'tag'; codes: Map<string, string> } | null> {
+    const named = !!(b.componentId || b.locationIds?.length || b.tags?.length);
+    let keys: { componentId: string | null; places: string[]; kind: 'location' | 'tag'; codes: Map<string, string> } | null;
+    if (prev && !named && prev.places.length && work.work_item_id && a.place.projectId) {
+      const m = await this.site.measureOf(a.db, a.place.projectId, fromBin(work.work_item_id));
+      keys = { componentId: prev.componentId, places: prev.places, kind: prev.placeKind ?? 'location', codes: new Map((m?.places ?? []).map((p) => [p.id, p.code])) };
+    } else keys = await this.resolveKeys(a, work, b);
+    if (!keys) return null;
+    const reinspect = !!b.reinspect?.trim();
+    if (reinspect && !a.manage) throw denied('Quality control asks a re-inspection of accepted places');
+    this.clashOf(inspections, keys, reinspect);
+    return keys;
+  }
+  /* the cells held by open nonconformities of a work (audit QX-01): no credit until they are closed */
+  private async holdsOf(db: Kysely<any>, workItemId: string) {
+    const rows = await db.selectFrom('qc_ncrs').select(['component_id', 'places']).where('work_item_id', '=', toBin(workItemId)).where('places', 'is not', null).where('state', 'not in', ['closed', 'void']).execute() as Row[];
+    return rows.map((r) => ({ componentId: r.component_id ? fromBin(r.component_id) : null, places: json<string[]>(r.places, []) }));
   }
   /* Q-x: the acceptance grid of a work measured by place: every (component × place) done on site, asked, accepted or
      rejected, and per hold-point component the done places waiting for an inspection */
@@ -279,15 +306,17 @@ export class QualityService {
     if (!a.place.projectId) throw notFound();
     const m = await this.site.measureOf(a.db, a.place.projectId, workItemId);
     if (!m) throw notFound();
-    if (m.trackedBy === 'quantity') return { trackedBy: m.trackedBy, components: m.components, places: m.places, cells: {}, counts: { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0 }, waiting: {} };
+    if (m.trackedBy === 'quantity') return { trackedBy: m.trackedBy, components: m.components, places: m.places, cells: {}, counts: { done: 0, accepted: 0, requested: 0, rejected: 0, waiting: 0, ncr: 0 }, waiting: {} };
     const inspections = (await this.at(a)(a.db.selectFrom('qc_inspections').selectAll()).where('work_item_id', '=', toBin(workItemId)).execute() as Row[]).map((r) => this.inspectionView(r));
-    const grid = acceptanceGrid({ components: m.components, places: m.places.map((p) => p.id), done: await this.site.doneCells(a.db, a.place.projectId, workItemId), inspections });
+    const grid = acceptanceGrid({ components: m.components, places: m.places.map((p) => p.id), done: await this.site.doneCells(a.db, a.place.projectId, workItemId), inspections, holds: await this.holdsOf(a.db, workItemId) });
     return { trackedBy: m.trackedBy, components: m.components, places: m.places, ...grid };
   }
-  /** for project controls (PC-x): the accepted cells "componentId|place" of a work item; no rights are checked here (the caller has its own) */
+  /** for project controls (PC-x), the truth of acceptance: the accepted cells "componentId|place" of a work item, less those
+      held by an open nonconformity; no rights are checked here (the caller has its own). PC-x counts only the places still
+      in site.measureOf (audit QX-05) */
   async acceptedCellsOf(db: Kysely<any>, projectId: string, workItemId: string): Promise<Set<string>> {
     const rows = await db.selectFrom('qc_inspections').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('places', 'is not', null).execute() as Row[];
-    return acceptedCells(rows.map((r) => this.inspectionView(r)));
+    return acceptedCells(rows.map((r) => this.inspectionView(r)), await this.holdsOf(db, workItemId));
   }
   link(a: Access) { return a.place.projectId ? `/p/${a.place.projectId}?tab=quality` : a.place.unitId ? `/u/${a.place.unitId}?tab=quality` : '/quality'; }
 
@@ -311,6 +340,8 @@ export class QualityService {
       if (fromBin(r.requested_by) !== a.me) await this.notifications.notify(trx, { recipientUserId: fromBin(r.requested_by), kind: 'quality.result', title: r.number ?? '', body: b.result, link: this.link(a) });
       /* Q-x: an acceptance of places is told (project controls gives credit to the accepted cells of a hold-point part) */
       const places = json<string[]>(r.places, []);
+      /* audit QX-04: a rejection of places is told too (it may take back an earlier acceptance) */
+      if (b.result === 'rejected' && places.length && a.place.projectId) await this.outbox.publish(trx, ctx, { type: 'quality.inspection.rejected', aggregateType: 'inspection', aggregateId: id, payload: { projectId: a.place.projectId, workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, componentId: r.component_id ? fromBin(r.component_id) : null, placeKind: r.place_kind ?? null, places, number: r.number ?? null } });
       if (b.result !== 'rejected' && places.length && a.place.projectId) await this.outbox.publish(trx, ctx, { type: 'quality.inspection.accepted', aggregateType: 'inspection', aggregateId: id, payload: { projectId: a.place.projectId, workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, componentId: r.component_id ? fromBin(r.component_id) : null, placeKind: r.place_kind ?? null, places, result: b.result, number: r.number ?? null } });
       if (b.result === 'rejected' && b.raiseNcr) {
         ncrId = await this.insertNcr(trx, ctx, a, { workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, workLabel: r.work_label, inspectionId: id, source: 'inspection', severity: 'major', title: `${r.number}: ${b.comments!.slice(0, 250)}`, description: b.comments ?? null, requirement: null, containment: null });
@@ -346,8 +377,17 @@ export class QualityService {
   async raiseNcr(ctx: RequestContext, w: Where, b: NcrBody): Promise<{ id: string }> {
     const a = await this.access(ctx, w);
     if (!a.request) throw denied('Raising a nonconformity needs the right to request quality inspections');
+    /* audit QX-01: a nonconformity on places of a work measured by place holds them (no credit until it is closed) */
+    const work = this.workOf(b);
+    /* places are optional on a nonconformity: one on the work as a whole holds no cell */
+    const keys = work && (b.componentId || b.locationIds?.length || b.tags?.length) ? await this.resolveKeys(a, work, b) : null;
     return a.db.transaction().execute(async (trx) => {
-      const id = await this.insertNcr(trx, ctx, a, b);
+      const { componentId: _c, locationIds: _l, tags: _t, ...rest } = b; void _c; void _l; void _t;
+      const id = await this.insertNcr(trx, ctx, a, rest as NcrBody);
+      if (keys) {
+        await trx.updateTable('qc_ncrs').set({ component_id: keys.componentId ? toBin(keys.componentId) : null, places: JSON.stringify(keys.places), place_kind: keys.kind }).where('id', '=', toBin(id)).execute();
+        await this.outbox.publish(trx, ctx, { type: 'quality.cells.changed', aggregateType: 'ncr', aggregateId: id, payload: { projectId: a.place.projectId, workItemId: b.workItemId ?? null, componentId: keys.componentId, places: keys.places, held: true } });
+      }
       if (b.fileIds?.length) await this.documents.sync(trx, ctx, OWNER('ncr', id), 'attachment', b.fileIds);
       return { id };
     });
@@ -403,6 +443,9 @@ export class QualityService {
     if (b.step === 'void') set.void_reason = note;
     await a.db.transaction().execute(async (trx) => {
       await trx.updateTable('qc_ncrs').set((eb) => ({ ...set, version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      /* audit QX-04: closing, voiding or reopening a nonconformity on places changes what they earn */
+      const held = json<string[]>(r.places, []);
+      if (held.length && (set.state === 'closed' || set.state === 'void' || b.step === 'reopen') && a.place.projectId) await this.outbox.publish(trx, ctx, { type: 'quality.cells.changed', aggregateType: 'ncr', aggregateId: id, payload: { projectId: a.place.projectId, workItemId: r.work_item_id ? fromBin(r.work_item_id) : null, componentId: r.component_id ? fromBin(r.component_id) : null, places: held, held: b.step === 'reopen' } });
       await this.audit.record(trx, ctx, { action: `quality.ncr.${b.step}`, objectModule: 'quality', objectType: 'ncr', objectId: id, projectId: a.place.projectId ?? undefined, changes: { from: r.state, to: set.state, disposition, clientApproval, note } });
       if (fromBin(r.raised_by) !== a.me && ['approve', 'reject-proposal', 'close', 'reopen'].includes(b.step)) await this.notifications.notify(trx, { recipientUserId: fromBin(r.raised_by), kind: 'quality.ncr', title: `${r.number} — ${r.title}`, body: b.step, link: `/quality/ncr/${id}` });
     });

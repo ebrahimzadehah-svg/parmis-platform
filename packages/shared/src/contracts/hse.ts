@@ -205,9 +205,13 @@ export const itpBody = z.strictObject({ ...work, points: z.array(z.strictObject(
 })).max(200) });
 export const inspectionBody = z.strictObject({ ...work, pointIds: z.array(uuid).min(1).max(50), location: text(300), quantity: z.number().min(0).max(1e12).nullable().optional(), plannedAt: z.string().datetime().nullable().optional(), holdOverride: text(500), previousId: uuid.nullable().optional(),
   /* Q-x: the component and the places (locations, or tags with ranges such as SP-001..SP-020) of a work measured by place */
-  componentId: uuid.nullable().optional(), locationIds: z.array(uuid).max(2000).nullable().optional(), tags: z.array(z.string().trim().min(1).max(160)).max(2000).nullable().optional() });
+  componentId: uuid.nullable().optional(), locationIds: z.array(uuid).max(2000).nullable().optional(), tags: z.array(z.string().trim().min(1).max(160)).max(2000).nullable().optional(),
+  /* audit QX-01: the reason to inspect again places already accepted (quality control only) */
+  reinspect: text(500) });
 export const inspectionResultBody = z.strictObject({ result: z.enum(['accepted', 'accepted-with-comments', 'rejected']), inspectorName: text(200), inspectorOrg: text(200), comments: text(3000), raiseNcr: z.boolean().optional() });
-export const ncrBody = z.strictObject({ ...work, inspectionId: uuid.nullable().optional(), source: z.enum(['inspection', 'site', 'supplier', 'client', 'audit', 'internal']), severity: z.enum(['minor', 'major', 'critical']),
+export const ncrBody = z.strictObject({ ...work,
+  /* audit QX-01: the part and places of a work measured by place that the nonconformity holds */
+  componentId: uuid.nullable().optional(), locationIds: z.array(uuid).max(2000).nullable().optional(), tags: z.array(z.string().trim().min(1).max(160)).max(2000).nullable().optional(), inspectionId: uuid.nullable().optional(), source: z.enum(['inspection', 'site', 'supplier', 'client', 'audit', 'internal']), severity: z.enum(['minor', 'major', 'critical']),
   title: z.string().trim().min(3).max(300), description: text(8000), requirement: text(1000), containment: text(2000), fileIds: z.array(uuid).max(10).optional() });
 export const ncrDetailsBody = z.strictObject({ description: text(8000), requirement: text(1000), containment: text(2000), cause: text(8000), cost: z.number().min(0).max(1e12).nullable().optional(), currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(), expectedVersion: z.number().int() });
 export const ncrStepBody = z.strictObject({ step: z.enum(['propose', 'approve', 'reject-proposal', 'implement', 'verify', 'close', 'reopen', 'void']), disposition: z.enum(['rework', 'repair', 'use-as-is', 'reject', 'regrade']).optional(), dispositionNote: text(2000), clientApproval: text(200), note: text(1000), expectedVersion: z.number().int() });
