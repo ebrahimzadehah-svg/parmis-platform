@@ -26,3 +26,38 @@ Cue source of truth: `src/engine/timeline.ts` (`POC`). Picture: `src/scenes/PoC.
 
 - `PoC-fr`, `PoC-fa` — same film, French and Persian (RTL) type from `src/i18n.ts`; the product screens stay English in the PoC (the real app is trilingual; localised screens come with the full film).
 - Square 1:1 and vertical 9:16 are planned as separate camera tracks over the same world (the UI is not cropped; the camera is re-choreographed).
+
+---
+
+# Storyboard — full film (48 s, English) — approved direction, owner 1405/09/22
+
+Owner's brief for the film: 45–60 s, English only, engineering, procurement and finance prominent, same music
+character, free tools. Cue source: `FILM` in `src/engine/timeline.ts`; picture `src/scenes/Film.tsx`; sound
+`audio/compose-film.mjs` (instruments shared in `audio/kit.mjs`).
+
+| Time | Beats | Shot | Picture (real PAX) | Sound |
+|---|---|---|---|---|
+| 0–6 s | 0–12 | **F-1** intro (the approved PoC) | Beam draws the logo · "Complex projects. One platform." · dive through the X | Riser, logo hit, filtered arp, whoosh |
+| 6–12.3 s | 12–24.6 | **F-2 Engineering** — wide from high left → rack focus Rev B ↔ Rev C → macro on the markup → transmittal → register | MDR (10,482 docs), sheet compare (red removed / blue added), markup M-07 carried to Rev C, transmittal TR-T2-0214, client code 1 stamp, MDR row "Approved · code 1" · chapter *From design / to decision.* | Drop A; overlay blips; stamp thud + chime |
+| 12.3–13.2 s | 24.6–26.4 | whip right with speed lines | — | Whoosh L→R |
+| 13.2–19 s | 26.4–38 | **F-3 Procurement** — reveal → push to the form → route → PO → receipt | Requisition typed (item, qty, date, dropdown project), submit → PO-2026-0418 route by amount (4 stages light up), PO approved & locked, goods receipt 48/48, moving-average cost · *Buy right. / Build on time.* | Typing ticks, route pops, chime, data blips |
+| 19–24 s | 38–48 | **F-4 Project controls** — crane up into the PoC workspace | Gantt with critical path/baseline, S-curve, SPI/CPI, network, progress proposal approved, schedule recalculated · *Control complexity. / Deliver with confidence.* | Riser → drop B, lead bell motif |
+| 24–26.3 s | 48–52.6 | **F-5 Field** — crane down to the phone | Daily report: 38 t, 9.5 h crane, photos, submit → light back to the workspace · *From the field / to the boardroom.* | Breakdown, taps, send |
+| 26.3–33 s | 52.6–66 | **F-6 Finance & equipment** — follow the hours | Crane hours accepted from the approved report → monthly internal hire run (preview → post) → voucher JV-2026-1207 draft → checked → posted (poster ≠ author) → progress certificate PC-07 → voucher → project P&L budget vs actual · *Every operation. / Every cost. Connected.* | Whoosh, rows populate, post click, chimes |
+| 33–41 s | 66–82 | **F-7 One platform** — crane up to the module graph above the world, slow orbit | 11 modules; 10 real events light in turn (site→controls, engineering→controls, quality→controls, site→equipment, equipment→finance, procurement→inventory, inventory→finance, contracts→finance, site→HR, site→HSE) · *Every module. / One flow of data.* | Lift, hit, a rising bell note per event |
+| 41–48 s | 82–96 | **F-8 Lockup** — the light rises from project controls into the X | PAX · "Complex Projects. One Platform." · "Built for the way enterprises work." | Snare roll, riser, final hit, ring-out |
+
+Excluded on purpose (not built): AI assistant, RFQ/bid comparison, PO → commitment, payroll calculation, offline app.
+
+
+## Revision 2 — 60 s cut and PAX Core (owner, 1405/09/22)
+
+- **Length 60 s.** Every section gets more room through one continuous time warp (`WARP` in `src/engine/timeline.ts`;
+  knots film-beat → choreography-beat). Motion stays fluid (no frozen holds); the score is re-laid on the 60 s grid
+  (`audio/compose-film.mjs`: music in film beats, picture cues mapped with `toNew`). New timings: engineering 6–14.3 s,
+  procurement 15.2–23.4 s, project controls 24–29 s, field 29–32.3 s, finance 32.3–41 s, PAX Core 42–53 s, lockup 54–60 s.
+- **F-7 rebuilt as the website's ecosystem wheel in 3D:** PAX Core at the centre (companies · people · roles ·
+  projects, included with every module), 12 built modules on a ring (Engineering, Project controls, Site, Quality, HSE,
+  HR, Equipment, Finance, Contracts, Inventory, Procurement, Correspondence). The core lights a spoke to every module
+  (every module runs on PAX Core), then the 10 real events light between modules; the camera orbits the core. The
+  posted finance voucher's light rises to the core to begin the scene; the core's light rises into the X at the end.

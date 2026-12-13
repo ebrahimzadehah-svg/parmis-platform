@@ -27,3 +27,43 @@ export const POC = {
   endHit: 26, // final lockup
   end: 30,
 } as const;
+
+/** Full film. Cues below are on the 48 s choreography grid ("old" beats); WARP stretches sections to the 60 s cut. 96 → 120 beats. Chords cycle every 16 beats from the drop (Dm, Bb, F, C). Sections land on bars. */
+export const FILM = {
+  durationInFrames: sec(60),
+  // intro (same as the approved proof of concept)
+  beamRise: 1, logoHit: 5, typeIn: 7, typeTwo: 9, dive: 10.5,
+  // engineering
+  eng: 12, engType: 13, compare: 16, markup: 18, transmittal: 20, stamp: 21.5, mdrApproved: 22, toProc: 25.5,
+  // procurement
+  proc: 28, procType: 28.5, fields: 29, dropdown: 30.4, select: 30.9, submitPr: 31.5, route: 32, poApproved: 34.5, receipt: 35.5, toPc: 38,
+  // project controls (the approved PoC choreography, shifted by +28 beats)
+  pc: 40, pcShift: 28, pcType: 40.6,
+  // field
+  toMobile: 48, fieldType: 49, submit: 51, flowBack: 51.5,
+  // finance
+  toFin: 52.6, equip: 53.6, finType: 54.2, hireRun: 55.6, post: 57.6, voucher: 58, checked: 59, posted: 60, cert: 61, pnl: 62, toGraph: 66,
+  // integrated platform
+  graph: 68, graphType: 69, events: 69.5, rise: 82, endHit: 84, end: 96,
+} as const;
+
+/* 60 s cut (owner 1405/09/22): every section gets more room by a continuous time stretch, so motion stays fluid.
+   Knots map film beats (new) → choreography beats (old). Section starts land on bars where the music needs them. */
+export const WARP: [number, number][] = [
+  [0, 0], [12, 12], [28.6, 24.6], [30.4, 26.4], [46.7, 38.7], [48, 40], [64.6, 52.6], [82, 66], [84, 68], [106, 82], [108, 84], [120, 96],
+];
+function interp(x: number, from: 0 | 1, to: 0 | 1) {
+  const k = WARP;
+  if (x <= k[0][from]) return k[0][to];
+  for (let i = 1; i < k.length; i++) {
+    if (x <= k[i][from]) {
+      const a = k[i - 1], c = k[i];
+      return a[to] + ((x - a[from]) / (c[from] - a[from])) * (c[to] - a[to]);
+    }
+  }
+  return k[k.length - 1][to];
+}
+/** Film beat → choreography beat. */
+export const toOld = (newBeat: number) => interp(newBeat, 0, 1);
+/** Choreography beat → film beat. */
+export const toNew = (oldBeat: number) => interp(oldBeat, 1, 0);

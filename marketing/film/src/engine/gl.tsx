@@ -30,7 +30,7 @@ void main() {
   float d = length(p - uCenter);
   float fade = smoothstep(uRadius, uRadius * 0.15, d);
   float pool = exp(-pow(length(p - uPool) / uPoolR, 2.0)) * uPoolI;
-  vec3 col = uColor * (minor * 0.35 + major * 0.75) * fade + uGlow * pool * 0.55 + uGlow * pool * (minor*0.6+major) * 0.9;
+  vec3 col = uColor * (minor * 0.35 + major * 0.75) * fade + uGlow * pool * 0.55 + uGlow * pool * (minor*0.5+major) * 0.4;
   float a = clamp((minor * 0.35 + major * 0.75) * fade + pool * 0.6, 0.0, 1.0) * uOpacity;
   gl_FragColor = vec4(col * uOpacity, a);
 }`;
@@ -135,31 +135,32 @@ export const Dust: React.FC<{ count?: number; box?: V3; center?: V3; opacity?: n
 
 /* ---------- Beam: a ribbon of light from A to B, drawn from `from` to `to` (0..1) of its length ---------- */
 const beamFrag = /* glsl */ `
-uniform vec3 uColor; uniform float uIntensity; uniform float uFrom; uniform float uTo; varying vec2 vUv;
+uniform vec3 uColor; uniform float uIntensity; uniform float uFrom; uniform float uTo; uniform float uFlat; varying vec2 vUv;
 void main(){
   float along = vUv.x;
   if (along < uFrom || along > uTo) discard;
   float across = abs(vUv.y - 0.5) * 2.0;
   float core = exp(-pow(across / 0.06, 2.0));
   float glow = exp(-pow(across / 0.45, 2.0)) * 0.35;
-  float head = smoothstep(uTo - 0.18, uTo, along) * 0.8 + 0.2;
+  float head = mix(smoothstep(uTo - 0.18, uTo, along) * 0.8 + 0.2, 1.0, uFlat);
   float tail = smoothstep(uFrom, uFrom + 0.05, along);
   float k = (core * 1.6 + glow) * head * tail * uIntensity;
   vec3 col = mix(uColor, vec3(1.0), core * 0.7);
   gl_FragColor = vec4(col * k, k);
 }`;
 
-export const Beam: React.FC<{ a: V3; b: V3; width?: number; from?: number; to?: number; intensity?: number; color?: THREE.Color }> = ({
-  a, b, width = 60, from = 0, to = 1, intensity = 1, color = TEAL,
+export const Beam: React.FC<{ a: V3; b: V3; width?: number; from?: number; to?: number; intensity?: number; color?: THREE.Color; flat?: boolean }> = ({
+  a, b, width = 60, from = 0, to = 1, intensity = 1, color = TEAL, flat = false,
 }) => {
   const { cam } = useStage();
   const mat = useMemo(() => new THREE.ShaderMaterial({
     vertexShader: uvVert, fragmentShader: beamFrag, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: color.clone() }, uIntensity: { value: 1 }, uFrom: { value: 0 }, uTo: { value: 1 } },
+    uniforms: { uColor: { value: color.clone() }, uIntensity: { value: 1 }, uFrom: { value: 0 }, uTo: { value: 1 }, uFlat: { value: 0 } },
   }), [color]);
   mat.uniforms.uIntensity.value = intensity;
   mat.uniforms.uFrom.value = from;
   mat.uniforms.uTo.value = to;
+  mat.uniforms.uFlat.value = flat ? 1 : 0;
   // camera-facing ribbon
   const A = new THREE.Vector3(...a);
   const B = new THREE.Vector3(...b);
@@ -204,6 +205,18 @@ export const Glow: React.FC<{ pos: V3; size?: number; intensity?: number; color?
   return (
     <mesh position={pos} quaternion={cam.quaternion} material={mat} renderOrder={11}>
       <planeGeometry args={[size, size]} />
+    </mesh>
+  );
+};
+
+/* ---------- RingLine: a thin flat circle of light (the ecosystem wheel's rings) ---------- */
+export const RingLine: React.FC<{ center: V3; radius: number; opacity?: number; tube?: number; color?: THREE.Color }> = ({ center, radius, opacity = 0.4, tube = 3, color = TEAL }) => {
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: color.clone(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), [color]);
+  mat.opacity = opacity;
+  if (opacity <= 0.001) return null;
+  return (
+    <mesh position={center} rotation={[-Math.PI / 2, 0, 0]} material={mat}>
+      <torusGeometry args={[radius, tube, 6, 256]} />
     </mesh>
   );
 };

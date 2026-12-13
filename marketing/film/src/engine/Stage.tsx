@@ -4,9 +4,8 @@
      3. foreground WebGL, screen-blended (light beams, flares) — the light that connects modules
    Every layer is a pure function of the frame (Remotion renders frame by frame), so pause, seek and re-render are exact. */
 import React, { createContext, useContext, useMemo } from 'react';
-import { AbsoluteFill, useCurrentFrame } from 'remotion';
-import { ThreeCanvas } from '@remotion/three';
-import { useThree } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
+import { AbsoluteFill, useCurrentFrame } from './frame';
 import * as THREE from 'three';
 import {
   applyCamera, cameraCss, CamKey, CamState, composeMatrix, HEIGHT, makeCamera, objectCss, sampleCamera, V3, viewDepth, WIDTH,
@@ -26,11 +25,25 @@ export const useStage = () => {
   return c;
 };
 
-function GlCamera({ state }: { state: CamState }) {
+function GlCamera({ state, frame }: { state: CamState; frame: number }) {
   const cam = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const invalidate = useThree((s) => s.invalidate);
   applyCamera(cam, state);
+  React.useLayoutEffect(() => { invalidate(); }, [frame, invalidate]);
   return null;
 }
+
+/* One WebGL layer: renders on demand (once per frame change), keeps its buffer for capture, follows the page DPR. */
+const Layer: React.FC<{ transparent: boolean; bg?: string; state: CamState; frame: number; blend?: React.CSSProperties['mixBlendMode']; children: React.ReactNode }> = ({ transparent, bg, state, frame, blend, children }) => (
+  <Canvas frameloop="demand" dpr={typeof window === 'undefined' ? 1 : window.devicePixelRatio}
+    gl={{ antialias: true, alpha: transparent, premultipliedAlpha: false, preserveDrawingBuffer: true }}
+    camera={{ fov: state.fov, position: state.pos, near: 1, far: 100000 }} resize={{ scroll: false, debounce: 0 }}
+    style={{ position: 'absolute', inset: 0, width: WIDTH, height: HEIGHT, mixBlendMode: blend, pointerEvents: 'none' }}>
+    {!transparent && bg && <color attach="background" args={[bg]} />}
+    <GlCamera state={state} frame={frame} />
+    {children}
+  </Canvas>
+);
 
 export interface StageProps {
   keys: CamKey[];
@@ -55,27 +68,13 @@ export const Stage: React.FC<StageProps> = ({ keys, focusAt, aperture = 7, backg
   return (
     <Ctx.Provider value={ctx}>
       <AbsoluteFill style={{ background: bg, overflow: 'hidden' }}>
-        {background && (
-          <ThreeCanvas width={WIDTH} height={HEIGHT} gl={{ antialias: true, alpha: false }} dpr={1}
-            camera={{ fov: state.fov, position: state.pos, near: 1, far: 100000 }} style={{ position: 'absolute', inset: 0 }}>
-            <color attach="background" args={[bg]} />
-            <GlCamera state={state} />
-            {background}
-          </ThreeCanvas>
-        )}
+        {background && <Layer transparent={false} bg={bg} state={state} frame={frame}>{background}</Layer>}
         <div style={{ position: 'absolute', inset: 0, perspective: css.perspective, overflow: 'hidden' }}>
           <div style={{ position: 'absolute', width: WIDTH, height: HEIGHT, transformStyle: 'preserve-3d', transform: css.transform }}>
             {children}
           </div>
         </div>
-        {foreground && (
-          <ThreeCanvas width={WIDTH} height={HEIGHT} gl={{ antialias: true, alpha: true, premultipliedAlpha: false }} dpr={1}
-            camera={{ fov: state.fov, position: state.pos, near: 1, far: 100000 }}
-            style={{ position: 'absolute', inset: 0, mixBlendMode: 'screen', pointerEvents: 'none' }}>
-            <GlCamera state={state} />
-            {foreground}
-          </ThreeCanvas>
-        )}
+        {foreground && <Layer transparent state={state} frame={frame} blend="screen">{foreground}</Layer>}
       </AbsoluteFill>
     </Ctx.Provider>
   );

@@ -1,6 +1,13 @@
 # Production pipeline decision
 
-> **فارسی:** فیلم با کد ساخته می‌شود: Remotion (React، فریم‌به‌فریم و قطعی) + Three.js/WebGL برای نور، کف شبکه‌ای، غبار و پرتوها + رابط واقعی PAX به‌صورت عناصر DOM در همان فضای سه‌بعدی با همان دوربین (متن همیشه تیز، حتی در 4K). این انتخاب به‌خاطر کیفیت، سه‌زبانه بودن، هم‌گامی دقیق با موسیقی و نگهداری آسان است. هزینه: مجوز Remotion برای شرکت بیش از ۳ نفر ماهانه ۲۵ دلار برای هر نفری که فیلم می‌سازد؛ نمونه‌ی اولیه در دوره‌ی «ارزیابی» رایگان ساخته شد. جایگزین بی‌هزینه هم ممکن است (موتور ضبط خودمان) ولی ۱ تا ۲ روز کار دارد.
+> **Update 1405/09/22 (owner: "make it free for now"):** Remotion is no longer used. The PoC was made under its free
+> evaluation terms; production use by a company of more than three people needs a paid licence, so the film now
+> renders with our own engine: `src/engine/frame.tsx` (frame clock), React Three Fiber layers rendered on demand,
+> `scripts/render.mjs` (Vite render surface → Playwright headless Chrome, WebGL via ANGLE/Metal → ffmpeg x264/VP9).
+> All tools are free (MIT/ISC/OFL; ffmpeg LGPL/GPL as a separate program). Remotion can come back later only if the
+> owner buys it; nothing in the scenes depends on it.
+
+> **فارسی:** به دستور مالک (۱۴۰۵/۰۹/۲۲: «فعلاً رایگان بساز») Remotion کنار گذاشته شد و فیلم با موتور رندر خودمان ساخته می‌شود: صحنه‌ها همان React و Three.js هستند، رندر با Chrome بی‌سر (Playwright) و رمزگذاری با ffmpeg؛ همه رایگان. جدول‌های زیر ارزیابی اولیه است و برای سابقه مانده است.
 
 ## Decision
 

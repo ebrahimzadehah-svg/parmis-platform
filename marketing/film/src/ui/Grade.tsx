@@ -1,7 +1,7 @@
 /* Finishing layer: vignette, fine animated grain (keeps gradients from banding in the encode), light flashes on hits,
    and the honesty label shown whenever product screens are on screen. */
 import React from 'react';
-import { AbsoluteFill } from 'remotion';
+import { AbsoluteFill } from '../engine/frame';
 import { FONT } from './theme';
 
 export const Grade: React.FC<{ frame: number; flash?: number; label?: string; dir?: 'ltr' | 'rtl' }> = ({ frame, flash = 0, label, dir = 'ltr' }) => (

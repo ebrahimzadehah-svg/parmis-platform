@@ -5,7 +5,7 @@
    across the schedule, push-in to the approval, follow the light · PoC-5 crane down to the phone, whip back on the data
    · PoC-6 crane up into the lockup. */
 import React, { useMemo } from 'react';
-import { AbsoluteFill, Audio, staticFile, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, useCurrentFrame } from '../engine/frame';
 import * as THREE from 'three';
 import { Stage, Plane } from '../engine/Stage';
 import { Beam, Dust, Floor, Glow, Haze, TEAL } from '../engine/gl';
@@ -233,7 +233,6 @@ export const PoC: React.FC<{ lang?: Lang; withAudio?: boolean }> = ({ lang = 'en
         )}
       </Stage>
       <Grade frame={f} flash={0.3 * flash + (f >= b(5) ? 0.12 * Math.exp(-(f - b(5)) / 4) : 0)} label={f > b(12) && f < b(25.5) ? c.synthetic : undefined} dir={dir} />
-      {withAudio && <Audio src={staticFile('audio/poc-mix.wav')} />}
     </AbsoluteFill>
   );
 };
