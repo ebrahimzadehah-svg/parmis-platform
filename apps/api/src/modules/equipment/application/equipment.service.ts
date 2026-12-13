@@ -81,6 +81,34 @@ export class EquipmentService {
     return { blocked: assignBlocked(certs.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), d, !!permit), permit, permitUntil: m.permit_until ? day(m.permit_until) : null };
   }
 
+  /* ---------------------------------------------------------------- settings per legal entity */
+  private async settingsRow(db: Kysely<any>, le: string) {
+    const x = await db.selectFrom('eqp_settings').selectAll().where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
+    return { certKinds: x ? json<string[]>(x.cert_kinds, []) : [], permitMaxDays: x ? Number(x.permit_max_days) : PERMIT_MAX_DAYS, version: x ? Number(x.version) : 0 };
+  }
+  async settings(ctx: RequestContext, le: string) {
+    const r = await this.can(ctx, le, null);
+    if (!r.can.view && !r.can.manage && !r.can.permit) throw denied(`Needs ${P.view}`);
+    return { ...(await this.settingsRow(r.db, le)), can: { kinds: r.can.manage, permit: r.can.permit } };
+  }
+  /* the equipment manager keeps the list of certificate kinds; the HSE officer the longest permission (1 to 90 days) */
+  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; expectedVersion: number }) {
+    const r = await this.can(ctx, le, null);
+    if (b.certKinds !== undefined && !r.can.manage) throw denied(`Needs ${P.manage}`);
+    if (b.permitMaxDays !== undefined && !r.can.permit) throw denied(`Needs ${P.permit}`);
+    /* duplicates (in any case) merged, the first spelling kept */
+    const kinds = b.certKinds === undefined ? undefined : b.certKinds.map((k) => k.trim()).filter(Boolean).filter((k, i, all) => all.findIndex((y) => y.toLowerCase() === k.toLowerCase()) === i);
+    if (b.permitMaxDays !== undefined && !(Number.isInteger(b.permitMaxDays) && b.permitMaxDays >= 1 && b.permitMaxDays <= 90)) throw invalid('permitMaxDays', 'range', 'Between 1 and 90 days');
+    const cur = await r.db.selectFrom('eqp_settings').select(['id', 'version']).where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
+    if ((cur ? Number(cur.version) : 0) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
+    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+    else {
+      const u = await r.db.updateTable('eqp_settings').set((eb) => ({ ...(kinds !== undefined ? { cert_kinds: JSON.stringify(kinds) } : {}), ...(b.permitMaxDays !== undefined ? { permit_max_days: b.permitMaxDays } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion).executeTakeFirst();
+      if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
+    }
+    await this.audit.record(r.db, ctx, { action: 'equipment.settings.saved', objectModule: 'equipment', objectType: 'settings', objectId: le, changes: { certKinds: kinds, permitMaxDays: b.permitMaxDays } });
+  }
+
   /* ---------------------------------------------------------------- the register */
   async places(ctx: RequestContext) {
     this.me(ctx);
@@ -89,7 +117,11 @@ export class EquipmentService {
     const ents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name']), f, { legalEntity: 'e.id' }).execute() as Row[];
     const fu = await this.authz.scopeFilter(ctx, P.view);
     const projs = await applyScope(db.selectFrom('core_projects as p').select(['p.id', 'p.code', 'p.name', 'p.legal_entity_id']).where('p.status', '!=', 'archived'), fu, { legalEntity: 'p.legal_entity_id', project: 'p.id' }).limit(1000).execute() as Row[];
-    return { entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string })), projects: projs.map((p) => ({ id: fromBin(p.id), code: p.code as string, name: p.name as string, legalEntityId: fromBin(p.legal_entity_id) })) };
+    /* settings: the HSE officer sets the longest permission, so the entities he permits in count too */
+    const fp = await this.authz.scopeFilter(ctx, P.permit);
+    const pents = await applyScope(db.selectFrom('core_legal_entities as e').select(['e.id', 'e.name']), fp, { legalEntity: 'e.id' }).execute() as Row[];
+    const settingsEntities = [...new Map([...ents, ...pents].map((e) => [fromBin(e.id), { id: fromBin(e.id), name: e.name as string }])).values()];
+    return { settingsEntities, entities: ents.map((e) => ({ id: fromBin(e.id), name: e.name as string })), projects: projs.map((p) => ({ id: fromBin(p.id), code: p.code as string, name: p.name as string, legalEntityId: fromBin(p.legal_entity_id) })) };
   }
   async machines(ctx: RequestContext) {
     this.me(ctx);
@@ -188,8 +220,9 @@ export class EquipmentService {
     if ((b.reason?.trim().length ?? 0) < 10) throw invalid('reason', 'reason', 'Say why the machine may work with an expired certificate (at least 10 characters)');
     if (b.until < today()) throw invalid('until', 'past', 'A permission ends today or later');
     /* EQP-03: never longer than the company's limit */
-    const max = new Date(Date.parse(`${today()}T00:00:00Z`) + PERMIT_MAX_DAYS * 86_400_000).toISOString().slice(0, 10);
-    if (b.until > max) throw invalid('until', 'too-long', `A permission lasts at most ${PERMIT_MAX_DAYS} days`);
+    const maxDays = (await this.settingsRow(r.db, fromBin(m.legal_entity_id))).permitMaxDays;
+    const max = new Date(Date.parse(`${today()}T00:00:00Z`) + maxDays * 86_400_000).toISOString().slice(0, 10);
+    if (b.until > max) throw invalid('until', 'too-long', `A permission lasts at most ${maxDays} days`);
     await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: b.reason.trim(), permit_by: toBin(r.me), permit_from: today(), permit_until: b.until, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
     await this.audit.record(r.db, ctx, { action: 'equipment.machine.safety-permitted', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { reason: b.reason.trim(), until: b.until } });
   }
@@ -315,6 +348,9 @@ export class EquipmentService {
     const m = await this.machineRow(db0, machineId);
     const r = await this.needRight(ctx, fromBin(m.legal_entity_id), null, 'manage');
     if (b.issuedOn && b.issuedOn > b.validUntil) throw invalid('validUntil', 'order', 'Valid until comes after the issue');
+    /* a company that keeps a list of kinds takes only those (spelled as listed), so a renewal always supersedes */
+    const kinds = (await this.settingsRow(r.db, fromBin(m.legal_entity_id))).certKinds;
+    if (kinds.length) { const k = kinds.find((x) => x.toLowerCase() === b.kind.trim().toLowerCase()); if (!k) throw invalid('kind', 'not-listed', 'A certificate kind of the company list'); b = { ...b, kind: k }; }
     const id = uuidv7();
     await r.db.insertInto('eqp_certificates').values({ id: toBin(id), machine_id: m.id, kind: b.kind.trim(), reference: b.reference?.trim() || null, issued_on: b.issuedOn || null, valid_until: b.validUntil, issuer: b.issuer?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
     /* EQP-03: a valid certificate ends the safety permission */

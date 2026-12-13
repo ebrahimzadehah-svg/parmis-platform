@@ -17,9 +17,10 @@ type CertState = 'valid' | 'warn-30' | 'warn-7' | 'expired' | 'superseded';
 interface Band { from: string; rate: number; idlePct: number }
 interface Rate { id: string; forMachine: boolean; machineClass: string | null; projectId: string; project: string | null; unit: string; bands: Band[]; minimumUnits: number | null; state: string; mine: boolean; version: number }
 interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amount: number | null; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[]; unrated: number }
+interface Settings { certKinds: string[]; permitMaxDays: number; version: number; can: { kinds: boolean; permit: boolean } }
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean }
 interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
-interface Places { entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
+interface Places { settingsEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface Card {
   machine: Machine; can: Can;
   assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null; current?: boolean }[];
@@ -46,12 +47,14 @@ export function EquipmentPage() {
   const r = useResource((signal) => api<{ items: Machine[] }>('GET', '/equipment/machines', { signal }), [], ['equipment']);
   const [adding, setAdding] = useState(false);
   const canAdd = (places.data?.entities.length ?? 0) > 0;
+  const [settings, setSettings] = useState(false);
   return (
     <Shell crumbs={[{ label: E.title }]}>
       <section className="mx-auto w-full max-w-6xl px-4 pb-10">
         <header className="relative mb-4 mt-5 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 pb-4 pt-5">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm"><Truck className="size-5" /></span>
           <div className="min-w-[min(100%,14rem)] flex-1"><h1 className="text-2xl font-bold tracking-[-0.02em] text-fg">{E.title}</h1><p className="mt-1 text-sm text-fg-2">{E.sub}</p></div>
+          {(places.data?.settingsEntities?.length ?? 0) > 0 && <Button variant="secondary" onClick={() => setSettings(true)} data-eqp-settings>{E.settings}</Button>}
           {canAdd && <Button onClick={() => setAdding(true)} data-new-machine><Plus className="size-4" />{E.newMachine}</Button>}
         </header>
         <Panel flush title={E.machines}>
@@ -71,6 +74,7 @@ export function EquipmentPage() {
         </Panel>
       </section>
       {adding && places.data && <MachineDialog places={places.data} onClose={() => setAdding(false)} />}
+      {settings && places.data?.settingsEntities && <SettingsDialog entities={places.data.settingsEntities} onClose={() => setSettings(false)} />}
     </Shell>
   );
 }
@@ -173,10 +177,10 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'assign' && places.data && <AssignDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
             {dlg === 'usage' && active && <UsageDialog machineId={id} projectId={active.projectId} onClose={() => setDlg(null)} />}
             {dlg === 'meter' && <MeterDialog machine={c.machine} onClose={() => setDlg(null)} />}
-            {dlg === 'cert' && <CertDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg === 'cert' && <CertDialog machineId={id} le={c.machine.legalEntityId} onClose={() => setDlg(null)} />}
             {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
-            {dlg === 'permit' && <PermitDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg === 'permit' && <PermitDialog machineId={id} le={c.machine.legalEntityId} onClose={() => setDlg(null)} />}
             {dlg === 'rate' && places.data && <RateDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
             {dlg === 'hire' && places.data && <HireDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
             {dlg && typeof dlg === 'object' && 'amend' in dlg && <AmendDialog rate={dlg.amend} onClose={() => setDlg(null)} />}
@@ -242,7 +246,9 @@ function MeterDialog({ machine, onClose }: { machine: Machine; onClose: () => vo
   );
 }
 
-function CertDialog({ machineId, onClose }: { machineId: string; onClose: () => void }) {
+function CertDialog({ machineId, le, onClose }: { machineId: string; le: string; onClose: () => void }) {
+  const st = useResource((signal) => api<Settings>('GET', `/equipment/settings/${le}`, { signal }), [le], ['equipment']);
+  const kinds = st.data?.certKinds ?? [];
   const { t } = useT();
   const E = t.eqp;
   const [kind, setKind] = useState(''); const [ref, setRef] = useState(''); const [until, setUntil] = useState('');
@@ -250,7 +256,8 @@ function CertDialog({ machineId, onClose }: { machineId: string; onClose: () => 
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.addCert} submitLabel={t.common.save} canSubmit={!!kind.trim() && !!until}
       onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/certificates`, { body: { kind: kind.trim(), reference: ref.trim() || null, validUntil: until } }); onClose(); })}>
-      <TextField label={E.certKind} value={kind} onChange={setKind} maxLength={40} hint={E.certKindHint} />
+      {kinds.length ? <SelectField label={E.certKind} value={kind} onChange={setKind} options={[{ value: '', label: E.choose }, ...kinds.map((k) => ({ value: k, label: k }))]} />
+        : <TextField label={E.certKind} value={kind} onChange={setKind} maxLength={100} hint={E.certKindHint} />}
       <TextField label={E.reference} value={ref} onChange={setRef} optional maxLength={100} dir="ltr" />
       <TextField label={E.validUntil} type="date" value={until} onChange={setUntil} dir="ltr" />
     </FormDialog>
@@ -301,7 +308,8 @@ function CloseWoDialog({ wo, onClose }: { wo: Card['workOrders'][number]; onClos
   );
 }
 
-function PermitDialog({ machineId, onClose }: { machineId: string; onClose: () => void }) {
+function PermitDialog({ machineId, le, onClose }: { machineId: string; le: string; onClose: () => void }) {
+  const st = useResource((signal) => api<Settings>('GET', `/equipment/settings/${le}`, { signal }), [le], ['equipment']);
   const { t } = useT();
   const E = t.eqp;
   const [reason, setReason] = useState(''); const [until, setUntil] = useState('');
@@ -310,7 +318,7 @@ function PermitDialog({ machineId, onClose }: { machineId: string; onClose: () =
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.permit} description={E.permitHelp} submitLabel={E.permit} canSubmit={reason.trim().length >= 10 && !!until}
       onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/permit`, { body: { reason: reason.trim(), until } }); onClose(); })}>
       <TextField label={E.permitReason} value={reason} onChange={setReason} maxLength={500} />
-      <TextField label={E.permitUntil} type="date" value={until} onChange={setUntil} dir="ltr" />
+      <TextField label={E.permitUntil} type="date" value={until} onChange={setUntil} dir="ltr" hint={st.data ? fill(E.permitUpTo, { n: String(st.data.permitMaxDays) }) : undefined} />
     </FormDialog>
   );
 }
@@ -444,4 +452,29 @@ function HireDialog({ machine, places, onClose }: { machine: Machine; places: Pl
       ))}
     </FormDialog>
   );
+}
+
+/* the equipment settings of a legal entity: the list of certificate kinds (equipment manager) and the longest safety
+   permission (HSE officer) */
+function SettingsDialog({ entities, onClose }: { entities: { id: string; name: string }[]; onClose: () => void }) {
+  const [le, setLe] = useState(entities[0]!.id);
+  const st = useResource((signal) => api<Settings>('GET', `/equipment/settings/${le}`, { signal }), [le], ['equipment']);
+  return st.data ? <SettingsForm key={`${le}-${st.data.version}`} le={le} entities={entities} setLe={setLe} st={st.data} onClose={onClose} /> : null;
+}
+function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entities: { id: string; name: string }[]; setLe: (v: string) => void; st: Settings; onClose: () => void }) {
+    const { t } = useT();
+    const E = t.eqp;
+    const [kinds, setKinds] = useState(st.certKinds.join('\n')); const [days, setDays] = useState(String(st.permitMaxDays));
+    const d = Number(days);
+    return (
+      <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90)}
+        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean) } : {}), ...(st.can.permit ? { permitMaxDays: d } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
+        {entities.length > 1 && <SelectField label={E.entity} value={le} onChange={setLe} options={entities.map((e) => ({ value: e.id, label: e.name }))} />}
+        {st.can.kinds && <label className="block text-sm"><span className="mb-1 block font-medium">{E.certKinds}</span>
+          <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={kinds} onChange={(e) => setKinds(e.target.value)} data-cert-kinds />
+          <span className="mt-1 block text-2xs text-fg-2">{E.certKindsHelp}</span></label>}
+        {st.can.permit ? <TextField label={E.permitMaxDays} value={days} onChange={setDays} inputMode="numeric" dir="ltr" hint={E.permitMaxHelp} />
+          : <p className="text-sm text-fg-2">{fill(E.permitMaxIs, { n: String(st.permitMaxDays) })}</p>}
+      </FormDialog>
+    );
 }

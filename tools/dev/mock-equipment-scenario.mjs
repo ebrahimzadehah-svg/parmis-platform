@@ -17,7 +17,7 @@ function fresh() {
       { id: 'm-ex', legalEntityId: LE, code: 'EX-01', name: 'بیل مکانیکی کوماتسو', machineClass: 'excavator', maker: 'Komatsu', model: 'PC200', plate: null, ownership: 'own', meterUnit: 'hour', meter: 1240, status: 'available', permit: null, version: 1 },
       { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
     ],
-    assignments: [], readings: [], wos: [],
+    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, version: 0 },
     /* P1: an hour line proposed by the daily report, and a draft rate written by someone else */
     usage: [{ id: 'u0', machineId: 'm-ex', projectId: P1, day: '2026-11-20', work: 8, idle: 1, down: 0, state: 'proposed', source: 'daily-report', splitReason: null, version: 1 }],
     rates: [{ id: 'r1', machineId: 'm-ex', machineClass: null, projectId: P1, unit: 'hour', bands: [{ from: '2026-01-01', rate: 1000, idlePct: 30 }], minimumUnits: null, state: 'draft', mine: false, version: 1 }],
@@ -44,7 +44,7 @@ export function equipmentRoutes() {
   return [
     ['POST', /^\/__e2e\/eqp\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/eqp\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
-    ['GET', /^\/equipment\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
+    ['GET', /^\/equipment\/places$/, () => [200, { settingsEntities: S.role === 'recorder' ? [] : [{ id: LE, name: 'شرکت نمونه' }], entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه' }] : [], projects: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
     ['GET', /^\/equipment\/machines$/, () => [200, { items: S.machines.map((m) => { const st = dom.currentCerts(S.certs.filter((c) => c.machineId === m.id)).map((c) => dom.certState(c.validUntil, today())); return { ...m, status: statusOf(m), certificate: st.includes('expired') ? 'expired' : st.includes('warn-7') ? 'warn-7' : st.includes('warn-30') ? 'warn-30' : st.length ? 'valid' : null }; }) }]],
     ['POST', /^\/equipment\/machines$/, (u, raw) => {
       if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
@@ -68,8 +68,8 @@ export function equipmentRoutes() {
     ['POST', /^\/equipment\/machines\/[^/]+\/permit$/, (u, raw) => {
       if (S.role !== 'hse') return problem(403, 'permission-denied', 'Needs equipment.safety.permit');
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
-      const max = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-      if (b.until > max) return problem(400, 'validation', 'A permission lasts at most 30 days');
+      const max = new Date(Date.now() + S.settings.permitMaxDays * 86_400_000).toISOString().slice(0, 10);
+      if (b.until > max) return problem(400, 'validation', `A permission lasts at most ${S.settings.permitMaxDays} days`);
       m.permit = { reason: b.reason, from: today(), until: b.until }; return [204, null];
     }],
     ['POST', /^\/equipment\/machines\/[^/]+\/usage$/, (u, raw) => {
@@ -101,7 +101,13 @@ export function equipmentRoutes() {
       m.meter = b.value; S.readings.unshift({ machineId: m.id, day: b.day, value: b.value, replaced: !!b.replaced, reason: b.reason ?? null }); return [200, { meter: b.value }];
     }],
     ['POST', /^\/equipment\/assignments\/[^/]+\/end$/, (u, raw) => { const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw); a.to = b.to; a.state = 'ended'; const m = S.machines.find((x) => x.id === a.machineId); m.status = dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((x) => x.machineId === m.id), today: today() }); return [204, null]; }],
-    ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw); S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); { const m = S.machines.find((x) => x.id === u.split('/')[3]); if (!dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), today(), false)) m.permit = null; } return [201, { id: 'c' }]; }],
+    ['GET', /^\/equipment\/settings\/[^/]+$/, () => [200, { ...S.settings, can: { kinds: S.role === 'manager', permit: S.role === 'hse' } }]],
+    ['PUT', /^\/equipment\/settings\/[^/]+$/, (u, raw) => { const b = body(raw); if (b.expectedVersion !== S.settings.version) return problem(409, 'version-conflict', 'Changed meanwhile');
+      if (b.certKinds !== undefined && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
+      if (b.permitMaxDays !== undefined && S.role !== 'hse') return problem(403, 'permission-denied', 'Needs equipment.safety.permit');
+      if (b.certKinds !== undefined) S.settings.certKinds = b.certKinds; if (b.permitMaxDays !== undefined) S.settings.permitMaxDays = b.permitMaxDays; S.settings.version += 1; return [204, null]; }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw);
+      if (S.settings.certKinds.length) { const k = S.settings.certKinds.find((x) => x.toLowerCase() === b.kind.trim().toLowerCase()); if (!k) return problem(400, 'validation', 'A certificate kind of the company list'); b.kind = k; } S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); { const m = S.machines.find((x) => x.id === u.split('/')[3]); if (!dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), today(), false)) m.permit = null; } return [201, { id: 'c' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/plans$/, (u, raw) => { const b = body(raw); S.plans.push({ id: nid('pl'), machineId: u.split('/')[3], ...b }); return [201, { id: 'p' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/work-orders$/, (u, raw) => {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);

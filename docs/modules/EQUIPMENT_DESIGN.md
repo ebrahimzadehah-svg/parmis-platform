@@ -41,3 +41,4 @@
 - **Hire over a period**: project and dates, giving the accepted hours at the approved rate, band by band. Hours before the first band are shown as not charged, never dropped silently.
 - **Proposed hours** (from the daily report, when it lands) are accepted or refused on the card by a recorder of the project.
 - Known machine classes show translated in three languages; any other class shows as typed.
+- **Settings per legal entity** (migration 0161, `eqp_settings`). The equipment manager keeps the list of certificate kinds: with a list, a certificate takes only a listed kind, stored as spelled there, so a renewal always supersedes the one before. HSE alone sets the longest safety permission (1 to 90 days, default 30). The permission dialog shows the limit.

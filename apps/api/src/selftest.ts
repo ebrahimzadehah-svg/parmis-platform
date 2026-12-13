@@ -5755,6 +5755,20 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
       JSON.stringify({ mgr: mgrRates.map((x) => ({ s: x.state, b: x.bands.length, mine: x.mine })), rec: recRates.length }));
     record('equipment: an internal hire rate is approved by another manager; amended from 7 Nov at 2.4 (idle 50%), 70 + 10 at 2.0 and 80 + 10 at 2.4 cost 150 + 204 = 354 (scenario A)',
       selfApprove === 'permission-denied' && hire.amount === 354 && hire.lines.map((l) => l.amount).join() === '150,204', JSON.stringify({ selfApprove, hire }));
+    /* settings (EQP lows): the manager keeps the certificate kinds, HSE the longest permission; each only his part */
+    await eq.saveSettings(ctxOf(mgr), le, { certKinds: ['Lifting inspection', 'Insurance', 'lifting inspection'], expectedVersion: 0 });
+    const mgrDays = await slug(eq.saveSettings(ctxOf(mgr), le, { permitMaxDays: 60, expectedVersion: 1 }));
+    await eq.saveSettings(ctxOf(hse), le, { permitMaxDays: 10, expectedVersion: 1 });
+    const st = await eq.settings(ctxOf(mgr), le);
+    const unlisted = await slug(eq.saveCertificate(ctxOf(mgr), cr3, { kind: 'Lift check', validUntil: '2028-01-31' }));
+    await eq.saveCertificate(ctxOf(mgr), cr3, { kind: 'LIFTING INSPECTION', validUntil: '2028-01-31' });
+    const cr3Card = await eq.machine(ctxOf(mgr), cr3);
+    const in15 = new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10);
+    const longPermit = await slug(eq.permit(ctxOf(hse), cr3, { reason: 'Within the company limit check', until: in15 }));
+    record('equipment (settings): the manager keeps the certificate kinds (duplicates merged), HSE alone sets the longest permission; an unlisted kind is refused, a listed one is stored as spelled in the list and supersedes; a permission past the 10-day limit is refused',
+      st.certKinds.join('|') === 'Lifting inspection|Insurance' && st.permitMaxDays === 10 && mgrDays === 'permission-denied' && unlisted === 'validation'
+        && cr3Card.certificates.some((c) => c.kind === 'Lifting inspection' && c.validUntil === '2028-01-31' && c.state === 'valid') && longPermit === 'validation',
+      JSON.stringify({ kinds: st.certKinds, days: st.permitMaxDays, mgrDays, unlisted, longPermit }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

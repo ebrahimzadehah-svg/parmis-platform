@@ -66,6 +66,10 @@ export class EquipmentController {
   approveRate(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: version }))) b: { expectedVersion: number }) { return this.eq.approveRate(ctx, id, b.expectedVersion); }
   @Post('rates/:id/amend') @Authenticated() @HttpCode(204)
   amendRate(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ band, reason: text(500).min(5), expectedVersion: version }))) b: { band: z.infer<typeof band>; reason: string; expectedVersion: number }) { return this.eq.amendRate(ctx, id, b); }
+  @Get('settings/:le') @Authenticated()
+  settings(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string) { return this.eq.settings(ctx, le); }
+  @Put('settings/:le') @Authenticated() @HttpCode(204)
+  saveSettings(@Ctx() ctx: RequestContext, @Param('le', new ZodPipe(uuid)) le: string, @Body(new ZodPipe(z.strictObject({ certKinds: z.array(text(100)).max(50).optional(), permitMaxDays: z.number().int().min(1).max(90).optional(), expectedVersion: z.number().int().min(0) }))) b: { certKinds?: string[]; permitMaxDays?: number; expectedVersion: number }) { return this.eq.saveSettings(ctx, le, b); }
   @Get('machines/:id/rates') @Authenticated()
   rates(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.eq.machineRates(ctx, id); }
   @Get('machines/:id/hire') @Authenticated()

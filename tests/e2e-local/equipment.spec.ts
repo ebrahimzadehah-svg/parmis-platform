@@ -182,3 +182,41 @@ test('a recorder sees no rates', async ({ page, request, baseURL }) => {
   await expect(page.locator('[data-rates], [data-new-rate]')).toHaveCount(0);
   await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
 });
+
+/* EQP lows: the company keeps a list of certificate kinds (manager) and the longest permission (HSE) */
+test('settings: a list of certificate kinds, and the longest permission set by HSE', async ({ page, request, baseURL }) => {
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.locator('[data-cert-kinds]').fill('بازرسی فنی بالابر\nبیمه');
+  await expect(dlg.getByLabel('Longest safety permission (days)')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  /* the certificate dialog now offers the list only */
+  await page.goto('/?lang=en#/equipment/m-cr');
+  await page.locator('[data-add-cert]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Kind').selectOption('بازرسی فنی بالابر');
+  await dlg.getByLabel('Valid until').fill('2027-12-31');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-cert-expired]')).toHaveCount(0);
+  /* HSE sets the longest permission to 10 days; the permission dialog says so and refuses 20 */
+  await request.post(api(baseURL, '/__e2e/eqp/reset'));
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'hse' } });
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-cert-kinds]')).toHaveCount(0);
+  await dlg.getByLabel('Longest safety permission (days)').fill('10');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('/?lang=en#/equipment/m-cr');
+  await page.locator('[data-permit]').click();
+  dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('At most 10 days.');
+  await dlg.getByLabel('Why may it work?').fill('Inspection booked for next week, crane under supervision');
+  await dlg.getByLabel('Until').fill(new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10));
+  await dlg.getByRole('button', { name: 'Safety permission' }).click();
+  await expect(dlg.getByRole('alert').first()).toBeVisible();
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
+});
