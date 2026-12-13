@@ -2873,6 +2873,10 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       /* F-11b: submitting a certificate freezes its site column (as of its period end) with a hash */
       await con.setItems(ctxOf(planner), cq, { items: [{ code: 'T', description: 'Terminations', unit: 'ea', quantity: '31', unitPrice: '10', payRule: 'unit-complete' }, { code: 'R', description: 'Purlins', unit: 'table', quantity: '3', unitPrice: '5', payRule: 'measured' }], expectedVersion: await cqv() });
       await con.sign(ctxOf(planner), cq, { signedOn: '2026-01-01', expectedVersion: await cqv() });
+      /* F-11b: certifying beyond the site (5 terminations where the site bills 4) needs a reason */
+      const overSite = await slug(con.createCertificate(ctxOf(planner), cq, { periodEnd: '2099-12-31', lines: [{ code: 'T', done: '5', claimed: '6' }, { code: 'R', done: '2' }] }));
+      const sqParts = (await con.siteQuantities(ctxOf(planner), cq, '2099-12-31')).lines.find((l) => l.code === 'T');
+      record('contracts F-11b: certifying beyond the site needs its reason; the site column gives the places done per part for the reasons of a claim', overSite === 'over-site' && sqParts?.partsDone?.[0]?.places === 5, JSON.stringify({ overSite, parts: sqParts?.partsDone }));
       const cc = await con.createCertificate(ctxOf(planner), cq, { periodEnd: '2099-12-31', lines: [{ code: 'T', done: '4' }, { code: 'R', done: '2' }] });
       const ccv = async () => (await con.get(ctxOf(planner), cq)).certificates.find((x) => x.id === cc.id)!.version;
       await con.submit(ctxOf(planner), cc.id, { expectedVersion: await ccv() });

@@ -14,7 +14,7 @@ export type DeductionKind = 'retention' | 'insurance' | 'advance' | 'wht' | 'vat
 
 export interface ContractItem { code: string; unit: string; quantity: string; unitPrice: string; lumpSum?: boolean }
 /* a line of a certificate: the quantity done to date (a lump-sum item: the percentage done to date, 0..100) */
-export interface CertificateLine { code: string; done: string }
+export interface CertificateLine { code: string; done: string; /* F-11b: the counterparty's claim (C) and the reason to certify beyond the site */ claimed?: string | null; reason?: string | null }
 export interface DeductionRule { code: string; kind: DeductionKind; ratePct: string; cap?: string | null }
 
 export interface LineResult { code: string; done: string; amount: string; previous: string; current: string; over: boolean }
