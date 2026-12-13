@@ -1,4 +1,4 @@
-import type { PaxModule } from '../../kernel/module';
+import type { EventHandler, PaxModule } from '../../kernel/module';
 import { EquipmentService } from './application/equipment.service';
 import { EquipmentController } from './http/equipment.controller';
 import { manifest } from './manifest';
@@ -6,9 +6,21 @@ import { equipmentCore } from './migrations/0159_equipment_core';
 import { equipmentPermitFrom } from './migrations/0160_equipment_permit_from';
 import { equipmentSettings } from './migrations/0161_equipment_settings';
 
+/* P1: an approved daily report proposes the hours of the machines it names; a report taken back withdraws them. Site sends
+   the lines in its event (payload.equipment: [{ machineId, work, idle }]); a report without them proposes nothing. */
+const reportApproved: EventHandler = async (e, c) => {
+  const p = e.payload as { projectId?: string; date?: string; equipment?: { machineId: string; work: number; idle?: number | null }[] };
+  if (!p?.projectId || !p.date || !e.aggregateId || !Array.isArray(p.equipment) || !p.equipment.length) return;
+  await c.get<EquipmentService>(EquipmentService).proposeFromReport(c.ctx, { projectId: p.projectId, reportId: e.aggregateId, date: p.date, lines: p.equipment, actorId: e.actorId });
+};
+const reportUnapproved: EventHandler = async (e, c) => {
+  if (e.aggregateId) await c.get<EquipmentService>(EquipmentService).withdrawReport(c.ctx, e.aggregateId);
+};
+
 export const equipmentModule: PaxModule = {
   manifest,
   controllers: [EquipmentController],
   providers: [EquipmentService],
+  eventHandlers: { 'site.report.approved': { 'equipment-usage': reportApproved }, 'site.report.unapproved': { 'equipment-usage-withdraw': reportUnapproved } },
   migrations: { '0159_equipment_core': equipmentCore, '0160_equipment_permit_from': equipmentPermitFrom, '0161_equipment_settings': equipmentSettings },
 };

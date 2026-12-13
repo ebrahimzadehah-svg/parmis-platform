@@ -53,7 +53,10 @@ test('the excavator: assigned, hours once a day, the meter never back, the servi
   await dlg.getByLabel('Work (h)').fill('8');
   await dlg.getByLabel(/^Idle/).fill('1');
   await dlg.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('[data-usage-row]')).toHaveCount(1);
+  /* today's row, besides the line the daily report proposed on 20 Nov (a count alone passed on the list before it reloaded) */
+  const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  await expect(page.locator(`[data-usage-row="${todayIso}"]`)).toHaveCount(1);
+  await expect(page.locator('[data-usage-row]')).toHaveCount(2);
   await page.locator('[data-record-usage]').click();
   dlg = page.getByRole('dialog');
   await dlg.getByLabel('Work (h)').fill('4');
@@ -144,6 +147,7 @@ test('the machine class shows translated in Persian', async ({ page }) => {
    the accepted hours at the approved rate (8 h × 1,000 + 1 idle h × 30% = 8,300); an amendment adds a band */
 test('proposed hours are accepted, a rate approved, and the hire computed', async ({ page }) => {
   await page.goto('/?lang=en#/equipment/m-ex');
+  await expect(page.locator('[data-usage-row="2026-11-20"] [data-from-report]')).toHaveText('from the daily report');
   await page.locator('[data-usage-row="2026-11-20"] [data-accept-usage]').click();
   await expect(page.locator('[data-usage-row="2026-11-20"]')).toContainText('Accepted');
   await page.locator('[data-rate="draft"] [data-approve-rate]').click();

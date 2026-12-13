@@ -26,5 +26,5 @@ export const manifest = defineManifest({
     'equipment.safety.permit',
   ],
   sensitivePermissions: ['equipment.rate.manage', 'equipment.safety.permit'],
-  events: { emits: ['equipment.usage.accepted'], consumes: [] },
+  events: { emits: ['equipment.usage.accepted'], consumes: ['site.report.approved', 'site.report.unapproved'] },
 });

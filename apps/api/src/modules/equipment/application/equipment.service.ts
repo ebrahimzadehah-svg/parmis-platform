@@ -308,12 +308,52 @@ export class EquipmentService {
       return { id, state: accept ? 'accepted' : 'proposed' };
     });
   }
+  /* P1: an approved daily report proposes the hours of the machines it names (site sends the lines in its event); each
+     line once per report and machine, as 'proposed', for a recorder of the project to accept or refuse. A line for a
+     machine of another company, unknown, or a malformed one is left out: the report stays the record of what was said. */
+  async proposeFromReport(ctx: RequestContext, p: { projectId: string; reportId: string; date: string; lines: { machineId: string; work: number; idle?: number | null }[]; actorId: string | null }) {
+    const db = this.database.tenant(ctx);
+    const proj = await db.selectFrom('core_projects').select(['legal_entity_id']).where('id', '=', toBin(p.projectId)).executeTakeFirst() as Row | undefined;
+    if (!proj) return { proposed: 0 };
+    let proposed = 0;
+    for (const l of p.lines) {
+      if (!l?.machineId || !/^[0-9a-f-]{36}$/i.test(l.machineId)) continue;
+      const work = Number(l.work); const idle = Number(l.idle ?? 0);
+      if (!(work >= 0 && idle >= 0 && work + idle > 0 && work + idle <= 24)) continue;
+      const m = await db.selectFrom('eqp_machines').select(['id', 'legal_entity_id']).where('id', '=', toBin(l.machineId)).executeTakeFirst() as Row | undefined;
+      if (!m || Buffer.compare(m.legal_entity_id, proj.legal_entity_id) !== 0) continue;
+      const ref = `report:${p.reportId}:${l.machineId}`;
+      if (await db.selectFrom('eqp_usage').select('id').where('source', '=', 'daily-report').where('source_ref', '=', ref).where('state', '!=', 'withdrawn').executeTakeFirst()) continue;
+      const by = p.actorId ? toBin(p.actorId) : null;
+      await db.insertInto('eqp_usage').values({ id: toBin(uuidv7()), machine_id: m.id, project_id: toBin(p.projectId), day: p.date, work_hours: String(work), idle_hours: String(idle), down_hours: '0', state: 'proposed', source: 'daily-report', source_ref: ref, created_by: by, updated_by: by }).execute();
+      proposed += 1;
+    }
+    return { proposed };
+  }
+  /* a report taken back withdraws its proposals not yet decided; accepted hours stay, decided by a person */
+  async withdrawReport(ctx: RequestContext, reportId: string) {
+    const u = await this.database.tenant(ctx).updateTable('eqp_usage').set((eb) => ({ state: 'withdrawn', version: eb('version', '+', 1) })).where('source', '=', 'daily-report').where('source_ref', 'like', `report:${reportId}:%`).where('state', '=', 'proposed').executeTakeFirst();
+    return { withdrawn: Number(u.numUpdatedRows) };
+  }
+
   async decideUsage(ctx: RequestContext, usageId: string, b: { accept: boolean; expectedVersion: number }) {
     const db0 = this.database.tenant(ctx);
     const u = await db0.selectFrom('eqp_usage').selectAll().where('id', '=', toBin(usageId)).executeTakeFirst() as Row | undefined;
     if (!u) throw notFound();
     const m = await this.machineRow(db0, fromBin(u.machine_id));
     const r = await this.needRight(ctx, fromBin(m.legal_entity_id), fromBin(u.project_id), 'usage');
+    /* accepting a proposal applies the rules of entered hours: at the project that day, a valid certificate (or a covering
+       permission), and never more than 24 hours a day with the hours already accepted */
+    if (b.accept) {
+      const d = day(u.day)!;
+      const there = await r.db.selectFrom('eqp_assignments').select('id').where('machine_id', '=', m.id).where('project_id', '=', u.project_id).where('state', '!=', 'cancelled').where('from_day', '<=', d).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', d)])).executeTakeFirst();
+      if (!there) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
+      const certs = await r.db.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
+      if (this.blockedOn(m, certs, d).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
+      const same = await r.db.selectFrom('eqp_usage').select(['work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', d).where('state', '=', 'accepted').execute() as Row[];
+      const before = same.reduce((t, x) => t + n(x.work_hours) + n(x.idle_hours) + n(x.down_hours), 0);
+      if (before + n(u.work_hours) + n(u.idle_hours) + n(u.down_hours) > 24) throw conflict('over-24', 'With the hours already accepted that day, more than 24 hours', ['over-24']);
+    }
     const x = await r.db.updateTable('eqp_usage').set((eb) => ({ state: b.accept ? 'accepted' : 'refused', decided_by: toBin(r.me), decided_at: new Date(), version: eb('version', '+', 1) })).where('id', '=', u.id).where('state', '=', 'proposed').where('version', '=', b.expectedVersion).executeTakeFirst();
     if (!Number(x.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile, or decided already; reload');
   }

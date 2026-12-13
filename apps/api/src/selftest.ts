@@ -5804,6 +5804,21 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
       JSON.stringify({ mgr: mgrRates.map((x) => ({ s: x.state, b: x.bands.length, mine: x.mine })), rec: recRates.length }));
     record('equipment: an internal hire rate is approved by another manager; amended from 7 Nov at 2.4 (idle 50%), 70 + 10 at 2.0 and 80 + 10 at 2.4 cost 150 + 204 = 354 (scenario A)',
       selfApprove === 'permission-denied' && hire.amount === 354 && hire.lines.map((l) => l.amount).join() === '150,204', JSON.stringify({ selfApprove, hire }));
+    /* P1: an approved daily report proposes the hours of the machines it names; once per report and machine; accepting
+       applies the 24-hour rule; a report taken back withdraws what is still proposed */
+    const rep1 = uuidv7(); const rep2 = uuidv7();
+    const p1 = await eq.proposeFromReport(systemContext('selftest', 'equipment', tid), { projectId: pA, reportId: rep1, date: '2026-12-08', lines: [{ machineId: ex, work: 9, idle: 1 }, { machineId: uuidv7(), work: 5 }, { machineId: ex2, work: 30 }], actorId: null });
+    const again = await eq.proposeFromReport(systemContext('selftest', 'equipment', tid), { projectId: pA, reportId: rep1, date: '2026-12-08', lines: [{ machineId: ex, work: 9, idle: 1 }], actorId: null });
+    await eq.proposeFromReport(systemContext('selftest', 'equipment', tid), { projectId: pA, reportId: rep2, date: '2026-12-08', lines: [{ machineId: ex, work: 16 }], actorId: null });
+    const exU = (await eq.machine(ctxOf(rec), ex)).usage.filter((x) => x.day === '2026-12-08');
+    const first = exU.find((x) => x.work === 9)!; const second = exU.find((x) => x.work === 16)!;
+    await eq.decideUsage(ctxOf(rec), first.id, { accept: true, expectedVersion: first.version! });
+    const over = await slug(eq.decideUsage(ctxOf(rec), second.id, { accept: true, expectedVersion: second.version! }));
+    const wd = await eq.withdrawReport(systemContext('selftest', 'equipment', tid), rep2);
+    const afterRep = (await eq.machine(ctxOf(rec), ex)).usage.filter((x) => x.day === '2026-12-08').map((x) => `${x.work}:${x.state}:${x.source}`).sort().join(',');
+    record('equipment (P1): an approved daily report proposes its machine hours once per report and machine (an unknown machine and a line over 24 h are left out); accepting keeps the 24-hour rule; a report taken back withdraws what is still proposed',
+      p1.proposed === 1 && again.proposed === 0 && over === 'over-24' && wd.withdrawn === 1 && afterRep === '16:withdrawn:daily-report,9:accepted:daily-report',
+      JSON.stringify({ p1, again, over, wd, afterRep }));
     /* settings (EQP lows): the manager keeps the certificate kinds, HSE the longest permission; each only his part */
     await eq.saveSettings(ctxOf(mgr), le, { certKinds: ['Lifting inspection', 'Insurance', 'lifting inspection'], expectedVersion: 0 });
     const mgrDays = await slug(eq.saveSettings(ctxOf(mgr), le, { permitMaxDays: 60, expectedVersion: 1 }));
