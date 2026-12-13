@@ -4190,6 +4190,13 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         const p12 = y1406.periods[11]!; const p11 = y1406.periods[10]!;
         await fin.setPeriod(ctxOf(pm), leY, p12.id, true, null);
         const intoClosed = await slug(fin.createVoucher(ctxOf(planner), leY, { date: p12.from, description: 'A-17', state: 'draft', lines: [L('111001', '1', '0'), L('411001', '0', '1')] }));
+        /* ADR-095 helpers for other modules: the period of a date (a Persian month here) and the first open day from a date */
+        const pd = await fin.periodAt(database.tenant(ctxOf(pm)), leY, p12.from);
+        const fo = await fin.firstOpenDate(database.tenant(ctxOf(pm)), leY, p12.from);
+        const fo2 = await fin.firstOpenDate(database.tenant(ctxOf(pm)), leY, p11.from);
+        const y1407s = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1407)?.startsOn ?? null;
+        record('finance helpers (ADR-095): the period of a date says its Persian month and that it is closed; the first open day after a closed month is the first day of the next open year; an open day is itself',
+          pd?.startsOn === p12.from && pd?.endsOn === p12.to && pd?.open === false && fo === y1407s && fo2 === p11.from, JSON.stringify({ pd, fo, fo2, y1407s }));
         await fin.setPeriod(ctxOf(pm), leY, p12.id, false, 'selftest A-17');
         const raced = await Promise.all([slug(fin.createVoucher(ctxOf(planner), leY, { date: p11.from, description: 'A-10', state: 'draft', lines: [L('111001', '1', '0'), L('411001', '0', '1')] })), slug(fin.setPeriod(ctxOf(pm), leY, p11.id, true, null))]);
         const p11State = (await fin.years(ctxOf(pm), leY)).items.find((x) => x.year === 1406)!.periods[10]!.state;

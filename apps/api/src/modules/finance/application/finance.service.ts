@@ -202,6 +202,21 @@ export class FinanceService {
     const p = await db.selectFrom('fin_periods').select(['state']).where('fiscal_year_id', '=', y.id).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
     return { y, open: y.state === 'open' && p?.state === 'open' };
   }
+  /* for other modules (equipment's monthly hire, ADR-095): the accounting period of a date in the book's own calendar (a
+     Persian month for an Iranian book), and whether it is open; null when no fiscal year covers it */
+  async periodAt(db: Kysely<any>, le: string, date: string): Promise<{ startsOn: string; endsOn: string; open: boolean } | null> {
+    const y = await db.selectFrom('fin_fiscal_years').select(['id', 'state']).where('legal_entity_id', '=', toBin(le)).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
+    if (!y) return null;
+    const p = await db.selectFrom('fin_periods').select(['starts_on', 'ends_on', 'state']).where('fiscal_year_id', '=', y.id).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
+    return p ? { startsOn: day(p.starts_on)!, endsOn: day(p.ends_on)!, open: y.state === 'open' && p.state === 'open' } : null;
+  }
+  /** the first day on or after `from` that falls in an open period of an open year (where a late difference is dated); null if none */
+  async firstOpenDate(db: Kysely<any>, le: string, from: string): Promise<string | null> {
+    const p = await db.selectFrom('fin_periods as p').innerJoin('fin_fiscal_years as y', 'y.id', 'p.fiscal_year_id').select(['p.starts_on', 'p.ends_on']).where('y.legal_entity_id', '=', toBin(le)).where('y.state', '=', 'open').where('p.state', '=', 'open').where('p.ends_on', '>=', from).orderBy('p.starts_on').limit(1).executeTakeFirst();
+    if (!p) return null;
+    const start = day(p.starts_on)!;
+    return start > from ? start : from;
+  }
   /* A-10: the period of a date, locked in the transaction that writes into it, so closing it waits for (or is waited by)
      a post or a new voucher, and nothing enters a period that has just closed */
   private async lockedPeriod(trx: Kysely<any>, le: string, date: string) {

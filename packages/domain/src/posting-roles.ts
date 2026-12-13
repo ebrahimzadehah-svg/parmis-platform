@@ -8,7 +8,11 @@ export type PostingRole =
   | 'other-deduction-receivable' | 'other-deduction-payable'
   /* inventory and procurement (INVENTORY-PURCHASING.md scenarios A-G): the stock, goods in transit, received not yet
      invoiced (the clearing account the invoice later empties), what is issued to a project, and the count's difference */
-  | 'inventory' | 'goods-in-transit' | 'grni-clearing' | 'inventory-consumption' | 'inventory-adjustment';
+  | 'inventory' | 'goods-in-transit' | 'grni-clearing' | 'inventory-consumption' | 'inventory-adjustment'
+  /* equipment (ADR-095): the monthly internal hire of the company's own machines: the project's cost (project detail) against
+     its recovery by the equipment unit (machine detail). Both are expense accounts, so the company's result is unchanged
+     and no revenue is made inside one legal entity; the project carries the cost */
+  | 'equipment-hire-cost' | 'equipment-hire-recovery';
 
 /* the default account of each role by the book's standard (a company changes them in its posting rules) */
 export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, string>> = {
@@ -18,6 +22,7 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'advance-received': '211202', 'advance-paid': '111502', 'wht-receivable': '111503', 'wht-payable': '211108',
     'vat-output': '211105', 'vat-input': '111305', 'other-deduction-receivable': '111301', 'other-deduction-payable': '211110',
     'inventory': '111401', 'goods-in-transit': '111402', 'grni-clearing': '211101', 'inventory-consumption': '511102', 'inventory-adjustment': '411202',
+    'equipment-hire-cost': '511111', 'equipment-hire-recovery': '511112',
   },
   /* France: the accounts of the present chart; retenue, avances and autoliquidation get their own accounts with the French
      posting rules (F-14) */
@@ -28,5 +33,7 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'vat-output': '445710', 'vat-input': '445660', 'other-deduction-receivable': '467000', 'other-deduction-payable': '467000',
     /* stock 31, purchases 601; received not invoiced (408), in transit and the count's difference get theirs with F-14 */
     'inventory': '311000', 'goods-in-transit': '467000', 'grni-clearing': '467000', 'inventory-consumption': '601000', 'inventory-adjustment': '467000',
+    /* a contra pair under 6135 (not 79, dropped by the 2025 PCG reform; not 708: internal hire is not revenue) */
+    'equipment-hire-cost': '613510', 'equipment-hire-recovery': '613590',
   },
 };
