@@ -5990,7 +5990,8 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const mehr = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-09-23', to: '2026-10-22' })).amount);
     await eq.assign(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22' });
     await eq.openWorkOrder(ctxOf(mgr), crM, { kind: 'corrective', title: 'Slewing ring' });
-    const todayIso = new Date().toISOString().slice(0, 10);
+    /* DEF-199: "today" is the company's day (Tehran), as equipment counts it since DEF-198, never UTC */
+    const todayIso = (await import('@pax/domain')).localDay('IR');
     /* the days of Azar before today (today is down); after Azar, all 30 */
     const azarDays = Math.round((Date.parse(`${todayIso < '2026-12-22' ? todayIso : '2026-12-22'}T00:00:00Z`) - Date.parse('2026-11-22T00:00:00Z')) / 86_400_000);
     const azar = Number((await eq.hire(ctxOf(mgr), crM, { projectId: pB, from: '2026-11-22', to: '2026-12-21' })).amount);
