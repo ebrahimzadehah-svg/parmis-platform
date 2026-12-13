@@ -6,7 +6,10 @@ baseline/*.html
 .env.*
 work/
 .DS_Store
-.claude/
+# Claude Code: only the shared project toolkit is versioned (AUD #11); local settings, launch.json and worktrees stay private
+.claude/*
+!.claude/settings.json
+!.claude/agents/
 __pycache__/
 node_modules/
 dist/
