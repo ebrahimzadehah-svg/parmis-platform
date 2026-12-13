@@ -43,4 +43,16 @@ describe('what a contract line bills from the site (F-11b-0)', () => {
     expect(billable({ rule: 'staged', parts: parts5, places: sp, done: d, accepted: a, shares: { inst: 0.4, weld: 0.4, test: 0.2 } }).quantity).toBe(102);
     expect(billable({ rule: 'unit-complete', parts: parts5, places: sp, done: d, accepted: a }).waitingAcceptance).toBe(10);
   });
+  it('audit BIL-01..04: a hold point is never paid unaccepted, even by measure; shares must cover every part and add to 1; mixed places are refused; measured-accepted shows every part waiting', () => {
+    const places: BillingPlace[] = [{ id: 'k1', from: 0, to: 1 }, { id: 'k2', from: 1, to: 2 }];
+    const held = [{ id: 'conc', holdPoint: true }];
+    const d = new Set(['k1', 'k2'].map((p) => cellKey('conc', p))); const a = new Set([cellKey('conc', 'k1')]);
+    expect(billable({ rule: 'measured', parts: held, places, done: d, accepted: a, factor: 10 }).quantity).toBe(10);
+    expect(billable({ rule: 'staged', parts, places: tables, done, accepted, shares: { post: 0.4, rail: 0.3 } })).toMatchObject({ quantity: 0, issues: ['shares-incomplete'] });
+    expect(billable({ rule: 'staged', parts, places: tables, done, accepted, shares: { post: 0.5, rail: 0.3, purlin: 0.3 } }).issues).toEqual(['shares-incomplete']);
+    expect(billable({ rule: 'measured', parts: [], places: [...places, { id: 'plain' }], done: new Set(), accepted: new Set() }).issues).toEqual(['mixed-places']);
+    const free = [{ id: 'grade', holdPoint: false }];
+    const fd = new Set(['k1', 'k2'].map((p) => cellKey('grade', p)));
+    expect(billable({ rule: 'measured-accepted', parts: free, places, done: fd, accepted: new Set(), factor: 1 })).toMatchObject({ quantity: 0, waitingAcceptance: 2, issues: [] });
+  });
 });
