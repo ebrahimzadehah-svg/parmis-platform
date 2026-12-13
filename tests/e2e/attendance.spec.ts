@@ -26,17 +26,17 @@ test('attendance: the daily entry says absent, an approved daily report says pre
   expect(planner, 'the planner exists (demo ecosystem-operations)').toBeTruthy();
 
   /* a past working day whose entry has not marked the planner absent yet (each run takes the next one back) */
-  /* this month or one of the five before it (early in a month, few past days are left) */
+  /* this month or one of the 35 before it (DEF-195: every staging release takes one day, so six months ran out) */
   const today = new Date().toISOString().slice(0, 10);
   let month = ''; let D: string | undefined;
-  for (let back = 0; back < 6 && !D; back++) {
+  for (let back = 0; back < 36 && !D; back++) {
     const first = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - back, 1));
     month = first.toISOString().slice(0, 7);
     const m0 = await api.get(`/hr/attendance/month?month=${month}&view=all`) as Month;
     const mine = m0.people.find((p) => p.ref === planner.userId)!;
     D = [...m0.dates].reverse().find((d) => d < today && mine.days[d] && !['off', 'absent', 'leave', 'mission'].includes(mine.days[d]!.status) && !mine.days[d]!.conflict);
   }
-  expect(D, 'a free past working day in the last six months').toBeTruthy();
+  expect(D, 'a free past working day in the last three years').toBeTruthy();
 
   /* 1. the HR officer's daily entry in the page: the planner absent */
   await hrm.goto('/app/?lang=en#/attendance?view=entry');
