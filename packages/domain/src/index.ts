@@ -37,6 +37,7 @@ export * from './quality';
 export * from './quality-cells';
 export * from './progress-cells';
 export * from './billing-rules';
+export * from './claim-compare';
 export * from './quality-audit';
 export * from './ledger';
 export * from './finance-chart-ir';
