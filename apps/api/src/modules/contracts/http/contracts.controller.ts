@@ -48,6 +48,11 @@ export class ContractsController {
   get(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.get(ctx, id); }
   @Put(':id') @Authenticated() @HttpCode(204)
   async update(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(updateBody)) b: z.infer<typeof updateBody>) { await this.contracts.update(ctx, id, b); }
+  /* F-11b: the client's figure on an approved certificate, and settling a dispute */
+  @Post('certificates/:id/client-decision') @Authenticated()
+  clientDecision(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ lines: z.array(z.strictObject({ code, certified: dec, reason: z.string().trim().max(1000).nullable().optional() })).min(1).max(5000), ref: z.string().trim().min(1).max(120), expectedVersion: version }))) b: { lines: { code: string; certified: string; reason?: string | null }[]; ref: string; expectedVersion: number }) { return this.contracts.clientDecision(ctx, id, b); }
+  @Post('disputes/:id/settle') @Authenticated() @HttpCode(204)
+  async settle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ state: z.enum(['resolved', 'withdrawn']), resolution: z.string().trim().min(3).max(1000) }))) b: { state: 'resolved' | 'withdrawn'; resolution: string }) { await this.contracts.settleDispute(ctx, id, b); }
   @Get(':id/links') @Authenticated()
   links(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.links(ctx, id); }
   @Put(':id/links') @Authenticated() @HttpCode(204)

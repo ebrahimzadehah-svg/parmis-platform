@@ -68,3 +68,29 @@ test('F-11b: a subcontract certificate compares the claim with the site: proposa
   await page.locator('[data-over-site-reason="A"]').fill('Measured jointly with the subcontractor, minutes M-7');
   await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
+
+test('F-11b: the client\'s figure on an approved certificate: a cut needs its reason and the reference; it opens a dispute that is then settled', async ({ page, request }) => {
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.locator('[data-cert="1"]').getByRole('button', { name: 'Open' }).click();
+  await page.locator('[data-client-figure]').click();
+  const save = page.getByRole('button', { name: "Record the client's figure" });
+  await expect(save).toBeDisabled();
+  await page.locator('[data-client-val="A"]').fill('140');
+  await page.getByLabel("Client's letter or reference").fill('EMP-L-17');
+  await expect(save).toBeDisabled();
+  await page.locator('[data-client-reason="A"]').fill('Joint survey: 140 m3');
+  /* above our claim is refused on the page */
+  await page.locator('[data-client-val="A"]').fill('160');
+  await expect(page.locator('[data-client-above]')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.locator('[data-client-val="A"]').fill('140');
+  await save.click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-client`)).json())).toMatchObject({ ref: 'EMP-L-17', lines: [{ code: 'A', certified: '140', reason: 'Joint survey: 140 m3' }], expectedVersion: 3 });
+  const d = page.locator('[data-dispute="A"]');
+  await expect(d).toContainText('100');
+  await expect(d.locator('[data-dispute-state]')).toHaveAttribute('data-dispute-state', 'open');
+  await d.locator('[data-dispute-withdraw="A"]').click();
+  await page.getByLabel('How it was settled').fill('Accepted the joint survey');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(d.locator('[data-dispute-state]')).toHaveAttribute('data-dispute-state', 'withdrawn');
+});

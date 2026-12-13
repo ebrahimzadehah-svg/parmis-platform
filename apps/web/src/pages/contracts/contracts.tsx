@@ -24,12 +24,13 @@ interface Item { id: string; code: string; description: string; unit: string; qu
 interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string | null }
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
 interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[]; partsDone?: { code: string; places: number }[] }
-interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
+interface Dispute { id: string; certificateId: string; itemCode: string; claimed: string; certified: string; amount: string | null; reason: string; state: 'open' | 'resolved' | 'withdrawn'; resolution: string | null }
+interface Cert { clientLines?: { code: string; certified: string; reason: string | null }[] | null; clientRef?: string | null; clientVoucherId?: string | null; id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
 interface Contract {
   id: string; code: string; title: string; direction: Dir; kind: string; state: string; legalEntityId: string; projectId: string | null; partyCode: string; partyName: string | null; currency: string;
   initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
   ceiling: string; certifiedToDate: string; remaining: string; deductionsToDate: { code: string; kind: DeductionKind; amount: string }[];
-  items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[];
+  items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
 }
 
@@ -184,6 +185,7 @@ export function ContractPage({ id }: { id: string }) {
                   </table></div>)}
               </Panel>
             )}
+            {tab === 'certificates' && (c.disputes?.length ?? 0) > 0 && <DisputesPanel c={c} />}
             {cert && <CertificateDialog c={c} certId={cert} onClose={() => setCert(null)} />}
             {revise && <RevisionDialog c={c} onClose={() => setRevise(false)} />}
             {sign && <FormDialog open onOpenChange={(o) => { if (!o) setSign(false); }} title={C.sign} description={C.signHelp} submitLabel={C.sign} canSubmit={c.items.length > 0}
@@ -338,6 +340,70 @@ function SiteLinks({ c, d }: { c: Contract; d: Links }) {
   );
 }
 
+/* F-11b: the client's figure (D) on an approved certificate: for money it wins; only the difference is booked and each
+   line cut opens a dispute with its reason */
+function ClientDialog({ x, onClose }: { x: Cert; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(x.lines.map((l) => [l.code, l.done])));
+  const [why, setWhy] = useState<Record<string, string>>({});
+  const [ref, setRef] = useState('');
+  const cut = (code: string) => Number(clean(vals[code] ?? '') || 0) < Number(x.lines.find((l) => l.code === code)?.done ?? 0);
+  const above = x.lines.some((l) => Number(clean(vals[l.code] ?? '') || 0) > Number(l.done));
+  const ok = ref.trim().length > 0 && !above && x.lines.every((l) => decRe.test(clean(vals[l.code] ?? '')) && (!cut(l.code) || !!why[l.code]?.trim()));
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(C.client.title, { n: fmt.num(x.number) })} description={C.client.help} submitLabel={C.client.save} canSubmit={ok}
+      onSubmit={async () => {
+        try {
+          const r = await api<{ correction: string }>('POST', `/contracts/certificates/${x.id}/client-decision`, { body: { lines: x.lines.map((l) => ({ code: l.code, certified: clean(vals[l.code] ?? l.done), reason: why[l.code]?.trim() || null })), ref: ref.trim(), expectedVersion: x.version } });
+          invalidate('contracts'); toast(fill(C.client.done, { a: fmt.dec(r.correction) })); onClose();
+        } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); }
+      }}>
+      <TextField label={C.client.ref} value={ref} onChange={setRef} maxLength={120} />
+      <table className="w-full text-sm" data-client-lines>
+        <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th className="!text-end">{C.client.ours}</th><th className="!text-end">{C.client.theirs}</th><th>{C.site.reason}</th></tr></thead>
+        <tbody>{x.lines.map((l) => (
+          <tr key={l.code} className="border-t border-line [&>td]:px-2 [&>td]:py-1" data-client-line={l.code}>
+            <td className="num">{l.code}</td><td className="num text-end text-fg-2">{fmt.dec(l.done)}</td>
+            <td className="text-end"><input aria-label={`${C.client.theirs} ${l.code}`} className="num h-8 w-24 rounded-md border border-line-input bg-surface px-2 text-end text-sm" value={vals[l.code] ?? ''} onChange={(z) => setVals({ ...vals, [l.code]: z.target.value })} dir="ltr" data-client-val={l.code} /></td>
+            <td>{cut(l.code) && <input aria-label={`${C.site.reason} ${l.code}`} className="h-8 w-full rounded-md border border-warning bg-surface px-2 text-sm" value={why[l.code] ?? ''} onChange={(z) => setWhy({ ...why, [l.code]: z.target.value })} data-client-reason={l.code} />}</td>
+          </tr>))}</tbody>
+      </table>
+      {above && <p className="text-xs text-warning" data-client-above>{C.client.above}</p>}
+    </FormDialog>
+  );
+}
+
+function DisputesPanel({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const toast = useToast();
+  const [open, setOpen] = useState<{ id: string; state: 'resolved' | 'withdrawn' } | null>(null);
+  const [res, setRes] = useState('');
+  return (
+    <div className="mt-4" data-disputes>
+      <Panel flush title={C.client.disputes}>
+        <table className="w-full text-sm">
+          <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th>{C.code}</th><th className="!text-end">{C.client.ours}</th><th className="!text-end">{C.client.theirs}</th><th className="!text-end">{fill(C.client.amount, { c: c.currency })}</th><th>{C.site.reason}</th><th>{C.state}</th><th /></tr></thead>
+          <tbody>{(c.disputes ?? []).map((d) => (
+            <tr key={d.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-dispute={d.itemCode}>
+              <td className="num">{c.certificates.find((k) => k.id === d.certificateId)?.number ?? ''}</td><td className="num">{d.itemCode}</td>
+              <td className="num text-end">{fmt.dec(d.claimed)}</td><td className="num text-end">{fmt.dec(d.certified)}</td><td className="num text-end">{d.amount === null ? '•••' : fmt.dec(d.amount)}</td>
+              <td className="max-w-[16rem] truncate" title={d.reason}>{d.reason}</td>
+              <td><span data-dispute-state={d.state}><Badge tone={d.state === 'open' ? 'warning' : 'neutral'}>{C.client.states[d.state]}</Badge></span></td>
+              <td className="text-end">{d.state === 'open' && c.can.approve && <><Button size="sm" variant="ghost" onClick={() => { setOpen({ id: d.id, state: 'withdrawn' }); setRes(''); }} data-dispute-withdraw={d.itemCode}>{C.client.withdraw}</Button><Button size="sm" variant="ghost" onClick={() => { setOpen({ id: d.id, state: 'resolved' }); setRes(''); }}>{C.client.resolve}</Button></>}</td>
+            </tr>))}</tbody>
+        </table>
+      </Panel>
+      {open && <FormDialog open onOpenChange={(o) => { if (!o) setOpen(null); }} title={open.state === 'withdrawn' ? C.client.withdraw : C.client.resolve} submitLabel={t.common.save} canSubmit={res.trim().length >= 3}
+        onSubmit={async () => { try { await api('POST', `/contracts/disputes/${open.id}/settle`, { body: { state: open.state, resolution: res.trim() } }); invalidate('contracts'); setOpen(null); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } }}>
+        <TextField label={C.client.resolution} value={res} onChange={setRes} maxLength={1000} />
+      </FormDialog>}
+    </div>
+  );
+}
+
 function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string; onClose: () => void }) {
   const { t, fmt } = useT();
   const C = t.con;
@@ -347,6 +413,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   const [periodEnd, setPeriod] = useState(x?.periodEnd ?? today());
   const [done, setDone] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.done ?? i.doneToDate])));
   const [note, setNote] = useState('');
+  const [clientOn, setClientOn] = useState(false);
   /* F-11b: a subcontractor's claim (C) per line, and the reason to certify beyond the site */
   const sub = c.direction === 'subcontract';
   const [claimed, setClaimed] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.claimed ?? ''])));
@@ -387,8 +454,11 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
         <Button disabled={!!issue} onClick={() => void run(() => api('POST', `/contracts/certificates/${x.id}/decision`, { body: { approve: true, note: note.trim() || null, expectedVersion: x.version } }), C.approved)} data-approve-cert><CheckCircle2 className="size-4" />{C.approve}</Button>
       </>}
       {x?.state === 'submitted' && x.preparedByMe && <span className="text-xs text-fg-2" data-not-yours>{C.notYoursCert}</span>}
+      {x?.state === 'approved' && c.direction === 'client' && !x.clientLines && c.can.approve && <Button variant="secondary" onClick={() => setClientOn(true)} data-client-figure>{C.client.record}</Button>}
+      {x?.clientLines && <span className="text-xs text-fg-2" data-client-recorded>{fill(C.client.recorded, { r: x.clientRef ?? '' })}</span>}
     </div>
   );
+  if (clientOn && x) return <ClientDialog x={x} onClose={() => { setClientOn(false); onClose(); }} />;
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={title} description={x?.decisionNote ? fill(C.sentBackBecause, { n: x.decisionNote }) : C.certHelp}
       submitLabel={certId === 'new' ? C.createCert : x?.state === 'draft' ? t.common.save : t.common.close} canSubmit={certId === 'new' || x?.state === 'draft' ? linesOk && !issue : true}

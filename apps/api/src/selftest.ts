@@ -4672,6 +4672,22 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
         && g4.deductionsToDate.find((d) => d.code === 'ADV')?.amount === '2000' && !vA4.lines.some((l) => l.account === '211202'),
       JSON.stringify({ unknownItem, revSelf, overCeiling, ceiling: g4.ceiling, toDate: g4.certifiedToDate, adv: g4.deductionsToDate.find((d) => d.code === 'ADV')?.amount, lines: lineSet(vA4) }));
 
+    /* F-11b: the client certifies 950 of item A on certificate 4 (we claimed 1,000): only the difference is booked (revenue
+       back by 500), a dispute of 500 opens with its reason, and the contract's certified to date follows the client */
+    const v4 = async () => (await con.get(ctxOf(mgr), ca)).certificates.find((x) => x.id === c4.id)!.version;
+    const kByEng = await slug(con.clientDecision(ctxOf(eng), c4.id, { lines: [{ code: 'A', certified: '950', reason: 'Client measured 950' }], ref: 'EMP-L-17', expectedVersion: await v4() }));
+    const kNoReason = await slug(con.clientDecision(ctxOf(mgr), c4.id, { lines: [{ code: 'A', certified: '950' }], ref: 'EMP-L-17', expectedVersion: await v4() }));
+    const kd = await con.clientDecision(ctxOf(mgr), c4.id, { lines: [{ code: 'A', certified: '950', reason: 'Client measured 950 m3 on the joint survey' }], ref: 'EMP-L-17', expectedVersion: await v4() });
+    const kAgain = await slug(con.clientDecision(ctxOf(mgr), c4.id, { lines: [{ code: 'A', certified: '900', reason: 'x' }], ref: 'EMP-L-18', expectedVersion: await v4() }));
+    const gk = await con.get(ctxOf(mgr), ca);
+    const vk = kd.voucherId ? await fin.voucher(ctxOf(acc), kd.voucherId) : null;
+    record('contracts F-11b: the client\'s figure (950 of 1,000) books only the difference (revenue back by 500, on its own voucher), opens a dispute of 500 with its reason, and is recorded once by someone with the right to approve',
+      kByEng === 'permission-denied' && kNoReason === 'validation' && kAgain === 'invalid-state' && kd.correction === '-500' && !!vk && vk.lines.some((l) => l.account === '411010' && l.debit === '500')
+        && gk.certifiedToDate === '10000' && gk.disputes.length === 1 && gk.disputes[0]!.amount === '500' && gk.disputes[0]!.state === 'open' && gk.certificates.find((x) => x.id === c4.id)?.clientRef === 'EMP-L-17',
+      JSON.stringify({ kByEng, kNoReason, kAgain, corr: kd.correction, lines: vk ? lineSet(vk) : null, disputes: gk.disputes }));
+    const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
+    record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
+
     /* ---------- scenario B: a subcontractor, insurance 5 % only ---------- */
     const { id: cb } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-B', title: 'Piling', partyCode: 'SUB-1', currency: 'IRR', initialAmount: '1000' });
     await con.setItems(ctxOf(eng), cb, { items: [{ code: 'P', description: 'Piles', unit: 'm', quantity: '100', unitPrice: '10' }], expectedVersion: await cv(cb) });

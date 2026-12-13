@@ -119,7 +119,7 @@ export class ContractsService {
     const rows = [...new Map([...(await applyScope(qb, f, cols).orderBy('c.code').limit(1000).execute()), ...(await applyScope(qb, fm, cols).orderBy('c.code').limit(1000).execute())].map((x: Row) => [fromBin(x.id), x])).values()] as Row[];
     const ids = rows.map((x) => x.id);
     const revs = ids.length ? await db.selectFrom('con_revisions').select(['contract_id', 'amount_change']).where('contract_id', 'in', ids).where('state', '=', 'approved').execute() as Row[] : [];
-    const certs = ids.length ? await db.selectFrom('con_certificates').select(['contract_id', 'number', 'state', 'gross_to_date']).where('contract_id', 'in', ids).execute() as Row[] : [];
+    const certs = ids.length ? await db.selectFrom('con_certificates').select(['contract_id', 'number', 'state', 'gross_to_date', 'client_result']).where('contract_id', 'in', ids).execute() as Row[] : [];
     return {
       items: rows.sort((a, b) => String(a.code).localeCompare(String(b.code))).map((c) => {
         const mine = certs.filter((x) => fromBin(x.contract_id) === fromBin(c.id));
@@ -127,7 +127,7 @@ export class ContractsService {
         const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => fromBin(x.contract_id) === fromBin(c.id)).map((x) => String(x.amount_change)));
         return { id: fromBin(c.id), code: c.code, title: c.title, direction: c.direction, kind: c.kind, state: c.state, partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency,
           legalEntityId: fromBin(c.legal_entity_id), projectId: c.project_id ? fromBin(c.project_id) : null, ceiling: new Decimal(ceiling).toString(),
-          certifiedToDate: approved ? new Decimal(approved.gross_to_date).toString() : '0', openCertificate: mine.some((x) => x.state === 'draft' || x.state === 'submitted') };
+          certifiedToDate: approved ? new Decimal(this.toDate(approved)).toString() : '0', openCertificate: mine.some((x) => x.state === 'draft' || x.state === 'submitted') };
       }),
     };
   }
@@ -286,10 +286,11 @@ export class ContractsService {
     const rules = (await db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
       .map((x): DeductionRule => ({ code: x.code, kind: x.kind, ratePct: String(x.rate_pct), cap: x.cap === null ? null : String(x.cap) }));
     const revs = await db.selectFrom('con_revisions').select('amount_change').where('contract_id', '=', c.id).where('state', '=', 'approved').execute() as Row[];
-    let pq = db.selectFrom('con_certificates').select(['number', 'result']).where('contract_id', '=', c.id).where('state', '=', 'approved');
+    let pq = db.selectFrom('con_certificates').select(['number', 'result', 'client_result']).where('contract_id', '=', c.id).where('state', '=', 'approved');
     if (beforeNumber !== null) pq = pq.where('number', '<', beforeNumber);
     const prev = await pq.orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
-    const pr = prev ? json<CertificateResult>(prev.result, null as never) : null;
+    /* F-11b: the client's figure, once recorded, is what the next certificate starts from (money follows D) */
+    const pr = prev ? json<CertificateResult>(prev.client_result ?? prev.result, null as never) : null;
     return {
       items, rules, ceiling: contractCeiling(String(c.initial_amount), revs.map((x) => String(x.amount_change))),
       previousLines: pr ? Object.fromEntries(pr.lines.map((l) => [l.code, l.amount])) : {}, previousDeductions: pr ? Object.fromEntries(pr.deductions.map((d) => [d.code, d.cumulative])) : {},
@@ -372,6 +373,29 @@ export class ContractsService {
   /* approved by someone with the right who did not prepare it; the engine runs again under the contract's lock, its
      result is frozen and, with finance, the voucher is asked for by role in the same transaction (once: the source key
      is the certificate) */
+  /* F-11b: what is certified to date: the client's figure once recorded, else ours */
+  private toDate(x: Row): string { const k = x.client_result ? json<CertificateResult>(x.client_result, null as never) : null; return k ? k.gross.cumulative : String(x.gross_to_date); }
+  /* the voucher lines of a certificate result by role, with the party, the project and the contract as details */
+  private async voucherLines(trx: Kysely<any>, c: Row, le: string, me: string, result: CertificateResult) {
+    /* R&D review R-2: the party must be a detail of the books (else its balance would be incomplete, or approval would
+       fail with a vague message); R-1: the voucher carries the project, its detail created when missing (as project
+       costs do, ADR-070), so revenue and cost stay in the project's P&L */
+    const known = await trx.selectFrom('fin_details').select('code').where('legal_entity_id', '=', toBin(le)).where('code', '=', c.party_code).where('active', '=', true).executeTakeFirst();
+    if (!known) throw new ProblemException(409, 'party-not-in-books', `The party ${c.party_code} is not a detail of the books yet: the accountant adds it first`);
+    let projectDim: string | null = null;
+    if (c.project_id) {
+      const p = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', c.project_id).executeTakeFirst() as Row | undefined;
+      if (p) {
+        projectDim = projectDetailCode(p.code);
+        const has = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', projectDim).executeTakeFirst();
+        if (!has) await this.finance.saveDetailIn(trx, le, me, projectDim, String(p.name).slice(0, 200), 'project', null);
+      }
+    }
+    const party = [c.party_code as string];
+    const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
+    const lines = certificateRoles(c.direction as ContractDirection, result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
+    return lines;
+  }
   async decideCertificate(ctx: RequestContext, id: string, b: { approve: boolean; note?: string | null; expectedVersion: number }): Promise<{ voucherId: string | null; booksConnected: boolean }> {
     const { x: x0, c: c0, r } = await this.certRow(ctx, id);
     if (!r.approve) throw denied('Approving certificates needs its right');
@@ -393,23 +417,7 @@ export class ContractsService {
       let voucherId: string | null = null;
       if (books) await this.checkCurrency(trx, le, c.currency);
       if (books) {
-        /* R&D review R-2: the party must be a detail of the books (else its balance would be incomplete, or approval would
-           fail with a vague message); R-1: the voucher carries the project, its detail created when missing (as project
-           costs do, ADR-070), so revenue and cost stay in the project's P&L */
-        const known = await trx.selectFrom('fin_details').select('code').where('legal_entity_id', '=', toBin(le)).where('code', '=', c.party_code).where('active', '=', true).executeTakeFirst();
-        if (!known) throw new ProblemException(409, 'party-not-in-books', `The party ${c.party_code} is not a detail of the books yet: the accountant adds it first`);
-        let projectDim: string | null = null;
-        if (c.project_id) {
-          const p = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', c.project_id).executeTakeFirst() as Row | undefined;
-          if (p) {
-            projectDim = projectDetailCode(p.code);
-            const has = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', projectDim).executeTakeFirst();
-            if (!has) await this.finance.saveDetailIn(trx, le, r.me, projectDim, String(p.name).slice(0, 200), 'project', null);
-          }
-        }
-        const party = [c.party_code as string];
-        const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
-        const lines = certificateRoles(c.direction as ContractDirection, res.result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
+        const lines = await this.voucherLines(trx, c, le, r.me, res.result);
         if (lines.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate', sourceKey: fromBin(x.id), date: day(x.period_end)!,
           description: `${c.code} · ${c.direction === 'client' ? 'صورت‌وضعیت' : 'صورت‌وضعیت پیمانکار'} ${x.number}`.slice(0, 500), reference: `${c.code}/${x.number}`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines });
       }
@@ -421,11 +429,75 @@ export class ContractsService {
     });
   }
 
+  /* F-11b (PROGRESS-TO-PAYMENT §2.2, §4.3): the client's figure (D) on an approved certificate with the client. For money it
+     wins: the certificate is recomputed on it from what was booked, so only the difference is booked (a correction voucher,
+     once per certificate), and the next certificate starts from it. Each line cut opens a dispute with its reason. Physical
+     progress (project controls, the site) never follows it. */
+  async clientDecision(ctx: RequestContext, id: string, b: { lines: { code: string; certified: string; reason?: string | null }[]; ref: string; expectedVersion: number }) {
+    const { x: x0, c: c0, r } = await this.certRow(ctx, id);
+    if (!r.approve) throw denied('Recording the client\'s decision needs the right to approve certificates');
+    if (c0.direction !== 'client') throw new ProblemException(409, 'invalid-state', 'Only a certificate with the client gets the client\'s figure');
+    if (!b.ref?.trim()) throw invalid('ref', 'required', 'The client\'s letter or reference');
+    const le = fromBin(c0.legal_entity_id);
+    const books = await this.withFinance(ctx, r.db, le);
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const c = await this.row(ctx, fromBin(c0.id), trx);
+      const x = await trx.selectFrom('con_certificates').selectAll().where('id', '=', x0.id).forUpdate().executeTakeFirst() as Row;
+      if (x.state !== 'approved' || Number(x.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile, or not approved');
+      if (x.client_lines) throw new ProblemException(409, 'invalid-state', 'The client\'s decision is already recorded');
+      const later = await trx.selectFrom('con_certificates').select('id').where('contract_id', '=', c.id).where('number', '>', Number(x.number)).where('state', '=', 'approved').executeTakeFirst();
+      if (later) throw new ProblemException(409, 'invalid-state', 'A later certificate is approved: the client\'s decision goes on the latest one');
+      const ours = json<CertificateLine[]>(x.lines, []);
+      const booked = json<CertificateResult>(x.result, null as never);
+      const lines: CertificateLine[] = ours.map((l) => ({ code: l.code, done: b.lines.find((d) => d.code === l.code)?.certified ?? l.done }));
+      for (const [n, d] of b.lines.entries()) {
+        const mine = ours.find((l) => l.code === d.code);
+        if (!mine || !num.test(d.certified)) throw invalid(`lines.${n}.certified`, 'amount', 'A line of this certificate, 0 or more');
+        if (new Decimal(d.certified).gt(mine.done)) throw invalid(`lines.${n}.certified`, 'above-claim', 'The client\'s figure is not above what we claimed (a later certificate claims more)');
+        if (new Decimal(d.certified).lt(mine.done) && !d.reason?.trim()) throw invalid(`lines.${n}.reason`, 'required', 'Why the client cut this line');
+      }
+      /* the cumulative engine from what was booked: its "current" is the correction */
+      const input = await this.engineInput(trx, c, Number(x.number));
+      const res = certificate({ ...input, lines, previousLines: Object.fromEntries(booked.lines.map((l) => [l.code, l.amount])), previousDeductions: Object.fromEntries(booked.deductions.map((d) => [d.code, d.cumulative])) });
+      if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
+      let voucherId: string | null = null;
+      if (books && new Decimal(res.result.gross.current).abs().gt(0)) {
+        const vl = await this.voucherLines(trx, c, le, r.me, res.result);
+        if (vl.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate-client', sourceKey: fromBin(x.id), date: day(x.period_end)!,
+          description: `${c.code} · صورت‌وضعیت ${x.number} · رقم کارفرما (${b.ref.trim()})`.slice(0, 500), reference: `${c.code}/${x.number}/K`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines: vl });
+      }
+      await trx.updateTable('con_certificates').set((eb) => ({ client_lines: JSON.stringify(b.lines.map((d) => ({ code: d.code, certified: d.certified, reason: d.reason?.trim() || null }))), client_result: JSON.stringify(res.result), client_ref: b.ref.trim(),
+        client_voucher_id: voucherId ? toBin(voucherId) : null, client_decided_by: toBin(r.me), client_decided_at: new Date(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
+      for (const d of b.lines) {
+        const mine = ours.find((l) => l.code === d.code)!;
+        if (!new Decimal(d.certified).lt(mine.done)) continue;
+        const was = booked.lines.find((l) => l.code === d.code)?.amount ?? '0';
+        const now = res.result.lines.find((l) => l.code === d.code)?.amount ?? '0';
+        await trx.insertInto('con_disputes').values({ id: toBin(uuidv7()), contract_id: c.id, certificate_id: x.id, item_code: d.code, claimed: mine.done, certified: d.certified, amount: new Decimal(was).minus(now).toString(), reason: d.reason!.trim(), state: 'open', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      }
+      await this.audit.record(trx, ctx, { action: 'contracts.certificate.client-decision', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { ref: b.ref.trim(), correction: res.result.gross.current, voucherId } });
+      return { voucherId, correction: res.result.gross.current, booksConnected: books };
+    });
+  }
+  /* a dispute closed: resolved (a later certificate carries what was agreed) or withdrawn (we accept the cut) */
+  async settleDispute(ctx: RequestContext, disputeId: string, b: { state: 'resolved' | 'withdrawn'; resolution: string }) {
+    const db = this.database.tenant(ctx);
+    const d = await db.selectFrom('con_disputes').selectAll().where('id', '=', toBin(disputeId)).executeTakeFirst() as Row | undefined;
+    if (!d) throw notFound();
+    const { r } = await this.contractRights(ctx, fromBin(d.contract_id));
+    if (!r.approve) throw denied('Settling a dispute needs the right to approve certificates');
+    if (d.state !== 'open') throw new ProblemException(409, 'invalid-state', 'Only an open dispute is settled');
+    if (!b.resolution?.trim()) throw invalid('resolution', 'required', 'How it was settled');
+    await db.updateTable('con_disputes').set((eb) => ({ state: b.state, resolution: b.resolution.trim(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', d.id).where('state', '=', 'open').execute();
+    await this.audit.record(db, ctx, { action: 'contracts.dispute.settled', objectModule: 'contracts', objectType: 'dispute', objectId: disputeId, changes: { state: b.state } });
+  }
+
   /* ---------------------------------------------------------------- one contract */
   async get(ctx: RequestContext, id: string) {
     const { c, r } = await this.contractRights(ctx, id);
     const hidePrices = c.direction === 'subcontract' && !r.rates;
     const items = await r.db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
+    const disputes = await r.db.selectFrom('con_disputes').selectAll().where('contract_id', '=', c.id).orderBy('created_at').execute() as Row[];
     const rules = await r.db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
     const revs = await r.db.selectFrom('con_revisions').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const certs = await r.db.selectFrom('con_certificates').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
@@ -440,14 +512,15 @@ export class ContractsService {
       partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency, initialAmount: D(c.initial_amount), startsOn: day(c.starts_on), endsOn: day(c.ends_on), signedOn: day(c.signed_on),
       allowancePct: D(c.allowance_pct), note: c.note ?? null, version: Number(c.version), pricesHidden: hidePrices,
       decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
-      ceiling: D(ceiling), certifiedToDate: last ? D(last.gross_to_date) : '0', remaining: new Decimal(ceiling).minus(last ? String(last.gross_to_date) : 0).toString(),
+      ceiling: D(ceiling), certifiedToDate: last ? D(this.toDate(last)) : '0', remaining: new Decimal(ceiling).minus(last ? this.toDate(last) : 0).toString(),
       deductionsToDate: lastResult && !hidePrices ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
       items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), payRule: (i.pay_rule ?? null) as PayRule | null, lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
         doneToDate: lastResult?.lines.find((l) => l.code === i.code)?.done ?? '0', amountToDate: hidePrices ? null : (lastResult?.lines.find((l) => l.code === i.code)?.amount ?? '0') })),
       rules: rules.map((x) => ({ code: x.code, kind: x.kind, ratePct: D(x.rate_pct), cap: x.cap === null ? null : D(x.cap) })),
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
         mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
-      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
+      disputes: disputes.map((d) => ({ id: fromBin(d.id), certificateId: fromBin(d.certificate_id), itemCode: d.item_code, claimed: new Decimal(d.claimed).toString(), certified: new Decimal(d.certified).toString(), amount: hidePrices ? null : new Decimal(d.amount).toString(), reason: d.reason, state: d.state, resolution: d.resolution ?? null })),
+      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),
       can: { manage: r.manage && c.state === 'draft', revise: r.manage && c.state === 'signed', approveRevision: r.revise, prepare: r.prepare && c.state === 'signed', approve: r.approve, rules: r.manage && !approved.length },
