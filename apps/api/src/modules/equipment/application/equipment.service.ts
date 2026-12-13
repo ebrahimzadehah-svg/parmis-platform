@@ -612,8 +612,11 @@ export class EquipmentService {
         const diff = Number((Number(h.amount ?? 0) - already).toFixed(dp));
         if (Math.abs(diff) < 10 ** -dp / 2) { unchanged += 1; continue; }
         const seq = mine.length;
-        const key = `${le}:${per.startsOn}:${fromBin(m.id)}:${fromBin(projectId)}`;
+        /* DEF-190: finance keys a voucher by entity, module, type and this key (120 characters at most): the entity is already
+           in finance's key and a machine belongs to one entity, so the key is the period, the machine and the project */
+        const key = `${per.startsOn}:${fromBin(m.id)}:${fromBin(projectId)}`;
         const sourceKey = seq ? `${key}:r${seq}` : key;
+        if (sourceKey.length > 120) throw new Error(`equipment hire: source key too long (${sourceKey.length})`);
         posted.push({ machine: String(m.code), project: String(proj?.code ?? ''), amount: diff.toFixed(dp), seq, date: date ?? '' });
         if (b.dryRun) continue;
         /* the details: the project (PRJ-code) on the cost, the machine (EQ-code, an asset) on the recovery */
