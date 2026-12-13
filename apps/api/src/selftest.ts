@@ -6073,6 +6073,16 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment (E-10): fuel is rated fill to fill against the norm (16 l/h, then 30 l/h flagged above 18 + 30%); a meter below the last fill is refused',
       f2.rate === 16 && !f2.anomaly && f3.rate === 30 && f3.anomaly && fuelBack === 'meter-back' && fCard.length === 3 && fCard[0]!.anomaly && fCard[0]!.rate === 30 && fCard[2]!.rate === null,
       JSON.stringify({ f2, f3, fuelBack, card: fCard.map((x) => `${x.meter}:${x.rate}:${x.anomaly}`) }));
+    /* FUEL-01..03 (audit): a fill entered late fits by day; a partial fill adds to the next full one; after a meter
+       replacement the fills start again from the new meter */
+    const late = await slug(eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-02', source: 'tank', litres: 40, meter: 1005, full: false }));
+    await eq.readMeter(ctxOf(rec), exF, { day: '2026-12-07', value: 0, replaced: true, reason: 'Cluster replaced after a fault' });
+    const afterSwap = await slug(eq.recordFuel(ctxOf(rec), exF, { day: '2026-12-08', source: 'tank', litres: 90, meter: 12 }));
+    const fCard2 = (await eq.machine(ctxOf(mgr), exF)).fuel;
+    const r1203 = fCard2.find((x) => x.day === '2026-12-03')?.rate;
+    record('equipment (internal audit FUEL-01..03): a late fill fits between its neighbours by day; a partial fill adds to the next full one (40 + 160 l over 10 h = 20); a replaced meter starts the fills again',
+      late === 'ok' && afterSwap === 'ok' && r1203 === 20 && fCard2.find((x) => x.day === '2026-12-08')?.rate === null,
+      JSON.stringify({ late, afterSwap, r1203, card: fCard2.map((x) => `${x.day}:${x.meter}:${x.rate}`) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

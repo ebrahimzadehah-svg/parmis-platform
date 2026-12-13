@@ -94,3 +94,17 @@ describe('equipment: fuel, fill to fill (E-10)', () => {
     expect(fuelRates([{ day: '2026-12-01', litres: 100, meter: 50 }, { day: '2026-12-02', litres: 80, meter: 60 }], null).at(-1)!.anomaly).toBe(false);
   });
 });
+
+describe('equipment: fuel audit FUEL-01..03', () => {
+  it('a replaced meter starts a new segment; a late fill fits by day; partial fills add to the next full one', async () => {
+    const { fuelRates, fuelFits, meterSegment } = await import('../src/equipment');
+    expect(meterSegment(['2026-12-04'], '2026-12-03')).toBe(0); expect(meterSegment(['2026-12-04'], '2026-12-05')).toBe(1);
+    const fills = [{ day: '2026-12-01', litres: 100, meter: 5290, segment: 0 }, { day: '2026-12-05', litres: 90, meter: 12, segment: 1 }];
+    expect(fuelFits(fills, { day: '2026-12-06', litres: 50, meter: 20, segment: 1 })).toBe(true);
+    expect(fuelFits([{ day: '2026-12-07', litres: 80, meter: 120 }], { day: '2026-12-05', litres: 60, meter: 100 })).toBe(true);
+    expect(fuelFits([{ day: '2026-12-07', litres: 80, meter: 120 }], { day: '2026-12-05', litres: 60, meter: 130 })).toBe(false);
+    const r = fuelRates([{ day: '2026-12-01', litres: 150, meter: 1000 }, { day: '2026-12-02', litres: 60, meter: 1004, full: false }, { day: '2026-12-03', litres: 100, meter: 1010 }], 18);
+    expect(r.map((x) => x.rate)).toEqual([null, null, 16]);
+    expect(r.every((x) => !x.anomaly)).toBe(true);
+  });
+});

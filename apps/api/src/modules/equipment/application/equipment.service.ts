@@ -4,7 +4,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { assignBlocked, assignmentsOverlap, fuelRates, localDay, inspectionResult, projectDetailCode, type InspectionItem, certState, currentCerts, doubleBooking, hireCharge, machineStatus, meterIssue, PERMIT_MAX_DAYS, pmState, type RateBand } from '@pax/domain';
+import { assignBlocked, assignmentsOverlap, fuelFits, fuelRates, localDay, meterSegment, inspectionResult, projectDetailCode, type InspectionItem, certState, currentCerts, doubleBooking, hireCharge, machineStatus, meterIssue, PERMIT_MAX_DAYS, pmState, type RateBand } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -229,7 +229,8 @@ export class EquipmentService {
     const plans = await r.db.selectFrom('eqp_pm_plans').selectAll().where('machine_id', '=', m.id).execute() as Row[];
     const usage = await r.db.selectFrom('eqp_usage').selectAll().where('machine_id', '=', m.id).orderBy('day', 'desc').limit(200).execute() as Row[];
     const wos = await r.db.selectFrom('eqp_work_orders').selectAll().where('machine_id', '=', m.id).orderBy('opened_on', 'desc').limit(200).execute() as Row[];
-    const fuel = await r.db.selectFrom('eqp_fuel').select(['id', 'day', 'source', 'litres', 'meter', 'cost', 'reference']).where('machine_id', '=', m.id).orderBy('meter', 'desc').limit(60).execute() as Row[];
+    const fuel = await r.db.selectFrom('eqp_fuel').select(['id', 'day', 'source', 'litres', 'meter', 'cost', 'reference', 'full_tank']).where('machine_id', '=', m.id).orderBy('day', 'desc').limit(120).execute() as Row[];
+    const replacedOn = (await r.db.selectFrom('eqp_meter_readings').select('read_on').where('machine_id', '=', m.id).where('replaced', '=', true).execute() as Row[]).map((x) => day(x.read_on)!);
     const insp = await r.db.selectFrom('eqp_inspections').select(['id', 'day', 'result', 'answers', 'created_at']).where('machine_id', '=', m.id).orderBy('created_at', 'desc').limit(30).execute() as Row[];
     const checklist = (await this.settingsRow(r.db, fromBin(m.legal_entity_id))).checklists[String(m.machine_class).trim().toLowerCase()] ?? [];
     const readings = await r.db.selectFrom('eqp_meter_readings').selectAll().where('machine_id', '=', m.id).orderBy('read_on', 'desc').orderBy('created_at', 'desc').limit(50).execute() as Row[];
@@ -252,7 +253,7 @@ export class EquipmentService {
       inspections: insp.map((x) => ({ id: fromBin(x.id), day: day(x.day)!, result: x.result as string, failed: json<{ text: string; ok: boolean; note: string | null; critical: boolean }[]>(x.answers, []).filter((a) => !a.ok).map((a) => ({ text: a.text, note: a.note, critical: a.critical })) })),
       checklist,
       /* E-10: the fills, latest first, each with its rate since the previous fill against the norm */
-      fuel: fuelRates(fuel.map((f) => ({ day: day(f.day)!, litres: n(f.litres), meter: n(f.meter) })), m.fuel_norm === null ? null : n(m.fuel_norm)).map((x) => { const f = fuel.find((y) => n(y.meter) === x.meter && day(y.day) === x.day)!; return { id: fromBin(f.id), day: x.day, source: f.source as string, litres: x.litres, meter: x.meter, cost: f.cost === null ? null : n(f.cost), reference: (f.reference ?? null) as string | null, hours: x.hours, rate: x.rate, anomaly: x.anomaly }; }).reverse(),
+      fuel: fuelRates(fuel.map((f) => ({ id: fromBin(f.id), day: day(f.day)!, source: f.source as string, litres: n(f.litres), meter: n(f.meter), full: f.full_tank === null ? true : Boolean(f.full_tank), cost: f.cost === null ? null : n(f.cost), reference: (f.reference ?? null) as string | null, segment: meterSegment(replacedOn, day(f.day)!) })), m.fuel_norm === null ? null : n(m.fuel_norm)).reverse(),
       workOrders: wos.map((w) => ({ id: fromBin(w.id), projectId: w.project_id ? fromBin(w.project_id) : null, number: (w.number ?? null) as string | null, kind: w.kind as string, title: w.title as string, state: w.state as string, openedOn: day(w.opened_on)!, closedOn: day(w.closed_on), cost: w.cost === null ? null : n(w.cost), downHours: w.down_hours === null ? null : n(w.down_hours), version: Number(w.version) })),
       readings: readings.map((x) => ({ day: day(x.read_on)!, value: n(x.value), replaced: Boolean(x.replaced), reason: (x.reason ?? null) as string | null })),
     };
@@ -500,7 +501,7 @@ export class EquipmentService {
   /* E-10: a fill of fuel: where from, litres, the meter at the fill (never below the last fill's, not past the machine's
      meter plus a day), its cost when bought outside. Who records usage, or the operator of the project where the
      machine is today, records it. */
-  async recordFuel(ctx: RequestContext, machineId: string, b: { day: string; source: 'tank' | 'station' | 'supplier'; litres: number; meter: number; cost?: number | null; reference?: string | null }) {
+  async recordFuel(ctx: RequestContext, machineId: string, b: { day: string; source: 'tank' | 'station' | 'supplier'; litres: number; meter: number; full?: boolean; cost?: number | null; reference?: string | null }) {
     const db0 = this.database.tenant(ctx);
     const m0 = await this.machineRow(db0, machineId);
     const le = fromBin(m0.legal_entity_id);
@@ -514,11 +515,16 @@ export class EquipmentService {
     if (b.source !== 'tank' && b.cost !== undefined && b.cost !== null && !(b.cost >= 0)) throw invalid('cost', 'range', 'A cost at or above zero');
     return r.db.transaction().execute(async (trx) => {
       const m = await this.machineRow(trx, machineId, true);
-      const last = await trx.selectFrom('eqp_fuel').select(['meter']).where('machine_id', '=', m.id).orderBy('meter', 'desc').limit(1).executeTakeFirst() as Row | undefined;
-      if (last && b.meter < n(last.meter)) throw conflict('meter-back', 'The meter is below the last fill: check the reading', ['meter-back']);
+      /* FUEL-01/02: within the meter's segment (a replacement starts a new one), the meter lies between the fills before and
+         after it by day */
+      const replacedOn = (await trx.selectFrom('eqp_meter_readings').select('read_on').where('machine_id', '=', m.id).where('replaced', '=', true).execute() as Row[]).map((x) => day(x.read_on)!);
+      const seg = meterSegment(replacedOn, b.day);
+      const prior = (await trx.selectFrom('eqp_fuel').select(['day', 'litres', 'meter', 'full_tank']).where('machine_id', '=', m.id).execute() as Row[]).map((x) => ({ day: day(x.day)!, litres: n(x.litres), meter: n(x.meter), full: Boolean(x.full_tank), segment: meterSegment(replacedOn, day(x.day)!) }));
+      const mine = { day: b.day, litres: b.litres, meter: b.meter, full: b.full !== false, segment: seg };
+      if (!fuelFits(prior, mine)) throw conflict('meter-back', 'The meter does not fit between the fills before and after this day: check the reading', ['meter-back']);
       const id = uuidv7();
-      await trx.insertInto('eqp_fuel').values({ id: toBin(id), machine_id: m.id, project_id: here?.project_id ?? null, day: b.day, source: b.source, litres: String(b.litres), meter: String(b.meter), cost: b.cost === undefined || b.cost === null ? null : String(b.cost), reference: b.reference?.trim() || null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      const rated = fuelRates([...(last ? [{ day: b.day, litres: 0, meter: n(last.meter) }] : []), { day: b.day, litres: b.litres, meter: b.meter }], m.fuel_norm === null ? null : n(m.fuel_norm)).at(-1)!;
+      await trx.insertInto('eqp_fuel').values({ id: toBin(id), machine_id: m.id, project_id: here?.project_id ?? null, day: b.day, source: b.source, litres: String(b.litres), meter: String(b.meter), cost: b.cost === undefined || b.cost === null ? null : String(b.cost), reference: b.reference?.trim() || null, full_tank: b.full !== false, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      const rated = fuelRates([...prior, mine], m.fuel_norm === null ? null : n(m.fuel_norm)).find((x) => x.day === mine.day && x.meter === mine.meter && x.litres === mine.litres && x.segment === seg)!;
       return { id, rate: rated.rate, anomaly: rated.anomaly };
     });
   }

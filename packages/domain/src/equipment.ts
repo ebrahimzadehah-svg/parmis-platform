@@ -105,16 +105,36 @@ export function inspectionResult(items: readonly InspectionItem[], answers: read
   return { result: failed.some((i) => i.critical) ? 'critical' : failed.length ? 'defect' : 'pass', failed, missing, noteMissing, unknown };
 }
 
-/* E-10, fuel: fill to fill. The litres of a fill fed the hours since the previous fill (the tank filled each time), so
-   its rate is litres / (meter − previous meter); above the machine's norm by more than the threshold, an anomaly. The
-   first fill has no rate; a meter not above the previous one gives none (and is refused at entry). */
-export interface FuelFill { day: string; litres: number; meter: number }
-export function fuelRates(fills: readonly FuelFill[], normPerHour: number | null, thresholdPct = 30): (FuelFill & { hours: number | null; rate: number | null; anomaly: boolean })[] {
-  const sorted = [...fills].sort((a, b) => a.meter - b.meter || a.day.localeCompare(b.day));
-  return sorted.map((f, i) => {
-    const prev = sorted[i - 1];
-    const hours = prev && f.meter > prev.meter ? f.meter - prev.meter : null;
-    const rate = hours ? Math.round((f.litres / hours) * 100) / 100 : null;
-    return { ...f, hours, rate, anomaly: rate !== null && !!normPerHour && fuelAnomaly(f.litres, hours!, normPerHour, thresholdPct) };
-  });
+/* E-10, fuel: full tank to full tank. The litres of a full fill, with the partial fills since the previous full one,
+   fed the hours since that full fill (FUEL-03), so its rate is litres / (meter − that meter); above the machine's norm by
+   more than the threshold, an anomaly. A meter replacement starts a new segment (FUEL-01): fills are ordered and rated
+   within their segment only, by day then meter. A partial fill, the first full fill of a segment and a fill whose meter did
+   not move have no rate. */
+export interface FuelFill { day: string; litres: number; meter: number; full?: boolean; segment?: number }
+export function fuelRates<T extends FuelFill>(fills: readonly T[], normPerHour: number | null, thresholdPct = 30): (T & { hours: number | null; rate: number | null; anomaly: boolean })[] {
+  const out = new Map<T, { hours: number | null; rate: number | null; anomaly: boolean }>();
+  const segs = new Map<number, T[]>();
+  for (const f of fills) { const k = f.segment ?? 0; segs.set(k, [...(segs.get(k) ?? []), f]); }
+  for (const list of segs.values()) {
+    const sorted = [...list].sort((a, b) => a.day.localeCompare(b.day) || a.meter - b.meter);
+    let lastFull: T | null = null; let partial = 0;
+    for (const f of sorted) {
+      if (f.full === false) { partial += f.litres; out.set(f, { hours: null, rate: null, anomaly: false }); continue; }
+      const hours = lastFull && f.meter > lastFull.meter ? f.meter - lastFull.meter : null;
+      const litres = f.litres + partial;
+      const rate = hours ? Math.round((litres / hours) * 100) / 100 : null;
+      out.set(f, { hours, rate, anomaly: rate !== null && !!normPerHour && fuelAnomaly(litres, hours!, normPerHour, thresholdPct) });
+      lastFull = f; partial = 0;
+    }
+  }
+  return [...fills].sort((a, b) => (a.segment ?? 0) - (b.segment ?? 0) || a.day.localeCompare(b.day) || a.meter - b.meter).map((f) => ({ ...f, ...out.get(f)! }));
 }
+/* FUEL-02: a new fill fits its segment when its meter lies between the fills before and after it by day */
+export function fuelFits(fills: readonly FuelFill[], f: FuelFill): boolean {
+  const seg = fills.filter((x) => (x.segment ?? 0) === (f.segment ?? 0));
+  const before = seg.filter((x) => x.day <= f.day).reduce((m, x) => Math.max(m, x.meter), -Infinity);
+  const after = seg.filter((x) => x.day > f.day).reduce((m, x) => Math.min(m, x.meter), Infinity);
+  return f.meter >= before && f.meter <= after;
+}
+/* the segment of a day: how many meter replacements came on or before it */
+export const meterSegment = (replacedOn: readonly string[], d: string) => replacedOn.filter((r) => r <= d).length;
