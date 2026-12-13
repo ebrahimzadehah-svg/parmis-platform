@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAX — launch film (preview)</title>
+<link rel="preload" href="../out/PAX-Film-1080p.mp4" as="video" type="video/mp4">
+<style>
+  @font-face { font-family: "Inter Variable"; src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+  :root { color-scheme: dark; --bg:#030608; --fg:#FAFAFA; --fg2:#A1A1AA; --line:#27272A; --teal:#2DD4BF; --accent:#22A690; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: "Inter Variable", system-ui, sans-serif; font-feature-settings: "cv11","ss01"; }
+  header { max-width: 1200px; margin: 0 auto; padding: 56px 24px 28px; }
+  .kicker { color: var(--teal); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: clamp(32px, 5vw, 56px); letter-spacing: -.035em; margin: 10px 0 8px; font-weight: 600; }
+  h1 span { color: var(--teal); }
+  p.lead { color: var(--fg2); max-width: 720px; line-height: 1.55; margin: 0; }
+  .hero { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+  .frame { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #000; border: 1px solid var(--line); box-shadow: 0 40px 120px rgba(0,0,0,.6); }
+  video, .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .poster { display: none; }
+  .controls { position: absolute; inset-inline-end: 14px; bottom: 14px; display: flex; gap: 8px; }
+  .controls button, .play-big { font: inherit; font-size: 13px; color: var(--fg); background: rgba(9,9,11,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; backdrop-filter: blur(8px); }
+  .controls button:hover { border-color: var(--teal); }
+  .controls button:focus-visible, .play-big:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .controls svg { width: 15px; height: 15px; }
+  .play-big { position: absolute; inset: 0; margin: auto; width: max-content; height: 48px; font-size: 15px; display: none; }
+  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.08); }
+  .progress i { display: block; height: 100%; width: 0; background: var(--teal); }
+  .note { color: var(--fg2); font-size: 13px; margin: 12px 2px 0; }
+  section { max-width: 1200px; margin: 0 auto; padding: 48px 24px; }
+  h2 { font-size: 22px; letter-spacing: -.02em; font-weight: 600; margin: 0 0 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 18px; }
+  figure { margin: 0; }
+  figure img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; aspect-ratio: 16/9; object-fit: cover; }
+  figcaption { font-size: 12.5px; color: var(--fg2); margin-top: 6px; }
+  .rtl figcaption { direction: rtl; }
+  @media (max-width: 560px) { .controls { inset-inline-end: 8px; bottom: 8px; gap: 6px; } .controls button { width: 34px; height: 34px; padding: 0; justify-content: center; } .controls button span, .controls #replay { font-size: 0; } }
+  @media (prefers-reduced-motion: reduce) { .frame video { display: none; } .poster, .play-big { display: inline-flex; } .poster { display: block; } }
+  .rm-playing video { display: block !important; } .rm-playing .poster, .rm-playing .play-big { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">PAX · launch film · v2 · 60 s</div>
+  <h1>Complex projects<span>.</span> One platform<span>.</span></h1>
+  <p class="lead">Engineering, procurement, project controls, the field and finance in one continuous 3D world, every module a real PAX screen and every light a real data flow. Original score. Synthetic demonstration data.</p>
+</header>
+
+<div class="hero">
+  <div class="frame" id="frame">
+    <video id="film" src="../out/PAX-Film-1080p.mp4" poster="../docs/frames-film/05-pc.png" muted playsinline preload="auto" aria-label="PAX launch film" aria-describedby="film-summary"></video>
+    <img class="poster" src="../docs/frames-film/05-pc.png" alt="The PAX schedule workspace floating in a dark 3D space, with an S-curve, KPIs and an approval card around it.">
+    <button class="play-big" id="playBig" type="button">▶ Play the film</button>
+    <div class="controls">
+      <button type="button" id="toggle" aria-label="Pause"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg><span>Pause</span></button>
+      <button type="button" id="replay" aria-label="Replay"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Replay</button>
+      <button type="button" id="sound" aria-pressed="false" aria-label="Sound"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m23 9-6 6M17 9l6 6"/></svg><span>Sound off</span></button>
+    </div>
+    <div class="progress"><i id="bar"></i></div>
+  </div>
+  <p class="note">Autoplays muted, like the homepage hero will. Sound: original score synthesised for PAX (no licensed material). With "reduce motion" set in the system, the film waits for a click.</p>
+  <p id="film-summary" hidden>A teal beam of light draws the PAX logo: "Complex projects. One platform." The camera dives into engineering: a document register, two revisions of a drawing compared, a client markup, a transmittal approved with code 1. A whip to procurement: a requisition is typed, the purchase order passes its approval route and is locked, goods are received. Project controls: a Gantt chart with the critical path; a site progress update is approved and the schedule moves. A phone daily report is submitted; its equipment hours flow to finance, where the monthly internal hire is posted as a voucher and the project P&L updates. PAX Core appears at the centre with every module around it, each connected to the core, and the real data flows light between the modules; then the light rises into the PAX logo: "Complex Projects. One Platform. Built for the way enterprises work."</p>
+</div>
+
+<section>
+  <h2>Style frames</h2>
+  <p class="lead">One frame per chapter, from the same render. Storyboard: docs/STORYBOARD.md.</p>
+  <div class="grid" id="frames"></div>
+</section>
+
+
+<script>
+  const v = document.getElementById('film');
+  const frame = document.getElementById('frame');
+  const toggle = document.getElementById('toggle');
+  const sound = document.getElementById('sound');
+  const bar = document.getElementById('bar');
+  const rm = matchMedia('(prefers-reduced-motion: reduce)');
+  const setPlaying = (on) => { toggle.querySelector('span').textContent = on ? 'Pause' : 'Play'; toggle.setAttribute('aria-label', on ? 'Pause' : 'Play'); toggle.querySelector('svg').innerHTML = on ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M7 5v14l11-7z"/>'; };
+  if (!rm.matches) { v.play().catch(() => setPlaying(false)); }
+  else setPlaying(false);
+  v.addEventListener('play', () => setPlaying(true));
+  v.addEventListener('pause', () => setPlaying(false));
+  v.addEventListener('timeupdate', () => { bar.style.width = `${(v.currentTime / v.duration) * 100}%`; });
+  v.addEventListener('ended', () => setPlaying(false));
+  toggle.addEventListener('click', () => (v.paused ? v.play() : v.pause()));
+  document.getElementById('replay').addEventListener('click', () => { v.currentTime = 0; v.play(); });
+  document.getElementById('playBig').addEventListener('click', () => { frame.classList.add('rm-playing'); v.currentTime = 0; v.play(); });
+  sound.addEventListener('click', () => { v.muted = !v.muted; sound.setAttribute('aria-pressed', String(!v.muted)); sound.querySelector('span').textContent = v.muted ? 'Sound off' : 'Sound on';
+    sound.querySelector('svg').innerHTML = v.muted ? '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="m23 9-6 6M17 9l6 6"/>' : '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>'; if (v.paused) v.play(); });
+  // pause when off-screen or tab hidden (no wasted decoding)
+  let userPaused = false; toggle.addEventListener('click', () => { userPaused = v.paused; });
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting) v.pause(); else if (!userPaused && !rm.matches) v.play().catch(() => {}); }, { threshold: 0.35 }).observe(frame);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) v.pause(); });
+  const shots = [['01-logo','Logo drawn by the beam'],['02-engineering','Engineering: revisions compared'],['03-transmittal','Client code 1 on the transmittal'],['04-procurement','Requisition typed'],['04b-route','PO approval route'],['05-pc','Project controls'],['06-field','Field: daily report'],['07-hire','Monthly internal hire'],['08-voucher','Voucher posted'],['09-core','PAX Core and its modules'],['10-lockup','Lockup']];
+  document.getElementById('frames').innerHTML = shots.map(([f, c], i) => `<figure><img loading="lazy" src="../docs/frames-film/${f}.png" alt="${c}"><figcaption>${String(i + 1).padStart(2, '0')} · ${c}</figcaption></figure>`).join('');
+</script>
+</body>
+</html>
