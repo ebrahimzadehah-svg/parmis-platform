@@ -689,6 +689,8 @@ export const fa: Dict = {
     states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   eqp: {
+    model: 'مدل', 
+    editMachine: 'ویرایش', recordFuel: 'ثبت سوخت', fuel: 'سوخت', fuelNormIs: 'نرم {n} لیتر در ساعت', fuelSource: 'از', fuelSources: { tank: 'مخزن کارگاه', station: 'جایگاه سوخت', supplier: 'تحویل تأمین‌کننده' }, litres: 'لیتر', litresPerHour: 'لیتر در ساعت', aboveNorm: 'بالای نرم', meterAtFill: 'ساعت‌شمار هنگام سوخت‌گیری', meterAtFillHint: 'هر بار باک را پر کنید: لیترها ساعت‌های پس از سوخت‌گیری قبلی را می‌پوشانند.', fuelCost: 'هزینه', fuelNorm: 'نرم سوخت (لیتر در ساعت)', fuelNormHint: 'اگر بیش از ۳۰٪ بالاتر باشد، سوخت‌گیری نشان‌دار می‌شود.', 
     checkFinished: 'پایان', 
     dailyCheck: 'بازدید روزانه', dailyChecks: 'بازدیدهای روزانه', doNotOperate: 'کار نکند: با بازدید روزانه متوقف شد', checkResults: { pass: 'سالم', defect: 'نقص ثبت شد', critical: 'متوقف شد' }, saveCheck: 'ثبت بازدید', woOpened: 'دستور کار {n} باز شد: دستگاه تا بستن آن از کار خارج است.', checkStep: 'مورد {i} از {n}', criticalItem: 'بحرانی', checkOk: 'سالم', checkDefect: 'ایراد', whatsWrong: 'چه ایرادی دارد؟', prevItem: 'قبلی', nextItem: 'بعدی', checklistClass: 'چک‌لیست بازدید روزانه برای کلاس', checklistClassHint: 'کلاس همان‌طور که روی دستگاه‌ها نوشته شده، مثلاً crane.', checklistItems: 'موارد', checklistHelp: 'هر مورد در یک خط. مورد بحرانی را با ! شروع کنید: اگر ایراد داشته باشد، دستگاه متوقف و دستور کار باز می‌شود.', 
     foreignProjects: 'روی پروژه‌ی شرکت دیگر، ثبت نشد (اجاره‌ی بین شرکتی هنوز نیست): {m}', 

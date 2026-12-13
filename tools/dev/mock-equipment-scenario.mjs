@@ -17,7 +17,7 @@ function fresh() {
       { id: 'm-ex', legalEntityId: LE, code: 'EX-01', name: 'بیل مکانیکی کوماتسو', machineClass: 'excavator', maker: 'Komatsu', model: 'PC200', plate: null, ownership: 'own', meterUnit: 'hour', meter: 1240, status: 'available', permit: null, version: 1 },
       { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
     ],
-    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, checklists: {}, version: 0 }, hirePosted: {}, inspections: [],
+    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, checklists: {}, version: 0 }, hirePosted: {}, inspections: [], fuel: [],
     /* P1: an hour line proposed by the daily report, and a draft rate written by someone else */
     usage: [{ id: 'u0', machineId: 'm-ex', projectId: P1, day: '2026-11-20', work: 8, idle: 1, down: 0, state: 'proposed', source: 'daily-report', splitReason: null, version: 1 }],
     rates: [{ id: 'r1', machineId: 'm-ex', machineClass: null, projectId: P1, unit: 'hour', bands: [{ from: '2026-01-01', rate: 1000, idlePct: 30 }], minimumUnits: null, state: 'draft', mine: false, version: 1 }],
@@ -33,6 +33,7 @@ const statusOf = (m) => dom.machineStatus({ openCorrective: S.wos.some((w) => w.
 const isCurrent = (a) => a.state !== 'cancelled' && a.from <= today() && (a.to ?? '9999-12-31') >= today();
 const card = (m) => ({
   machine: { ...m, status: statusOf(m) }, can: can(),
+  fuel: dom.fuelRates(S.fuel.filter((f) => f.machineId === m.id), m.fuelNorm ?? null).map((x) => ({ ...S.fuel.find((f) => f.machineId === m.id && f.meter === x.meter), ...x })).reverse(),
   inspections: S.inspections.filter((x) => x.machineId === m.id).slice().reverse(), checklist: S.settings.checklists[m.machineClass.toLowerCase()] ?? [],
   assignments: S.assignments.filter((a) => a.machineId === m.id).map((a) => ({ ...a, project: pname(a.projectId), current: isCurrent(a) })),
   certificates: (() => { const mine = S.certs.filter((c) => c.machineId === m.id); const cur = new Set(dom.currentCerts(mine).map((c) => c.id)); return mine.map((c) => ({ ...c, state: cur.has(c.id) ? dom.certState(c.validUntil, today()) : 'superseded' })); })(),
@@ -109,6 +110,11 @@ export function equipmentRoutes() {
     ['POST', /^\/equipment\/assignments\/[^/]+\/end$/, (u, raw) => { const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw); a.to = b.to; a.state = 'ended'; const m = S.machines.find((x) => x.id === a.machineId); m.status = dom.machineStatus({ openCorrective: S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open'), assignments: S.assignments.filter((x) => x.machineId === m.id), today: today() }); return [204, null]; }],
     ['GET', /^\/equipment\/projects\/[^/]+\/machines/, (u) => { const pid = u.split('/')[3].split('?')[0]; const d = new URLSearchParams(u.split('?')[1] ?? '').get('day');
       return [200, { items: S.machines.filter((m) => S.assignments.some((a) => a.machineId === m.id && a.projectId === pid && a.state !== 'cancelled' && a.from <= d && (a.to ?? '9999-12-31') >= d)).map((m) => ({ id: m.id, code: m.code, name: m.name, machineClass: m.machineClass })) }]; }],
+    ['PUT', /^\/equipment\/machines\/[^/]+$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (S.role !== 'manager') return problem(403, 'permission-denied', 'Needs manage');
+      Object.assign(m, { name: b.name, maker: b.maker ?? null, model: b.model ?? null, plate: b.plate ?? null, fuelNorm: b.fuelNorm ?? null, version: m.version + 1 }); return [200, { id: m.id }]; }],
+    ['POST', /^\/equipment\/machines\/[^/]+\/fuel$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      const last = S.fuel.filter((f) => f.machineId === m.id).sort((a, z) => z.meter - a.meter)[0]; if (last && b.meter < last.meter) return problem(409, 'meter-back', 'The meter is below the last fill', ['meter-back']);
+      S.fuel.push({ id: nid('f'), machineId: m.id, day: b.day, source: b.source, litres: b.litres, meter: b.meter, cost: b.cost ?? null, reference: b.reference ?? null }); return [201, { id: 'f' }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/inspections$/, (u, raw) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       const items = S.settings.checklists[m.machineClass.toLowerCase()] ?? []; if (!items.length) return problem(409, 'no-checklist', 'No checklist', ['no-checklist']);
       const r = dom.inspectionResult(items, b.answers); if (r.missing.length || r.noteMissing.length) return problem(400, 'validation', 'Answer every item');

@@ -56,3 +56,5 @@
 - **A failed critical item stops the machine**: a corrective work order opens at once (numbered like any other), so the machine is down, not assignable, and its monthly hire stops. The card shows "Do not operate" in words and with a symbol. A minor failure is recorded as a defect.
 - **On a phone**: one item a page, two buttons at least 48 px high, back and next.
 - **For later**: photos of a defect, offline checks synced later, the QR label opening the check, and turning a minor defect into an action item.
+- **A stopped machine takes no work hours** (E07-01): a day under an open corrective work order accepts down hours only, whether entered or proposed. **The company's day** (E07-02): equipment dates its records by the legal entity's local day (localDay), never UTC. **One stop, one work order** (E07-03): a repeated critical failure joins the open work order of the earlier check.
+- **Later (E07-04)**: a company setting, off by default, that work hours need a passing check that day.

@@ -687,6 +687,8 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   eqp: {
+    model: 'Model', 
+    editMachine: 'Edit', recordFuel: 'Record fuel', fuel: 'Fuel', fuelNormIs: 'norm {n} l/h', fuelSource: 'From', fuelSources: { tank: 'Site tank', station: 'Fuel station', supplier: 'Supplier delivery' }, litres: 'Litres', litresPerHour: 'l/h', aboveNorm: 'above the norm', meterAtFill: 'Meter at the fill', meterAtFillHint: 'Fill the tank each time: the litres then cover the hours since the last fill.', fuelCost: 'Cost', fuelNorm: 'Fuel norm (l/h)', fuelNormHint: 'Above it by more than 30%, a fill is flagged.', 
     checkFinished: 'Done', 
     dailyCheck: 'Daily check', dailyChecks: 'Daily checks', doNotOperate: 'Do not operate: stopped by its daily check', checkResults: { pass: 'Passed', defect: 'Defect noted', critical: 'Stopped' }, saveCheck: 'Save the check', woOpened: 'Work order {n} opened: the machine is down until it is closed.', checkStep: 'Item {i} of {n}', criticalItem: 'critical', checkOk: 'OK', checkDefect: 'Defect', whatsWrong: 'What is wrong?', prevItem: 'Back', nextItem: 'Next', checklistClass: 'Daily checklist for the class', checklistClassHint: 'The class as written on the machines, e.g. crane.', checklistItems: 'Items', checklistHelp: 'One item a line. Start with ! for a critical item: if it fails, the machine stops and a work order opens.', 
     foreignProjects: 'On another company’s project, not posted (intercompany is not available yet): {m}', 

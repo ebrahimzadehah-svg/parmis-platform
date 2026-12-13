@@ -84,3 +84,13 @@ describe('equipment: the operator daily check (E-07)', () => {
     expect(r.missing).toEqual(['lights', 'horn']); expect(r.noteMissing).toEqual(['brakes']); expect(r.unknown).toEqual(['tyres']);
   });
 });
+
+describe('equipment: fuel, fill to fill (E-10)', () => {
+  it('rates each fill by the hours since the previous; flags one above the norm', async () => {
+    const { fuelRates } = await import('../src/equipment');
+    const r = fuelRates([{ day: '2026-12-01', litres: 150, meter: 1000 }, { day: '2026-12-03', litres: 160, meter: 1010 }, { day: '2026-12-05', litres: 300, meter: 1020 }], 18);
+    expect(r.map((x) => x.rate)).toEqual([null, 16, 30]);
+    expect(r.map((x) => x.anomaly)).toEqual([false, false, true]);
+    expect(fuelRates([{ day: '2026-12-01', litres: 100, meter: 50 }, { day: '2026-12-02', litres: 80, meter: 60 }], null).at(-1)!.anomaly).toBe(false);
+  });
+});
