@@ -314,6 +314,13 @@ async function identitySelftest(database: Database, emails: string[]) {
     const second = await call('POST', '/v1/identity/sessions', { body: { email, password } });
     record('identity: a used recovery code is refused', typeOf(await call('POST', '/v1/identity/sessions/current/mfa', { token: tokenOf(second)!, body: { recoveryCode: recovery[0] } })) === 'invalid-code');
 
+    /* DEF-180: the reset allowance (3 an hour per address and per e-mail) counts every earlier selftest run from this same
+       internal address, so a second release within the hour found the reset mail silently withheld. Before its own resets
+       the selftest forgets only its own attempts: kind reset_request, the last hour, from the in-process address, for its
+       synthetic addresses (selftest+ / nobody…+ at example.invalid). The limit itself and every other row stay as they are. */
+    await sql`DELETE FROM idn_login_attempts WHERE kind = 'reset_request' AND at >= NOW(3) - INTERVAL 1 HOUR
+      AND INET6_NTOA(ip) IN ('127.0.0.1', '::ffff:127.0.0.1', '::1')
+      AND (email_normalized LIKE 'selftest+%@example.invalid' OR email_normalized LIKE 'nobody%+%@example.invalid')`.execute(database.db);
     /* Password reset: same answer for unknown accounts; MFA not bypassed; all sessions end */
     const r1 = await call('POST', '/v1/identity/password-resets', { body: { email } });
     const nobody2 = `nobody2+${Date.now()}@example.invalid`; emails.push(nobody2);
