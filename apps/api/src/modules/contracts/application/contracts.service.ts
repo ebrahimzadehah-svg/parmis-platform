@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -300,11 +300,18 @@ export class ContractsService {
     for (const [i, l] of lines.entries()) if (!l.code?.trim() || !num.test(l.done)) throw invalid(`lines.${i}.done`, 'amount', 'The quantity done to date, 0 or more');
     if (new Set(lines.map((l) => l.code)).size !== lines.length) throw invalid('lines', 'unique', 'Each item once');
   }
+  /* F-11b: certifying a linked line beyond what the site bills up to the period end needs its reason */
+  private async checkOverSite(ctx: RequestContext, contractId: string, periodEnd: string, lines: CertificateLine[]) {
+    const site = await this.siteQuantities(ctx, contractId, periodEnd);
+    const bad = lines.filter((l) => { const s = site.lines.find((x) => x.code === l.code); return s?.quantity !== null && s?.quantity !== undefined && certifyIssue(l.done, s.quantity, l.reason) === 'over-site'; });
+    if (bad.length) throw new ProblemException(422, 'over-site', 'Beyond what the site bills up to the period end: give the reason', {}, bad.map((l) => ({ path: `lines.${l.code}.reason`, message: l.code })));
+  }
   async createCertificate(ctx: RequestContext, contractId: string, b: { periodEnd: string; lines: CertificateLine[]; claimRef?: string | null }): Promise<{ id: string; number: number }> {
     const { c, r } = await this.contractRights(ctx, contractId);
     if (!r.prepare) throw denied('Preparing certificates needs its right');
     if (c.state !== 'signed') throw new ProblemException(409, 'invalid-state', 'Certificates are made on a signed contract');
     this.checkLines(b.lines);
+    await this.checkOverSite(ctx, contractId, b.periodEnd, b.lines);
     const id = uuidv7();
     const number = await r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       await this.row(ctx, contractId, trx);
@@ -333,6 +340,7 @@ export class ContractsService {
     if (!r.prepare) throw denied('Preparing certificates needs its right');
     if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft changes (a submitted one is sent back first)');
     this.checkLines(b.lines);
+    await this.checkOverSite(ctx, fromBin(x.contract_id), b.periodEnd, b.lines);
     const u = await r.db.updateTable('con_certificates').set((eb) => ({ period_end: b.periodEnd, lines: JSON.stringify(b.lines), claim_ref: b.claimRef?.trim() || null, editors: JSON.stringify(this.withEditor(x, r.me)), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).where('version', '=', b.expectedVersion).where('state', '=', 'draft').executeTakeFirst();
     if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
   }
@@ -533,7 +541,11 @@ export class ContractsService {
       const res = billable({ rule: it.pay_rule as PayRule, parts: ids ? f.parts.filter((p) => ids.includes(p.id)) : f.parts, places: pids ? f.places.filter((p) => pids.includes(p.id)) : f.places, done: f.done, accepted, factor: Number(l.factor), shares: l.shares ? json<Record<string, number>>(l.shares, {}) : undefined });
       /* audit CB-03: beyond the line's quantity (and its allowance) it is said, as the certificate engine would refuse it */
       const over = new Decimal(res.quantity).gt(new Decimal(it.quantity ?? 0).times(allowance.div(100).plus(1)));
-      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])] });
+      /* F-11b: the places done per part, in the parts' order, to explain a claim beyond the site */
+      const linkedParts = ids ? f.parts.filter((p) => ids.includes(p.id)) : f.parts;
+      const linkedPlaces = pids ? f.places.filter((p) => pids.includes(p.id)) : f.places;
+      const partsDone = linkedParts.map((p) => ({ code: p.code, places: linkedPlaces.filter((pl) => f.done.has(cellKey(p.id, pl.id))).length }));
+      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])], partsDone });
     }
     return { asOf, lines };
   }

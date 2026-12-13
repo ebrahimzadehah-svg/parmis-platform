@@ -46,3 +46,25 @@ test('F-11b: an approved certificate shows its site column frozen at submission 
   await expect(page.locator('[data-site-qty="A"]')).not.toContainText('375');
   await expect(page.locator('[data-use-site="A"]')).toHaveCount(0);
 });
+
+test('F-11b: a subcontract certificate compares the claim with the site: proposal 375 for a claim of 400; beyond the site needs a reason', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-direction`, { data: { direction: 'subcontract' } });
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.locator('[data-next]').click();
+  await expect(page.locator('[data-claim-col]')).toBeVisible();
+  /* certificate 2 is at 400 done, the site bills 375: a reason is asked and saving waits for it */
+  await expect(page.locator('[data-over-site-reason="A"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.locator('[data-claim="A"]').fill('400');
+  await expect(page.locator('[data-claim-proposal="A"]')).toContainText('Proposed 375');
+  await expect(page.locator('[data-claim-proposal="A"]')).toContainText('25 more');
+  await page.locator('[data-use-proposal="A"]').click();
+  await expect(page.getByLabel('Done to date A')).toHaveValue('375');
+  await expect(page.locator('[data-over-site-reason="A"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+  /* certifying 390 again needs the reason */
+  await page.getByLabel('Done to date A').fill('390');
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.locator('[data-over-site-reason="A"]').fill('Measured jointly with the subcontractor, minutes M-7');
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+});

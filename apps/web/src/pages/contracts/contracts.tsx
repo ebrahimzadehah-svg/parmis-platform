@@ -3,10 +3,10 @@
    editor shows the same ladder the server computes (@pax/domain contracts.ts): gross to date, this certificate's part,
    each deduction to date and its difference, and the net. The four-eyes rules, the ceiling and the voucher are the
    server's. */
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { CheckCircle2, FilePlus2, FileSignature, Lock, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, Segmented, cn, type Tone } from '@pax/ui';
-import { certificate, type CertificateResult, type DeductionKind } from '@pax/domain';
+import { certificate, compareClaim, type CertificateResult, type ClaimReason, type DeductionKind } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -23,8 +23,8 @@ const PAY_RULES: PayRule[] = ['unit-complete', 'staged', 'measured', 'measured-a
 interface Item { id: string; code: string; description: string; unit: string; quantity: string; unitPrice: string | null; lumpSum: boolean; payRule?: PayRule | null; fromRevision: boolean; doneToDate: string; amountToDate: string | null }
 interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string | null }
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
-interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }
-interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
+interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[]; partsDone?: { code: string; places: number }[] }
+interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
 interface Contract {
   id: string; code: string; title: string; direction: Dir; kind: string; state: string; legalEntityId: string; projectId: string | null; partyCode: string; partyName: string | null; currency: string;
   initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
@@ -347,6 +347,10 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   const [periodEnd, setPeriod] = useState(x?.periodEnd ?? today());
   const [done, setDone] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.done ?? i.doneToDate])));
   const [note, setNote] = useState('');
+  /* F-11b: a subcontractor's claim (C) per line, and the reason to certify beyond the site */
+  const sub = c.direction === 'subcontract';
+  const [claimed, setClaimed] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.claimed ?? ''])));
+  const [why, setWhy] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.reason ?? ''])));
   /* F-11b-0: the site column (B): what each linked line's rule bills from the site up to the period's end */
   const siteQ = useResource((signal) => (c.projectId && editable ? api<{ lines: SiteLine[] }>('GET', `/contracts/${c.id}/site?asOf=${periodEnd}`, { signal }).catch(() => null) : Promise.resolve(null)), [c.id, periodEnd, editable], ['contracts', 'quality']);
   /* F-11b: a submitted or approved certificate shows its site column as frozen at submission, never the live one */
@@ -368,8 +372,10 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   }, [c, done, prevResult.data]);
   const result = x?.state === 'approved' ? frozen.data?.result ?? null : live && 'result' in live ? live.result : null;
   const issue = x?.state !== 'approved' && live && 'issue' in live ? live : null;
-  const lines = c.items.map((i) => ({ code: i.code, done: clean(done[i.code] ?? '0') || '0' }));
-  const linesOk = lines.every((l) => decRe.test(l.done));
+  const lines = c.items.map((i) => ({ code: i.code, done: clean(done[i.code] ?? '0') || '0', claimed: sub && clean(claimed[i.code] ?? '') ? clean(claimed[i.code]!) : null, reason: why[i.code]?.trim() || null }));
+  const overSite = (code: string) => { const sl = siteOf(code); return !!sl?.quantity && Number(clean(done[code] ?? '0') || 0) > Number(sl.quantity); };
+  const reasonsOk = c.items.every((i) => !overSite(i.code) || !!why[i.code]?.trim());
+  const linesOk = lines.every((l) => decRe.test(l.done) && (!l.claimed || decRe.test(l.claimed))) && reasonsOk;
   const run = async (f: () => Promise<unknown>, ok: string) => { try { await f(); invalidate('contracts'); toast(ok); onClose(); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
   const title = x ? fill(C.certN, { n: fmt.num(x.number) }) : C.newCert;
   const footer = (
@@ -395,18 +401,26 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
       <div className="grid gap-4 md:grid-cols-[1fr_17rem]">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-cert-lines>
-            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th>{site && site.lines.length > 0 && <th className="!text-end" data-site-col title={x?.siteSnapshot ? fill(C.site.frozen, { d: fmt.date(x.siteSnapshot.at.slice(0, 10)) }) : undefined}>{C.site.column}{x?.siteSnapshot && <Lock className="ms-1 inline size-3" aria-hidden data-site-frozen />}</th>}<th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th>{sub && <th className="!text-end" data-claim-col>{C.site.claimed}</th>}{site && site.lines.length > 0 && <th className="!text-end" data-site-col title={x?.siteSnapshot ? fill(C.site.frozen, { d: fmt.date(x.siteSnapshot.at.slice(0, 10)) }) : undefined}>{C.site.column}{x?.siteSnapshot && <Lock className="ms-1 inline size-3" aria-hidden data-site-frozen />}</th>}<th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
             <tbody>{c.items.map((i) => {
               const line = result?.lines.find((l) => l.code === i.code);
               const over = !!issue && issue.code === i.code;
               return (
-                <tr key={i.code} className={cn('border-t border-line [&>td]:px-2 [&>td]:py-1', over && 'bg-[var(--warning-soft)]')} data-cert-line={i.code}>
+                <Fragment key={i.code}><tr className={cn('border-t border-line [&>td]:px-2 [&>td]:py-1', over && 'bg-[var(--warning-soft)]')} data-cert-line={i.code}>
                   <td className="num">{i.code}</td><td className="max-w-[14rem] truncate">{i.description}</td>
                   <td className="num text-end text-fg-2">{i.lumpSum ? '100٪' : fmt.dec(i.quantity)}</td>
+                  {sub && <td className="text-end">{editable ? <input aria-label={`${C.site.claimed} ${i.code}`} className="num h-8 w-20 rounded-md border border-line-input bg-surface px-2 text-end text-sm" value={claimed[i.code] ?? ''} onChange={(z) => setClaimed({ ...claimed, [i.code]: z.target.value })} dir="ltr" data-claim={i.code} /> : <span className="num">{x?.lines.find((l) => l.code === i.code)?.claimed ? fmt.dec(x!.lines.find((l) => l.code === i.code)!.claimed!) : '—'}</span>}</td>}
                   {site && site.lines.length > 0 && ((sl) => <td className="num text-end" data-site-qty={i.code}>{sl?.quantity !== null && sl?.quantity !== undefined ? <>{editable ? <button type="button" className="text-accent-text hover:underline" title={C.site.use} onClick={() => setDone({ ...done, [i.code]: sl.quantity! })} data-use-site={i.code}>{fmt.dec(sl.quantity)}</button> : fmt.dec(sl.quantity)}{sl.waitingAcceptance > 0 && <span className="block whitespace-nowrap text-2xs text-warning">{fill(C.site.waiting, { n: fmt.num(sl.waitingAcceptance) })}</span>}</> : sl?.issues.length ? <span className="text-2xs text-warning">{sl.issues.map((x) => (C.site.issues as Record<string, string>)[x] ?? x).join('، ')}</span> : <span className="text-fg-3">—</span>}</td>)(siteOf(i.code))}
                   <td className="text-end">{editable ? <input aria-label={`${C.doneToDate} ${i.code}`} className={cn('num h-8 w-24 rounded-md border bg-surface px-2 text-end text-sm', over ? 'border-warning' : 'border-line-input')} value={done[i.code] ?? ''} onChange={(z) => setDone({ ...done, [i.code]: z.target.value })} dir="ltr" /> : <span className="num">{fmt.dec(x?.lines.find((l) => l.code === i.code)?.done ?? '0')}</span>}</td>
                   {!c.pricesHidden && <td className="num text-end">{line ? fmt.dec(line.current) : '—'}</td>}
                 </tr>
+                {((sl) => { const cl = sub ? clean(claimed[i.code] ?? '') : ''; const cmp = cl && sl?.quantity ? compareClaim({ contract: i.quantity, site: sl.quantity, claimed: cl, /* places are units only for complete units */ parts: sl.rule === 'unit-complete' ? sl.partsDone : undefined, waitingAcceptance: sl.waitingAcceptance }) : null; const over = overSite(i.code);
+                  return (cmp && cmp.gap !== '0') || over ? (
+                    <tr className="[&>td]:px-2 [&>td]:pb-2" data-claim-row={i.code}><td colSpan={8} className="text-2xs">
+                      {cmp && cmp.gap !== '0' && <p className="text-fg-2" data-claim-proposal={i.code}>{fill(C.site.proposal, { p: fmt.dec(cmp.proposed), g: fmt.dec(cmp.gap) })} {cmp.reasons.map((r: ClaimReason) => r.kind === 'part-missing' ? fill(C.site.partMissing, { n: fmt.num(r.count), p: r.part }) : r.kind === 'waiting-acceptance' ? fill(C.site.waiting, { n: fmt.num(r.count) }) : fill(C.site.overContract, { n: fmt.dec(r.count) })).join('، ')}{editable && <button type="button" className="ms-2 text-accent-text hover:underline" onClick={() => setDone({ ...done, [i.code]: cmp.proposed })} data-use-proposal={i.code}>{C.site.useProposal}</button>}</p>}
+                      {over && <label className="mt-1 flex items-center gap-2 text-warning">{C.site.overSite}<input aria-label={`${C.site.reason} ${i.code}`} disabled={!editable} className="h-7 flex-1 rounded-md border border-warning bg-surface px-2 text-xs text-fg" value={why[i.code] ?? ''} onChange={(z) => setWhy({ ...why, [i.code]: z.target.value })} data-over-site-reason={i.code} /></label>}
+                    </td></tr>) : null; })(siteOf(i.code))}
+                </Fragment>
               );
             })}</tbody>
           </table>

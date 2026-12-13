@@ -40,10 +40,13 @@ test('certificate 2 at 4,000 to date: the ladder shows only the 2,500 difference
   await expect(dlg.locator('[data-cert-issue="over-quantity"]')).toBeVisible();
   await expect(dlg.locator('[data-submit-cert]')).toBeDisabled();
   await dlg.getByRole('textbox', { name: 'Done to date A' }).fill('400');
+  /* F-11b: 400 is beyond what the site bills (375): submitting waits for the reason */
+  await expect(dlg.locator('[data-submit-cert]')).toBeDisabled();
+  await dlg.locator('[data-over-site-reason="A"]').fill('Measured with the client on site, minutes M-3');
   const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/contracts/certificates/cert-2'));
   const sub = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/contracts/certificates/cert-2/submit'));
   await dlg.locator('[data-submit-cert]').click();
-  expect((await put).postDataJSON()).toMatchObject({ lines: [{ code: 'A', done: '400' }], expectedVersion: 1 });
+  expect((await put).postDataJSON()).toMatchObject({ lines: [{ code: 'A', done: '400', reason: 'Measured with the client on site, minutes M-3' }], expectedVersion: 1 });
   await sub;
 });
 

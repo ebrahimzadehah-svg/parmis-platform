@@ -355,8 +355,8 @@ export class SiteService {
   async billingFacts(db: Kysely<any>, projectId: string, workItemId: string, asOf: string) {
     const m = await this.measureOf(db, projectId, workItemId);
     if (!m || m.trackedBy === 'quantity') return null;
-    const used = await db.selectFrom('site_work_components as c').innerJoin('site_report_quantities as q', 'q.component_id', 'c.id').select(['c.id', 'c.hold_point']).distinct().where('c.work_item_id', '=', toBin(workItemId)).where('c.active', '=', false).execute();
-    const parts = [...m.components.map((c) => ({ id: c.id, holdPoint: c.holdPoint })), ...used.map((c) => ({ id: fromBin(c.id), holdPoint: !!c.hold_point }))];
+    const used = await db.selectFrom('site_work_components as c').innerJoin('site_report_quantities as q', 'q.component_id', 'c.id').select(['c.id', 'c.code', 'c.hold_point']).distinct().where('c.work_item_id', '=', toBin(workItemId)).where('c.active', '=', false).execute();
+    const parts = [...m.components.map((c) => ({ id: c.id, code: c.code, holdPoint: c.holdPoint })), ...used.map((c) => ({ id: fromBin(c.id), code: String(c.code), holdPoint: !!c.hold_point }))];
     const chain = m.trackedBy === 'location' && m.places.length ? new Map((await db.selectFrom('site_locations').select(['id', 'chain_from', 'chain_to']).where('id', 'in', m.places.map((p) => toBin(p.id))).execute()).map((l) => [fromBin(l.id), l])) : new Map();
     const places = m.places.map((p) => { const c = chain.get(p.id); return { id: p.id, code: p.code, from: c?.chain_from === null || c?.chain_from === undefined ? null : Number(c.chain_from), to: c?.chain_to === null || c?.chain_to === undefined ? null : Number(c.chain_to) }; });
     const rows = await db.selectFrom('site_report_quantities').select(['component_id', 'location_id', 'tag_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('status', '=', 'approved').where('report_date', '<=', asOf)
