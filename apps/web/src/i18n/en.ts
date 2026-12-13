@@ -686,6 +686,7 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   eqp: {
+    heldKind: '{k} (on this machine: renews it)', heldKindHint: 'To renew a certificate, pick its kind as it is on this machine (or use Renew on it).', 
     renew: 'Renew', permitMaxReason: 'Why more than 30 days?', permitMaxReasonHelp: 'Kept in the history of the company.', 
     fromReport: 'from the daily report', 
     settings: 'Settings', choose: '— choose —', certKinds: 'Certificate kinds', certKindsHelp: 'One per line. With a list, a certificate takes one of these kinds, so a renewal always replaces the one before. Empty: free text.', permitMaxDays: 'Longest safety permission (days)', permitMaxHelp: 'Set by HSE, from 1 to 90 days.', permitMaxIs: 'A safety permission lasts at most {n} days (set by HSE).', permitUpTo: 'At most {n} days.', 

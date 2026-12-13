@@ -259,7 +259,7 @@ function CertDialog({ machineId, le, held, preset, onClose }: { machineId: strin
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.addCert} submitLabel={t.common.save} canSubmit={!!kind.trim() && !!until}
       onSubmit={() => s.run(async () => { await api('POST', `/equipment/machines/${machineId}/certificates`, { body: { kind: kind.trim(), reference: ref.trim() || null, validUntil: until } }); onClose(); })}>
-      {kinds.length ? <SelectField label={E.certKind} value={kind} onChange={setKind} options={[{ value: '', label: E.choose }, ...kinds.map((k) => ({ value: k, label: k }))]} />
+      {kinds.length ? <><SelectField label={E.certKind} value={kind} onChange={setKind} options={[{ value: '', label: E.choose }, ...kinds.map((k) => ({ value: k, label: held.some((h) => h.toLowerCase() === k.toLowerCase()) ? fill(E.heldKind, { k }) : k }))]} />{held.length > 0 && <p className="-mt-2 text-2xs text-fg-2">{E.heldKindHint}</p>}</>
         : <TextField label={E.certKind} value={kind} onChange={setKind} maxLength={100} hint={E.certKindHint} />}
       <TextField label={E.reference} value={ref} onChange={setRef} optional maxLength={100} dir="ltr" />
       <TextField label={E.validUntil} type="date" value={until} onChange={setUntil} dir="ltr" />

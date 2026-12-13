@@ -236,6 +236,7 @@ test('a free-text certificate is renewed after a list of kinds is set, and the b
   await page.locator('[data-certificate="بازرسی فنی بالابر"] [data-renew-cert]').click();
   const dlg = page.getByRole('dialog');
   await expect(dlg.getByLabel('Kind')).toHaveValue('بازرسی فنی بالابر');
+  await expect(dlg.getByLabel('Kind').locator('option', { hasText: 'on this machine: renews it' })).toHaveCount(1);
   await dlg.getByLabel('Valid until').fill('2027-12-31');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('[data-cert-expired]')).toHaveCount(0);

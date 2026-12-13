@@ -688,6 +688,7 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   eqp: {
+    heldKind: '{k} (sur cet engin : le renouvelle)', heldKindHint: 'Pour renouveler un certificat, choisissez son type tel qu’il est sur cet engin (ou « Renouveler » sur lui).', 
     renew: 'Renouveler', permitMaxReason: 'Pourquoi plus de 30 jours ?', permitMaxReasonHelp: 'Conservé dans l’historique de l’entreprise.', 
     fromReport: 'du rapport journalier', 
     settings: 'Paramètres', choose: '— choisir —', certKinds: 'Types de certificats', certKindsHelp: 'Un par ligne. Avec une liste, un certificat prend l’un de ces types, et un renouvellement remplace toujours le précédent. Vide : texte libre.', permitMaxDays: 'Durée maximale d’une dérogation (jours)', permitMaxHelp: 'Fixée par le responsable HSE, de 1 à 90 jours.', permitMaxIs: 'Une dérogation dure au plus {n} jours (fixé par le HSE).', permitUpTo: 'Au plus {n} jours.', 
