@@ -19,8 +19,11 @@ const contractFields = {
 };
 const createBody = z.strictObject({ legalEntityId: uuid, direction: z.enum(['client', 'subcontract']), ...contractFields });
 const updateBody = z.strictObject({ ...contractFields, expectedVersion: version });
-const item = z.strictObject({ code, description: z.string().trim().min(1).max(500), unit: z.string().trim().min(1).max(20), quantity: dec, unitPrice: dec, lumpSum: z.boolean().optional() });
+const item = z.strictObject({ code, description: z.string().trim().min(1).max(500), unit: z.string().trim().min(1).max(20), quantity: dec, unitPrice: dec, lumpSum: z.boolean().optional(), payRule: z.enum(['unit-complete', 'staged', 'measured', 'measured-accepted']).nullable().optional() });
 const itemsBody = z.strictObject({ items: z.array(item).max(5000), expectedVersion: version });
+/* F-11b-0: a line's link to the work measured by place it bills from */
+const linksBody = z.strictObject({ links: z.array(z.strictObject({ itemCode: code, workItemId: uuid, componentIds: z.array(uuid).max(50).nullable().optional(), placeIds: z.array(uuid).max(20000).nullable().optional(), factor: dec.optional(), shares: z.record(z.string().max(40), z.number().min(0).max(1)).nullable().optional() })).max(5000), expectedVersion: version });
+const asOfQuery = z.strictObject({ asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 const rulesBody = z.strictObject({ rules: z.array(z.strictObject({ code: z.string().trim().min(1).max(20), kind: z.enum(['retention', 'insurance', 'advance', 'wht', 'vat', 'other']), ratePct: dec, cap: dec.nullable().optional() })).max(30), expectedVersion: version });
 const signBody = z.strictObject({ signedOn: date, expectedVersion: version });
 const revisionBody = z.strictObject({ kind: z.enum(['amendment', 'addendum', 'work-order', 'minutes']), amountChange: signed, daysChange: z.number().int().min(-36500).max(36500).optional(), reason: z.string().trim().min(5).max(1000), items: z.array(item).max(1000).optional() });
@@ -45,6 +48,12 @@ export class ContractsController {
   get(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.get(ctx, id); }
   @Put(':id') @Authenticated() @HttpCode(204)
   async update(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(updateBody)) b: z.infer<typeof updateBody>) { await this.contracts.update(ctx, id, b); }
+  @Get(':id/links') @Authenticated()
+  links(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.links(ctx, id); }
+  @Put(':id/links') @Authenticated() @HttpCode(204)
+  async setLinks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(linksBody)) b: z.infer<typeof linksBody>) { await this.contracts.setLinks(ctx, id, b); }
+  @Get(':id/site') @Authenticated()
+  site(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(asOfQuery)) q: { asOf: string }) { return this.contracts.siteQuantities(ctx, id, q.asOf); }
   @Put(':id/items') @Authenticated() @HttpCode(204)
   async items(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(itemsBody)) b: z.infer<typeof itemsBody>) { await this.contracts.setItems(ctx, id, b); }
   @Put(':id/rules') @Authenticated() @HttpCode(204)

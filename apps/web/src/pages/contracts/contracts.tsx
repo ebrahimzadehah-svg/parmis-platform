@@ -18,7 +18,9 @@ import { Loaded } from '../common';
 type Dir = 'client' | 'subcontract';
 interface ListItem { id: string; code: string; title: string; direction: Dir; kind: string; state: string; partyCode: string; partyName: string | null; currency: string; ceiling: string; certifiedToDate: string; openCertificate: boolean }
 interface Places { entities: { id: string; name: string; currency: string; country: string; companyWide: boolean }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
-interface Item { id: string; code: string; description: string; unit: string; quantity: string; unitPrice: string | null; lumpSum: boolean; fromRevision: boolean; doneToDate: string; amountToDate: string | null }
+type PayRule = 'unit-complete' | 'staged' | 'measured' | 'measured-accepted';
+const PAY_RULES: PayRule[] = ['unit-complete', 'staged', 'measured', 'measured-accepted'];
+interface Item { id: string; code: string; description: string; unit: string; quantity: string; unitPrice: string | null; lumpSum: boolean; payRule?: PayRule | null; fromRevision: boolean; doneToDate: string; amountToDate: string | null }
 interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string | null }
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
 interface Cert { id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; lines: { code: string; done: string }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
@@ -119,7 +121,7 @@ export function ContractPage({ id }: { id: string }) {
   const C = t.con;
   const toast = useToast();
   const r = useResource((signal) => api<Contract>('GET', `/contracts/${id}`, { signal }), [id], ['contracts']);
-  const [tab, setTab] = useState<'items' | 'rules' | 'revisions' | 'certificates'>('certificates');
+  const [tab, setTab] = useState<'items' | 'rules' | 'revisions' | 'certificates' | 'site'>('certificates');
   const [cert, setCert] = useState<string | 'new' | null>(null);
   const [revise, setRevise] = useState(false);
   const [sign, setSign] = useState(false);
@@ -145,8 +147,9 @@ export function ContractPage({ id }: { id: string }) {
                 <HeroFact label={C.remaining}><span className="num">{fmt.dec(c.remaining)}</span></HeroFact>
                 <HeroFact label={C.next}>{open ? <button type="button" className="text-start text-accent hover:underline" onClick={() => setCert(open.id)} data-next>{fill(C.nextCert, { n: fmt.num(open.number), s: C.states[open.state] })}</button> : <span className="text-fg-2">{c.state === 'draft' ? C.nextSign : C.nextNone}</span>}</HeroFact>
               </>} />
-            <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }]} /></div>
+            <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }, ...(c.projectId ? [{ value: 'site', label: C.site.tab }] : [])]} /></div>
             {tab === 'items' && <ItemsPanel c={c} />}
+            {tab === 'site' && c.projectId && <SitePanel c={c} />}
             {tab === 'rules' && <RulesPanel c={c} />}
             {tab === 'revisions' && (
               <Panel flush title={C.tabs.revisions}>
@@ -197,18 +200,18 @@ function ItemsPanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();
   const C = t.con;
   const toast = useToast();
-  const [rows, setRows] = useState(c.items.map((i) => ({ code: i.code, description: i.description, unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice ?? '', lumpSum: i.lumpSum })));
+  const [rows, setRows] = useState(c.items.map((i) => ({ code: i.code, description: i.description, unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice ?? '', lumpSum: i.lumpSum, payRule: (i.payRule ?? null) as PayRule | null })));
   const total = rows.reduce((s, x) => s + Number(clean(x.quantity) || 0) * Number(clean(x.unitPrice) || 0), 0);
   const valid = rows.every((x) => x.code.trim() && x.description.trim() && x.unit.trim() && decRe.test(clean(x.quantity)) && decRe.test(clean(x.unitPrice))) && new Set(rows.map((x) => x.code.trim())).size === rows.length;
   const save = async () => { try { await api('PUT', `/contracts/${c.id}/items`, { body: { items: rows.map((x) => ({ ...x, code: x.code.trim(), quantity: clean(x.quantity), unitPrice: clean(x.unitPrice) })), expectedVersion: c.version } }); invalidate('contracts'); toast(t.common.saved); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
-  const set = (i: number, k: keyof (typeof rows)[number], v: string | boolean) => setRows(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const set = (i: number, k: keyof (typeof rows)[number], v: string | boolean | null) => setRows(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const cell = 'h-8 w-full rounded-md border border-line-input bg-surface px-2 text-sm';
   return (
-    <Panel flush title={C.tabs.items} actions={c.can.manage ? <div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setRows([...rows, { code: '', description: '', unit: '', quantity: '', unitPrice: '', lumpSum: false }])} data-add-item><Plus className="size-4" />{C.addItem}</Button><Button size="sm" disabled={!valid} onClick={() => void save()} data-save-items>{t.common.save}</Button></div> : undefined}>
+    <Panel flush title={C.tabs.items} actions={c.can.manage ? <div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setRows([...rows, { code: '', description: '', unit: '', quantity: '', unitPrice: '', lumpSum: false, payRule: null }])} data-add-item><Plus className="size-4" />{C.addItem}</Button><Button size="sm" disabled={!valid} onClick={() => void save()} data-save-items>{t.common.save}</Button></div> : undefined}>
       {c.pricesHidden && <p className="px-4 pt-3 text-xs text-fg-2" data-prices-hidden>{C.pricesHidden}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-items>
-          <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th>{C.unit}</th><th className="!text-end">{C.quantity}</th><th className="!text-end">{C.unitPrice}</th><th className="!text-end">{C.doneToDate}</th>{c.can.manage && <th />}</tr></thead>
+          <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th>{C.unit}</th><th className="!text-end">{C.quantity}</th><th className="!text-end">{C.unitPrice}</th>{c.can.manage ? <th>{C.site.rule}</th> : <th className="!text-end">{C.doneToDate}</th>}{c.can.manage && <th />}</tr></thead>
           <tbody>{c.can.manage ? rows.map((x, i) => (
             <tr key={i} className="border-t border-line [&>td]:px-2 [&>td]:py-1" data-item-row={i}>
               <td><input aria-label={`${C.code} ${i + 1}`} className={cn(cell, 'w-24')} value={x.code} onChange={(z) => set(i, 'code', z.target.value)} dir="ltr" /></td>
@@ -216,7 +219,7 @@ function ItemsPanel({ c }: { c: Contract }) {
               <td><input aria-label={`${C.unit} ${i + 1}`} className={cn(cell, 'w-16')} value={x.unit} onChange={(z) => set(i, 'unit', z.target.value)} /></td>
               <td><input aria-label={`${C.quantity} ${i + 1}`} className={cn(cell, 'num w-24 text-end')} value={x.quantity} onChange={(z) => set(i, 'quantity', z.target.value)} dir="ltr" /></td>
               <td><input aria-label={`${C.unitPrice} ${i + 1}`} className={cn(cell, 'num w-28 text-end')} value={x.unitPrice} onChange={(z) => set(i, 'unitPrice', z.target.value)} dir="ltr" /></td>
-              <td className="num text-end text-fg-2">—</td>
+              <td><select aria-label={`${C.site.rule} ${i + 1}`} className={cn(cell, 'w-36')} value={x.payRule ?? ''} onChange={(z) => set(i, 'payRule', z.target.value || null)} data-pay-rule={i}><option value="">{C.site.byHand}</option>{PAY_RULES.map((r) => <option key={r} value={r}>{C.site.rules[r]}</option>)}</select></td>
               <td><button type="button" aria-label={C.removeItem} className="grid size-7 place-items-center rounded-md text-fg-2 hover:bg-surface-2 hover:text-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button></td>
             </tr>)) : c.items.map((x) => (
             <tr key={x.id} className="border-t border-line [&>td]:px-2 [&>td]:py-2" data-item={x.code}>
@@ -283,6 +286,57 @@ function RevisionDialog({ c, onClose }: { c: Contract; onClose: () => void }) {
 }
 
 /* the certificate: the quantities to date and, beside them, the ladder of deductions the server will compute */
+/* F-11b-0: each line's link to the work measured by place it bills from (its parts, its factor, the staged shares) */
+interface Links { works: { id: string; number: string; title: string; places: number; parts: { id: string; code: string; name: string; holdPoint: boolean }[] }[]; links: { itemCode: string; workItemId: string; componentIds: string[] | null; placeIds: string[] | null; factor: string; shares: Record<string, number> | null }[]; can: { manage: boolean } }
+function SitePanel({ c }: { c: Contract }) {
+  const r = useResource((signal) => api<Links>('GET', `/contracts/${c.id}/links`, { signal }), [c.id], ['contracts']);
+  return <Loaded r={r}>{(d) => <SiteLinks c={c} d={d} />}</Loaded>;
+}
+function SiteLinks({ c, d }: { c: Contract; d: Links }) {
+  const { t, fmt } = useT();
+  const C = t.con;
+  const toast = useToast();
+  type Row = { itemCode: string; workItemId: string; componentIds: string[] | null; factor: string; shares: Record<string, string> };
+  const [rows, setRows] = useState<Row[]>(() => c.items.map((i) => { const l = d.links.find((x) => x.itemCode === i.code); return { itemCode: i.code, workItemId: l?.workItemId ?? '', componentIds: l?.componentIds ?? null, factor: l?.factor ?? '1', shares: Object.fromEntries(Object.entries(l?.shares ?? {}).map(([k, v]) => [k, String(v * 100)])) }; }));
+  const set = (i: number, x: Partial<Row>) => setRows(rows.map((y, j) => (j === i ? { ...y, ...x } : y)));
+  const save = async () => {
+    try {
+      const links = rows.filter((x) => x.workItemId).map((x) => ({ itemCode: x.itemCode, workItemId: x.workItemId, componentIds: x.componentIds, factor: clean(x.factor) || '1', shares: Object.keys(x.shares).length ? Object.fromEntries(Object.entries(x.shares).map(([k, v]) => [k, Number(clean(v) || 0) / 100])) : null }));
+      await api('PUT', `/contracts/${c.id}/links`, { body: { links, expectedVersion: c.version } }); invalidate('contracts'); toast(t.common.saved);
+    } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); }
+  };
+  if (!d.works.length) return <Panel title={C.site.tab}><p className="text-sm text-fg-2" data-site-none>{C.site.noWorks}</p></Panel>;
+  return (
+    <Panel flush title={C.site.tab} actions={d.can.manage ? <Button size="sm" onClick={() => void save()} data-save-links>{t.common.save}</Button> : undefined}>
+      <p className="px-4 pt-3 text-xs text-fg-2">{C.site.help}</p>
+      <div className="flex flex-col divide-y divide-line">
+        {c.items.map((i, n) => {
+          const row = rows[n]!; const w = d.works.find((x) => x.id === row.workItemId);
+          const parts = w ? (row.componentIds ? w.parts.filter((p) => row.componentIds!.includes(p.id)) : w.parts) : [];
+          return (
+            <div key={i.code} className="grid gap-2 px-4 py-3 md:grid-cols-[10rem_1fr]" data-site-line={i.code}>
+              <div><p className="num text-sm font-medium">{i.code}</p><p className="text-xs text-fg-2">{i.description}</p><p className="mt-1 text-2xs">{i.payRule ? <Badge tone="neutral">{C.site.rules[i.payRule]}</Badge> : <span className="text-fg-3">{C.site.byHand}</span>}</p></div>
+              <div className="flex flex-col gap-2">
+                <select aria-label={`${C.site.work} ${i.code}`} disabled={!d.can.manage} className="h-8 rounded-md border border-line-input bg-surface px-2 text-sm" value={row.workItemId} onChange={(z) => set(n, { workItemId: z.target.value, componentIds: null, shares: {} })} data-link-work={i.code}>
+                  <option value="">{C.site.noLink}</option>{d.works.map((x) => <option key={x.id} value={x.id}>{x.number} · {x.title} ({fill(C.site.places, { n: fmt.num(x.places) })})</option>)}
+                </select>
+                {w && <div className="flex flex-wrap items-center gap-3 text-xs">
+                  {w.parts.map((p) => { const on = !row.componentIds || row.componentIds.includes(p.id); return (
+                    <label key={p.id} className="flex items-center gap-1.5"><input type="checkbox" disabled={!d.can.manage} checked={on} onChange={(z) => { const cur = row.componentIds ?? w.parts.map((x) => x.id); const next = z.target.checked ? [...new Set([...cur, p.id])] : cur.filter((x) => x !== p.id); set(n, { componentIds: next.length === w.parts.length ? null : next }); }} data-link-part={`${i.code}:${p.code}`} />
+                      <span className="num">{p.code}</span>{p.name}{p.holdPoint && <Badge tone="danger">{C.site.hold}</Badge>}
+                      {i.payRule === 'staged' && on && <input aria-label={`${C.site.share} ${i.code} ${p.code}`} disabled={!d.can.manage} className="num h-7 w-14 rounded-md border border-line-input bg-surface px-1 text-end" value={row.shares[p.id] ?? ''} onChange={(z) => set(n, { shares: { ...row.shares, [p.id]: z.target.value } })} dir="ltr" data-link-share={`${i.code}:${p.code}`} />}{i.payRule === 'staged' && on && '٪'}
+                    </label>); })}
+                  <label className="flex items-center gap-1.5">{C.site.factor}<input aria-label={`${C.site.factor} ${i.code}`} disabled={!d.can.manage} className="num h-7 w-20 rounded-md border border-line-input bg-surface px-1 text-end" value={row.factor} onChange={(z) => set(n, { factor: z.target.value })} dir="ltr" data-link-factor={i.code} /></label>
+                  <span className="text-fg-2">{fill(C.site.partsOf, { n: fmt.num(parts.length), m: fmt.num(w.parts.length) })}</span>
+                </div>}
+              </div>
+            </div>);
+        })}
+      </div>
+    </Panel>
+  );
+}
+
 function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string; onClose: () => void }) {
   const { t, fmt } = useT();
   const C = t.con;
@@ -292,6 +346,9 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   const [periodEnd, setPeriod] = useState(x?.periodEnd ?? today());
   const [done, setDone] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.done ?? i.doneToDate])));
   const [note, setNote] = useState('');
+  /* F-11b-0: the site column (B): what each linked line's rule bills from the site up to the period's end */
+  const siteQ = useResource((signal) => (c.projectId ? api<{ lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>('GET', `/contracts/${c.id}/site?asOf=${periodEnd}`, { signal }).catch(() => null) : Promise.resolve(null)), [c.id, periodEnd], ['contracts', 'quality']);
+  const siteOf = (code: string) => siteQ.data?.lines.find((l) => l.code === code) ?? null;
   const prev = [...c.certificates].filter((k) => k.state === 'approved' && (!x || k.number < x.number)).pop();
   const frozen = useResource((signal) => (x && x.state === 'approved' ? api<{ result: CertificateResult | null }>('GET', `/contracts/certificates/${x.id}/preview`, { signal }) : Promise.resolve(null)), [x?.id, x?.state]);
   const prevResult = useResource((signal) => (prev ? api<{ result: CertificateResult | null }>('GET', `/contracts/certificates/${prev.id}/preview`, { signal }) : Promise.resolve(null)), [prev?.id]);
@@ -335,7 +392,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
       <div className="grid gap-4 md:grid-cols-[1fr_17rem]">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-cert-lines>
-            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th><th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{C.code}</th><th>{C.description}</th><th className="!text-end">{C.contractQty}</th>{siteQ.data && siteQ.data.lines.length > 0 && <th className="!text-end" data-site-col>{C.site.column}</th>}<th className="!text-end">{C.doneToDate}</th>{!c.pricesHidden && <th className="!text-end">{C.thisCert}</th>}</tr></thead>
             <tbody>{c.items.map((i) => {
               const line = result?.lines.find((l) => l.code === i.code);
               const over = !!issue && issue.code === i.code;
@@ -343,6 +400,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
                 <tr key={i.code} className={cn('border-t border-line [&>td]:px-2 [&>td]:py-1', over && 'bg-[var(--warning-soft)]')} data-cert-line={i.code}>
                   <td className="num">{i.code}</td><td className="max-w-[14rem] truncate">{i.description}</td>
                   <td className="num text-end text-fg-2">{i.lumpSum ? '100٪' : fmt.dec(i.quantity)}</td>
+                  {siteQ.data && siteQ.data.lines.length > 0 && ((sl) => <td className="num text-end" data-site-qty={i.code}>{sl?.quantity !== null && sl?.quantity !== undefined ? <>{editable ? <button type="button" className="text-accent-text hover:underline" title={C.site.use} onClick={() => setDone({ ...done, [i.code]: sl.quantity! })} data-use-site={i.code}>{fmt.dec(sl.quantity)}</button> : fmt.dec(sl.quantity)}{sl.waitingAcceptance > 0 && <span className="block whitespace-nowrap text-2xs text-warning">{fill(C.site.waiting, { n: fmt.num(sl.waitingAcceptance) })}</span>}</> : sl?.issues.length ? <span className="text-2xs text-warning">{sl.issues.map((x) => (C.site.issues as Record<string, string>)[x] ?? x).join('، ')}</span> : <span className="text-fg-3">—</span>}</td>)(siteOf(i.code))}
                   <td className="text-end">{editable ? <input aria-label={`${C.doneToDate} ${i.code}`} className={cn('num h-8 w-24 rounded-md border bg-surface px-2 text-end text-sm', over ? 'border-warning' : 'border-line-input')} value={done[i.code] ?? ''} onChange={(z) => setDone({ ...done, [i.code]: z.target.value })} dir="ltr" /> : <span className="num">{fmt.dec(x?.lines.find((l) => l.code === i.code)?.done ?? '0')}</span>}</td>
                   {!c.pricesHidden && <td className="num text-end">{line ? fmt.dec(line.current) : '—'}</td>}
                 </tr>

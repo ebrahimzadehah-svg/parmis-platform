@@ -1934,7 +1934,7 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
 /* 14. Daily site reports (docs/modules/site.md): units and members, numbers, what is left of a work counting the reports
    waiting for approval, approval by the unit's approvers only, progress into the schedule, taking an approval back. */
 async function siteSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance', 'equipment'];
+  const keys = ['site', 'project-controls', 'hse-quality', 'quality', 'finance', 'equipment', 'contracts'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -2843,6 +2843,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('project controls PC-x: works by place earn by their parts: EI-01 4 accepted terminations of 31 at equal weights = 6.45% (the fifth, done but not accepted, earns nothing); PV-01 purlins on 2 of 3 tables = 33.33%; weights 1:3 give 9.68%; only project controls sets them; the activity adds them to the site\'s percent',
         v0.sources.site && v0.sources.quality && c3 === 6.45 && c4 === 33.33 && wDenied === 'permission-denied' && v1.works.find((x) => x.id === w3)?.credit === 9.68 && aug[0]!.percent > 10 && by.some((b) => b.work === 'EI-01' && b.credit === 9.68) && by.some((b) => b.work === 'PV-01' && b.credit === 33.33),
         JSON.stringify({ c3, c4, wDenied, c3w: v1.works.find((x) => x.id === w3)?.credit, aug: aug[0]?.percent, by }));
+      /* F-11b-0 (ADR-093): a contract's lines bill from the site. T (terminations, unit-complete) on EI-01's hold-point part:
+         5 done, 4 accepted → 4 billed, 1 waiting; R (purlins, measured) on PV-01: tables 1 and 2 done → 2; before the day
+         was reported, nothing; a part at a place is billed by one line at most */
+      const { ContractsService } = await import('./modules/contracts/public-api');
+      const con = app.get(ContractsService);
+      await company.assignRole(sys, { membershipId: mid(planner), roleKey: 'contracts-engineer', scope: { type: 'project', id: pA }, reason: 'selftest' } as never, admin);
+      const { id: cq } = await con.create(ctxOf(planner), { legalEntityId: le, projectId: pA, direction: 'client', kind: 'unit-price', code: 'C-QX', title: 'Site billing', partyCode: 'QX-CL', currency: 'EUR', initialAmount: '1000' });
+      const cqv = async () => (await con.get(ctxOf(planner), cq)).version;
+      await con.setItems(ctxOf(planner), cq, { items: [{ code: 'T', description: 'Terminations', unit: 'ea', quantity: '31', unitPrice: '10', payRule: 'unit-complete' }, { code: 'R', description: 'Purlins', unit: 'table', quantity: '3', unitPrice: '5', payRule: 'measured' }, { code: 'X', description: 'Overlap', unit: 'ea', quantity: '1', unitPrice: '1', payRule: 'measured' }], expectedVersion: await cqv() });
+      const twice = await slug(con.setLinks(ctxOf(planner), cq, { links: [{ itemCode: 'R', workItemId: w4, componentIds: [cPurl] }, { itemCode: 'X', workItemId: w4, componentIds: [cPurl] }], expectedVersion: await cqv() }));
+      await con.setLinks(ctxOf(planner), cq, { links: [{ itemCode: 'T', workItemId: w3, componentIds: [cTerm] }, { itemCode: 'R', workItemId: w4, componentIds: [cPurl] }], expectedVersion: await cqv() });
+      const sq = await con.siteQuantities(ctxOf(planner), cq, '2026-12-31');
+      const sqEarly = await con.siteQuantities(ctxOf(planner), cq, '2026-01-21');
+      const ln = (x: typeof sq, c: string) => x.lines.find((l) => l.code === c);
+      record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; one part at one place is billed by one line only',
+        twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0',
+        JSON.stringify({ twice, sq: sq.lines, early: sqEarly.lines }));
       await q.cancelInspection(ctxOf(sup), qc2.id, 'selftest');
       await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
       await site.remove(ctxOf(rep), rq);
